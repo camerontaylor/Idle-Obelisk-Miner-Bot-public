@@ -26,6 +26,9 @@ def is_game_running(force: bool = False) -> bool:
 
     - force  ignore the screenshot cache (pull a fresh frame)
     """
+    if getattr(state, "emulator_restarting", False):
+        state.game_running = False   # emulator is being restarted: no captures, no ADB retries
+        return False
     with _check_lock:
         return _check_game_running(force)
 

@@ -182,6 +182,23 @@ function updateStatus(d) {
     if(tile) tile.title = (sc.status ? 'Last cycle: '+sc.status : 'No cycle yet')+trip;
     updateScanCountdown('s-smart-craft-next',sc);
   }
+
+  /* Emulator restart tile: uptime / private memory against the limits */
+  const emu = d.emulator||{};
+  const emuVal = document.getElementById('s-emulator-val');
+  if(emuVal && document.getElementById('s-emulator-next')){
+    const usage = `${Number(emu.uptime_h)||0} h · ${Number(emu.private_gb)||0} GB`;
+    setStatusMarkup(emuVal, emu.restarting
+      ? `<span style="color:var(--yellow)">Restarting\u2026</span>`
+      : emu.enabled
+        ? `<span style="color:var(--green)">${usage}</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(emu.restarts)||0}x)</span>`
+        : `<span style="color:var(--red)">Off</span>`);
+    const tile = document.getElementById('s-emulator');
+    if(tile) tile.title = `Restart at ${Number(emu.limit_h)||0} h or ${Number(emu.limit_gb)||0} GB private memory`
+      + (emu.status ? '\nLast check: '+emu.status : '')
+      + (emu.last_result ? '\nLast restart: '+emu.last_result : '\nNo restart yet');
+    updateScanCountdown('s-emulator-next',emu);
+  }
 }
 
 

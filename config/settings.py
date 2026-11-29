@@ -303,6 +303,16 @@ WORKFLOWS_LOG_LEVEL = "FULL"             # general worker / scheduler messages
 WORKFLOWS_LOG_LEVEL_STEP = "FULL"        # individual step execution
 WORKFLOWS_LOG_LEVEL_BUSY = "FULL"        # postponed / rejected (lock busy)
 
+# ========= Emulator restart (features/emulator_restart.py) =========
+EMULATOR_RESTART_ENABLED = False         # restart BlueStacks periodically (memory leak) and relaunch the game
+EMULATOR_RESTART_INTERVAL_H = 6.0        # restart when HD-Player has run this long
+EMULATOR_RESTART_MEMORY_GB = 40.0        # ... or when its private memory exceeds this
+EMULATOR_RESTART_CHECK_S = 300.0         # seconds between uptime/memory checks
+EMULATOR_HD_PLAYER_PATH = r"C:\Program Files\BlueStacks_nxt\HD-Player.exe"
+EMULATOR_INSTANCE = "Pie64"              # BlueStacks instance (bluestacks.conf bst.instance.<name>)
+EMULATOR_GAME_PACKAGE = "com.checkbox.minershminer"
+EMULATOR_BOOT_TIMEOUT_S = 180.0          # emulator start until the game is seen running
+
 # ========= Notices feature =========
 from config.notice_defaults import NOTICE_DEFAULTS
 globals().update(NOTICE_DEFAULTS)

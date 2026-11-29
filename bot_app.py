@@ -70,6 +70,7 @@ def run():
     from features import smart_craft as smart_craft_feature
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
+    from features import emulator_restart as emulator_restart_feature
     freebies_feature.start()
     lootbug_feature.start()
     founders_feature.start()
@@ -79,6 +80,7 @@ def run():
     smart_craft_feature.start()
     floor_auto_feature.start()
     items_feature.start()
+    emulator_restart_feature.start()
     bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")

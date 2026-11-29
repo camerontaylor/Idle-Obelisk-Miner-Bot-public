@@ -18,6 +18,7 @@ def build_state_dict():
     """Build state dict for the web UI."""
     try:
         import config.app_state as state
+        import config.settings as s
         import config.config_workflows as workflow_config
         from core.adb_helper import get_active_device, _connected
 
@@ -126,6 +127,20 @@ def build_state_dict():
                 "used": getattr(state, "items_used", 0),
                 "chest_batches": getattr(state, "items_chest_batches", 0),
                 "relic_batches": getattr(state, "items_relic_batches", 0),
+            },
+            "emulator": {
+                "enabled": getattr(state, "emulator_restart_enabled", False),
+                "restarting": getattr(state, "emulator_restarting", False),
+                "restarts": getattr(state, "emulator_restarts", 0),
+                "last_restart_ts": getattr(state, "emulator_last_restart_ts", 0.0),
+                "last_result": getattr(state, "emulator_last_result", ""),
+                "status": getattr(state, "emulator_status", ""),
+                "uptime_h": round(getattr(state, "emulator_uptime_s", 0.0) / 3600.0, 1),
+                "private_gb": round(getattr(state, "emulator_private_gb", 0.0), 1),
+                "limit_h": float(getattr(s, "EMULATOR_RESTART_INTERVAL_H", 6.0)),
+                "limit_gb": float(getattr(s, "EMULATOR_RESTART_MEMORY_GB", 40.0)),
+                "next_check_ts": getattr(state, "emulator_next_check_ts", 0.0),
+                "next_check_remaining": max(0, int(getattr(state, "emulator_next_check_ts", 0.0) - now)),
             },
             "notices": {
                 "enabled": state.notices_enabled,

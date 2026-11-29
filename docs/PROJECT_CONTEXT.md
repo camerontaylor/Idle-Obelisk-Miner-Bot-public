@@ -508,6 +508,19 @@ rationale is not documented:
   Reroll is never tapped) -> close the loot list, bag counts again; the
   difference is the chest yield. `item_record.json` (repo root, git-ignored)
   keeps bag snapshots, chest yields and use counts.
+- Emulator restart (`features/emulator_restart.py`, `EMULATOR_RESTART_ENABLED`,
+  default off): every `EMULATOR_RESTART_CHECK_S` the worker finds the
+  HD-Player.exe listening on the bot's ADB port (`netstat -ano`, image name
+  checked with `tasklist`) and reads its uptime and private memory (ctypes).
+  At `EMULATOR_RESTART_INTERVAL_H` hours or `EMULATOR_RESTART_MEMORY_GB` it
+  waits for the action lock (listed in `state.workflows_waiting`), holds it
+  and kills that PID, starts `EMULATOR_HD_PLAYER_PATH --instance
+  EMULATOR_INSTANCE --cmd launchApp --package EMULATOR_GAME_PACKAGE`, waits
+  for `sys.boot_completed`, launches the game with `monkey` if needed and
+  requires the game on a fresh screenshot within `EMULATOR_BOOT_TIMEOUT_S`.
+  `state.emulator_restarting` makes `is_game_running()` return False without
+  a capture. One retry; a second failure switches the feature off until the
+  next start. Pause after current postpones it. Windows only.
 - Skill Bits and Skill Tree (items worker, same lock): with
   `ITEMS_COMBINE_SKILL_BITS` (default on) the bag pass uses Skill Bit (combine
   10 into a Skill Point) while 10 or more are held, checked at most every

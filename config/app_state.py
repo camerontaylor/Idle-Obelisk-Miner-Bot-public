@@ -90,6 +90,17 @@ floor_auto_restored = 0               # floor Auto switched back on by features/
 smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip
 
 # ========= Notices feature =========
+# Emulator restart (features/emulator_restart.py)
+emulator_restart_enabled = False
+emulator_restarting = False          # set while BlueStacks is killed and booting
+emulator_restarts = 0                # restarts that ended with the game seen running
+emulator_last_restart_ts = 0.0
+emulator_last_result = ""
+emulator_status = ""                 # last check: PID, uptime, private memory
+emulator_uptime_s = 0.0
+emulator_private_gb = 0.0
+emulator_next_check_ts = 0.0
+
 notices_enabled = False
 notices_clicked_count = 0
 notices_next_check_ts = 0.0

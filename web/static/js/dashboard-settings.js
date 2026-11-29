@@ -100,6 +100,14 @@ const FIELD_HINTS={
   'SMART_CRAFT_CRAFT_TARGET':'next | all. next (default): per bar type, craft only what the cheapest upgrade still lacking that bar needs, buy it, and craft for the following one in the next round (short cycles, ore stays as ore). all: craft for the sum of every visible upgrade, which usually turns all ore into bars and keeps Smart Craft busy for minutes',
   'SMART_CRAFT_YIELD_PRIORITY':'comma-separated workflow slugs (and lootbug) Smart Craft pauses for as soon as they wait, e.g. obelisk_fight,auto_prestige,lootbug',
   'SMART_CRAFT_YIELD_MIN_WAIT_S':'other waiting workflows (e.g. the bomb rotation) make Smart Craft pause only after they have waited this long (0 = at once, the old behaviour); fewer pauses keep cycles short',
+  'EMULATOR_RESTART_ENABLED':'restart BlueStacks (only the instance on the bot ADB port) and relaunch the game when HD-Player has run EMULATOR_RESTART_INTERVAL_H hours or uses EMULATOR_RESTART_MEMORY_GB private memory; waits for the action lock, one retry, switches itself off after a second failure',
+  'EMULATOR_RESTART_INTERVAL_H':'restart after HD-Player has run this many hours',
+  'EMULATOR_RESTART_MEMORY_GB':'restart when the HD-Player private memory (commit) reaches this many GB',
+  'EMULATOR_RESTART_CHECK_S':'seconds between uptime and memory checks (read without the action lock)',
+  'EMULATOR_HD_PLAYER_PATH':'full path to BlueStacks HD-Player.exe',
+  'EMULATOR_INSTANCE':'BlueStacks instance name (bluestacks.conf: bst.instance.<name>; Pie64 = first instance)',
+  'EMULATOR_GAME_PACKAGE':'Android package launched after the restart',
+  'EMULATOR_BOOT_TIMEOUT_S':'seconds from starting HD-Player until the game must be seen running',
   'ITEMS_ENABLED':'master switch for items: keep-running buffs, Strawberries, Blue Cow, opening item and relic chests, and the use_items workflow steps (obelisk fight, bombs). Takes the game for a few seconds when something is due',
   'ITEMS_CHECK_INTERVAL_S':'seconds between item checks; the bag is only opened when an item may need using',
   'ITEMS_KEEP_RUNNING':'comma-separated items used whenever their buff is not running (a use adds time, so an early use wastes nothing). Known: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit',
@@ -179,6 +187,8 @@ const FIELD_UNITS={
   'FOUNDERS_CHECK_INTERVAL_S_FIRST':'s','FOUNDERS_CHECK_INTERVAL_S_SLOW':'s','FOUNDERS_BUSY_RETRY_S':'s',
   'FOUNDERS_SCREEN_REUSE_AGE_S':'s',
   'FOUNDERS_TAP_JITTER_PX':'px',
+  'EMULATOR_RESTART_INTERVAL_H':'h','EMULATOR_RESTART_MEMORY_GB':'GB','EMULATOR_RESTART_CHECK_S':'s',
+  'EMULATOR_BOOT_TIMEOUT_S':'s',
   /* adb */
   'ADB_CONNECT_TIMEOUT':'s',
   /* timers */
@@ -234,7 +244,7 @@ function renderSettings(data){
   let h='';
   for(const[section,vals]of Object.entries(data)){
     if(typeof vals!=='object'||vals===null)continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${sectionLabel}</div><div class="cfg-fields">`;
     if(SECTION_NOTES[section]){
       h+=`<div style="font-size:.58rem;color:var(--text-dim);padding:4px 0 6px;line-height:1.4">${SECTION_NOTES[section]}</div>`;

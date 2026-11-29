@@ -12,7 +12,7 @@ of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 | Item | Value |
 | --- | --- |
-| Emulator | Bluestacks instance 1, ADB `127.0.0.1:5556` (added to `ADB_SCAN_PORTS`) |
+| Emulator | BlueStacks 5.22 (`C:\Program Files\BlueStacks_nxt\`), instance `Pie64` ("BlueStacks App Player"), ADB `127.0.0.1:5555` (found by the port scan; checked 2026-11-29, earlier notes said 5556). Six instances are configured (`Pie64`, `Pie64_1/3/4/6/8`, ports 5555-5635). Game package `com.checkbox.minershminer`, activity `RunnerActivity`. |
 | Resolution | 900 x 1600 portrait. At 1080 x 1920 every template fails and the bot reports "game not running". |
 | Game language | English |
 | Game version (wiki) | v2.2.51 |
@@ -216,6 +216,20 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Item bag counts render at sub-pixel offsets: a second and third '4' and a
   second '2' were needed (`images/items/digits/`).
 
+### BlueStacks memory leak (2026-11-29, Windows event log and process reads)
+- Windows System log event 2004 ("low virtual memory condition"): 36 events on
+  2026-11-29 between about 11:00 and 12:10, HD-Player.exe (PID 570740) at
+  234.9-235.5 GB; Code.exe and Discord.exe under 1.5 GB. The VM later shut
+  down ("unhandled exception", user), and Wallpaper Engine crashed (user).
+- The new HD-Player (started 13:24) had 10.2 GB private memory at 14:08 and
+  10.6 GB at about 14:34, so most of the first 10 GB is probably the start
+  allocation; the leak rate is not measured yet (the emulator restart worker
+  logs uptime and private memory at TXT level every check).
+- Non-elevated processes get PROCESS_TERMINATE and
+  PROCESS_QUERY_LIMITED_INFORMATION on HD-Player, but not its command line
+  (WMI CommandLine and Get-Process Path are empty). The instance is found by
+  the PID that listens on the ADB port in `netstat -ano`.
+
 ### Bombs
 - Bomb panel toggle at about (816, 1302). Selected bomb shows its recharge timer; counts show at the icon (yellow `5` observed when full; the cap was 5 for all four bombs).
 - Holding **Fire** fires rapidly; a tap fires one charge.
@@ -302,6 +316,18 @@ Pitfalls:
   the threshold) before using it.
 
 ## Open Items
+
+- Emulator restart (2026-11-29, off): no live restart yet (user decides when).
+  To check on the first one: `[EMULATOR] taskkill PID ...` succeeds, whether
+  `--cmd launchApp --package` starts the game by itself (else `game not in
+  front -> launched`), boot time (`Android booted after Ns`), and the saved
+  frame in `temp/emulator_restart/`. Popups after the relaunch (offline
+  earnings or similar) are not handled: the notices feature is off locally and
+  its templates only cover level and shard notices; build a template from the
+  saved frame if one appears. Measure the leak rate from the `[EMULATOR] PID
+  ...` lines and adjust `EMULATOR_RESTART_MEMORY_GB` / `_INTERVAL_H`. Not
+  built: starting BlueStacks when no HD-Player listens on the port at all
+  (crashed emulator); the worker only logs that case.
 
 - Smart Craft speed (2026-11-27, needs a restart): check that "list position
   unknown" is rare, "buy pass skipped (nothing affordable)" appears, rounds

@@ -8,7 +8,7 @@ function harness(){
   function element(){return {textContent:'',style:{},dataset:{},title:'',writes:0,
     classList:{add(){}},setAttribute(k,v){this[k]=v;},
     querySelector(s){return this.nodes?.[s]||null;},
-    set innerHTML(v){this.writes++;this.nodes={'.scan-time':element(),'.scan-fill':element()};}};}
+    set innerHTML(v){this.writes++;this.lastHtml=v;this.nodes={'.scan-time':element(),'.scan-fill':element()};}};}
   const context=vm.createContext({fmtSec:s=>s+'s',document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   return {elements,status:data=>context.updateStatus(data),update:(data,options)=>context.updateScanCountdown('timer',data,options)};
@@ -81,4 +81,19 @@ test('pause button shows pause, pausing while an action runs, then paused/resume
   assert.match(btn().textContent,/Pausing/);assert.equal(btn().classList.contains('on'),true);
   context.updateButtons({automation_paused:true,action_lock:{locked:false}});
   assert.match(btn().textContent,/Paused .* Resume/);
+});
+
+test('emulator tile shows usage, restarting and off, with limits and last result in the tooltip',()=>{
+  const h=harness(),scan={enabled:true,next_check_ts:500,next_check_remaining:60};
+  const emu={...scan,restarting:false,restarts:2,uptime_h:3.5,private_gb:12.4,limit_h:6,limit_gb:40,
+    status:'PID 1: up 3.5 h, private 12.4 GB',last_result:'ok (uptime 6.0 h >= 6 h): game running after 52s'};
+  h.status({emulator:emu});
+  const value=h.elements.get('s-emulator-val'),tile=h.elements.get('s-emulator');
+  assert.match(value.lastHtml,/3.5 h · 12.4 GB.*2x/);
+  assert.match(tile.title,/Restart at 6 h or 40 GB/);
+  assert.match(tile.title,/Last restart: ok/);
+  h.status({emulator:{...emu,restarting:true}});
+  assert.match(value.lastHtml||'',/Restarting/);
+  h.status({emulator:{...emu,enabled:false}});
+  assert.match(value.lastHtml||'',/Off/);
 });

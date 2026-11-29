@@ -10,6 +10,54 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-11-29
+
+### Optional periodic BlueStacks restart (`COMMIT_EMU`)
+- Problem (user): BlueStacks (`HD-Player.exe`) leaks memory over many hours.
+  Windows logged 36 low-virtual-memory warnings on 2026-11-29 naming
+  HD-Player at about 235 GB (event 2004, System log); the Android VM then shut
+  itself down, and Wallpaper Engine crashed during one of those periods.
+- New `features/emulator_restart.py` worker, started from `bot_app.run()`,
+  armed from `EMULATOR_RESTART_ENABLED` (default off). Every
+  `EMULATOR_RESTART_CHECK_S` (300 s), without the action lock, it finds the
+  HD-Player that listens on the bot's ADB port (`netstat -ano`; only that
+  instance is touched, `taskkill /IM` would end every BlueStacks instance) and
+  reads its uptime and private memory with ctypes. When the uptime reaches
+  `EMULATOR_RESTART_INTERVAL_H` (6) or private memory reaches
+  `EMULATOR_RESTART_MEMORY_GB` (40), it waits for the action lock (listed in
+  `state.workflows_waiting`, so Smart Craft yields; at most 15 min, then the
+  next check), holds it for the whole restart and runs: adb disconnect ->
+  `taskkill /PID <pid> /F` -> wait until gone -> `HD-Player.exe --instance
+  <EMULATOR_INSTANCE> --cmd launchApp --package <EMULATOR_GAME_PACKAGE>` ->
+  poll `adb connect` + `sys.boot_completed` -> `monkey` launch when the game
+  is not in front -> the game must be seen on a fresh screenshot within
+  `EMULATOR_BOOT_TIMEOUT_S` (180 s). The first frame is saved to
+  `temp/emulator_restart/`. One retry after 60 s; a second failure switches
+  the feature off until the next bot start. Pause after current postpones a
+  restart (checked before and after waiting for the lock).
+- While `state.emulator_restarting` is set, `is_game_running()` returns False
+  without a capture, so the features without the lock skip quietly instead
+  of retrying ADB.
+- Dashboard: new "Emulator" tile (uptime and private memory, restart count,
+  "Restarting...", limits and last result in the tooltip) and an "Emulator
+  Restart" settings section; validation (instance and package restricted to
+  safe characters, path must be an absolute .exe), saved overrides applied at
+  startup.
+- Checked on this machine (read-only, nothing killed): the bot process is not
+  elevated, but OpenProcess with PROCESS_TERMINATE on HD-Player succeeds, so
+  taskkill will work; HD-Player's command line is not readable from that
+  level, hence the port lookup. Six BlueStacks instances are configured; the
+  bot uses Pie64 on `127.0.0.1:5555` (PID matched via netstat). The worker's
+  own lookup read uptime 1.2 h and 10.6 GB private memory (10.2 GB 26 min
+  earlier). The BlueStacks shortcut confirms `--instance Pie64`; the
+  `--cmd launchApp --package` part is not confirmed, the monkey fallback
+  covers it.
+- Verified: 393 Python tests (21 new in `tests/test_emulator_restart.py`:
+  lookup, limits, lock and pause handling, kill/start/boot/launch sequence,
+  boot and game timeouts, failed kill, retry then disable, settings) and 28
+  JavaScript tests (new emulator tile test). Not run live: no restart has been
+  performed (user: not until they say so); the feature is off locally.
+
 ## 2026-11-27
 
 ### Smart Craft: fewer list walks, reliable list positions, timing experiment (`9cc0781`)

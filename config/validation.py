@@ -5,6 +5,7 @@ Optional workflow fields keep the editor's existing null/blank defaults.
 """
 import math
 import copy
+import re
 from pathlib import PurePosixPath
 
 
@@ -82,6 +83,23 @@ def optional(check):
         if value is not None and value != "":
             check(value, path)
     return validate
+
+
+def pattern(regex):
+    """A string matching `regex` completely (values passed to commands)."""
+    compiled = re.compile(regex)
+
+    def check(value, path):
+        if not isinstance(value, str) or not compiled.fullmatch(value):
+            _error(path, f"expected text matching {regex}")
+    return check
+
+
+def exe_path(value, path):
+    """An absolute Windows path to an .exe file."""
+    if (not isinstance(value, str) or "\x00" in value or '"' in value
+            or not re.fullmatch(r"[A-Za-z]:[\\/].+\.exe", value, re.IGNORECASE)):
+        _error(path, "expected an absolute path to an .exe file")
 
 
 # Item keys of features/items.py (kept here so validation does not import cv2;
@@ -163,6 +181,14 @@ SETTINGS = {
         roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
+    "emulator": {"EMULATOR_RESTART_ENABLED": boolean,
+                 "EMULATOR_RESTART_INTERVAL_H": number(1, 168),
+                 "EMULATOR_RESTART_MEMORY_GB": number(2, 1024),
+                 "EMULATOR_RESTART_CHECK_S": number(30, 3600),
+                 "EMULATOR_HD_PLAYER_PATH": exe_path,
+                 "EMULATOR_INSTANCE": pattern(r"[A-Za-z0-9_]{1,40}"),
+                 "EMULATOR_GAME_PACKAGE": pattern(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+"),
+                 "EMULATOR_BOOT_TIMEOUT_S": number(60, 900)},
     "items": {"ITEMS_ENABLED": boolean, "ITEMS_CHECK_INTERVAL_S": number(10, 3600),
               "ITEMS_KEEP_RUNNING": item_list, "ITEMS_RESERVE": number(0, 100000, integer=True),
               "ITEMS_STRAWBERRIES_WHEN_UNCAPPED": boolean, "ITEMS_USE_BLUE_COW": boolean,

@@ -257,6 +257,10 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if key.startswith("ITEMS_"):
             settings_globals[key] = value
 
+    for key, value in overrides.get("emulator", {}).items():
+        if key.startswith("EMULATOR_"):
+            settings_globals[key] = value
+
     sd = overrides.get("startup_defaults", {})
     if "SMART_CRAFT_ENABLED" in sd:
         settings_globals["SMART_CRAFT_ENABLED"] = bool(sd["SMART_CRAFT_ENABLED"])
