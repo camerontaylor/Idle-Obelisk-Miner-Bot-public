@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-11-29
 
-### Optional periodic BlueStacks restart (`COMMIT_EMU`)
+### Optional periodic BlueStacks restart (`b74954a`)
 - Problem (user): BlueStacks (`HD-Player.exe`) leaks memory over many hours.
   Windows logged 36 low-virtual-memory warnings on 2026-11-29 naming
   HD-Player at about 235 GB (event 2004, System log); the Android VM then shut
