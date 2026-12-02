@@ -843,7 +843,9 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     `strict_order` the step ends at the first row that cannot be bought yet
     (locked or unaffordable), so rows further down never spend the balance a
     higher row is waiting for. Scroll the list to the top first. Never fails;
-    last_step_ok is true when anything was bought."""
+    last_step_ok is true when every entry was handled (no strict stop, end of
+    list or missing screenshot), so a following `if last_step_ok` can run a
+    lower-priority pass."""
     global _last_click_template_missed
 
     def tpl(name):
@@ -922,7 +924,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
         img = None
     tail = f"; stopped: {stop}" if stop else ""
     _log_step(f"[WF] buy_rows: {taps} purchase(s), {scrolls} scroll(s){tail}", wf)
-    if not taps:
+    if stop or _cancelled():
         _last_click_template_missed = True
     return True
 
@@ -1472,6 +1474,21 @@ def manual_trigger(slug: str):
         _manual_queue.append(slug)
     _wake_evt.set()
     _log(f"[WORKFLOWS] manual '{slug}' queued")
+
+
+def queue_run(slug: str) -> bool:
+    """Queue a run for another feature (e.g. Founders after a claim). Unlike
+    manual_trigger it also queues while a workflow is running (the run waits
+    its turn) and drops duplicates; ignored while the master switch is off or
+    for an unknown slug. Helper (inactive) workflows are allowed."""
+    if not state.workflows_master_enabled or slug not in cfg_wf.WORKFLOWS:
+        return False
+    with _manual_lock:
+        if slug not in _manual_queue:
+            _manual_queue.append(slug)
+    _wake_evt.set()
+    _log(f"[WORKFLOWS] '{slug}' queued by a feature")
+    return True
 
 
 def reload_workflows():

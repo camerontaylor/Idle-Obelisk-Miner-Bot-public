@@ -103,7 +103,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_buy': {
-        'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Vein Income Multiplier, Golden Vein Chance and Base Game Speed in that priority, buying one level of each row in between to unlock them',
+        'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 300,
@@ -128,7 +128,7 @@ WORKFLOWS = {
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
              'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
              'count_interval_s': 0.3, 'sleep_after': 1.0},
-            {'type': 'buy_rows', 'note': 'rows in on-screen order; @unlock rows get one level only to open the next row; strict: a priority row that is not affordable yet keeps the balance',
+            {'type': 'buy_rows', 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
              'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
                           'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
@@ -141,16 +141,30 @@ WORKFLOWS = {
                           'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
                           'menu/this_prestige/contracts/ore_sell_price_tpl@unlock, '
-                          'menu/this_prestige/contracts/vein_income_tpl, '
+                          'menu/this_prestige/contracts/vein_income_tpl@unlock, '
                           'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
-                          'menu/this_prestige/contracts/golden_vein_chance_tpl, '
+                          'menu/this_prestige/contracts/golden_vein_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/super_star_spawn_tpl@unlock, '
                           'menu/this_prestige/contracts/base_game_speed_tpl',
              'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
              'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
              'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
              'strict_order': True},
+            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+             'note': 'pass 2 only when pass 1 finished (Base Game Speed maxed): buy up the vein rows',
+             'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
+                 {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
+                  'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
+                  'count_interval_s': 0.3, 'sleep_after': 1.0},
+                 {'type': 'buy_rows', 'note': 'vein rows (vein resources survive prestige)',
+                  'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
+                               'menu/this_prestige/contracts/golden_vein_chance_tpl',
+                  'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+                  'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+                  'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+                  'strict_order': True},
+             ]}]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
@@ -287,7 +301,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): Gem, Cherry, Battery, D20 three times, then Basic, Infinity, Chain',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): Battery (spends free Cherry charges), then Gem, Cherry, Battery, D20 three times, then Basic, Infinity, Chain',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -298,6 +312,14 @@ WORKFLOWS = {
         'name': 'Bomb-Rotation: fire',
         'order': 11,
         'steps': [
+            # Battery first: spends Cherry "next bomb is free" charges (from
+            # Founders claims, drone procs and some freebies; they turn the
+            # charge counts green) on refills instead of letting them sit.
+            {'type': 'click_template', 'note': 'select the Battery bomb (spends free Cherry charges)', 'template': 'bomb_interface/Battery_bomb_tpl',
+             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
             # Cherry makes the next bombs free, Battery refills two random bombs
             # per charge and D20 has a 5% chance to refill 43 charges, so each
             # pass refills about half of the previous one (66 -> 26 -> 12 Gem
@@ -320,6 +342,46 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+        ],
+    },
+    'bomb_spend_cherry': {
+        'description': 'Fire All Battery bombs to spend free Cherry charges (queued by Founders after a claim); opens and closes the bomb panel only when it was closed',
+        'enabled_default': False,
+        'inactive': True,
+        'interval_s': 600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Bombs: spend Cherry charges',
+        'order': 13,
+        'steps': [
+            {'type': 'click_template', 'note': 'close a menu left open (it hides the bomb panel)',
+             'template': 'menu/close_menu_tpl', 'roi': [405, 1471, 658, 1546], 'threshold': 0.9,
+             'optional': True, 'sleep_after': 0.8},
+            {'type': 'if', 'on_missing_template': 'false',
+             'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/bombinterface_closed_tpl',
+                                         'roi': [740, 1206, 893, 1469], 'threshold': 0.85},
+                           'steps': [
+                               {'type': 'click_template', 'note': 'open the bomb panel (cauldron)',
+                                'template': 'bomb_interface/bombinterface_closed_tpl', 'roi': [740, 1206, 893, 1469],
+                                'threshold': 0.85, 'sleep_after': 1.0},
+                               {'type': 'click_template', 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+                                'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                               {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                                'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                                'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+                               {'type': 'click_template', 'note': 'close the bomb panel again',
+                                'template': 'bomb_interface/bombinterface_opened_tpl', 'roi': [740, 1206, 893, 1469],
+                                'threshold': 0.85, 'optional': True, 'sleep_after': 0.3},
+                           ]}],
+             'else_steps': [
+                 {'type': 'click_template', 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]},
         ],
     },
     'bomb_gem_chain': {

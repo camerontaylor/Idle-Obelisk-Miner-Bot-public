@@ -170,6 +170,24 @@ class BuyRowsTest(unittest.TestCase):
         taps, logs = self.run_step(["contracts_after_prestige_locked.png"], ["super_crit_chance_tpl"])
         self.assertEqual(taps, [])
         self.assertIn("locked", logs[-1])
+        self.assertTrue(workflows._last_click_template_missed)  # gates the lower-priority pass
+
+    def test_finished_pass_reports_ok(self):
+        workflows._last_click_template_missed = False
+        self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
+        self.assertFalse(workflows._last_click_template_missed)
+
+
+class QueueRunTest(unittest.TestCase):
+    def test_queues_while_busy_without_duplicates(self):
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "workflows_running", "craft_and_buy", create=True), \
+                patch.object(workflows, "_manual_queue", []) as queue, \
+                patch.object(workflows, "_log", lambda *a, **k: None):
+            self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
+            self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
+            self.assertFalse(workflows.queue_run("no_such_workflow"))
+            self.assertEqual(queue, ["bomb_spend_cherry"])
 
 
 class FoundersColourTest(unittest.TestCase):

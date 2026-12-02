@@ -112,6 +112,21 @@ def _find_bundle(force_fresh=False):
     return match
 
 
+# Workflow queued after a successful claim: a Founders reward includes free
+# Cherry charges ("next bomb is free"), which a Battery Fire All spends on
+# refills. Remove or disable this workflow to skip it.
+FOLLOWUP_WORKFLOW = "bomb_spend_cherry"
+
+
+def _queue_followup():
+    try:
+        from features import workflows
+        if workflows.queue_run(FOLLOWUP_WORKFLOW):
+            _log(f"[FOUNDERS] queued '{FOLLOWUP_WORKFLOW}' to spend the claimed Cherry charges")
+    except Exception as exc:  # never let the follow-up break a claim
+        _log(f"[FOUNDERS] could not queue '{FOLLOWUP_WORKFLOW}': {exc}")
+
+
 def _run_scan_cycle(match=None, cancelled=lambda: False) -> bool:
     """Check for the founders lootbox and tap it if present. Returns True if clicked."""
     global _detected_generation
@@ -146,6 +161,7 @@ def _run_scan_cycle(match=None, cancelled=lambda: False) -> bool:
         return False
     state.founders_clicked_count += 1
     state.founders_last_click_ts = time.time()
+    _queue_followup()
 
     return True
 

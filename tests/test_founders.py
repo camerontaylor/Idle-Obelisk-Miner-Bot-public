@@ -124,6 +124,7 @@ class FeatureTests(unittest.TestCase):
         self.feature.s = self.settings
         self.feature.state = self.state
         self.feature.time = types.SimpleNamespace(sleep=Mock(), time=lambda: 100.0)
+        self.feature._queue_followup = Mock()
 
     def test_claim_is_one_click_without_delay_or_popup_with_lootbug_disabled(self):
         self.feature.find_template.side_effect = [
@@ -141,11 +142,19 @@ class FeatureTests(unittest.TestCase):
         self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True, color=True)
         self.feature.time.sleep.assert_not_called()
 
+    def test_claim_queues_the_cherry_follow_up_once_per_tap(self):
+        self.feature.find_template.side_effect = [
+            {"found": True, "score": 0.99, "cx": 21, "cy": 22},
+            {"found": False, "score": 0.1}]
+        self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.feature._queue_followup.assert_called_once_with()
+
     def test_no_detection_does_not_click_or_count(self):
         self.feature.find_template.return_value = {"found": False, "score": 0.1}
         self.assertFalse(self.feature._run_scan_cycle())
         self.feature.tap.assert_not_called()
         self.assertEqual(self.state.founders_clicked_count, 0)
+        self.feature._queue_followup.assert_not_called()
 
     def test_missing_shared_cache_captures_only_own_slot(self):
         self.feature.get_cached_screen.return_value = (None, 0, 0)
