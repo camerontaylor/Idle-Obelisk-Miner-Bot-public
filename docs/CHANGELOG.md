@@ -69,7 +69,7 @@ AidanP771 fork is not writable from this account.
   steps hit, page closed), Freebies closes the Store (`tap close-menu`),
   Lootbug taps and buys.
 
-### PP buying keeps going while the balance drops (this commit)
+### PP buying keeps going while the balance drops (`0f30b81`)
 - Second automatic prestige (23:16:13, level 129 after 23.9 min) bought 4 PP
   upgrades, but stopped on the first button after three taps ("stays lit"):
   it stays affordable after each purchase (most likely Summon Artifact, PP
