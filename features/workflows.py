@@ -687,6 +687,114 @@ def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
     return True
 
 
+def _cancelled() -> bool:
+    return _cancel_evt.is_set() or _stop_evt.is_set()
+
+
+def _step_event_collect(step: dict, wf: dict) -> bool:
+    """Tap the ores on the event's Fight page (features/event_collect.py).
+    Fails when the Fight page is not visible; with `optional` it is skipped
+    instead (last_step_failed is then true)."""
+    global _last_click_template_missed
+    from features import event_collect
+
+    def _opt(key, default):
+        v = step.get(key)
+        return default if v in (None, "") else v
+
+    ok, held = event_collect.collect(
+        hold_ms=int(_opt("hold_ms", 500)), max_passes=int(_opt("max_passes", 6)),
+        max_seconds=float(_opt("max_seconds", 45.0)), threshold=float(_opt("threshold", 0.3)),
+        cancelled=_cancelled, log=lambda m: _log_step(f"[WF] {m}", wf))
+    if ok:
+        return True
+    if bool(step.get("optional", False)):
+        _last_click_template_missed = True
+        return True
+    return False
+
+
+def _step_prestige_check(step: dict, wf: dict) -> bool:
+    """Decide whether a prestige pays off now (features/run_tracker.py).
+    Never fails: last_step_ok is true when a prestige is due."""
+    global _last_click_template_missed
+    from features import run_tracker
+
+    def _opt(key, default):
+        v = step.get(key)
+        return default if v in (None, "") else float(v)
+
+    due, why = run_tracker.prestige_due(
+        min_level=int(_opt("min_level", 50)), ratio=_opt("ratio", 0.08),
+        min_run_s=_opt("min_run_s", 600.0), min_stall_s=_opt("min_stall_s", 120.0),
+        max_stall_s=_opt("max_stall_s", 1800.0))
+    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+    if not due:
+        _last_click_template_missed = True
+    return True
+
+
+def _step_mark_prestige(step: dict, wf: dict) -> bool:
+    """Tell the run tracker that a prestige just happened (new run)."""
+    from features import run_tracker
+    run_tracker.mark_prestige()
+    _log_step("[WF] mark_prestige: new run started", wf)
+    return True
+
+
+def _lit_buttons(img_bgr, roi, min_red):
+    """Centres of bright red (affordable) buttons inside roi, top to bottom.
+    Lit buy buttons are about BGR (42, 30, 166), unaffordable ones (21, 15, 83)
+    (Prestige page and Upgrades list, 2026-12-02)."""
+    x1, y1, x2, y2 = (int(v) for v in roi)
+    area = img_bgr[y1:y2, x1:x2].astype(int)
+    b, g, r = area[..., 0], area[..., 1], area[..., 2]
+    mask = ((r >= min_red) & (g < 80) & (b < 90) & (r > g + 80)).astype(np.uint8)
+    count, _labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    found = []
+    for i in range(1, count):
+        x, y, w, h, a = stats[i]
+        if w >= 60 and h >= 35 and a >= 1500:
+            found.append((int(cents[i][0]) + x1, int(cents[i][1]) + y1))
+    return sorted(found, key=lambda p: p[1])
+
+
+def _step_tap_lit_buttons(step: dict, wf: dict) -> bool:
+    """Tap bright red (affordable) buttons inside `roi`, one per fresh
+    screenshot, until none is left, `max_taps` is reached, or the same
+    button stays lit after three taps. Never fails; last_step_ok is true when
+    at least one button was tapped."""
+    global _last_click_template_missed
+    roi = [int(v) for v in step.get("roi") or (0, 0, 900, 1600)]
+    max_taps = int(step.get("max_taps") or 10)
+    min_red = int(step.get("min_red") or 130)
+    wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
+    taps, same = 0, {}
+    while taps < max_taps and not _cancelled():
+        img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"),
+                               max_age=0.0, force=True, color=True)
+        if img is None:
+            break
+        lit = _lit_buttons(img, roi, min_red)
+        if not lit:
+            break
+        x, y = lit[0]
+        key = (x // 20, y // 20)
+        same[key] = same.get(key, 0) + 1
+        if same[key] > 3:
+            _log_step(f"[WF] tap_lit_buttons: button at ({x},{y}) stays lit -> stopping", wf)
+            break
+        _log_step(f"[WF] tap_lit_buttons: lit button at ({x},{y}) -> tap", wf)
+        if not tap(x, y, jitter=4):
+            break
+        taps += 1
+        _interruptible_sleep(wait_s)
+    _log_step(f"[WF] tap_lit_buttons: {taps} tap(s) in roi {roi}", wf)
+    if not taps:
+        _last_click_template_missed = True
+    return True
+
+
 _STEP_EXECUTORS = {
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
@@ -701,6 +809,10 @@ _STEP_EXECUTORS = {
     "rainbow_check": _step_rainbow_check,
     "call_workflow": _step_call_workflow,
     "hold_and_wiggle": _step_hold_and_wiggle,
+    "event_collect": _step_event_collect,
+    "prestige_check": _step_prestige_check,
+    "mark_prestige": _step_mark_prestige,
+    "tap_lit_buttons": _step_tap_lit_buttons,
 }
 
 

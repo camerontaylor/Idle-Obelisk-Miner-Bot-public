@@ -41,6 +41,10 @@ const STEP_TYPES = [
   {value:'rainbow_check',   label:'Rainbow Floor Check'},
   {value:'call_workflow',   label:'Call Workflow'},
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
+  {value:'event_collect',   label:'Event: Collect Ores'},
+  {value:'prestige_check',  label:'Prestige Check (run timing)'},
+  {value:'mark_prestige',   label:'Mark Prestige (new run)'},
+  {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
 ];
 
 const STEP_FIELDS = {
@@ -117,6 +121,31 @@ const STEP_FIELDS = {
     {k:'items',               label:'Items',                          type:'text', hint:'Comma-separated: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit. Each is used when held above Reserve and its buff is not running. Needs ITEMS_ENABLED.'},
     {k:'reserve',             label:'Reserve',                        type:'num', step:1, hint:'Keep at least this many of each item (0 = use the last one).'},
     {k:'cooldown_key',        label:'Cooldown Key',                   type:'text', hint:'Optional. An Item Cooldown step with the same key blocks this step for a while.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'event_collect': [
+    {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'Press duration on each occupied slot; holding keeps hitting the ore (a bag breaks in about 0.5 s).'},
+    {k:'max_passes',          label:'Max Passes',                     type:'num', step:1, hint:'Fresh-screenshot passes over the occupied slots.'},
+    {k:'max_seconds',         label:'Max Seconds',                    type:'num', step:5},
+    {k:'threshold',           label:'Occupied Threshold',             type:'num', step:0.05, hint:'Share of a slot box that is not snow (occupied 0.49-0.64, empty below 0.1).'},
+    {k:'optional',            label:'Optional (no fail if missing)',  type:'bool', hint:'When the event Fight page is not visible, skip instead of aborting.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'prestige_check': [
+    {k:'min_level',           label:'Min Level',                      type:'num', step:1},
+    {k:'ratio',               label:'Stall Ratio',                    type:'num', step:0.01, hint:'Due when the time since the last level-up exceeds Ratio x run time (ln 1.084 = 0.081 maximises PP per hour).'},
+    {k:'min_run_s',           label:'Min Run (s)',                    type:'num', step:60},
+    {k:'min_stall_s',         label:'Min Stall (s)',                  type:'num', step:30, hint:'Never due sooner than this after a level-up (level scans run every 60 s).'},
+    {k:'max_stall_s',         label:'Max Stall (s)',                  type:'num', step:60, hint:'Always due after this long without a level-up.'},
+  ],
+  'mark_prestige': [
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'tap_lit_buttons': [
+    {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
+    {k:'max_taps',            label:'Max Taps',                       type:'num', step:1},
+    {k:'min_red',             label:'Min Red',                        type:'num', step:5, hint:'Lit buttons are about red 166, unaffordable ones 83.'},
+    {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'item_cooldown': [

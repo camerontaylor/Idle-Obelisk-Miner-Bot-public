@@ -1,0 +1,198 @@
+# features/run_tracker.py - Prestige run tracking and prestige timing
+"""
+Tracks the current prestige run from level-detection readings and decides
+when a prestige pays off.
+
+Why level is enough: the game's Prestige Points gain depends only on the
+level reached in the run (wiki, Prestige page, read 2026-12-02):
+
+    PP = 12 * 1.084 ** (level - 10) * PP gain multiplier      (level < 200)
+
+So each level adds about 8.1 % (ln 1.084 = 0.0807) to the gain. PP per hour
+of play is maximised by prestiging once the marginal gain rate drops below
+the run's average rate:
+
+    d(PP)/dt < PP / T   <=>   time per level > ln(1.084) * T
+
+where T is the run time so far. The time since the last level-up is a lower
+bound for the current level's duration, so a prestige is due once
+
+    stall >= max(min_stall_s, ratio * T)         (ratio defaults to 0.08)
+
+or once the stall exceeds max_stall_s (level cap or a stuck run).
+
+Readings are median-filtered over three scans so that a single misread
+neither looks like a level-up nor like a prestige. A prestige is noticed
+either explicitly (`mark_prestige`, called by the prestige workflow after
+its Confirm tap) or from a confirmed level drop (manual prestiges).
+
+State persists in temp/run_tracker.json so a bot restart keeps the run.
+"""
+import math
+import threading
+import time
+
+import config.app_state as state
+import config.settings as s
+from config.json_store import atomic_write_json, read_json
+from core.file_logger import bot_log
+
+_LOCK = threading.Lock()
+_DROP_LEVELS = 5            # filtered level this far below the run's best = new run
+_PP_GROWTH = 1.084          # PP growth per level (wiki)
+
+_run = {
+    "run_start_ts": 0.0,     # start of the current run (0 = unknown)
+    "best_level": 0,         # highest filtered level of this run
+    "last_levelup_ts": 0.0,  # when best_level was first seen
+    "levelups": [],          # [[ts, level], ...] of this run (for tuning and logs)
+}
+_readings = []               # last raw readings (level) for the median filter
+_loaded = False
+
+
+def _path():
+    return s.TEMP_DIR / "run_tracker.json"
+
+
+def _log(msg):
+    bot_log(msg, getattr(s, "RUN_TRACKER_LOG_LEVEL", "FULL"))
+
+
+def _load():
+    global _loaded
+    if _loaded:
+        return
+    _loaded = True
+    try:
+        data = read_json(_path())
+    except Exception:
+        data = None
+    if isinstance(data, dict):
+        for key in _run:
+            if key in data:
+                _run[key] = data[key]
+
+
+def _save():
+    try:
+        s.TEMP_DIR.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(_path(), _run)
+    except Exception as exc:
+        _log(f"[RUN] could not save run state: {type(exc).__name__}: {exc}")
+
+
+def _base_pp_per_hour(level, seconds):
+    """PP per hour without the account's multiplier (only for comparing runs)."""
+    if seconds <= 0 or level < 20:
+        return 0.0
+    return 12 * _PP_GROWTH ** (level - 10) / (seconds / 3600.0)
+
+
+def _summary(now):
+    start = float(_run["run_start_ts"] or 0)
+    if not start or not _run["best_level"]:
+        return "previous run unknown"
+    dur = now - start
+    return (f"previous run: best level {_run['best_level']} after {dur / 60:.1f} min "
+            f"(base PP/h {_base_pp_per_hour(_run['best_level'], dur):.3g})")
+
+
+def _start_run(ts, reason, level=0):
+    now = time.time()
+    _log(f"[RUN] new run ({reason}); {_summary(now)}")
+    _run["run_start_ts"] = ts
+    _run["best_level"] = int(level)
+    _run["last_levelup_ts"] = ts
+    _run["levelups"] = [[ts, int(level)]] if level else []
+    _save()
+
+
+def note_level(level, ts=None):
+    """Feed one level-detection reading (called by features/detect_level.py)."""
+    if level is None:
+        return
+    ts = float(ts or time.time())
+    with _LOCK:
+        _load()
+        _readings.append(int(level))
+        del _readings[:-3]
+        if len(_readings) < 3:
+            if not _run["run_start_ts"]:
+                # First ever reading: the run start is unknown; count from now.
+                _start_run(ts, "first reading, start unknown", level)
+            return
+        filtered = sorted(_readings)[1]
+        best = int(_run["best_level"] or 0)
+        if not _run["run_start_ts"]:
+            _start_run(ts, "first reading, start unknown", filtered)
+        elif best and filtered < best - _DROP_LEVELS:
+            _start_run(ts, f"level dropped {best} -> {filtered}", filtered)
+        elif filtered > best:
+            _run["best_level"] = filtered
+            _run["last_levelup_ts"] = ts
+            _run["levelups"].append([ts, filtered])
+            del _run["levelups"][:-400]
+            _save()
+
+
+def mark_prestige():
+    """The bot just pressed Confirm on the Prestige page."""
+    with _LOCK:
+        _load()
+        _readings.clear()
+        _start_run(time.time(), "prestige confirmed by workflow")
+
+
+def snapshot():
+    with _LOCK:
+        _load()
+        now = time.time()
+        start = float(_run["run_start_ts"] or 0)
+        last = float(_run["last_levelup_ts"] or 0)
+        return {
+            "run_s": (now - start) if start else None,
+            "best_level": int(_run["best_level"] or 0),
+            "stall_s": (now - last) if last else None,
+        }
+
+
+def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
+                 max_stall_s=1800.0, now=None):
+    """Return (due: bool, reason: str)."""
+    with _LOCK:
+        _load()
+        now = float(now or time.time())
+        start = float(_run["run_start_ts"] or 0)
+        best = int(_run["best_level"] or 0)
+        last = float(_run["last_levelup_ts"] or 0)
+        if not start or not last:
+            return False, "run not tracked yet"
+        reading_age = now - float(getattr(state, "current_level_ts", 0.0) or 0.0)
+        max_age = 3 * float(getattr(s, "DETECT_LEVEL_INTERVAL_S", 60.0)) + 30
+        if getattr(state, "current_level", None) is None or reading_age > max_age:
+            return False, f"no recent level reading ({reading_age:.0f}s old)"
+        run_s, stall = now - start, now - last
+        need = max(float(min_stall_s), float(ratio) * run_s)
+        info = (f"level {best}, run {run_s / 60:.1f} min, no level-up for {stall / 60:.1f} min "
+                f"(threshold {need / 60:.1f} min)")
+        if best < int(min_level):
+            return False, f"{info}; below min level {min_level}"
+        if run_s < float(min_run_s):
+            return False, f"{info}; run shorter than {float(min_run_s) / 60:.0f} min"
+        if stall >= need:
+            return True, f"{info}; marginal PP rate below the run average"
+        if stall >= float(max_stall_s):
+            return True, f"{info}; stalled longer than {float(max_stall_s) / 60:.0f} min"
+        return False, info
+
+
+def reset_for_tests():
+    global _loaded
+    with _LOCK:
+        _loaded = True
+        _readings.clear()
+        _run.update({"run_start_ts": 0.0, "best_level": 0, "last_levelup_ts": 0.0, "levelups": []})
+
+
+PP_GROWTH_LOG = math.log(_PP_GROWTH)

@@ -177,6 +177,11 @@ def _run_cycle():
     state.current_level_ts = time.time()
     state.detect_level_last_error = ""
     _log(f"[LEVEL] Level scanned - current {level}")
+    try:
+        from features import run_tracker
+        run_tracker.note_level(level, state.current_level_ts)
+    except Exception as e:
+        _log(f"[LEVEL] run tracker update failed: {type(e).__name__}: {e}")
     return True
 
 

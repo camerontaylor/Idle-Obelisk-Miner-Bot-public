@@ -205,6 +205,9 @@ function _defaultStep(type){
   if(type==='read_number')     Object.assign(s, {roi:[0,0,900,1600], key:'value', expect:'store', optional:false, use_prev_screenshot:false});
   if(type==='rainbow_check')   Object.assign(s, {roi:[115,269,813,1041], sat_min:180, val_min:150, min_sat_pixels:40000, min_hue_buckets:5, min_pixels_per_bucket:200, hue_buckets:12, min_hue_entropy:1.5, optional:false, use_prev_screenshot:false});
   if(type==='call_workflow')   Object.assign(s, {target:''});
+  if(type==='event_collect')   Object.assign(s, {hold_ms:500, max_passes:6, max_seconds:45, threshold:0.3, optional:true});
+  if(type==='prestige_check')  Object.assign(s, {min_level:50, ratio:0.08, min_run_s:600, min_stall_s:120, max_stall_s:1800});
+  if(type==='tap_lit_buttons') Object.assign(s, {roi:[640,150,870,1465], max_taps:10, min_red:130, wait_s:0.7});
   if(type==='hold_and_wiggle') Object.assign(s, {roi:[123,247,768,1060], duration_s:5.0, step_ms:200, max_step_px:120});
   if(type==='if'){
     Object.assign(s, {

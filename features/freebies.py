@@ -58,6 +58,7 @@ _CLAIM_REL = (506, 55, 621, 125)     # Claim button sample box
 _CLAIM_TAP_REL = (563, 90)
 _CLAIM_LIT_MIN_GREEN = 0.4          # green share of the box: lit (packs banked) 0.76, dark red 0.0
 _MAX_BANKED = 2
+_CLOSE_FALLBACK_TPL = "workflows/menu/close_menu_tpl.png"   # 0.98 on every menu page (2026-12-02)
 _PAGE_WAIT_S = 3.0
 
 
@@ -270,8 +271,12 @@ def _close_menu(generation):
     if img is None:
         return False
     close_roi = tuple(getattr(s, "FREEBIES_CLOSE_ROI", (3, 1472, 898, 1547)))
-    close_tpl = getattr(s, "FREEBIES_CLOSE_TEMPLATE", "close_menu.png")
+    close_tpl = getattr(s, "FREEBIES_CLOSE_TEMPLATE", _CLOSE_FALLBACK_TPL)
     cm = _find(img, close_tpl, close_roi)
+    if not cm["found"] and close_tpl != _CLOSE_FALLBACK_TPL:
+        # The shipped close_menu.png scores about 0.66 on current game builds,
+        # which left the Store open after every visit (2026-12-02).
+        cm = _find(img, _CLOSE_FALLBACK_TPL, close_roi)
     if not cm["found"]:
         _log(f"[FREEBIES] close button NOT found (score={cm['score']:.3f}) -> menu stays open")
         return False
