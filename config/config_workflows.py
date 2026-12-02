@@ -116,8 +116,10 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'Event button on the mine HUD', 'template': 'event/event_button_tpl',
-             'roi': [780, 940, 900, 1120], 'threshold': 0.85, 'optional': True, 'sleep_after': 1.5},
+            {'type': 'click_template', 'note': 'Event button on the mine HUD: the template is the "Event" label, '
+                     'which does not react; the tap goes 50 px up onto the seasonal icon',
+             'template': 'event/event_button_tpl', 'roi': [780, 940, 900, 1120], 'threshold': 0.85,
+             'offset_x': 0, 'offset_y': -50, 'optional': True, 'sleep_after': 1.5},
             {'type': 'click_template', 'note': '"While you were away..." summary after time outside the event: tap anywhere closes it',
              'template': 'event/event_away_popup_tpl', 'roi': [250, 450, 700, 600], 'threshold': 0.85,
              'optional': True, 'sleep_after': 1.0},

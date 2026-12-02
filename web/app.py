@@ -277,6 +277,12 @@ def port_in_use(host, port) -> bool:
     """True when another process already listens on (host, port)."""
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if sys.platform != "win32":
+            # Without it, TIME_WAIT connections of the previous server block
+            # the test bind on macOS/Linux for up to a minute after a restart
+            # (the server itself sets it too). A live listener still fails.
+            # Not on Windows, where SO_REUSEADDR would allow binding over it.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind((host, port))
         except OSError:
