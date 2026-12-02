@@ -78,7 +78,7 @@ AidanP771 fork is not writable from this account.
 - Verified: unit test with synthetic frames; diff of the balance box 7.7
   after a live purchase, 0.0 between frames without one.
 
-### Lit-button shape filter (see git log)
+### Lit-button shape filter (`45aab9f`)
 - Third automatic prestige (23:48:09, level 132 after 31.7 min): the first
   pass tapped (748,656) twice without the PP balance changing and stopped.
   That "button" was the red Tier 2 artifact card around its green Maxed
