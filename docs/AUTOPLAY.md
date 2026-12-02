@@ -234,6 +234,17 @@ Coordinates are full-resolution screen pixels.
 
 ## Monitoring checklist
 
+A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
+(codex, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
+workspace of this worktree). A heartbeat on itself (`0 */3 * * *`,
+Australia/Sydney) runs this checklist; it may fix workflows, templates and
+code (commit, push to `fork/saturn-autoplay`, fast-forward the live
+checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
+and never stops the emulator, touches cloud saves or spends gems. Its
+reports stay in that session. Stop it by deleting the heartbeat and archiving
+the agent.
+
+
 `grep -v SCREENSHOT ~/repos/Idle-Obelisk-Miner-Bot/bot.log | tail -100`, or
 the dashboard log. Healthy signs:
 
