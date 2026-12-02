@@ -12,6 +12,53 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Bomb rotation, Contracts, Founders colour detection (`f2090a7`, `f2713ff`)
+- Problems (owner questions, then logs and live screenshots with automation
+  paused):
+  - **Founders** never claimed anything: the stock template is a close-up of
+    the crate at about twice its size on this screen and scored 0.65-0.66 on
+    real balloons (threshold 0.8); new crops from one balloon reached only
+    0.51-0.64 on another (the emblem spins, the straps move).
+  - **Bomb rotation**: earlier notes said it failed every run. Wrong: it fired
+    on many runs on 2026-12-02; it aborted only when it started while a menu
+    hid the panel. It was switched off on 2026-12-02 on the assumption that
+    the game's auto-fire covers bombs; the owner corrected that (auto-fire
+    fires one bomb on a slow timer, here the Exp Bomb).
+  - **Contracts** were never bought by the bot. They reset on prestige; the
+    owner bought them by hand in the 06:46 run, which reached level 141
+    instead of 128.
+  - My restarts had reset the owner's runtime Founders and Notices toggles.
+- Changes:
+  - `bomb_basic_rotation_all` on by default (600 s): close a leftover menu,
+    open the panel only if closed, three passes of Gem -> Cherry -> Battery
+    -> D20 with Fire All, then Basic, Infinity, Chain; helpers
+    `bomb_rotation_fire` and `bomb_gem_chain`.
+  - New step `buy_rows` (validation, editor fields, defaults) and workflow
+    `contracts_buy` (300 s): Complete, Buy 1, scroll to the top, unlock and
+    buy Exp Gain, Prestige Point Gain, Vein Income Multiplier, Golden Vein
+    Chance, Base Game Speed in strict order. 21 new templates under
+    `images/workflows/menu/this_prestige/contracts/`.
+  - `features/founders.py`: colour detector first (orange emblem ring with a
+    blue strap on each side), the configured template as fallback; colour
+    frames for the scan; the "not present" log line shows both scores.
+  - `craft_and_buy` every 300 s instead of 60 s (owner).
+- Verified: 409 Python and 28 JavaScript tests (new: `buy_rows` on five
+  Contracts frames, Founders colour on four frames). Colour detector over 258
+  saved frames: 1.00 on all 13 with a crate, 0.00 on the rest. Live: bomb
+  rotation 08:17 (46 s, every template 0.996-1.000, Gem 166 -> 0 by hand
+  before); manual crate tap claimed a Founders reward (20 gems and 10-min
+  boosts); `contracts_buy` 08:28 on a fresh run unlocked three rows, bought
+  Exp Gain 0 -> 6/6 and stopped at Crit Damage (unaffordable). The first
+  `contracts_buy` version (`f2090a7`) read the locked rows as "maxed" and
+  bought nothing; fixed in `f2713ff`.
+- Not yet verified: an automatic Founders claim (needs a balloon), Notices
+  (needs a notice), Prestige Point Gain and the World 2 rows being bought
+  once enough points accrue.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `startup_defaults`: `FOUNDERS_ENABLED`, `NOTICES_ENABLED` true (backup `~/scratch/user_settings.backup-20261203.json`) |
+
 ### Owner's fork, safe restarts, automation status list
 - Code now lives on the owner's fork
   <https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public>, branch

@@ -38,6 +38,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | Obelisk (main page section) | 30 s fights, 20 min cooldown, armor is subtracted from damage, damage carries over |
 | [Prestige](https://shminer.miraheze.org/wiki/Prestige) (re-read 2026-12-02 via a research summary, not verbatim) | PP = 12 x 1.084^(level - 10) x PP gain multiplier below level 200 (x (1 + 0.05 (level - 200)) above); depends only on the level reached. Basis of `prestige_check` ([AUTOPLAY.md](AUTOPLAY.md)). Level cap 30 + 5 per obelisk; XP past the cap does nothing. |
 | [Events](https://shminer.miraheze.org/wiki/Events) (read 2026-12-02 via a research summary) | Current event system since v2.2.61, every other month (December: Christmas). Event ores spawn beside the miner's path; tap or hold to mine; a field cap overwrites the oldest ore; gifts every ~2 h; snowflakes fall and can be tapped (Auto Catch upgrade). Grid layout not documented (measured, see AUTOPLAY.md). |
+| [Contracts](https://shminer.miraheze.org/wiki/Contracts) (read 2026-12-03, oldid 30728, "up to date (v2.2.61)"; first ~40k characters verbatim, the rest via a summary) | "Contract upgrades are not permanent; they will reset on Prestige." 10 points per contract; refunds (Respec) reset to max on prestige. Base max levels: Exp Gain 5, Prestige Point Gain 3, Vein Income 5, Golden Vein 5, Base Game Speed 10 (the game shows one more: 6, 4, 6, 6, 11). Nothing on the row unlock chain or the Complete button (seen in game). |
 | [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Craft](https://shminer.miraheze.org/wiki/Craft), [Progression Guide](https://shminer.miraheze.org/wiki/Progression_Guide), [Obelisk](https://shminer.miraheze.org/wiki/Obelisk) (2026-12-02, research summary) | Craft All exists; Buy All is not documented (measured in game: arm + confirm). Monuments: World 2 at obelisk 19, World 3 at 42. Obelisk HP and armor grow about 2.8x per level. |
 
 Wiki pages were last read 2026-11-23 (game v2.2.52 on the Prestige, Drones and
@@ -234,6 +235,11 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   the PID that listens on the ADB port in `netstat -ano`.
 
 ### Bombs
+- World 2 account on saturn (2026-12-03): 12 bombs in two rows, positions,
+  Fire All and the effect of each chain bomb in [AUTOPLAY.md](AUTOPLAY.md)
+  (Bomb panel). The game's auto-fire (green Stop) fires only the bomb in its
+  slot (Exp Bomb) on a slow timer (owner); the other bombs pile up to their
+  caps (900+) unless fired.
 - Bomb panel toggle at about (816, 1302). Selected bomb shows its recharge timer; counts show at the icon (yellow `5` observed when full; the cap was 5 for all four bombs).
 - Holding **Fire** fires rapidly; a tap fires one charge.
 - The panel shows each bomb's charge count; the Bomb Bear suit (maxed) fires a Basic bomb by itself when Basic is at max capacity, so Basic charges are not wasted.
@@ -321,10 +327,19 @@ Pitfalls:
 ## Open Items
 
 - Saturn / World 2 core loop (2026-12-02, [AUTOPLAY.md](AUTOPLAY.md)):
-  - PP upgrade buying after a prestige (four slow drags + `tap_lit_buttons`)
-    has not run live yet; the first automatic prestige (22:52) overshot with
-    fast flings and bought nothing. Watch for `tap_lit_buttons: N tap(s)`
-    with N > 0 when PP covers an upgrade.
+  - Contracts (2026-12-03): confirm that later `contracts_buy` runs unlock
+    up to and buy Prestige Point Gain, then the World 2 rows, as points
+    accrue; compare best level and base PP/h per run (`[RUN]` lines) with
+    the 127-129 before contracts. A row label hidden by the floating
+    Complete button would end the step with "end of list"; watch for it.
+  - Founders (2026-12-03): no automatic claim seen yet; expect `[FOUNDERS]
+    founders lootbox detected (score=1.000)`. How often balloons come is
+    unknown (one sat uncollected for at least 20 minutes on 2026-12-03).
+  - Notices (2026-12-03): on, but no notice has appeared since; its
+    templates come from another setup.
+  - Bomb rotation: if the bomb panel is ever switched to single Fire mode,
+    `fire_all_bomb_tpl` misses and the run aborts with the panel open; the
+    mode buttons at (525,1330) and (658,1328) were not explored.
   - Tune `prestige_check.ratio` with the `[RUN] ... base PP/h` lines (0.08
     is the theoretical optimum; post-prestige overhead is about 30 s).
   - Obelisk fights are not automated: obelisk 29 has 18.5t armor, pickaxe

@@ -144,7 +144,13 @@ lazy imports to avoid circular imports. Level detection writes
   (`founders`, `FOUNDERS_*`) provides separate scan interval, detection and click
   settings. Independent of the Lootbug switch; both still share
   `state.ingame_action_lock`.
-  Flow: detect `Founders/founders_bundle_tpl.png` and click once; immediately
+  Flow: detect the crate by colour (`_find_crate_by_color`: an orange emblem
+  ring of about 40 x 40 px with a blue strap on each side, inside
+  `FOUNDERS_DETECT_ROI`; score = weaker strap / 250 px, found at >= 0.6;
+  2026-12-03), falling back to `FOUNDERS_TEMPLATE` /
+  `FOUNDERS_MATCH_THRESHOLD` when the colour test finds nothing (the stock
+  template does not match the animated balloon at 900 x 1600). Scans use
+  colour frames. Click once; immediately
   force a fresh screenshot in `founders_scr` after every successful tap and
   handle any further bundle under the same action lock. No shared cached frame
   is used for follow-ups and there is no post-click sleep or closing logic.
@@ -579,6 +585,18 @@ rationale is not documented:
     in ROI 20,1415,175,1475), holds every occupied slot of the 2 x 11 ore grid
     (`features/event_collect.py`), repeating on fresh frames. Fails (or, with
     `optional`, skips) when the Fight page is not visible.
+  - `buy_rows` (`templates`, `locked_template`, `roi`, `button_x1`,
+    `button_x2`, `threshold`, `min_red`, `max_scrolls`, `max_taps_per_row`,
+    `area`, `distance_px`, `duration_ms`, `wait_s`, `strict_order`;
+    2026-12-03): walks a scrolling list top to bottom. `templates` is a
+    comma-separated list of row-label templates in on-screen order; a plain
+    entry is tapped while its button (between the two x bounds, same row) is
+    lit, an `@unlock` entry gets one tap only while `locked_template` shows in
+    the next row's button column. Row states: lit, locked, unaffordable (dark
+    red), maxed (anything else). With `strict_order` a locked or unaffordable
+    row ends the step. Reuses a frame until a tap or scroll; stops at the end
+    of the list (a drag that changes nothing). Never fails; no purchase ->
+    `last_step_failed`. Used by `contracts_buy`.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
   `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
   `close_menu.png` scores about 0.66 on game v2.2.61).

@@ -15,7 +15,7 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 | Bot checkout | `~/repos/Idle-Obelisk-Miner-Bot` (Python 3.13 `.venv`, `main.py`; the Windows tray packages are not installed) |
 | Dashboard | `http://<saturn LAN address>:6001` (LAN only, no login; `obelisk-bot status` prints it) |
 | Control script | `~/.local/infra/bin/obelisk-bot start / stop / restart / status / screen / window / logs` (infra repo) |
-| Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug on, Smart Craft off |
+| Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug / Founders / Notices on, Smart Craft off |
 | Workflows | the built-in defaults in `config/config_workflows.py` (there is no `config/user_workflows.json`) |
 | Run state | `temp/run_tracker.json` (current prestige run: start, best level, level-ups) |
 
@@ -72,7 +72,10 @@ verified or dropped.
 
 | Workflow / feature | Interval | What it does | Verified |
 | --- | --- | --- | --- |
-| `craft_and_buy` | 60 s | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. | 349 runs to 2026-12-03 07:00, all completed |
+| `craft_and_buy` | 300 s (60 s until 2026-12-03) | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. | 349 runs to 2026-12-03 07:00, all completed |
+| `contracts_buy` | 300 s | Menu -> Contracts -> **Complete** (when shown) -> **Buy 1** mode -> scroll to the top -> `buy_rows` over the 18 rows of World 1 and 2 in screen order: Exp Gain, Prestige Point Gain, Vein Income Multiplier, Golden Vein Chance and Base Game Speed are bought up; every row between them gets one level, only to unlock the next row. Strict order: a priority row that is locked or not affordable yet ends the run, so its points are saved -> close. | first live run 2026-12-03 08:28 (new prestige run): unlocked 3 rows, Exp Gain 0 -> 6/6 Maxed, stopped at Crit Damage (unaffordable) |
+| `bomb_basic_rotation_all` | 600 s | Close a leftover menu; open the bomb panel (cauldron) if closed; three passes of **Gem -> Cherry -> Battery -> D20** with **Fire All** (two taps: arm, confirm) on each; then Basic, Infinity, Chain; close the panel again if it was closed. Helpers `bomb_rotation_fire`, `bomb_gem_chain`. About 46 s. | 2026-12-03 08:17, every template 0.996-1.000 |
+| Founders | 180 s scan (3000 s after a find) | Colour detector (orange emblem between blue straps) on the mine, one tap on the crate. The reward popup closes itself. | detector: 1.00 on 13 crate frames, 0.00 on 245 others; first automatic claim not yet seen |
 | `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. | 19 prestiges 2026-12-02/03 |
 | `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, then four slow 350 px drags down the page with a pass of `tap_lit_buttons` after each (buys every affordable PP upgrade incl. Summon Artifact while the PP balance keeps changing), close. | yes; PP buying fixed 2026-12-02 23:49 |
 | `event_collect` | 150 s | Event icon -> dismiss "While you were away" -> Fight tab -> hold every ore on the event field until empty -> back to the mine. Skips itself when no event button is shown. | 146 runs, 11-16 s each, field cleared |
@@ -80,7 +83,8 @@ verified or dropped.
 | Lootbug | 15 s scan | Taps a lootbug and its Buy box. | yes |
 | Floor Auto guard | 30 s | Turns the floor **Auto** toggle back on when found off. | yes |
 | Level detection + run tracker | 60 s | Reads the HUD level; feeds `features/run_tracker.py`. No failed scan since 2026-12-01. | yes |
-| Bombs | game | The game's own bomb auto-fire (bomb panel shows **Stop**; 900+ charges per bomb). The bot's bomb rotation is off. | - |
+| Bomb auto-fire | game | The game fires one chosen bomb on a slow timer (here the Exp Bomb, in the slot above **Stop**). It does not spend the other bombs; `bomb_basic_rotation_all` does. | owner, 2026-12-03 |
+| Notices | 45 min | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). | on since 2026-12-03 at the owner's request; no notice seen yet |
 
 ### Intended next (not built yet)
 
@@ -92,6 +96,7 @@ verified or dropped.
 | Chests and relics | `features/items.py` (`ITEMS_ENABLED`, off) opens item and relic chests and keeps buffs running. Needs a check on this account's layout before switching on. | Never automate Relic **Reroll** (200 gems). |
 | Event extras | Snowflake catching (falling, moving targets), Training with event coins, Refinery (Gem Bars cost gems: never). | Wiki: the Auto Catch snowflake upgrade automates catching. |
 | Gem statistics | Freebies counts 5 gems per Claim tap, but one tap claims all banked packs. | Cosmetic. |
+| Contract rows beyond Base Game Speed | Rainbow Floor Multi and the World 3/4 rows (locked until those worlds) are not bought. | Add their label templates to `contracts_buy` when the account reaches World 3. |
 
 ### Deliberately not automated
 
@@ -171,6 +176,11 @@ long pause makes the next check prestige at once.
   121 at 15, then about 2 min per level from ~125.
 - Level cap is 170 (obelisk 28); runs end ~40 levels below it, so the cap is
   not what limits a run: levelling speed is.
+- Contracts (Exp Gain, Prestige Point Gain) were never bought before
+  2026-12-03. The owner bought them by hand in the 06:46 run (paused
+  06:54-07:23 and 07:36-07:55): it reached **141** (prestige after 92 min,
+  50 of them paused) instead of 128. `contracts_buy` buys them every run
+  from 2026-12-03 08:28; compare the `[RUN]` lines from then on.
 
 ## Game screen map (900 x 1600, English)
 
@@ -187,7 +197,7 @@ Coordinates are full-resolution screen pixels.
 - **Main menu** (450,1508): Permanent (Prestige, Drones, Chests, Relics,
   Store, Workshop, Skill-Tree, Challenges, Cards, Pets, Construct,
   Stargazing, three locked tiles at obelisk 30/37/70), This Prestige (Craft
-  (168,932), Upgrades (335,932), Sell, Contracts), Miscellaneous (Stats, Cloud,
+  (168,932), Upgrades (335,932), Sell, Contracts (667,932)), Miscellaneous (Stats, Cloud,
   Options, Logs). Every page has the **X** at (550,1512)
   (`workflows/menu/close_menu_tpl.png`, 0.98 on pages, 0.53 on the mine).
 - **Craft**: rows per bar type; bottom row 1x / 5x / 50x / 500x / Max and
@@ -212,8 +222,20 @@ Coordinates are full-resolution screen pixels.
 - **Obelisk** (843,440): Fight / Rewards / Unlocks tabs. Obelisk 29: HP 331q,
   armor 18.5t, fight 2:25; rewards level cap 170 -> 175. A red warning box says
   when pickaxe damage is below the armor (no damage at all).
-- **Bomb panel** (816,1302): every bomb with its charge count, a green
-  **Stop** button (the game's auto-fire is running), Fire Slow.
+- **Bomb panel** (cauldron at (816,1302) opens and closes it; needs a held
+  tap, the bot's tapper does that): row 1 Gem (139,1131), Cherry (231,1140),
+  Battery (320,1131), D20 (411,1131), Founders (502,1142); row 2 Basic
+  (140,1231), Chain (232,1243), Plenty (321,1229), Exp (412,1231), Mega
+  (501,1231), Infinity (591,1231), Transmute (683,1229). Tapping a bomb
+  selects it (description, recharge time, damage); **Fire All** (658,1413)
+  turns orange on the first tap and fires every charge of the selected bomb
+  on the second. Cherry: the next N bombs are free; Battery: refills 2
+  random bombs per charge; D20: 5% chance to refill 43 charges; Gem: 3%
+  chance of a gem per bomb. Chain fires 13 bombs 1.25 s apart. One Gem ->
+  Cherry -> Battery -> D20 pass refilled 66 / 63 / 19 Gem / Cherry / Battery
+  charges, the next 26 / 26 / 6, the next 12 / 12 / 4. The slot above the
+  green **Stop** (100,1015) is the game's auto-fire bomb (Exp Bomb); selecting
+  another bomb does not change it. Counts in yellow are at the bomb's cap.
 - **Event** (842,1015, Christmas event "Seasonal (Christmas)"): bottom tabs
   Fight (90,1400), Refinery, Training, Snowflakes, Rewards. The Fight page
   shows the miner walking a path, monsters with HP, waves (best 50) and the
@@ -225,6 +247,30 @@ Coordinates are full-resolution screen pixels.
   were away..." summary (title about (450,525), tap anywhere closes it) that
   dims the tab bar; `event_collect` dismisses it first. The event changes every other month: check the grid and
   the Fight tab template on a new event before trusting `event_collect`.
+- **Contracts** (menu -> Contracts, (667,932)): header with contract number,
+  contract points, Auto Complete box, Reward 10, Respec (refund charges), the
+  bars the current contract needs and a **Complete** button (450,461) when
+  they are crafted: one tap completes every contract that is already met
+  (26 -> 31, +50 points); Auto Complete did not do it while the page was
+  open. Below: World 1 and World 2 upgrade rows (label left, level, buy
+  button at x 715-835, row pitch 150 px), then locked World 3/4 rows. Bottom:
+  **Buy 1** (199,1433), Buy 5, Buy 10, **Buy Max** (698,1433); one tap buys,
+  no confirmation. **Prestige resets the upgrades, the contract counter and
+  the points** (317 contracts / 764 points before, 26 / 250 three minutes
+  after), and every row except the first shows "Need 1 of Previous Upgrade"
+  until the row above has one level. Order: Pickaxe Damage Per Contract,
+  Triple Craft, Pickaxe Super Crit, Bomb Recharge, **Exp Gain** (max 6),
+  Pickaxe Crit Damage, Pickaxe Damage, Upgrade Bar Costs, **Prestige Point
+  Gain** (max 4), 10x Craft, then World 2: Bomb Damage Per Contract, Ore
+  Sell Price, **Vein Income Multiplier**, Ultra Crit, Golden Floor, **Golden
+  Vein Chance**, Super Star Spawn, **Base Game Speed** (max 11), Rainbow
+  Floor Multi. Button colours as on the Prestige page; Maxed is green.
+- **Founders balloon**: an orange/blue striped balloon labelled FOUNDER
+  carrying a crate drifts over the mine (seen at (329,674), (426,794),
+  (474,651)). One tap on the crate (orange emblem between blue straps)
+  claims it: a popup lists 20 gems, Double Ore / Game Speed / Vein Spawn 3x
+  for 10 min, 280 Cherry charges, Fuel 2x, Star Rate 2x, Auto-catch 16 min,
+  Item Chests 4x, Relic Chest 2x (2026-12-03), and closes by itself.
 - **Store** (menu -> Store): Freebie Pack row with "Banked: N/M" and a green
   Claim button.
 - **Cloud** (menu -> Cloud): see "Recovering a lost save" above.
@@ -249,7 +295,14 @@ the agent.
 `grep -v SCREENSHOT ~/repos/Idle-Obelisk-Miner-Bot/bot.log | tail -100`, or
 the dashboard log. Healthy signs:
 
-- `[WF:craft_and_buy] completed` every minute.
+- `[WF:craft_and_buy] completed` every 5 min.
+- `buy_rows: N purchase(s) ...` every 5 min (`[WF:contracts_buy]`); after a
+  prestige the first runs unlock rows and buy Exp Gain. `stopped: '<row>'
+  unaffordable` or `locked` is normal (saving points).
+- `[WF:bomb_basic_rotation_all] completed` every 10 min, with Fire All taps
+  for Gem, Cherry, Battery, D20 (three times), Basic, Infinity, Chain.
+- `[FOUNDERS] founders lootbox detected ... -> clicking` now and then;
+  `founders: not present (template score=..., colour=0.00)` otherwise.
 - `prestige_check: not due - ...` every minute, then `DUE`, `[RUN] new run
   (prestige confirmed by workflow)` and `tap_lit_buttons: N tap(s)`.
 - `[EVENT] collected: N hold(s) ...` every 2.5 min.
@@ -259,4 +312,7 @@ the dashboard log. Healthy signs:
 Warning signs: `NOT found ... [FAIL]` repeating for the same template (a
 screen changed or a popup is in the way), `no recent level reading`, the
 level not dropping after `mark_prestige`, `[EVENT] event Fight page not
-visible` while an event runs.
+visible` while an event runs, `buy_rows: ... stopped: end of list before`
+(a contracts label no longer matches), a bomb template `NOT found ... [FAIL]`
+(panel hidden, or the Fire button is in single-fire mode instead of Fire All),
+and no `[FOUNDERS] ... detected` for a day.
