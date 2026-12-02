@@ -754,7 +754,9 @@ def _lit_buttons(img_bgr, roi, min_red):
     found = []
     for i in range(1, count):
         x, y, w, h, a = stats[i]
-        if w >= 60 and h >= 35 and a >= 1500:
+        # Buttons are about 120 x 78 px and solid (fill 0.86); the red Tier 2
+        # artifact card around its green Maxed button is 207 x 183, fill 0.59.
+        if 60 <= w <= 180 and 35 <= h <= 120 and a >= 1500 and a >= 0.7 * w * h:
             found.append((int(cents[i][0]) + x1, int(cents[i][1]) + y1))
     return sorted(found, key=lambda p: p[1])
 

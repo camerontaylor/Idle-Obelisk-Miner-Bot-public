@@ -98,6 +98,10 @@ class LitButtonsTest(unittest.TestCase):
         x, y = lit[0]
         self.assertTrue(740 <= x <= 810 and 580 <= y <= 640, lit)
 
+    def test_red_tier2_card_is_not_a_button(self):
+        img = cv2.imread(str(DATA / "prestige/prestige_tier2_red_card.png"))
+        self.assertEqual(workflows._lit_buttons(img, (640, 150, 870, 1465), 130), [])
+
 
 class TapLitButtonsConfirmTest(unittest.TestCase):
     @staticmethod

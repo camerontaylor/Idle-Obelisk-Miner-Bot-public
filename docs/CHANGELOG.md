@@ -78,6 +78,16 @@ AidanP771 fork is not writable from this account.
 - Verified: unit test with synthetic frames; diff of the balance box 7.7
   after a live purchase, 0.0 between frames without one.
 
+### Lit-button shape filter (see git log)
+- Third automatic prestige (23:48:09, level 132 after 31.7 min): the first
+  pass tapped (748,656) twice without the PP balance changing and stopped.
+  That "button" was the red Tier 2 artifact card around its green Maxed
+  button (component 207 x 183 px, fill 0.59; real buttons 120 x 78, fill
+  0.86). The earlier "stays lit" button (748,636) was the same card, not
+  Summon Artifact. `_lit_buttons` now accepts only button-sized solid blobs
+  (60-180 x 35-120 px, fill >= 0.7); regression frame
+  `tests/data/prestige/prestige_tier2_red_card.png`.
+
 ### Incident: emulator restart lost the local save (no commit)
 - `obelisk-bot restart` (infra) also kills the emulator. After the restart the
   game came back as a fresh level-1 save; the game had not written its local

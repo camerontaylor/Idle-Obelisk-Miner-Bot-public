@@ -127,8 +127,10 @@ Coordinates are full-resolution screen pixels.
   margin (x 850-900). Below: Tier 1-3 artifacts (maxed), Tier 4 with
   **Summon Artifact** (120m PP) and upgrade rows (Pickaxe Damage per Statue
   285m, Pickaxe Omega Crit 82.7m, Bar Output Multiplier 33.6m -> 45.4m). An
-  affordable button is bright red (BGR about 42,30,166), an unaffordable one
-  dark (21,15,83); one tap buys, no confirmation. After a prestige the level
+  affordable button is bright red (BGR about 42,30,166, 120 x 78 px), an
+  unaffordable one dark (21,15,83); one tap buys, no confirmation. The Tier 2
+  artifact card is red too (around a green Maxed button), so lit-button
+  detection also checks the blob's size and fill. After a prestige the level
   reaches about 28 within seconds and 60 within a minute.
 - **Obelisk** (843,440): Fight / Rewards / Unlocks tabs. Obelisk 29: HP 331q,
   armor 18.5t, fight 2:25; rewards level cap 170 -> 175. A red warning box says
