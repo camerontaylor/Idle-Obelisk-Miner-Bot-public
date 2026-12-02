@@ -39,7 +39,7 @@ operations: [AUTOPLAY.md](AUTOPLAY.md)). These commits live on the local
 branch `solid-jellyfish`, fast-forwarded into saturn's checkout; the
 AidanP771 fork is not writable from this account.
 
-### Core loop: Craft All + Buy All, timed auto-prestige, event ores (`dc750e2`)
+### Core loop: Craft All + Buy All, timed auto-prestige, event ores (`0405b8a`)
 - Problems seen in `bot.log` and in game (user report: "the prestige run
   didn't automate properly", Smart Craft "sold off resources"):
   - The default `prestige` workflow tapped **Sell All** twice and then failed
@@ -71,7 +71,7 @@ AidanP771 fork is not writable from this account.
   suite (401 tests) on saturn; defaults pass `validate_workflows`; live runs
   are recorded in the next entry.
 
-### Live fixes after the first runs (`b434518`, `b896a5e`)
+### Live fixes after the first runs (`f3cd979`, `48fafe3`)
 - First automatic prestige 22:52:08: `prestige_check: DUE - level 134, run
   24.7 min, no level-up for 2.1 min (threshold 2.0 min)`; Prestige and
   Confirm hit (0.93 / 1.00), the level dropped as expected. But the six fast
@@ -91,7 +91,7 @@ AidanP771 fork is not writable from this account.
   steps hit, page closed), Freebies closes the Store (`tap close-menu`),
   Lootbug taps and buys.
 
-### PP buying keeps going while the balance drops (`0f30b81`)
+### PP buying keeps going while the balance drops (`ed76173`)
 - Second automatic prestige (23:16:13, level 129 after 23.9 min) bought 4 PP
   upgrades, but stopped on the first button after three taps ("stays lit"):
   it stays affordable after each purchase (most likely Summon Artifact, PP
@@ -100,7 +100,7 @@ AidanP771 fork is not writable from this account.
 - Verified: unit test with synthetic frames; diff of the balance box 7.7
   after a live purchase, 0.0 between frames without one.
 
-### Lit-button shape filter (`45aab9f`)
+### Lit-button shape filter (`789c804`)
 - Third automatic prestige (23:48:09, level 132 after 31.7 min): the first
   pass tapped (748,656) twice without the PP balance changing and stopped.
   That "button" was the red Tier 2 artifact card around its green Maxed
