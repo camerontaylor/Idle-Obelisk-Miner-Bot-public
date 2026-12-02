@@ -817,85 +817,112 @@ def _step_tap_lit_buttons(step: dict, wf: dict) -> bool:
     return True
 
 
+def _row_state(img, gray, cy, bx1, bx2, min_red, locked_path):
+    """State of the buy button in the row centred at cy: 'lit' (affordable),
+    'locked' ("Need 1 of Previous Upgrade"), 'unaffordable' (dark red,
+    about BGR 21, 15, 83) or 'maxed' (green Maxed)."""
+    if _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red):
+        return "lit"
+    if locked_path and find_template(gray, locked_path, roi=(bx1 - 60, max(0, cy - 55), bx2 + 20, cy + 55),
+                                     threshold=0.85)["found"]:
+        return "locked"
+    band = img[max(0, cy - 60):cy + 60, bx1:bx2].astype(int)
+    b, g, r = band[..., 0], band[..., 1], band[..., 2]
+    dim = int(((r >= 60) & (r < min_red) & (g < 45) & (b < 55) & (r > g + 40)).sum())
+    return "unaffordable" if dim >= 3000 else "maxed"
+
+
 def _step_buy_rows(step: dict, wf: dict) -> bool:
-    """Scroll a list from its current position downwards and buy specific
-    rows: for every label template in `templates` (priority order), find the
-    label inside `roi` and tap the lit (affordable) buy button in the same row
-    between `button_x1` and `button_x2`. `templates` is comma-separated. A row whose button is not lit (maxed or
-    unaffordable) is skipped. Stops when every label was handled, after
-    `max_scrolls` drags, or when a drag no longer moves the list. With
-    `strict_order` an unaffordable (not maxed) row ends the step, so cheaper
-    lower-priority rows do not spend the balance first. Scroll the
-    list to the top with a `swipe` step first. Never fails; last_step_ok is
-    true when at least one row was bought (Contracts page, 2026-12-03)."""
+    """Buy rows of a scrolling list by their label templates, top to bottom.
+
+    `templates` is comma-separated and must follow the on-screen order. A plain
+    entry is bought up: tapped while its button stays lit (Buy 1 mode), at most
+    `max_taps_per_row` times. An entry ending in "@unlock" gets one level, and
+    only while the row below it shows `locked_template` (the Contracts page
+    unlocks each row after one level of the row above; 2026-12-03). With
+    `strict_order` the step ends at the first row that cannot be bought yet
+    (locked or unaffordable), so rows further down never spend the balance a
+    higher row is waiting for. Scroll the list to the top first. Never fails;
+    last_step_ok is true when anything was bought."""
     global _last_click_template_missed
+
+    def tpl(name):
+        p = name if name.startswith("workflows/") else f"workflows/{name}"
+        return p if p.lower().endswith((".png", ".jpg", ".bmp")) else p + ".png"
+
     raw = step.get("templates") or ""
     raw = raw.split(",") if isinstance(raw, str) else raw
-    names = [str(t).strip() for t in raw if str(t).strip()]
-    paths = {}
-    for n in names:
-        p = n if n.startswith("workflows/") else f"workflows/{n}"
-        paths[n] = p if p.lower().endswith((".png", ".jpg", ".bmp")) else p + ".png"
-    rx1, ry1, rx2, ry2 = (int(v) for v in (step.get("roi") or (0, 410, 900, 1390)))
+    entries = []
+    for item in (str(t).strip() for t in raw):
+        if item:
+            name, _, mode = item.partition("@")
+            entries.append((name.strip(), mode.strip().lower() == "unlock"))
+    locked_name = str(step.get("locked_template") or "").strip()
+    locked_path = tpl(locked_name) if locked_name else None
+    rx1, ry1, rx2, ry2 = (int(v) for v in (step.get("roi") or (0, 500, 900, 1390)))
     bx1, bx2 = int(step.get("button_x1") or 640), int(step.get("button_x2") or 870)
-    thr = float(step.get("threshold") or 0.88)
+    thr = float(step.get("threshold") or 0.85)
     min_red = int(step.get("min_red") or 130)
     max_scrolls = int(step.get("max_scrolls") or 12)
+    max_taps = int(step.get("max_taps_per_row") or 25)
     area = tuple(int(v) for v in (step.get("area") or (850, 420, 900, 1380)))
     distance = int(step.get("distance_px") or 350)
     duration = int(step.get("duration_ms") or 900)
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
     strict = bool(step.get("strict_order", False))
-    margin = 45  # a row this close to the list edge may sit under the header
+    next_row = (60, 290)  # where the next row's button sits, relative to a row centre
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
-    pending, bought, scrolls, prev = list(names), [], 0, None
-    while pending and not _cancelled():
-        img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
-        if img is None:
-            break
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        tapped = False
-        for n in list(pending):
-            m = find_template(gray, paths[n], roi=(rx1, ry1, rx2, ry2), threshold=thr)
-            if not m["found"] or not (ry1 + margin <= m["cy"] <= ry2 - margin):
+    i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
+    while i < len(entries) and not _cancelled():
+        if img is None:  # a new frame only after a tap or a scroll
+            img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
+            if img is None:
+                stop = "no screenshot"
+                break
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        name, unlock = entries[i]
+        m = find_template(gray, tpl(name), roi=(rx1, ry1, rx2, ry2), threshold=thr)
+        low = ry2 - (next_row[1] if unlock else 20)
+        if m["found"] and m["cy"] <= low:
+            cy = m["cy"]
+            state_ = _row_state(img, gray, cy, bx1, bx2, min_red, locked_path)
+            if unlock and state_ != "locked":
+                below = find_template(gray, locked_path, roi=(bx1 - 60, cy + next_row[0], bx2 + 20, cy + next_row[1]),
+                                      threshold=0.85)["found"] if locked_path else False
+                if not below or row_taps >= 1:
+                    i, row_taps = i + 1, 0  # the next row is open already
+                    continue
+            if state_ == "lit" and row_taps < max_taps:
+                _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
+                x, y = _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red)[0]
+                if tap(x, y, jitter=4):
+                    taps += 1
+                row_taps += 1
+                _interruptible_sleep(wait_s)
+                img = None
                 continue
-            pending.remove(n)
-            lit = _lit_buttons(img, (bx1, m["cy"] - 60, bx2, m["cy"] + 60), min_red)
-            if not lit:
-                # Unaffordable buttons are dark red (about BGR 21, 15, 83);
-                # maxed rows show a green "Maxed" button instead.
-                band = img[max(0, m["cy"] - 60):m["cy"] + 60, bx1:bx2].astype(int)
-                b, g, r = band[..., 0], band[..., 1], band[..., 2]
-                dim = int(((r >= 60) & (r < min_red) & (g < 45) & (b < 55) & (r > g + 40)).sum())
-                if dim >= 3000:
-                    _log_step(f"[WF] buy_rows: '{n}' unaffordable", wf)
-                    if strict:
-                        pending.clear()  # save the balance for this row
-                        break
-                else:
-                    _log_step(f"[WF] buy_rows: '{n}' maxed", wf)
-                continue
-            x, y = lit[0]
-            _log_step(f"[WF] buy_rows: '{n}' (score={m['score']:.2f}) -> tap ({x},{y})", wf)
-            if tap(x, y, jitter=4):
-                bought.append(n)
-            _interruptible_sleep(wait_s)
-            tapped = True
-            break  # balances changed: judge the remaining rows on a fresh frame
-        if tapped or not pending:
+            if state_ in ("locked", "unaffordable") and strict:
+                stop = f"'{name}' {state_}"
+                break
+            if state_ != "lit":
+                _log_step(f"[WF] buy_rows: '{name}' {state_}", wf)
+            i, row_taps = i + 1, 0
             continue
         band = gray[ry1:ry2, rx1:rx2].astype(float)
         if prev is not None and float(np.abs(band - prev).mean()) < 2.0:
-            break  # the last drag did not move the list: end reached
+            stop = f"end of list before '{name}'"
+            break
         if scrolls >= max_scrolls:
+            stop = f"{max_scrolls} scrolls before '{name}'"
             break
         prev = band
         scroll("up", area=area, distance=distance, duration_ms=duration)
         scrolls += 1
         _interruptible_sleep(0.8)
-    missing = f"; not found: {', '.join(pending)}" if pending else ""
-    _log_step(f"[WF] buy_rows: bought {len(bought)} row(s) after {scrolls} scroll(s){missing}", wf)
-    if not bought:
+        img = None
+    tail = f"; stopped: {stop}" if stop else ""
+    _log_step(f"[WF] buy_rows: {taps} purchase(s), {scrolls} scroll(s){tail}", wf)
+    if not taps:
         _last_click_template_missed = True
     return True
 

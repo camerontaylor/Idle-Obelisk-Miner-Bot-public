@@ -151,7 +151,9 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'buy_rows': [
-    {k:'templates',           label:'Row Label Templates',            type:'text', hint:'Comma-separated templates under ./images/workflows/, in priority order. The list is scrolled downwards; each row found is bought once if its button is lit.'},
+    {k:'templates',           label:'Row Label Templates',            type:'text', hint:'Comma-separated templates under ./images/workflows/, in on-screen order (top first). A plain entry is bought up (tapped while lit, Buy 1 mode); an entry ending in @unlock gets one level, only while the row below it is still locked.'},
+    {k:'locked_template',     label:'Locked Row Template',            type:'tpl', hint:'Shown instead of the buy button on a locked row (e.g. "Need 1 of Previous Upgrade").'},
+    {k:'max_taps_per_row',    label:'Max Taps per Row',               type:'num', step:1},
     {k:'roi',                 label:'List ROI (x1,y1,x2,y2)',         type:'roi'},
     {k:'button_x1',           label:'Button X1',                      type:'num', step:1},
     {k:'button_x2',           label:'Button X2',                      type:'num', step:1},
@@ -162,7 +164,7 @@ const STEP_FIELDS = {
     {k:'distance_px',         label:'Scroll Distance (px)',           type:'num', step:10},
     {k:'duration_ms',         label:'Scroll Duration (ms)',           type:'num', step:50},
     {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
-    {k:'strict_order',        label:'Strict Priority',                type:'bool', hint:'Stop at the first row that is not affordable yet (not maxed), so cheaper rows further down do not spend the balance first.'},
+    {k:'strict_order',        label:'Strict Priority',                type:'bool', hint:'Stop at the first row that cannot be bought yet (locked or unaffordable, not maxed), so rows further down do not spend the balance first.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'item_cooldown': [

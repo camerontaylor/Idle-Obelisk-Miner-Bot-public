@@ -103,7 +103,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_buy': {
-        'description': 'Contracts page (its upgrades reset on prestige): Buy Max on Exp Gain, Prestige Point Gain, Vein Income Multiplier, Golden Vein Chance and Base Game Speed, in that priority',
+        'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Vein Income Multiplier, Golden Vein Chance and Base Game Speed in that priority, buying one level of each row in between to unlock them',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 300,
@@ -120,19 +120,37 @@ WORKFLOWS = {
              'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'Buy Max mode (green when selected; a buy needs no confirm)',
-             'template': 'menu/this_prestige/contracts/buy_max_tpl', 'roi': [600, 1400, 800, 1465],
-             'threshold': 0.9, 'sleep_after': 0.5},
+            {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
+             'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
+             'sleep_after': 1.0},
+            {'type': 'click_template', 'note': 'Buy 1 mode (green when selected; a buy needs no confirm)',
+             'template': 'menu/this_prestige/contracts/buy_1_tpl', 'roi': [100, 1400, 300, 1465], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
              'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
              'count_interval_s': 0.3, 'sleep_after': 1.0},
-            {'type': 'buy_rows', 'note': 'priority rows; a row that is not affordable yet keeps the balance for itself',
-             'templates': 'menu/this_prestige/contracts/exp_gain_tpl, menu/this_prestige/contracts/prestige_point_gain_tpl, '
-                          'menu/this_prestige/contracts/vein_income_tpl, menu/this_prestige/contracts/golden_vein_chance_tpl, '
+            {'type': 'buy_rows', 'note': 'rows in on-screen order; @unlock rows get one level only to open the next row; strict: a priority row that is not affordable yet keeps the balance',
+             'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
+                          'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
+                          'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
+                          'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
+                          'menu/this_prestige/contracts/exp_gain_tpl, '
+                          'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
+                          'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
+                          'menu/this_prestige/contracts/upgrade_bar_costs_tpl@unlock, '
+                          'menu/this_prestige/contracts/prestige_point_gain_tpl, '
+                          'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
+                          'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
+                          'menu/this_prestige/contracts/ore_sell_price_tpl@unlock, '
+                          'menu/this_prestige/contracts/vein_income_tpl, '
+                          'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
+                          'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
+                          'menu/this_prestige/contracts/golden_vein_chance_tpl, '
+                          'menu/this_prestige/contracts/super_star_spawn_tpl@unlock, '
                           'menu/this_prestige/contracts/base_game_speed_tpl',
-             'roi': [0, 410, 900, 1390], 'button_x1': 640, 'button_x2': 870, 'threshold': 0.88, 'min_red': 130,
-             'max_scrolls': 12, 'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900,
-             'wait_s': 0.7, 'strict_order': True},
+             'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+             'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+             'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+             'strict_order': True},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],

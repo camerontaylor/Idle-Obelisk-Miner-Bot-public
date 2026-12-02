@@ -126,14 +126,14 @@ class TapLitButtonsConfirmTest(unittest.TestCase):
 
 
 class BuyRowsTest(unittest.TestCase):
-    """Contracts page frames from 2026-12-03 (Buy Max mode)."""
+    """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
     C = "menu/this_prestige/contracts/"
 
-    def run_step(self, files, templates, strict=False):
+    def run_step(self, files, entries, strict=True):
         frames = [cv2.imread(str(DATA / "contracts" / f)) for f in files]
         taps, logs = [], []
-        step = {"templates": ", ".join(self.C + t for t in templates), "wait_s": 0, "max_scrolls": 0,
-                "strict_order": strict}
+        step = {"templates": ", ".join(self.C + e for e in entries), "wait_s": 0, "max_scrolls": 0,
+                "strict_order": strict, "locked_template": self.C + "need_previous_tpl"}
         with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
                 patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 patch.object(workflows, "scroll", side_effect=AssertionError("no scroll expected")), \
@@ -142,23 +142,34 @@ class BuyRowsTest(unittest.TestCase):
             self.assertTrue(workflows._step_buy_rows(step, {}))
         return taps, logs
 
-    def test_buys_lit_row_then_skips_unaffordable(self):
+    def test_buys_until_unaffordable_and_strict_stops_lower_rows(self):
+        # Base Game Speed lit, then dark red after the purchase; Super Star
+        # (listed after it here) stays lit but must not be bought.
         taps, logs = self.run_step(["contracts_w2_lit.png", "contracts_game_speed_unaffordable.png"],
-                                   ["golden_vein_chance_tpl", "base_game_speed_tpl"])
+                                   ["base_game_speed_tpl", "super_star_spawn_tpl"])
         self.assertEqual(len(taps), 1)
         x, y = taps[0]
-        self.assertTrue(740 <= x <= 810 and 630 <= y <= 700, taps)
-        self.assertTrue(any("'" + self.C + "base_game_speed_tpl' unaffordable" in m for m in logs), logs)
+        self.assertTrue(740 <= x <= 810 and 930 <= y <= 1000, taps)
+        self.assertIn("unaffordable", logs[-1])
 
-    def test_strict_order_keeps_the_balance_for_an_unaffordable_row(self):
-        taps, logs = self.run_step(["contracts_game_speed_unaffordable.png"],
-                                   ["base_game_speed_tpl", "golden_vein_chance_tpl"], strict=True)
-        self.assertEqual(taps, [])
-
-    def test_maxed_row_is_not_tapped(self):
+    def test_maxed_row_is_skipped(self):
         taps, logs = self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
         self.assertEqual(taps, [])
         self.assertTrue(any("maxed" in m for m in logs), logs)
+
+    def test_unlock_buys_one_level_and_moves_on(self):
+        # After prestige every row below the first is locked; one level of
+        # the first opens the second, which is then unlocked the same way.
+        taps, logs = self.run_step(
+            ["contracts_after_prestige_locked.png", "contracts_first_row_bought.png",
+             "contracts_first_row_bought.png"],
+            ["pickaxe_damage_per_contract_tpl@unlock", "triple_craft_chance_tpl@unlock"])
+        self.assertEqual([y // 50 for _, y in taps], [785 // 50, 935 // 50])
+
+    def test_locked_priority_row_stops_the_step(self):
+        taps, logs = self.run_step(["contracts_after_prestige_locked.png"], ["super_crit_chance_tpl"])
+        self.assertEqual(taps, [])
+        self.assertIn("locked", logs[-1])
 
 
 class FoundersColourTest(unittest.TestCase):
