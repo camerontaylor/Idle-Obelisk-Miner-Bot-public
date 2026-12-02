@@ -235,13 +235,14 @@ Coordinates are full-resolution screen pixels.
 ## Monitoring checklist
 
 A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
-(codex, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
+(Claude Sonnet 5.5, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
 workspace of this worktree). A heartbeat on itself (`0 */3 * * *`,
 Australia/Sydney) runs this checklist; it may fix workflows, templates and
 code (commit, push to `fork/saturn-autoplay`, fast-forward the live
 checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
 and never stops the emulator, touches cloud saves or spends gems. Its
-reports stay in that session. Stop it by deleting the heartbeat and archiving
+reports stay in that session. (Codex cannot run it on saturn: its ChatGPT
+account supports none of the codex models, checked 2026-12-03.) Stop it by deleting the heartbeat and archiving
 the agent.
 
 
