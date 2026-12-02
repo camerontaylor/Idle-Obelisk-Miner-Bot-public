@@ -53,7 +53,7 @@ one.
 | --- | --- | --- |
 | `craft_and_buy` | 60 s | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. |
 | `auto_prestige` | 60 s | `prestige_check` (below); when due, calls `prestige`. |
-| `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, scroll to the bottom, buy every lit (affordable) PP upgrade, one page up (Summon Artifact), buy again, close. |
+| `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, then four slow 350 px drags down the page with a pass of `tap_lit_buttons` (buys every lit, affordable PP upgrade incl. Summon Artifact) after each, close. Fast flings overshoot into blank space below the list. |
 | `event_collect` | 150 s | Event button -> Fight tab -> taps every ore on the event field -> back to the mine. Skips itself when the event button is not shown. |
 | Freebies | 15 min | Store -> Freebie Pack -> Claim (one tap claims every banked pack on this account; the bank holds 7+) -> close. |
 | Lootbug | 15 s scan | Taps a lootbug and its Buy box. |
@@ -139,7 +139,9 @@ Coordinates are full-resolution screen pixels.
   About 6 new ores per minute; a full field overwrites the oldest. A bauble
   breaks with one tap, bags with two, bells and gingerbread need several;
   holding a finger on an ore keeps hitting it ("+1 Bauble",
-  "+1 Gingerbread"). The event changes every other month: check the grid and
+  "+1 Gingerbread"). Entering the event after time away shows a "While you
+  were away..." summary (title about (450,525), tap anywhere closes it) that
+  dims the tab bar; `event_collect` dismisses it first. The event changes every other month: check the grid and
   the Fight tab template on a new event before trusting `event_collect`.
 - **Store** (menu -> Store): Freebie Pack row with "Banked: N/M" and a green
   Claim button.
