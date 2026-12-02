@@ -8,6 +8,9 @@ for another bundle. Claim chains are bounded; no popup handling is needed.
 import threading
 import time
 
+import cv2
+import numpy as np
+
 import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
@@ -42,10 +45,10 @@ def _get_screen_for_scan():
     own_slot = "founders_scr"
     max_age = float(getattr(s, "FOUNDERS_SCREEN_REUSE_AGE_S", 5.0))
 
-    img, _, _ = get_cached_screen(shared_slot, max_age=max_age)
+    img, _, _ = get_cached_screen(shared_slot, max_age=max_age, color=True)
     if img is not None:
         return img
-    img, _, _ = get_screen(own_slot, max_age=0.0, force=True)
+    img, _, _ = get_screen(own_slot, max_age=0.0, force=True, color=True)
     return img
 
 
@@ -59,17 +62,54 @@ def _click(cx: int, cy: int, what: str):
     return ok
 
 
+def _find_crate_by_color(img_bgr, roi):
+    """Find the Founders crate by colour: its orange emblem ring (about 40 x 40
+    px at 900 x 1600) with a blue strap on each side. The balloon animates and
+    drifts, so a grayscale template scores only 0.5-0.66 on it, while this
+    test scored 1.0 on every crate and 0.0 on 250+ other frames (2026-12-03).
+    Returns the find_template result shape; score = weaker strap / 250 px."""
+    result = {"found": False, "score": 0.0, "cx": 0, "cy": 0, "x": 0, "y": 0, "w": 0, "h": 0}
+    x1, y1, x2, y2 = (int(v) for v in roi)
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+    hue, sat, val = (hsv[..., i].astype(np.int16) for i in range(3))
+    blue = ((hue >= 98) & (hue <= 112) & (sat >= 140) & (val >= 140)).astype(np.uint8)
+    orange = ((hue >= 5) & (hue <= 25) & (sat >= 150) & (val >= 170)).astype(np.uint8)
+    count, _labels, stats, cents = cv2.connectedComponentsWithStats(orange[y1:y2, x1:x2], 8)
+    for i in range(1, count):
+        x, y, w, h, area = (int(v) for v in stats[i])
+        if not (30 <= w <= 56 and 30 <= h <= 56 and abs(w - h) <= 12 and 450 <= area <= 1500):
+            continue
+        cx, cy = int(cents[i][0]) + x1, int(cents[i][1]) + y1
+        left = int(blue[max(0, cy - 25):cy + 25, max(0, cx - 75):max(0, cx - 22)].sum())
+        right = int(blue[max(0, cy - 25):cy + 25, cx + 22:cx + 75].sum())
+        score = min(1.0, min(left, right) / 250.0)
+        if score > result["score"]:
+            result.update(score=score, cx=cx, cy=cy, x=x + x1, y=y + y1, w=w, h=h)
+    result["found"] = result["score"] >= 0.6
+    return result
+
+
 def _find_bundle(force_fresh=False):
     if force_fresh:
-        img, _, _ = get_screen("founders_scr", max_age=0.0, force=True)
+        img, _, _ = get_screen("founders_scr", max_age=0.0, force=True, color=True)
     else:
         img = _get_screen_for_scan()
     if img is None:
         _log("[FOUNDERS] no screenshot -> skipping cycle")
         return None
-    return find_template(img, getattr(s, "FOUNDERS_TEMPLATE", "Founders/founders_bundle_tpl.png"),
-                         roi=tuple(getattr(s, "FOUNDERS_DETECT_ROI", (110, 201, 753, 1021))),
-                         threshold=float(s.FOUNDERS_MATCH_THRESHOLD))
+    roi = tuple(getattr(s, "FOUNDERS_DETECT_ROI", (110, 201, 753, 1021)))
+    color = None
+    if isinstance(img, np.ndarray) and img.ndim == 3:
+        color = _find_crate_by_color(img, roi)
+        if color["found"]:
+            return color
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    # Fallback: the configured template (matches other layouts and resolutions).
+    match = find_template(img, getattr(s, "FOUNDERS_TEMPLATE", "Founders/founders_bundle_tpl.png"),
+                          roi=roi, threshold=float(s.FOUNDERS_MATCH_THRESHOLD))
+    if color is not None and not match.get("found"):
+        match = dict(match, color_score=color["score"])
+    return match
 
 
 def _run_scan_cycle(match=None, cancelled=lambda: False) -> bool:
@@ -82,7 +122,8 @@ def _run_scan_cycle(match=None, cancelled=lambda: False) -> bool:
     if m is None:
         return False
     if not m["found"]:
-        _log(f"[FOUNDERS] founders: not present (score={m['score']:.3f})",
+        colour = f", colour={m['color_score']:.2f}" if "color_score" in m else ""
+        _log(f"[FOUNDERS] founders: not present (template score={m['score']:.3f}{colour})",
              "FOUNDERS_LOG_LEVEL")
         if generation == _activation_generation and _detected_generation == generation:
             _detected_generation = None

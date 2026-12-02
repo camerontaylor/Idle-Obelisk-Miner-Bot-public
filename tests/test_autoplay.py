@@ -8,7 +8,7 @@ from unittest.mock import patch
 import cv2
 
 import config.app_state as state
-from features import event_collect, run_tracker, workflows
+from features import event_collect, founders, run_tracker, workflows
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data"
@@ -123,6 +123,59 @@ class TapLitButtonsConfirmTest(unittest.TestCase):
             self.assertTrue(workflows._step_tap_lit_buttons(step, {}))
         # tap, (changed) tap, (unchanged 1) tap, (unchanged 2) stop
         self.assertEqual(len(taps), 3)
+
+
+class BuyRowsTest(unittest.TestCase):
+    """Contracts page frames from 2026-12-03 (Buy Max mode)."""
+    C = "menu/this_prestige/contracts/"
+
+    def run_step(self, files, templates, strict=False):
+        frames = [cv2.imread(str(DATA / "contracts" / f)) for f in files]
+        taps, logs = [], []
+        step = {"templates": ", ".join(self.C + t for t in templates), "wait_s": 0, "max_scrolls": 0,
+                "strict_order": strict}
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                patch.object(workflows, "scroll", side_effect=AssertionError("no scroll expected")), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        return taps, logs
+
+    def test_buys_lit_row_then_skips_unaffordable(self):
+        taps, logs = self.run_step(["contracts_w2_lit.png", "contracts_game_speed_unaffordable.png"],
+                                   ["golden_vein_chance_tpl", "base_game_speed_tpl"])
+        self.assertEqual(len(taps), 1)
+        x, y = taps[0]
+        self.assertTrue(740 <= x <= 810 and 630 <= y <= 700, taps)
+        self.assertTrue(any("'" + self.C + "base_game_speed_tpl' unaffordable" in m for m in logs), logs)
+
+    def test_strict_order_keeps_the_balance_for_an_unaffordable_row(self):
+        taps, logs = self.run_step(["contracts_game_speed_unaffordable.png"],
+                                   ["base_game_speed_tpl", "golden_vein_chance_tpl"], strict=True)
+        self.assertEqual(taps, [])
+
+    def test_maxed_row_is_not_tapped(self):
+        taps, logs = self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
+        self.assertEqual(taps, [])
+        self.assertTrue(any("maxed" in m for m in logs), logs)
+
+
+class FoundersColourTest(unittest.TestCase):
+    ROI = (110, 201, 753, 1021)
+
+    def detect(self, name):
+        return founders._find_crate_by_color(cv2.imread(str(DATA / "founders" / name)), self.ROI)
+
+    def test_crate_found_on_two_floors(self):
+        for name, (x, y) in (("founders_crate_beach.png", (426, 794)), ("founders_crate_cave.png", (329, 674))):
+            m = self.detect(name)
+            self.assertTrue(m["found"], name)
+            self.assertLess(abs(m["cx"] - x) + abs(m["cy"] - y), 10, (name, m))
+
+    def test_no_crate_no_detection(self):
+        for name in ("after_claim_rewards.png", "no_crate_bomb_panel.png"):
+            self.assertEqual(self.detect(name)["score"], 0.0, name)
 
 
 if __name__ == "__main__":

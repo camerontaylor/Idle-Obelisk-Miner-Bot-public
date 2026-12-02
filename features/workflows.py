@@ -817,7 +817,91 @@ def _step_tap_lit_buttons(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_buy_rows(step: dict, wf: dict) -> bool:
+    """Scroll a list from its current position downwards and buy specific
+    rows: for every label template in `templates` (priority order), find the
+    label inside `roi` and tap the lit (affordable) buy button in the same row
+    between `button_x1` and `button_x2`. `templates` is comma-separated. A row whose button is not lit (maxed or
+    unaffordable) is skipped. Stops when every label was handled, after
+    `max_scrolls` drags, or when a drag no longer moves the list. With
+    `strict_order` an unaffordable (not maxed) row ends the step, so cheaper
+    lower-priority rows do not spend the balance first. Scroll the
+    list to the top with a `swipe` step first. Never fails; last_step_ok is
+    true when at least one row was bought (Contracts page, 2026-12-03)."""
+    global _last_click_template_missed
+    raw = step.get("templates") or ""
+    raw = raw.split(",") if isinstance(raw, str) else raw
+    names = [str(t).strip() for t in raw if str(t).strip()]
+    paths = {}
+    for n in names:
+        p = n if n.startswith("workflows/") else f"workflows/{n}"
+        paths[n] = p if p.lower().endswith((".png", ".jpg", ".bmp")) else p + ".png"
+    rx1, ry1, rx2, ry2 = (int(v) for v in (step.get("roi") or (0, 410, 900, 1390)))
+    bx1, bx2 = int(step.get("button_x1") or 640), int(step.get("button_x2") or 870)
+    thr = float(step.get("threshold") or 0.88)
+    min_red = int(step.get("min_red") or 130)
+    max_scrolls = int(step.get("max_scrolls") or 12)
+    area = tuple(int(v) for v in (step.get("area") or (850, 420, 900, 1380)))
+    distance = int(step.get("distance_px") or 350)
+    duration = int(step.get("duration_ms") or 900)
+    wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
+    strict = bool(step.get("strict_order", False))
+    margin = 45  # a row this close to the list edge may sit under the header
+    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
+    pending, bought, scrolls, prev = list(names), [], 0, None
+    while pending and not _cancelled():
+        img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
+        if img is None:
+            break
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        tapped = False
+        for n in list(pending):
+            m = find_template(gray, paths[n], roi=(rx1, ry1, rx2, ry2), threshold=thr)
+            if not m["found"] or not (ry1 + margin <= m["cy"] <= ry2 - margin):
+                continue
+            pending.remove(n)
+            lit = _lit_buttons(img, (bx1, m["cy"] - 60, bx2, m["cy"] + 60), min_red)
+            if not lit:
+                # Unaffordable buttons are dark red (about BGR 21, 15, 83);
+                # maxed rows show a green "Maxed" button instead.
+                band = img[max(0, m["cy"] - 60):m["cy"] + 60, bx1:bx2].astype(int)
+                b, g, r = band[..., 0], band[..., 1], band[..., 2]
+                dim = int(((r >= 60) & (r < min_red) & (g < 45) & (b < 55) & (r > g + 40)).sum())
+                if dim >= 3000:
+                    _log_step(f"[WF] buy_rows: '{n}' unaffordable", wf)
+                    if strict:
+                        pending.clear()  # save the balance for this row
+                        break
+                else:
+                    _log_step(f"[WF] buy_rows: '{n}' maxed", wf)
+                continue
+            x, y = lit[0]
+            _log_step(f"[WF] buy_rows: '{n}' (score={m['score']:.2f}) -> tap ({x},{y})", wf)
+            if tap(x, y, jitter=4):
+                bought.append(n)
+            _interruptible_sleep(wait_s)
+            tapped = True
+            break  # balances changed: judge the remaining rows on a fresh frame
+        if tapped or not pending:
+            continue
+        band = gray[ry1:ry2, rx1:rx2].astype(float)
+        if prev is not None and float(np.abs(band - prev).mean()) < 2.0:
+            break  # the last drag did not move the list: end reached
+        if scrolls >= max_scrolls:
+            break
+        prev = band
+        scroll("up", area=area, distance=distance, duration_ms=duration)
+        scrolls += 1
+        _interruptible_sleep(0.8)
+    missing = f"; not found: {', '.join(pending)}" if pending else ""
+    _log_step(f"[WF] buy_rows: bought {len(bought)} row(s) after {scrolls} scroll(s){missing}", wf)
+    if not bought:
+        _last_click_template_missed = True
+    return True
+
+
 _STEP_EXECUTORS = {
+    "buy_rows": _step_buy_rows,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
     "swipe": _step_swipe,

@@ -137,8 +137,8 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.state.founders_clicked_count, 1)
         self.assertEqual(self.state.founders_last_click_ts, 100)
         self.assertFalse(self.state.ingame_action_lock.locked())
-        self.feature.get_cached_screen.assert_called_once_with("game_scr", max_age=5.0)
-        self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True)
+        self.feature.get_cached_screen.assert_called_once_with("game_scr", max_age=5.0, color=True)
+        self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True, color=True)
         self.feature.time.sleep.assert_not_called()
 
     def test_no_detection_does_not_click_or_count(self):
@@ -150,7 +150,7 @@ class FeatureTests(unittest.TestCase):
     def test_missing_shared_cache_captures_only_own_slot(self):
         self.feature.get_cached_screen.return_value = (None, 0, 0)
         self.feature._get_screen_for_scan()
-        self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True)
+        self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True, color=True)
 
     def test_busy_lock_and_absent_game_do_not_capture_or_click(self):
         self.state.ingame_action_lock.acquire()
@@ -196,7 +196,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.feature.get_screen.call_count, 2)
         for call in self.feature.get_screen.call_args_list:
             self.assertEqual(call.args, ("founders_scr",))
-            self.assertEqual(call.kwargs, {"max_age": 0.0, "force": True})
+            self.assertEqual(call.kwargs, {"max_age": 0.0, "force": True, "color": True})
         self.assertFalse(self.state.ingame_action_lock.locked())
         self.assertFalse(self.state.founders_followup_pending)
 

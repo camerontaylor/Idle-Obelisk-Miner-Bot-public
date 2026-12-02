@@ -45,6 +45,7 @@ const STEP_TYPES = [
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
+  {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
 ];
 
 const STEP_FIELDS = {
@@ -147,6 +148,21 @@ const STEP_FIELDS = {
     {k:'min_red',             label:'Min Red',                        type:'num', step:5, hint:'Lit buttons are about red 166, unaffordable ones 83.'},
     {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
     {k:'confirm_roi',         label:'Confirm ROI (balance)',          type:'roi', hint:'Optional: a balance display (e.g. the PP counter 730,180,898,220 on the Prestige page). Buying continues while it changes; two taps without a change stop the step.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'buy_rows': [
+    {k:'templates',           label:'Row Label Templates',            type:'text', hint:'Comma-separated templates under ./images/workflows/, in priority order. The list is scrolled downwards; each row found is bought once if its button is lit.'},
+    {k:'roi',                 label:'List ROI (x1,y1,x2,y2)',         type:'roi'},
+    {k:'button_x1',           label:'Button X1',                      type:'num', step:1},
+    {k:'button_x2',           label:'Button X2',                      type:'num', step:1},
+    {k:'threshold',           label:'Threshold',                      type:'num', step:0.01},
+    {k:'min_red',             label:'Min Red',                        type:'num', step:5, hint:'Lit buttons are about red 166, unaffordable ones 83.'},
+    {k:'max_scrolls',         label:'Max Scrolls',                    type:'num', step:1},
+    {k:'area',                label:'Scroll Area (x1,y1,x2,y2)',      type:'roi', hint:'Drag here; keep it in the margin so a drag never ends on a button.'},
+    {k:'distance_px',         label:'Scroll Distance (px)',           type:'num', step:10},
+    {k:'duration_ms',         label:'Scroll Duration (ms)',           type:'num', step:50},
+    {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
+    {k:'strict_order',        label:'Strict Priority',                type:'bool', hint:'Stop at the first row that is not affordable yet (not maxed), so cheaper rows further down do not spend the balance first.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'item_cooldown': [
