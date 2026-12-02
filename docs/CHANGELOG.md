@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Contracts priority, Cherry charges (`96c4efd`)
+- Owner: Base Game Speed right after Prestige Point Gain; fire Battery first
+  in the bomb rotation and after every Founders claim to spend free Cherry
+  charges (from Founders, drone procs, freebies; they turn counts green).
+- `contracts_buy`: pass 1 buys up Exp Gain, Prestige Point Gain and Base
+  Game Speed and only unlocks the vein rows; pass 2 buys up the vein rows
+  when pass 1 finished (`buy_rows` last_step_ok now means "every entry
+  handled"). Bomb rotation starts with Battery Fire All; Founders queues
+  `bomb_spend_cherry` via the new `workflows.queue_run()`.
+- Verified: 412 Python and 28 JavaScript tests (pass gating, queue_run,
+  Founders follow-up). Not yet live: the owner was playing (automation
+  paused), so the new order and the Battery shot run from the next resume.
+- Observed: gems fell from 2963 (08:28) to 529 (09:47) while the owner
+  played; the bot's only purchases in that window were three lootbug
+  "Buy Checked" taps (09:17, 09:32, 09:40). What Buy Checked costs on this
+  layout has not been seen.
+
 ### Bomb rotation, Contracts, Founders colour detection (`f2090a7`, `f2713ff`)
 - Problems (owner questions, then logs and live screenshots with automation
   paused):

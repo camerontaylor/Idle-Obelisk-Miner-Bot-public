@@ -332,6 +332,11 @@ Pitfalls:
     accrue; compare best level and base PP/h per run (`[RUN]` lines) with
     the 127-129 before contracts. A row label hidden by the floating
     Complete button would end the step with "end of list"; watch for it.
+  - Lootbug "Buy Checked" (stock template, 0.916 at (409,634)) is tapped on
+    every lootbug; the popup on this layout was never captured, so whether
+    checked bonuses cost gems is unknown. Capture one before trusting it.
+  - Star floors and Exp Bomb auto-fire: owner requests, see AUTOPLAY.md
+    "Intended next"; need the floor panel and auto-fire slot mapped live.
   - Founders (2026-12-03): no automatic claim seen yet; expect `[FOUNDERS]
     founders lootbox detected (score=1.000)`. How often balloons come is
     unknown (one sat uncollected for at least 20 minutes on 2026-12-03).
