@@ -43,6 +43,7 @@ The bot uses Android screenshots, fixed screen regions and OpenCV template match
 | **Lootbug** | Detects a Lootbug and taps the Buy box using the bonus selection remembered by the game. Retries obscured or still-visible Buy boxes within a configured limit. |
 | **Founders Bundle** | Independently detects and taps Founders lootboxes, checking a fresh screenshot after each tap to handle consecutive bundles. Enable only if you own the bundle. |
 | **Smart Craft** | Reads which bars the buyable upgrades cost, crafts the missing bars and buys those upgrades, verifying every step on a fresh screenshot. Never sells bars or spends coins. |
+| **Core loop (default workflows)** | *Craft All + Buy All* every minute; *Auto-Prestige* prestiges when levelling slows (time since the last level-up above 8% of the run time, which maximises Prestige Points per hour) and then buys the affordable PP upgrades; *Event: Collect Ores* taps the seasonal event's ores every 2.5 minutes. See [docs/AUTOPLAY.md](docs/AUTOPLAY.md). |
 | **Notices** | Saves an image of a supported game notice before dismissal, with a persistent inbox for review and acknowledgement. |
 | **Level detection** | Recognizes levels 1–999 from digit templates and supplies level-based workflow conditions. |
 | **Workflows** | Runs custom sequences automatically or on demand, with intervals, variance, image checks, branches and reusable subworkflows. |
@@ -360,6 +361,7 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 - [Screenshot pipeline](docs/SCREENSHOTS.md): capture slots, cache rules and diagnostics.
 - [Statistics](docs/STATISTICS.md): uptime, averages, persistence and migration.
 - [Notices](docs/NOTICES.md): masked detection, scheduling, storage and acknowledgement.
+- [Autoplay on saturn](docs/AUTOPLAY.md): where this copy runs, the core loop, prestige timing, the game screen map and save recovery.
 - [Development notes](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, local workflow setup and open items.
 - [Change log](docs/CHANGELOG.md): dated changes on this fork and local configuration changes.
 - [Notice template guide](tools/CREATE_NOTICE_TEMPLATE.md): creating and sanitizing frame/mask pairs.

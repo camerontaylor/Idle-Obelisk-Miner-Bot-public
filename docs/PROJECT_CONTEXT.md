@@ -553,6 +553,31 @@ rationale is not documented:
   workflow (also when reached inside a called helper) is not before now +
   seconds; the current run continues. Used to back off when a check cannot
   succeed for a while (obelisk damage warning).
+- Core-loop steps (2026-12-02; operations and game map in
+  [AUTOPLAY.md](AUTOPLAY.md)):
+  - `prestige_check` (`min_level`, `ratio`, `min_run_s`, `min_stall_s`,
+    `max_stall_s`): never fails; `last_step_ok` is true when a prestige is due
+    according to `features/run_tracker.py` (stall since the last level-up >=
+    ratio x run time, or >= max_stall_s). The run tracker is fed by every
+    level scan (`detect_level._run_cycle` -> `run_tracker.note_level`),
+    median-filters three readings, starts a new run on `mark_prestige` or a
+    confirmed level drop, and persists to `temp/run_tracker.json`. A reading
+    older than 3 scan intervals + 30 s blocks the decision.
+  - `mark_prestige`: starts a new run in the tracker (the prestige workflow
+    calls it right after Confirm, so the next check does not see the old
+    run's stall).
+  - `tap_lit_buttons` (`roi`, `max_taps`, `min_red`, `wait_s`): taps bright red
+    (affordable) buttons inside the ROI, topmost first, one per fresh colour
+    frame; stops when none is lit, after `max_taps`, or when one stays lit
+    after three taps. Never fails; no tap -> `last_step_failed`.
+  - `event_collect` (`hold_ms`, `max_passes`, `max_seconds`, `threshold`,
+    `optional`): on the event Fight page (`workflows/event/event_fight_tab_tpl`
+    in ROI 20,1415,175,1475), holds every occupied slot of the 2 x 11 ore grid
+    (`features/event_collect.py`), repeating on fresh frames. Fails (or, with
+    `optional`, skips) when the Fight page is not visible.
+- Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
+  `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
+  `close_menu.png` scores about 0.66 on game v2.2.61).
 - Workflows run serially and normally hold the lock for the full flow, including
   subworkflows. `ignore_action_lock` is an existing intentional exception that
   allows interaction with other features.

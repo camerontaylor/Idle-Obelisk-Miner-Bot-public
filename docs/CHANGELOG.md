@@ -10,6 +10,58 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-02 (saturn deployment, World 2 account)
+
+The bot now runs on saturn against the Android Studio emulator (setup and
+operations: [AUTOPLAY.md](AUTOPLAY.md)). These commits live on the local
+branch `solid-jellyfish`, fast-forwarded into saturn's checkout; the
+AidanP771 fork is not writable from this account.
+
+### Core loop: Craft All + Buy All, timed auto-prestige, event ores (`dc750e2`)
+- Problems seen in `bot.log` and in game (user report: "the prestige run
+  didn't automate properly", Smart Craft "sold off resources"):
+  - The default `prestige` workflow tapped **Sell All** twice and then failed
+    on `pins/close_pin_tpl` (0.655), aborting with the Sell page open.
+    `auto_prestige` (level >= 127) re-ran it every 10 min from level 127, so
+    every ore was sold repeatedly and no prestige ever happened. The run stalled
+    at level 133 with PP +68.4m waiting (30x the 2.35m balance).
+  - The default bomb rotation failed every run (`gem_bomb_tpl` 0.45-0.50);
+    the game's own bomb auto-fire already handles bombs.
+  - Freebies left the Store open after every claim (close template 0.655).
+  - Level detection read the HUD correctly (133 on screen = 133 read); it was
+    not the cause.
+- New default workflows: `craft_and_buy` (60 s), `auto_prestige` (60 s,
+  `prestige_check`), `prestige` (no selling; margin scrolls; Prestige +
+  Confirm; `mark_prestige`; `tap_lit_buttons` for PP upgrades),
+  `event_collect` (150 s). `bomb_basic_rotation_all` is off by default.
+- New steps `prestige_check`, `mark_prestige`, `tap_lit_buttons`,
+  `event_collect` (validation, editor fields and defaults included); new
+  modules `features/run_tracker.py`, `features/event_collect.py`; level scans
+  feed the run tracker.
+- Freebies falls back to `workflows/menu/close_menu_tpl.png` (0.98).
+- New templates: `workflows/event/event_button_tpl.png`,
+  `workflows/event/event_fight_tab_tpl.png`,
+  `workflows/menu/permanent/prestige/prestige_confirm_tpl.png` (1.00 on their
+  screen, at most 0.69 elsewhere; the Fight tab scores 0.94 on the obelisk
+  page's own Fight tab, hence its narrow ROI).
+- Verified: `tests/test_autoplay.py` (run tracker, slot detection on a live
+  event frame, lit-button detection on a live Prestige frame) and the existing
+  suite (401 tests) on saturn; defaults pass `validate_workflows`; live runs
+  are recorded in the next entry.
+
+### Incident: emulator restart lost the local save (no commit)
+- `obelisk-bot restart` (infra) also kills the emulator. After the restart the
+  game came back as a fresh level-1 save; the game had not written its local
+  save since the session was loaded from the cloud. The Checkbox Account cloud
+  save (Cloud Auto-Save on) was intact and was downloaded at 22:44; about 20
+  minutes of play were lost (it predated a manual prestige). Safe restart and
+  recovery steps are in [AUTOPLAY.md](AUTOPLAY.md).
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `startup_defaults`: `workflows_enabled`, `freebies_enabled`, `lootbug_enabled` true, `SMART_CRAFT_ENABLED` false (backup `~/scratch/user_settings.backup-20261202.json`) |
+| `temp/run_tracker.json` (saturn) | seeded with a run start of 22:27 |
+
 ## 2026-11-29
 
 ### Optional periodic BlueStacks restart (`b74954a`)
