@@ -10,6 +10,28 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-03
+
+### Owner's fork, safe restarts, automation status list
+- Code now lives on the owner's fork
+  <https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public>, branch
+  `saturn-autoplay` (remote `fork`); `AGENTS.md` points there. Commit
+  messages on the branch were rewritten without co-author trailers before the
+  first push (AGENTS.md rule); content unchanged.
+- `obelisk-bot restart` (infra repo) restarts only the bot, keeps the
+  emulator and game running and re-applies an owner pause; `restart-all`
+  backgrounds the game before killing the emulator and relaunches it. Verified:
+  `restart` live (4 s, emulator uptime unbroken, pause kept). `restart-all`
+  not exercised.
+- [AUTOPLAY.md](AUTOPLAY.md): "Automation status" (automated and verified /
+  intended next / deliberately not automated) and an expanded "Prestige
+  timing" (derivation of the 8 % rule, threshold table, observed levelling
+  rate over 19 automatic runs: best level 127-129 after 24-29 min).
+- A Paseo heartbeat agent checks the bot periodically (see AUTOPLAY.md,
+  Monitoring).
+- Observed: automation was paused from the dashboard at 06:54 (owner); the
+  run tracker counts paused time, so the first check after Resume prestiges.
+
 ## 2026-12-02 (saturn deployment, World 2 account)
 
 The bot now runs on saturn against the Android Studio emulator (setup and

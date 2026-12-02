@@ -13,7 +13,7 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 | Host | saturn (Apple Silicon Mac; the game is ARM-only and runs natively) |
 | Emulator | Android Studio AVD `obelisk`, Android 14 Google Play image, 900 x 1600, serial `emulator-5554`, headless |
 | Bot checkout | `~/repos/Idle-Obelisk-Miner-Bot` (Python 3.13 `.venv`, `main.py`; the Windows tray packages are not installed) |
-| Dashboard | <http://192.168.0.4:6001> (LAN only, no login) |
+| Dashboard | `http://<saturn LAN address>:6001` (LAN only, no login; `obelisk-bot status` prints it) |
 | Control script | `~/.local/infra/bin/obelisk-bot start / stop / restart / status / screen / window / logs` (infra repo) |
 | Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug on, Smart Craft off |
 | Workflows | the built-in defaults in `config/config_workflows.py` (there is no `config/user_workflows.json`) |
@@ -21,19 +21,32 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 
 ### Restarting safely
 
-- **Bot only** (after a code or settings change): wait until the dashboard's
-  action lock is free, `kill $(cat ~/.local/state/obelisk-bot/bot.pid)`, wait
-  ~3 s, then `obelisk-bot start` (it leaves a running emulator alone). Code
-  and built-in workflow changes need this; template image changes do not
+`obelisk-bot` (infra repo) since 2026-12-03:
+
+- `obelisk-bot restart`: **bot only**. Pauses automation ("Pause after
+  current"), waits for the action lock, stops the bot and waits for it to
+  exit, starts it again and re-applies a pause the owner had set. The emulator
+  and the game keep running (about 4 s; verified 2026-12-03). Use it after
+  code or built-in workflow changes; template image changes need no restart
   (templates are read from disk on every match).
-- **Do not use `obelisk-bot restart` casually.** It also kills the emulator
-  (`adb emu kill`). (Its other problem, the new bot exiting with "port 6001
-  is already in use", was the bot's port check tripping over TIME_WAIT
-  connections; fixed in `web/app.py`.)
-- **Before stopping the emulator**, background the game first
-  (`adb -s emulator-5554 shell input keyevent KEYCODE_HOME`, wait ~5 s). The
-  game writes its local save on pause/quit; on 2026-12-02 an abrupt emulator
-  kill brought it back as a fresh level-1 save.
+- `obelisk-bot restart-all`: bot and emulator. Before `adb emu kill` it sends
+  the game to the background (HOME, 8 s wait) so the game writes its save,
+  then relaunches the game after boot. `stop`, `window` and `headless` do the
+  same backgrounding. Not yet exercised live.
+- After any emulator start the game may show an Agreement dialog and an
+  Offline Gains dialog; the bot does not handle them (tap them via
+  `obelisk-bot screen`).
+
+The game writes its local save only on pause/quit: on 2026-12-02 an abrupt
+emulator kill (the old `restart`) brought it back as a fresh level-1 save.
+
+### Where the code lives
+
+- Owner's fork: <https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public>,
+  branch `saturn-autoplay` (remote `fork`). Upstream: `origin` =
+  AidanP771's fork (read-only), itself a fork of CookieStealer90's repo.
+- saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; it is
+  fast-forwarded to `saturn-autoplay` and restarted to deploy.
 
 ### Recovering a lost save
 
@@ -49,51 +62,115 @@ restored on 2026-12-02 was about 20 minutes old).
 Cloud Save". Upload is greyed out when the local save is worse than the cloud
 one.
 
-## What runs automatically
+## Automation status
 
-| Workflow / feature | Interval | What it does |
+The single list of what is automated, what is intended next, and what is
+deliberately left alone. Keep it current: move rows when something is built,
+verified or dropped.
+
+### Automated and verified live
+
+| Workflow / feature | Interval | What it does | Verified |
+| --- | --- | --- | --- |
+| `craft_and_buy` | 60 s | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. | 349 runs to 2026-12-03 07:00, all completed |
+| `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. | 19 prestiges 2026-12-02/03 |
+| `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, then four slow 350 px drags down the page with a pass of `tap_lit_buttons` after each (buys every affordable PP upgrade incl. Summon Artifact while the PP balance keeps changing), close. | yes; PP buying fixed 2026-12-02 23:49 |
+| `event_collect` | 150 s | Event icon -> dismiss "While you were away" -> Fight tab -> hold every ore on the event field until empty -> back to the mine. Skips itself when no event button is shown. | 146 runs, 11-16 s each, field cleared |
+| Freebies | 15 min | Store -> Freebie Pack -> Claim (one tap claims every banked pack on this account; 7+ bank) -> close. | yes |
+| Lootbug | 15 s scan | Taps a lootbug and its Buy box. | yes |
+| Floor Auto guard | 30 s | Turns the floor **Auto** toggle back on when found off. | yes |
+| Level detection + run tracker | 60 s | Reads the HUD level; feeds `features/run_tracker.py`. No failed scan since 2026-12-01. | yes |
+| Bombs | game | The game's own bomb auto-fire (bomb panel shows **Stop**; 900+ charges per bomb). The bot's bomb rotation is off. | - |
+
+### Intended next (not built yet)
+
+| Item | Why / how | Notes |
 | --- | --- | --- |
-| `craft_and_buy` | 60 s | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. |
-| `auto_prestige` | 60 s | `prestige_check` (below); when due, calls `prestige`. |
-| `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, then four slow 350 px drags down the page with a pass of `tap_lit_buttons` (buys every lit, affordable PP upgrade incl. Summon Artifact) after each, close. Fast flings overshoot into blank space below the list. |
-| `event_collect` | 150 s | Event button -> Fight tab -> taps every ore on the event field -> back to the mine. Skips itself when the event button is not shown. |
-| Freebies | 15 min | Store -> Freebie Pack -> Claim (one tap claims every banked pack on this account; the bank holds 7+) -> close. |
-| Lootbug | 15 s scan | Taps a lootbug and its Buy box. |
-| Floor Auto guard | with scans | Turns the floor **Auto** toggle back on when found off. |
-| Level detection | 60 s | Reads the level from the HUD; feeds the run tracker. |
+| Obelisk fights | Each win raises the level cap by 5, which multiplies PP per run by 1.084^5 = 1.5. Open the obelisk at the end of a run (highest pickaxe damage); fight only when the red armor warning is gone. | Obelisk 29: armor 18.5t, HP 331q; pickaxe damage ~2m at level 58. Read the damage at level ~128 first to see how far off it is. The upstream fork had `obelisk_fight` workflows (DEVELOPMENT_NOTES.md) that can be revived. |
+| Drone points before prestige | Gold resets at prestige, drone points do not (wiki). Before `prestige`: exchange leftover gold for drone points (Drones -> Drone Upgrades -> Max -> Exchange). | Buy All spends most gold every minute, so the gain may be small; measure. The old `buy_drone_points` helper exists but is untested on this layout. |
+| Game restart recovery | After an emulator or game restart the Agreement dialog and Offline Gains dialog block everything. A watchdog could relaunch the game (`monkey -p com.checkbox.minershminer`) and dismiss both. | Coordinates in the screen map below. |
+| Chests and relics | `features/items.py` (`ITEMS_ENABLED`, off) opens item and relic chests and keeps buffs running. Needs a check on this account's layout before switching on. | Never automate Relic **Reroll** (200 gems). |
+| Event extras | Snowflake catching (falling, moving targets), Training with event coins, Refinery (Gem Bars cost gems: never). | Wiki: the Auto Catch snowflake upgrade automates catching. |
+| Gem statistics | Freebies counts 5 gems per Claim tap, but one tap claims all banked packs. | Cosmetic. |
 
-Not automated: bombs (the game's own bomb auto-fire is on: the bomb panel
-shows **Stop**, and every bomb holds 900+ charges), obelisk fights (obelisk
-29 has 18.5t armor; pickaxe damage was about 2m at level 58), drones, cards,
-pets, skill tree, the event's Refinery / Training / Snowflakes pages.
+### Deliberately not automated
+
+- Anything that spends gems (Relic Reroll, Gem Bars, Store purchases, paid
+  Lootbug offers).
+- Cloud save actions (Download/Upload/account options; "View Checkbox
+  Account Options" leads to **Delete Cloud Save**).
+- Skill Tree purchases (the upstream feature only dry-runs) and Cards, Pets,
+  Construct, Stargazing, Challenges, Monuments: one-off or rare decisions
+  that are not "clicking to the next threshold".
+- Smart Craft (World 1 only; replaced by Craft All + Buy All).
 
 ## Prestige timing
 
+### The rule
+
 Prestige Points depend only on the level reached in a run (wiki, Prestige
-page): `PP = 12 * 1.084^(level - 10) * multiplier` below level 200. Each level
-adds about 8.1 %. PP per hour is highest when you prestige as soon as the
-marginal gain rate falls below the run's average rate, which works out to:
+page): `PP = 12 * 1.084^(level - 10) * multiplier` below level 200 (above 200
+there is an extra `* (1 + 0.05 * (level - 200))`). So **each level is worth
+about 8.4 % more PP than the one before** (ln 1.084 = 0.081 in continuous
+terms), wherever you are.
 
-> prestige once the time since the last level-up exceeds `ln(1.084) = 0.081`
-> times the run time so far.
+What we want to maximise is PP per hour of play, `G / T` (G = PP gain if you
+prestige now, T = run time so far). Keep playing while the gain is still
+growing faster than that average:
 
-`prestige_check` (in `auto_prestige`) applies this with `ratio` 0.08, plus
-guards: `min_level` 50, `min_run_s` 600, `min_stall_s` 120 (level scans run
-every 60 s), and `max_stall_s` 1800 (always prestige after 30 min without a
-level-up, e.g. at the level cap). Its log line shows the inputs:
-`prestige_check: not due - level 131, run 22.0 min, no level-up for 1.2 min
-(threshold 1.8 min)`.
+```
+dG/dt = G * ln(1.084) * (levels per minute)
+keep going while  dG/dt > G / T
+<=>  minutes per level < T * ln(1.084) = 0.081 * T
+```
+
+> **Prestige once the time since the last level-up exceeds 8 % of the run
+> time so far.** Intuition: the next level adds 8 % to the gain; if it costs
+> more than 8 % of the time already spent, starting over is faster.
+
+| Run time so far | Prestige when no level-up for |
+| --- | --- |
+| 10 min | 0.8 min (but `min_stall_s` = 2 min) |
+| 20 min | 1.6 min (2 min) |
+| 25 min | 2.0 min |
+| 30 min | 2.4 min |
+| 45 min | 3.6 min |
+| 60 min | 4.8 min |
+
+The time since the last level-up is a lower bound for the current level's
+duration, so it is safe to act on. The rule ignores the ~30 s spent on the
+prestige itself and the first seconds back to level 28 (negligible next to a
+25 min run).
+
+### Implementation and guards
+
+`prestige_check` (step in `auto_prestige`) applies the rule with `ratio`
+0.08 plus guards: `min_level` 50, `min_run_s` 600, `min_stall_s` 120 (level
+scans run every 60 s), and `max_stall_s` 1800 (always prestige after 30 min
+without a level-up, e.g. at the level cap: XP past the cap does nothing).
+Its log line shows the inputs, e.g. `prestige_check: DUE - level 128, run
+25.2 min, no level-up for 2.1 min (threshold 2.0 min)`.
 
 The run tracker (`features/run_tracker.py`) median-filters the level over
 three scans, starts a new run on `mark_prestige` or on a confirmed level drop
-(manual prestiges count too), and logs `[RUN] new run (...); previous run:
-best level L after M min (base PP/h X)`. Compare `base PP/h` between runs to
-tune `ratio`.
+(manual prestiges count too), persists to `temp/run_tracker.json`, and logs
+`[RUN] new run (...); previous run: best level L after M min (base PP/h X)`.
+`base PP/h` = `12 * 1.084^(L-10) / hours` without the account multiplier:
+compare it between runs to tune `ratio`. Paused time counts as run time; a
+long pause makes the next check prestige at once.
 
-Observed before automation (2026-12-02 21:37 run, user's account): level 61
-after 1 min, 106 after 8 min, 126 after 18 min, then one level every 2-3 min
-to 133 at 32 min, and no further level in the next 15 min. With the rule, that
-run would have prestiged at about level 130 after about 23 min.
+### Observed levelling rate
+
+- Before automation (2026-12-02 21:37 run, Buy All by hand): level 61 after
+  1 min, 106 after 8, 126 after 18, then one level every 2-3 min to 133 at
+  32 min and none in the next 15 min. The rule would have prestiged at about
+  level 130 after about 23 min.
+- With the bot (19 runs, 2026-12-02 22:52 to 2026-12-03 06:46): best level
+  **127-129 after 24-29 min** (one run 132 at 31.9 min), base PP/h
+  3.6e5-4.4e5. Typical curve: 74 at 2 min, 100 at 7, 111 at 10, 120 at 14,
+  121 at 15, then about 2 min per level from ~125.
+- Level cap is 170 (obelisk 28); runs end ~40 levels below it, so the cap is
+  not what limits a run: levelling speed is.
 
 ## Game screen map (900 x 1600, English)
 
