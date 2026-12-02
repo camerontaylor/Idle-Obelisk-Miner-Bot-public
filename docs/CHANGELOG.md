@@ -49,6 +49,26 @@ AidanP771 fork is not writable from this account.
   suite (401 tests) on saturn; defaults pass `validate_workflows`; live runs
   are recorded in the next entry.
 
+### Live fixes after the first runs (`b434518`, `b896a5e`)
+- First automatic prestige 22:52:08: `prestige_check: DUE - level 134, run
+  24.7 min, no level-up for 2.1 min (threshold 2.0 min)`; Prestige and
+  Confirm hit (0.93 / 1.00), the level dropped as expected. But the six fast
+  flings to the bottom overshot into the blank area below the Prestige list,
+  so `tap_lit_buttons` saw nothing; now four slow 350 px drags from the top
+  with a buy pass after each.
+- `event_collect` failed three ways in a row: the first Event template
+  included floor pixels (0.79 on another floor; recropped inside the label),
+  the label does not react to taps (tap 50 px higher on the icon), and a
+  "While you were away..." summary dims the tab bar (new dismiss step). Then
+  22:58:04: `collected: 20 hold(s) in 5 pass(es), 12.9s, 0 slot(s) still
+  occupied`, back on the mine.
+- Bot-only restarts exited with "port 6001 is already in use": the port check
+  bound without SO_REUSEADDR, which macOS refuses while TIME_WAIT connections
+  remain. Fixed for non-Windows.
+- Verified live: `craft_and_buy` completes every minute (all eight template
+  steps hit, page closed), Freebies closes the Store (`tap close-menu`),
+  Lootbug taps and buys.
+
 ### Incident: emulator restart lost the local save (no commit)
 - `obelisk-bot restart` (infra) also kills the emulator. After the restart the
   game came back as a fresh level-1 save; the game had not written its local

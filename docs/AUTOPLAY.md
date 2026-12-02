@@ -21,13 +21,15 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 
 ### Restarting safely
 
-- **Bot only** (after a code or settings change):
-  `kill $(cat ~/.local/state/obelisk-bot/bot.pid)`, wait until
-  `lsof -iTCP:6001 -sTCP:LISTEN` is empty, then `obelisk-bot start` (it
-  leaves a running emulator alone).
+- **Bot only** (after a code or settings change): wait until the dashboard's
+  action lock is free, `kill $(cat ~/.local/state/obelisk-bot/bot.pid)`, wait
+  ~3 s, then `obelisk-bot start` (it leaves a running emulator alone). Code
+  and built-in workflow changes need this; template image changes do not
+  (templates are read from disk on every match).
 - **Do not use `obelisk-bot restart` casually.** It also kills the emulator
-  (`adb emu kill`), and it starts the new bot before the old one has released
-  port 6001, so the new bot exits.
+  (`adb emu kill`). (Its other problem, the new bot exiting with "port 6001
+  is already in use", was the bot's port check tripping over TIME_WAIT
+  connections; fixed in `web/app.py`.)
 - **Before stopping the emulator**, background the game first
   (`adb -s emulator-5554 shell input keyevent KEYCODE_HOME`, wait ~5 s). The
   game writes its local save on pause/quit; on 2026-12-02 an abrupt emulator
@@ -101,7 +103,8 @@ Coordinates are full-resolution screen pixels.
   (0,61,60,89)), PP `2.35m(+68.4m)` = balance (gain if you prestige now), XP
   bar; top right gold and gems. Right side: obelisk button (843,440) with its
   cooldown timer, floor buttons, floor **Auto** toggle (843,867), **Event**
-  button (842,1015, label "Event" below a seasonal icon). Bottom right: bomb
+  button (seasonal icon at about (843,1027); the "Event" label under it at
+  (843,1077) does not react to taps). Bottom right: bomb
   panel toggle (816,1302), item bag (816,1395). Bottom bar: pins (craft,
   upgrades, sell by default), main menu (450,1508), Store (765,1512).
 - **Main menu** (450,1508): Permanent (Prestige, Drones, Chests, Relics,

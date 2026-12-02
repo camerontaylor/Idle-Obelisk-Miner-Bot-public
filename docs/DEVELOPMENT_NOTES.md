@@ -320,6 +320,26 @@ Pitfalls:
 
 ## Open Items
 
+- Saturn / World 2 core loop (2026-12-02, [AUTOPLAY.md](AUTOPLAY.md)):
+  - PP upgrade buying after a prestige (four slow drags + `tap_lit_buttons`)
+    has not run live yet; the first automatic prestige (22:52) overshot with
+    fast flings and bought nothing. Watch for `tap_lit_buttons: N tap(s)`
+    with N > 0 when PP covers an upgrade.
+  - Tune `prestige_check.ratio` with the `[RUN] ... base PP/h` lines (0.08
+    is the theoretical optimum; post-prestige overhead is about 30 s).
+  - Obelisk fights are not automated: obelisk 29 has 18.5t armor, pickaxe
+    damage was about 2m at level 58. Read the Fight tab's pickaxe damage at
+    the end of a run to see whether any run gets close.
+  - Freebies on this account: one Claim tap took all banked packs (7 banked)
+    while statistics count 5 gems per tap, so gem statistics undercount.
+  - The event grid and templates are Christmas-specific; recheck them when
+    the next event starts (February, wiki: every other month).
+  - Smart Craft is off on saturn (World 1 bar templates only); Craft All +
+    Buy All replaces it. Smart Craft's surplus-ore selling was not the cause
+    of the sold ores: the old `prestige` workflow's Sell All was.
+  - Popups not handled: launch Agreement dialog and Offline Gains dialog
+    after a game restart (see AUTOPLAY.md).
+
 - Emulator restart (2026-11-29, off): no live restart yet (user decides when).
   To check on the first one: `[EMULATOR] taskkill PID ...` succeeds, whether
   `--cmd launchApp --package` starts the game by itself (else `game not in
