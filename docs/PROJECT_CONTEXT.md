@@ -566,10 +566,14 @@ rationale is not documented:
   - `mark_prestige`: starts a new run in the tracker (the prestige workflow
     calls it right after Confirm, so the next check does not see the old
     run's stall).
-  - `tap_lit_buttons` (`roi`, `max_taps`, `min_red`, `wait_s`): taps bright red
-    (affordable) buttons inside the ROI, topmost first, one per fresh colour
-    frame; stops when none is lit, after `max_taps`, or when one stays lit
-    after three taps. Never fails; no tap -> `last_step_failed`.
+  - `tap_lit_buttons` (`roi`, `max_taps`, `min_red`, `wait_s`, `confirm_roi`):
+    taps bright red (affordable) buttons inside the ROI, topmost first, one per
+    fresh colour frame; stops when none is lit or after `max_taps`. Without
+    `confirm_roi` it also stops when one button stays lit after three taps;
+    with it (the prestige workflow passes the PP balance 730,180,898,220) it
+    stops after two taps that did not change that region, so a button that
+    stays affordable (Summon Artifact) keeps being bought. Never fails; no
+    tap -> `last_step_failed`.
   - `event_collect` (`hold_ms`, `max_passes`, `max_seconds`, `threshold`,
     `optional`): on the event Fight page (`workflows/event/event_fight_tab_tpl`
     in ROI 20,1415,175,1475), holds every occupied slot of the 2 x 11 ore grid

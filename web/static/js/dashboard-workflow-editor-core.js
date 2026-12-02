@@ -146,6 +146,7 @@ const STEP_FIELDS = {
     {k:'max_taps',            label:'Max Taps',                       type:'num', step:1},
     {k:'min_red',             label:'Min Red',                        type:'num', step:5, hint:'Lit buttons are about red 166, unaffordable ones 83.'},
     {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
+    {k:'confirm_roi',         label:'Confirm ROI (balance)',          type:'roi', hint:'Optional: a balance display (e.g. the PP counter 730,180,898,220 on the Prestige page). Buying continues while it changes; two taps without a change stop the step.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'item_cooldown': [

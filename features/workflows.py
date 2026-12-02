@@ -761,29 +761,49 @@ def _lit_buttons(img_bgr, roi, min_red):
 
 def _step_tap_lit_buttons(step: dict, wf: dict) -> bool:
     """Tap bright red (affordable) buttons inside `roi`, one per fresh
-    screenshot, until none is left, `max_taps` is reached, or the same
-    button stays lit after three taps. Never fails; last_step_ok is true when
-    at least one button was tapped."""
+    screenshot, until none is left or `max_taps` is reached. Without
+    `confirm_roi` it also stops when the same button stays lit after three
+    taps; with it (a balance display such as the PP counter) it keeps buying
+    while that region changes and stops after two taps that changed nothing
+    (a button that stays affordable after a purchase, like Summon Artifact,
+    is bought again). Never fails; last_step_ok is true when at least one
+    button was tapped."""
     global _last_click_template_missed
     roi = [int(v) for v in step.get("roi") or (0, 0, 900, 1600)]
     max_taps = int(step.get("max_taps") or 10)
     min_red = int(step.get("min_red") or 130)
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
-    taps, same = 0, {}
+    confirm = step.get("confirm_roi")
+    confirm = [int(v) for v in confirm] if confirm else None
+    taps, same, unchanged, before = 0, {}, 0, None
     while taps < max_taps and not _cancelled():
         img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"),
                                max_age=0.0, force=True, color=True)
         if img is None:
             break
+        if confirm and before is not None:
+            # A purchase changes the balance shown in confirm_roi (e.g. PP).
+            cx1, cy1, cx2, cy2 = confirm
+            now = cv2.cvtColor(img[cy1:cy2, cx1:cx2], cv2.COLOR_BGR2GRAY).astype(float)
+            if now.shape == before.shape and float(np.abs(now - before).mean()) < 2.0:
+                unchanged += 1
+                if unchanged >= 2:
+                    _log_step("[WF] tap_lit_buttons: two taps without a change in confirm_roi -> stopping", wf)
+                    break
+            else:
+                unchanged = 0
         lit = _lit_buttons(img, roi, min_red)
         if not lit:
             break
         x, y = lit[0]
         key = (x // 20, y // 20)
         same[key] = same.get(key, 0) + 1
-        if same[key] > 3:
+        if not confirm and same[key] > 3:
             _log_step(f"[WF] tap_lit_buttons: button at ({x},{y}) stays lit -> stopping", wf)
             break
+        if confirm:
+            cx1, cy1, cx2, cy2 = confirm
+            before = cv2.cvtColor(img[cy1:cy2, cx1:cx2], cv2.COLOR_BGR2GRAY).astype(float)
         _log_step(f"[WF] tap_lit_buttons: lit button at ({x},{y}) -> tap", wf)
         if not tap(x, y, jitter=4):
             break

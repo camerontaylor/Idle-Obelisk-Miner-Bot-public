@@ -99,5 +99,27 @@ class LitButtonsTest(unittest.TestCase):
         self.assertTrue(740 <= x <= 810 and 580 <= y <= 640, lit)
 
 
+class TapLitButtonsConfirmTest(unittest.TestCase):
+    @staticmethod
+    def frame(balance):
+        import numpy as np
+        img = np.zeros((1600, 900, 3), np.uint8)
+        img[600:670, 680:860] = (42, 30, 166)          # one lit button
+        img[180:220, 730:898] = balance                  # balance display
+        return img
+
+    def test_keeps_buying_while_the_balance_changes(self):
+        frames = [self.frame(10), self.frame(60), self.frame(60), self.frame(60), self.frame(60)]
+        taps = []
+        step = {"roi": [640, 150, 870, 1465], "max_taps": 30, "wait_s": 0,
+                "confirm_roi": [730, 180, 898, 220]}
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                patch.object(workflows, "_log_step", lambda *a, **k: None):
+            self.assertTrue(workflows._step_tap_lit_buttons(step, {}))
+        # tap, (changed) tap, (unchanged 1) tap, (unchanged 2) stop
+        self.assertEqual(len(taps), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

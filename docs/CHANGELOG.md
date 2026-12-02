@@ -69,6 +69,15 @@ AidanP771 fork is not writable from this account.
   steps hit, page closed), Freebies closes the Store (`tap close-menu`),
   Lootbug taps and buys.
 
+### PP buying keeps going while the balance drops (this commit)
+- Second automatic prestige (23:16:13, level 129 after 23.9 min) bought 4 PP
+  upgrades, but stopped on the first button after three taps ("stays lit"):
+  it stays affordable after each purchase (most likely Summon Artifact, PP
+  76.5m -> 13.9m). `tap_lit_buttons` got an optional `confirm_roi`; the
+  prestige workflow passes the PP balance and allows 30 taps.
+- Verified: unit test with synthetic frames; diff of the balance box 7.7
+  after a live purchase, 0.0 between frames without one.
+
 ### Incident: emulator restart lost the local save (no commit)
 - `obelisk-bot restart` (infra) also kills the emulator. After the restart the
   game came back as a fresh level-1 save; the game had not written its local
