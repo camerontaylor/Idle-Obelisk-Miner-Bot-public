@@ -25,7 +25,8 @@ STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 7000), "cluster":
 # currency) are not described anywhere; assumed: a star-sized sprite that
 # drifts like a zodiac star but is not gold. Logged and saved only, no tap.
 SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "cluster": 50,
-         "field": (150, 150, 780, 1060)}
+         "hue_tol": 15,                             # rock swaps (pink Quartz -> blue Lapis) change colour
+         "field": (150, 280, 780, 1060)}            # below the World 2 floor modifier box
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180)}            # event Fight field
 # Never tap here on the mine (boxes include about 25 px margin for the aim-ahead):
@@ -59,11 +60,12 @@ _last = None                 # (frames, capture times) of the latest observe()
 
 
 def _blobs(img, spec):
-    return [(x, y) for x, y, _a in _blob_list(img, spec)]
+    return [(p[0], p[1]) for p in _blob_list(img, spec)]
 
 
 def _blob_list(img, spec):
-    """[(x, y, area)] of the blobs of the spec's colour and size in its field."""
+    """[(x, y, area, hue)] of the blobs of the spec's colour and size in its
+    field; hue is the blob's circular mean OpenCV hue (0-179)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
     sat = spec["sat"]
@@ -80,9 +82,15 @@ def _blob_list(img, spec):
     field[y1:y2, x1:x2] = True
     mask = (mask & field).astype(np.uint8)
     mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))  # join a sprite split by its symbol
-    count, _labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    count, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
     a_lo, a_hi = spec["area"]
-    parts = [(float(cents[i][0]), float(cents[i][1]), int(stats[i][4])) for i in range(1, count)]
+    ang = h.astype(np.float32) * (np.pi / 90.0)
+    lab = labels.ravel()
+    sin = np.bincount(lab, weights=(np.sin(ang) * mask).ravel(), minlength=count)
+    cos = np.bincount(lab, weights=(np.cos(ang) * mask).ravel(), minlength=count)
+    hues = (np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0
+    parts = [(float(cents[i][0]), float(cents[i][1]), int(stats[i][4]), float(hues[i]))
+             for i in range(1, count)]
     if spec.get("cluster"):
         parts = _cluster([p for p in parts if p[2] >= CLUSTER_MIN_AREA], spec["cluster"])
     return [p for p in parts if a_lo <= p[2] <= a_hi]
@@ -101,7 +109,10 @@ def _cluster(parts, radius):
     out = []
     for g in groups:
         area = sum(q[2] for q in g)
-        out.append((sum(q[0] * q[2] for q in g) / area, sum(q[1] * q[2] for q in g) / area, area))
+        sin = sum(np.sin(np.radians(q[3] * 2)) * q[2] for q in g)
+        cos = sum(np.cos(np.radians(q[3] * 2)) * q[2] for q in g)
+        hue = float((np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0)
+        out.append((sum(q[0] * q[2] for q in g) / area, sum(q[1] * q[2] for q in g) / area, area, hue))
     return out
 
 
@@ -132,26 +143,36 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
         g0, g1 = max(0.05, times[1] - times[0]), max(0.05, times[2] - times[1])
 
     def occupied(points, x, y):
-        return any((px - x) ** 2 + (py - y) ** 2 < STATIC_PX ** 2 for px, py, _a in points)
+        return any((p[0] - x) ** 2 + (p[1] - y) ** 2 < STATIC_PX ** 2 for p in points)
 
-    def similar(a, b):
-        return 0.5 <= a / b <= 2.0
+    hue_tol = spec.get("hue_tol")
+
+    def similar(p, q):
+        if not 0.5 <= p[2] / q[2] <= 2.0:
+            return False
+        if hue_tol is None:
+            return True
+        d = abs(p[3] - q[3]) % 180.0
+        return min(d, 180.0 - d) <= hue_tol   # a rock swap changes colour
 
     found = []
-    for x2, y2, area in f2:
+    for b2 in f2:
+        x2, y2, area = b2[0], b2[1], b2[2]
         if occupied(f1, x2, y2) or occupied(f0, x2, y2):
             continue
         best = None
-        for x1, y1, a1 in f1:
+        for b1 in f1:
+            x1, y1 = b1[0], b1[1]
             speed = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / g1
-            if not (MIN_SPEED <= speed <= MAX_SPEED) or not similar(a1, area) \
+            if not (MIN_SPEED <= speed <= MAX_SPEED) or not similar(b1, b2) \
                     or occupied(f0, x1, y1) or occupied(f2, x1, y1):
                 continue
             vx, vy = (x2 - x1) / g1, (y2 - y1) / g1
             px, py = x1 - vx * g0, y1 - vy * g0
             tol = max(TOL_PX, TOL_REL * speed * g0)
-            for x0, y0, a0 in f0:
-                if not similar(a0, a1) or occupied(f1, x0, y0) or occupied(f2, x0, y0):
+            for b0 in f0:
+                x0, y0 = b0[0], b0[1]
+                if not similar(b0, b1) or occupied(f1, x0, y0) or occupied(f2, x0, y0):
                     continue
                 fit = ((x0 - px) ** 2 + (y0 - py) ** 2) ** 0.5 / tol
                 if fit <= 1.0 and (best is None or fit < best[0]):

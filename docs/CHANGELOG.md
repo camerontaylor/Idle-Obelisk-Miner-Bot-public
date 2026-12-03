@@ -107,6 +107,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   - logs `[CATCH] super-star candidate(s) at ..., hue [...]` and saves
     `temp/catch_debug/super_*` at most every 2 min;
   - does not tap. It fired on 4 of 152 saved sets, all rock swaps.
+  - Later the same night: blobs carry their circular mean hue, and SUPER
+    needs the hue to stay within 15 across the three frames (pink Quartz
+    -> blue Lapis swaps). Its field starts at y 280, below the World 2
+    floor-modifier box. On floor 44, chance alignments of Lapis rocks
+    (hue ~113, the same as the icon) still slip through: 4 of the first
+    6 saved candidates were noise of that kind.
 - Rainbow burst: I scored the floor sweep frames (floors 1-44, 22:39-22:54)
   with the Rainbow-Floor Bombs detector (`rainbow_check` defaults). No floor
   is rainbow by itself. The detector fires only on floors 16, 17 and 27, and
