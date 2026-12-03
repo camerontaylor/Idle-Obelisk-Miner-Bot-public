@@ -166,6 +166,9 @@ const FIELD_HINTS={
   'LOOTBUG_LOG_LEVEL_BONUS':'bonus-purchase events — FULL | TXT | UI',
   'LOOTBUG_CLOSE_POPUP':'tap the popup close button (X) when the popup is still open after a verified Buy or after LOOTBUG_BUY_MAX_ATTEMPTS; off = never close (original behaviour)',
   'LOOTBUG_POPUP_CLOSE_TEMPLATE':'popup close-button template path relative to images/',
+  'LOOTBUG_BANK_TEMPLATE':'banked-lootbug counter ("All" icon) template path relative to images/; when visible on the mine, tap it twice to loot all banked lootbugs, then Buy Checked as usual',
+  'LOOTBUG_BANK_ROI':'x1,y1,x2,y2 search area for the banked-lootbug counter (left HUD column)',
+  'LOOTBUG_BANK_THRESHOLD':'0.0-1.0 template match score for the banked-lootbug counter',
   'LOOTBUG_POPUP_CLOSE_ROI':'x1,y1,x2,y2 search area for the popup close button',
   /* scroll */
   'SCROLL_DEFAULT_AREA':'x1, y1, x2, y2 rectangle for scrolls with no area given',

@@ -441,6 +441,16 @@ class LootbugMenuTest(unittest.TestCase):
         m, _buy = lootbug._detect(img)
         self.assertFalse(m["found"])
 
+    def test_banked_lootbugs(self):
+        from features import lootbug
+        img = cv2.imread(str(DATA / "lootbug/bank_counter_7.png"), cv2.IMREAD_GRAYSCALE)
+        m, _buy = lootbug._detect(img)
+        self.assertTrue(m["found"] and m.get("bank"))
+        self.assertLess(abs(m["cx"] - 105) + abs(m["cy"] - 583), 8)
+        for name in ("bank_counter_on_upgrades_page.png", "no_bank_counter.png"):  # menu open / none banked
+            m, _buy = lootbug._detect(cv2.imread(str(DATA / "lootbug" / name), cv2.IMREAD_GRAYSCALE))
+            self.assertFalse(m.get("bank", False) and m["found"], name)
+
 
 class HindsightTest(unittest.TestCase):
     def test_best_point_and_share(self):

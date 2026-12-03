@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Lootbug: loot the bank
+- Owner (19:50): lootbug not working, festive skin? The "7" in the left
+  column: queued lootbugs? Yes: no lootbug was tapped after 10:17; the game
+  banks them (wiki Lootbugs page: "Banked Lootbug Cap ... maximum amount of
+  stored lootbugs"). Tapping "All" twice looted 10 (gems 1250 -> 1252); the
+  buff dialog was closed without buying (no manual gem spend).
+- The scan taps "All" twice when the counter shows on the mine (not with a
+  menu or an open dialog), then runs the usual Buy Checked step. Buy
+  template is now the "Buy Checked" label without the gem total.
+- Festive (Christmas) lootbug skins exist (wiki); crawling lootbugs with
+  that skin would not match the old templates. Not seen yet.
+- Verified: 451 Python tests (bank counter 1.0 on the mine, ignored on the
+  Upgrades page and without a bank). Unverified: the Buy Checked label on a
+  bank dialog once the loot summary has faded (0.67 under the summary).
+
 ### Targeted upgrades: farm bars for one Workshop / Construct row
 - Owner (17:30): hold prestige as long as a target needs; Buy All may be
   suspended for pickaxe-only buying; keep an explicit floor -> ore map

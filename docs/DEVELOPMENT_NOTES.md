@@ -25,6 +25,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 
 | Page | Used for |
 | --- | --- |
+| [Lootbugs](https://shminer.miraheze.org/wiki/Lootbugs) (read 2026-12-03, v2.2.61, edited 2026-11-09) | Spawn every 20 game minutes; free reward plus paid gem buffs (15-35 gems); "Banked Lootbug Cap" = stored lootbugs (Lootbug Lanterns +25); seasonal skins incl. Christmas from event wave 40; Golden lootbugs give the gem buff free. Nothing on the bank counter UI (seen in game). |
 | [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5). Re-read 2026-12-03 (oldid 33246, v2.2.61): pairs for floors 1-72 copied into `features/ore_map.py`; zones Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54, Valley 55-60, Jungle 61-66, Volcano 67-72; bars are named like their ore. |
 | [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-03, v2.2.61) | World 2 ore modifiers: Lapis 43-44 super crit+ only, Quartz 43-46 damage -50%, Glacialite 45-48 bomb damage -75%, Twinklestone 47-48 health +200%. |
 | [Workshop](https://shminer.miraheze.org/wiki/Workshop) and [Workshop/Costs](https://shminer.miraheze.org/wiki/Workshop/Costs) (read 2026-12-03, partly via a summary) | Row list and costs; Transmuter Bar Multi costs Beepboopium / Radion-73 / Cranium (summary, not verbatim). Used for the first target. |

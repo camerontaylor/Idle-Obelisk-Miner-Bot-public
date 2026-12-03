@@ -144,7 +144,10 @@ LOOTBUG_POST_CLICK_DELAY_S = 2.0       # wait between lootbug-tap and buy-box sc
 
 # The game remembers the bonus selection. Enable "Remove lootbug gem confirmation"
 # in-game so a single click on the detected buy box completes the purchase.
-LOOTBUG_BONUS_BUY_TEMPLATE = "Lootbug/lootbug_buy_bonus.png"
+LOOTBUG_BONUS_BUY_TEMPLATE = "Lootbug/lootbug_buy_checked_label.png"  # "Buy Checked" text only: the gem total under it varies (64, 30)
+LOOTBUG_BANK_TEMPLATE = "Lootbug/lootbug_bank_all.png"   # banked-lootbug counter, "All" icon (left HUD column)
+LOOTBUG_BANK_ROI = (0, 480, 160, 1000)
+LOOTBUG_BANK_THRESHOLD = 0.85
 LOOTBUG_BONUS_BUY_ROI = (310, 370, 505, 672)
 LOOTBUG_BONUS_TAP_JITTER_PX = 4
 LOOTBUG_BUY_RETRY_S = 3.0             # fresh screenshot retry while Buy is obscured

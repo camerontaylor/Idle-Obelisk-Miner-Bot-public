@@ -279,6 +279,16 @@ def _detect(img):
     # This cached match is only a hint; Buy always uses a fresh capture.
     buy = find_template(img, s.LOOTBUG_BONUS_BUY_TEMPLATE,
                         roi=tuple(s.LOOTBUG_BONUS_BUY_ROI), threshold=thr)
+    # Banked lootbugs (2026-12-03): the game now stores lootbugs instead of
+    # letting them crawl across the mine; a counter with a bug icon and an
+    # "All" icon shows in the left column. Tapping "All" twice loots them all
+    # and opens the usual buff dialog (Buy Checked).
+    if not buy["found"] and not _menu_open(img):
+        bank = find_template(img, getattr(s, "LOOTBUG_BANK_TEMPLATE", "Lootbug/lootbug_bank_all.png"),
+                             roi=tuple(getattr(s, "LOOTBUG_BANK_ROI", (0, 480, 160, 1000))),
+                             threshold=float(getattr(s, "LOOTBUG_BANK_THRESHOLD", 0.85)))
+        if bank["found"]:
+            return dict(bank, bank=True, template="bank"), None
     return m, buy
 
 
@@ -305,6 +315,21 @@ def _run_scan_cycle(img=None, detected=None) -> bool:
             return _buy_when_visible(thr)
         _log(f"[LOOTBUG] no lootbug present (best_score={m['score']:.3f} thr={thr} tpl={m.get('template')})",
              "LOOTBUG_LOG_LEVEL_DETECT")
+    elif m.get("bank"):
+        _log(f"[LOOTBUG] banked lootbugs (score={m['score']:.3f}) -> loot all",
+             "LOOTBUG_LOG_LEVEL_DETECT")
+        # First tap shows "Tap again to loot all", the second loots.
+        if not _click(m["cx"], m["cy"], "banked lootbugs (All)"):
+            return False
+        _sleep_interruptible(0.4)
+        if not _click(m["cx"], m["cy"], "banked lootbugs (All, confirm)"):
+            return False
+        state.lootbug_clicked_count = getattr(state, "lootbug_clicked_count", 0) + 1
+        state.lootbug_last_click_ts = time.time()
+        lootbug_clicked = True
+        # The loot summary floats over Buy Checked for a few seconds.
+        _sleep_interruptible(float(s.LOOTBUG_POST_CLICK_DELAY_S) + 2.0)
+        _buy_when_visible(thr)
     else:
         _log(f"[LOOTBUG] lootbug detected via {m.get('template')} (score={m['score']:.3f}) -> clicking",
              "LOOTBUG_LOG_LEVEL_DETECT")
