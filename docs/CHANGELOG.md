@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Metrics, floors, catcher, contract floor (`31f96ad`, `85760c0`)
+- Owner requests: work out when the Exp Bomb is worth it and the best
+  prestige level; log useful metrics (Exp bombs over time, gems and gem-bomb
+  yield, pickaxe and contract levels before prestige); tap the contract's
+  floor button after buying; move to a zodiac floor while Auto-catch runs; a
+  background check every ~5 s for moving stars and snowflakes; check more
+  often (watcher heartbeat hourly).
+- New: `core/digit_reader.py` (+ `images/digits/`), `features/metrics.py`,
+  `features/floors.py`, `features/catcher.py`; steps `read_metrics`,
+  `exp_autofire`, `star_floor`, `catch_moving`; workflows `floor_manager`
+  (60 s) and `catch_stars` (5 s); snowflake taps in `event_collect`;
+  contracts end with the floor button; floor Auto guard pauses on a star
+  floor; `[RUN]` lines carry the last metrics.
+- Exp Bomb rule: auto-fire on only on the run's deepest floor. The first
+  version used "no HUD down arrow" and kept auto-fire on after the 11:02
+  prestige (floor 1 shows the counter box too); `85760c0` asks the floor
+  panel instead.
+- Prestige level: the logged curves put the PP/h optimum 2-5 levels below
+  where the 8 % rule prestiged; no change (AUTOPLAY.md, Prestige timing).
+- Verified: 421 Python and 28 JavaScript tests (digit reads on real frames,
+  sign floors, panel "deepest", star/snowflake tracking, no target on
+  glowing lava). Live: pickaxe 24/171 and contract.exp_gain=6/7 recorded,
+  contract floor tap, `[CATCH] stars: 1 tap`, 2 snowflake taps per event
+  visit, auto-fire switched off after the restart. Not yet live: auto-fire
+  switching on at floor 44, an automatic star-floor move, bomb metrics.
+- Lootbug: the owner confirmed the ticked bonuses cost gems; keep only Game
+  Speed. The feature is off at runtime until the popup is set.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `notices.NOTICES_CHECK_INTERVAL_S` 300 (pet level banners hid the buff column); backup `~/scratch/user_settings.backup-20261203b.json` |
+
 ### Contracts priority, Cherry charges (`96c4efd`)
 - Owner: Base Game Speed right after Prestige Point Gain; fire Battery first
   in the bomb rotation and after every Founders claim to spend free Cherry

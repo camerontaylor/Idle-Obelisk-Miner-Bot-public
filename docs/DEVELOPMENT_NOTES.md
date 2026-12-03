@@ -335,8 +335,14 @@ Pitfalls:
   - Lootbug "Buy Checked" (stock template, 0.916 at (409,634)) is tapped on
     every lootbug; the popup on this layout was never captured, so whether
     checked bonuses cost gems is unknown. Capture one before trusting it.
-  - Star floors and Exp Bomb auto-fire: owner requests, see AUTOPLAY.md
-    "Intended next"; need the floor panel and auto-fire slot mapped live.
+  - Exp Bomb auto-fire: watch for `[FLOORS] Exp Bomb auto-fire ON` once
+    the run reaches floor 44, and `OFF` after the next prestige.
+  - Star floor: no automatic move seen yet (needs an Auto-catch buff, e.g.
+    from a Founders crate); check that the floor guard leaves Auto off
+    meanwhile and turns it on after the buff.
+  - Bomb counts: Cherry's free-charge overlay and the capped Plenty, Mega,
+    Transmute slots are not read; digit templates come from six frames, so
+    an unreadable count is skipped, never guessed.
   - Founders (2026-12-03): no automatic claim seen yet; expect `[FOUNDERS]
     founders lootbox detected (score=1.000)`. How often balloons come is
     unknown (one sat uncollected for at least 20 minutes on 2026-12-03).

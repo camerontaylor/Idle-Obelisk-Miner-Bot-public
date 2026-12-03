@@ -73,7 +73,7 @@ verified or dropped.
 | Workflow / feature | Interval | What it does | Verified |
 | --- | --- | --- | --- |
 | `craft_and_buy` | 300 s (60 s until 2026-12-03) | Menu -> Craft -> **Craft All** (tap twice: arm, confirm) -> Menu -> Upgrades -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. | 349 runs to 2026-12-03 07:00, all completed |
-| `contracts_buy` | 300 s | Menu -> Contracts -> **Complete** (when shown) -> **Buy 1** mode -> scroll to the top -> pass 1 `buy_rows` over the 18 rows of World 1 and 2 in screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row (including the vein rows) gets one level, only to unlock the next row. Strict order: a row that is locked or not affordable yet ends the run, so its points are saved. Only when pass 1 finished (Base Game Speed maxed): back to the top, pass 2 buys up Vein Income Multiplier and Golden Vein Chance -> close. Priority Exp > PP > Game Speed > veins (owner, 2026-12-03). | first live run 2026-12-03 08:28 (new prestige run): unlocked 3 rows, Exp Gain 0 -> 6/6 Maxed, stopped at Crit Damage (unaffordable) |
+| `contracts_buy` | 300 s | Menu -> Contracts -> **Complete** (when shown) -> **Buy 1** mode -> scroll to the top -> pass 1 `buy_rows` over the 18 rows of World 1 and 2 in screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row (including the vein rows) gets one level, only to unlock the next row. Strict order: a row that is locked or not affordable yet ends the run, so its points are saved. Only when pass 1 finished (Base Game Speed maxed): back to the top, pass 2 buys up Vein Income Multiplier and Golden Vein Chance -> tap the current contract's floor button (moves the miner to the floor whose ore the contract needs; floor Auto then descends again) -> close. Priority Exp > PP > Game Speed > veins (owner, 2026-12-03). | first live run 2026-12-03 08:28 (new prestige run): unlocked 3 rows, Exp Gain 0 -> 6/6 Maxed, stopped at Crit Damage (unaffordable) |
 | `bomb_basic_rotation_all` | 600 s | Close a leftover menu; open the bomb panel (cauldron) if closed; **Battery** first (spends free Cherry charges), then three passes of **Gem -> Cherry -> Battery -> D20** with **Fire All** (two taps: arm, confirm) on each; then Basic, Infinity, Chain; close the panel again if it was closed. Helpers `bomb_rotation_fire`, `bomb_gem_chain`. About 46 s. | 2026-12-03 08:17, every template 0.996-1.000 |
 | Founders | 180 s scan (3000 s after a find) | Colour detector (orange emblem between blue straps) on the mine, one tap on the crate. The reward popup closes itself. Each claim queues `bomb_spend_cherry` (Battery Fire All) to spend the free Cherry charges it grants. | detector: 1.00 on 13 crate frames, 0.00 on 245 others; first automatic claim not yet seen |
 | `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. | 19 prestiges 2026-12-02/03 |
@@ -84,7 +84,10 @@ verified or dropped.
 | Floor Auto guard | 30 s | Turns the floor **Auto** toggle back on when found off. | yes |
 | Level detection + run tracker | 60 s | Reads the HUD level; feeds `features/run_tracker.py`. No failed scan since 2026-12-01. | yes |
 | Bomb auto-fire | game | The game fires one chosen bomb on a slow timer (here the Exp Bomb, in the slot above **Stop**). It does not spend the other bombs; `bomb_basic_rotation_all` does. | owner, 2026-12-03 |
-| Notices | 45 min | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). | on since 2026-12-03 at the owner's request; no notice seen yet |
+| `floor_manager` | 60 s | `star_floor`: while the Auto-catch buff (star icon in the buff column) runs, open the floor panel, World 1 tab, tap the deepest floor with a zodiac icon, and suspend the floor Auto guard until the buff ends. `exp_autofire`: Exp Bomb in the auto-fire slot with auto-fire on only on the run's deepest floor (no HUD down arrow and, in the floor panel, the green current floor is the last floor of the last open world tab); off otherwise and after a prestige. | star floor: logic tested on frames, move done by hand 2026-12-03 10:10; auto-fire: switched off live 11:09 (not deepest), switching on not yet seen |
+| `catch_stars` | 5 s | Three frames 0.25 s apart on the mine; taps gold blobs that move steadily (zodiac stars, about 75 px/s), aiming 0.2 s ahead. Logs only to the dashboard; taps appear as `[CATCH]` in bot.log. `event_collect` also taps falling snowflakes between its passes. | `[CATCH] stars: 1 tap` 11:06; 2 snowflake taps per event visit |
+| Metrics | - | `[METRIC]` lines and `temp/metrics.csv`: gems before/after each bomb rotation (`gems_from_bombs`), bomb charge counts (Gem, Cherry, Battery, D20, Basic, Chain, Exp, Infinity) every 10 min, Upgrade Pickaxe level every 5 min, contract levels (`contract.exp_gain=6/7`) every 5 min. The `[RUN]` line at a prestige ends with the last values. Reader: `core/digit_reader.py`. | pickaxe and contracts live 11:06-11:07 |
+| Notices | 5 min (local; default 45 min) | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). Pet level banners ("Axolotl Level 4!") stay until tapped and hide the buff column. | on since 2026-12-03 at the owner's request |
 
 ### Intended next (not built yet)
 
@@ -96,9 +99,6 @@ verified or dropped.
 | Chests and relics | `features/items.py` (`ITEMS_ENABLED`, off) opens item and relic chests and keeps buffs running. Needs a check on this account's layout before switching on. | Never automate Relic **Reroll** (200 gems). |
 | Event extras | Snowflake catching (falling, moving targets), Training with event coins, Refinery (Gem Bars cost gems: never). | Wiki: the Auto Catch snowflake upgrade automates catching. |
 | Gem statistics | Freebies counts 5 gems per Claim tap, but one tap claims all banked packs. | Cosmetic. |
-| Star floors while Auto-catch runs | Owner request 2026-12-03: when the Auto-catch buff (star icon in the left buff column) is active, move to a floor with a zodiac sign (floor panel shows the sign beside the floor, e.g. Aries at 22, another at 3) and stay while it lasts; the buff catches the falling sign stars. Then turn floor Auto back on. Needs: floor panel layout (differs from the World 1 panel Smart Craft knows), buff icon template, and the floor Auto guard suspended meanwhile (it turned Auto back on 12 times on 2026-12-03 09:25-09:40 while the owner played on a star floor). | Not built: the floor panel was not mapped yet. |
-| Exp Bomb auto-fire only in the final stretch | Owner request 2026-12-03: put the Exp Bomb in the auto-fire slot and switch auto-fire on (green Stop) only for the last part of a run, when floors no longer advance and only levels are left; switch it off after prestige and when on a lower floor (e.g. a star floor). The red **Auto** / green **Stop** button under the slot toggles it. | Not built: how to put a bomb into the slot is not mapped; the trigger (deepest floor reached, or a share of the prestige stall threshold) is to be decided. |
-| Fast catcher for stars and snowflakes | A background worker that takes frames at about 5/s (PNG screencap 180 ms, `input` 50 ms on this emulator) and taps moving targets when the game is on the right screen and the action lock is free. Gemini sign stars cross the screen diagonally at about 75 px/s and stay about 11 s (sprite about 45 px), so a 250 ms loop is fast enough; detection: yellow blobs that move between two frames (lava and gold pools are yellow too, but static). Snowflakes fall only on event tabs, so they fit into `event_collect`. | Feasible; not built. |
 | Contract rows beyond Base Game Speed | Rainbow Floor Multi and the World 3/4 rows (locked until those worlds) are not bought. | Add their label templates to `contracts_buy` when the account reaches World 3. |
 
 ### Deliberately not automated
@@ -179,6 +179,15 @@ long pause makes the next check prestige at once.
   121 at 15, then about 2 min per level from ~125.
 - Level cap is 170 (obelisk 28); runs end ~40 levels below it, so the cap is
   not what limits a run: levelling speed is.
+- Best prestige point from the logged level curves (2026-12-03): PP/h
+  peaks at level 128 / 18 min (2 Dec 22:52), 127 / 18 min (23:16) and 131 /
+  20 min (3 Dec 08:18, the first run with contracts); the 8 % rule
+  prestiged 2-5 levels later. Each level adds 8.4 % PP (HUD gain 69.3m at
+  128, 95.7m at 132), and near the optimum PP/h is flat (5 minutes late cost
+  about 5 %). The optimum rises when levelling gets faster (contracts,
+  Exp Bomb on the deepest floor); the rule follows that by itself, so the
+  ratio stays 0.08. Prestiging later only pays if time on the deepest floor
+  is worth something outside PP (floor 45 progress, veins).
 - Contracts (Exp Gain, Prestige Point Gain) were never bought before
   2026-12-03. The owner bought them by hand in the 06:46 run (paused
   06:54-07:23 and 07:36-07:55): it reached **141** (prestige after 92 min,
@@ -274,6 +283,23 @@ Coordinates are full-resolution screen pixels.
   claims it: a popup lists 20 gems, Double Ore / Game Speed / Vein Spawn 3x
   for 10 min, 280 Cherry charges, Fuel 2x, Star Rate 2x, Auto-catch 16 min,
   Item Chests 4x, Relic Chest 2x (2026-12-03), and closes by itself.
+- **Floor panel** (HUD button (840,660); title "Floor Select"): World tabs
+  1 (582,134), 2 (658,134), 3 and 4 locked (dark). World 1: floors 1-42 in
+  two columns (odd x 341, even x 691; floor 1 at y 186, 51.5 px per row),
+  world art blocks Stone, Magma, Virtual, Space, Cloud, Atomic. World 2: Deep
+  Sea 43-44. The current floor is the green button; X at (450,1296); tapping
+  a floor moves there at once, closes the panel and switches floor Auto off.
+  Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
+  (2026-12-03: Taurus 3, Gemini 9, Aries 22); on such a floor the HUD shows a
+  telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
+  After a prestige every floor must be cleared again (the HUD shows a
+  counter box instead of the down arrow until it is), floors 43-44 included;
+  floor 44's box counts the rocks to unlock floor 45 (234 on 2026-12-03).
+- **Upgrades** top row: **Upgrade Pickaxe** level box (750,326) "55/171",
+  costs pink bars; World 2 rows below.
+- **Buff column** (left, y 540-800): Lootbug count, Game Speed, 2x Ore, 3x
+  Vein Spawn, Star Rate (telescope 2x), **Auto-catch** (star icon). Timers
+  run at half the popup's minutes (16 min Auto-catch showed 7:40).
 - **Store** (menu -> Store): Freebie Pack row with "Banked: N/M" and a green
   Claim button.
 - **Cloud** (menu -> Cloud): see "Recovering a lost save" above.
@@ -304,6 +330,10 @@ the dashboard log. Healthy signs:
   unaffordable` or `locked` is normal (saving points).
 - `[WF:bomb_basic_rotation_all] completed` every 10 min, with Fire All taps
   for Gem, Cherry, Battery, D20 (three times), Basic, Infinity, Chain.
+- `[METRIC] ...` lines (bombs, gems, pickaxe_level, contract.*) and a
+  `[RUN]` line ending in "at prestige: ..."; `[CATCH] stars: N tap(s)` and
+  "N snowflake tap(s)" in `[EVENT]` lines; `[FLOORS] Exp Bomb auto-fire ON`
+  late in a run and `OFF` after each prestige.
 - `[FOUNDERS] founders lootbox detected ... -> clicking` now and then;
   `founders: not present (template score=..., colour=0.00)` otherwise.
 - `prestige_check: not due - ...` every minute, then `DUE`, `[RUN] new run

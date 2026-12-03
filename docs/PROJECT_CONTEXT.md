@@ -596,7 +596,16 @@ rationale is not documented:
     red), maxed (anything else). With `strict_order` a locked or unaffordable
     row ends the step. Reuses a frame until a tap or scroll; stops at the end
     of the list (a drag that changes nothing). Never fails; no purchase ->
-    `last_step_failed`. Used by `contracts_buy`.
+    `last_step_failed`. Used by `contracts_buy`. last_step_ok is true when
+    every entry was handled (no strict stop), which gates its second pass.
+  - `read_metrics` (`kind` gems / bombs / pickaxe, `label`): reads numbers
+    with `core/digit_reader.py` (glyph templates in `images/digits/hud`
+    and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
+    lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
+  - `exp_autofire`, `star_floor` (no fields): `features/floors.py`; the
+    floor Auto guard is blocked while `state.star_floor_active`.
+  - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
+    colour frames 0.25 s apart, taps blobs moving steadily.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
   `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
   `close_menu.png` scores about 0.66 on game v2.2.61).
