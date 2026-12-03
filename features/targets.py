@@ -98,6 +98,7 @@ def release(log=None, why=""):
     _unmet = None
     state.target_hold = ""
     state.target_floor = None
+    state.target_saves_gems = False
 
 
 def holding_prestige():
@@ -368,6 +369,8 @@ def tick(screen, tap, sleep, log, cfg):
         if not _unmet and not row["lit"]:
             log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
     state.target_hold = name
+    # A gem cost (the Gild) must not be spent by the lootbug Buy Checked.
+    state.target_saves_gems = cfg["page"] == "construct_statues"
     wanted = _unmet if _unmet else [c for c in costs if c]
     # The best floor overall, not the best reached so far: holding the miner
     # on floor 40 must not keep it from ever reaching 42 (Cranium).

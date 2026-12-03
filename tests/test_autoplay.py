@@ -447,6 +447,11 @@ class LootbugMenuTest(unittest.TestCase):
         m, _buy = lootbug._detect(img)
         self.assertTrue(m["found"] and m.get("bank"))
         self.assertLess(abs(m["cx"] - 105) + abs(m["cy"] - 583), 8)
+        state.target_saves_gems = True
+        try:
+            self.assertFalse(lootbug._detect(img)[0].get("bank", False))   # Gild target saves the gems
+        finally:
+            state.target_saves_gems = False
         for name in ("bank_counter_on_upgrades_page.png", "no_bank_counter.png"):  # menu open / none banked
             m, _buy = lootbug._detect(cv2.imread(str(DATA / "lootbug" / name), cv2.IMREAD_GRAYSCALE))
             self.assertFalse(m.get("bank", False) and m["found"], name)

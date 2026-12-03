@@ -26,6 +26,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 20 target tests on live frames (statues costs veins met / Obsidian
   short / gems met; gems short on the 17:20 frame). Unverified live: whether
   Gild Statue asks for confirmation; the floor 44 move on the World 2 tab.
+- While a Statues (gem-cost) target is armed, banked lootbugs are not looted
+  (their Buy Checked would spend the gems the Gild needs; 1338 vs 1300).
 
 ### Lootbug: loot the bank
 - Owner (19:50): lootbug not working, festive skin? The "7" in the left
