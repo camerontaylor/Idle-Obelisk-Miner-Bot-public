@@ -738,7 +738,66 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
     """Tell the run tracker that a prestige just happened (new run)."""
     from features import run_tracker
     run_tracker.mark_prestige()
+    try:
+        from features import floors
+        floors.reset_after_prestige()
+    except Exception as exc:
+        _log_step(f"[WF] mark_prestige: floors reset failed: {exc}", wf)
     _log_step("[WF] mark_prestige: new run started", wf)
+    return True
+
+
+def _game_io():
+    """screen / tap / sleep callables for the helpers in features/floors.py
+    and features/catcher.py (fresh colour frames in the workflow slot)."""
+    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
+
+    def screen():
+        img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
+        return img
+    return screen, (lambda x, y: tap(int(x), int(y), jitter=3)), _interruptible_sleep
+
+
+def _step_exp_autofire(step: dict, wf: dict) -> bool:
+    """Exp Bomb auto-fire on only on the deepest floor (features/floors.py).
+    Never fails."""
+    from features import floors
+    screen, tap_, sleep = _game_io()
+    result = floors.manage_exp_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf))
+    _log_step(f"[WF] exp_autofire: {result}", wf)
+    return True
+
+
+def _step_star_floor(step: dict, wf: dict) -> bool:
+    """While Auto-catch runs, stay on a zodiac floor (features/floors.py).
+    Never fails."""
+    from features import floors
+    screen, tap_, sleep = _game_io()
+    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf))
+    _log_step(f"[WF] star_floor: {result}", wf)
+    return True
+
+
+def _step_catch_moving(step: dict, wf: dict) -> bool:
+    """Tap steadily moving pickups (features/catcher.py): kind "stars" on the
+    mine (only when the mine HUD is visible), "flakes" on an event tab.
+    Never fails; last_step_ok is true when something was tapped."""
+    global _last_click_template_missed
+    from features import catcher, floors
+    screen, tap_, sleep = _game_io()
+    kind = str(step.get("kind") or "stars")
+    if kind == "stars":
+        img = screen()
+        if img is None or not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+            _last_click_template_missed = True
+            return True
+        taps = catcher.catch(screen, tap_, sleep, catcher.STAR, exclude=catcher.STAR_EXCLUDE)
+    else:
+        taps = catcher.catch(screen, tap_, sleep, catcher.FLAKE)
+    if taps:
+        bot_log(f"[CATCH] {kind}: {taps} tap(s) on moving targets", "TXT")
+    else:
+        _last_click_template_missed = True
     return True
 
 
@@ -832,6 +891,70 @@ def _row_state(img, gray, cy, bx1, bx2, min_red, locked_path):
     return "unaffordable" if dim >= 3000 else "maxed"
 
 
+def _record_row_level(name, img, cy, row_state):
+    """Metric `contract.<row>` = its level box ("4/11") or the row state."""
+    try:
+        from core.digit_reader import read_text
+        from features import metrics
+        key = "contract." + name.rsplit("/", 1)[-1].replace("_tpl", "")
+        level = None if row_state == "locked" else read_text(img, (590, cy - 34, 708, cy - 4), "hud")
+        metrics.record(key, level or row_state)
+    except Exception as exc:  # metrics must never break buying
+        bot_log(f"[METRIC] contract level not recorded: {exc}", "TXT")
+
+
+# Bomb panel slots (centre of the icon) for the counts read by read_metrics.
+_BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
+               "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "infinity": (591, 1231)}
+
+
+def _step_read_metrics(step: dict, wf: dict) -> bool:
+    """Read numbers from the current page and record them (features/metrics.py).
+    kind: "gems" (HUD, any page with the top bar; `label` adds gems_<label>,
+    and label "after_bombs" also records gems_from_bombs against the last
+    "before_bombs"), "bombs" (bomb panel open: charge counts of the bombs in
+    _BOMB_SLOTS; Plenty, Mega and Transmute sit at their cap and their art
+    hides the digits), "pickaxe" (Upgrades page scrolled to the top: the
+    Upgrade Pickaxe level box). Never fails; unreadable values are skipped."""
+    from core.digit_reader import read_fraction, read_int
+    from features import metrics
+    kind = str(step.get("kind") or "gems")
+    img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+    if img is None:
+        _log_step("[WF] read_metrics: no screenshot", wf)
+        return True
+    if kind == "gems":
+        gems = read_int(img, (560, 40, 668, 72), "hud")
+        if gems is None:
+            _log_step("[WF] read_metrics: gems unreadable", wf)
+            return True
+        metrics.record("gems", gems)
+        label = str(step.get("label") or "").strip()
+        if label:
+            metrics.record(f"gems_{label}", gems, log=False)
+            if label == "after_bombs":
+                before = metrics.latest("gems_before_bombs")
+                if isinstance(before, int):
+                    metrics.record("gems_from_bombs", gems - before)
+    elif kind == "bombs":
+        found = {}
+        for name, (cx, cy) in _BOMB_SLOTS.items():
+            value = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+            if value is not None:
+                found[name] = value
+                metrics.record(f"bombs.{name}", value, log=False)
+        _log_step("[METRIC] bombs " + (" ".join(f"{k}={v}" for k, v in found.items()) or "unreadable"), wf)
+    elif kind == "pickaxe":
+        level = read_fraction(img, (690, 312, 815, 342), "hud")
+        if level is None:
+            _log_step("[WF] read_metrics: pickaxe level unreadable", wf)
+            return True
+        metrics.record("pickaxe_level", f"{level[0]}/{level[1]}")
+    else:
+        _log_step(f"[WF] read_metrics: unknown kind '{kind}'", wf)
+    return True
+
+
 def _step_buy_rows(step: dict, wf: dict) -> bool:
     """Buy rows of a scrolling list by their label templates, top to bottom.
 
@@ -903,6 +1026,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 _interruptible_sleep(wait_s)
                 img = None
                 continue
+            if not unlock:
+                _record_row_level(name, img, cy, state_)
             if state_ in ("locked", "unaffordable") and strict:
                 stop = f"'{name}' {state_}"
                 break
@@ -931,6 +1056,10 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
 
 _STEP_EXECUTORS = {
     "buy_rows": _step_buy_rows,
+    "read_metrics": _step_read_metrics,
+    "exp_autofire": _step_exp_autofire,
+    "star_floor": _step_star_floor,
+    "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
     "swipe": _step_swipe,

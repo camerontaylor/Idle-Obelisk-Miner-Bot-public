@@ -46,6 +46,10 @@ const STEP_TYPES = [
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
   {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
+  {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
+  {value:'exp_autofire',    label:'Exp Bomb Auto-Fire (deepest floor only)'},
+  {value:'star_floor',      label:'Star Floor while Auto-catch'},
+  {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
 ];
 
 const STEP_FIELDS = {
@@ -165,6 +169,21 @@ const STEP_FIELDS = {
     {k:'duration_ms',         label:'Scroll Duration (ms)',           type:'num', step:50},
     {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
     {k:'strict_order',        label:'Strict Priority',                type:'bool', hint:'Stop at the first row that cannot be bought yet (locked or unaffordable, not maxed), so rows further down do not spend the balance first.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'exp_autofire': [
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'star_floor': [
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'catch_moving': [
+    {k:'kind',                label:'Kind',                           type:'select', options:['stars','flakes'], hint:'stars: mine only (HUD visible); flakes: an event tab. Three frames 0.25 s apart; taps blobs moving steadily.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'read_metrics': [
+    {k:'kind',                label:'Kind',                           type:'select', options:['gems','bombs','pickaxe'], hint:'gems: HUD gem count; bombs: charge counts (bomb panel open); pickaxe: Upgrade Pickaxe level (Upgrades page at the top). Logged as [METRIC] and saved to temp/metrics.csv.'},
+    {k:'label',               label:'Label',                          type:'text', hint:'Optional; gems only. "before_bombs" / "after_bombs" also record the gems the bombs produced.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'item_cooldown': [

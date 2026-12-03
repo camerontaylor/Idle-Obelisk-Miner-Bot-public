@@ -207,6 +207,8 @@ function _defaultStep(type){
   if(type==='call_workflow')   Object.assign(s, {target:''});
   if(type==='event_collect')   Object.assign(s, {hold_ms:500, max_passes:6, max_seconds:45, threshold:0.3, optional:true});
   if(type==='prestige_check')  Object.assign(s, {min_level:50, ratio:0.08, min_run_s:600, min_stall_s:120, max_stall_s:1800});
+  if(type==='catch_moving') Object.assign(s, {kind:'stars'});
+  if(type==='read_metrics') Object.assign(s, {kind:'gems', label:''});
   if(type==='buy_rows') Object.assign(s, {templates:'', locked_template:'', roi:[0,500,900,1390], button_x1:640, button_x2:870, threshold:0.85, min_red:130, max_scrolls:12, max_taps_per_row:25, area:[850,420,900,1380], distance_px:350, duration_ms:900, wait_s:0.7, strict_order:false});
   if(type==='tap_lit_buttons') Object.assign(s, {roi:[640,150,870,1465], max_taps:10, min_red:130, wait_s:0.7});
   if(type==='hold_and_wiggle') Object.assign(s, {roi:[123,247,768,1060], duration_s:5.0, step_ms:200, max_step_px:120});

@@ -94,8 +94,21 @@ def _summary(now):
     if not start or not _run["best_level"]:
         return "previous run unknown"
     dur = now - start
-    return (f"previous run: best level {_run['best_level']} after {dur / 60:.1f} min "
+    text = (f"previous run: best level {_run['best_level']} after {dur / 60:.1f} min "
             f"(base PP/h {_base_pp_per_hour(_run['best_level'], dur):.3g})")
+    try:  # last readings before the prestige (pickaxe, contracts, bombs, gems)
+        from features import metrics
+        extra = metrics.summary(_SUMMARY_METRICS)
+        if extra:
+            text += "; at prestige: " + extra
+    except Exception:
+        pass
+    return text
+
+
+_SUMMARY_METRICS = ("pickaxe_level", "contract.exp_gain", "contract.prestige_point_gain",
+                    "contract.base_game_speed", "contract.vein_income", "contract.golden_vein_chance",
+                    "bombs.exp", "gems")
 
 
 def _start_run(ts, reason, level=0):

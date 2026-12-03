@@ -98,6 +98,7 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
              'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+            {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
@@ -165,6 +166,9 @@ WORKFLOWS = {
                   'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
                   'strict_order': True},
              ]}]},
+            {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto then descends again',
+             'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
+             'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
@@ -270,6 +274,37 @@ WORKFLOWS = {
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
     },
+    'floor_manager': {
+        'description': 'Star floor while the Auto-catch buff runs, and Exp Bomb auto-fire only on the deepest floor (features/floors.py)',
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 60,
+        'interval_variance_pct': 0,
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Floors: star floor + Exp Bomb auto-fire',
+        'order': 9,
+        'steps': [
+            {'type': 'star_floor'},
+            {'type': 'exp_autofire'},
+        ],
+    },
+    'catch_stars': {
+        'description': 'Every 5 s: three frames 0.25 s apart on the mine, tap falling zodiac stars and other moving gold pickups (features/catcher.py)',
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 5,
+        'interval_variance_pct': 0,
+        'log_level': 'UI',
+        'log_level_busy': 'UI',
+        'log_level_step': 'UI',
+        'name': 'Catch moving stars',
+        'order': 2,
+        'steps': [
+            {'type': 'catch_moving', 'kind': 'stars'},
+        ],
+    },
     'bomb_basic_rotation_all': {
         'description': 'Bomb panel: three passes of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain; reopens the panel only when it was closed',
         'enabled_default': True,
@@ -312,6 +347,8 @@ WORKFLOWS = {
         'name': 'Bomb-Rotation: fire',
         'order': 11,
         'steps': [
+            {'type': 'read_metrics', 'note': 'charge counts before firing (metrics)', 'kind': 'bombs'},
+            {'type': 'read_metrics', 'note': 'gems before the bombs', 'kind': 'gems', 'label': 'before_bombs'},
             # Battery first: spends Cherry "next bomb is free" charges (from
             # Founders claims, drone procs and some freebies; they turn the
             # charge counts green) on refills instead of letting them sit.
@@ -342,6 +379,8 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+            {'type': 'read_metrics', 'note': 'gems after the bombs (records gems_from_bombs)', 'kind': 'gems',
+             'label': 'after_bombs'},
         ],
     },
     'bomb_spend_cherry': {

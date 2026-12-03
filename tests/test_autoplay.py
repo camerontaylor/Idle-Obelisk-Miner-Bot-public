@@ -207,5 +207,60 @@ class FoundersColourTest(unittest.TestCase):
             self.assertEqual(self.detect(name)["score"], 0.0, name)
 
 
+class DigitReaderTest(unittest.TestCase):
+    def test_hud_numbers_and_level_boxes(self):
+        from core.digit_reader import read_fraction, read_int, read_text
+        up = cv2.imread(str(DATA / "metrics/upgrades_pickaxe_55_171_gems_309.png"))
+        self.assertEqual(read_fraction(up, (690, 312, 815, 342)), (55, 171))
+        self.assertEqual(read_int(up, (560, 40, 668, 72)), 309)
+        ct = cv2.imread(str(DATA / "metrics/contracts_exp_gain_6_6.png"))
+        self.assertEqual(read_text(ct, (590, 716, 708, 746)), "6/6")
+
+    def test_bomb_counts(self):
+        from core.digit_reader import read_int
+        img = cv2.imread(str(DATA / "metrics/bomb_panel_counts.png"))
+        expected = {"gem": 166, "battery": 35, "d20": 45, "basic": 575, "chain": 866, "exp": 0, "infinity": 138}
+        for name, value in expected.items():
+            cx, cy = workflows._BOMB_SLOTS[name]
+            self.assertEqual(read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt"), value, name)
+
+
+class FloorsTest(unittest.TestCase):
+    def test_sign_floors_on_the_panel(self):
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))
+        self.assertEqual(floors.sign_floors(img), [3, 9, 22])
+        self.assertEqual(floors.floor_button(22), (690, 701))
+
+    def test_deepest_floor_from_the_hud_arrows(self):
+        from features import floors
+        deep = cv2.imread(str(DATA / "floors/mine_deepest_floor.png"), cv2.IMREAD_GRAYSCALE)
+        upper = cv2.imread(str(DATA / "floors/mine_floor_not_deepest.png"), cv2.IMREAD_GRAYSCALE)
+        self.assertTrue(floors.on_mine(deep) and floors.on_mine(upper))
+        self.assertTrue(floors.deepest_floor(deep))
+        self.assertFalse(floors.deepest_floor(upper))
+
+
+class CatcherTest(unittest.TestCase):
+    def frames(self, prefix):
+        return [cv2.imread(str(DATA / f"catcher/{prefix}_{i}.png")) for i in range(3)]
+
+    def test_falling_star_is_targeted_ahead(self):
+        from features import catcher
+        targets = catcher.moving_targets(self.frames("star"), catcher.STAR, dt=0.5, exclude=catcher.STAR_EXCLUDE)
+        self.assertEqual(len(targets), 1)
+        x, y = targets[0]
+        self.assertTrue(600 <= x <= 645 and 255 <= y <= 300, targets)  # star at (649,256), moving down-left
+
+    def test_snowflake_is_targeted(self):
+        from features import catcher
+        self.assertEqual(len(catcher.moving_targets(self.frames("flake"), catcher.FLAKE, dt=0.38)), 1)
+
+    def test_glowing_lava_is_not_a_target(self):
+        from features import catcher
+        self.assertEqual(catcher.moving_targets(self.frames("still"), catcher.STAR, dt=0.5,
+                                                exclude=catcher.STAR_EXCLUDE), [])
+
+
 if __name__ == "__main__":
     unittest.main()

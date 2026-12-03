@@ -53,6 +53,8 @@ def _blocked() -> str:
         return "floor trip active"
     if getattr(state, "automation_paused", False):
         return "automation paused"
+    if getattr(state, "star_floor_active", False):
+        return "staying on a star floor (Auto-catch)"
     return ""
 
 

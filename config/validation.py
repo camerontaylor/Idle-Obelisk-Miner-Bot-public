@@ -313,6 +313,8 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
+    "exp_autofire": {}, "star_floor": {}, "catch_moving": {"kind": choice("stars", "flakes")},
+    "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},
     "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
         "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
     "if": {"on_missing_template": choice("false", "fail_wf"),

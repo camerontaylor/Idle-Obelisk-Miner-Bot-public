@@ -63,6 +63,13 @@ def _screen():
     return img
 
 
+def _catch_flakes():
+    """Snowflakes fall on every event tab: three frames 0.25 s apart, tap the
+    ones moving steadily (features/catcher.py). About 0.8 s per call."""
+    from features import catcher
+    return catcher.catch(_screen, lambda x, y: tap(x, y, jitter=0), time.sleep, catcher.FLAKE)
+
+
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             cancelled=lambda: False, log=print):
     """Run collection passes. Returns (ok, held): ok is False when the Fight
@@ -76,7 +83,7 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
         return False, 0
     started = time.time()
     holds = {}
-    held = 0
+    held = flakes = 0
     p = 0
     for p in range(max(1, int(max_passes))):
         targets = [xy for xy in occupied_slots(img, threshold) if holds.get(xy, 0) < 3]
@@ -90,12 +97,14 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
                 held += 1
         if cancelled() or time.time() - started > float(max_seconds):
             break
-        time.sleep(0.3)
+        flakes += _catch_flakes()
         img = _screen()
         if img is None or not on_fight_page(img):
             log("[EVENT] left the Fight page during collection -> stopping")
             break
+    if not cancelled():
+        flakes += _catch_flakes()  # one more look before leaving the event
     left = len(occupied_slots(img, threshold)) if img is not None else -1
     log(f"[EVENT] collected: {held} hold(s) in {p + 1} pass(es), {time.time() - started:.1f}s, "
-        f"{left} slot(s) still occupied")
+        f"{left} slot(s) still occupied, {flakes} snowflake tap(s)")
     return True, held
