@@ -9,6 +9,7 @@ Updates `config.app_state.game_running` as a side effect so the WebUI
 status badge reflects reality.
 """
 import threading
+import time
 
 import config.app_state as state
 import config.settings as s
@@ -19,6 +20,8 @@ from core.file_logger import bot_log
 
 _GAME_SCR_SLOT = "game_scr"
 _check_lock = threading.Lock()
+_MISS_GRACE_S = 45.0    # a miss must persist this long before a running game is marked stopped
+_first_miss_ts = None   # monotonic time of the first template miss in the current streak
 
 
 def is_game_running(force: bool = False) -> bool:
@@ -59,6 +62,22 @@ def _check_game_running(force: bool) -> bool:
 
     m = find_template(img, tpl, roi=roi, threshold=threshold)
     running = bool(m["found"])
+
+    # The HUD icon is briefly covered or animated on a live game (single
+    # misses with score 0.46-0.78 on healthy frames). A miss only flips a
+    # running game to stopped after it persists for RUNNING_MISS_GRACE_S.
+    global _first_miss_ts
+    grace = _MISS_GRACE_S
+    if running:
+        _first_miss_ts = None
+    elif state.game_running:
+        now = time.monotonic()
+        if _first_miss_ts is None:
+            _first_miss_ts = now
+        if now - _first_miss_ts < grace:
+            return True
+    else:
+        _first_miss_ts = None
 
     if running != state.game_running:
         bot_log(

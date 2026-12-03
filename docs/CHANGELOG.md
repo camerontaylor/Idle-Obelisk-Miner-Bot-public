@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Game-running flicker: grace period before marking the game stopped
+- Problem: `is_game_running` matches the HUD icon (ROI 8,3,48,43) and flipped
+  to stopped on single misses with score 0.46-0.78 on healthy frames (17
+  `True -> False` changes, 26 "game not running -> skipping" ticks since
+  14:30); the next scan recovered 15 s later. Each flicker skipped one
+  lootbug/workflow tick.
+- Change: `core/game_state.py` keeps a running game as running until template
+  misses have persisted 45 s (`_MISS_GRACE_S`); a hit resets the streak; a
+  game already marked stopped is unchanged; failed captures still mark it
+  stopped at once.
+- Verified: `tests/test_game_state.py` (4 tests, mocked frames). Not
+  verified live (needs a bot restart, which the main session schedules).
+  `tests/test_lootbug.py` errors in this venv (cv2/numpy import) with or
+  without the change.
+
 ### Working rules: reply to the owner in English
 - Owner (2026-12-03): the "Communicate with the user in German" line came
   from upstream; agents on this fork talk to the owner in English. Removed it
