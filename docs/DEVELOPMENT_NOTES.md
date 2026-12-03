@@ -25,7 +25,10 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 
 | Page | Used for |
 | --- | --- |
-| [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5) |
+| [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5). Re-read 2026-12-03 (oldid 33246, v2.2.61): pairs for floors 1-72 copied into `features/ore_map.py`; zones Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54, Valley 55-60, Jungle 61-66, Volcano 67-72; bars are named like their ore. |
+| [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-03, v2.2.61) | World 2 ore modifiers: Lapis 43-44 super crit+ only, Quartz 43-46 damage -50%, Glacialite 45-48 bomb damage -75%, Twinklestone 47-48 health +200%. |
+| [Workshop](https://shminer.miraheze.org/wiki/Workshop) and [Workshop/Costs](https://shminer.miraheze.org/wiki/Workshop/Costs) (read 2026-12-03, partly via a summary) | Row list and costs; Transmuter Bar Multi costs Beepboopium / Radion-73 / Cranium (summary, not verbatim). Used for the first target. |
+| [Construct](https://shminer.miraheze.org/wiki/Construct) (read 2026-12-03, marked partly out of date) | Research: Deepsea Veins unlock = Atomic veins + Lapis + Quartz bars (game shows 7550 veins, 85.2m each); statues' Normal / Gilded / Platinized costs. |
 | [Ores](https://shminer.miraheze.org/wiki/Ores) | Floor range per ore (Tin 1-2, Copper 1-4, Mithril 3-6, Adamant 5-8, Runite 7-10, Citrine 9-12, Amethyst 11-14, Topaz 13-16, Obsidian 15-18, Demonite 17-18, VR-Tin 19-20) |
 | [Craft](https://shminer.miraheze.org/wiki/Craft) | Ore per bar (Tin 5, Copper 6, Mithril 7, Adamant 8, Runite 9, Citrine 10, Amethyst 11), quantities 1x/5x/50x/500x/Max, Craft All at Obelisk 6 |
 | [Prestige](https://shminer.miraheze.org/wiki/Prestige) | Minimum level 20; resets level, gold, ores, bars, contracts and "This Prestige" upgrades; keeps Relics, Artifacts, Veins, Drone Points, bomb charges, challenge progress and items; tip: sell ore and buy drone points before prestiging; level cap 30 + 5 per obelisk defeated |
@@ -240,6 +243,15 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   (WMI CommandLine and Get-Process Path are empty). The instance is found by
   the PID that listens on the ADB port in `netstat -ano`.
 
+### Workshop, Construct and floor ores (2026-12-03 frames in `tests/data/targets/`)
+- Workshop list (maxed rows hidden): World 1 "Transmuter Bomb Multi - 9x > 10x" 8/9 (Beepboopium 32733/4.96m, Radion-73 0/3.86m, Cranium 0/2.75m at level 129 mid-run); World 2 "Bomb Damage +105% > +140%" 3/24 (220k/176k/132k), "Megabomb Damage Mark 1x > 2x" 0/7 (2.00m/1.90m/1.80m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (44.4m/22.2m/11.1m; two-line label); World 3 locked. Owner: the remaining rows are the ones a run's leftovers could not buy; extra levels appeared from a skill.
+- Cost text colour: grey (128,128,128) when short, white when met (seen on Construct Research: veins 8750/7550 white; not yet seen on a Workshop row). Buy buttons: dark mean BGR about (26,20,83), lit (50,39,164).
+- Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
+- The floor-change banner shows the split: floor 7 Adamant 80% / Runite 20%, floor 8 50% / 50%, floor 9 Runite 80% / Citrine 20% (wiki rule confirmed). Floor Select shows each pair's two ores (ore + bar icon) between the odd and even floor buttons.
+- Plenty and Transmuter charge counts stop at 1029 (both read 1029 at 18:56).
+- Mine HUD top right lists three ore counts (e.g. Runite-like 24123, 25023, 4512); not read by the bot.
+- Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
+
 ### Bombs
 - World 2 account on saturn (2026-12-03): 12 bombs in two rows, positions,
   Fire All and the effect of each chain bomb in [AUTOPLAY.md](AUTOPLAY.md)
@@ -332,17 +344,17 @@ Pitfalls:
 
 ## Open Items
 
-- Targeted upgrades (owner 2026-12-03 17:10, design stage): Plenty and
-  Transmuter are banked (`resource_bombs` off) until about 1200 charges, then
-  used to gather the bars for one Workshop row or the next Construct
-  (currently "Gilding", second Construct tab: veins + one resource + gems).
-  Gems are short (owner bought a 4th star, which landed in World 2), so
-  the Construct waits and Workshop rows come first. Ores and bars reset on
-  prestige (wiki), so a target's bars must be gathered and spent within one
-  run; veins and bomb charges carry over. Watch that
-  `contract.prestige_point_gain` still reaches 5/5 without the bombs.
-- Owner observation (2026-12-03): the owner's 4th star (zodiac floor) is in
-  World 2; star following reads only the World 1 tab, so it is ignored.
+- Targeted upgrade (built 2026-12-03 19:15, `target_upgrade`, first target
+  Transmuter Bomb Multi): watch for `[TARGET] ... armed`, `farming floor 40`,
+  `[FLOORS] auto-fire: Transmuter Bomb (farming floor 40 ...)`, `prestige_check:
+  held`, and the 20 pickaxe taps in Craft + Buy (unverified: the pickaxe row
+  sits at (752,400) at the top of the list in World 1 late game; the frame used
+  was level 33). Unverified: met Workshop costs turn white (if they stay grey
+  the bot never leaves floor 40: check the `temp/targets/` crops); bar income
+  per minute on floors 40/42 with the Transmuter (sets how long prestige is
+  held; millions are needed). Ores and bars reset on prestige, so the bars are
+  gathered in one held run. Watch that `contract.prestige_point_gain` still
+  reaches 5/5 without Plenty/Transmuter in normal runs.
 - Exp tiers (2026-12-03 16:00, replaces the level threshold): watch
   `[FLOORS] auto-fire: Exp Bomb (floor F, Exp charges N)` and the per-minute
   `bombs.exp` rows. If the stock keeps hitting 900, lower the 300 tier's

@@ -607,6 +607,15 @@ rationale is not documented:
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
+  - `target_upgrade` (`name`, `page` workshop / construct_research,
+    `row_template`, `costs`, `purchases`, `min_charges`, `check_every_s`):
+    `features/targets.py` with `features/ore_map.py` (floor -> ore shares).
+    Sets `state.target_hold` (prestige_check holds, condition
+    `target_active` switches Craft + Buy to pickaxe-only, star following
+    pauses) and `state.target_floor` (floor Auto guard blocked; condition
+    `floor_free` gates the contract floor tap); auto-fire uses the
+    Transmuter (else Plenty) there. Progress in `temp/targets.json`, row
+    crops in `temp/targets/`.
     `floors.final_stretch()` (World 1 cleared, or parked) switches
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three

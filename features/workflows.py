@@ -724,6 +724,11 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         v = step.get(key)
         return default if v in (None, "") else float(v)
 
+    from features import targets
+    if targets.holding_prestige():
+        _log_step(f"[WF] prestige_check: held - targeted upgrade {state.target_hold}", wf)
+        _last_click_template_missed = True
+        return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
     phase = ""
     if step.get("final_ratio") not in (None, ""):
@@ -749,6 +754,8 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
     try:
         from features import floors
         floors.reset_after_prestige()
+        from features import targets
+        targets.reset_after_prestige()
     except Exception as exc:
         _log_step(f"[WF] mark_prestige: floors reset failed: {exc}", wf)
     _log_step("[WF] mark_prestige: new run started", wf)
@@ -778,6 +785,37 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    return True
+
+
+def _step_target_upgrade(step: dict, wf: dict) -> bool:
+    """Targeted upgrade (features/targets.py): bank bomb charges, then hold
+    prestige and farm the bars of one Workshop / Construct Research row on
+    the best floor (features/ore_map.py) until it is bought. Never fails."""
+    from features import targets
+
+    def _num(key, default, cast=int):
+        v = step.get(key)
+        try:
+            return default if v in (None, "") else cast(v)
+        except (TypeError, ValueError):
+            return default
+    tpl = str(step.get("row_template") or "")
+    cfg = {
+        "name": str(step.get("name") or tpl or "target"),
+        "page": str(step.get("page") or "workshop"),
+        "row_template": tpl if tpl.endswith(".png") else tpl + ".png",
+        "costs": targets.parse_costs(step.get("costs")),
+        "purchases": _num("purchases", 1),
+        "min_charges": _num("min_charges", 1200),
+        "check_every_s": _num("check_every_s", 300.0, float),
+    }
+    if cfg["page"] not in targets.LAYOUTS or not tpl:
+        _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)
+        return True
+    screen, tap_, sleep = _game_io()
+    result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
+    _log_step(f"[WF] target_upgrade: {result}", wf)
     return True
 
 
@@ -1093,6 +1131,7 @@ _STEP_EXECUTORS = {
     "read_metrics": _step_read_metrics,
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,
+    "target_upgrade": _step_target_upgrade,
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
@@ -1157,6 +1196,12 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
     if kind in ("star_floor_active", "star_floor_inactive"):
         active = bool(getattr(state, "star_floor_active", False))
         return (active if kind == "star_floor_active" else not active), False
+    if kind in ("target_active", "target_inactive"):
+        active = bool(getattr(state, "target_hold", ""))
+        return (active if kind == "target_active" else not active), False
+    if kind == "floor_free":   # no star-floor or targeted-upgrade floor hold
+        held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
+        return (not held), False
 
     if kind in ("level_eq", "level_gte", "level_lte"):
         cur = getattr(state, "current_level", None)

@@ -55,6 +55,8 @@ def _blocked() -> str:
         return "automation paused"
     if getattr(state, "star_floor_active", False):
         return "staying on a star floor (Auto-catch)"
+    if getattr(state, "target_floor", None):
+        return f"farming floor {state.target_floor} for a targeted upgrade"
     return ""
 
 

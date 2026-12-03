@@ -95,9 +95,20 @@ WORKFLOWS = {
              'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
             {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
-             'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
-             'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'a targeted upgrade saves its bars: pickaxe only (owner 2026-12-03); otherwise Buy All',
+             'branches': [{'condition': {'kind': 'target_active'}, 'steps': [
+                 {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
+                  'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
+                  'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
+                 {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
+                  'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+             ]}],
+             'else_steps': [
+                 {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+             ]},
             {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
@@ -167,8 +178,8 @@ WORKFLOWS = {
                   'strict_order': True},
              ]}]},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'not while parked on a star floor: the jump would pull the miner off it',
-             'branches': [{'condition': {'kind': 'star_floor_inactive'}, 'steps': [
+             'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it',
+             'branches': [{'condition': {'kind': 'floor_free'}, 'steps': [
                  {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto then descends again',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
                   'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
@@ -293,6 +304,24 @@ WORKFLOWS = {
             {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19},
             # resource_bombs False (owner 2026-12-03): bank Plenty/Transmuter charges for targeted upgrades
             {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1', 'resource_bombs': False},
+        ],
+    },
+    'target_upgrade': {
+        'description': 'Targeted upgrade: once Plenty+Transmuter charges are banked, hold prestige, farm the bars of one Workshop / Construct Research row on the best floor (Transmuter on auto-fire, pickaxe-only buying) and buy it (features/targets.py, features/ore_map.py)',
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 60,
+        'interval_variance_pct': 0,
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Targeted Upgrade',
+        'order': 8,
+        'steps': [
+            # Owner 2026-12-03: World 1 Workshop first; World 2 rows wait for the Deepsea veins (Construct Research).
+            {'type': 'target_upgrade', 'name': 'Transmuter Bomb Multi 9x>10x', 'page': 'workshop',
+             'row_template': 'workflows/targets/workshop_transmuter_bomb_multi_tpl',
+             'costs': 'Beepboopium,Radion-73,Cranium', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

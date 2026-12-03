@@ -315,6 +315,9 @@ STEPS = {
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean},
+    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research"), "row_template": text,
+                       "costs": text, "purchases": optional(number(1, 1000, integer=True)),
+                       "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS)},
     "star_floor": {"mode": optional(choice("immediate", "after_world1")),
                    "min_sign_floor": optional(number(1, 999, integer=True))}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},
@@ -329,7 +332,8 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}
 CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",
-    "level_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive"), "template": text,
+    "level_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive",
+    "target_active", "target_inactive", "floor_free"), "template": text,
     "roi": optional_roi, "threshold": UNIT, "value": optional(number(1, 999, integer=True)),
     "use_prev_screenshot": boolean}
 

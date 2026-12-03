@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Targeted upgrades: farm bars for one Workshop / Construct row
+- Owner (17:30): hold prestige as long as a target needs; Buy All may be
+  suspended for pickaxe-only buying; keep an explicit floor -> ore map
+  (80% floor preferred, a shared 50/50 floor when two bars come from one
+  pair); World 2 Workshop rows wait for the Deepsea veins.
+- New `features/ore_map.py` (wiki Floors pairs 1-72, split rule checked on
+  floors 7-9 in game), `features/targets.py` and the `target_upgrade` step /
+  workflow (on by default, first target Transmuter Bomb Multi 9x > 10x:
+  Beepboopium, Radion-73, Cranium -> floor 40, then 42). Hooks: prestige
+  check held, Craft + Buy pickaxe-only (`target_active`), floor Auto guard,
+  star following and the contract floor tap (`floor_free`) yield, auto-fire
+  Transmuter (else Plenty) while farming. Templates: Construct tile, row
+  labels for Transmuter Bomb Multi and Unlock Deepsea Zone Veins.
+- Verified: 450 Python tests (16 new on live frames: row read, cost colours,
+  lit Buy, panel current floor, ore map, arming / climbing / farming / done
+  flow), 28 JavaScript tests, schema validation. Not yet seen live.
+
 ### Toggle: Plenty/Transmuter off outright
 - Owner (17:10): bank Bomb of Plenty and Transmuter charges (target about
   1200) for targeted Workshop/Construct upgrades; everything else unchanged.

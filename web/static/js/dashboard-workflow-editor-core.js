@@ -49,6 +49,7 @@ const STEP_TYPES = [
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
+  {value:'target_upgrade',  label:'Targeted Upgrade (farm bars, then buy one row)'},
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
 ];
 
@@ -179,6 +180,16 @@ const STEP_FIELDS = {
     {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
+  'target_upgrade': [
+    {k:'name',                label:'Target Name',                    type:'text', hint:'Purchases are counted under this name in temp/targets.json; use a new name for the next target.'},
+    {k:'page',                label:'Page',                           type:'select', options:['workshop','construct_research']},
+    {k:'row_template',        label:'Row Label Template',             type:'text', hint:'Template of the row label (images/...), e.g. workflows/targets/workshop_transmuter_bomb_multi_tpl'},
+    {k:'costs',               label:'Bar per Cost (in row order)',    type:'text', hint:'Ore/bar names as on the wiki Floors page, comma separated, "-" for a cost that is not a bar (veins, gems: the target waits until it is met). E.g. Beepboopium,Radion-73,Cranium'},
+    {k:'purchases',           label:'Purchases Wanted',               type:'num', step:1},
+    {k:'min_charges',         label:'Min Plenty+Transmuter Charges',  type:'num', step:50, hint:'Bank this many charges before arming (prestige is held from then on until the row is bought).'},
+    {k:'check_every_s',       label:'Page Check Every (s)',           type:'num', step:30},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
   'star_floor': [
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
     {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
@@ -251,6 +262,9 @@ const CONDITION_KINDS = [
   {value:'last_step_failed',     label:'Last step FAILED'},
   {value:'star_floor_active',    label:'Parked on a star floor'},
   {value:'star_floor_inactive',  label:'NOT parked on a star floor'},
+  {value:'target_active',        label:'Targeted upgrade armed (prestige held)'},
+  {value:'target_inactive',      label:'NO targeted upgrade armed'},
+  {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
 ];
 
 /* ============ LOAD ============ */

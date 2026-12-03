@@ -1,0 +1,342 @@
+# features/targets.py - targeted upgrades: farm the bars for one Workshop/Construct row
+"""One targeted upgrade at a time, run as the workflow step `target_upgrade`
+(owner, 2026-12-03). The step names a row (label template on the Workshop
+or the Construct Research page), the bar behind each of its costs, how many
+purchases are wanted, and how many Plenty + Transmuter charges must be
+banked first.
+
+Phases (logged as [TARGET]):
+  waiting  bomb charges below `min_charges`, or a cost that is not a bar
+           (veins, gems) unmet: the normal prestige cycle runs on.
+  armed    holds prestige (bars reset on prestige, so a target's bars are
+           gathered and spent in one run; the owner accepts any duration),
+           and Craft + Buy buys only the pickaxe instead of Buy All
+           (`state.target_hold`). Floor Auto keeps climbing until a floor
+           with an unmet ore is reached.
+  farming  the miner stays on the best floor for the unmet bars
+           (features/ore_map.py; `state.target_floor` suspends the floor Auto
+           guard, star following and contract floor taps) with the
+           Transmuter (else Plenty) on auto-fire.
+Every `check_every_s` the row is opened: its crop is saved to temp/targets/
+(progress for whoever checks on the bot), each cost is classified by its
+text colour (grey = not enough yet, white = met), the farm floor re-picked,
+and a lit Buy is tapped. Once the wanted purchases are made every hold is
+released and the step idles ("done"); the count is kept in
+temp/targets.json under the target name.
+"""
+import json
+import os
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+from features import floors, ore_map
+
+_ROOT = Path(__file__).resolve().parents[1]
+_PROGRESS = _ROOT / "temp" / "targets.json"
+_CROPS = _ROOT / "temp" / "targets"
+_CROPS_KEEP = 30
+
+CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
+CLOSE_ROI = (405, 1471, 658, 1546)
+MENU_TPL = "workflows/menu/main_menu_tpl.png"
+MENU_ROI = (350, 1470, 550, 1560)
+TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
+         "construct_research": "workflows/menu/permanent/construct_tpl.png"}
+TILE_ROI = (10, 100, 890, 770)
+RESEARCH_TAB = (233, 1405)
+ROW_ROI = (40, 150, 860, 1460)
+# Offsets from the label template's centre (measured 2026-12-03 frames:
+# Workshop "Transmuter Bomb Multi" label y 371, Buy 413, costs' "have/"
+# line 400-432; Construct Research "Unlock Deepsea Zone Veins" label y 469,
+# Buy 550, three cost lines at 522 / 573 / 623).
+LAYOUTS = {
+    "workshop": {"buy": (770, 42), "level": (725, -54, 820, -24),
+                 "costs": [(200, 29, 335, 61), (385, 29, 520, 61), (568, 29, 692, 61)],
+                 "crop": (50, -25, 850, 100)},
+    "construct_research": {"buy": (770, 81), "level": None,
+                           "costs": [(365, 37, 520, 69), (365, 88, 520, 120), (365, 138, 520, 170)],
+                           "crop": (50, -30, 850, 195)},
+}
+LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
+
+_armed = False
+_farm_floor = None     # floor the bot put the miner on
+_last_check = 0.0
+_charges = {}
+_unmet = None          # unmet bar names from the last page check
+
+
+def reset_after_prestige():
+    """The miner is back on floor 1; an armed target farms again once its
+    floors are reached (normally prestige is held while armed)."""
+    global _farm_floor, _last_check
+    _farm_floor = None
+    _last_check = 0.0
+    state.target_floor = None
+
+
+def release(log=None, why=""):
+    global _armed, _farm_floor, _unmet
+    if getattr(state, "target_hold", "") and log:
+        log(f"[TARGET] released ({why})")
+    _armed = False
+    _farm_floor = None
+    _unmet = None
+    state.target_hold = ""
+    state.target_floor = None
+
+
+def holding_prestige():
+    return bool(getattr(state, "target_hold", ""))
+
+
+def bought(name):
+    try:
+        return int(json.loads(_PROGRESS.read_text()).get(name, 0))
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def _add_bought(name):
+    try:
+        data = json.loads(_PROGRESS.read_text())
+    except (OSError, ValueError):
+        data = {}
+    data[name] = int(data.get(name, 0)) + 1
+    _PROGRESS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _PROGRESS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1))
+    os.replace(tmp, _PROGRESS)
+    return data[name]
+
+
+def parse_costs(text):
+    """"Beepboopium, Radion-73,Cranium" -> ["Beepboopium", "Radion-73",
+    "Cranium"]; "-" (or empty) marks a cost that is not a bar (veins, gems)."""
+    return [(c.strip() if c.strip() not in ("", "-") else None) for c in str(text or "").split(",")]
+
+
+def cost_met(img_bgr, box):
+    """Cost text colour: white = met, grey (128,128,128) = not enough yet.
+    None when the box shows neither."""
+    x1, y1, x2, y2 = box
+    a = img_bgr[max(0, y1):y2, max(0, x1):x2].astype(int)
+    if a.size == 0:
+        return None
+    lo, hi = a.min(axis=2), a.max(axis=2)
+    flat = hi - lo <= 12
+    white = int((flat & (lo >= 235)).sum())
+    grey = int((flat & (lo >= 115) & (hi <= 140)).sum())
+    if white < 15 and grey < 15:
+        return None
+    return white > grey
+
+
+def buy_lit(img_bgr, cx, cy):
+    a = img_bgr[cy - 25:cy + 25, cx - 50:cx + 50].reshape(-1, 3).astype(int)
+    b, g, r = a.mean(axis=0)
+    return r >= LIT_MIN_RED and r > g + 60 and r > b + 60
+
+
+def read_row(img_bgr, tpl, page):
+    """Find the target row on an open page: {'cy', 'met': [...], 'lit',
+    'buy': (x, y)} or None when the label is not shown."""
+    m = floors._found(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY), tpl, ROW_ROI, 0.85)
+    if not m["found"]:
+        return None
+    lay = LAYOUTS[page]
+    cy = int(m["cy"])
+    met = [cost_met(img_bgr, (x1, cy + y1, x2, cy + y2)) for x1, y1, x2, y2 in lay["costs"]]
+    bx, bdy = lay["buy"]
+    return {"cy": cy, "met": met, "lit": buy_lit(img_bgr, bx, cy + bdy), "buy": (bx, cy + bdy)}
+
+
+def _gray(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+def _save_crop(name, img, cy, page):
+    try:
+        x1, y1, x2, y2 = LAYOUTS[page]["crop"]
+        _CROPS.mkdir(parents=True, exist_ok=True)
+        slug = "".join(c if c.isalnum() else "_" for c in name)[:40]
+        cv2.imwrite(str(_CROPS / f"{slug}_{time.strftime('%Y%m%d_%H%M%S')}.png"),
+                    img[max(0, cy + y1):cy + y2, x1:x2])
+        files = sorted(_CROPS.glob("*.png"))
+        for old in files[:-_CROPS_KEEP]:
+            old.unlink()
+    except Exception:
+        pass
+
+
+def _close_page(screen, tap, sleep):
+    img = screen()
+    if img is not None:
+        m = floors._found(_gray(img), CLOSE_TPL, CLOSE_ROI, 0.9)
+        if m["found"]:
+            tap(m["cx"], m["cy"])
+            sleep(0.8)
+
+
+def _open_page(screen, tap, sleep, page):
+    _close_page(screen, tap, sleep)        # a menu left open
+    img = screen()
+    if img is None:
+        return None
+    m = floors._found(_gray(img), MENU_TPL, MENU_ROI, 0.85)
+    if not m["found"]:
+        return None
+    tap(m["cx"], m["cy"])
+    sleep(0.9)
+    img = screen()
+    if img is None:
+        return None
+    tile = floors._found(_gray(img), TILES[page], TILE_ROI, 0.85)
+    if not tile["found"]:
+        _close_page(screen, tap, sleep)
+        return None
+    tap(tile["cx"], tile["cy"])
+    sleep(1.2)
+    if page == "construct_research":
+        tap(*RESEARCH_TAB)
+        sleep(1.0)
+    return screen()
+
+
+def check_page(screen, tap, sleep, log, cfg):
+    """Open the page, read (and buy) the row, close it. Returns
+    (result, row or None, bought_now)."""
+    page, name, tpl = cfg["page"], cfg["name"], cfg["row_template"]
+    img = _open_page(screen, tap, sleep, page)
+    if img is None:
+        return "page did not open", None, False
+    try:
+        row = read_row(img, tpl, page)
+        if row is None:
+            return "row not found on the page", None, False
+        _save_crop(name, img, row["cy"], page)
+        if not row["lit"]:
+            return "not affordable yet", row, False
+        lay = LAYOUTS[page]
+        before = None
+        if lay["level"]:
+            x1, y1, x2, y2 = lay["level"]
+            before = _gray(img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
+        tap(*row["buy"])
+        sleep(1.0)
+        after_img = screen()
+        if after_img is None:
+            return "no screenshot after Buy", row, False
+        after = read_row(after_img, tpl, page)
+        changed = after is None or not after["lit"]
+        if not changed and before is not None:
+            x1, y1, x2, y2 = lay["level"]
+            now = _gray(after_img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
+            changed = now.shape == before.shape and float(np.abs(now - before).mean()) > 3.0
+        if not changed:
+            return "Buy tapped, no visible change", row, False
+        count = _add_bought(name)
+        log(f"[TARGET] bought {name} ({count}/{cfg['purchases']})")
+        return "bought", row, True
+    finally:
+        _close_page(screen, tap, sleep)
+
+
+def _read_charges(img):
+    gray = _gray(img)
+    if not floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"]:
+        return
+    for n in ("plenty", "transmuter"):
+        c = floors._bomb_count(img, n)
+        if c is not None:
+            _charges[n] = c
+
+
+def move_to(screen, tap, sleep, floor):
+    """Put the miner on `floor` through the floor panel; checks the green
+    (current) button first. Returns a short result."""
+    img = floors._open_panel(screen, tap, sleep)
+    if img is None:
+        return "floor panel did not open"
+    world_tab = floors.WORLD1_TAB if floor <= floors.WORLD1_LAST else floors.WORLD2_TAB
+    tap(*world_tab)
+    sleep(0.8)
+    img = screen()
+    current = floors.panel_current_floor(img) if img is not None else None
+    if current == floor:
+        tap(*floors.PANEL_CLOSE)
+        sleep(0.5)
+        return f"on floor {floor}"
+    local = floor - floors.WORLD1_LAST if floor > floors.WORLD1_LAST else floor
+    tap(*floors.floor_button(local))
+    sleep(1.5)
+    return f"moved to floor {floor} (was {current})"
+
+
+def tick(screen, tap, sleep, log, cfg):
+    """One check; returns a short result."""
+    global _armed, _farm_floor, _last_check, _unmet
+    name = cfg["name"]
+    if bought(name) >= cfg["purchases"]:
+        release(log, f"{name} done")
+        return f"done ({name})"
+    img = screen()
+    if img is None:
+        return "no screenshot"
+    if not floors.on_mine(_gray(img)):
+        return "skip (mine HUD not visible)"
+    _read_charges(img)
+    costs = cfg["costs"]
+    if not _armed:
+        total = sum(_charges.get(n, 0) for n in ("plenty", "transmuter")) if _charges else None
+        if total is None or total < cfg["min_charges"]:
+            return f"waiting for bomb charges ({total if total is not None else '?'}/{cfg['min_charges']})"
+        _armed = True
+        _last_check = 0.0
+        log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held, pickaxe-only buying")
+    due = time.time() - _last_check >= cfg["check_every_s"]
+    if due:
+        _last_check = time.time()
+        result, row, done_now = check_page(screen, tap, sleep, log, cfg)
+        if done_now and bought(name) >= cfg["purchases"]:
+            release(log, f"{name} bought")
+            return f"done ({name})"
+        if row is None:
+            if result == "row not found on the page":
+                log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")
+            return result
+        met = row["met"]
+        blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]
+        if blocked:
+            if getattr(state, "target_hold", ""):
+                log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")
+            release(None)
+            _armed = False
+            return "waiting for a non-bar cost (veins/gems)"
+        _unmet = [c for i, c in enumerate(costs) if c and (i >= len(met) or met[i] is not True)]
+        marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
+        log(f"[TARGET] {name}: {result}; costs {marks}")
+        if not _unmet and not row["lit"]:
+            log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
+    state.target_hold = name
+    wanted = _unmet if _unmet else [c for c in costs if c]
+    # The best floor overall, not the best reached so far: holding the miner
+    # on floor 40 must not keep it from ever reaching 42 (Cranium).
+    floor = ore_map.best_floor(wanted)
+    reached = floors._max_floor or 0
+    if floor is None or reached < floor:
+        state.target_floor = None
+        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
+    if floor != _farm_floor or due:
+        result = move_to(screen, tap, sleep, floor)
+        if result.startswith("moved") or result.startswith("on floor"):
+            if floor != _farm_floor:
+                log(f"[TARGET] {name}: farming floor {floor} for {wanted} ({result})")
+            _farm_floor = floor
+            state.target_floor = floor
+        return result
+    return f"farming floor {floor} for {wanted}"

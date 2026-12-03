@@ -214,6 +214,21 @@ def panel_max_floor(img_bgr):
     return max(floors) + 42 * (world - 1)
 
 
+def panel_current_floor(img_bgr):
+    """On the open floor panel: the current floor (green button) on the
+    shown world tab, or None when it is on another tab."""
+    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
+    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
+    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
+    current = _blobs(green, (280, 160, 780, 1270))
+    if not sel or not current:
+        return None
+    x, y = current[0]
+    floor = 2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0)
+    world = 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
+    return floor + 42 * (world - 1)
+
+
 def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     global _max_floor, _floor_checked
     _floor_checked = time.time()
@@ -316,7 +331,16 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         metrics.record("bombs.exp", exp_count, log=False)
     floor = current_floor()
     parked = getattr(state, "star_floor_active", False)
+    farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs)
+    if farming:
+        # Targeted upgrade (features/targets.py): Transmuter (bars), else Plenty.
+        floor = farming
+        want = "farm"
+        if _applied in EARLY_BOMBS:
+            left = _bomb_count(img, _applied) if exp_count is not None else None
+            if left is None or left > 0:
+                want = _applied
     if exp_count is not None:
         _last_exp_count = exp_count
     if want is None:
@@ -349,6 +373,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
             want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
+        elif want == "farm":
+            counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
+            want = "plenty" if counts["transmuter"] == 0 and counts["plenty"] else "transmuter"
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
@@ -378,7 +405,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 break
         if ok:
             _applied = want
-            why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp" else f"charges {counts}")
+            why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp"
+                   else f"farming floor {farming} for a target, charges {counts}" if farming
+                   else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
         return "switch not confirmed"
@@ -461,6 +490,13 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         between floors) and look for a deeper one every SIGN_RECHECK_S.
     Mode "immediate": park on the deepest sign floor while the buff runs."""
     global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses
+    if getattr(state, "target_hold", ""):
+        # A targeted upgrade owns the floor (features/targets.py).
+        if getattr(state, "star_floor_active", False):
+            state.star_floor_active = False
+            _parked_final = False
+            log("[FLOORS] targeted upgrade armed -> leaving the star floor")
+        return "paused for a targeted upgrade"
     img = screen()
     if img is None:
         return "no screenshot"

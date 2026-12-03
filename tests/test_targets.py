@@ -1,0 +1,173 @@
+"""Targeted upgrades (features/targets.py) and the floor -> ore map."""
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import cv2
+
+import config.app_state as state
+from features import floor_auto, floors, ore_map, targets, workflows
+
+DATA = Path(__file__).resolve().parents[1] / "tests/data/targets"
+TPL = "workflows/targets/workshop_transmuter_bomb_multi_tpl.png"
+
+
+def _img(name):
+    return cv2.imread(str(DATA / name))
+
+
+class OreMapTest(unittest.TestCase):
+    def test_split_rule(self):
+        self.assertEqual(ore_map.floor_ores(7), {"Adamant": 0.8, "Runite": 0.2})   # seen in game
+        self.assertEqual(ore_map.floor_ores(8), {"Adamant": 0.5, "Runite": 0.5})
+        self.assertEqual(ore_map.floor_ores(9), {"Runite": 0.8, "Citrine": 0.2})
+        self.assertEqual(ore_map.floor_ores(73), {})
+
+    def test_best_floor(self):
+        atomic = ["Beepboopium", "Radion-73", "Cranium"]
+        self.assertEqual(ore_map.best_floor(atomic), 40)                   # 50/50 of the first two
+        self.assertEqual(ore_map.best_floor(["Radion-73", "Cranium"]), 42)
+        self.assertEqual(ore_map.best_floor(["Cranium bar"]), 42)          # only 41 (20%) and 42 (50%)
+        self.assertEqual(ore_map.best_floor(["Radion-73"]), 41)            # the 80% floor
+        self.assertEqual(ore_map.best_floor(["Lapis", "Quartz"]), 44)
+        self.assertEqual(ore_map.best_floor(atomic, max_floor=39), 39)     # 40 not reached yet
+        self.assertIsNone(ore_map.best_floor(["Unobtainium"]))
+
+
+class TargetPageTest(unittest.TestCase):
+    def test_workshop_row(self):
+        row = targets.read_row(_img("workshop_page.png"), TPL, "workshop")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [False, False, False])     # 32733/4.96m, 0/3.86m, 0/2.75m
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 413), 6)
+
+    def test_research_row(self):
+        row = targets.read_row(_img("construct_research.png"),
+                               "workflows/targets/research_deepsea_veins_tpl.png", "construct_research")
+        self.assertEqual(row["met"], [True, False, False])      # veins 8750/7550 white, bars grey
+        self.assertFalse(row["lit"])
+
+    def test_lit_buy(self):
+        pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
+        self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
+        self.assertFalse(targets.buy_lit(_img("workshop_page.png"), 770, 413))
+
+    def test_construct_tile(self):
+        gray = cv2.cvtColor(_img("main_menu.png"), cv2.COLOR_BGR2GRAY)
+        self.assertTrue(floors._found(gray, targets.TILES["construct_research"], targets.TILE_ROI, 0.85)["found"])
+        self.assertTrue(floors._found(gray, targets.TILES["workshop"], targets.TILE_ROI, 0.85)["found"])
+
+    def test_panel_current_floor(self):
+        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_29.png")), 29)
+        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_9.png")), 9)
+
+    def test_parse_costs(self):
+        self.assertEqual(targets.parse_costs("-, Lapis,Quartz"), [None, "Lapis", "Quartz"])
+
+
+class TargetFlowTest(unittest.TestCase):
+    CFG = {"name": "t", "page": "workshop", "row_template": TPL, "costs": ["Beepboopium", "Radion-73", "Cranium"],
+           "purchases": 1, "min_charges": 1200, "check_every_s": 300}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")
+        self.patch.start()
+        targets.release()
+        targets._charges.clear()
+        floors.reset_after_prestige()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+        targets.release()
+        targets._charges.clear()
+        floors.reset_after_prestige()
+
+    def test_waits_for_charges(self):
+        mine = _img("mine_bombs_1029.png")
+        targets._charges.update({"plenty": 100, "transmuter": 200})
+        with mock.patch.object(targets, "_read_charges"):
+            r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertIn("waiting for bomb charges (300/1200)", r)
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+
+    def test_reads_bank_from_bomb_panel(self):
+        targets._read_charges(_img("mine_bombs_1029.png"))
+        self.assertEqual(targets._charges, {"plenty": 1029, "transmuter": 1029})
+
+    def test_armed_climbs_then_farms(self):
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        mine = _img("mine_bombs_1029.png")
+        page = {"met": [False, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
+        logs, moves = [], []
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(targets, "move_to", side_effect=lambda s, t, sl, f: moves.append(f) or f"moved to floor {f}"):
+            floors._max_floor = 31
+            r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
+            self.assertIn("climbing", r)
+            self.assertEqual(state.target_hold, "t")                 # prestige held already
+            self.assertIsNone(state.target_floor)                    # floor Auto still climbs
+            floors._max_floor = 42
+            r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
+        self.assertEqual(moves, [40])
+        self.assertEqual(state.target_floor, 40)
+        self.assertEqual(floor_auto._blocked(), "farming floor 40 for a targeted upgrade")
+        self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
+        self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
+        self.assertEqual(floors.manage_star_floor(None, None, None, logs.append), "paused for a targeted upgrade")
+
+    def test_next_floor_when_a_cost_is_met(self):
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        mine = _img("mine_bombs_1029.png")
+        floors._max_floor = 42
+        page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                mock.patch.object(targets, "move_to", return_value="moved to floor 42"):
+            targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertEqual(state.target_floor, 42)
+
+    def test_climbs_when_the_farm_floor_is_not_reached(self):
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        floors._max_floor = 40
+        page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertIn("climbing", r)
+        self.assertIsNone(state.target_floor)
+
+    def test_non_bar_cost_short_releases(self):
+        cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        page = {"met": [False, False, False], "lit": False, "cy": 469, "buy": (770, 550)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, cfg)
+        self.assertIn("non-bar cost", r)
+        self.assertFalse(targets.holding_prestige())
+
+    def test_bought_releases_and_stays_done(self):
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        state.target_hold = "t"
+        page = {"met": [True, True, True], "lit": True, "cy": 371, "buy": (770, 413)}
+
+        def fake_check(*a):
+            targets._add_bought("t")
+            return "bought", page, True
+        with mock.patch.object(targets, "check_page", side_effect=fake_check):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertIn("done", r)
+        self.assertFalse(targets.holding_prestige())
+        r = targets.tick(None, None, None, lambda m: None, self.CFG)
+        self.assertIn("done", r)
+
+    def test_prestige_check_held(self):
+        state.target_hold = "t"
+        workflows._last_click_template_missed = False
+        self.assertTrue(workflows._step_prestige_check({}, {}))
+        self.assertTrue(workflows._last_click_template_missed)
+
+
+if __name__ == "__main__":
+    unittest.main()
