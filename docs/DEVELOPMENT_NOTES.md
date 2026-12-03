@@ -368,6 +368,9 @@ Pitfalls:
   Quartz 85.2m; at 23:51 veins 9835 ok, Lapis 30.4m, Quartz 22.3m). Row 2
   reads "Requires Deepsea Vein To Unlock", so its name and costs appear only
   after the purchase. Set up its target then (row template plus costs).
+  After the purchase (00:42): row 1 "Unlock Beach Zone Veins" (Deepsea veins
+  11275, two 125m bars, grey and lavender icons), row 2 "Deepsea Vein Spawn
+  Rate 2x" (500 gems, Glacialite + Twinklestone 85.2m each).
 
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
 - A zodiac star is gold (hue 22-34) with a grey zodiac glyph. The glyph cuts

@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Deepsea veins bought; next Research row queued
+- 00:40:54 `[TARGET] bought Unlock Deepsea Zone Veins (1/1)`, about 5 h earlier
+  than the 23:44 estimate (the pulsed farm kept speeding up). The hold was
+  released and the run prestiged at 00:42 (level 142 after 158.9 min).
+- Construct > Research now shows **Unlock Beach Zone Veins** (Deepsea veins
+  7/11275, two bars 0/125m: grey and lavender icons, not identified) and
+  **Deepsea Vein Spawn Rate 2x** (gems 1070/500 met, Glacialite + Twinklestone
+  0/85.2m). New row templates `research_deepsea_spawn_rate_tpl`,
+  `research_beach_veins_tpl`; frame `tests/data/targets/research_after_deepsea.png`.
+- Queue: Deepsea Vein Spawn Rate 2x (floor 48, 50/50 Glacialite/Twinklestone;
+  spends 500 gems, owner-approved for Construct) -> Gild Statue 3. Beach
+  veins is not queued: 11275 Deepsea veins will take long, and a waiting step
+  would block the gild behind it.
+- Tests: `ResearchAfterDeepseaTest`. Full suite: 539 OK.
+
 ### Grainbow: drone pause mode recognised and watched
 - Owner (00:15): the bomb panel's top-middle button pauses the drones on
   Golden / Rainbow / G.Rainbow floors (first half of Grainbow); the pause ends

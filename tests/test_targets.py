@@ -272,6 +272,20 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ResearchAfterDeepseaTest(unittest.TestCase):
+    def test_rows_after_the_deepsea_unlock(self):
+        # 2026-12-04 00:42: Deepsea bought; Beach veins (all short) and the
+        # Deepsea spawn rate (gems met, two bars short) are shown.
+        img = _img("research_after_deepsea.png")
+        spawn = targets.read_row(img, "workflows/targets/research_deepsea_spawn_rate_tpl.png", "construct_research")
+        self.assertEqual(spawn["met"], [True, False, False])
+        self.assertFalse(spawn["lit"])
+        beach = targets.read_row(img, "workflows/targets/research_beach_veins_tpl.png", "construct_research")
+        self.assertEqual(beach["met"], [False, False, False])
+        self.assertIsNone(targets.read_row(img, "workflows/targets/research_deepsea_veins_tpl.png", "construct_research"))
+        self.assertEqual(ore_map.best_floor(["Glacialite", "Twinklestone"]), 48)
+
+
 class FarmPulseTest(unittest.TestCase):
     """While farming, auto-fire is pulsed: one Transmuter and one Plenty per
     check instead of ~1.3 charges/s (owner: one per rock set applies)."""

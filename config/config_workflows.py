@@ -358,6 +358,12 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Unlock Deepsea Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_deepsea_veins_tpl',
              'costs': '-,Lapis,Quartz', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Construct Research after the Deepsea unlock (bought 2026-12-04 00:40): gems
+            # 500 (met at 1070), Glacialite + Twinklestone bars 85.2m each (icons: blue
+            # ice shard, pink star; Deepsea ores 45-48, 50/50 on floor 48).
+            {'type': 'target_upgrade', 'name': 'Deepsea Vein Spawn Rate 2x', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_deepsea_spawn_rate_tpl',
+             'costs': '-,Glacialite,Twinklestone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Third gild (wiki Construct "Gilded Statue Costs", read 2026-12-03, matches
             # the game's 8960 / 595m / 1400): Virtual veins 8.96k, VR-Demonite bars
             # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:
