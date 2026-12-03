@@ -260,6 +260,16 @@ class DigitReaderTest(unittest.TestCase):
             cx, cy = workflows._BOMB_SLOTS[name]
             self.assertEqual(read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt"), value, name)
 
+    def test_maxed_yellow_counts(self):
+        """Basic and Chain at the cap (yellow, shaded) read as None before 2026-12-04."""
+        from core.digit_reader import read_int
+        img = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
+        expected = {"gem": 207, "cherry": 205, "battery": 75, "d20": 11, "basic": 1327, "chain": 1327,
+                    "exp": 1182, "infinity": 26}
+        for name, value in expected.items():
+            cx, cy = workflows._BOMB_SLOTS[name]
+            self.assertEqual(read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt"), value, name)
+
 
 class FloorsTest(unittest.TestCase):
     def test_sign_floors_on_the_panel(self):

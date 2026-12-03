@@ -48,7 +48,9 @@ def _ink(area, font):
     # widths stay constant (8-9 px) instead of splitting at the shading.
     green = (g >= 110) & (g > r + 60) & (g > b + 60)
     white = (lo >= 105) & (hi - lo < 50)
-    yellow = (r >= 140) & (g >= 120) & (b < r - 60)
+    # Maxed counts are yellow, shaded half about RGB 130,130,10 (2026-12-04:
+    # 1327 on Basic and Chain read as None with the old r >= 140 rule).
+    yellow = (r >= 110) & (g >= 110) & (np.abs(r - g) < 30) & (b * 2 < r)
     return green | white | yellow
 
 

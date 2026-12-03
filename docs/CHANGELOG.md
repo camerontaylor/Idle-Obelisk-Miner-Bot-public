@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Maxed (yellow) bomb counts were unreadable, so maxed bombs were never fired (owner 09:55)
+- 09:51 rotation: `bomb_count_gt` read basic = None and chain = None (both
+  1327, at the cap, yellow) and skipped them; Infinity (753, white) fired.
+  The yellow ink rule (r >= 140, b < r - 60) dropped the shaded half of the
+  digits ("3" split into two glyphs). New rule like the green one: r and g
+  >= 110, |r - g| < 30, b < r / 2.
+- Verified: a live frame now reads all 8 slots (gem 207 ... basic 1327, chain
+  1327, exp 1182); new fixture tests/data/metrics/bomb_panel_maxed_yellow_1327.png
+  in `test_maxed_yellow_counts`; existing green/white count tests unchanged;
+  558 Python tests.
+
 ### Dashboard Auto toggles survive a restart (my deploy at 08:14 lost the deep run)
 - Deploying b945156 restarted the bot; per-workflow Auto toggles lived only
   in memory, so `auto_prestige` came back ON (`enabled_default`) and
