@@ -22,7 +22,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: normal banners 0.0-2.5 (15 live banners, 3 test frames); a
   recoloured split row is flagged once and saved; 26 tests in
   `tests/test_detect_floor.py`.
-- Live first climb (00:54-00:59): banners gave floors 2-10, 13, 15-19.
+- Live first full climb (00:54-01:12, floors 1 -> 42): 34 of 41 changes
+  from banners, 3 panel reads, 2 exact looks, 2 skipped between frames;
+  banner crops 0.8-2.5 from their reference, no unusual banner.
 
 ### Grainbow: the lasting-rainbow trigger removed
 - 00:15-00:56: `grainbow_fire` ran 16 times on "the mine stays rainbow".

@@ -426,12 +426,13 @@ Pitfalls:
   idea). Open question: on a hard floor (many hits per rock), the floor may
   stay paused for long, or Plenty/Transmuter alone may not clear it.
 - Floor tracking (`features/detect_floor.py`, live since 2026-12-03 23:15).
-  First live climb after the 00:42 prestige: floors 2-10, 13 and 15-19 from
-  banners, 11 by an exact one-floor look, 12 from a panel read, 14 skipped
-  (13 -> 15 between two frames); the floor was restored across three bot
-  restarts. Still open: the share of banners over a full climb to 42 and on
-  Space floors, and whether `floors.current_floor()` / the Exp Bomb rule /
-  targets should read it (owner's call). Floors 45+ have no profiles or
+  First live climb (2026-12-04 00:54-01:12, floors 1 -> 42, 41 changes):
+  34 from banners (all Space floors included), 3 from panel reads (12, 37,
+  41), 2 by exact one-floor looks (11, 33), 2 skipped between frames (14,
+  24; the next change corrected it), no worker errors; the floor was
+  restored across four bot restarts. Still open: whether
+  `floors.current_floor()` / the Exp Bomb rule / targets should read it
+  (owner's call). Floors 45+ have no profiles or
   reference banners until a later sweep.
 - Golden / Rainbow floor banners (2026-12-04): none seen yet (about 70
   banners, all normal), and the wiki does not describe one. Every banner is
