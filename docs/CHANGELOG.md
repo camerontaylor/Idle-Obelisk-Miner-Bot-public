@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Live verification (docs only)
+- 11:25-11:38: Exp Bomb auto-fire switched ON on the deepest floor (11:25,
+  11:29), OFF when a deeper floor opened (11:27) and after the star-floor
+  move (11:38); `floor_manager` moved to zodiac floor 22 while Auto-catch
+  ran (11:38); bomb and gem metrics written by the rotation (11:20, 11:29:
+  `gems_from_bombs` 31 and 8); pickaxe level metric every 5 min.
+- Still not seen: an automatic Founders claim, the `[RUN]` line with the new
+  metrics (next prestige), a Lootbug popup with only Game Speed ticked.
+
 ### Metrics, floors, catcher, contract floor (`31f96ad`, `85760c0`)
 - Owner requests: work out when the Exp Bomb is worth it and the best
   prestige level; log useful metrics (Exp bombs over time, gems and gem-bomb
