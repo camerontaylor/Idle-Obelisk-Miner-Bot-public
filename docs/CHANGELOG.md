@@ -29,8 +29,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   saturn). Profiles: `images/floors/profiles.npz` via
   `tools/build_floor_profiles.py` (.npz because the repo ignores all JSON).
   New `floor` digit font (`images/digits/floor/`) and banner word template.
-- Commits `132bc45` (tracking, hooks, UI), `1dd54c1` (banner, pair looks,
-  tool, docs), `1b5269c` (shipped profiles).
+- Commits `b896305` (tracking, hooks, UI), `9db2549` (banner, pair looks,
+  tool, docs), `2498df7` (shipped profiles), `afcabca` (per-pair jump count).
 - Verified offline: 21 tests in `tests/test_detect_floor.py`; related
   Python suites and all 30 JS tests pass. Banner reads: 44/44 sweep
   floors (one first-pass frame had no banner) and 26/26 banners in 7 h of
