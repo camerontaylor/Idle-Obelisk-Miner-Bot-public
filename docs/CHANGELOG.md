@@ -12,6 +12,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Floor tracking (state.current_floor)
+- Owner (22:00): a floor watcher like the level watcher, holding the
+  current floor. The HUD shows no floor number (the box by the floor arrows
+  is the rock counter), so `features/detect_floor.py` tracks it from: the
+  floor-change banner ("Floor NN", read about twice a second from frames
+  other workers cached, no capture), every Floor Select read and floor tap
+  the bot already makes, and prestiges (floor 1); between those a colour
+  look at the play area matches per-floor profiles on ore pairs. Workflow
+  conditions `floor_eq/gte/lte` (False while unknown or stale), Floor tile,
+  `detect_floor` settings section and startup switch, metric `floor`.
+  Read-only: no taps, no action lock. Existing floor logic
+  (`floors.current_floor()`, Exp Bomb rule, targets) is unchanged.
+- Data: a labelled sweep of floors 1-44 taken by the automator session
+  (22:39-22:54, bot paused, target hold kept; `~/scratch/floor_samples/` on
+  saturn). Profiles: `images/floors/profiles.npz` via
+  `tools/build_floor_profiles.py` (.npz because the repo ignores all JSON).
+  New `floor` digit font (`images/digits/floor/`) and banner word template.
+- Commits `132bc45` (tracking, hooks, UI), `1dd54c1` (banner, pair looks,
+  tool, docs), `1b5269c` (shipped profiles).
+- Verified offline: 21 tests in `tests/test_detect_floor.py`; related
+  Python suites and all 30 JS tests pass. Banner reads: 44/44 sweep
+  floors (one first-pass frame had no banner) and 26/26 banners in 7 h of
+  saved star-catcher frames. Looks, leave-one-out on the sweep: ore pair
+  right on 129 of 131 frames (2 misses are neighbouring pairs that share
+  Obsidian). Replay over those 7 h followed the floor 17 farm, the 21:25
+  climb and a contract jump to Virtual 23/24.
+- Unverified: live behaviour (banner hit rate with the Stars worker's
+  frames, look decisions on Space floors, CPU cost), floors 45+ (no
+  profiles yet).
+
 ### Star catcher: constant-velocity matching (space floors); super-star logger
 - Problem (owner, 22:30): on floor 30 (Space, the background scrolls) one star
   was caught and three were missed. The saved near-miss frames (22:20-22:28)
