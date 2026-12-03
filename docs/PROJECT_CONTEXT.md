@@ -249,7 +249,9 @@ lazy imports to avoid circular imports. Level detection writes
   `SMART_CRAFT_YIELD_PRIORITY` (default `obelisk_fight,auto_prestige,lootbug`);
   other waiting workflows (bombs) only once they have waited
   `SMART_CRAFT_YIELD_MIN_WAIT_S` (45 s; first busy attempt in
-  `state.workflows_waiting_since`). During a pause every waiting workflow runs.
+  `state.workflows_waiting_since`). Urgent triggered runs
+  (`state.workflows_waiting_urgent`, see Workflows below) count as priority.
+  During a pause every waiting workflow runs.
   Pausing (`SMART_CRAFT_YIELD`, default on): a cycle holds the action lock for
   minutes. Auto workflows that find the lock busy are recorded in
   `state.workflows_waiting` (slug -> time, entries older than 30 s are ignored).
@@ -346,9 +348,39 @@ lazy imports to avoid circular imports. Level detection writes
 - **Workflows:** individual intervals and random variance, automatic/manual
   execution, master switch, per-workflow activation, status and counters.
   Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `click_rotating`, `wait`,
-  `rainbow_check`, `call_workflow`, `hold_and_wiggle` and `if`.
+  `rainbow_check`, `call_workflow`, `trigger_workflow`, `hold_and_wiggle` and
+  `if` (plus the game-specific steps of this fork).
   Supports repeats, long presses, optional image matches and If/ElseIf/Else
   branches based on image visibility, level or the previous step result.
+  **Trigger queue** (2026-12-03, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
+  stage 1): `workflows.queue_run(slug, priority, expires_s, source)` (Founders
+  after a claim) and the `trigger_workflow` step queue a run in `_triggers`.
+  A triggered run is retried after `WORKFLOWS_BUSY_RETRY_S` while the action
+  lock is busy and after 30 s while the game is not running; it expires after
+  `expires_s` (default 600 s) of unpaused time ("Pause after current" stops the
+  clock) and the expiry is logged. At most one pending run per target: a
+  trigger for a queued target is dropped as a duplicate, one for a running
+  target queues one further run. The scheduler runs urgent triggers, then
+  dashboard clicks, then normal triggers, at the start of a tick and again
+  between due workflows. `urgent` triggers are listed in
+  `state.workflows_waiting` / `_since` and `state.workflows_waiting_urgent`
+  while they wait (Smart Craft yields at once) and removed on every exit; the
+  Smart Craft `retry_waiting_now()` also wakes busy triggers. No payload: the
+  target checks the screen itself. Load-time validation rejects every
+  `trigger_workflow` cycle (through `call_workflow` and `if` branches; disabled
+  steps ignored). Log lines: `'<slug>' queued by <source> (<priority>; N in the
+  last hour)`, `trigger '<slug>' (...) ran after Ns wait (N attempt(s)) ->
+  <result>`, `... expired after Ns ... -> dropped`, `... dropped (<reason>)`.
+  The dashboard shows a triggered helper with "on trigger: <source>", its
+  last wait and outcome (runtime only, reset by a bot restart).
+  **Watchers section** (stage 2): a workflow with `"display": "watch"` (a
+  check-first workflow) is listed under Watchers as "watching every 60 s · last
+  hit 12 min ago · N today" without a countdown; scheduling and locking are
+  unchanged. A hit is a run in which a check step found something to do
+  (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
+  `target_upgrade` armed / moved / bought) or a top-level `if` matched a
+  branch (not inside a called helper). Logged as `[WATCH] <slug>: hit (...)`
+  and kept in `temp/watch_hits.json` across restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
   step comments, disabled steps and hierarchical template selection.
   `dashboard-workflow-editor.js` is an intentionally retained placeholder;
@@ -639,7 +671,9 @@ rationale is not documented:
   `close_menu.png` scores about 0.66 on game v2.2.61).
 - Workflows run serially and normally hold the lock for the full flow, including
   subworkflows. `ignore_action_lock` is an existing intentional exception that
-  allows interaction with other features.
+  allows interaction with other features. Use `call_workflow` when the caller
+  needs the result or the menu it opened, `trigger_workflow` (trigger queue)
+  for follow-up work that may run later.
 - Turning the workflow master switch OFF blocks manual starts and cooperatively
   cancels running flows. An in-flight ADB call is not interrupted immediately.
   Subworkflow calls have recursion protection and a configurable depth limit

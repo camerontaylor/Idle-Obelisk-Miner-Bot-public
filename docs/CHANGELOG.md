@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Triggered workflows and the Watchers section (watchers proposal, stages 1 and 2)
+- Branch `watchers-impl` (on top of the reviewed proposal): `a853073`
+  (stage 1), `be1f143` (stage 2), `a5da70c` and `d0ebf7c` (lateness record), plus this
+  docs commit. Not merged into `saturn-autoplay` and not deployed yet.
+- Stage 1, trigger queue (`features/workflows.py`): runs queued by
+  `queue_run` (Founders -> `bomb_spend_cherry`) and the new
+  `trigger_workflow` step stay queued until they run: retried while the lock
+  is busy (as before) and now also while the game is down (every 30 s, was
+  dropped), expiring after 600 s of unpaused time (pause stops the clock),
+  with every expiry and drop logged. One pending run per target (a trigger
+  during the target's own run queues one further run). `urgent` priority
+  makes Smart Craft yield at once (`state.workflows_waiting_urgent`). The
+  scheduler checks the queue between due workflows. Each triggered run logs
+  its wait. Load-time validation rejects trigger cycles. Editor: new step
+  type "Trigger Workflow". Dashboard: a triggered helper appears in the
+  Workflows list as "on trigger: <source>" with its last wait and outcome.
+- Stage 2, Watchers section: `"display": "watch"` (editor field "Dashboard
+  Display") moves a check-first workflow from the Workflows list to a new
+  Watchers card: "watching every 60 s · last hit ... · N today", no
+  countdown. Hits (`[WATCH] <slug>: hit (...)`) persist in
+  `temp/watch_hits.json`; lateness behind the due time is recorded for the
+  stage 3 decision.
+- Live configuration change on deploy (in-code defaults, saturn has no
+  `user_workflows.json`): `auto_prestige`, `floor_manager` and
+  `target_upgrade` get `'display': 'watch'`. Dashboard only; intervals,
+  steps and locking are unchanged. No settings were added or changed.
+- Behaviour changes on deploy: a Founders follow-up queued while the game
+  is down now waits instead of being dropped; the follow-up may run between
+  two due workflows instead of only at the start of a tick; new log lines
+  (see AUTOPLAY.md, "Healthy signs").
+- Stage 3 (watcher thread) not built: its gate is not met. The missing
+  evidence is listed in WATCHERS_PROPOSAL.md, Staging.
+- Verified: `tests/test_triggers.py` (11 tests, including the two "Done
+  when" regression tests), `tests/test_watch_display.py` (7),
+  `tests/test_smart_craft.py` (urgent yield), the updated queue tests in
+  `tests/test_autoplay.py`, two new dashboard tests in
+  `tests/test_dashboard_status.cjs`; full Python suite and all JS tests
+  pass; the in-code workflow defaults validate. Unverified: everything live
+  (no run on saturn yet).
+
 ### Fix: Founders follow-up runs dropped while the lock was busy
 - Reported by the star-catcher agent: Founders queues `bomb_spend_cherry`
   (`workflows.queue_run`) while it still holds the action lock; the run

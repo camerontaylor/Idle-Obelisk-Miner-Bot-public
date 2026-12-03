@@ -2,8 +2,10 @@
 
 Status: proposed 2026-12-03. Revised the same day after a review against the
 code and the saturn logs, and again after an independent review (see "Review
-history"). Built so far: the retry for feature-queued runs (`af335e8`) and the
-Stars worker, which went ahead as a worker (see "Decisions already taken").
+history"). Built so far: the retry for feature-queued runs (`af335e8`), the
+Stars worker, which went ahead as a worker (see "Decisions already taken"),
+and stages 1 and 2 on branch `watchers-impl` (2026-12-03, tested offline, not
+yet live; see "Staging"). Stage 3 is not built; its gate is not met.
 
 ## Summary
 
@@ -298,27 +300,68 @@ Alternatives considered:
 
 ## Staging
 
-1. **Reliable triggers.**
-   - Built (`af335e8`): retry on a busy lock, up to 600 s.
-   - Open: retry on `no_game`, coalescing for a running target, expiry that
-     stops during a pause, `normal` / `urgent` priority with the three Smart
-     Craft changes, the check of the queue between due workflows, wait
-     logging, the `trigger_workflow` step with editor support and cycle
-     validation.
-   - Done when: the regression tests "a triggered run queued while the lock
-     is held runs after release" and "an urgent trigger leaves no entry in
-     `workflows_waiting` on any exit" pass; on saturn every
-     `queued by a feature` log line is followed by a run or a logged expiry
-     for one day.
-2. **Schedule display** for check-first workflows (`"display": "watch"`,
-   Watchers dashboard section).
-   Done when: `auto_prestige`, `floor_manager` and `target_upgrade` show last
-   hit and hits today, and no countdown.
+1. **Reliable triggers.** Built: retry on a busy lock (`af335e8`); the rest
+   on `watchers-impl` (2026-12-03):
+   - the trigger queue `_triggers` in `features/workflows.py` replaces
+     `_feature_pending`; `queue_run(slug, priority, expires_s, source)`;
+   - retry on `no_game` every 30 s (`TRIGGER_NO_GAME_RETRY_S`);
+   - expiry after `expires_s` (default 600 s, `TRIGGER_EXPIRES_S`) of
+     unpaused time, logged as `trigger '<slug>' (...) expired after Ns ...`;
+   - coalescing: a duplicate of a queued target is dropped (logged, and shown
+     as the last outcome), a trigger for a running target queues one further
+     run;
+   - `normal` / `urgent`, with the three Smart Craft changes: urgent triggers
+     are listed in `workflows_waiting` / `_since` and in the new
+     `state.workflows_waiting_urgent` (refreshed every tick, removed on run,
+     expiry, drop, reload and master off), `_yield_due` treats that set as
+     priority, `retry_waiting_now` wakes busy triggers;
+   - the queue is checked again between due workflows (urgent triggers, then
+     dashboard clicks, then normal triggers);
+   - wait logging: `trigger '<slug>' (queued by <source>, <priority>) ran
+     after Ns wait (N attempt(s)) -> <result>`; every queue logs its count
+     over the last hour;
+   - the `trigger_workflow` step (`target`, `priority`, `expires_s`) with
+     editor support, and cycle validation in `config/validation.py`
+     (`_check_trigger_cycles`);
+   - the dashboard shows a triggered helper with "on trigger: <source>", its
+     last wait and last outcome.
+   The two named regression tests are in `tests/test_triggers.py` and pass.
+   Still open: the live day on saturn (every `queued by a feature` line
+   followed by a run or a logged expiry). Founders still passes no source, so
+   its line keeps the text `queued by a feature`.
+2. **Schedule display.** Built on `watchers-impl`: `"display": "watch"`, set
+   on `auto_prestige`, `floor_manager` and `target_upgrade`; a Watchers
+   dashboard section with "watching every 60 s · last hit ... · N today", no
+   countdown, Run and Auto buttons, and the last hit, last check and lateness
+   in the tooltip. A hit: `prestige_check` due, `star_floor` "moved to
+   floor", `exp_autofire` "switched", `target_upgrade` armed / bought /
+   "moved to floor", or a top-level `if` that matched a branch. Logged as
+   `[WATCH] <slug>: hit (...)`, persisted in `temp/watch_hits.json`. As
+   evidence for stage 3, every `watch` run also records how late it started
+   behind its due time (`[WATCH] <slug>: started Ns late` when 30 s or more).
+   Still open: the live check that the hits match the log.
 3. **Watchers**, only on the evidence named in "Watchers" above.
    `features/watchers.py`, the `watchers` configuration section and its
    validation, `observe_only`.
    Done when: one watcher runs in `observe_only` on saturn for a day with its
    hits matching what the log shows the corresponding feature did.
+   **Not built (2026-12-03).** The gate is not met, and the evidence that
+   would decide it does not exist yet:
+   - No detection runs as a trigger today: Founders queues an action
+     (`bomb_spend_cherry`), not a check, so stage 1's wait log measures
+     action latency only. One day of `trigger ... ran after Ns wait` lines is
+     still needed to see how long triggered work waits behind Smart Craft
+     and the 52 s workflows.
+   - How late the 60 s checks start: now recorded (`started Ns late`, the
+     Watchers tooltip's "max today"). A watcher thread pays off only if
+     these regularly reach a size that matters for the check (for example a
+     prestige check 50 s late on a run of 20+ min does not).
+   - No new passive check is waiting to be built that would otherwise need
+     a worker (the second gate condition). The Floor Auto guard port stays
+     "small gain" (see Ports).
+   - The frame budget: the Stars worker's screencap load on saturn has not
+     been measured (Open questions).
+   Decide on stage 3 after one live day of the two logs above.
 4. **Ports**, one at a time, each only if it removes more code than it adds:
 
    | Candidate | Today | Gain | Note |
