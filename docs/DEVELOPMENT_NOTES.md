@@ -411,6 +411,16 @@ Pitfalls:
 
 ## Open Items
 
+- Target queue status (2026-12-04 03:10). Bought: Transmuter Bomb Multi, Gild 2
+  (Obsidian), Unlock Deepsea Zone Veins (00:40), Deepsea Vein Spawn Rate 2x
+  (02:31). Waiting on veins:
+  - Gild Statue 3: Virtual veins 4586/8960 (~80/h, ~2 days); gems 2015/1400
+    met; VR-Demonite 0/595m, farmed on floor 23 once the veins are met.
+  - Unlock Beach Zone Veins: Deepsea veins 261/11275; bars Sandcasium +
+    Clamite INFERRED (check the crop when it farms; floor 50).
+  Waiting targets no longer hold prestige or block each other. Next rows
+  after Beach: unknown until bought. Workshop World 2 rows are allowed now
+  that the Deepsea veins are unlocked (owner order); none are set up yet.
 - Super stars (owner 2026-12-03: the most important star, never detected).
   The look is unknown (see the wiki table). `catcher.SUPER` logs candidates
   as `[CATCH] super-star candidate(s) at ..., hue [...]` and saves
