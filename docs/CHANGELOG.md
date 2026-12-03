@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor Auto guard: own frame when the shared one is stale (poor runs 02:54-03:48)
+- Watcher 04:00: three runs prestiged at level 63-70 after 12-16 min (base PP/h
+  3e3-7e3; normal is about 131 at 5e5). Cause: floor Auto stayed off for
+  12-20 min. It was found off and restored only at 03:14:40 and 03:32:03, so
+  the miner stalled and `prestige_check` fired on "no level-up for 2 min".
+  It's not the target arms: each `target_upgrade` run took about 10 s.
+- What turns Auto off: a prestige, and the Contracts workflow's contract-floor
+  jump (owner request; it moves the miner to the contract ore's floor). The
+  guard is meant to restore Auto about 30 s later (seen at 04:08:58 ->
+  04:09:23). But the guard only read the cached `game_scr` frame (max 30 s
+  old), which the Lootbug worker refreshes. While that worker waits (e.g.
+  `Founders check due soon/pending`), every check returns "unknown" and does
+  nothing.
+- Change (`features/floor_auto.py`): with no recent cached frame the guard
+  takes its own screenshot. Results say `unknown (no frame)` or `unknown
+  (toggle not visible)`, and every change of the result is logged as
+  `[FLOOR_AUTO] check: <result> (was ...)` (80e5957).
+- Test: `test_no_cached_frame_takes_a_fresh_one`. Full suite OK.
+- Unverified: whether the stale cache explains all 12-20 min. The new
+  result lines will show it after the next prestige.
+
 ### Target crops pruned by age, not name
 - `temp/targets/` kept the 30 newest crops by sorted file name, so every
   `Gild_...` crop was deleted before any `Transmuter_...` or `Unlock_...`

@@ -43,11 +43,21 @@ class FloorAutoTests(unittest.TestCase):
         self.f._read = Mock(side_effect=lambda img: (next(it), (843, 867)))
 
     def test_on_or_unknown_takes_no_lock_and_no_tap(self):
-        for value, expected in ((True, "on"), (None, "unknown")):
+        for value, expected in ((True, "on"), (None, "unknown (toggle not visible)")):
             self.reads(value)
             self.assertEqual(self.f.check_once(), expected)
         self.fresh.assert_not_called()
         self.tap.assert_not_called()
+
+    def test_no_cached_frame_takes_a_fresh_one(self):
+        # 2026-12-04: game_scr went stale while the Lootbug worker waited; every
+        # check said "unknown" and Auto stayed off for 12-20 min.
+        self.cached.return_value = (None, 0, 0)
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "restored")
+        self.tap.assert_called_once_with(843, 867, jitter=3)
+        self.fresh.return_value = (None, 0, 0)
+        self.assertEqual(self.f.check_once(), "unknown (no frame)")
 
     def test_off_is_confirmed_on_a_fresh_frame_then_tapped_and_verified(self):
         self.reads(False, False, True)

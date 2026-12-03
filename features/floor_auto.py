@@ -100,6 +100,14 @@ def check_once() -> str:
         return "blocked"
     img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),
                                     color=True)
+    if img is None:
+        # No recent shared frame (the Lootbug worker, which refreshes game_scr,
+        # was waiting): take one. Without it every check was "unknown" and
+        # Auto stayed off for 12-20 min after a contract jump or a prestige
+        # (2026-12-04 02:54-03:48, runs prestiged at level 63-70).
+        img, _w, _h = get_screen(_SLOT, max_age=0.0, force=True, color=True)
+        if img is None:
+            return "unknown (no frame)"
     if _star_flag_stale(img):
         state.star_floor_active = False
         _log("[FLOOR_AUTO] star-floor hold dropped: the HUD shows no zodiac floor", "FULL")
@@ -107,7 +115,7 @@ def check_once() -> str:
         return "blocked"
     on, _pos = _read(img)
     if on is not False:
-        return "on" if on else "unknown"
+        return "on" if on else "unknown (toggle not visible)"
     lock = state.ingame_action_lock
     if not lock.acquire(blocking=False):
         return "busy"
