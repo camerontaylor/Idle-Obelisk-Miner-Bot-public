@@ -20,6 +20,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/STATISTICS.md](docs/STATISTICS.md): statistics, uptime, and migration.
   - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, the local early-game workflow setup, verification methods, and open items. Read it before game-facing work.
   - [docs/AUTOPLAY.md](docs/AUTOPLAY.md): the saturn deployment (Android Studio emulator), safe restarts, cloud-save recovery, the core-loop workflows, prestige timing and a map of the game screens.
+  - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
   - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
 - Keep relevant documentation current when behavior or architecture changes. This file contains working instructions; technical details belong in `docs/`.
 
