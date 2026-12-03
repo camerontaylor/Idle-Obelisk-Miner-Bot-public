@@ -47,6 +47,12 @@ _stop_evt = threading.Event()
 _wake_evt = threading.Event()
 _cancel_evt = threading.Event()       # set on master-OFF -> abort step loop
 _manual_queue = []                    # list of slugs to run manually ASAP
+# Runs queued by features (queue_run) that found the action lock busy are
+# retried after WORKFLOWS_BUSY_RETRY_S for up to FEATURE_QUEUE_MAX_AGE_S
+# (2026-12-03: six of seven Founders -> bomb_spend_cherry follow-ups were
+# dropped because Founders still held the lock when it queued them).
+_feature_pending = {}                  # slug -> {"since": ts, "retry_at": ts or None}
+FEATURE_QUEUE_MAX_AGE_S = 600.0
 _manual_lock = threading.Lock()
 _reload_evt = threading.Event()
 _call_stack = []                      # active call_workflow chain (recursion guard)
@@ -1534,9 +1540,30 @@ def _automation_paused() -> bool:
 
 def _drain_manual_queue():
     with _manual_lock:
+        now = time.time()
+        for slug, pend in _feature_pending.items():
+            if pend.get("retry_at") and pend["retry_at"] <= now and slug not in _manual_queue:
+                pend["retry_at"] = None
+                _manual_queue.append(slug)
         items = list(_manual_queue)
         _manual_queue.clear()
     return items
+
+
+def _feature_result(slug, result):
+    """After a manual-queue run: retry a feature-queued run that found the
+    lock busy; forget it otherwise (ran, failed, or too old)."""
+    with _manual_lock:
+        pend = _feature_pending.get(slug)
+        if pend is None:
+            return
+        age = time.time() - pend["since"]
+        if result == "busy" and age < FEATURE_QUEUE_MAX_AGE_S:
+            pend["retry_at"] = time.time() + float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0))
+            return
+        _feature_pending.pop(slug, None)
+    if result == "busy":
+        _log(f"[WORKFLOWS] '{slug}' (queued by a feature) still busy after {age:.0f}s -> dropped")
 
 
 def _scheduler_tick():
@@ -1562,6 +1589,7 @@ def _scheduler_tick():
             rt = state.workflows[slug]
         _reset_defer()
         result = _run_workflow(slug, wf, manual=True)
+        _feature_result(slug, result)
         with state.workflows_lock:
             rt["last_status"] = result
             rt["last_run_ts"] = time.time()
@@ -1678,6 +1706,7 @@ def toggle_master() -> bool:
         # Clear any queued manual runs
         with _manual_lock:
             _manual_queue.clear()
+            _feature_pending.clear()
     _log(f"[WORKFLOWS] master toggled -> {'ON' if new else 'OFF'}")
     # When OFF, leave _cancel_evt set briefly so the running step loop sees it.
     # The scheduler clears it on next master-ON.
@@ -1752,6 +1781,7 @@ def queue_run(slug: str) -> bool:
     with _manual_lock:
         if slug not in _manual_queue:
             _manual_queue.append(slug)
+        _feature_pending.setdefault(slug, {"since": time.time(), "retry_at": None})
     _wake_evt.set()
     _log(f"[WORKFLOWS] '{slug}' queued by a feature")
     return True

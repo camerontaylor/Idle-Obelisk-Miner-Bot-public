@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Fix: Founders follow-up runs dropped while the lock was busy
+- Reported by the star-catcher agent: Founders queues `bomb_spend_cherry`
+  (`workflows.queue_run`) while it still holds the action lock; the run
+  came back "busy" and the manual queue forgot it. Six of seven follow-ups
+  on 2026-12-03 (11:41, 16:11, 17:04, 17:58, 18:54, 19:46) never ran.
+- Feature-queued runs that find the lock busy are retried after
+  `WORKFLOWS_BUSY_RETRY_S`, for up to 10 min (`FEATURE_QUEUE_MAX_AGE_S`);
+  dashboard clicks unchanged; master off clears them.
+- Verified: unit test (busy -> retry after the delay, ok -> forgotten, too
+  old -> dropped). Unverified live: the next Founders claim's follow-up.
+
 ### Fix: prestige taken right after a bot restart during a target
 - Owner (20:40): it prestiged while it should wait for Obsidian. Log: the
   20:34:51 deploy restart; Auto-Prestige ran at 20:35:55, the target step
