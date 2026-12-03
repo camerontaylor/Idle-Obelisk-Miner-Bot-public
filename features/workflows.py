@@ -1619,13 +1619,19 @@ def _record_hits(slug: str, wf: dict, rt: dict):
 WATCH_LATE_LOG_S = 30.0
 
 
-def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float):
-    """How late a "watch" workflow starts behind its due time (other work on
-    the scheduler thread or the lock): the evidence stage 3 (a watcher
-    thread) is gated on. Logged only when late by WATCH_LATE_LOG_S or more."""
+def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float, started_ts: float, result: str):
+    """How late a "watch" workflow started behind its due time (other work on
+    the scheduler thread, or busy retries for the lock, counted from the
+    first due time): the evidence stage 3 (a watcher thread) is gated on.
+    Logged only when late by WATCH_LATE_LOG_S or more."""
     if not isinstance(wf, dict) or wf.get("display") != "watch" or due_ts <= 0.0:
         return
-    late = max(0.0, time.time() - due_ts)
+    with state.workflows_lock:
+        if result in ("busy", "no_game"):
+            rt.setdefault("late_origin_ts", due_ts)      # not started: keep the first due time
+            return
+        origin = float(rt.pop("late_origin_ts", due_ts) or due_ts)
+    late = max(0.0, started_ts - origin)
     today = _today()
     with state.workflows_lock:
         if rt.get("late_day") != today:
@@ -1955,9 +1961,10 @@ def _scheduler_tick():
         with state.workflows_lock:
             if not rt.get("enabled", False):
                 continue
-        _note_lateness(slug, wf, rt, nxt)
         _reset_defer()
+        started = time.time()
         result = _run_workflow(slug, wf, manual=False)
+        _note_lateness(slug, wf, rt, nxt, started, result)
         with state.workflows_lock:
             rt["last_status"] = result
             rt["last_run_ts"] = time.time()

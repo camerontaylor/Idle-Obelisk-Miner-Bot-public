@@ -82,6 +82,20 @@ class WatchDisplayTests(unittest.TestCase):
         self.assertGreaterEqual(rt["late_max_today_s"], 45)
         self.assertFalse(any("late" in m for m in self.logs))
 
+    def test_lateness_counts_busy_retries_from_the_first_due_time(self):
+        wf = {"display": "watch", "steps": [TAP]}
+        self.w.cfg_wf.WORKFLOWS["watched"] = wf
+        self.w._ensure_runtime_entry("watched", wf)
+        rt = self.w.state.workflows["watched"]
+        rt.update(enabled=True, next_due_ts=time.time() - 40)
+        with self.w.state.ingame_action_lock:
+            self.w._scheduler_tick()                     # busy: retry in 10 s
+        self.assertNotIn("last_late_s", rt)
+        rt["next_due_ts"] = time.time() - 1              # the retry is due
+        self.w._scheduler_tick()
+        self.assertGreaterEqual(rt["last_late_s"], 40)   # measured from the first due time
+        self.assertNotIn("late_origin_ts", rt)
+
     def test_hits_survive_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.w.s.TEMP_DIR = Path(tmp)
