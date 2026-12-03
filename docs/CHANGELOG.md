@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Follow star floors after floor 42, auto-fire off while parked, catcher near-miss frames
+- Owner (15:45): once floor 42 is reached (clearing optional), follow the
+  deepest World 1 star floor for the rest of the run, with or without the
+  Auto-catch buff (the bot's catcher taps the stars); World 2 only by
+  accident. While parked, Plenty/Transmuter off; Exp on if the level is
+  high enough. A star moving bottom-right to top-left was missed twice.
+- `star_floor` after floor 42: moves to the deepest sign floor, stays,
+  re-picks after two telescope misses (signs move) and every 10 min; the
+  floor Auto guard keeps the hold meanwhile. World 1 done = floor 42
+  reached (metric `world1_reached_min`); the deepest-floor read runs every
+  60 s from floor 36 so floor 42 is caught before World 2.
+- `exp_autofire`: "off" while parked unless Exp is due (level >= 126 or
+  charges >= 900).
+- Catcher: step limit 90 -> 140 px; near misses save frames to
+  `temp/catch_debug/`.
+- Owner asked whether something taps "down" to the deepest floor: no bot
+  step taps the down arrow; the game's floor Auto steps down through
+  cleared floors (each takes moments) after a contract-floor jump.
+- Verified: 434 Python tests.
+
 ### Star parking from floor 19 during the climb, Exp Bomb by level, hidden maxed contracts
 - Owner (15:30): park on star floors >= 19 while Auto-catch runs (Virtual
   veins needed, exp and farming coincide); save Exp charges for higher

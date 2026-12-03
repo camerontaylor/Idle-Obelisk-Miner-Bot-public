@@ -85,11 +85,16 @@ _world1_done = False   # World 1 cleared in this run
 WORLD1_LAST = 42
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
+_parked_floor = None   # star floor the bot moved to
+_sign_looked = 0.0     # last floor panel look for star floors
+_tele_misses = 0
+SIGN_RECHECK_S = 600.0
 
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
+    global _parked_floor, _sign_looked, _tele_misses
     _applied = None
     _max_floor = None
     _floor_checked = 0.0
@@ -97,6 +102,9 @@ def reset_after_prestige():
     _parked_final = False
     _buff_misses = 0
     _sign_checked_floor = None
+    _parked_floor = None
+    _sign_looked = 0.0
+    _tele_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
     state.star_floor_active = False
@@ -213,7 +221,7 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     sleep(0.6)
     if value is not None:
         _max_floor = max(_max_floor or 0, value)
-        if _max_floor > WORLD1_LAST and not _world1_done:
+        if _max_floor >= WORLD1_LAST and not _world1_done:
             _mark_world1_done(log)
     return value
 
@@ -224,22 +232,24 @@ def _bomb_count(img, name):
     return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
 
 
-def wanted_bomb(exp_from_level=EXP_FROM_LEVEL, level=None, exp_count=None):
+def wanted_bomb(exp_from_level=EXP_FROM_LEVEL, level=None, exp_count=None, parked=False):
     """'exp' or 'early' (Plenty or Transmuter, decided on the bomb panel), or
     None when nothing is known. Owner policy (2026-12-03, second version):
     Exp charges run out every run, so save them for the high levels: Exp from
     `exp_from_level` on, or when the charges near the cap (>= EXP_OVERFLOW_ON,
     kept until <= EXP_OVERFLOW_OFF) so none are wasted. A run that stays low
-    (e.g. parked on a star floor) keeps its charges for later runs."""
+    (e.g. parked on a star floor) keeps its charges for later runs. While parked on a star floor the contract bombs are
+    not needed: auto-fire is "off" unless the Exp Bomb is due."""
+    rest = "off" if parked else "early"
     if level is not None and level >= exp_from_level:
         return "exp"
     if exp_count is not None:
         if exp_count >= EXP_OVERFLOW_ON or (_applied == "exp" and exp_count > EXP_OVERFLOW_OFF):
             return "exp"  # near the cap: spend down to EXP_OVERFLOW_OFF
-        return "early"
+        return rest
     if level is None:
         return None       # nothing known: leave the slot alone
-    return "exp" if _applied == "exp" else "early"
+    return "exp" if _applied == "exp" else rest
 
 
 def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
@@ -257,8 +267,9 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
         return "skip (mine HUD not visible)"
     # Keep reading the deepest floor until World 2 is reached: it gates star
     # parking (floor 19) and marks "World 1 cleared" (a floor above 42).
+    recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
     if not getattr(state, "star_floor_active", False) and not _world1_done \
-            and time.time() - _floor_checked >= PANEL_RECHECK_S:
+            and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
         img = screen()
@@ -270,7 +281,7 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
     level = getattr(state, "current_level", None)
-    want = wanted_bomb(exp_from_level, level, exp_count)
+    want = wanted_bomb(exp_from_level, level, exp_count, parked=getattr(state, "star_floor_active", False))
     if want is None:
         return "level unknown"
     if want == _applied or (want == "early" and _applied in EARLY_BOMBS):
@@ -286,6 +297,17 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
             return "bomb panel not visible"
+        if want == "off":
+            stop = _found(gray, AF_STOP, AF_ROI, 0.85)
+            if stop["found"]:
+                tap(stop["cx"], stop["cy"])
+                sleep(0.8)
+                img = screen()
+                if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
+                    return "switch off not confirmed"
+                log("[FLOORS] auto-fire: off (parked on a star floor, level below the Exp threshold)")
+            _applied = "off"
+            return "switched off" if stop["found"] else "already off"
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
             want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
@@ -342,8 +364,9 @@ def _open_panel(screen, tap, sleep):
 
 
 def _mark_world1_done(log):
-    """World 1 cleared: the floor panel lists a World 2 floor. Logged once per
-    run with the minutes since the prestige (metric world1_clear_min)."""
+    """World 1 done: floor 42 reached (owner 2026-12-03: clearing it is
+    optional). Logged once per run with the minutes since the prestige
+    (metric world1_reached_min)."""
     global _world1_done
     _world1_done = True
     minutes = None
@@ -355,44 +378,85 @@ def _mark_world1_done(log):
         pass
     if minutes is not None:
         from features import metrics
-        metrics.record("world1_clear_min", minutes)
-    log(f"[FLOORS] World 1 cleared ({minutes} min after the prestige)")
+        metrics.record("world1_reached_min", minutes)
+    log(f"[FLOORS] World 1 floor 42 reached ({minutes} min after the prestige) -> following star floors")
+
+
+def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
+    """Open the floor panel, World 1 tab, tap the deepest sign floor >=
+    min_floor. Returns (result, target or None)."""
+    global _parked_floor, _sign_looked
+    _sign_looked = time.time()
+    if _open_panel(screen, tap, sleep) is None:
+        return "floor panel did not open", None
+    tap(*WORLD1_TAB)
+    sleep(0.8)
+    img = screen()
+    floors = sign_floors(img) if img is not None else []
+    usable = [f for f in floors if f >= min_floor]
+    if not usable:
+        tap(*PANEL_CLOSE)
+        sleep(0.5)
+        return f"no star floor >= {min_floor} reached yet (signs on {floors})", None
+    target = usable[-1]
+    if target == _parked_floor and getattr(state, "star_floor_active", False):
+        tap(*PANEL_CLOSE)
+        sleep(0.5)
+        return f"still the deepest star floor ({target})", target
+    tap(*floor_button(target))
+    sleep(1.5)
+    _parked_floor = target
+    log(f"[FLOORS] {reason} -> moved to star floor {target} (signs on {floors})")
+    return f"moved to floor {target}", target
 
 
 def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=MIN_SIGN_FLOOR):
-    """One check; returns a short result. Mode "after_world1": while the
-    Auto-catch buff runs, park on the deepest star floor reached so far when
-    it is at least `min_sign_floor` (owner, 2026-12-03: 19; parking pauses
-    the climb, floor Auto resumes it when the buff ends), or on the deepest
-    one once World 1 is cleared (then for the rest of the run)."""
-    global _buff_misses, _parked_final, _sign_checked_floor
+    """One check; returns a short result.
+
+    Mode "after_world1" (owner, 2026-12-03):
+      - climb: while the Auto-catch buff runs, park on the deepest star floor
+        reached so far if it is at least `min_sign_floor` (19), until the
+        buff ends (floor Auto then resumes the climb);
+      - once floor 42 is reached: follow the deepest World 1 star floor for
+        the rest of the run, buff or not (the bot's own catcher taps the
+        stars); re-pick when the HUD loses the telescope (the signs move
+        between floors) and look for a deeper one every SIGN_RECHECK_S.
+    Mode "immediate": park on the deepest sign floor while the buff runs."""
+    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses
     img = screen()
     if img is None:
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return "skip (mine HUD not visible)"
-    buff = _found(gray, AUTOCATCH, AUTOCATCH_ROI, 0.74)["found"]
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
+    if mode == "after_world1" and _world1_done:
+        _tele_misses = 0 if on_sign else _tele_misses + 1
+        due = time.time() - _sign_looked >= SIGN_RECHECK_S
+        if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
+            return "following star floors: on a star floor"
+        result, target = _move_to_deepest_sign(screen, tap, sleep, log, 1, "World 1 done, following stars")
+        if target is not None:
+            state.star_floor_active = True
+            _parked_final = True
+            _tele_misses = 0
+        return result
+    buff = _found(gray, AUTOCATCH, AUTOCATCH_ROI, 0.74)["found"]
     if not buff:
         _buff_misses += 1
         # A notice banner can hide the buff column for a moment: two misses.
         if active and _buff_misses >= 2:
             state.star_floor_active = False
-            _parked_final = False
             log("[FLOORS] Auto-catch ended -> leaving the star floor to the floor Auto guard")
             return "buff ended"
         return "no Auto-catch buff"
     _buff_misses = 0
-    climbing = mode == "after_world1" and not _world1_done
     if active and on_sign:
-        if mode == "after_world1" and _world1_done and not _parked_final:
-            _parked_final = True  # parked during the climb, World 1 cleared since
         return "on a star floor"
+    climbing = mode == "after_world1"
     if on_sign and not climbing:
         state.star_floor_active = True
-        _parked_final = mode == "after_world1"
         log("[FLOORS] Auto-catch running on a star floor -> staying")
         return "on a star floor"
     if climbing:
@@ -401,28 +465,14 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             return f"Auto-catch running; no floor >= {min_sign_floor} reached yet"
         if _sign_checked_floor == _max_floor:
             return f"Auto-catch running; no star floor >= {min_sign_floor} reached yet"
-    if _open_panel(screen, tap, sleep) is None:
-        return "floor panel did not open"
-    tap(*WORLD1_TAB)
-    sleep(0.8)
-    img = screen()
-    floors = sign_floors(img) if img is not None else []
-    usable = [f for f in floors if f >= min_sign_floor] if climbing else floors
-    if not usable:
-        tap(*PANEL_CLOSE)
-        sleep(0.5)
+    result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor if climbing else 1,
+                                           "Auto-catch active" + (" (climb)" if climbing else ""))
+    if target is None:
         if climbing:
             _sign_checked_floor = _max_floor
-            return f"no star floor >= {min_sign_floor} reached yet (signs on {floors})"
-        return "no zodiac floor in World 1"
-    target = usable[-1]  # deepest sign floor
-    tap(*floor_button(target))
-    sleep(1.5)
+        return result
     state.star_floor_active = True
-    _parked_final = mode == "after_world1" and _world1_done
-    phase = "until the buff ends" if climbing else "for the rest of the run" if _parked_final else ""
-    log(f"[FLOORS] Auto-catch active -> moved to star floor {target} {phase} (signs on {floors})".replace("  ", " "))
-    return f"moved to floor {target}"
+    return result
 
 
 def log_line(msg):

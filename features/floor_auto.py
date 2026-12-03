@@ -70,6 +70,9 @@ def _star_flag_stale(img) -> bool:
         _star_misses = 0
         return False
     from features import floors
+    if floors._parked_final:
+        _star_misses = 0
+        return False  # following star floors after floor 42: star_floor re-picks
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not floors.on_mine(gray) or floors.on_star_floor(gray):
         _star_misses = 0

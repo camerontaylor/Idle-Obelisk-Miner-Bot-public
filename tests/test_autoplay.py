@@ -293,6 +293,9 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=500), "exp")  # spend down
             self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=250), "early")
             self.assertEqual(floors.wanted_bomb(126, level=90), "exp")  # panel closed: keep
+            floors._applied = None
+            self.assertEqual(floors.wanted_bomb(126, level=110, exp_count=400, parked=True), "off")
+            self.assertEqual(floors.wanted_bomb(126, level=130, exp_count=400, parked=True), "exp")
         finally:
             floors.reset_after_prestige()
 
@@ -373,13 +376,22 @@ class StarFloorModeTest(unittest.TestCase):
     def test_after_world1_parks_for_the_rest_of_the_run(self):
         from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
-        with mock.patch.object(floors, "panel_max_floor", return_value=44), \
+        with mock.patch.object(floors, "panel_max_floor", return_value=42), \
                 mock.patch("features.metrics.record") as rec:
             floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
-        self.assertEqual(rec.call_args[0][0], "world1_clear_min")
+        self.assertEqual(rec.call_args[0][0], "world1_reached_min")   # floor 42 reached is enough
+        self.buff = False                                          # own catcher: no buff needed
         self.assertEqual(self.run_once(), "moved to floor 22")
         self.assertTrue(state.star_floor_active)
         self.assertTrue(floors.final_stretch())
+        self.on_sign = True
+        self.assertIn("on a star floor", self.run_once())          # stays, buff or not
+        self.on_sign = False                                       # signs moved: telescope gone
+        self.run_once()
+        self.taps.clear()
+        with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+            self.assertEqual(self.run_once(), "moved to floor 29")  # second miss: re-pick
+        self.assertTrue(state.star_floor_active)
 
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")

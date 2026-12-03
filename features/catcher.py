@@ -16,6 +16,9 @@ import time
 import cv2
 import numpy as np
 
+import config.settings as s
+from core.file_logger import bot_log
+
 STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 5000),
         "field": (150, 150, 780, 1060)}            # mine: below the top bar, above the bomb panel
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
@@ -24,7 +27,10 @@ FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
 STAR_EXCLUDE = [(0, 480, 150, 1000)]
 DT = 0.25          # seconds between the two frames
 LEAD = 0.20        # seconds to aim ahead (frame age at the tap)
-MIN_MOVE, MAX_MOVE = 6, 90   # px between the frames (static pools do not move)
+MIN_MOVE, MAX_MOVE = 6, 140  # px between the frames (static pools do not move; 90 was too tight
+                             # for the real frame gap of ~0.4 s and faster stars)
+DEBUG_EVERY_S = 60.0         # at most one saved near-miss per minute
+_debug_saved = 0.0
 
 
 def _blobs(img, spec):
@@ -94,7 +100,38 @@ def catch(screen, tap, sleep, spec, exclude=()):
         stamps.append(time.time())
     dt = max(0.05, (stamps[2] - stamps[0]) / 2)
     taps = 0
-    for x, y in moving_targets(frames, spec, dt=dt, exclude=exclude):
+    targets = moving_targets(frames, spec, dt=dt, exclude=exclude)
+    for x, y in targets:
         if tap(x, y):
             taps += 1
+    if not targets:
+        _save_near_miss(frames, spec, dt)
     return taps
+
+
+def _save_near_miss(frames, spec, dt):
+    """Owner saw stars missed (2026-12-03): when a coloured blob moved between
+    the frames but no target came out, keep the three frames for tuning
+    (temp/catch_debug/, at most one set per DEBUG_EVERY_S)."""
+    global _debug_saved
+    if time.time() - _debug_saved < DEBUG_EVERY_S:
+        return
+    f1, f2 = _blobs(frames[1], spec), _blobs(frames[2], spec)
+    moved = []
+    for x2, y2 in f2:
+        p1, d1 = _nearest(f1, x2, y2)
+        if p1 is not None and MIN_MOVE <= d1 <= 300:
+            moved.append(((int(x2), int(y2)), round(d1)))
+    if not moved:
+        return
+    _debug_saved = time.time()
+    try:
+        out = s.TEMP_DIR / "catch_debug"
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        for i, img in enumerate(frames):
+            cv2.imwrite(str(out / f"{stamp}_{i}.png"), img)
+        bot_log(f"[CATCH] near miss: moved blobs {moved} (dt {dt:.2f}s, blobs per frame "
+                f"{[len(_blobs(f, spec)) for f in frames]}) -> saved temp/catch_debug/{stamp}_*.png", "TXT")
+    except OSError:
+        pass
