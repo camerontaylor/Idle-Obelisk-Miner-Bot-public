@@ -43,8 +43,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   (toggle not visible)`, and every change of the result is logged as
   `[FLOOR_AUTO] check: <result> (was ...)` (80e5957).
 - Test: `test_no_cached_frame_takes_a_fresh_one`. Full suite OK.
-- Unverified: whether the stale cache explains all 12-20 min. The new
-  result lines will show it after the next prestige.
+- Live after the fix: the 04:12:31 prestige read `on` 50 s later (the run
+  before it reached level 136 in 24.2 min, base PP/h 7.7e5). A contract
+  jump at about 04:19: `busy` 04:19:18 (lock held) -> `unknown (toggle not
+  visible)` 04:19:28 (menu) -> restored 04:19:59. Whether the stale cache
+  explains all of the earlier 12-20 min is not proven; watch for any
+  `[FLOOR_AUTO] check:` result other than `on` lasting more than 2 min.
 
 ### Target crops pruned by age, not name
 - `temp/targets/` kept the 30 newest crops by sorted file name, so every
