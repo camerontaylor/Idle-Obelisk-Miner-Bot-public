@@ -155,6 +155,8 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - The number under the floor button is the clear counter, not the floor.
 - After a prestige: floor 1, floor Auto stayed **on**. After a prestige taken while parked on a star floor (Auto off from the floor tap), Auto stayed off and the bot's star-floor hold kept the floor Auto guard away for 8 minutes (2026-12-03 11:42-11:50, levels 64 -> 71 within a minute once Auto was back on). Fixed: a prestige clears the hold, and the guard drops it when the HUD shows no zodiac telescope twice.
 - Prestige -> World 1 cleared (floor 42): 37.4 min in the 11:42 run (first `world1_clear_min`, logged 12:19:37 at level 127), including about 8 min stuck on floor 1/3 (the old immediate star-floor move right after the prestige), and up to 3 min of check lag: about 26-30 min normally. Logged per run from now on.
+- Owner (2026-12-03, not measured by the bot): floor progress is close to deterministic until a little into World 2: mining is effectively instant and each floor has a clear counter (clears needed). Deeper World 2 delves are where it would matter to detect when kill rate no longer justifies the higher exp per floor, and when to unpause the Chain Bomber.
+- The auto-fire slot icon is drawn dimmed while auto-fire is off; slot templates (Exp, Plenty, Transmuter) were cut with auto-fire on and score 0.99-1.0 against at most 0.65 for the other bombs.
 - Floor Select lists only the floors reached in the current run; the World 2 tab reads "Clear Floor 42 To Proceed" (no buttons) until World 1's floor 42 is cleared (seen 2026-12-03 11:55, 13 min after a prestige, floors 1-17 listed, miner on 15).
 - Not yet verified: whether a floor tap asks for confirmation; whether leaving a floor resets its clear counter.
 
@@ -328,6 +330,11 @@ Pitfalls:
 
 ## Open Items
 
+- Auto-fire policy (2026-12-03 12:50): watch for `[FLOORS] auto-fire:
+  Bomb of Plenty|Transmuter Bomb (charges ...)` after a prestige and
+  `auto-fire: Exp Bomb (run reached floor N)` around floor 38; `[XP]` lines
+  every 5 min and `xp` rows in `temp/metrics.csv` (exp per level, cost of
+  star chasing: compare xp gained per minute with `star_floor` 0 and 1).
 - Star floor `after_world1` mode and early prestige (2026-12-03 12:00):
   watch for `[FLOORS] World 1 cleared (N min after the prestige)` (the
   owner asked how long 1 -> floor 42 takes after a prestige; also in

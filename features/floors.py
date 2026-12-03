@@ -2,18 +2,16 @@
 """Two owner requests (2026-12-03), run as workflow steps under the action
 lock (features/workflows.py: `exp_autofire`, `star_floor`):
 
-Exp Bomb auto-fire
-    Only worth it on the deepest floor (most exp per rock), i.e. in the last
-    stretch of a run when floors no longer advance and only levels are left.
-    After a prestige every floor must be cleared again, so the HUD's counter
-    box (shown instead of the down arrow until the floor is cleared) does not
-    mean "deepest". A down arrow does mean "not deepest"; otherwise the floor
-    panel decides: it opens on the current world, and the deepest floor is the
-    green (current) button being the last floor of the last unlocked world
-    tab (checked at most every PANEL_RECHECK_S). So: deepest ->
-    Exp Bomb in the auto-fire slot with auto-fire on (green Stop); not deepest
-    (after a prestige, on a contract or star floor) -> auto-fire off (red
-    Auto). The slot takes the selected bomb while auto-fire is off.
+Auto-fire bomb (owner policy 2026-12-03, replaces "Exp Bomb only on the
+deepest floor")
+    Until the run has reached floor EXP_FROM_FLOOR (38): the Bomb of Plenty
+    (10x ores) or the Transmuter Bomb (10x bars), whichever has more charges,
+    so more contracts complete during the climb. From floor 38 on, and when
+    parked on a star floor for the rest of the run: the Exp Bomb. The deepest
+    floor reached comes from the floor panel (it lists only reached floors;
+    rechecked every PANEL_RECHECK_S until 38), so a contract-floor jump back
+    up does not switch bombs. The slot takes the selected bomb only while
+    auto-fire is off (red Auto); slot icons are dimmed while off.
 
 Star floors
     While the Auto-catch buff (star icon in the left buff column) runs, move
@@ -68,11 +66,17 @@ BOMB_ROI = (100, 1080, 740, 1290)
 AF_STOP = "workflows/bomb_interface/autofire_stop_tpl.png"
 AF_AUTO = "workflows/bomb_interface/autofire_auto_tpl.png"
 AF_ROI = (60, 1040, 200, 1110)
-AF_SLOT_EXP = "workflows/bomb_interface/autofire_slot_exp_tpl.png"
+AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
+           for name in ("exp", "plenty", "transmuter")}   # cut with auto-fire on (icon dimmed when off)
+AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231)}
+AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb"}
+EARLY_BOMBS = ("plenty", "transmuter")
+EXP_FROM_FLOOR = 38
 AF_SLOT_ROI = (60, 970, 160, 1050)
 
-_exp_applied = None    # last auto-fire state this bot set (None = unknown)
-_panel_checked = 0.0   # when the floor panel last said "not deepest"
+_applied = None        # bomb this bot put on auto-fire (None = unknown)
+_max_floor = None      # deepest floor reached in this run (floor panel)
+_floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 _world1_done = False   # World 1 cleared in this run
@@ -83,9 +87,10 @@ _parked_final = False  # parked on a star floor for the rest of the run (after_w
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _exp_applied, _panel_checked, _world1_done, _world1_checked, _parked_final, _buff_misses
-    _exp_applied = None
-    _panel_checked = 0.0
+    global _applied, _max_floor, _floor_checked, _world1_done, _world1_checked, _parked_final, _buff_misses
+    _applied = None
+    _max_floor = None
+    _floor_checked = 0.0
     _world1_done = False
     _world1_checked = 0.0
     _parked_final = False
@@ -96,11 +101,11 @@ def reset_after_prestige():
 
 
 def final_stretch():
-    """True once the run's last stretch has begun: the Exp Bomb is on
-    auto-fire on the deepest floor, or the miner is parked on a star floor
-    for the rest of the run. Before that, levels can still speed up (the
-    prestige check waits longer)."""
-    return _exp_applied is True or _parked_final
+    """True once the run's last stretch has begun: World 1 is cleared (the
+    rest is World 2's few floors), or the miner is parked on a star floor for
+    the rest of the run. Before that, levels can still speed up (the Exp Bomb
+    from floor 38 on), so the prestige check waits longer."""
+    return _world1_done or _parked_final
 
 
 def on_star_floor(gray):
@@ -179,44 +184,78 @@ def floor_button(floor):
     return FLOOR_X[col], int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
 
 
-def manage_exp_autofire(screen, tap, sleep, log):
-    """One check; returns a short result. `screen()` -> fresh BGR frame."""
-    global _exp_applied
+def panel_max_floor(img_bgr):
+    """On the open floor panel: the deepest floor reached in this run (the
+    panel lists only reached floors), or None when unreadable. A World 2 tab
+    adds 42 (World 1 is floors 1-42)."""
+    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
+    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
+    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
+    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
+    buttons = _blobs(red, (280, 160, 780, 1270)) + _blobs(green, (280, 160, 780, 1270))
+    if not sel or not buttons:
+        return None
+    floors = [2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0) for x, y in buttons]
+    world = 1 + int(round((sel[0][0] - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
+    return max(floors) + 42 * (world - 1)
+
+
+def _read_max_floor(screen, tap, sleep):
+    global _max_floor, _floor_checked
+    _floor_checked = time.time()
+    img = _open_panel(screen, tap, sleep)
+    if img is None:
+        return None
+    value = panel_max_floor(img)
+    tap(*PANEL_CLOSE)
+    sleep(0.6)
+    if value is not None:
+        _max_floor = max(_max_floor or 0, value)
+    return value
+
+
+def _bomb_count(img, name):
+    from core.digit_reader import read_int
+    cx, cy = AF_BOMBS[name]
+    return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+
+
+def wanted_bomb(exp_from_floor=EXP_FROM_FLOOR):
+    """'exp' once the run reached exp_from_floor or the miner is parked for
+    the rest of the run, else 'early' (Plenty or Transmuter, decided on the
+    bomb panel); None while the deepest floor is unknown."""
+    if _parked_final:
+        return "exp"
+    if _max_floor is None:
+        return None
+    return "exp" if _max_floor >= exp_from_floor else "early"
+
+
+def manage_autofire(screen, tap, sleep, log, exp_from_floor=EXP_FROM_FLOOR):
+    """One check of the auto-fire slot; returns a short result. Owner policy
+    (2026-12-03): until the run reaches floor `exp_from_floor`, auto-fire the
+    Bomb of Plenty or the Transmuter Bomb (whichever has more charges) so more
+    contracts complete on the way down; from there on, and when parked on a
+    star floor for the rest of the run, the Exp Bomb."""
+    global _applied
     img = screen()
     if img is None:
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return "skip (mine HUD not visible)"
-    global _panel_checked
-    if getattr(state, "star_floor_active", False):
-        want = _parked_final  # parked for the rest of the run: final stretch
-    elif not deepest_floor(gray):
-        want = False  # a deeper floor is open
-    elif _exp_applied is True:
-        want = True   # still no down arrow: still on the deepest floor
-    elif time.time() - _panel_checked < PANEL_RECHECK_S:
-        return "not the deepest floor (panel checked recently)"
-    else:
-        tap(*PANEL_BUTTON)
-        sleep(1.2)
-        panel = screen()
-        title = panel is not None and _found(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY), PANEL_TITLE,
-                                              PANEL_TITLE_ROI, 0.85)["found"]
-        deepest = panel_deepest(panel) if title else None
-        if title:
-            tap(*PANEL_CLOSE)
-            sleep(0.6)
-        if deepest is None:
+    if not _parked_final and (_max_floor is None or _max_floor < exp_from_floor) \
+            and time.time() - _floor_checked >= PANEL_RECHECK_S:
+        if _read_max_floor(screen, tap, sleep) is None:
             return "floor panel unreadable"
-        if not deepest:
-            _panel_checked = time.time()
-        want = deepest
         img = screen()
         if img is None:
             return "no screenshot"
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if want == _exp_applied:
+    want = wanted_bomb(exp_from_floor)
+    if want is None:
+        return "deepest floor unknown"
+    if want == _applied or (want == "early" and _applied in EARLY_BOMBS):
         return "unchanged"
     opened = False
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
@@ -229,35 +268,35 @@ def manage_exp_autofire(screen, tap, sleep, log):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
             return "bomb panel not visible"
+        if want == "early":
+            counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
+            want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
+        else:
+            counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
-        exp_in_slot = _found(gray, AF_SLOT_EXP, AF_SLOT_ROI, 0.75)["found"]
-        if want and stop["found"] and exp_in_slot:
-            _exp_applied = True
-            return "Exp Bomb auto-fire already on"
-        if not want and not stop["found"]:
-            _exp_applied = False
-            return "auto-fire already off"
-        if stop["found"]:  # turn it off first (also when another bomb is in the slot)
+        if stop["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]:
+            _applied = want
+            return f"{want} already on auto-fire"
+        if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
             sleep(0.7)
-        if want:
-            exp = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)
-            tap(exp["cx"], exp["cy"])
-            sleep(0.6)
-            img = screen()
-            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
-            if not auto["found"]:
-                return "Auto button not found"
-            tap(auto["cx"], auto["cy"])
-            sleep(0.7)
+        tap(*AF_BOMBS[want])
+        sleep(0.6)
         img = screen()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        now_on = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
-        if now_on == want:
-            _exp_applied = want
-            log(f"[FLOORS] Exp Bomb auto-fire {'ON (deepest floor)' if want else 'OFF (not on the deepest floor)'}")
-            return "switched on" if want else "switched off"
+        auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
+        if not auto["found"]:
+            return "Auto button not found"
+        tap(auto["cx"], auto["cy"])
+        sleep(0.8)
+        img = screen()
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]:
+            _applied = want
+            why = f"run reached floor {_max_floor}" if want == "exp" and not _parked_final else \
+                ("parked on a star floor" if want == "exp" else f"charges {counts}")
+            log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
+            return f"switched to {want}"
         return "switch not confirmed"
     finally:
         if opened:

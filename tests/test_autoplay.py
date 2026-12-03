@@ -247,6 +247,62 @@ class FloorsTest(unittest.TestCase):
         self.assertFalse(floors.deepest_floor(upper))
 
 
+class AutofireAndXpTest(unittest.TestCase):
+    def test_counts_next_to_bomb_art(self):
+        from core.digit_reader import read_int
+        img = cv2.imread(str(DATA / "metrics/mine_bomb_panel_exp_selected_xp_6.72t.png"))
+        slots = {"plenty": (320, 1231), "mega": (501, 1231), "transmuter": (681, 1231), "exp": (412, 1231),
+                 "basic": (140, 1231), "gem": (139, 1131)}
+        expected = {"plenty": 1005, "mega": 1005, "transmuter": 1005, "exp": 868, "basic": 180, "gem": 30}
+        for name, value in expected.items():
+            cx, cy = slots[name]
+            self.assertEqual(read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt"), value, name)
+
+    def test_xp_text(self):
+        from core.digit_reader import read_xp, read_xp_text
+        img = cv2.imread(str(DATA / "metrics/mine_bomb_panel_exp_selected_xp_6.72t.png"))
+        self.assertEqual(read_xp_text(img), "6.72t/7.07t")
+        self.assertEqual(read_xp(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), (6.72e12, 7.07e12))
+        for name, text in (("xp_330m", "330m/374m"), ("xp_378k", "378k/440k"), ("xp_71.3b", "71.3b/74.1b")):
+            self.assertEqual(read_xp_text(cv2.imread(str(DATA / f"metrics/{name}.png"))), text, name)
+
+    def test_panel_max_floor(self):
+        from features import floors
+        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_floors_1_17.png"))), 17)
+        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
+        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
+
+    def test_wanted_bomb_by_run_progress(self):
+        from features import floors
+        floors.reset_after_prestige()
+        try:
+            self.assertIsNone(floors.wanted_bomb())
+            floors._max_floor = 17
+            self.assertEqual(floors.wanted_bomb(), "early")
+            floors._max_floor = 38
+            self.assertEqual(floors.wanted_bomb(), "exp")
+            floors._max_floor = 22
+            floors._parked_final = True
+            self.assertEqual(floors.wanted_bomb(), "exp")
+        finally:
+            floors.reset_after_prestige()
+
+    def test_slot_templates(self):
+        from features import floors
+        gray = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"), cv2.IMREAD_GRAYSCALE)
+        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, 0.8)["found"] for n, t in floors.AF_SLOT.items()}
+        self.assertEqual(found, {"exp": False, "plenty": True, "transmuter": False})
+        self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+
+    def test_star_floor_conditions(self):
+        state.star_floor_active = True
+        try:
+            self.assertEqual(workflows._eval_condition({"kind": "star_floor_active"}, {}, True, "false"), (True, False))
+            self.assertEqual(workflows._eval_condition({"kind": "star_floor_inactive"}, {}, True, "false"), (False, False))
+        finally:
+            state.star_floor_active = False
+
+
 class StarFloorModeTest(unittest.TestCase):
     """after_world1: clear World 1 first, then park on the deepest sign floor."""
 

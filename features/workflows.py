@@ -767,11 +767,16 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Exp Bomb auto-fire on only on the deepest floor (features/floors.py).
+    """Auto-fire slot by run progress (features/floors.py): Plenty or
+    Transmuter until the run reaches `exp_from_floor` (38), then the Exp Bomb.
     Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
-    result = floors.manage_exp_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf))
+    try:
+        exp_from = int(step.get("exp_from_floor") or floors.EXP_FROM_FLOOR)
+    except (TypeError, ValueError):
+        exp_from = floors.EXP_FROM_FLOOR
+    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), exp_from_floor=exp_from)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     return True
 
@@ -1130,6 +1135,9 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         return bool(last_ok), False
     if kind == "last_step_failed":
         return (not bool(last_ok)), False
+    if kind in ("star_floor_active", "star_floor_inactive"):
+        active = bool(getattr(state, "star_floor_active", False))
+        return (active if kind == "star_floor_active" else not active), False
 
     if kind in ("level_eq", "level_gte", "level_lte"):
         cur = getattr(state, "current_level", None)

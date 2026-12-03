@@ -314,7 +314,7 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
-    "exp_autofire": {}, "star_floor": {"mode": optional(choice("immediate", "after_world1"))}, "catch_moving": {"kind": choice("stars", "flakes")},
+    "exp_autofire": {"exp_from_floor": optional(number(1, 999, integer=True))}, "star_floor": {"mode": optional(choice("immediate", "after_world1"))}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},
     "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
         "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
@@ -327,7 +327,7 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}
 CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",
-    "level_lte", "last_step_ok", "last_step_failed"), "template": text,
+    "level_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive"), "template": text,
     "roi": optional_roi, "threshold": UNIT, "value": optional(number(1, 999, integer=True)),
     "use_prev_screenshot": boolean}
 

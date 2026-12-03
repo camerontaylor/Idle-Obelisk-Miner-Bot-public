@@ -602,11 +602,12 @@ rationale is not documented:
     with `core/digit_reader.py` (glyph templates in `images/digits/hud`
     and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
     lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
-  - `exp_autofire` (no fields), `star_floor` (`mode` immediate /
+  - `exp_autofire` (`exp_from_floor`), `star_floor` (`mode` immediate /
     after_world1): `features/floors.py`; the floor Auto guard is blocked
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
-    `floors.final_stretch()` (Exp Bomb on, or parked) switches
+    if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
+    `floors.final_stretch()` (World 1 cleared, or parked) switches
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
     colour frames 0.25 s apart, taps blobs moving steadily.

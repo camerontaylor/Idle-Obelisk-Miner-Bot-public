@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Auto-fire Plenty/Transmuter until floor 38, XP metrics, contract jump vs star floor
+- Owner requests: on the climb after a prestige, auto-fire whichever of
+  Bomb of Plenty / Transmuter has more charges up to floor 38, then the Exp
+  Bomb (more contracts complete while levelling); check the contract /
+  prestige / star-floor interaction (seen stuck on a contract floor with
+  Auto off); log XP with each level check, with the Exp Bomb state.
+- `exp_autofire` now follows `floors.manage_autofire` (`exp_from_floor`
+  38): deepest floor reached from the floor panel (`panel_max_floor`),
+  Plenty/Transmuter by charge count, Exp from 38 and when parked. New slot
+  templates `autofire_slot_{plenty,transmuter}_tpl.png`.
+  `floors.final_stretch()` is now "World 1 cleared or parked".
+- Stuck floor: the log shows it was the pre-12:02 code (11:43 move to star
+  floor 3 after the prestige, 11:48 contract jump with the hold still set,
+  guard blocked until the buff ended at 11:50). Reproduced the contract jump
+  live 12:25: the guard reads Auto off and restored it 30 s after resume.
+  Added: the contract floor jump is skipped while parked on a star floor
+  (new if-conditions `star_floor_active` / `star_floor_inactive`).
+- Digit reader: bomb counts crop glyphs to the shared digit band, so the
+  Plenty and Megabomb art no longer breaks the read (before: 3 and 10 for
+  1003 and 1005). New `xp` font (hud digits + k m b t and the decimal point)
+  and `read_xp`; `detect_level` records `level`, `xp`, `xp_needed`,
+  `autofire_bomb`, `star_floor` per scan and logs `[XP]` every 5 min.
+- Verified: 432 Python and 28 JavaScript tests (new: counts beside bomb
+  art, XP texts k/m/b/t, panel max floor 17/42/44, bomb policy, slot
+  templates, conditions). Not yet seen live: the switches and `[XP]` lines.
+
 ### Star floor after World 1, earlier prestige, Lootbug back on
 - Owner requests: World 1 time is worth more than World 2 time (veins only
   in World 1), so prestige earlier at up to 10% PP/h cost; an alternative

@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 _DIR = Path(__file__).resolve().parents[1] / "images" / "digits"
-_FONTS = {"hud": (17, 24), "cnt": (14, 17)}  # accepted glyph heights
+_FONTS = {"hud": (17, 24), "cnt": (14, 17), "xp": (12, 24)}  # accepted glyph heights
 _cache = {}
 
 
@@ -30,15 +30,15 @@ def _templates(font):
         for p in sorted((_DIR / font).glob("*.png")):
             img = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
             if img is not None:
-                ch = {"slash": "/"}.get(p.stem.split("_")[0], p.stem.split("_")[0])
+                ch = {"slash": "/", "dot": "."}.get(p.stem.split("_")[0], p.stem.split("_")[0])
                 tpls.setdefault(ch, []).append((img > 127).astype(np.uint8))
         _cache[font] = tpls
     return _cache[font]
 
 
 def _ink(area, font):
-    if font == "hud":
-        return area.max(axis=2) >= 170
+    if font in ("hud", "xp"):
+        return (area if area.ndim == 2 else area.max(axis=2)) >= 170
     b, g, r = (area[..., i].astype(int) for i in range(3))
     lo = np.minimum(np.minimum(b, g), r)
     hi = np.maximum(np.maximum(b, g), r)
@@ -50,19 +50,50 @@ def _ink(area, font):
     return green | white | yellow
 
 
-def _glyphs(ink, lo, hi):
+def _glyphs(ink, lo, hi, band=False):
+    """Split ink at empty columns into glyphs lo..hi px tall. All digits of a
+    number share one top and bottom line, so with band=True (bomb counts;
+    not the hud font, whose "/" is taller) every chunk is cropped to the
+    median band first: bomb art touching a digit (Bomb of Plenty, Megabomb)
+    falls away instead of making the glyph too tall."""
     cols = ink.any(axis=0)
-    out, x = [], 0
+    chunks, x = [], 0
     while x < len(cols):
         if cols[x]:
             start = x
             while x < len(cols) and cols[x]:
                 x += 1
-            sub = ink[:, start:x]
-            rows = np.where(sub.any(axis=1))[0]
-            if lo <= rows.max() - rows.min() + 1 <= hi:
-                out.append(sub[rows.min():rows.max() + 1].astype(np.uint8))
+            rows = np.where(ink[:, start:x].any(axis=1))[0]
+            chunks.append((start, x, int(rows.min()), int(rows.max())))
         x += 1
+    sized = [c for c in chunks if lo <= c[3] - c[2] + 1 <= hi + 6]
+    if band and len(sized) >= 2:
+        top = int(np.median([c[2] for c in sized]))
+        bottom = int(np.median([c[3] for c in sized]))
+    else:
+        top, bottom = None, None
+    out = []
+    for start, end, r0, r1 in chunks:
+        if top is None or bottom - top + 1 < lo:
+            if lo <= r1 - r0 + 1 <= hi:
+                out.append(ink[r0:r1 + 1, start:end].astype(np.uint8))
+            continue
+        if (start, end, r0, r1) not in sized:
+            continue  # e.g. the selected slot's yellow border (24 px tall)
+        band = ink[top:bottom + 1, start:end]
+        # re-split inside the band: art can bridge two digits above it
+        bcols = band.any(axis=0)
+        x = 0
+        while x < len(bcols):
+            if bcols[x]:
+                s0 = x
+                while x < len(bcols) and bcols[x]:
+                    x += 1
+                sub = band[:, s0:x]
+                rows = np.where(sub.any(axis=1))[0]
+                if lo <= rows.max() - rows.min() + 1 <= hi:
+                    out.append(sub[rows.min():rows.max() + 1].astype(np.uint8))
+            x += 1
     return out
 
 
@@ -93,7 +124,7 @@ def read_text(img_bgr, roi, font="hud", min_score=0.8):
     lo, hi = _FONTS[font]
     tpls = _templates(font)
     text = ""
-    for glyph in _glyphs(_ink(area, font), lo, hi):
+    for glyph in _glyphs(_ink(area, font), lo, hi, band=(font == "cnt")):
         ch, score = _classify(glyph, tpls)
         if ch is None or score < min_score:
             return None
@@ -113,3 +144,59 @@ def read_fraction(img_bgr, roi, font="hud"):
         return None
     a, b = text.split("/")
     return (int(a), int(b)) if a.isdigit() and b.isdigit() else None
+
+
+XP_ROI = (118, 40, 360, 80)   # HUD "XP 6.72t/7.07t" (after the XP label)
+_SUFFIX = {"": 1.0, "k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
+
+
+def read_xp_text(img_bgr, roi=XP_ROI, min_score=0.8):
+    """The HUD XP text such as "6.72t/7.07t", or None. The xp font is the hud
+    digits plus the unit letters (13-18 px) and a 1-2 px decimal point."""
+    if img_bgr is None or img_bgr.ndim not in (2, 3):
+        return None   # grayscale works too (ink = brightness >= 170)
+    x1, y1, x2, y2 = roi
+    ink = _ink(img_bgr[y1:y2, x1:x2], "xp")
+    cols = ink.any(axis=0)
+    tpls = {ch: v for ch, v in _templates("xp").items() if ch != "."}
+    text, x = "", 0
+    while x < len(cols):
+        if cols[x]:
+            start = x
+            while x < len(cols) and cols[x]:
+                x += 1
+            sub = ink[:, start:x]
+            rows = np.where(sub.any(axis=1))[0]
+            h = rows.max() - rows.min() + 1
+            if h <= 3 and x - start <= 3:
+                text += "."
+            elif h >= 12:
+                ch, score = _classify(sub[rows.min():rows.max() + 1].astype(np.uint8), tpls)
+                if ch is None or score < min_score:
+                    return None
+                text += ch
+        x += 1
+    return text or None
+
+
+def parse_amount(text):
+    """"6.72t" -> 6.72e12, "378k" -> 378000.0; None when malformed."""
+    if not text:
+        return None
+    suffix = text[-1] if text[-1].isalpha() else ""
+    num = text[:-1] if suffix else text
+    if suffix not in _SUFFIX:
+        return None
+    try:
+        return float(num) * _SUFFIX[suffix]
+    except ValueError:
+        return None
+
+
+def read_xp(img_bgr, roi=XP_ROI):
+    """(xp, xp_needed) as floats from the HUD, or None."""
+    text = read_xp_text(img_bgr, roi)
+    if not text or text.count("/") != 1:
+        return None
+    a, b = (parse_amount(s) for s in text.split("/"))
+    return (a, b) if a is not None and b is not None else None

@@ -94,14 +94,45 @@ def _get_screen_for_scan():
     return img, own_slot
 
 
+_last_frame = None
+_xp_logged = 0.0
+XP_LOG_INTERVAL_S = 300.0
+
+
+def _record_xp(level, img):
+    """Owner request 2026-12-03: with each level scan, keep XP, XP needed,
+    the auto-fire bomb and whether the miner sits on a star floor, to judge
+    exp per level (e.g. what star chasing costs). Rows go to
+    temp/metrics.csv only; a compact [XP] line is logged every 5 min."""
+    global _xp_logged
+    from core.digit_reader import read_xp
+    from features import floors, metrics
+    xp = read_xp(img) if img is not None and getattr(img, "ndim", 0) in (2, 3) else None
+    bomb = floors._applied or "unknown"
+    star = 1 if getattr(state, "star_floor_active", False) else 0
+    metrics.record("level", int(level), log=False)
+    if xp:
+        metrics.record("xp", xp[0], log=False)
+        metrics.record("xp_needed", xp[1], log=False)
+    metrics.record("autofire_bomb", bomb, log=False)
+    metrics.record("star_floor", star, log=False)
+    if time.time() - _xp_logged >= XP_LOG_INTERVAL_S:
+        _xp_logged = time.time()
+        shown = f"{xp[0]:.3g}/{xp[1]:.3g}" if xp else "unread"
+        _log(f"[XP] level {level}, xp {shown}, auto-fire {bomb}, star floor {star}, "
+             f"deepest floor {floors._max_floor}")
+
+
 def _scan_level():
     """Run one detection pass. Returns (level:int | None, reason:str)."""
     if not _digit_templates:
         return None, "no digit templates loaded"
 
+    global _last_frame
     img, _slot = _get_screen_for_scan()
     if img is None:
         return None, "no screenshot"
+    _last_frame = img
 
     roi = tuple(getattr(s, "DETECT_LEVEL_ROI", (0, 61, 60, 89)))
     threshold = float(getattr(s, "DETECT_LEVEL_THRESHOLD", 0.85))
@@ -177,6 +208,10 @@ def _run_cycle():
     state.current_level_ts = time.time()
     state.detect_level_last_error = ""
     _log(f"[LEVEL] Level scanned - current {level}")
+    try:
+        _record_xp(level, _last_frame)
+    except Exception as e:
+        _log(f"[LEVEL] xp metrics failed: {type(e).__name__}: {e}")
     try:
         from features import run_tracker
         run_tracker.note_level(level, state.current_level_ts)

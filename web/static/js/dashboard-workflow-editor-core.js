@@ -47,7 +47,7 @@ const STEP_TYPES = [
   {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
   {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
-  {value:'exp_autofire',    label:'Exp Bomb Auto-Fire (deepest floor only)'},
+  {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
 ];
@@ -174,6 +174,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'exp_autofire': [
+    {k:'exp_from_floor',      label:'Exp Bomb from Floor',            type:'num', step:1, hint:'Until the run reaches this floor, auto-fire Bomb of Plenty or Transmuter (more charges); from here on, and when parked on a star floor, the Exp Bomb.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [
@@ -245,6 +246,8 @@ const CONDITION_KINDS = [
   {value:'level_lte',            label:'Level <= value',  needsLevel:true},
   {value:'last_step_ok',         label:'Last step was OK'},
   {value:'last_step_failed',     label:'Last step FAILED'},
+  {value:'star_floor_active',    label:'Parked on a star floor'},
+  {value:'star_floor_inactive',  label:'NOT parked on a star floor'},
 ];
 
 /* ============ LOAD ============ */
