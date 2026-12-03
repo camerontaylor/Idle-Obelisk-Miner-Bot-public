@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Deepsea Vein Spawn Rate 2x bought; target re-arm loop fixed
+- 02:04 floor 48 reached; Glacialite met by 02:20; 02:31 `[TARGET] bought
+  Deepsea Vein Spawn Rate 2x (1/1)` (500 gems spent, owner-approved). Prestige
+  followed at 02:31 (level 142 after 109.7 min).
+- Bug: Gild Statue 3 then armed, found veins/gems short, released, and
+  re-armed on the next tick. Arming resets the page timer, so it opened
+  Construct about every 70 s and briefly held prestige each time
+  (02:31-02:59).
+- Change (`features/targets.py`): a short non-bar cost blocks re-arming for
+  `check_every_s` (`_blocked_until`; `waiting for a non-bar cost (veins/gems;
+  next look in N s)`).
+- Test: `test_non_bar_cost_short_releases` checks no page and no arming on
+  the next tick.
+- Pitfall for agents: `obelisk-bot restart` can leave `bot.log` shorter, so a
+  wait that greps `sed -n "$S,\$p"` from a saved line number misses
+  later lines. Follow the log with `tail -F` instead.
+
 ### Floor tracking: flag banners unlike the floor's usual banner (Grainbow groundwork)
 - Automator request (00:5x): can the banner tell Golden / Rainbow floors?
   No such banner has been seen yet, so `detect_floor` now compares every

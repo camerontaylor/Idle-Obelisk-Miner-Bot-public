@@ -76,6 +76,7 @@ _farm_floor = None     # floor the bot put the miner on
 _last_check = 0.0
 _charges = {}
 _unmet = None          # unmet bar names from the last page check
+_blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
 
 
 def reset_after_prestige():
@@ -392,6 +393,12 @@ def tick(screen, tap, sleep, log, cfg):
         _armed = True
         _last_check = 0.0
         log(f"[TARGET] {name}: still armed from before the restart; prestige held")
+    if not _armed and time.time() < _blocked_until.get(name, 0.0):
+        # 2026-12-04: a short veins/gems cost released the hold, and the next
+        # tick re-armed and reopened Construct every ~70 s. Wait for the
+        # next check instead.
+        left = int(_blocked_until[name] - time.time())
+        return f"waiting for a non-bar cost (veins/gems; next look in {left} s)"
     if not _armed:
         known = all(n in _charges for n in ("plenty", "transmuter"))
         total = sum(_charges[n] for n in ("plenty", "transmuter")) if known else None
@@ -422,6 +429,7 @@ def tick(screen, tap, sleep, log, cfg):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")
             release(None)
             _armed = False
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
             return "waiting for a non-bar cost (veins/gems)"
         _unmet = [c for i, c in enumerate(costs) if c and (i >= len(met) or met[i] is not True)]
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))

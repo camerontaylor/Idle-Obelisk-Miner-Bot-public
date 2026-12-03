@@ -108,6 +108,7 @@ class TargetFlowTest(unittest.TestCase):
         self.patch.start()
         targets.release()
         targets._charges.clear()
+        targets._blocked_until.clear()
         floors.reset_after_prestige()
 
     def tearDown(self):
@@ -204,6 +205,15 @@ class TargetFlowTest(unittest.TestCase):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, cfg)
         self.assertIn("non-bar cost", r)
         self.assertFalse(targets.holding_prestige())
+        # 2026-12-04: no re-arm (and no Construct page) on the next tick
+        logs = []
+        with mock.patch.object(targets, "check_page") as check:
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, logs.append, cfg)
+        check.assert_not_called()
+        self.assertIn("next look in", r)
+        self.assertFalse([m for m in logs if "armed" in m])
+        self.assertFalse(targets.holding_prestige())
+        targets._blocked_until.clear()
 
     def test_bought_releases_and_stays_done(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
