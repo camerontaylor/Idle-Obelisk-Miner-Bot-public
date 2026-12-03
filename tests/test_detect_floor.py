@@ -341,6 +341,11 @@ class UnusualBannerTests(Base):
         self.assertIsNone(state.floor_banner_unusual)
         self.assertEqual(len(list((Path(self.tmp.name) / "floor_banners").glob("*_f038_d*.png"))), 1)
 
+    def test_a_notification_strip_over_the_split_row_is_not_unusual(self):
+        img = _img(DATA / "floors" / "banner_floor_17.png")
+        img[420:440, :] = (5, 5, 5)                  # black full-width strip
+        self.assertLessEqual(df.banner_diff(img, 17), 2.5)
+
     def test_no_reference_beyond_the_sweep(self):
         self.assertIsNone(df.banner_diff(_img(DATA / "floors" / "banner_floor_17.png"), 50))
 

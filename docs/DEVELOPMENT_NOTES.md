@@ -454,7 +454,10 @@ Pitfalls:
   `state.floor_banner_unusual`. When one shows up: label it, then decide
   whether `state.floor_special` can be derived from it. The zone title is
   see-through (the sky behind it differs between frames), so it is not
-  compared.
+  compared. False flags seen so far (none was a special floor): a black
+  bomb-rotation notification strip across the split row (now ignored: only
+  the box is compared then) and the drone's rainbow shower over a banner
+  (such frames are no longer read: not opaque).
 - Stars worker (merged into saturn-autoplay as d282c19 and deployed
   2026-12-03 20:29; startup line `Star catcher armed (enabled=True)` seen).
   First 12 min (20:29-20:41, three bot restarts in between, miner parked on

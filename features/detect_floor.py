@@ -75,7 +75,8 @@ BANNER_SPLIT = (340, 412, 560, 452)   # the opaque ore-split row
 BANNER_FILL = (41, 40, 52)      # BGR of the opaque "Floor NN" box fill
 BANNER_FILL_TOL = 4.0           # opaque banners: within 1 (229 live, 44 sweep); fading: 7.8, 14.7
 BANNER_JUMP = 2                 # a banner this far below the known floor needs a second frame
-BANNER_UNUSUAL_DIFF = 8.0       # same floor: <= 2.5 (sweep vs live); see banner_diff()
+BANNER_UNUSUAL_DIFF = 8.0
+BANNER_SPLIT_COVERED = 0.3      # near-black share of the split row: normal <= 0.22, notification strip 0.35-0.50       # same floor: <= 2.5 (sweep vs live); see banner_diff()
 BANNER_KEEP = 300               # banner crops kept in temp/floor_banners/
 LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
 
@@ -503,6 +504,13 @@ def banner_diff(img_bgr, floor):
     if ref is None or score < BANNER_THRESHOLD:
         return None
     parts = _banner_parts(img_bgr, x)
+    # A bomb-rotation notification strip ("Free bomb", black, full width) can
+    # cross the split row (2026-12-04 03:51, 04:22): then only the box counts.
+    x1, y1, x2, y2 = BANNER_SPLIT
+    dx = int(x) - 386
+    split = img_bgr[y1:y2, x1 + dx:x2 + dx]
+    if split.size and float((split.max(axis=2) < 25).mean()) > BANNER_SPLIT_COVERED:
+        parts, ref = parts[:1], ref[:1]
     diffs = [float(np.abs(a.astype(int) - b.astype(int)).mean())
              for a, b in zip(parts, ref) if a.shape == b.shape]
     return max(diffs) if diffs else None

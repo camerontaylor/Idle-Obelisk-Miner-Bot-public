@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor tracking: false "unusual banner" flags explained
+- Automator review of the first three `_UNUSUAL` frames: none is a special
+  floor. Two (floor 6, 03:51 and 04:22) carry a black bomb-rotation
+  notification strip across the ore-split row; one (03:00:21, logged as
+  floor 18) is a banner under the drone's rainbow shower that really reads
+  "Floor 13": a misread from before `ad0a8d7`, which now rejects that frame
+  (not opaque) and would also have asked for a second frame (13 -> 18).
+- Change: when more than 30% of the split row is near-black (normal banners
+  at most 22%, the strip frames 35% and 50%), only the "Floor NN" box is
+  compared. The two strip frames now score 0.5.
+- Verified: 30 tests in `tests/test_detect_floor.py`; the three saved frames.
+
 ### Floor tracking: ignore fading banners, confirm deep jumps
 - Automator report: `[FLOOR] floor 89 (banner; was 39)` at 04:06:22, put
   right by a panel read 42 s later. The saved crop shows the banner fading
