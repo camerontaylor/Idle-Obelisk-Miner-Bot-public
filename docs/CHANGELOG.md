@@ -21,7 +21,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   floors 7-9 in game), `features/targets.py` and the `target_upgrade` step /
   workflow (on by default, first target Transmuter Bomb Multi 9x > 10x:
   Beepboopium, Radion-73, Cranium -> floor 40, then 42). Hooks: prestige
-  check held, Craft + Buy pickaxe-only (`target_active`), floor Auto guard,
+  check held, Craft + Buy pickaxe-only while farming (`target_farming`; the
+  climb keeps Buy All), floor Auto guard,
   star following and the contract floor tap (`floor_free`) yield, auto-fire
   Transmuter (else Plenty) while farming. Templates: Construct tile, row
   labels for Transmuter Bomb Multi and Unlock Deepsea Zone Veins.

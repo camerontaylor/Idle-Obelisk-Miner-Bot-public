@@ -96,8 +96,8 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'a targeted upgrade saves its bars: pickaxe only (owner 2026-12-03); otherwise Buy All',
-             'branches': [{'condition': {'kind': 'target_active'}, 'steps': [
+             'note': 'while farming for a targeted upgrade its bars are saved: pickaxe only (owner 2026-12-03); otherwise (also on the climb) Buy All',
+             'branches': [{'condition': {'kind': 'target_farming'}, 'steps': [
                  {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                   'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                   'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},

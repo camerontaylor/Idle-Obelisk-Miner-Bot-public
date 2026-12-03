@@ -110,6 +110,7 @@ class TargetFlowTest(unittest.TestCase):
             self.assertIn("climbing", r)
             self.assertEqual(state.target_hold, "t")                 # prestige held already
             self.assertIsNone(state.target_floor)                    # floor Auto still climbs
+            self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (False, False))
             floors._max_floor = 42
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
         self.assertEqual(moves, [40])
@@ -117,6 +118,7 @@ class TargetFlowTest(unittest.TestCase):
         self.assertEqual(floor_auto._blocked(), "farming floor 40 for a targeted upgrade")
         self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
+        self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
         self.assertEqual(floors.manage_star_floor(None, None, None, logs.append), "paused for a targeted upgrade")
 
     def test_next_floor_when_a_cost_is_met(self):

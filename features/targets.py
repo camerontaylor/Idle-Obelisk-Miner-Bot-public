@@ -9,14 +9,14 @@ Phases (logged as [TARGET]):
   waiting  bomb charges below `min_charges`, or a cost that is not a bar
            (veins, gems) unmet: the normal prestige cycle runs on.
   armed    holds prestige (bars reset on prestige, so a target's bars are
-           gathered and spent in one run; the owner accepts any duration),
-           and Craft + Buy buys only the pickaxe instead of Buy All
-           (`state.target_hold`). Floor Auto keeps climbing until a floor
-           with an unmet ore is reached.
+           gathered and spent in one run; the owner accepts any duration)
+           (`state.target_hold`). Floor Auto keeps climbing, with Buy All,
+           until the farm floor is reached.
   farming  the miner stays on the best floor for the unmet bars
            (features/ore_map.py; `state.target_floor` suspends the floor Auto
            guard, star following and contract floor taps) with the
-           Transmuter (else Plenty) on auto-fire.
+           Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only
+           the pickaxe instead of Buy All (condition `target_farming`).
 Every `check_every_s` the row is opened: its crop is saved to temp/targets/
 (progress for whoever checks on the bot), each cost is classified by its
 text colour (grey = not enough yet, white = met), the farm floor re-picked,
@@ -297,7 +297,7 @@ def tick(screen, tap, sleep, log, cfg):
             return f"waiting for bomb charges ({total if total is not None else '?'}/{cfg['min_charges']})"
         _armed = True
         _last_check = 0.0
-        log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held, pickaxe-only buying")
+        log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:
         _last_check = time.time()
