@@ -25,8 +25,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The button next to the bomb Auto toggle (about (190,1075)) is a different,
   two-state drone toggle. Switching it set off the rainbow-star shower at
   once, so the shower is that drone.
-- Tests: `tests/test_drone_pause.py` (synthetic frames with the real
-  icons). Full suite: 536 OK.
+- In-game setting changed (owner wants Grainbow): drone pause mode set from
+  **off** to **G.Rainbow** at 00:15 with `set_mode` (3 taps, confirmed
+  pixel-exact). To undo: one tap on the button (G.Rainbow -> off).
+- Second half (the bot's part): new helper workflow `grainbow_fire` (a
+  close-menu step and the new `farm_pulse` step: `floors.farm_pulse(force=True)`
+  fires one Transmuter + one Plenty now). The Stars worker queues it (urgent,
+  expires 60 s, at most once a minute) when the pause button matches no mode
+  while a pause mode is set (maybe an active pause), or when every frame has
+  been rainbow for 8 s. Log: `[GRAINBOW] <reason> -> fire Transmuter + Plenty
+  (queued)`. The pause ends at the floor clear (owner), so the bot does not
+  release it. The normal auto-fire step restores its choice afterwards.
+- Tests: `tests/test_drone_pause.py` (synthetic frames with the real icons,
+  the on_active trigger, and the workflow validating). Full suite: 538 OK;
+  JS 30 pass.
+- Unverified: what an active pause looks like, and whether a Golden Rainbow
+  floor reads as rainbow (8 s) on screen. The first `[GRAINBOW]` trigger
+  needs checking: did Transmuter + Plenty fire, and did the floor pay out?
 
 ## 2026-12-03
 

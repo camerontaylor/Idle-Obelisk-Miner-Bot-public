@@ -424,17 +424,19 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                     sleep(0.4)
 
 
-def farm_pulse(screen, tap, sleep, log, farming):
+def farm_pulse(screen, tap, sleep, log, farming, force=False):
     """While farming a target: keep the game's auto-fire off and, at most
     every FARM_PULSE_EVERY_S, fire one Transmuter and one Plenty by switching
     auto-fire on for FARM_PULSE_ON_S each (the slot follows the selected
-    bomb while auto-fire is off). Returns a short result."""
+    bomb while auto-fire is off). `force` fires now (Grainbow: a paused
+    Golden Rainbow floor); `farming` is only used in the log. Returns a
+    short result."""
     global _applied, _last_pulse
     img = screen()
     if img is None:
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    due = time.time() - _last_pulse >= FARM_PULSE_EVERY_S
+    due = force or time.time() - _last_pulse >= FARM_PULSE_EVERY_S
     stop = _found(gray, AF_STOP, AF_ROI, 0.85)
     if not due and not stop["found"]:
         return "farm pulse not due"

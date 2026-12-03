@@ -66,10 +66,11 @@ def classify(img):
     return (best if dist < EXACT else None), dist
 
 
-def watch(img, panel_open):
+def watch(img, panel_open, on_active=None):
     """Star worker hook (every mine check): log mode changes; when the bomb
-    panel is open but the button matches no mode, log and save the frame
-    (temp/catch_debug/dronepause_*), at most every SAVE_EVERY_S."""
+    panel is open but the button matches no mode, call on_active() if a
+    pause mode is set (maybe an active pause), and log and save the frame
+    (temp/catch_debug/dronepause_*) at most every SAVE_EVERY_S."""
     global _last_mode, _saved
     if img is None:
         return None
@@ -79,7 +80,11 @@ def watch(img, panel_open):
             bot_log(f"[GRAINBOW] drone pause mode: {mode}" + (f" (was {_last_mode})" if _last_mode else ""), "TXT")
             _last_mode = mode
         return mode
-    if not panel_open() or time.time() - _saved < SAVE_EVERY_S:
+    if not panel_open():
+        return None
+    if on_active is not None and _last_mode not in (None, "off"):
+        on_active(f"drone pause button changed (mode {_last_mode})")
+    if time.time() - _saved < SAVE_EVERY_S:
         return None
     _saved = time.time()
     name = ""

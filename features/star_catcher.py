@@ -59,6 +59,22 @@ def _frame():
     return img, before
 
 
+GRAINBOW_EVERY_S = 60.0
+_grainbow_ts = 0.0
+
+
+def _grainbow(reason):
+    """Queue the Grainbow workflow (one Transmuter + one Plenty) at most
+    every GRAINBOW_EVERY_S; the workflow waits for the action lock."""
+    global _grainbow_ts
+    if time.time() - _grainbow_ts < GRAINBOW_EVERY_S:
+        return
+    _grainbow_ts = time.time()
+    from features import workflows
+    queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars worker: {reason}")
+    _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
+
+
 def check_once() -> str:
     """One check; returns the status shown on the dashboard."""
     reason = _blocked()
@@ -75,7 +91,10 @@ def check_once() -> str:
         catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
         catcher.log_rainbow_burst()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
+        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"],
+                          on_active=_grainbow)
+        if catcher.rainbow_lasting() >= catcher.RAINBOW_FLOOR_S:
+            _grainbow("the mine stays rainbow")
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
     if not targets:

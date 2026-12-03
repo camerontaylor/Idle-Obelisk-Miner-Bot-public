@@ -336,6 +336,11 @@ def log_rainbow_burst():
     return True
 
 
+def rainbow_lasting():
+    """Seconds every observed frame has been rainbow (0 when not now)."""
+    return 0.0 if _rainbow_since is None else time.time() - _rainbow_since
+
+
 def log_super_candidates(exclude=()):
     """Loose super-star logger (owner 2026-12-03: super stars, the most
     valuable stars, are never caught; nobody documents their look; the

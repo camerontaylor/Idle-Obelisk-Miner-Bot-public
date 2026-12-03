@@ -64,5 +64,35 @@ class DronePauseTest(unittest.TestCase):
         self.assertFalse(dp.set_mode(lambda: _frame(None), tap, lambda _s: None, "off", log=lambda _m: None))
 
 
+
+class GrainbowWiringTest(unittest.TestCase):
+    def setUp(self):
+        dp._last_mode = None
+        dp._saved = 0.0
+
+    def test_unknown_look_with_a_pause_mode_calls_on_active(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dp.s, "TEMP_DIR", Path(tmp)), \
+                mock.patch.object(dp, "bot_log"):
+            dp.watch(_frame("off"), lambda: True, on_active=calls.append)
+            dp.watch(_frame(None), lambda: True, on_active=calls.append)
+            self.assertEqual(calls, [])                          # mode off: no pause expected
+            dp.watch(_frame("grainbow"), lambda: True, on_active=calls.append)
+            dp.watch(_frame(None), lambda: True, on_active=calls.append)
+            dp.watch(_frame(None), lambda: True, on_active=calls.append)   # not rate-limited here
+            self.assertEqual(len(calls), 2)
+            self.assertIn("mode grainbow", calls[0])
+
+    def test_grainbow_workflow_and_step_validate(self):
+        from config import config_workflows, validation
+        from features import workflows
+        self.assertIn("farm_pulse", workflows._STEP_EXECUTORS)
+        wf = config_workflows.WORKFLOWS["grainbow_fire"]
+        self.assertEqual([st["type"] for st in wf["steps"]][-1], "farm_pulse")
+        out = validation.validate_workflows({"grainbow_fire": wf})     # raises on a bad step
+        self.assertEqual(out["grainbow_fire"]["steps"][-1]["type"], "farm_pulse")
+
+
 if __name__ == "__main__":
     unittest.main()

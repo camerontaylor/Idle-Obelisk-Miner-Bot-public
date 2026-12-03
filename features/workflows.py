@@ -854,6 +854,21 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_farm_pulse(step: dict, wf: dict) -> bool:
+    """Fire one Transmuter and one Plenty now (features/floors.farm_pulse,
+    force): Grainbow, queued by the star worker when the drones are paused
+    on a Golden Rainbow floor or the mine stays rainbow. The auto-fire step
+    restores its normal choice on its next run. Never fails."""
+    from features import floors
+    screen, tap_, sleep = _game_io()
+    where = floors.current_floor() or "?"
+    result = floors.farm_pulse(screen, tap_, sleep, lambda m: _log_step(m, wf), where, force=True)
+    _log_step(f"[WF] farm_pulse: {result}", wf)
+    if str(result).startswith("farm pulse: ") and "no charges" not in str(result):
+        _note_hit(result)
+    return True
+
+
 def _step_target_upgrade(step: dict, wf: dict) -> bool:
     """Targeted upgrade (features/targets.py): bank bomb charges, then hold
     prestige and farm the bars of one Workshop / Construct Research row on
@@ -1220,6 +1235,7 @@ _STEP_EXECUTORS = {
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,
     "target_upgrade": _step_target_upgrade,
+    "farm_pulse": _step_farm_pulse,
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
