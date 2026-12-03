@@ -52,6 +52,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   (their Buy Checked would spend the gems the Gild needs; 1338 vs 1300).
 
 ### Stars worker: catch stars without the action lock (branch `star-catcher-worker`)
+- Merged into saturn-autoplay (d282c19) and deployed 20:29. First 12 min:
+  1 tap, 0 skipped, 0 failed, no errors; near misses were the Magma lava
+  glow and ore rocks (not tapped). Skip rate under load not measured yet.
 - Owner (20:00): the 5 s `catch_stars` workflow exposed a timer and could
   not run beside other workflows; a visible star is never behind a button,
   so a star tap needs no action lock. Stars become a worker with a dashboard

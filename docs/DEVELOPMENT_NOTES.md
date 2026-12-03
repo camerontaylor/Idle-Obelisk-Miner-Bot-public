@@ -345,8 +345,15 @@ Pitfalls:
 
 ## Open Items
 
-- Stars worker (branch `star-catcher-worker`, 2026-12-03, not deployed yet):
-  watch `[CATCH] stars: N tap(s), M skipped (other input)` lines and the
+- Stars worker (merged into saturn-autoplay as d282c19 and deployed
+  2026-12-03 20:29; startup line `Star catcher armed (enabled=True)` seen).
+  First 12 min (20:29-20:41, three bot restarts in between, miner parked on
+  floor 17 for a target, few stars): 1 tap, 0 skipped, 0 failed, no errors,
+  no menu changed. 10 near-miss saves, mostly the Magma lava glow beside a
+  Demonite rock at (162,266) and moving ore rocks: correctly not tapped,
+  only debug frames (one per minute at most). Bomb rotation measured 14 s
+  with the worker running (one-pass rotation, 20:35). Still open: skip rate
+  during busy workflows (needs a star-rich stretch), screencap load. Watch `[CATCH] stars: N tap(s), M skipped (other input)` lines and the
   Stars tile tooltip. If most catches are skipped during the bomb rotation,
   lower `STAR_CATCHER_SETTLE_S`; if a tap ever changes a menu, raise it or
   extend `catcher.STAR_EXCLUDE`. Check screencap load (three frames every
