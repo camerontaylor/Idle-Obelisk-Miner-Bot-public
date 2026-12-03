@@ -207,6 +207,15 @@ class TargetFlowTest(unittest.TestCase):
             workflows._step_target_upgrade(second, wf)
             tick.assert_called_once()
 
+    def test_bomb_count_condition(self):
+        mine = _img("mine_bombs_1029.png")                       # panel open: Basic 169, Chain 82
+        with mock.patch.object(workflows, "get_screen", return_value=(mine, None, None)):
+            ev = lambda c: workflows._eval_condition(c, {}, True, "false")[0]
+            self.assertTrue(ev({"kind": "bomb_count_gt", "bomb": "basic", "value": 100}))
+            self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "basic", "value": 700}))
+            self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "chain", "value": 700}))
+            self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "nope", "value": 1}))
+
     def test_prestige_check_held(self):
         state.target_hold = "t"
         workflows._last_click_template_missed = False

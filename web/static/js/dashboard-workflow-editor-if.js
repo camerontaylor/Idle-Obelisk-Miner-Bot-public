@@ -174,6 +174,10 @@ function renderConditionEditor(cond, condPath){
     h += `<div class="wfe-cond-row"><label>Threshold</label><input type="number" data-cond-field="threshold" data-ftype="num" step="0.01" value="${cond.threshold!=null?cond.threshold:0.8}"></div>`;
     const prev = !!cond.use_prev_screenshot;
     h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
+  } else if(kind === 'bomb_count_gt'){
+    const bombs = ['gem','cherry','battery','d20','basic','chain','exp','infinity'];
+    h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
+    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:700}"></div>`;
   } else if(kind === 'level_eq' || kind === 'level_gte' || kind === 'level_lte'){
     h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
     if(!lvlEnabled){

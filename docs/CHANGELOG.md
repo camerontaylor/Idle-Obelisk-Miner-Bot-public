@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Bomb rotation: one pass, the plain bombs only above 700
+- Owner (20:45): lower workflow/lock time; one pass of the four main bombs
+  (the next run handles the residue, no capacity pressure); Basic, Infinity
+  and Chain only when above 700 charges.
+- `bomb_rotation_fire`: one `bomb_gem_chain` call (was a Battery first and
+  three calls); Basic / Infinity / Chain each behind the new if-condition
+  `bomb_count_gt` (bomb slot, value; fresh frame, cnt digit font).
+- Run time was 47-49 s (19:31-20:17 runs); expected about 13-15 s.
+- Verified: condition test on a live panel frame (Basic 169 > 100 true,
+  > 700 false), workflow validation. Unverified live: the new run time.
+
 ### Targets in sequence: Gild Statue, then the Deepsea veins
 - Owner (20:20): go ahead with the Gild (gems 1338/1300 now), then the
   Deepsea vein unlock on Construct Research (early World 2 collection).

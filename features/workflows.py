@@ -1218,6 +1218,25 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
         return (not held), False
 
+    if kind == "bomb_count_gt":
+        # Charge count of one bomb panel slot (panel open) on a fresh frame;
+        # unreadable counts as not above (the next run tries again).
+        from core.digit_reader import read_int
+        slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
+        try:
+            v = int(cond.get("value"))
+        except (TypeError, ValueError):
+            return False, False
+        if slot is None:
+            return False, False
+        img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+        if img is None:
+            return False, False
+        cx, cy = slot
+        count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+        _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
+        return (count is not None and count > v), False
+
     if kind in ("level_eq", "level_gte", "level_lte"):
         cur = getattr(state, "current_level", None)
         if cur is None:

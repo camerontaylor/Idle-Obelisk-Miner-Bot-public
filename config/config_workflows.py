@@ -349,7 +349,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: three passes of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain; reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain only above 700 charges; reopens the panel only when it was closed',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,
@@ -379,7 +379,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): Battery (spends free Cherry charges), then Gem, Cherry, Battery, D20 three times, then Basic, Infinity, Chain',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Infinity and Chain only when above 700 charges (owner 2026-12-03: less lock time, the next run takes the rest)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -392,36 +392,34 @@ WORKFLOWS = {
         'steps': [
             {'type': 'read_metrics', 'note': 'charge counts before firing (metrics)', 'kind': 'bombs'},
             {'type': 'read_metrics', 'note': 'gems before the bombs', 'kind': 'gems', 'label': 'before_bombs'},
-            # Battery first: spends Cherry "next bomb is free" charges (from
-            # Founders claims, drone procs and some freebies; they turn the
-            # charge counts green) on refills instead of letting them sit.
-            {'type': 'click_template', 'note': 'select the Battery bomb (spends free Cherry charges)', 'template': 'bomb_interface/Battery_bomb_tpl',
-             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            # Cherry makes the next bombs free, Battery refills two random bombs
-            # per charge and D20 has a 5% chance to refill 43 charges, so each
-            # pass refills about half of the previous one (66 -> 26 -> 12 Gem
-            # bombs on 2026-12-03); three passes spend almost all of them.
+            # One pass (owner 2026-12-03): Cherry makes the next bombs free and
+            # Battery refills; the refills left over are spent by the next run
+            # (no capacity pressure). Until then three passes and a Battery first.
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'click_template', 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
-             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
-             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
-             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
-            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
-             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
-             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above 700 charges',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic', 'value': 700}, 'steps': [
+                 {'type': 'click_template', 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]}]},
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above 700 charges',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity', 'value': 700}, 'steps': [
+                 {'type': 'click_template', 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]}]},
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above 700 charges',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain', 'value': 700}, 'steps': [
+                 {'type': 'click_template', 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]}]},
             {'type': 'read_metrics', 'note': 'gems after the bombs (records gems_from_bombs)', 'kind': 'gems',
              'label': 'after_bombs'},
         ],
