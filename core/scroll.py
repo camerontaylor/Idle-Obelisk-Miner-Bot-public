@@ -33,7 +33,6 @@ API:
         "down" finger moves down => reveals content above (= list scrolls up)
 """
 
-from core.adb_helper import adb
 from core.file_logger import bot_log
 import config.settings as s
 
@@ -110,7 +109,8 @@ def scroll(direction: str,
     )
 
     try:
-        adb("shell", "input", "swipe", str(cx), str(start_y), str(cx), str(end_y), str(dur))
+        from core.tapper import send_input  # shared input gate: never overlaps another touch
+        send_input("swipe", cx, start_y, cx, end_y, dur)
         return True
     except Exception as e:
         bot_log(f"[SCROLL] FAILED {direction}: {type(e).__name__}: {e}", level)

@@ -157,7 +157,8 @@ SETTINGS = {
     "startup_defaults": {key: boolean for key in (
         "FOUNDERS_ENABLED", "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
         "freebies_enabled", "lootbug_enabled", "workflows_enabled",
-        "detect_level_enabled", "gem_statistics_enabled", "screenshot_visible")},
+        "detect_level_enabled", "gem_statistics_enabled", "screenshot_visible",
+        "STAR_CATCHER_ENABLED")},
     "running_detection": {"RUNNING_ROI": roi, "RUNNING_MATCH_THRESHOLD": UNIT,
                           "RUNNING_CHECK_CACHE_AGE_S": N, "RUNNING_LOG_LEVEL": LOG},
     "freebies": _schema(POS="FREEBIES_CHECK_INTERVAL_S_FIRST FREEBIES_CHECK_INTERVAL_S_SLOW",
@@ -182,6 +183,8 @@ SETTINGS = {
         roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
+    "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
+                     "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "emulator": {"EMULATOR_RESTART_ENABLED": boolean,
                  "EMULATOR_RESTART_INTERVAL_H": number(1, 168),
                  "EMULATOR_RESTART_MEMORY_GB": number(2, 1024),

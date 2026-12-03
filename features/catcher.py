@@ -23,8 +23,15 @@ STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 5000),
         "field": (150, 150, 780, 1060)}            # mine: below the top bar, above the bomb panel
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180)}            # event Fight field
-# Never tap here on the mine: the buff column and notices on the left.
-STAR_EXCLUDE = [(0, 480, 150, 1000)]
+# Never tap here on the mine (boxes include about 25 px margin for the aim-ahead):
+# the buff column and notices on the left, the ore counters top right, and the
+# bomb panel's cauldron icon plus its Auto / pause / tab row, which reach into
+# the field while the panel is open (measured on a 900x1600 frame, 2026-12-03).
+# A tap there would change the UI under a running workflow.
+STAR_EXCLUDE = [(0, 480, 150, 1000),      # buff column, notices
+                (715, 100, 900, 225),     # ore / shard counters
+                (60, 955, 180, 1060),     # bomb cauldron icon, Auto toggle
+                (60, 1025, 745, 1060)]    # bomb panel tab row (panel open)
 DT = 0.25          # seconds between the two frames
 LEAD = 0.20        # seconds to aim ahead (frame age at the tap)
 MIN_MOVE, MAX_MOVE = 6, 140  # px between the frames (static pools do not move; 90 was too tight
@@ -86,26 +93,44 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=()):
     return targets
 
 
-def catch(screen, tap, sleep, spec, exclude=()):
-    """Take three frames DT apart and tap steadily moving targets; returns
-    the number of taps."""
+def observe(screen, sleep, spec, exclude=(), first=None):
+    """Take three frames DT apart and return (targets, since_ts): aim points of
+    steadily moving targets, and the time just before the first capture
+    started (any input after it may have changed what the frames show).
+    `first` may pass an already captured (frame, since_ts). Returns ([], None)
+    when a capture failed."""
     frames, stamps = [], []
-    for i in range(3):
-        if i:
+    since = None
+    if first is not None:
+        frames.append(first[0])
+        since = first[1]
+        stamps.append(time.time())
+    while len(frames) < 3:
+        if frames:
             sleep(DT)
+        before = time.time()
         img = screen()
         if img is None:
-            return 0
+            return [], None
+        if since is None:
+            since = before
         frames.append(img)
         stamps.append(time.time())
     dt = max(0.05, (stamps[2] - stamps[0]) / 2)
-    taps = 0
     targets = moving_targets(frames, spec, dt=dt, exclude=exclude)
+    if not targets:
+        _save_near_miss(frames, spec, dt)
+    return targets, since
+
+
+def catch(screen, tap, sleep, spec, exclude=()):
+    """Take three frames DT apart and tap steadily moving targets; returns
+    the number of taps."""
+    targets, _since = observe(screen, sleep, spec, exclude=exclude)
+    taps = 0
     for x, y in targets:
         if tap(x, y):
             taps += 1
-    if not targets:
-        _save_near_miss(frames, spec, dt)
     return taps
 
 

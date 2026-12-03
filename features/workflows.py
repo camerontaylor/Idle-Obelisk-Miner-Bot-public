@@ -38,7 +38,6 @@ from core.vision import find_template
 from core.rotation_cache import find_template_rotating
 from core.tapper import tap
 from core.scroll import scroll
-from core.adb_helper import adb
 from core.game_state import is_game_running
 
 
@@ -677,7 +676,8 @@ def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
         nx = max(x1, min(x2, nx))
         ny = max(y1, min(y2, ny))
         try:
-            adb("shell", "input", "swipe", str(cx), str(cy), str(nx), str(ny), str(step_ms))
+            from core.tapper import send_input  # shared input gate
+            send_input("swipe", cx, cy, nx, ny, step_ms)
         except Exception as e:
             _log_step(f"[WF] hold_and_wiggle adb error: {e}", wf)
             return False

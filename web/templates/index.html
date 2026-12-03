@@ -35,6 +35,7 @@
         <div class="stat"><div class="stat-label">Game</div><div class="stat-value" id="s-game">&#x2014;</div><div class="stat-sub" id="s-action-lock"></div></div>
         <div class="stat"><div class="stat-label">Freebie-Gems</div><div class="stat-value accent" id="s-gem-val">0<span class="ico">&#x1F48E;</span></div><div class="stat-sub" id="s-gem-next"></div></div>
         <div class="stat"><div class="stat-label">Lootbug</div><div class="stat-value" id="s-lootbug-val">&#x2014;</div><div class="stat-sub" id="s-lootbug-next"></div></div>
+        <div class="stat" id="s-stars"><div class="stat-label">&#x2B50; Stars</div><div class="stat-value" id="s-stars-val">&#x2014;</div><div class="stat-sub" id="s-stars-next"></div></div>
         <div class="stat"><div class="stat-label">FOUNDERS BUNDLE</div><div class="stat-value" id="s-founders-val">&#x2014;</div><div class="stat-sub" id="s-founders-next"></div></div>
         <div class="stat" title="Detected in-game level (images/level/digit_*_tpl.png)"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
         <div class="stat" id="s-smart-craft"><div class="stat-label">&#x2692;&#xFE0F; Smart Craft</div><div class="stat-value" id="s-smart-craft-val">&#x2014;</div><div class="stat-sub" id="s-smart-craft-next"></div></div>
@@ -55,10 +56,11 @@
         <button class="btn" id="btn-auto" onclick="cmd('auto_global')">&#x26A1; Workflows</button>
         <button class="btn" id="btn-freebies" onclick="cmd('freebies_toggle')" title="Auto-claim freebies">&#x1F381; Freebies</button>
         <button class="btn" id="btn-lootbug" onclick="cmd('lootbug_toggle')" title="Auto-click in-game Lootbug">&#x1F41B; Lootbug</button>
+        <button class="btn" id="btn-stars" onclick="cmd('star_catcher_toggle')" title="Tap moving zodiac stars on the mine (no action lock; runs beside workflows)">&#x2B50; Stars</button>
         <button class="btn" id="btn-founders" onclick="cmd('founders_toggle')" title="Auto-claim Founders Bundle lootboxes">&#x1F4E6; FOUNDERS BUNDLE</button>
         <button class="btn" id="btn-smart-craft" onclick="cmd('smart_craft_toggle')" title="Craft the bars that buyable upgrades still need, then buy those upgrades">&#x2692;&#xFE0F; Smart Craft</button>
         <button class="btn" id="btn-notices" onclick="cmd('notices_toggle')" title="Save and dismiss game notices">&#x1F4E5; Notices</button>
-        <button class="btn" id="btn-pause" onclick="cmd('automation_pause_toggle')" title="Let the running automation finish, then start nothing new (workflows, Smart Craft, Lootbug, Freebies, Founders, Notices) until Resume. Not kept across restarts.">&#x23F8;&#xFE0F; Pause after current</button>
+        <button class="btn" id="btn-pause" onclick="cmd('automation_pause_toggle')" title="Let the running automation finish, then start nothing new (workflows, Smart Craft, Lootbug, Freebies, Founders, Notices, Stars) until Resume. Not kept across restarts.">&#x23F8;&#xFE0F; Pause after current</button>
         <div class="ctrl-spacer"></div>
         <button class="btn primary" onclick="cmd('reload_cfg')">&#x1F504; Reload</button>
       </div>

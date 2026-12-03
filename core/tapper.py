@@ -1,4 +1,4 @@
-# core/tapper.py - Humanlike tap primitive
+# core/tapper.py - Humanlike tap primitive and the shared input gate
 """
 Central tap helper. Adds ±jitter to coordinates so taps don't land on the
 exact same pixel every time. Use `tap(x, y)` everywhere instead of calling
@@ -12,15 +12,47 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
     is enabled. Explicit hold_ms values are never varied. Set TAP_HOLD_MS = 0
     to fall back to plain `input tap`.
+
+Input gate:
+    Every `adb shell input` command goes through `send_input`, which holds a
+    small process-wide lock for the duration of that one command, so two
+    touches never overlap (a tap sent during a 500 ms hold would break the
+    hold). This is not the action lock: it only serialises single commands.
+
+    `passive_tap` is for taps that never change the UI (a moving star on the
+    mine is never behind a button), sent by a worker that does not hold the
+    action lock. It taps only when no other ("active") input was sent since
+    `since_ts - settle_s`, i.e. the frames it aimed from still show the
+    screen as it is, and otherwise drops the tap.
 """
 import random
+import threading
+import time
 
 from core.adb_helper import adb
 import config.settings as s
 
+_input_lock = threading.Lock()
+_last_active_input_ts = 0.0   # end of the last input that may have changed the UI
 
-def tap(x: int, y: int, jitter: int = None, hold_ms: int = None) -> bool:
-    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms."""
+
+def last_active_input_ts() -> float:
+    return _last_active_input_ts
+
+
+def send_input(*args) -> None:
+    """Send one `adb shell input <args>` command (raises on ADB failure).
+
+    The command counts as active input: it may change what is on screen."""
+    global _last_active_input_ts
+    with _input_lock:
+        try:
+            adb("shell", "input", *[str(a) for a in args])
+        finally:
+            _last_active_input_ts = time.time()
+
+
+def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     j = int(jitter) if jitter is not None else int(getattr(s, "TAP_JITTER_PX", 4))
     hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 100))
     if hold_ms is None and hold > 0 and getattr(s, "TAP_HUMANIZE_ENABLED", True):
@@ -32,13 +64,33 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None) -> bool:
 
     tx = int(x) + random.randint(-j, j)
     ty = int(y) + random.randint(-j, j)
+    if hold > 0:
+        # Zero-distance swipe = press-and-release with duration.
+        return ("swipe", tx, ty, tx, ty, hold)
+    return ("tap", tx, ty)
 
+
+def tap(x: int, y: int, jitter: int = None, hold_ms: int = None) -> bool:
+    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms."""
     try:
-        if hold > 0:
-            # Zero-distance swipe = press-and-release with duration.
-            adb("shell", "input", "swipe", str(tx), str(ty), str(tx), str(ty), str(hold))
-        else:
-            adb("shell", "input", "tap", str(tx), str(ty))
+        send_input(*_tap_args(x, y, jitter, hold_ms))
         return True
     except Exception:
         return False
+
+
+def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: int = 3) -> str:
+    """Tap only if no active input was sent since `since_ts - settle_s`.
+
+    Returns "tapped", "skipped" (another input may have changed the screen
+    since the caller's frames) or "failed" (ADB error). Does not count as
+    active input, so several passive taps from one set of frames all go out."""
+    args = _tap_args(x, y, jitter, None)
+    with _input_lock:
+        if _last_active_input_ts > float(since_ts) - float(settle_s):
+            return "skipped"
+        try:
+            adb("shell", "input", *[str(a) for a in args])
+        except Exception:
+            return "failed"
+    return "tapped"
