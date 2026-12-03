@@ -65,6 +65,8 @@ _reload_evt = threading.Event()
 _call_stack = []                      # active call_workflow chain (recursion guard)
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
+_run_hits = []                        # what the check steps of the current top-level run found to
+                                      # do ("display": "watch" hit statistics, stage 2)
 _last_click_template_missed = False   # per-step flag: True when click_template
                                       # didn't find its template (even if optional
                                       # saved the step from failing). Consumed by
@@ -782,6 +784,8 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {phase}{why}", wf)
     if not due:
         _last_click_template_missed = True
+    else:
+        _note_hit("prestige due")
     return True
 
 
@@ -843,6 +847,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    if str(result).startswith("switched"):
+        _note_hit(f"auto-fire {result}")
     return True
 
 
@@ -885,8 +891,15 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
                 _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {oname}", wf)
                 return True
     screen, tap_, sleep = _game_io()
+    bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
     result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
     _log_step(f"[WF] target_upgrade: {result}", wf)
+    if targets.bought(cfg["name"]) > bought_before:
+        _note_hit(f"bought {cfg['name']}")
+    elif not armed_before and getattr(targets, "_armed", False):
+        _note_hit(f"armed {cfg['name']}")
+    elif str(result).startswith("moved to floor"):
+        _note_hit(f"{cfg['name']}: {result}")
     return True
 
 
@@ -904,6 +917,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign)
     _log_step(f"[WF] star_floor: {result}", wf)
+    if str(result).startswith("moved to floor"):
+        _note_hit(f"star floor: {result}")
     return True
 
 
@@ -1389,6 +1404,8 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
                 if result:
                     label = "if" if bi == 0 else f"elseif#{bi}"
                     _log_step(f"[WF:{slug}] if-step: branch '{label}' matched [{_describe_condition(cond or {})}]", wf)
+                    if depth == 0 and not _call_stack:
+                        _note_hit(f"if {_describe_condition(cond or {})}")
                     matched = br
                     break
             if matched is not None:
@@ -1552,10 +1569,82 @@ def _eligible_workflows():
 
 
 def _reset_defer():
-    """Start of a top-level run: no pending defer, no remembered numbers."""
+    """Start of a top-level run: no pending defer, no remembered numbers,
+    no hits."""
     global _defer_until
     _defer_until = 0.0
     _numbers.clear()
+    _run_hits.clear()
+
+
+# ============================================================
+#  Hits of check-first workflows ("display": "watch", stage 2)
+# ============================================================
+# A hit is a run in which a check step found something to do (prestige due,
+# moved to a star floor, switched the auto-fire bomb, armed / moved / bought a
+# target) or an if-step at the top level of the workflow matched a branch.
+# The dashboard Watchers section shows the last hit and the hits of today;
+# they are kept in temp/watch_hits.json across bot restarts.
+
+def _note_hit(reason: str):
+    _run_hits.append(str(reason))
+
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d", time.localtime())
+
+
+def _hits_path():
+    temp = getattr(s, "TEMP_DIR", None)
+    return None if temp is None else temp / "watch_hits.json"
+
+
+def _record_hits(slug: str, wf: dict, rt: dict):
+    """After a top-level run (caller holds workflows_lock): count a hit of a
+    "watch" workflow. Returns a snapshot to persist, or None."""
+    if not _run_hits or not isinstance(wf, dict) or wf.get("display") != "watch":
+        return None
+    today = _today()
+    if rt.get("hits_day") != today:
+        rt["hits_day"], rt["hits_today"] = today, 0
+    rt["hits_today"] = int(rt.get("hits_today", 0)) + 1
+    rt["last_hit_ts"] = time.time()
+    rt["last_hit"] = _run_hits[0]
+    _log(f"[WATCH] {slug}: hit ({'; '.join(_run_hits)}); {rt['hits_today']} today", wf)
+    return {name: {key: entry[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
+                   if key in entry}
+            for name, entry in state.workflows.items() if entry.get("last_hit_ts")}
+
+
+def _save_hits(snapshot):
+    path = _hits_path()
+    if snapshot is None or path is None:
+        return
+    try:
+        from config.json_store import atomic_write_json
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, snapshot)
+    except Exception as exc:
+        _log(f"[WATCH] could not save {path.name}: {type(exc).__name__}: {exc}")
+
+
+def _load_hits():
+    """Bot start: restore last hit and today's count into the runtime entries."""
+    path = _hits_path()
+    if path is None or not path.exists():
+        return
+    try:
+        from config.json_store import read_json
+        data = read_json(path)
+    except Exception as exc:
+        _log(f"[WATCH] could not read {path.name}: {type(exc).__name__}: {exc}")
+        return
+    with state.workflows_lock:
+        for slug, saved in (data or {}).items():
+            rt = state.workflows.get(slug)
+            if rt is not None and isinstance(saved, dict):
+                rt.update({key: saved[key] for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today")
+                           if key in saved})
 
 
 def _apply_defer(rt):
@@ -1793,6 +1882,8 @@ def _run_queue() -> bool:
             if result == "ok":
                 rt["run_count"] = rt.get("run_count", 0) + 1
             _apply_defer(rt)
+            hits = _record_hits(slug, wf, rt)
+        _save_hits(hits)
         if _cancel_evt.is_set():
             _requeue(items[index + 1:], clicks_too=False)
             return True
@@ -1867,6 +1958,8 @@ def _scheduler_tick():
             else:
                 rt["next_due_ts"] = _next_due(wf)
             _apply_defer(rt)
+            hits = _record_hits(slug, wf, rt)
+        _save_hits(hits)
         if _reload_evt.is_set():
             return
 
@@ -1901,6 +1994,7 @@ def start():
     for slug, wf in cfg_wf.WORKFLOWS.items():
         if isinstance(wf, dict):
             _ensure_runtime_entry(slug, wf)
+    _load_hits()
     _thread = threading.Thread(target=_worker, daemon=True, name="workflows-worker")
     _thread.start()
 

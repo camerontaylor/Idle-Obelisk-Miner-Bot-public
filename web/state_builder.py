@@ -2,6 +2,7 @@
 """
 Builds the state dict pushed to dashboard clients every second.
 """
+import datetime
 import time
 
 
@@ -23,6 +24,7 @@ def build_state_dict():
         from core.adb_helper import get_active_device, _connected
 
         now = time.time()
+        today = datetime.date.fromtimestamp(now).isoformat()   # local date, as features/workflows._today
 
         # Build workflows list (sorted by user-defined order)
         wf_list = []
@@ -63,6 +65,11 @@ def build_state_dict():
                 "trigger_last_outcome": rt.get("trigger_last_outcome", ""),
                 "trigger_last_ts": float(rt.get("trigger_last_ts", 0.0) or 0.0),
                 "trigger_pending": pending.get(slug),
+                # Check-first workflows shown as a schedule (stage 2)
+                "display": wf.get("display") or "",
+                "last_hit_ts": float(rt.get("last_hit_ts", 0.0) or 0.0),
+                "last_hit": rt.get("last_hit", ""),
+                "hits_today": int(rt.get("hits_today", 0) or 0) if rt.get("hits_day") == today else 0,
             })
 
         return {

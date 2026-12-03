@@ -334,7 +334,7 @@ STEPS = {
 }
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
       "enabled_default": boolean, "inactive": boolean, "ignore_action_lock": boolean,
-      "interval_s": POS, "interval_variance_pct": optional(PERCENT),
+      "interval_s": POS, "interval_variance_pct": optional(PERCENT), "display": optional(choice("watch")),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}
 CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",

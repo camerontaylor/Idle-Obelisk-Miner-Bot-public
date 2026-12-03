@@ -1,0 +1,82 @@
+"""Schedule display for check-first workflows ("display": "watch", stage 2):
+hits are counted per run, per day, and survive a bot restart."""
+from pathlib import Path
+import tempfile
+import time
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+import features
+import test_triggers
+
+TAP = {"type": "tap_xy", "x": 1, "y": 2}
+IF_OK = {"type": "if", "branches": [{"condition": {"kind": "last_step_ok"}, "steps": [dict(TAP, x=5)]}]}
+
+
+class WatchDisplayTests(unittest.TestCase):
+    setUp = test_triggers.TriggerQueueTests.setUp
+
+    def run_due(self, slug, wf):
+        self.w.cfg_wf.WORKFLOWS[slug] = wf
+        self.w._ensure_runtime_entry(slug, wf)
+        rt = self.w.state.workflows[slug]
+        rt["enabled"] = True
+        rt["next_due_ts"] = time.time() - 1
+        self.w._scheduler_tick()
+        return rt
+
+    def test_a_matched_top_level_if_is_a_hit_only_for_watch_workflows(self):
+        rt = self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+        self.assertEqual(rt["hits_today"], 1)
+        self.assertTrue(rt["last_hit"].startswith("if last_step_ok"))
+        self.assertGreater(rt["last_hit_ts"], 0)
+        rt = self.run_due("watched", self.w.cfg_wf.WORKFLOWS["watched"])
+        self.assertEqual(rt["hits_today"], 2)
+        plain = self.run_due("plain", {"steps": [TAP, IF_OK]})
+        self.assertNotIn("hits_today", plain)
+
+    def test_a_run_without_a_hit_changes_nothing_and_a_new_day_restarts_the_count(self):
+        miss = {"type": "if", "branches": [{"condition": {"kind": "last_step_failed"}, "steps": [TAP]}]}
+        rt = self.run_due("watched", {"display": "watch", "steps": [TAP, miss]})
+        self.assertNotIn("last_hit_ts", rt)
+        rt.update(hits_day="2000-01-01", hits_today=7)
+        self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+        self.assertEqual(rt["hits_today"], 1)
+
+    def test_hits_inside_a_called_helper_if_do_not_count(self):
+        self.w.cfg_wf.WORKFLOWS["helper"] = {"inactive": True, "steps": [TAP, IF_OK]}
+        rt = self.run_due("watched", {"display": "watch", "steps": [{"type": "call_workflow", "target": "helper"}]})
+        self.assertNotIn("last_hit_ts", rt)
+
+    def test_check_steps_report_hits(self):
+        floors = types.SimpleNamespace(manage_star_floor=Mock(return_value="moved to floor 19"),
+                                       manage_autofire=Mock(return_value="switched to exp"),
+                                       MIN_SIGN_FLOOR=1, EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock())
+        self.w._game_io = lambda: (Mock(), Mock(), Mock())
+        with patch.object(features, "floors", floors, create=True):
+            rt = self.run_due("floor_manager", {"display": "watch", "steps": [{"type": "star_floor"}]})
+            self.assertEqual(rt["last_hit"], "star floor: moved to floor 19")
+            floors.manage_star_floor.return_value = "on a star floor"
+            rt = self.run_due("floor_manager", {"display": "watch",
+                                                "steps": [{"type": "star_floor"}, {"type": "exp_autofire"}]})
+            self.assertEqual((rt["hits_today"], rt["last_hit"]), (2, "auto-fire switched to exp"))
+            floors.manage_autofire.return_value = "exp already on auto-fire"
+            self.run_due("floor_manager", self.w.cfg_wf.WORKFLOWS["floor_manager"])
+            self.assertEqual(rt["hits_today"], 2)
+
+    def test_hits_survive_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.w.s.TEMP_DIR = Path(tmp)
+            rt = self.run_due("watched", {"display": "watch", "steps": [TAP, IF_OK]})
+            self.assertTrue((Path(tmp) / "watch_hits.json").exists())
+            saved = dict(rt)
+            self.w.state.workflows = {"watched": self.w._new_runtime_entry({})}
+            self.w._load_hits()
+            restored = self.w.state.workflows["watched"]
+            for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today"):
+                self.assertEqual(restored[key], saved[key], key)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -251,6 +251,7 @@ const WF_META_FIELDS = [
   {k:'interval_s',            label:'Interval (s)',          type:'num', step:1},
   {k:'interval_variance_pct', label:'Variance % (blank=use global)', type:'num', step:1},
   {k:'enabled_default',       label:'Enabled on Startup',    type:'bool'},
+  {k:'display',               label:'Dashboard Display',     type:'select', options:['','watch'], blankLabel:'(countdown)', hint:'blank: a countdown row in the Workflows list. watch: a check-first workflow (its first step decides whether there is anything to do) shown in the Watchers section as "watching every N s, last hit, hits today" without a countdown. Scheduling and locking are the same.'},
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
@@ -378,7 +379,7 @@ function collectWorkflows(){
       const ft = el.dataset.ftype;
       if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
       else if(ft==='num'){ v = (v===''?null:parseFloat(v)); }
-      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy'||k==='interval_variance_pct') ? null : '';
+      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy'||k==='interval_variance_pct'||k==='display') ? null : '';
       wf[k] = v;
     });
     /* All step field inputs have data-path = absolute dot-path like "3.jitter"

@@ -67,6 +67,17 @@
     </div>
   </div>
 
+  <!-- WATCHERS: check-first workflows shown as a schedule (no countdown) -->
+  <div class="card" id="card-watch" style="display:none">
+    <div class="card-hdr" onclick="toggleCard('watch')">
+      <div class="card-title">&#x1F441;&#xFE0F; Watchers</div>
+      <span class="card-toggle" id="tog-watch">&#x2212;</span>
+    </div>
+    <div class="card-body" id="body-watch">
+      <div id="watch-rows"></div>
+    </div>
+  </div>
+
   <!-- WORKFLOWS -->
   <div class="card" id="card-wf">
     <div class="card-hdr" onclick="toggleCard('wf')">

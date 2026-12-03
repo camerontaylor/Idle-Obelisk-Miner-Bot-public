@@ -253,12 +253,45 @@ function triggerInfo(wf){
   return {sub:parts.join(' \u00B7 '), title:last+(p?`\nPending: ${p.priority}, queued by ${p.source}`:'')};
 }
 
+/* ============ WATCHERS (stage 2) ============
+   Check-first workflows ("display": "watch") run on the scheduler as before,
+   but show a schedule instead of a countdown: "watching every 60 s · last
+   hit 12 min ago · 3 hits today". */
+function updateWatchers(list, masterOn){
+  const container = document.getElementById('watch-rows');
+  const card = document.getElementById('card-watch');
+  if(!container)return;
+  const rows = masterOn ? list.filter(wf=>wf.display==='watch' && !wf.inactive) : [];
+  if(card) card.style.display = rows.length ? '' : 'none';
+  let html='';
+  for(const wf of rows){
+    const on=!!wf.enabled;
+    const lastHit=Number(wf.last_hit_ts)||0;
+    const hit=lastHit ? 'last hit '+fmtSec(Math.round(Date.now()/1000-lastHit))+' ago' : 'no hit yet';
+    const sub=on ? `watching every ${Math.round(Number(wf.interval_s)||0)} s \u00B7 ${hit} \u00B7 ${Number(wf.hits_today)||0} today` : 'off';
+    const title=(wf.last_hit?'Last hit: '+wf.last_hit:'No hit recorded')
+      +(wf.last_status?'\nLast check: '+wf.last_status:'')+`\nChecks: ${Number(wf.run_count)||0}`;
+    let rowCls='wf-row';
+    if(wf.running)rowCls+=' src-pilot';
+    else if(on)rowCls+=' src-manual';
+    else rowCls+=' inactive';
+    html+=`<div class="${rowCls}">
+      <div class="wf-info"><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
+      <div class="wf-eta-box" title="${esc(title)}"><div class="wf-eta-sub">${esc(sub)}</div></div>
+      <button class="btn warn" style="padding:4px 10px;font-size:.68rem" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Check now">&#x25B6;</button>
+      <button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})">Auto</button>
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
 /* ============ WORKFLOWS (dynamic) ============ */
 function updateWorkflows(d) {
   const container = document.getElementById('wf-rows');
   if(!container)return;
   const list = d.workflows||[];
   const masterOn = !!d.workflows_master_enabled;
+  updateWatchers(list, masterOn);
   const card = document.getElementById('card-wf');
   if(card) card.style.display = masterOn ? '' : 'none';
   if(!masterOn){ container.innerHTML = ''; return; }
@@ -269,6 +302,7 @@ function updateWorkflows(d) {
   }
   let html='';
   for(const wf of list){
+    if(wf.display==='watch' && !wf.inactive)continue;   /* shown in the Watchers section */
     /* Helpers stay hidden unless something triggers them (trigger queue) */
     if(wf.inactive && !wf.trigger_source && !wf.trigger_pending)continue;
     const on=wf.enabled, active=on&&masterOn&&!wf.inactive;

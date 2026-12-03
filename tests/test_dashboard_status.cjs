@@ -125,3 +125,25 @@ test('a triggered helper shows its source, wait and outcome in place of an inter
   assert.match(html,/on trigger: workflow &#39;a&#39; · waiting 7s \(2x busy\)/);
   assert.ok(!html.includes('wf_auto:bomb_spend_cherry'));   // no Auto toggle for a helper
 });
+
+test('watch workflows show a schedule in the Watchers section, not a countdown',()=>{
+  const {elements,context}=workflowHarness();
+  const now=Date.now()/1000;
+  const list=[
+    {slug:'auto_prestige',name:'Auto-Prestige',display:'watch',enabled:true,interval_s:60,next_remaining:42,
+     last_hit_ts:now-720,last_hit:'prestige due',hits_today:3,run_count:50,last_status:'ok',step_count:2},
+    {slug:'floor_manager',name:'Floors',display:'watch',enabled:false,interval_s:60,step_count:2},
+    {slug:'craft_and_buy',name:'Craft and Buy',enabled:true,interval_s:300,next_remaining:42,step_count:9},
+  ];
+  context.updateWorkflows({workflows_master_enabled:true,workflows:list});
+  const watch=elements.get('watch-rows').innerHTML, wf=elements.get('wf-rows').innerHTML;
+  assert.equal(elements.get('card-watch').style.display,'');
+  assert.match(watch,/watching every 60 s · last hit 720s ago · 3 today/);
+  assert.match(watch,/Last hit: prestige due/);
+  assert.match(watch,/Floors[\s\S]*>off</);
+  assert.ok(!watch.includes('wf-eta"'));               // no countdown in the Watchers section
+  assert.ok(!wf.includes('Auto-Prestige'));
+  assert.match(wf,/Craft and Buy[\s\S]*42s/);
+  context.updateWorkflows({workflows_master_enabled:false,workflows:list});
+  assert.equal(elements.get('card-watch').style.display,'none');
+});
