@@ -27,7 +27,7 @@ import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.tapper import passive_tap
-from features import catcher, floors
+from features import catcher, drone_pause, floors
 
 _SLOT = "star_scr"
 _thread = None
@@ -74,6 +74,8 @@ def check_once() -> str:
     try:
         catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
         catcher.log_rainbow_burst()
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
     if not targets:

@@ -90,13 +90,16 @@ class WorkerTests(unittest.TestCase):
         self.passive = Mock(return_value="tapped")
         self.catcher = types.SimpleNamespace(STAR={}, STAR_EXCLUDE=[], observe=Mock(return_value=([], None)))
         self.floors = types.SimpleNamespace(on_mine=Mock(return_value=True))
+        self.drone_pause = types.SimpleNamespace(watch=Mock(return_value="off"))
         stubs = {
             "config.app_state": self.state, "config.settings": self.settings,
             "core.file_logger": types.SimpleNamespace(bot_log=Mock()),
             "core.screen_cache": types.SimpleNamespace(get_screen=self.screen),
             "core.tapper": types.SimpleNamespace(passive_tap=self.passive),
-            "features": types.SimpleNamespace(catcher=self.catcher, floors=self.floors),
+            "features": types.SimpleNamespace(catcher=self.catcher, floors=self.floors,
+                                              drone_pause=self.drone_pause),
             "features.catcher": self.catcher, "features.floors": self.floors,
+            "features.drone_pause": self.drone_pause,
         }
         spec = importlib.util.spec_from_file_location("star_catcher_under_test", ROOT / "features/star_catcher.py")
         module = importlib.util.module_from_spec(spec)

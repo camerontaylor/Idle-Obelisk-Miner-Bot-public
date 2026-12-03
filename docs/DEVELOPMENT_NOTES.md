@@ -391,8 +391,17 @@ Pitfalls:
   (cycled and restored 2026-12-04 ~00:10, bot paused). The tap that switched it
   produced the diagonal rainbow-star shower at once. So the shower is most
   likely this drone flying across, and "II" means "running, tap to pause".
-  The owner mentions a separate pause-drone button that cycles through
-  pause options (e.g. Golden Rainbow floors); not identified yet.
+- **Drone pause mode** (bomb panel top bar, flat button at about (493,1073);
+  owner 2026-12-04, tooltips need the game's text setting). Each tap cycles
+  off (red, play + gold block) -> "Drones Paused on Golden Floors" ->
+  "... Rainbow Floors" -> "... G.Rainbow Floors" (all green "II" + floor icon).
+  The icons are pixel-exact (0.0 mean colour difference between frames, at least
+  3.0 between modes); templates in `images/workflows/bomb_interface/drone_pause/`.
+  Owner: the pause stops drones firing damaging bombs, and a floor clear or a
+  manual tap ends it. It is the first half of Grainbow: the rocks wait while
+  Transmuter + Plenty mark them. The look of an ACTIVE pause is unknown:
+  `drone_pause.watch` (star worker) logs `[GRAINBOW] drone pause button looks
+  different` and saves `temp/catch_debug/dronepause_*.png`.
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.

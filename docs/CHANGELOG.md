@@ -10,6 +10,24 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-04
+
+### Grainbow: drone pause mode recognised and watched
+- Owner (00:15): the bomb panel's top-middle button pauses the drones on
+  Golden / Rainbow / G.Rainbow floors (first half of Grainbow); the pause ends
+  at the floor clear or a manual tap. Cycled it with the bot paused: four
+  modes; it was **off**. The icons are pixel-exact.
+- New `features/drone_pause.py`: `classify` (mean colour distance to the
+  four templates, a match below 1.5), `watch` (star worker: logs
+  `[GRAINBOW] drone pause mode: X` on changes, and saves the frame when the
+  panel is open but the button matches no mode, to learn what an active
+  pause looks like), and `set_mode` (taps until the wanted mode).
+- The button next to the bomb Auto toggle (about (190,1075)) is a different,
+  two-state drone toggle. Switching it set off the rainbow-star shower at
+  once, so the shower is that drone.
+- Tests: `tests/test_drone_pause.py` (synthetic frames with the real
+  icons). Full suite: 536 OK.
+
 ## 2026-12-03
 
 ### Floor tracking (state.current_floor)
