@@ -259,6 +259,51 @@ class BannerTests(Base):
         self.assertIsNone(df._pending)              # no samples from banners
 
 
+class BannerGuardTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.p = [patch.object(s, "IMG_DIR", REPO / "images"), patch("features.metrics.record")]
+        for p in self.p:
+            p.start()
+        df._banner_tpl = None
+        df._banner_doubt = None
+        df._last_banner_frame = 0.0
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        df._banner_tpl = None
+        super().tearDown()
+
+    def test_a_fading_banner_is_not_read(self):
+        img = _img(DATA / "floors" / "banner_floor_38.png")
+        _sc, x, _y = df._banner_word(img)
+        dx = x - 386
+        for y1, y2 in ((363, 368), (397, 401)):          # the mine shows through the box
+            img[y1:y2, 340 + dx:556 + dx] = (60, 70, 80)
+        self.assertTrue(df.banner_visible(img))
+        self.assertIsNone(df.read_banner(img))
+
+    def check(self, img, mtime):
+        with patch.object(df, "_newest_mtime", return_value=mtime), \
+             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "star_scr", 0.1)):
+            return df._check_banner()
+
+    def test_a_deep_jump_needs_a_second_frame(self):
+        df.note(17, "banner")
+        img = _img(DATA / "floors" / "banner_floor_38.png")
+        self.assertIsNone(self.check(img, 100.0))
+        self.assertEqual(state.current_floor, 17)
+        self.assertEqual(self.check(img, 101.0), 38)
+        self.assertEqual(state.current_floor, 38)
+
+    def test_next_floor_and_jumps_up_are_taken_at_once(self):
+        df.note(16, "banner")
+        self.assertEqual(self.check(_img(DATA / "floors" / "banner_floor_17.png"), 100.0), 17)
+        df.note(30, "banner")
+        self.assertEqual(self.check(_img(DATA / "floors" / "banner_floor_9.png"), 101.0), 9)
+
+
 class UnusualBannerTests(Base):
     """Banners are compared with the sweep's banner of the same floor
     (images/floors/banners.npz) to catch the first Golden / Rainbow one."""

@@ -351,7 +351,9 @@ conditions read these values.
   anything or taking the action lock. The HUD shows no floor number (the box
   by the floor arrows is the rock counter). Exact sources: the floor-change
   banner ("Floor NN", read with the `floor` digit font about twice a second
-  from whatever frames the other workers cached; no capture), every Floor
+  from whatever frames the other workers cached; no capture; only while the
+  banner is opaque, and a read more than 2 floors deeper than the known
+  floor needs a second frame), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
   `targets.move_to`, `smart_craft._open_floor_panel` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).

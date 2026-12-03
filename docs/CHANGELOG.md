@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor tracking: ignore fading banners, confirm deep jumps
+- Automator report: `[FLOOR] floor 89 (banner; was 39)` at 04:06:22, put
+  right by a panel read 42 s later. The saved crop shows the banner fading
+  out: the mine shows through the box and turned the "3" into an "8".
+- Change: a banner is read only while its "Floor NN" box fill is opaque
+  (BGR within 4 of (41,40,52); 226 of 229 live banners and all 44 sweep
+  banners are within 1; the fading ones were 7.8 and 14.7); and a banner
+  more than 2 floors below a known floor counts only when a second frame
+  shows the same number (`[FLOOR] banner reads floor N ... waiting for a
+  second frame`).
+- Verified: replay of the 229 saved banner crops: 227 read as before, the
+  two fading ones rejected; 44/44 sweep banners; 29 tests.
+
 ### Floor Auto guard: own frame when the shared one is stale (poor runs 02:54-03:48)
 - Watcher 04:00: three runs prestiged at level 63-70 after 12-16 min (base PP/h
   3e3-7e3; normal is about 131 at 5e5). Cause: floor Auto stayed off for

@@ -72,6 +72,9 @@ BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
 BANNER_THRESHOLD = 0.8          # sweep banners >= 0.92, settled mine frames <= 0.33
 BANNER_BOX = (320, 358, 580, 408)     # the opaque "Floor NN" box (two-digit position)
 BANNER_SPLIT = (340, 412, 560, 452)   # the opaque ore-split row
+BANNER_FILL = (41, 40, 52)      # BGR of the opaque "Floor NN" box fill
+BANNER_FILL_TOL = 4.0           # opaque banners: within 1 (229 live, 44 sweep); fading: 7.8, 14.7
+BANNER_JUMP = 2                 # a banner this far below the known floor needs a second frame
 BANNER_UNUSUAL_DIFF = 8.0       # same floor: <= 2.5 (sweep vs live); see banner_diff()
 BANNER_KEEP = 300               # banner crops kept in temp/floor_banners/
 LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
@@ -91,6 +94,7 @@ _misses = 0           # consecutive scans that did not match the current floor
 _banner_tpl = None
 _banner_refs = None        # floor -> (box, split) half-size crops from images/floors/banners.npz
 _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
+_banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 
 
@@ -426,11 +430,21 @@ def banner_visible(img_bgr):
     return _banner_word(img_bgr)[0] >= BANNER_THRESHOLD
 
 
+def banner_opaque(img_bgr, x):
+    """True when the banner is fully drawn. While it fades out the mine shows
+    through the box and its digits: "Floor 39" read as 89 (2026-12-04
+    04:06:22). Checked on the box fill above and below the text."""
+    dx = int(x) - 386
+    rows = [img_bgr[y1:y2, 340 + dx:556 + dx].reshape(-1, 3) for y1, y2 in ((363, 368), (397, 401))]
+    fill = np.concatenate(rows).astype(float).mean(axis=0)
+    return float(np.abs(fill - np.array(BANNER_FILL, dtype=float)).max()) <= BANNER_FILL_TOL
+
+
 def read_banner(img_bgr):
-    """The floor number on a floor-change banner, or None (no banner, or a
-    digit that matches no template)."""
+    """The floor number on a floor-change banner, or None (no banner, a
+    banner that is fading, or a digit that matches no template)."""
     score, x, y = _banner_word(img_bgr)
-    if score < BANNER_THRESHOLD:
+    if score < BANNER_THRESHOLD or not banner_opaque(img_bgr, x):
         return None
     from core.digit_reader import read_text
     text = read_text(img_bgr, (x + 70, y - 3, x + 150, y + 34), "floor")
@@ -526,6 +540,24 @@ def _collect_banner(img_bgr, floor):
     return diff
 
 
+def _plausible(floor, frame_ts):
+    """Floor Auto descends one floor at a time; the bot's own floor taps are
+    noted before their banner, and contract jumps go up. A banner more than
+    BANNER_JUMP floors below a known floor is taken only when a second frame
+    shows the same number."""
+    global _banner_doubt
+    current = getattr(state, "current_floor", None)
+    if current is None or getattr(state, "current_floor_stale", False) or floor <= current + BANNER_JUMP:
+        _banner_doubt = None
+        return True
+    if _banner_doubt and _banner_doubt[0] == floor and frame_ts > _banner_doubt[1]:
+        _banner_doubt = None
+        return True
+    _banner_doubt = (floor, frame_ts)
+    _log(f"[FLOOR] banner reads floor {floor} on floor {current}: waiting for a second frame", "FULL")
+    return False
+
+
 def _check_banner():
     """Read the newest cached frame (never capture) when a slot file changed
     since the last check. Returns the floor read or None."""
@@ -539,6 +571,8 @@ def _check_banner():
     if img is None:
         return None
     floor = read_banner(img)
+    if floor is not None and not _plausible(floor, newest):
+        return None
     if floor is not None:
         note(floor, "banner")
         try:
