@@ -19,8 +19,13 @@ import numpy as np
 import config.settings as s
 from core.file_logger import bot_log
 
-STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 5000),
+STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 7000), "cluster": 50,
         "field": (150, 150, 780, 1060)}            # mine: below the top bar, above the bomb panel
+# Super stars (wiki Stargazing: 1 in 100 star spawns; the main upgrade
+# currency) are not described anywhere; assumed: a star-sized sprite that
+# drifts like a zodiac star but is not gold. Logged and saved only, no tap.
+SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "cluster": 50,
+         "field": (150, 150, 780, 1060)}
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180)}            # event Fight field
 # Never tap here on the mine (boxes include about 25 px margin for the aim-ahead):
@@ -34,18 +39,36 @@ STAR_EXCLUDE = [(0, 480, 150, 1000),      # buff column, notices
                 (60, 1025, 745, 1060)]    # bomb panel tab row (panel open)
 DT = 0.25          # seconds between the two frames
 LEAD = 0.20        # seconds to aim ahead (frame age at the tap)
-MIN_MOVE, MAX_MOVE = 6, 140  # px between the frames (static pools do not move; 90 was too tight
-                             # for the real frame gap of ~0.4 s and faster stars)
+MIN_MOVE, MAX_MOVE = 6, 140  # px: "same place" radius; near-miss logging range
+MIN_SPEED, MAX_SPEED = 40.0, 600.0  # px/s (stars ~75 px/s, faster on scrolling space floors)
+STATIC_PX = 12                # a blob this close to one in another frame has not moved
+TOL_PX, TOL_REL = 12.0, 0.35  # constant-velocity fit: allowed frame-0 miss
+DEDUP_PX = 70                 # one tap per star (two blobs of one star left unmerged)
+CLUSTER_MIN_AREA = 150        # px: smaller specks are not merged into a star
 DEBUG_EVERY_S = 60.0         # at most one saved near-miss per minute
+DEBUG_KEEP = 240             # newest files kept per kind in temp/catch_debug
+SUPER_EVERY_S = 120.0        # at most one saved super-star candidate set per 2 min
 _debug_saved = 0.0
+_super_saved = 0.0
+_last = None                 # (frames, capture times) of the latest observe()
 
 
 def _blobs(img, spec):
+    return [(x, y) for x, y, _a in _blob_list(img, spec)]
+
+
+def _blob_list(img, spec):
+    """[(x, y, area)] of the blobs of the spec's colour and size in its field."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
-    lo, hi = spec["hue"]
     sat = spec["sat"]
-    mask = (h >= lo) & (h <= hi) & (v >= spec["val"])
+    if "hue" in spec:
+        lo, hi = spec["hue"]
+        mask = (h >= lo) & (h <= hi)
+    else:                       # any colour but this hue range
+        lo, hi = spec["not_hue"]
+        mask = (h < lo) | (h > hi)
+    mask &= v >= spec["val"]
     mask &= (s >= sat[0]) & (s <= sat[1]) if isinstance(sat, tuple) else (s >= sat)
     x1, y1, x2, y2 = spec["field"]
     field = np.zeros(mask.shape, bool)
@@ -54,8 +77,27 @@ def _blobs(img, spec):
     mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))  # join a sprite split by its symbol
     count, _labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
     a_lo, a_hi = spec["area"]
-    return [(float(cents[i][0]), float(cents[i][1])) for i in range(1, count)
-            if a_lo <= stats[i][4] <= a_hi]
+    parts = [(float(cents[i][0]), float(cents[i][1]), int(stats[i][4])) for i in range(1, count)]
+    if spec.get("cluster"):
+        parts = _cluster([p for p in parts if p[2] >= CLUSTER_MIN_AREA], spec["cluster"])
+    return [p for p in parts if a_lo <= p[2] <= a_hi]
+
+
+def _cluster(parts, radius):
+    """Merge parts whose centroids are within `radius` px (single link) into
+    one blob: area-weighted centroid, summed area. A zodiac star's gold body
+    is cut by its grey glyph into 2-3 parts, with a sparkle trailing ~45 px
+    behind; seen apart, their centroids jump between frames."""
+    groups = []
+    for p in parts:
+        near = [g for g in groups if any((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 <= radius ** 2 for q in g)]
+        merged = [p] + [q for g in near for q in g]
+        groups = [g for g in groups if g not in near] + [merged]
+    out = []
+    for g in groups:
+        area = sum(q[2] for q in g)
+        out.append((sum(q[0] * q[2] for q in g) / area, sum(q[1] * q[2] for q in g) / area, area))
+    return out
 
 
 def _nearest(points, x, y):
@@ -65,31 +107,63 @@ def _nearest(points, x, y):
     return (px, py), ((px - x) ** 2 + (py - y) ** 2) ** 0.5
 
 
-def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=()):
-    """Aim points [(x, y)] for blobs moving steadily through three frames
-    taken dt apart: both steps between MIN_MOVE and MAX_MOVE px, same
-    direction (cosine >= 0.7) and similar speed (ratio 0.5-2). Animated glows
-    (lava, gold, the miner) wobble in place and fail the direction test."""
-    f0, f1, f2 = (_blobs(img, spec) for img in frames)
-    targets = []
-    for x2, y2 in f2:
-        p1, d1 = _nearest(f1, x2, y2)
-        if p1 is None or not (MIN_MOVE <= d1 <= MAX_MOVE):
+def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
+    """Aim points [(x, y)] for blobs moving at a steady velocity through three
+    frames; `times` are their capture times (default: dt apart).
+
+    For every pair (blob in frame 1, blob in frame 2) moving between MIN_SPEED
+    and MAX_SPEED, the frame-0 position is predicted at constant velocity and
+    must match a frame-0 blob within TOL_PX or TOL_REL of the step; the best
+    fit wins. Nearest-neighbour pairing failed on stars (2026-12-03, space
+    floors): the star's trailing sparkle, a body split by its glyph and
+    scrolling space rings sit about one step away and hijacked the match.
+    A blob whose spot is still occupied one frame earlier is static (lava
+    glow, blinking background dots) and skipped. A target within DEDUP_PX
+    of a bigger one (the sparkle behind its star) is dropped."""
+    f0, f1, f2 = (_blob_list(img, spec) for img in frames)
+    if times is None:
+        g0 = g1 = float(dt)
+    else:
+        g0, g1 = max(0.05, times[1] - times[0]), max(0.05, times[2] - times[1])
+
+    def occupied(points, x, y):
+        return any((px - x) ** 2 + (py - y) ** 2 < STATIC_PX ** 2 for px, py, _a in points)
+
+    def similar(a, b):
+        return 0.5 <= a / b <= 2.0
+
+    found = []
+    for x2, y2, area in f2:
+        if occupied(f1, x2, y2) or occupied(f0, x2, y2):
             continue
-        p0, d0 = _nearest(f0, *p1)
-        if p0 is None or not (MIN_MOVE <= d0 <= MAX_MOVE):
+        best = None
+        for x1, y1, a1 in f1:
+            speed = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / g1
+            if not (MIN_SPEED <= speed <= MAX_SPEED) or not similar(a1, area) \
+                    or occupied(f0, x1, y1) or occupied(f2, x1, y1):
+                continue
+            vx, vy = (x2 - x1) / g1, (y2 - y1) / g1
+            px, py = x1 - vx * g0, y1 - vy * g0
+            tol = max(TOL_PX, TOL_REL * speed * g0)
+            for x0, y0, a0 in f0:
+                if not similar(a0, a1) or occupied(f1, x0, y0) or occupied(f2, x0, y0):
+                    continue
+                fit = ((x0 - px) ** 2 + (y0 - py) ** 2) ** 0.5 / tol
+                if fit <= 1.0 and (best is None or fit < best[0]):
+                    best = (fit, vx, vy)
+        if best is None:
             continue
-        v0 = (p1[0] - p0[0], p1[1] - p0[1])
-        v1 = (x2 - p1[0], y2 - p1[1])
-        cos = (v0[0] * v1[0] + v0[1] * v1[1]) / (d0 * d1)
-        if cos < 0.7 or not (0.5 <= d1 / d0 <= 2.0):
-            continue
-        ax, ay = x2 + v1[0] / dt * lead, y2 + v1[1] / dt * lead
-        x1, y1, x2b, y2b = spec["field"]
-        ax, ay = int(min(max(ax, x1), x2b - 1)), int(min(max(ay, y1), y2b - 1))
+        _fit, vx, vy = best
+        ax, ay = x2 + vx * lead, y2 + vy * lead
+        fx1, fy1, fx2, fy2 = spec["field"]
+        ax, ay = int(min(max(ax, fx1), fx2 - 1)), int(min(max(ay, fy1), fy2 - 1))
         if any(ex1 <= ax <= ex2 and ey1 <= ay <= ey2 for ex1, ey1, ex2, ey2 in exclude):
             continue
-        targets.append((ax, ay))
+        found.append((area, ax, ay))
+    targets = []
+    for _area, ax, ay in sorted(found, reverse=True):
+        if all((ax - tx) ** 2 + (ay - ty) ** 2 > DEDUP_PX ** 2 for tx, ty in targets):
+            targets.append((ax, ay))
     return targets
 
 
@@ -117,10 +191,18 @@ def observe(screen, sleep, spec, exclude=(), first=None):
         frames.append(img)
         stamps.append(time.time())
     dt = max(0.05, (stamps[2] - stamps[0]) / 2)
-    targets = moving_targets(frames, spec, dt=dt, exclude=exclude)
+    # Aim ahead by the capture/tap latency plus the time since the last frame.
+    lead = LEAD + max(0.0, time.time() - stamps[2])
+    _remember(frames, stamps)
+    targets = moving_targets(frames, spec, dt=dt, lead=lead, exclude=exclude, times=stamps)
     if not targets:
         _save_near_miss(frames, spec, dt)
     return targets, since
+
+
+def _remember(frames, stamps):
+    global _last
+    _last = (frames, stamps)
 
 
 def catch(screen, tap, sleep, spec, exclude=()):
@@ -150,13 +232,48 @@ def _save_near_miss(frames, spec, dt):
     if not moved:
         return
     _debug_saved = time.time()
+    name = _save_set("", frames)
+    if name:
+        bot_log(f"[CATCH] near miss: moved blobs {moved} (dt {dt:.2f}s, blobs per frame "
+                f"{[len(_blobs(f, spec)) for f in frames]}) -> saved temp/catch_debug/{name}_*.png", "TXT")
+
+
+def _save_set(prefix, frames):
+    """Write three frames to temp/catch_debug/<prefix><stamp>_<i>.png and keep
+    only the newest DEBUG_KEEP files of that prefix (the folder reached 219 MB
+    in a day). Returns the set name, or "" on a write error."""
     try:
         out = s.TEMP_DIR / "catch_debug"
         out.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
+        name = prefix + time.strftime("%Y%m%d_%H%M%S")
         for i, img in enumerate(frames):
-            cv2.imwrite(str(out / f"{stamp}_{i}.png"), img)
-        bot_log(f"[CATCH] near miss: moved blobs {moved} (dt {dt:.2f}s, blobs per frame "
-                f"{[len(_blobs(f, spec)) for f in frames]}) -> saved temp/catch_debug/{stamp}_*.png", "TXT")
+            cv2.imwrite(str(out / f"{name}_{i}.png"), img)
+        mine = sorted((f for f in out.glob(f"{prefix}2*.png")), key=lambda f: f.name)
+        for old in mine[:-DEBUG_KEEP]:
+            old.unlink()
+        return name
     except OSError:
-        pass
+        return ""
+
+
+def log_super_candidates(exclude=()):
+    """Loose super-star logger (owner 2026-12-03: super stars, the most
+    valuable stars, are never caught; nobody documents their look; the
+    wiki's currency icon is pale blue with a violet rim). Runs the SUPER spec
+    (any bright colour but gold, star-sized, steady drift) on the frames of
+    the last observe(); logs candidates with their hue and saves the frames
+    as temp/catch_debug/super_* at most every SUPER_EVERY_S. No tap. Returns
+    the candidates."""
+    global _super_saved
+    if _last is None:
+        return []
+    frames, stamps = _last
+    found = moving_targets(frames, SUPER, lead=0.0, exclude=exclude, times=stamps)
+    if not found or time.time() - _super_saved < SUPER_EVERY_S:
+        return found
+    _super_saved = time.time()
+    hsv = cv2.cvtColor(frames[2], cv2.COLOR_BGR2HSV)
+    hues = [int(hsv[max(0, y - 6):y + 6, max(0, x - 6):x + 6, 0].mean()) for x, y in found]
+    name = _save_set("super_", frames)
+    bot_log(f"[CATCH] super-star candidate(s) at {found}, hue {hues} -> saved temp/catch_debug/{name}_*.png", "TXT")
+    return found

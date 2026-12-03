@@ -45,6 +45,11 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Contracts](https://shminer.miraheze.org/wiki/Contracts) (read 2026-12-03, oldid 30728, "up to date (v2.2.61)"; first ~40k characters verbatim, the rest via a summary) | "Contract upgrades are not permanent; they will reset on Prestige." 10 points per contract; refunds (Respec) reset to max on prestige. Base max levels: Exp Gain 5, Prestige Point Gain 3, Vein Income 5, Golden Vein 5, Base Game Speed 10 (the game shows one more: 6, 4, 6, 6, 11). Nothing on the row unlock chain or the Complete button (seen in game). |
 | [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Craft](https://shminer.miraheze.org/wiki/Craft), [Progression Guide](https://shminer.miraheze.org/wiki/Progression_Guide), [Obelisk](https://shminer.miraheze.org/wiki/Obelisk) (2026-12-02, research summary) | Craft All exists; Buy All is not documented (measured in game: arm + confirm). Monuments: World 2 at obelisk 19, World 3 at 42. Obelisk HP and armor grow about 2.8x per level. |
 
+| [Guides/Grainbow Strategy](https://shminer.miraheze.org/wiki/Guides/Grainbow_Strategy) (read 2026-12-03 via a research summary, revision 31348, edited 2026-11-06) | "Grainbow" means a **Golden Rainbow Floor**: Golden ×5 times Rainbow ×50, so ×250 ore from ore nodes (not veins). The guide says one such floor nets more bars than 30-60 min of offline farming with a maxed Transmuter. Needs a Rainbow Floor Chance Divine Relic (Obelisk 19 rewards / pack / Relic Chest; not before Obelisk 19 since v2.2.50) and a maxed Transmuter Bomb (Obelisk 18). Setup: Options → Gameplay "Make Transmuter Bomb Do No Damage" on, "Chain Bomb Ignores Floor Pauses" off, auto-pause on Golden Rainbow floors only, Autobomb off (ignores the pause). On the floor: one Transmuter + one Plenty, clean up with more Plenty/pickaxe. Chain Drone fuel (5 gems) +50% golden multiplier. No durations, caps or spawn chances given. |
+| [Floors](https://shminer.miraheze.org/wiki/Floors) (special floors, read 2026-12-03 via a research summary) | Golden floor ×5, Rainbow ×50, Galactic Rainbow ×10 (only on a Rainbow floor); ore nodes only, not veins. |
+| [Stargazing](https://shminer.miraheze.org/wiki/Stargazing) (read 2026-12-03 in full via a research summary, 261k characters) | Regular star: base 1/50 per floor clear. **Super Star**: 1/100 per regular star spawn, needs no unlock (Star Spawn Rate raises it, Double Star Chance does not); Triple / 10x spawn upgrades. Stars move to one of 5 preset floor sets at xx:00 and xx:30 device time and "slowly travel across the screen". Auto-catch (Taurus, Stargazing upgrades, Lootbugs, Elixir Drone, Starburst drone) covers super stars too. Super stars are the main upgrade currency. **Nothing describes the on-mine look.** |
+| [File:Super_Star.png](https://static.wikitide.net/shminerwiki/3/3d/Super_Star.png) (fetched 2026-12-03, 32×32, reuploaded 2026-11-02) | Currency icon only: pale blue star with a violet rim (OpenCV hue ~113). Used as the colour guess for the loose `catcher.SUPER` logger. That the mine sprite looks the same is unverified. |
+
 Wiki pages were last read 2026-11-23 (game v2.2.52 on the Prestige, Drones and
 Upgrades pages). Add every newly used page to this table with what it was used for.
 
@@ -344,7 +349,33 @@ Pitfalls:
   template against all saved frames (true matches about 1.0, others well below
   the threshold) before using it.
 
+### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
+- A zodiac star is gold (hue 22-34) with a grey zodiac glyph. The glyph cuts
+  the body into 2-3 colour blobs, and a small gold sparkle trails about 45 px
+  behind. Seen as one cluster (50 px), it moves steadily at about 75-110 px/s.
+- On Space floors (25-30) the background scrolls up and down. Orange rings
+  and blue comets drift with it, and stars move faster on screen.
+- The bot's three frames are about 0.45 s apart (a PNG screencap takes about
+  0.2 s), not the nominal 0.25 s.
+- Rocks being mined and replaced change gold clusters between frames: frame
+  0 and frame 2 often show the same rock. The matcher rejects any blob whose
+  spot is occupied in another frame.
+
 ## Open Items
+
+- Super stars (owner 2026-12-03: the most important star, never detected).
+  The look is unknown (see the wiki table). `catcher.SUPER` logs candidates
+  as `[CATCH] super-star candidate(s) at ..., hue [...]` and saves
+  `temp/catch_debug/super_*` (at most every 2 min). It does not tap. Next:
+  inspect the saved sets. Once a real one shows up, narrow SUPER to its hue
+  and size and pass it to the star worker's taps.
+- Grainbow (owner 2026-12-03, overnight task): a Golden Rainbow floor gives
+  ×250 ore. It needs a Rainbow Floor Chance Divine Relic (Obelisk 19+) and a
+  maxed Transmuter. Whether this account has the relic is unchecked. Plan:
+  detect Golden/Rainbow floors from the floor-change banner or the floor
+  look, then fire Transmuter + Plenty there (the "rainbow floor bombs"
+  idea). Open question: on a hard floor (many hits per rock), the floor may
+  stay paused for long, or Plenty/Transmuter alone may not clear it.
 
 - Stars worker (merged into saturn-autoplay as d282c19 and deployed
   2026-12-03 20:29; startup line `Star catcher armed (enabled=True)` seen).

@@ -71,6 +71,10 @@ def check_once() -> str:
         return "not on the mine"
     targets, since = catcher.observe(lambda: _frame()[0], _stop_evt.wait, catcher.STAR,
                                      exclude=catcher.STAR_EXCLUDE, first=(img, before))
+    try:
+        catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
+    except Exception as exc:  # a logger must never stop the gold catcher
+        _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
     if not targets:
         return "watching"
     if _blocked():  # paused or switched off while the frames were taken

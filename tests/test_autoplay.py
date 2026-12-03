@@ -512,6 +512,51 @@ class CatcherTest(unittest.TestCase):
         self.assertEqual(catcher.moving_targets(self.frames("still"), catcher.STAR, dt=0.5,
                                                 exclude=catcher.STAR_EXCLUDE), [])
 
+    def test_star_on_a_space_floor_is_targeted_once(self):
+        # Floor 30, 2026-12-03: the glyph splits the star's body and a sparkle
+        # trails it, so nearest-neighbour pairing missed it; one tap expected.
+        from features import catcher
+        targets = catcher.moving_targets(self.frames("space_star"), catcher.STAR, dt=0.45,
+                                         exclude=catcher.STAR_EXCLUDE)
+        self.assertEqual(len(targets), 1, targets)
+        x, y = targets[0]
+        self.assertTrue(330 <= x <= 390 and 640 <= y <= 700, targets)  # star near (357,705), moving up
+
+    def test_rock_swap_is_not_a_target(self):
+        # A mined rock replaced by another changes the gold clusters between
+        # frames; frame 0 and 2 show the same rock, so nothing moved.
+        from features import catcher
+        self.assertEqual(catcher.moving_targets(self.frames("rock_swap"), catcher.STAR, dt=0.45,
+                                                exclude=catcher.STAR_EXCLUDE), [])
+
+    def test_super_star_candidates_are_logged_and_saved(self):
+        from features import catcher
+        frames = []
+        for i in range(3):
+            img = np.zeros((1600, 900, 3), np.uint8)
+            cv2.circle(img, (400 + 30 * i, 500 + 30 * i), 30, (255, 120, 60), -1)  # blue, hue ~110
+            frames.append(img)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(catcher.s, "TEMP_DIR", Path(tmp)), \
+                patch.object(catcher, "bot_log") as log, \
+                patch.object(catcher, "DEBUG_KEEP", 3), \
+                patch.object(catcher, "_super_saved", 0.0):
+            catcher._remember(frames, [0.0, 0.45, 0.9])
+            found = catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("super-star candidate", log.call_args.args[0])
+            self.assertEqual(len(list(Path(tmp, "catch_debug").glob("super_*.png"))), 3)
+            # gold-only matcher ignores it
+            self.assertEqual(catcher.moving_targets(frames, catcher.STAR, dt=0.45), [])
+
+    def test_uneven_frame_gaps_use_the_capture_times(self):
+        from features import catcher
+        frames = self.frames("space_star")
+        even = catcher.moving_targets(frames, catcher.STAR, dt=0.45, exclude=catcher.STAR_EXCLUDE)
+        timed = catcher.moving_targets(frames, catcher.STAR, exclude=catcher.STAR_EXCLUDE,
+                                       times=[0.0, 0.45, 0.90])
+        self.assertEqual(even, timed)
+
 
 if __name__ == "__main__":
     unittest.main()

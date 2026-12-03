@@ -70,6 +70,8 @@ class GameStateTests(unittest.TestCase):
         self.game.bot_log.assert_called_once()  # avoid flooding every main tick
 
     def test_valid_frame_without_match_still_sets_stopped(self):
+        # Past the miss grace (tests/test_game_state.py covers the grace itself).
+        self.game._MISS_GRACE_S = 0.0
         self.game.find_template.return_value = {"found": False, "score": 0.3}
         self.assertFalse(self.game.is_game_running())
         self.assertIn("score=0.300", self.game.bot_log.call_args.args[0])

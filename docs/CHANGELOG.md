@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Star catcher: constant-velocity matching (space floors); super-star logger
+- Problem (owner, 22:30): on floor 30 (Space, the background scrolls) one star
+  was caught and three were missed. The saved near-miss frames (22:20-22:28)
+  show why. The grey glyph cuts the gold body into 2-3 blobs, and a small
+  sparkle trails about 45 px behind. Nearest-neighbour pairing then matched
+  star to sparkle, the velocity flipped, and the direction test failed. The
+  frame gap is also about 0.45 s, not 0.25 s (each screencap takes ~0.2 s).
+- Change (`features/catcher.py`):
+  - **Clustering:** STAR blobs within 50 px are merged (area-weighted
+    centroid). Area cap 7000.
+  - **Constant-velocity fit:** for each frame-1/frame-2 pair moving at
+    40-600 px/s, the frame-0 position is predicted and must fit within
+    12 px or 35% of the step. The best fit wins.
+  - **Static rejection:** every matched blob must have left its spot in the
+    other two frames.
+  - **Size:** areas must stay within 2× between frames.
+  - **Timing:** the real capture times are used for the gaps and the
+    aim-ahead.
+  - **Debug cap:** `temp/catch_debug` keeps the newest 240 files per kind
+    (it had reached 219 MB).
+- On the 152 saved mine near-miss sets: old matcher 0 targets, new matcher 5.
+  All 5 are real stars (the 4 floor-30 misses plus one at 17:40). A contact
+  sheet of the first version showed rock swaps and lava as false targets.
+  The static rule and the size rule removed all of them.
+- Super stars: the wiki (Stargazing) says they come from 1 in 100 star spawns
+  and are the main Stargazing upgrade currency, but never describes their
+  look. Its currency icon (`File:Super_Star.png`) is a pale blue star with a
+  violet rim (OpenCV hue ~113). New loose logger `catcher.SUPER`:
+  - matches any bright colour but gold, star-sized, steady drift;
+  - logs `[CATCH] super-star candidate(s) at ..., hue [...]` and saves
+    `temp/catch_debug/super_*` at most every 2 min;
+  - does not tap. It fired on 4 of 152 saved sets, all rock swaps.
+- Tests: `tests/test_autoplay.py` CatcherTest has a space-floor star (one
+  target), a rock swap (none), timestamped gaps and the super-star logger
+  (synthetic blue disc). `tests/test_screenshot_consumers.py` now sets the
+  new 45 s miss grace to 0 in the "valid frame without match" test. Full
+  suite: 505 OK.
+- Unverified live: tap hit rate on space floors, and what a super star
+  really looks like. Check the `super_*` sets.
+
 ### Game-running flicker: grace period before marking the game stopped
 - Problem: `is_game_running` matches the HUD icon (ROI 8,3,48,43) and flipped
   to stopped on single misses with score 0.46-0.78 on healthy frames (17
