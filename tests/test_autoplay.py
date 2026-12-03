@@ -297,6 +297,11 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=29, exp_count=150, parked=True), "exp")  # hysteresis
             self.assertEqual(floors.wanted_bomb(floor=29, exp_count=90, parked=True), "off")
             self.assertEqual(floors.parse_tiers("900:1, 0:40"), [(0, 40), (900, 1)])
+            floors._applied = None
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=100, resource_bombs=False), "off")
+            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100, resource_bombs=False), "exp")
+            floors._applied = "plenty"
+            self.assertEqual(floors.wanted_bomb(resource_bombs=False), "off")             # unknown floor
         finally:
             floors.reset_after_prestige()
 

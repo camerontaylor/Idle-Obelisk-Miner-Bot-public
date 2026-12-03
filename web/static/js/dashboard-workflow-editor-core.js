@@ -176,6 +176,7 @@ const STEP_FIELDS = {
   ],
   'exp_autofire': [
     {k:'exp_floor_tiers',     label:'Exp Bomb Floor Tiers',           type:'text', hint:'charges:floor pairs, e.g. 0:38,300:19,900:1 = with fewer than 300 Exp charges fire only from floor 38, with 300+ from floor 19, with 900+ anywhere. Keeps firing until 200 below the tier. Otherwise Plenty/Transmuter (off while parked on a star floor).'},
+    {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [

@@ -291,7 +291,8 @@ WORKFLOWS = {
         'order': 9,
         'steps': [
             {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19},
-            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1'},
+            # resource_bombs False (owner 2026-12-03): bank Plenty/Transmuter charges for targeted upgrades
+            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1', 'resource_bombs': False},
         ],
     },
     'catch_stars': {

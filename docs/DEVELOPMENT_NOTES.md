@@ -332,6 +332,17 @@ Pitfalls:
 
 ## Open Items
 
+- Targeted upgrades (owner 2026-12-03 17:10, design stage): Plenty and
+  Transmuter are banked (`resource_bombs` off) until about 1200 charges, then
+  used to gather the bars for one Workshop row or the next Construct
+  (currently "Gilding", second Construct tab: veins + one resource + gems).
+  Gems are short (owner bought a 4th star, which landed in World 2), so
+  the Construct waits and Workshop rows come first. Ores and bars reset on
+  prestige (wiki), so a target's bars must be gathered and spent within one
+  run; veins and bomb charges carry over. Watch that
+  `contract.prestige_point_gain` still reaches 5/5 without the bombs.
+- Owner observation (2026-12-03): the owner's 4th star (zodiac floor) is in
+  World 2; star following reads only the World 1 tab, so it is ignored.
 - Exp tiers (2026-12-03 16:00, replaces the level threshold): watch
   `[FLOORS] auto-fire: Exp Bomb (floor F, Exp charges N)` and the per-minute
   `bombs.exp` rows. If the stock keeps hitting 900, lower the 300 tier's

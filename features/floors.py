@@ -266,7 +266,7 @@ def current_floor():
     return _max_floor
 
 
-def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS):
+def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True):
     """'exp', 'early' (Plenty or Transmuter, decided on the bomb panel),
     'off', or None when nothing is known. Owner policy (2026-12-03, third
     version): the floor decides the XP per Exp charge, so the Exp Bomb fires
@@ -274,18 +274,19 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS)
     charges -> floor, default <300: 38, >=300: 19, >=900: any). Once firing
     it continues until the stock is EXP_TIER_HYST below the tier, so it
     does not flicker. While parked on a star floor the contract bombs are
-    not needed ('off')."""
-    rest = "off" if parked else "early"
+    not needed ('off'); `resource_bombs` False keeps them off outright
+    (owner 2026-12-03: bank charges for targeted upgrades)."""
+    rest = "off" if parked or not resource_bombs else "early"
     count = exp_count if exp_count is not None else _last_exp_count
     if floor is None or count is None:
         if _applied is not None:
-            return _applied if _applied in ("exp", "off") else "early"
+            return _applied if _applied in ("exp", "off") else rest
         return None
     effective = count + (EXP_TIER_HYST if _applied == "exp" else 0)
     return "exp" if count > 0 and floor >= exp_min_floor(effective, tiers) else rest
 
 
-def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS):
+def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True):
     """One check of the auto-fire slot; returns a short result. The Bomb of
     Plenty or the Transmuter Bomb (whichever has more charges) helps
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
@@ -314,7 +315,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS):
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
     floor = current_floor()
-    want = wanted_bomb(floor, exp_count, parked=getattr(state, "star_floor_active", False), tiers=tiers)
+    parked = getattr(state, "star_floor_active", False)
+    want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs)
     if exp_count is not None:
         _last_exp_count = exp_count
     if want is None:
@@ -340,7 +342,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS):
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                log(f"[FLOORS] auto-fire: off (parked on floor {floor}, Exp charges {_last_exp_count})")
+                why = f"parked on floor {floor}" if parked else "resource bombs disabled"
+                log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
             return "switched off" if stop["found"] else "already off"
         if want == "early":

@@ -314,7 +314,7 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
-    "exp_autofire": {"exp_floor_tiers": text},
+    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean},
     "star_floor": {"mode": optional(choice("immediate", "after_world1")),
                    "min_sign_floor": optional(number(1, 999, integer=True))}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},

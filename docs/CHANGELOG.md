@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Toggle: Plenty/Transmuter off outright
+- Owner (17:10): bank Bomb of Plenty and Transmuter charges (target about
+  1200) for targeted Workshop/Construct upgrades; everything else unchanged.
+- `exp_autofire` step `resource_bombs` (editor "Use Plenty/Transmuter";
+  missing = on). Off: the slot is off whenever the Exp rule does not fire;
+  the log says "resource bombs disabled". Shipped default for
+  `floor_manager` is now off.
+- Checked: star following reads only the World 1 tab (`signs on [9, 19,
+  29]` at 16:51 after the owner's 4th star landed in World 2), so no change.
+- Verified: 434 Python, 28 JavaScript tests. Unverified live: the first
+  run without the bombs (contract Prestige Point Gain still 5/5?).
+
 ### Exp Bomb by floor and stock (tiers)
 - Owner (16:00): Exp timing should follow the floor (it sets the XP per
   charge), not the level; the floor depends on the charge counts.
