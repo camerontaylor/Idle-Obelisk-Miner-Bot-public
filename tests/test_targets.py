@@ -59,6 +59,27 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(row["met"], [True, False, False])     # gems 1073/1300
         self.assertIsNone(targets.read_row(_img("construct_research.png"), tpl, "construct_statues"))
 
+    def test_armed_buy_button(self):
+        armed, lit = _img("construct_statues_armed.png"), _img("construct_statues_lit.png")
+        self.assertTrue(targets.buy_armed(armed, 708, 1265))
+        self.assertFalse(targets.buy_lit(armed, 708, 1265))       # orange is not "still lit"
+        self.assertTrue(targets.buy_lit(lit, 708, 1265))
+        self.assertFalse(targets.buy_armed(lit, 708, 1265))
+        self.assertFalse(targets.buy_armed(_img("construct_statues.png"), 708, 1265))   # dark
+
+    def test_two_tap_buy(self):
+        lit, armed = _img("construct_statues_lit.png"), _img("construct_statues_armed.png")
+        frames = iter([armed, _img("construct_statues.png")])   # after tap 1 (armed), after tap 2 (new costs, dark)
+        taps = []
+        with mock.patch.object(targets, "_open_page", return_value=lit), \
+                mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                mock.patch.object(targets, "_add_bought", return_value=1):
+            r = targets.check_page(lambda: next(frames), lambda *a: taps.append(a), lambda s: None, lambda m: None,
+                                   {"page": "construct_statues", "name": "g", "purchases": 1,
+                                    "row_template": "workflows/targets/statues_gem_icon_tpl.png"})
+        self.assertEqual(r[0], "bought")
+        self.assertEqual(len(taps), 2)
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))

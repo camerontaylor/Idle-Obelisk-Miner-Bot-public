@@ -198,10 +198,21 @@ def cost_met(img_bgr, box):
     return white > grey
 
 
+def _button_bgr(img_bgr, cx, cy):
+    return img_bgr[cy - 25:cy + 25, cx - 50:cx + 50].reshape(-1, 3).astype(int).mean(axis=0)
+
+
 def buy_lit(img_bgr, cx, cy):
-    a = img_bgr[cy - 25:cy + 25, cx - 50:cx + 50].reshape(-1, 3).astype(int)
-    b, g, r = a.mean(axis=0)
-    return r >= LIT_MIN_RED and r > g + 60 and r > b + 60
+    """Bright red (affordable): mean BGR about (50-70, 39-60, 164-178)."""
+    b, g, r = _button_bgr(img_bgr, cx, cy)
+    return r >= LIT_MIN_RED and r > g + 60 and r > b + 60 and g < 100
+
+
+def buy_armed(img_bgr, cx, cy):
+    """Orange after a first tap that only arms it (Gild Statue, 2026-12-03:
+    mean BGR (64,133,229)); a second tap confirms."""
+    b, g, r = _button_bgr(img_bgr, cx, cy)
+    return r >= 180 and g >= 100 and r > g + 50 and r > b + 100
 
 
 def read_row(img_bgr, tpl, page):
@@ -291,6 +302,12 @@ def check_page(screen, tap, sleep, log, cfg):
         tap(*row["buy"])
         sleep(1.0)
         after_img = screen()
+        if after_img is not None and buy_armed(after_img, *row["buy"]):
+            # Two-tap button (Gild Statue: first tap arms, orange; 21:40 the
+            # single tap only armed it).
+            tap(*row["buy"])
+            sleep(1.5)
+            after_img = screen()
         if after_img is None:
             return "no screenshot after Buy", row, False
         after = read_row(after_img, tpl, page)

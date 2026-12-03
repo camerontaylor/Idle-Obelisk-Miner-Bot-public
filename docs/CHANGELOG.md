@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Gild Statue bought; two-tap buy buttons
+- 21:40 all Gild costs met (Obsidian 710m/410m, gems 1694/1300); the bot's
+  tap only armed the button (orange, mean BGR 64,133,229), which still
+  counted as lit ("Buy tapped, no visible change"). Confirmed by hand at
+  21:41 (owner approved the gild): "Gilded Statue of Appetite", Bomb Cap
+  Multiplier 1.5x, Banked Freebie Cap +2; gems 1694 -> 394; a Whale pet card
+  dropped. Purchase written to temp/targets.json; the hold was released.
+- `targets.check_page`: a button that turns orange after the tap gets a
+  second (confirm) tap; orange no longer counts as lit.
+- Verified: tests on the lit / armed / dark Statues frames, two-tap flow.
+
 ### Fix: miner climbed off the farm floor after a bot restart
 - Owner (21:27): the bot started climbing. The 21:25 deploy restart emptied
   the in-memory floor hold; the floor Auto guard (15 s after start) turned
