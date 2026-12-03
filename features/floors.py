@@ -27,10 +27,12 @@ Star floors
     Exp Bomb on auto-fire there (the final stretch of the run).
 
 World 1 cleared
-    The floor panel lists only the floors reached this run; its World 2 tab
-    reads "Clear Floor 42 To Proceed" and has no floor buttons until World 1
-    is cleared. Checked every WORLD1_RECHECK_S until true, then logged once
-    per run as the metric world1_clear_min (minutes since the prestige).
+    The floor panel lists only the floors reached this run and opens on the
+    current world. The auto-fire step reads the deepest floor every
+    PANEL_RECHECK_S until a World 2 floor (> 42) shows up; that marks World 1
+    cleared, logged once per run as world1_clear_min (minutes since the
+    prestige). (Until 2026-12-03 15:00 a separate check opened the World 2
+    tab every 3 min, which the owner saw as a blank page during the climb.)
 """
 import time
 
@@ -80,19 +82,17 @@ _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 _world1_done = False   # World 1 cleared in this run
-_world1_checked = 0.0
-WORLD1_RECHECK_S = 180.0
+WORLD1_LAST = 42
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _applied, _max_floor, _floor_checked, _world1_done, _world1_checked, _parked_final, _buff_misses
+    global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses
     _applied = None
     _max_floor = None
     _floor_checked = 0.0
     _world1_done = False
-    _world1_checked = 0.0
     _parked_final = False
     _buff_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
@@ -200,7 +200,7 @@ def panel_max_floor(img_bgr):
     return max(floors) + 42 * (world - 1)
 
 
-def _read_max_floor(screen, tap, sleep):
+def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     global _max_floor, _floor_checked
     _floor_checked = time.time()
     img = _open_panel(screen, tap, sleep)
@@ -211,6 +211,8 @@ def _read_max_floor(screen, tap, sleep):
     sleep(0.6)
     if value is not None:
         _max_floor = max(_max_floor or 0, value)
+        if _max_floor > WORLD1_LAST and not _world1_done:
+            _mark_world1_done(log)
     return value
 
 
@@ -244,9 +246,10 @@ def manage_autofire(screen, tap, sleep, log, exp_from_floor=EXP_FROM_FLOOR):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return "skip (mine HUD not visible)"
-    if not _parked_final and (_max_floor is None or _max_floor < exp_from_floor) \
-            and time.time() - _floor_checked >= PANEL_RECHECK_S:
-        if _read_max_floor(screen, tap, sleep) is None:
+    # Keep reading the deepest floor until World 2 is reached: it decides the
+    # bomb (floor 38) and "World 1 cleared" (a floor above 42).
+    if not _parked_final and not _world1_done and time.time() - _floor_checked >= PANEL_RECHECK_S:
+        if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
         img = screen()
         if img is None:
@@ -317,33 +320,22 @@ def _open_panel(screen, tap, sleep):
     return img
 
 
-def _check_world1(screen, tap, sleep, log):
-    """Open the floor panel and look at the World 2 tab; closes the panel.
-    Returns True/False, or None when the panel did not open."""
-    global _world1_done, _world1_checked
-    _world1_checked = time.time()
-    if _open_panel(screen, tap, sleep) is None:
-        return None
-    tap(*WORLD2_TAB)
-    sleep(0.8)
-    img = screen()
-    done = img is not None and world_has_floors(img)
-    tap(*PANEL_CLOSE)
-    sleep(0.5)
-    if done:
-        _world1_done = True
-        minutes = None
-        try:
-            from features import run_tracker
-            run_s = run_tracker.snapshot().get("run_s")
-            minutes = round(run_s / 60.0, 1) if run_s else None
-        except Exception:
-            pass
-        if minutes is not None:
-            from features import metrics
-            metrics.record("world1_clear_min", minutes)
-        log(f"[FLOORS] World 1 cleared ({minutes} min after the prestige)")
-    return done
+def _mark_world1_done(log):
+    """World 1 cleared: the floor panel lists a World 2 floor. Logged once per
+    run with the minutes since the prestige (metric world1_clear_min)."""
+    global _world1_done
+    _world1_done = True
+    minutes = None
+    try:
+        from features import run_tracker
+        run_s = run_tracker.snapshot().get("run_s")
+        minutes = round(run_s / 60.0, 1) if run_s else None
+    except Exception:
+        pass
+    if minutes is not None:
+        from features import metrics
+        metrics.record("world1_clear_min", minutes)
+    log(f"[FLOORS] World 1 cleared ({minutes} min after the prestige)")
 
 
 def manage_star_floor(screen, tap, sleep, log, mode="immediate"):
@@ -355,13 +347,6 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate"):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return "skip (mine HUD not visible)"
-    if not _world1_done and time.time() - _world1_checked >= WORLD1_RECHECK_S:
-        if _check_world1(screen, tap, sleep, log) is None:
-            return "floor panel did not open"
-        img = screen()
-        if img is None:
-            return "no screenshot"
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     buff = _found(gray, AUTOCATCH, AUTOCATCH_ROI, 0.74)["found"]
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)

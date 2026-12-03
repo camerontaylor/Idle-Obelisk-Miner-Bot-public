@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### World 1 check without the World 2 tab
+- Owner saw the floor check open a blank World 2 page during the climb: the
+  separate "World 1 cleared" check opened the World 2 tab every 3 min ("Clear
+  Floor 42 To Proceed" until then). Now the auto-fire step's floor panel
+  read (every 2 min, opens on the current world) keeps going until a floor
+  above 42 is listed and marks World 1 cleared then; no extra tab taps.
+- Live 13:56-14:49: Plenty (697 vs 92 charges) and Transmuter (323 vs 169)
+  chosen after prestiges, Exp from floor 38 (14:12), World 1 cleared 21.9 and
+  23.8 min after the prestige; no star-floor move yet (the Auto-catch buff
+  ran 14:33-14:38 during the climb and had ended before World 1 was
+  cleared). XP analysis in DEVELOPMENT_NOTES (Floors).
+- Verified: 432 Python tests.
+
 ### Auto-fire Plenty/Transmuter until floor 38, XP metrics, contract jump vs star floor
 - Owner requests: on the climb after a prestige, auto-fire whichever of
   Bomb of Plenty / Transmuter has more charges up to floor 38, then the Exp

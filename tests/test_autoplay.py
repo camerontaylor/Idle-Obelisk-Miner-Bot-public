@@ -317,7 +317,6 @@ class StarFloorModeTest(unittest.TestCase):
             mock.patch.object(floors, "on_mine", return_value=True),
             mock.patch.object(floors, "on_star_floor", side_effect=lambda g: self.on_sign),
             mock.patch.object(floors, "_found", side_effect=self.found),
-            mock.patch.object(floors, "world_has_floors", side_effect=lambda img: self.world2_open),
             mock.patch.object(floors, "sign_floors", return_value=[3, 9, 22]),
         ]
         for p in self.patches:
@@ -345,19 +344,20 @@ class StarFloorModeTest(unittest.TestCase):
         from features import floors
         result = self.run_once()
         self.assertIn("clearing World 1 first", result)
-        self.assertIn(floors.WORLD2_TAB, self.taps)           # looked at the World 2 tab
-        self.assertNotIn(floors.floor_button(22), self.taps)
+        self.assertEqual(self.taps, [])                        # no panel visit for this
         self.assertFalse(getattr(state, "star_floor_active", False))
         self.assertFalse(floors.final_stretch())
-        self.world2_open = True
-        floors._world1_checked = 0.0                           # recheck due
-        with mock.patch("features.metrics.record") as rec:
-            result = self.run_once()
+        img = np.zeros((1600, 900, 3), np.uint8)
+        with mock.patch.object(floors, "panel_max_floor", return_value=44), \
+                mock.patch("features.metrics.record") as rec:
+            floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
         rec.assert_called_once()
         self.assertEqual(rec.call_args[0][0], "world1_clear_min")
+        self.assertTrue(floors.final_stretch())
+        result = self.run_once()
         self.assertEqual(result, "moved to floor 22")
         self.assertTrue(state.star_floor_active)
-        self.assertTrue(floors.final_stretch())                # Exp Bomb wanted on the parked floor
+        self.assertEqual(floors.wanted_bomb(), "exp")          # parked: Exp Bomb
 
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")
