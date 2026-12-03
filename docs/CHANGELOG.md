@@ -34,6 +34,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   floors seem far more frequent than the wiki suggests (unverified).
 - State now: drone pause mode **off** (05:05). The floor-Auto changes were real
   fixes but not the main cause.
+- Verified: the first full run with the pause off ended 05:25:41 at best
+  level 136 after 22.2 min, base PP/h 8.4e5 (the best clean rate so far).
 - Not built yet (owner to decide): a safe Grainbow release. Detect the active
   pause as a mine field with no motion for a few seconds while a pause mode is
   set, fire Transmuter + Plenty, then release with the manual tap (target
