@@ -82,7 +82,7 @@ _profiles = {}        # floor -> [np.ndarray signature]
 _shipped = {}         # floor -> signatures from images/floors/profiles.npz
 _learned = {}         # floor -> signatures learned on this install
 _pending = None       # (floor, due_ts, expire_ts) sample to take
-_candidate = None     # (floor, hits) visual change seen on consecutive scans
+_candidate = None     # (ore pair, hits) visual change seen on consecutive scans
 _misses = 0           # consecutive scans that did not match the current floor
 _banner_tpl = None
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
@@ -535,8 +535,9 @@ def _look(img_bgr):
         return "confirm"
     if action == "change":
         step = current is not None and floor == current + 1
-        hits = _candidate[1] + 1 if _candidate and _candidate[0] == floor else 1
-        _candidate = (floor, hits)
+        # Counted per ore pair: the closer floor inside a pair flips between looks.
+        hits = _candidate[1] + 1 if _candidate and _candidate[0] == pair_of(floor) else 1
+        _candidate = (pair_of(floor), hits)
         if step or hits >= 2:
             # Only floor Auto's one-floor step is exact; a jump (contract
             # floor button, a missed banner) is right to the ore pair.

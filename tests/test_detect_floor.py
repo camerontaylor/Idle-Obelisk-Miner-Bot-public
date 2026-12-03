@@ -195,6 +195,13 @@ class LookTests(Base):
         df.note(20, "banner")
         self.assertFalse(state.current_floor_stale)
 
+    def test_a_jump_counts_looks_per_pair(self):
+        df._profiles[19] = [self._sig(3)]
+        df.note(10, "panel")
+        self.assertEqual(self.look(2), "candidate")   # floor 20 closest
+        self.assertEqual(self.look(3), "change")      # floor 19 closest: same pair
+        self.assertEqual(df.pair_of(state.current_floor), df.pair_of(20))
+
     def test_unknown_picture_marks_the_floor_stale_after_two_looks(self):
         df.note(10, "panel")
         self.assertEqual(self.look(5), "unsure")

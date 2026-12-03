@@ -38,9 +38,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   right on 129 of 131 frames (2 misses are neighbouring pairs that share
   Obsidian). Replay over those 7 h followed the floor 17 farm, the 21:25
   climb and a contract jump to Virtual 23/24.
-- Unverified: live behaviour (banner hit rate with the Stars worker's
-  frames, look decisions on Space floors, CPU cost), floors 45+ (no
-  profiles yet).
+- Shadow run 23:00-23:05 against the live bot's cached frames (scratch
+  state dir, captures forbidden): settled on "44?" (pair 43-44 at 0.07-0.09
+  vs 0.75 for the next pair; the miner farmed 44), 22 confirming looks, 4
+  skipped menu frames; 407 PNG decodes and 6.6 s CPU in 300 s (about 2% of
+  one core). It showed jump candidates must be counted per ore pair (the
+  closer floor inside a pair flips), fixed with a test.
+- Unverified: live banner hit rate with the Stars worker's frames, look
+  decisions on Space floors during a climb, floors 45+ (no profiles yet).
 
 ### Star catcher: constant-velocity matching (space floors); super-star logger
 - Problem (owner, 22:30): on floor 30 (Space, the background scrolls) one star
