@@ -131,11 +131,12 @@ class BuyRowsTest(unittest.TestCase):
     """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
     C = "menu/this_prestige/contracts/"
 
-    def run_step(self, files, entries, strict=True):
+    def run_step(self, files, entries, strict=True, hidden=False):
         frames = [cv2.imread(str(DATA / "contracts" / f)) for f in files]
         taps, logs = [], []
         step = {"templates": ", ".join(self.C + e for e in entries), "wait_s": 0, "max_scrolls": 0,
-                "strict_order": strict, "locked_template": self.C + "need_previous_tpl"}
+                "strict_order": strict, "locked_template": self.C + "need_previous_tpl",
+                "hidden_maxed": hidden}
         with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
                 patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 patch.object(workflows, "scroll", side_effect=AssertionError("no scroll expected")), \
@@ -153,6 +154,14 @@ class BuyRowsTest(unittest.TestCase):
         x, y = taps[0]
         self.assertTrue(740 <= x <= 810 and 930 <= y <= 1000, taps)
         self.assertIn("unaffordable", logs[-1])
+
+    def test_hidden_maxed_row_is_passed_over(self):
+        # Exp Gain is not on this World 2 frame while Base Game Speed is: with
+        # hidden maxed rows that means Exp Gain is maxed, so buy the next one.
+        taps, logs = self.run_step(["contracts_w2_lit.png", "contracts_game_speed_unaffordable.png"],
+                                   ["exp_gain_tpl", "base_game_speed_tpl"], hidden=True)
+        self.assertEqual(len(taps), 1, logs)
+        self.assertTrue(any("not shown (maxed, hidden)" in m for m in logs), logs)
 
     def test_maxed_row_is_skipped(self):
         taps, logs = self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
@@ -272,18 +281,18 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
 
-    def test_wanted_bomb_by_run_progress(self):
+    def test_wanted_bomb_by_level_and_cap(self):
         from features import floors
         floors.reset_after_prestige()
         try:
-            self.assertIsNone(floors.wanted_bomb())
-            floors._max_floor = 17
-            self.assertEqual(floors.wanted_bomb(), "early")
-            floors._max_floor = 38
-            self.assertEqual(floors.wanted_bomb(), "exp")
-            floors._max_floor = 22
-            floors._parked_final = True
-            self.assertEqual(floors.wanted_bomb(), "exp")
+            self.assertIsNone(floors.wanted_bomb(126))                          # nothing known
+            self.assertEqual(floors.wanted_bomb(126, level=110, exp_count=400), "early")
+            self.assertEqual(floors.wanted_bomb(126, level=126, exp_count=10), "exp")
+            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=950), "exp")  # near the cap
+            floors._applied = "exp"
+            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=500), "exp")  # spend down
+            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=250), "early")
+            self.assertEqual(floors.wanted_bomb(126, level=90), "exp")  # panel closed: keep
         finally:
             floors.reset_after_prestige()
 
@@ -340,24 +349,37 @@ class StarFloorModeTest(unittest.TestCase):
         return floors.manage_star_floor(lambda: img, lambda x, y: self.taps.append((x, y)),
                                         lambda s: None, lambda m: None, mode=mode)
 
-    def test_waits_for_world1_then_parks_with_exp_bomb(self):
+    def test_climb_parks_only_from_floor_19(self):
         from features import floors
-        result = self.run_once()
-        self.assertIn("clearing World 1 first", result)
-        self.assertEqual(self.taps, [])                        # no panel visit for this
+        floors._max_floor = 17
+        self.assertIn("no floor >= 19 reached yet", self.run_once())
+        self.assertEqual(self.taps, [])                        # no panel visit
+        self.on_sign = True                                    # passing star floor 9
+        self.assertIn("no floor >= 19 reached yet", self.run_once())
         self.assertFalse(getattr(state, "star_floor_active", False))
-        self.assertFalse(floors.final_stretch())
+        self.on_sign = False
+        floors._max_floor = 25
+        with mock.patch.object(floors, "sign_floors", return_value=[9]):
+            self.assertIn("no star floor >= 19", self.run_once())
+        self.taps.clear()
+        self.assertIn("no star floor >= 19", self.run_once())   # same depth: no new look
+        self.assertEqual(self.taps, [])
+        floors._max_floor = 30
+        with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+            self.assertEqual(self.run_once(), "moved to floor 29")
+        self.assertTrue(state.star_floor_active)
+        self.assertFalse(floors.final_stretch())               # climb resumes after the buff
+
+    def test_after_world1_parks_for_the_rest_of_the_run(self):
+        from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floors, "panel_max_floor", return_value=44), \
                 mock.patch("features.metrics.record") as rec:
             floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
-        rec.assert_called_once()
         self.assertEqual(rec.call_args[0][0], "world1_clear_min")
-        self.assertTrue(floors.final_stretch())
-        result = self.run_once()
-        self.assertEqual(result, "moved to floor 22")
+        self.assertEqual(self.run_once(), "moved to floor 22")
         self.assertTrue(state.star_floor_active)
-        self.assertEqual(floors.wanted_bomb(), "exp")          # parked: Exp Bomb
+        self.assertTrue(floors.final_stretch())
 
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")

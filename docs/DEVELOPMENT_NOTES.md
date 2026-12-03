@@ -332,7 +332,13 @@ Pitfalls:
 
 ## Open Items
 
-- Auto-fire policy (2026-12-03 12:50): watch for `[FLOORS] auto-fire:
+- Exp threshold (2026-12-03 15:30): watch `[FLOORS] auto-fire: Exp Bomb
+  (level L, Exp charges N)` and `bombs.exp` rows (now every minute while the
+  bomb panel is open). If charges start piling up across runs, lower
+  `exp_from_level` or the 900 cap guard; if prestiges get much slower,
+  raise it. Owner idea (not built): floor progress is deterministic, so the
+  bombs needed to clear World 1 could be computed.
+- Auto-fire policy (2026-12-03 12:50, superseded by the level rule): watch for `[FLOORS] auto-fire:
   Bomb of Plenty|Transmuter Bomb (charges ...)` after a prestige and
   `auto-fire: Exp Bomb (run reached floor N)` around floor 38; `[XP]` lines
   every 5 min and `xp` rows in `temp/metrics.csv` (exp per level, cost of

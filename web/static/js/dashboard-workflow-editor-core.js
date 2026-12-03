@@ -170,14 +170,16 @@ const STEP_FIELDS = {
     {k:'distance_px',         label:'Scroll Distance (px)',           type:'num', step:10},
     {k:'duration_ms',         label:'Scroll Duration (ms)',           type:'num', step:50},
     {k:'wait_s',              label:'Wait after Tap (s)',             type:'num', step:0.1},
+    {k:'hidden_maxed',        label:'Maxed Rows May Be Hidden',       type:'bool', hint:'A row missing while a later row is shown counts as maxed (the game can hide maxed upgrades); at the end of the list the rest count as maxed too.'},
     {k:'strict_order',        label:'Strict Priority',                type:'bool', hint:'Stop at the first row that cannot be bought yet (locked or unaffordable, not maxed), so rows further down do not spend the balance first.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'exp_autofire': [
-    {k:'exp_from_floor',      label:'Exp Bomb from Floor',            type:'num', step:1, hint:'Until the run reaches this floor, auto-fire Bomb of Plenty or Transmuter (more charges); from here on, and when parked on a star floor, the Exp Bomb.'},
+    {k:'exp_from_level',      label:'Exp Bomb from Level',            type:'num', step:1, hint:'Below this level, auto-fire Bomb of Plenty or Transmuter (more charges); from here on the Exp Bomb. Exp charges near the cap (900) are spent anyway, down to 300.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [
+    {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
     {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

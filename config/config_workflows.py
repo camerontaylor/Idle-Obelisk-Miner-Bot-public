@@ -129,7 +129,7 @@ WORKFLOWS = {
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
              'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
              'count_interval_s': 0.3, 'sleep_after': 1.0},
-            {'type': 'buy_rows', 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
+            {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
              'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
                           'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
@@ -158,7 +158,7 @@ WORKFLOWS = {
                  {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
                   'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
                   'count_interval_s': 0.3, 'sleep_after': 1.0},
-                 {'type': 'buy_rows', 'note': 'vein rows (vein resources survive prestige)',
+                 {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'vein rows (vein resources survive prestige)',
                   'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
                                'menu/this_prestige/contracts/golden_vein_chance_tpl',
                   'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
@@ -279,7 +279,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges) until the run reaches floor 38, then the Exp Bomb (features/floors.py)',
+        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from level 126 or near its cap (features/floors.py)',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -290,8 +290,8 @@ WORKFLOWS = {
         'name': 'Floors: star floor + auto-fire bomb',
         'order': 9,
         'steps': [
-            {'type': 'star_floor', 'mode': 'after_world1'},
-            {'type': 'exp_autofire', 'exp_from_floor': 38},
+            {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19},
+            {'type': 'exp_autofire', 'exp_from_level': 126},
         ],
     },
     'catch_stars': {

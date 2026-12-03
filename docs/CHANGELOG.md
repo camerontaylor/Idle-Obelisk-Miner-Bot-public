@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Star parking from floor 19 during the climb, Exp Bomb by level, hidden maxed contracts
+- Owner (15:30): park on star floors >= 19 while Auto-catch runs (Virtual
+  veins needed, exp and farming coincide); save Exp charges for higher
+  levels (they ran out in every run); maxed contract rows may be hidden.
+- `star_floor` (`min_sign_floor` 19): during the climb parks on the deepest
+  reached star floor >= 19 until the buff ends (floor Auto then resumes the
+  climb); a low star floor passed on the climb no longer locks the miner;
+  after World 1, parks for the rest of the run as before.
+- `exp_autofire` (`exp_from_level` 126): Exp from level 126 or at >= 900
+  charges (spent down to 300), otherwise Plenty/Transmuter; parked runs no
+  longer force Exp. Records `bombs.exp` whenever the bomb panel is open.
+- `buy_rows` `hidden_maxed` (on in `contracts_buy`): a missing row while a
+  later row is visible counts as maxed; end of list then finishes the pass.
+- The floor panel the owner saw open on a blank World 2 page and close was
+  the deepest-floor read (stops once World 1 is cleared); no stargazing was
+  attempted because the buff was never up after World 1.
+- Verified: 434 Python, 28 JavaScript tests (climb parking from 19, Exp
+  level/cap rule, hidden maxed row on a real frame).
+
 ### World 1 check without the World 2 tab
 - Owner saw the floor check open a blank World 2 page during the climb: the
   separate "World 1 cleared" check opened the World 2 tab every 3 min ("Clear

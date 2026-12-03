@@ -767,16 +767,15 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot by run progress (features/floors.py): Plenty or
-    Transmuter until the run reaches `exp_from_floor` (38), then the Exp Bomb.
-    Never fails."""
+    """Auto-fire slot (features/floors.py): Plenty or Transmuter, the Exp
+    Bomb from level `exp_from_level` (126) or near its charge cap. Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
     try:
-        exp_from = int(step.get("exp_from_floor") or floors.EXP_FROM_FLOOR)
+        exp_from = int(step.get("exp_from_level") or floors.EXP_FROM_LEVEL)
     except (TypeError, ValueError):
-        exp_from = floors.EXP_FROM_FLOOR
-    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), exp_from_floor=exp_from)
+        exp_from = floors.EXP_FROM_LEVEL
+    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), exp_from_level=exp_from)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     return True
 
@@ -788,7 +787,12 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     from features import floors
     screen, tap_, sleep = _game_io()
     mode = str(step.get("mode") or "immediate")
-    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode)
+    try:
+        min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
+    except (TypeError, ValueError):
+        min_sign = floors.MIN_SIGN_FLOOR
+    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
+                                      min_sign_floor=min_sign)
     _log_step(f"[WF] star_floor: {result}", wf)
     return True
 
@@ -983,7 +987,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     higher row is waiting for. Scroll the list to the top first. Never fails;
     last_step_ok is true when every entry was handled (no strict stop, end of
     list or missing screenshot), so a following `if last_step_ok` can run a
-    lower-priority pass."""
+    lower-priority pass.
+
+    `hidden_maxed`: the game can hide maxed rows. A row whose label is not on
+    screen while a later entry's label is counts as maxed (rows keep their
+    order), and at the end of the list the remaining entries do too.
+    Locked rows stay visible, so strict stops still work."""
     global _last_click_template_missed
 
     def tpl(name):
@@ -1010,6 +1019,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     duration = int(step.get("duration_ms") or 900)
     wait_s = float(step.get("wait_s") if step.get("wait_s") not in (None, "") else 0.7)
     strict = bool(step.get("strict_order", False))
+    hidden_maxed = bool(step.get("hidden_maxed", False))
     next_row = (60, 290)  # where the next row's button sits, relative to a row centre
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
@@ -1050,8 +1060,16 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 _log_step(f"[WF] buy_rows: '{name}' {state_}", wf)
             i, row_taps = i + 1, 0
             continue
+        if hidden_maxed and not m["found"] and any(find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
+                                for later, _u in entries[i + 1:]):
+            _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden)", wf)
+            i, row_taps = i + 1, 0
+            continue
         band = gray[ry1:ry2, rx1:rx2].astype(float)
         if prev is not None and float(np.abs(band - prev).mean()) < 2.0:
+            if hidden_maxed:
+                _log_step(f"[WF] buy_rows: '{name}' and later rows not shown (maxed, hidden)", wf)
+                break
             stop = f"end of list before '{name}'"
             break
         if scrolls >= max_scrolls:
