@@ -345,6 +345,16 @@ Pitfalls:
 
 ## Open Items
 
+- Stars worker (branch `star-catcher-worker`, 2026-12-03, not deployed yet):
+  watch `[CATCH] stars: N tap(s), M skipped (other input)` lines and the
+  Stars tile tooltip. If most catches are skipped during the bomb rotation,
+  lower `STAR_CATCHER_SETTLE_S`; if a tap ever changes a menu, raise it or
+  extend `catcher.STAR_EXCLUDE`. Check screencap load (three frames every
+  2 s on the mine) against workflow timings in `bot.log`.
+- Watchers and triggered workflows: proposal in
+  [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) (owner agreed to the direction
+  2026-12-03; not built).
+
 - Targeted upgrade (built 2026-12-03 19:15, `target_upgrade`, first target
   Transmuter Bomb Multi): watch for `[TARGET] ... armed`, `farming floor 40`,
   `[FLOORS] auto-fire: Transmuter Bomb (farming floor 40 ...)`, `prestige_check:

@@ -159,6 +159,22 @@ function updateStatus(d) {
     }
   }
 
+  /* Star catcher tile: a watcher, so it shows its schedule and last catch, no countdown */
+  const st = d.star_catcher||{};
+  const stVal = document.getElementById('s-stars-val');
+  const stNext = document.getElementById('s-stars-next');
+  if(stVal && stNext){
+    setStatusMarkup(stVal, st.enabled
+      ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(st.taps)||0}x)</span>`
+      : `<span style="color:var(--red)">Off</span>`);
+    const lastTap = Number(st.last_tap_ts)||0;
+    const caught = lastTap ? 'last catch '+fmtSec(Date.now()/1000-lastTap)+' ago' : 'no catch yet';
+    stNext.textContent = st.enabled ? `every ${Number(st.interval_s)||0} s \u00B7 ${caught}` : '';
+    const tile = document.getElementById('s-stars');
+    if(tile) tile.title = (st.status ? 'Last check: '+st.status : 'No check yet')
+      + `\nTaps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`;
+  }
+
   /* Independent Founders tile */
   const founders = d.founders||{};
   const foundersVal = document.getElementById('s-founders-val');
@@ -208,6 +224,7 @@ function updateButtons(d) {
   setBtn('btn-freebies',fb.enabled,'\uD83C\uDF81 Freebies');
   const lb=d.lootbug||{};
   setBtn('btn-lootbug',lb.enabled,'\uD83D\uDC1B Lootbug');
+  setBtn('btn-stars',(d.star_catcher||{}).enabled,'\u2B50 Stars');
   setBtn('btn-founders',(d.founders||{}).enabled,'\uD83D\uDCE6 FOUNDERS BUNDLE');
   setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'\u2692\uFE0F Smart Craft');
   setBtn('btn-pause',!!d.automation_paused,pauseLabel(d));

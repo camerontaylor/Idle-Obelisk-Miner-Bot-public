@@ -550,6 +550,19 @@ rationale is not documented:
   `cooldown_key`) and `item_cooldown` (`key`, `seconds`): use items inside a
   workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
   blocked; never fail the workflow (no use -> `last_step_failed`).
+- Stars worker (`features/star_catcher.py`, Controls "Stars", startup default
+  `STAR_CATCHER_ENABLED` on, every `STAR_CATCHER_INTERVAL_S` = 2 s): takes one
+  frame; only on the mine (floor arrows visible, also with the bomb panel
+  open) two more 0.25 s apart, then taps steadily moving gold blobs through
+  `core.tapper.passive_tap`. Never takes the action lock, so it runs beside
+  workflows; a tap is dropped when other input was sent since
+  `STAR_CATCHER_SETTLE_S` before the first frame. Stops while paused, during an
+  emulator restart and when the game is not running. The tile shows the
+  schedule and the last catch instead of a countdown.
+- Input gate (`core/tapper.py`): every `adb shell input` command goes through
+  `send_input`, which serialises single commands (a tap never lands inside a
+  hold or swipe) and records the last active input; `passive_tap` is the only
+  input sent without the action lock on purpose.
 - Floor Auto guard (`features/floor_auto.py`, `FLOOR_AUTO_GUARD`, default on,
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 30 s): reads the toggle on the latest
   cached `game_scr` (no lock); only if it is dark red (off) it takes the action
@@ -619,7 +632,8 @@ rationale is not documented:
     `floors.final_stretch()` (World 1 cleared, or parked) switches
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
-    colour frames 0.25 s apart, taps blobs moving steadily.
+    colour frames 0.25 s apart, taps blobs moving steadily. The
+    `catch_stars` workflow is off by default since the Stars worker exists.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
   `workflows/menu/close_menu_tpl.png` when that is not found (the shipped
   `close_menu.png` scores about 0.66 on game v2.2.61).

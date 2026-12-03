@@ -6,6 +6,9 @@ let settingsData={};
 
 const FIELD_HINTS={
   'NOTICES_ENABLED':'auto-start Notices on bot launch; saved images remain available while off',
+  'STAR_CATCHER_ENABLED':'auto-start the Stars worker on bot launch (taps moving zodiac stars on the mine)',
+  'STAR_CATCHER_INTERVAL_S':'seconds between star checks (0.5-600); a check takes one frame, and two more about 0.25 s apart only when the mine is shown',
+  'STAR_CATCHER_SETTLE_S':'skip a star tap when any other feature sent a tap or swipe within this many seconds before the first frame (0-5); larger is safer while menus open, smaller catches more during busy workflows',
   'NOTICES_CHECK_INTERVAL_S':'regular interval in seconds; 2700 = 45 minutes; activation checks immediately',
   'NOTICES_INTERVAL_VARIANCE_PCT':'random +/- interval variation, 0-100%; 0 uses a fixed interval',
   'NOTICES_SCREEN_REUSE_AGE_S':'maximum game_scr cache age in seconds; follow-ups always capture fresh',
@@ -185,6 +188,7 @@ const FIELD_HINTS={
 
 /* Unit suffixes for settings fields */
 const FIELD_UNITS={
+  'STAR_CATCHER_INTERVAL_S':'s', 'STAR_CATCHER_SETTLE_S':'s',
   'TAP_HOLD_MS':'ms', 'TAP_HOLD_VARIANCE_PCT':'%', 'TAP_JITTER_PX':'px',
   'SCREENSHOT_RETRY_DELAY_S':'s',
   'FOUNDERS_CHECK_INTERVAL_S_FIRST':'s','FOUNDERS_CHECK_INTERVAL_S_SLOW':'s','FOUNDERS_BUSY_RETRY_S':'s',
@@ -224,6 +228,7 @@ const FIELD_UNITS={
 
 /* Descriptions shown below certain sections */
 const SECTION_NOTES={
+  'star_catcher':'<b>Stars</b>: a background worker that taps moving zodiac stars on the mine. It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before its frames, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
   'notices':'Saves notices before a single dismiss tap. Uses a fresh-enough game cache first; follow-up checks always capture a new image. Supports multiple masked frame variants; text and icons are ignored. Search ROI defaults to 0,740,390,925 to cover both known frame sizes. Templates use a matching _mask.png. Images persist in temp/notices until acknowledged. An unchanged image is never blindly tapped twice. Test detection uses active settings and the cache, capturing a new screenshot if the cache is missing or stale, without clicking. Save and restart to apply settings.',
   'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 100 ms with +/-30% (70-130 ms). Explicit workflow hold durations stay exact; existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
   'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
@@ -247,7 +252,7 @@ function renderSettings(data){
   let h='';
   for(const[section,vals]of Object.entries(data)){
     if(typeof vals!=='object'||vals===null)continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${sectionLabel}</div><div class="cfg-fields">`;
     if(SECTION_NOTES[section]){
       h+=`<div style="font-size:.58rem;color:var(--text-dim);padding:4px 0 6px;line-height:1.4">${SECTION_NOTES[section]}</div>`;

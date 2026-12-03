@@ -55,6 +55,7 @@ def settings_get():
                 "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
                 "workflows_enabled": getattr(s, "WORKFLOWS_ENABLED_DEFAULT", False),
                 "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
+                "STAR_CATCHER_ENABLED": s.STAR_CATCHER_ENABLED,
             },
             "detect_level": {
                 "DETECT_LEVEL_ROI": list(getattr(s, "DETECT_LEVEL_ROI", (0, 61, 60, 89))),
@@ -110,6 +111,10 @@ def settings_get():
                 "FOUNDERS_LOG_LEVEL": s.FOUNDERS_LOG_LEVEL,
                 "FOUNDERS_LOG_LEVEL_CLICK": s.FOUNDERS_LOG_LEVEL_CLICK,
                 "FOUNDERS_LOG_LEVEL_BUSY": s.FOUNDERS_LOG_LEVEL_BUSY,
+            },
+            "star_catcher": {
+                "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,
+                "STAR_CATCHER_SETTLE_S": s.STAR_CATCHER_SETTLE_S,
             },
             "emulator": {
                 "EMULATOR_RESTART_ENABLED": s.EMULATOR_RESTART_ENABLED,

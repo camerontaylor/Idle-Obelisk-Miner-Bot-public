@@ -201,6 +201,13 @@ SMART_CRAFT_FLOOR_TRIP_S = 600.0       # time spent on the lower floor per trip
 FLOOR_AUTO_GUARD = True                # switch the floor Auto toggle back on when found off (not during floor trips)
 FLOOR_AUTO_CHECK_INTERVAL_S = 30.0     # how often the latest screenshot is checked (no lock unless Auto is off)
 
+# --- Star catcher (features/star_catcher.py) ----------------------------------------
+# Taps moving zodiac stars on the mine without the action lock (a visible star is
+# never behind a button), also while workflows run; see core.tapper.passive_tap.
+STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
+STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three frames ~0.25 s apart
+STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent input this soon before the frames
+
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
 ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)

@@ -57,6 +57,7 @@ def run():
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     state.workflows_master_enabled = bool(getattr(_settings_mod, "WORKFLOWS_ENABLED_DEFAULT", False))
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
+    state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
     state.gem_statistics_enabled = _settings_mod.GEM_STATISTICS_ENABLED_DEFAULT
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
 
@@ -71,6 +72,7 @@ def run():
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
     from features import emulator_restart as emulator_restart_feature
+    from features import star_catcher as star_catcher_feature
     freebies_feature.start()
     lootbug_feature.start()
     founders_feature.start()
@@ -81,9 +83,11 @@ def run():
     floor_auto_feature.start()
     items_feature.start()
     emulator_restart_feature.start()
+    star_catcher_feature.start()
     bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")
+    bot_log(f"[STARTUP] Star catcher armed (enabled={state.star_catcher_enabled})")
     bot_log(f"[STARTUP] Workflows feature armed (master={state.workflows_master_enabled})")
 
     # Main loop: central game-running watchdog + command dispatch.
@@ -102,6 +106,8 @@ def run():
             founders_feature.toggle()
         elif c == "notices_toggle":
             notices_feature.toggle()
+        elif c == "star_catcher_toggle":
+            star_catcher_feature.toggle()
         elif c == "smart_craft_toggle":
             smart_craft_feature.toggle()
         elif c == "detect_level_toggle":

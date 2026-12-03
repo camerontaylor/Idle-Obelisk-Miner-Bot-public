@@ -325,8 +325,8 @@ WORKFLOWS = {
         ],
     },
     'catch_stars': {
-        'description': 'Every 5 s: three frames 0.25 s apart on the mine, tap falling zodiac stars and other moving gold pickups (features/catcher.py)',
-        'enabled_default': True,
+        'description': 'Off by default: the Stars worker (features/star_catcher.py) catches stars without the action lock. Kept for manual runs: three frames 0.25 s apart on the mine, tap moving gold pickups',
+        'enabled_default': False,
         'inactive': False,
         'interval_s': 5,
         'interval_variance_pct': 0,

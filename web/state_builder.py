@@ -105,6 +105,14 @@ def build_state_dict():
                 "next_check_ts": getattr(state, 'lootbug_next_check_ts', 0.0),
                 "next_check_remaining": max(0, int(getattr(state, 'lootbug_next_check_ts', 0.0) - now)),
             },
+            "star_catcher": {
+                "enabled": getattr(state, "star_catcher_enabled", False),
+                "taps": getattr(state, "star_catcher_taps", 0),
+                "skipped": getattr(state, "star_catcher_skipped", 0),
+                "last_tap_ts": getattr(state, "star_catcher_last_tap_ts", 0.0),
+                "status": getattr(state, "star_catcher_status", ""),
+                "interval_s": float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0)),
+            },
             "founders": {
                 "enabled": state.founders_enabled,
                 "clicked": state.founders_clicked_count,

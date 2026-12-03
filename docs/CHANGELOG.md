@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Stars worker: catch stars without the action lock (branch `star-catcher-worker`)
+- Owner (20:00): the 5 s `catch_stars` workflow exposed a timer and could
+  not run beside other workflows; a visible star is never behind a button,
+  so a star tap needs no action lock. Stars become a worker with a dashboard
+  toggle; watchers for everything else are written up in
+  [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md) for later.
+- New `features/star_catcher.py` (Controls "Stars", tile "Stars", startup
+  default on, `STAR_CATCHER_INTERVAL_S` 2 s, `STAR_CATCHER_SETTLE_S` 0.6 s,
+  Settings section "Stars"). One frame per check; two more only on the mine.
+- New input gate in `core/tapper.py`: every `adb shell input` goes through
+  `send_input` (one command at a time, so a tap never lands inside a hold);
+  `passive_tap` drops a tap when other input was sent since shortly before
+  its frames. `core/scroll.py` and the `hold_and_wiggle` step use it.
+- `catcher.STAR_EXCLUDE` also covers the ore counters, the bomb cauldron
+  icon and the bomb panel's tab row (they reach into the mine field while
+  the panel is open). `catch_stars` is off by default and kept for manual
+  runs; the live bot uses the in-code workflow defaults (no local
+  `user_workflows.json`), so no local file change is needed.
+- Verified: 17 new tests (`tests/test_star_catcher.py`: no overlap with a
+  running hold, stale aims dropped, worker off/paused/not on the mine, pause
+  during the frames, settings round trip), 201 Python tests in the touched
+  areas and the 28 JavaScript tests; `floors.on_mine` is true on a live frame
+  with the bomb panel open. Unverified: live catches beside the bomb
+  rotation, the skip rate during busy workflows, and screencap load
+  (three frames every 2 s while on the mine).
+
 ### Lootbug: loot the bank
 - Owner (19:50): lootbug not working, festive skin? The "7" in the left
   column: queued lootbugs? Yes: no lootbug was tapped after 10:17; the game
