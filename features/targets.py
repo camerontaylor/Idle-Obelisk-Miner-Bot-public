@@ -83,6 +83,8 @@ def release(log=None, why=""):
     global _armed, _farm_floor, _unmet
     if getattr(state, "target_hold", "") and log:
         log(f"[TARGET] released ({why})")
+    if _armed or _armed_saved():
+        _set_armed_saved(None)
     _armed = False
     _farm_floor = None
     _unmet = None
@@ -101,17 +103,43 @@ def bought(name):
         return 0
 
 
-def _add_bought(name):
+def _load():
     try:
         data = json.loads(_PROGRESS.read_text())
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
-        data = {}
-    data[name] = int(data.get(name, 0)) + 1
+        return {}
+
+
+def _save(data):
     _PROGRESS.parent.mkdir(parents=True, exist_ok=True)
     tmp = _PROGRESS.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1))
     os.replace(tmp, _PROGRESS)
+
+
+def _add_bought(name):
+    data = _load()
+    data[name] = int(data.get(name, 0)) + 1
+    _save(data)
     return data[name]
+
+
+def _armed_saved():
+    return _load().get("_armed")
+
+
+def _set_armed_saved(name):
+    """Remember an armed target across bot restarts: the bars gathered so
+    far are lost if a restart drops the prestige hold while the bomb bank
+    is below min_charges."""
+    data = _load()
+    if data.get("_armed") != name:
+        if name:
+            data["_armed"] = name
+        else:
+            data.pop("_armed", None)
+        _save(data)
 
 
 def parse_costs(text):
@@ -291,12 +319,17 @@ def tick(screen, tap, sleep, log, cfg):
         return "skip (mine HUD not visible)"
     _read_charges(img)
     costs = cfg["costs"]
+    if not _armed and _armed_saved() == name:
+        _armed = True
+        _last_check = 0.0
+        log(f"[TARGET] {name}: still armed from before the restart; prestige held")
     if not _armed:
         total = sum(_charges.get(n, 0) for n in ("plenty", "transmuter")) if _charges else None
         if total is None or total < cfg["min_charges"]:
             return f"waiting for bomb charges ({total if total is not None else '?'}/{cfg['min_charges']})"
         _armed = True
         _last_check = 0.0
+        _set_armed_saved(name)
         log(f"[TARGET] {name}: armed (Plenty+Transmuter {total}); prestige held")
     due = time.time() - _last_check >= cfg["check_every_s"]
     if due:

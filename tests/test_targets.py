@@ -164,6 +164,21 @@ class TargetFlowTest(unittest.TestCase):
         r = targets.tick(None, None, None, lambda m: None, self.CFG)
         self.assertIn("done", r)
 
+    def test_armed_survives_a_restart(self):
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        floors._max_floor = 30
+        page = {"met": [False, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
+        with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+            targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+            targets._armed = False            # a restart forgets the module state
+            state.target_hold = ""
+            targets._charges.clear()
+            targets._charges.update({"plenty": 10, "transmuter": 10})   # bank spent
+            with mock.patch.object(targets, "_read_charges"):
+                r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertIn("climbing", r)
+        self.assertTrue(targets.holding_prestige())
+
     def test_prestige_check_held(self):
         state.target_hold = "t"
         workflows._last_click_template_missed = False

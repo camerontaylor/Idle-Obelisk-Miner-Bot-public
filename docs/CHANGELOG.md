@@ -43,7 +43,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   labels for Transmuter Bomb Multi and Unlock Deepsea Zone Veins.
 - Verified: 450 Python tests (16 new on live frames: row read, cost colours,
   lit Buy, panel current floor, ore map, arming / climbing / farming / done
-  flow), 28 JavaScript tests, schema validation. Not yet seen live.
+  flow), 28 JavaScript tests, schema validation. Live 19:10-19:47: armed,
+  page reads, floor 40 -> 39 -> 42 as costs turned white (Radion-73 met
+  after 6 min on floor 40). Follow-up: the armed state is kept in
+  temp/targets.json ("_armed"), so a bot restart mid-farm keeps holding
+  prestige even when the bank is below min_charges.
 
 ### Toggle: Plenty/Transmuter off outright
 - Owner (17:10): bank Bomb of Plenty and Transmuter charges (target about
