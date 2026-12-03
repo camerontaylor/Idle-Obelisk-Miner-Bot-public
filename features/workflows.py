@@ -894,9 +894,16 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     if cfg["page"] not in targets.LAYOUTS or not tpl:
         _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)
         return True
-    # Several target steps run in order: wait while an earlier one is unfinished.
+    # Several target steps run in order: wait while an earlier one is unfinished,
+    # unless it only waits for a veins/gems cost (2026-12-04: the Gild waiting
+    # for gems must not stall the next Research row). One target is armed at a
+    # time (features/targets.py keeps one): the armed one keeps priority.
+    armed = targets.armed_name()
+    if armed and armed != cfg["name"] and targets.bought(cfg["name"]) < cfg["purchases"]:
+        _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {armed} (armed)", wf)
+        return True
     for other in (wf or {}).get("steps") or []:
-        if other is step:
+        if other is step or armed == cfg["name"]:
             break
         if isinstance(other, dict) and other.get("type") == "target_upgrade" and not other.get("_disabled"):
             oname = str(other.get("name") or other.get("row_template") or "target")
@@ -904,7 +911,7 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
                 owant = int(other.get("purchases") or 1)
             except (TypeError, ValueError):
                 owant = 1
-            if targets.bought(oname) < owant:
+            if targets.bought(oname) < owant and not targets.waiting_nonbar(oname):
                 _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {oname}", wf)
                 return True
     screen, tap_, sleep = _game_io()

@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Target queue: a step waiting for veins/gems no longer blocks the next; Beach veins queued
+- Problem: target steps run strictly in order. Gild Statue 3 waits for gems
+  (1146/1400) and Virtual veins, and blocked any row queued after it.
+- Change (`features/workflows.py` `_step_target_upgrade`):
+  - An earlier unfinished step inside its veins/gems wait
+    (`targets.waiting_nonbar`) no longer blocks later steps.
+  - Only one target is armed at a time (`targets.armed_name()`, saved or
+    held). The armed one keeps ticking; every other step logs `queued
+    behind X (armed)`.
+- Queued after Gild 3: **Unlock Beach Zone Veins** (Deepsea veins 11275 +
+  two 125m bars). The bar names Sandcasium + Clamite are inferred from the
+  pattern (Deepsea unlock = Atomic veins + Lapis + Quartz; Spawn Rate = gems
+  + Glacialite + Twinklestone); the icons are grey and lavender. Farm floor
+  50. Unverified: check the target crop once it farms.
+- Watchers live check: the Founders follow-up ran at 03:00:12 (`trigger
+  'bomb_spend_cherry' (queued by a feature, normal) ran after 10s wait (2
+  attempt(s)) -> ok`). A second claim queued while one was pending was
+  coalesced (`dropped as duplicate`).
+- Test: `test_a_step_waiting_for_gems_does_not_block_the_next`. Full suite OK.
+
 ### Deepsea Vein Spawn Rate 2x bought; target re-arm loop fixed
 - 02:04 floor 48 reached; Glacialite met by 02:20; 02:31 `[TARGET] bought
   Deepsea Vein Spawn Rate 2x (1/1)` (500 gems spent, owner-approved). Prestige

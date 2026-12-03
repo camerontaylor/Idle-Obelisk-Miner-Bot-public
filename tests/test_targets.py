@@ -263,6 +263,25 @@ class TargetFlowTest(unittest.TestCase):
             workflows._step_target_upgrade(second, wf)
             tick.assert_called_once()
 
+    def test_a_step_waiting_for_gems_does_not_block_the_next(self):
+        # 2026-12-04: the Gild waited for gems/veins and stalled the queue.
+        gild = {"type": "target_upgrade", "name": "gild", "page": "construct_statues", "row_template": "x", "purchases": 1}
+        beach = {"type": "target_upgrade", "name": "beach", "page": "construct_research", "row_template": "x", "purchases": 1}
+        wf = {"steps": [gild, beach]}
+        targets._blocked_until["gild"] = __import__("time").time() + 300
+        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
+            workflows._step_target_upgrade(beach, wf)
+            tick.assert_called_once()                         # gild only waits for gems
+            # beach armed: the gild's block runs out but it waits behind the armed target
+            targets._blocked_until.clear()
+            state.target_hold = "beach"
+            tick.reset_mock()
+            workflows._step_target_upgrade(gild, wf)
+            tick.assert_not_called()
+            workflows._step_target_upgrade(beach, wf)         # the armed one keeps ticking
+            tick.assert_called_once()
+        state.target_hold = ""
+
     def test_bomb_count_condition(self):
         mine = _img("mine_bombs_1029.png")                       # panel open: Basic 169, Chain 82
         with mock.patch.object(workflows, "get_screen", return_value=(mine, None, None)):

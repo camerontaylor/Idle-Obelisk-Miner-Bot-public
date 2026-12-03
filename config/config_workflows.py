@@ -371,6 +371,15 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Gild Statue 3 (VR-Demonite)', 'page': 'construct_statues',
              'row_template': 'workflows/targets/statues_gem_icon_tpl',
              'costs': '-,VR-Demonite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Research row 1 after the Deepsea unlock: Deepsea veins 11275 + two 125m bars.
+            # Bar names INFERRED from the pattern (a zone unlock costs the previous zone's
+            # veins + the new zone's first two ores: Deepsea = Atomic veins + Lapis +
+            # Quartz), icons grey and lavender: Sandcasium + Clamite, 50/50 on floor 50.
+            # Check the crop in temp/targets/ once it farms. Waiting for veins does not
+            # block the queue (waiting_nonbar).
+            {'type': 'target_upgrade', 'name': 'Unlock Beach Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_beach_veins_tpl',
+             'costs': '-,Sandcasium,Clamite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

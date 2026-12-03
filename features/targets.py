@@ -104,6 +104,16 @@ def release(log=None, why=""):
     state.target_saves_gems = False
 
 
+def armed_name():
+    """The target that is armed now (this process or saved before a restart), or ""."""
+    return _armed_saved() or getattr(state, "target_hold", "") or ""
+
+
+def waiting_nonbar(name):
+    """True while `name` waits for a veins/gems cost (no re-arm before then)."""
+    return time.time() < _blocked_until.get(name, 0.0)
+
+
 def holding_prestige():
     return bool(getattr(state, "target_hold", ""))
 
