@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Fix: prestige taken right after a bot restart during a target
+- Owner (20:40): it prestiged while it should wait for Obsidian. Log: the
+  20:34:51 deploy restart; Auto-Prestige ran at 20:35:55, the target step
+  only at 20:36:21 (it restores the hold from temp/targets.json on its first
+  tick), so about 10 min of Obsidian on floor 17 was lost.
+- `prestige_check` now also holds when temp/targets.json names an armed
+  target and an enabled workflow contains that target step (turning the
+  workflow off still frees prestige).
+- Verified: unit test (held with the saved state before the target step
+  runs; free when the workflow is off).
+
 ### Bomb rotation: one pass, the plain bombs only above 700
 - Owner (20:45): lower workflow/lock time; one pass of the four main bombs
   (the next run handles the residue, no capacity pressure); Basic, Infinity

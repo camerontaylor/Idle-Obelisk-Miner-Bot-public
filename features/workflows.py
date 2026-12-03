@@ -725,8 +725,9 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         return default if v in (None, "") else float(v)
 
     from features import targets
-    if targets.holding_prestige():
-        _log_step(f"[WF] prestige_check: held - targeted upgrade {state.target_hold}", wf)
+    held = getattr(state, "target_hold", "") or _saved_target_enabled()
+    if held:
+        _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
         _last_click_template_missed = True
         return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
@@ -745,6 +746,26 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     if not due:
         _last_click_template_missed = True
     return True
+
+
+def _saved_target_enabled() -> str:
+    """The target saved as armed in temp/targets.json, if a workflow with
+    that target step is enabled. Covers the first minutes after a bot
+    restart, before the target step has run once and set the hold again
+    (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
+    10 min of Obsidian). Turning the target workflow off frees prestige."""
+    from features import targets
+    name = targets._armed_saved()
+    if not name:
+        return ""
+    for slug, wfd in (cfg_wf.WORKFLOWS or {}).items():
+        if not (state.workflows.get(slug) or {}).get("enabled"):
+            continue
+        for st in wfd.get("steps") or []:
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
+                    and str(st.get("name") or st.get("row_template") or "target") == name:
+                return name
+    return ""
 
 
 def _step_mark_prestige(step: dict, wf: dict) -> bool:

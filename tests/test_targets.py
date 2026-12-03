@@ -216,6 +216,19 @@ class TargetFlowTest(unittest.TestCase):
             self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "chain", "value": 700}))
             self.assertFalse(ev({"kind": "bomb_count_gt", "bomb": "nope", "value": 1}))
 
+    def test_prestige_held_right_after_a_restart(self):
+        targets._set_armed_saved("gild")
+        state.target_hold = ""                                   # target step has not run yet
+        wfd = {"t": {"steps": [{"type": "target_upgrade", "name": "gild"}]}}
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfd), \
+                mock.patch.object(state, "workflows", {"t": {"enabled": True}}, create=True):
+            workflows._last_click_template_missed = False
+            workflows._step_prestige_check({}, {})
+            self.assertTrue(workflows._last_click_template_missed)
+        with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfd), \
+                mock.patch.object(state, "workflows", {"t": {"enabled": False}}, create=True):
+            self.assertEqual(workflows._saved_target_enabled(), "")   # workflow off: prestige free
+
     def test_prestige_check_held(self):
         state.target_hold = "t"
         workflows._last_click_template_missed = False
