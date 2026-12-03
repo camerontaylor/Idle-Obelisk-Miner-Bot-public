@@ -349,6 +349,8 @@ def move_to(screen, tap, sleep, floor):
     sleep(0.8)
     img = screen()
     current = floors.panel_current_floor(img) if img is not None else None
+    if current is not None:
+        floors._note_panel(img)
     if current == floor:
         tap(*floors.PANEL_CLOSE)
         sleep(0.5)
@@ -356,6 +358,7 @@ def move_to(screen, tap, sleep, floor):
     local = floor - floors.WORLD1_LAST if floor > floors.WORLD1_LAST else floor
     tap(*floors.floor_button(local))
     sleep(1.5)
+    floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"
 
 

@@ -260,6 +260,24 @@ DETECT_LEVEL_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr",
 DETECT_LEVEL_NMS_MIN_DX_PX = 8
 DETECT_LEVEL_LOG_LEVEL = "TXT"
 
+# ========= Detect Floor feature =========
+# Tracks the floor (state.current_floor) from Floor Select reads, floor taps
+# and prestiges, and between them by comparing the play area (ROI) with
+# per-floor colour profiles (images/floors/profiles.json plus samples learned
+# in temp/). Used by workflow if-conditions floor_eq / floor_gte / floor_lte.
+DETECT_FLOOR_ENABLED = True
+DETECT_FLOOR_ROI = (150, 250, 790, 1040)
+DETECT_FLOOR_INTERVAL_S = 10.0
+# A look matches a floor when its histogram distance is at most MAX_DIST and
+# the next floor is at least MARGIN further away.
+DETECT_FLOOR_MAX_DIST = 0.35
+DETECT_FLOOR_MARGIN = 0.05
+DETECT_FLOOR_CACHE_MAX_AGE_S = 10.0
+DETECT_FLOOR_ACCEPT_SLOTS = ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "star_scr", "floor_scr"]
+# Save a sample of the mine after each exact floor event (learns profiles).
+DETECT_FLOOR_LEARN = True
+DETECT_FLOOR_LOG_LEVEL = "TXT"
+
 # ========= Scrolling =========
 # Idle Obelisk Miner requires a DRAG gesture (finger stays down while moving),
 # not a flick. We implement this via `adb shell input swipe` with sufficient

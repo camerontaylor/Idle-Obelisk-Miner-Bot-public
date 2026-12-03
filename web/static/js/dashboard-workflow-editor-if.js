@@ -178,6 +178,9 @@ function renderConditionEditor(cond, condPath){
     const bombs = ['gem','cherry','battery','d20','basic','chain','exp','infinity'];
     h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
     h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:700}"></div>`;
+  } else if(kind === 'floor_eq' || kind === 'floor_gte' || kind === 'floor_lte'){
+    h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
+    h += `<div class="wfe-cond-warn">False while the floor is unknown or stale (Floor tile shows "?").</div>`;
   } else if(kind === 'level_eq' || kind === 'level_gte' || kind === 'level_lte'){
     h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
     if(!lvlEnabled){
@@ -237,7 +240,7 @@ function onConditionKindChange(sel){
       if(obj.template == null) obj.template = '';
       if(!Array.isArray(obj.roi)) obj.roi = [0,0,900,1600];
       if(obj.threshold == null) obj.threshold = 0.8;
-    } else if(obj.kind === 'level_eq' || obj.kind === 'level_gte' || obj.kind === 'level_lte'){
+    } else if(['level_eq','level_gte','level_lte','floor_eq','floor_gte','floor_lte'].includes(obj.kind)){
       if(obj.value == null) obj.value = 1;
     }
   }

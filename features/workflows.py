@@ -818,6 +818,8 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
         floors.reset_after_prestige()
         from features import targets
         targets.reset_after_prestige()
+        from features import detect_floor
+        detect_floor.reset_after_prestige()
     except Exception as exc:
         _log_step(f"[WF] mark_prestige: floors reset failed: {exc}", wf)
     _log_step("[WF] mark_prestige: new run started", wf)
@@ -1312,6 +1314,18 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
         _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
         return (count is not None and count > v), False
+
+    if kind in ("floor_eq", "floor_gte", "floor_lte"):
+        # features/detect_floor.py: False while the floor is unknown or stale.
+        from features import detect_floor
+        cur = detect_floor.known_floor()
+        try:
+            v = int(cond.get("value"))
+        except (TypeError, ValueError):
+            return False, False
+        if cur is None:
+            return False, False
+        return ({"floor_eq": cur == v, "floor_gte": cur >= v, "floor_lte": cur <= v}[kind]), False
 
     if kind in ("level_eq", "level_gte", "level_lte"):
         cur = getattr(state, "current_level", None)

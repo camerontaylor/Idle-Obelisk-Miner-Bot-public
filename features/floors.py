@@ -235,6 +235,7 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     img = _open_panel(screen, tap, sleep)
     if img is None:
         return None
+    _note_panel(img)
     value = panel_max_floor(img)
     tap(*PANEL_CLOSE)
     sleep(0.6)
@@ -430,6 +431,23 @@ def _open_panel(screen, tap, sleep):
     return img
 
 
+def _note_panel(img):
+    """Report the current floor (green button) to the floor tracker."""
+    try:
+        from features import detect_floor
+        detect_floor.note_panel(img)
+    except Exception:
+        pass
+
+
+def _note_move(floor):
+    try:
+        from features import detect_floor
+        detect_floor.note(floor, "move")
+    except Exception:
+        pass
+
+
 def _mark_world1_done(log):
     """World 1 done: floor 42 reached (owner 2026-12-03: clearing it is
     optional). Logged once per run with the minutes since the prestige
@@ -454,8 +472,10 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
     min_floor. Returns (result, target or None)."""
     global _parked_floor, _sign_looked
     _sign_looked = time.time()
-    if _open_panel(screen, tap, sleep) is None:
+    opened = _open_panel(screen, tap, sleep)
+    if opened is None:
         return "floor panel did not open", None
+    _note_panel(opened)
     tap(*WORLD1_TAB)
     sleep(0.8)
     img = screen()
@@ -473,6 +493,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
     tap(*floor_button(target))
     sleep(1.5)
     _parked_floor = target
+    _note_move(target)
     log(f"[FLOORS] {reason} -> moved to star floor {target} (signs on {floors})")
     return f"moved to floor {target}", target
 

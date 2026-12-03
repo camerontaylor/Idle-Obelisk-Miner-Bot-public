@@ -113,6 +113,19 @@ def build_state_dict():
                 "next_check_remaining": max(0, int(getattr(state, 'detect_level_next_check_ts', 0.0) - now)),
                 "last_error": getattr(state, 'detect_level_last_error', ""),
             },
+            "detect_floor": {
+                "enabled": getattr(state, 'detect_floor_enabled', True),
+                "current": getattr(state, 'current_floor', None),
+                "stale": bool(getattr(state, 'current_floor_stale', False)),
+                "source": getattr(state, 'current_floor_source', ""),
+                "profiles": int(getattr(state, 'detect_floor_profiles', 0)),
+                "last_age": (int(now - getattr(state, 'current_floor_ts', 0.0))
+                             if getattr(state, 'current_floor_ts', 0.0) > 0 else None),
+                "next_check_ts": float(getattr(state, 'detect_floor_next_check_ts', 0.0)),
+                "next_check_remaining": max(0, int(getattr(state, 'detect_floor_next_check_ts', 0.0) - now)),
+                "last_match": getattr(state, 'detect_floor_last_match', ""),
+                "last_error": getattr(state, 'detect_floor_last_error', ""),
+            },
             "automation_paused": bool(getattr(state, 'automation_paused', False)),
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),

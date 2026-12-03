@@ -55,6 +55,7 @@ def settings_get():
                 "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
                 "workflows_enabled": getattr(s, "WORKFLOWS_ENABLED_DEFAULT", False),
                 "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
+                "detect_floor_enabled": getattr(s, "DETECT_FLOOR_ENABLED", True),
                 "STAR_CATCHER_ENABLED": s.STAR_CATCHER_ENABLED,
             },
             "detect_level": {
@@ -64,6 +65,15 @@ def settings_get():
                 "DETECT_LEVEL_CACHE_MAX_AGE_S": getattr(s, "DETECT_LEVEL_CACHE_MAX_AGE_S", 15.0),
                 "DETECT_LEVEL_NMS_MIN_DX_PX": getattr(s, "DETECT_LEVEL_NMS_MIN_DX_PX", 8),
                 "DETECT_LEVEL_LOG_LEVEL": getattr(s, "DETECT_LEVEL_LOG_LEVEL", "FULL"),
+            },
+            "detect_floor": {
+                "DETECT_FLOOR_ROI": list(getattr(s, "DETECT_FLOOR_ROI", (150, 250, 790, 1040))),
+                "DETECT_FLOOR_INTERVAL_S": getattr(s, "DETECT_FLOOR_INTERVAL_S", 10.0),
+                "DETECT_FLOOR_MAX_DIST": getattr(s, "DETECT_FLOOR_MAX_DIST", 0.35),
+                "DETECT_FLOOR_MARGIN": getattr(s, "DETECT_FLOOR_MARGIN", 0.05),
+                "DETECT_FLOOR_CACHE_MAX_AGE_S": getattr(s, "DETECT_FLOOR_CACHE_MAX_AGE_S", 10.0),
+                "DETECT_FLOOR_LEARN": getattr(s, "DETECT_FLOOR_LEARN", True),
+                "DETECT_FLOOR_LOG_LEVEL": getattr(s, "DETECT_FLOOR_LOG_LEVEL", "TXT"),
             },
             "workflows": {
                 "WF_INTERVAL_VARIANCE_PCT": getattr(s, "WF_INTERVAL_VARIANCE_PCT", 15.0),

@@ -57,6 +57,7 @@ def run():
     state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     state.workflows_master_enabled = bool(getattr(_settings_mod, "WORKFLOWS_ENABLED_DEFAULT", False))
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
+    state.detect_floor_enabled = bool(getattr(_settings_mod, "DETECT_FLOOR_ENABLED", True))
     state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
     state.gem_statistics_enabled = _settings_mod.GEM_STATISTICS_ENABLED_DEFAULT
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
@@ -68,6 +69,7 @@ def run():
     from features import notices as notices_feature
     from features import workflows as workflows_feature
     from features import detect_level as detect_level_feature
+    from features import detect_floor as detect_floor_feature
     from features import smart_craft as smart_craft_feature
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
@@ -79,6 +81,7 @@ def run():
     notices_feature.start()
     workflows_feature.start()
     detect_level_feature.start()
+    detect_floor_feature.start()
     smart_craft_feature.start()
     floor_auto_feature.start()
     items_feature.start()
@@ -114,6 +117,10 @@ def run():
             detect_level_feature.toggle()
         elif c == "detect_level_now":
             detect_level_feature.trigger_now()
+        elif c == "detect_floor_toggle":
+            detect_floor_feature.toggle()
+        elif c == "detect_floor_now":
+            detect_floor_feature.trigger_now()
         elif c == "auto_global":
             workflows_feature.toggle_master()
         elif c == "automation_pause_toggle":

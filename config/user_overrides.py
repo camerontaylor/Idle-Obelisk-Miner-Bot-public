@@ -289,6 +289,8 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         settings_globals["WORKFLOWS_ENABLED_DEFAULT"] = bool(sd["workflows_enabled"])
     if "detect_level_enabled" in sd:
         settings_globals["DETECT_LEVEL_ENABLED"] = bool(sd["detect_level_enabled"])
+    if "detect_floor_enabled" in sd:
+        settings_globals["DETECT_FLOOR_ENABLED"] = bool(sd["detect_floor_enabled"])
 
     dl = overrides.get("detect_level", {})
     _dl_keys = (
@@ -303,6 +305,19 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if k in dl:
             v = dl[k]
             if k == "DETECT_LEVEL_ROI" and isinstance(v, list):
+                try:
+                    v = tuple(int(x) for x in v)
+                except Exception:
+                    continue
+            settings_globals[k] = v
+
+    df = overrides.get("detect_floor", {})
+    for k in ("DETECT_FLOOR_ROI", "DETECT_FLOOR_INTERVAL_S", "DETECT_FLOOR_MAX_DIST",
+              "DETECT_FLOOR_MARGIN", "DETECT_FLOOR_CACHE_MAX_AGE_S", "DETECT_FLOOR_LEARN",
+              "DETECT_FLOOR_LOG_LEVEL"):
+        if k in df:
+            v = df[k]
+            if k == "DETECT_FLOOR_ROI" and isinstance(v, list):
                 try:
                     v = tuple(int(x) for x in v)
                 except Exception:

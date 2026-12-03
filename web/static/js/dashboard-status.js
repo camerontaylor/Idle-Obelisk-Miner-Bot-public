@@ -142,6 +142,27 @@ function updateStatus(d) {
     }
   }
 
+  /* Floor tile (features/detect_floor.py) */
+  const df = d.detect_floor||{};
+  const flVal = document.getElementById('s-floor-val');
+  if(flVal && document.getElementById('s-floor-next')){
+    const age = (typeof df.last_age === 'number') ? df.last_age : null;
+    const how = df.source ? `${df.source}${age!=null?', '+fmtSec(age)+' ago':''}` : '';
+    const profiles = `${df.profiles||0} floor profile(s)`;
+    if(!df.enabled){
+      setStatusMarkup(flVal, `<span style="color:var(--text-dim)">disabled</span>`);
+      updateScanCountdown('s-floor-next',df);
+    } else if(df.current==null){
+      setStatusMarkup(flVal, `<span style="color:var(--text-dim)">&#x2014;</span>`);
+      updateScanCountdown('s-floor-next',df,{detail:df.last_error||('Floor not known yet; '+profiles)});
+    } else {
+      const color = df.stale ? 'var(--yellow)' : 'var(--green)';
+      setStatusMarkup(flVal, `<span style="color:${color}">${df.current}${df.stale?'?':''}</span>`);
+      updateScanCountdown('s-floor-next',df,{detail:(df.stale?'Stale: the mine no longer matches this floor. ':'')+how+'; '+profiles+(df.last_match?'; '+df.last_match:'')});
+    }
+    flVal.className = 'stat-value';
+  }
+
   /* Lootbug tile */
   const lb = d.lootbug||{};
   const lbVal = document.getElementById('s-lootbug-val');

@@ -64,6 +64,17 @@ detect_level_next_check_ts = 0.0
 detect_level_digits_loaded = 0       # count of digit_*_tpl.png templates discovered
 detect_level_last_error = ""         # last failure reason (for UI tooltip)
 
+# --- Detect Floor (features/detect_floor.py) ---
+detect_floor_enabled = True
+current_floor = None                 # int or None when unknown
+current_floor_ts = 0.0               # unix ts of the last confirmation (event or look)
+current_floor_source = ""            # panel | move | prestige | look | restored
+current_floor_stale = False          # the picture stopped matching; value may be off
+detect_floor_next_check_ts = 0.0
+detect_floor_profiles = 0            # floors with a stored visual profile
+detect_floor_last_match = ""         # last visual match summary (UI tooltip)
+detect_floor_last_error = ""
+
 # ========= Lootbug feature =========
 lootbug_enabled = False
 lootbug_clicked_count = 0            # number of successful lootbug clicks

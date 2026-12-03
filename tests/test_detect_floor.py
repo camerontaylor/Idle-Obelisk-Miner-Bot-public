@@ -1,0 +1,217 @@
+"""Floor tracking (features/detect_floor.py): events, persistence, profile
+matching on real frames, and the floor_* workflow conditions."""
+from pathlib import Path
+import json
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+import config.settings as s
+from features import detect_floor as df
+from features import workflows
+
+DATA = Path(__file__).parent / "data"
+FLOOR6 = DATA / "floors" / "mine_floor6_no_sign.png"        # Magma zone, floor 6
+FLOOR44 = DATA / "floors" / "mine_deepest_floor.png"         # Deep Sea, floor 44 (box 234)
+
+
+def _img(path):
+    img = cv2.imread(str(path))
+    assert img is not None, path
+    return img
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.img_dir = tempfile.TemporaryDirectory()
+        self.patches = [patch.object(s, "TEMP_DIR", Path(self.tmp.name)),
+                        patch.object(s, "IMG_DIR", Path(self.img_dir.name)),
+                        patch.object(df, "bot_log", lambda *a, **k: None)]
+        for p in self.patches:
+            p.start()
+        self.saved = {k: getattr(state, k) for k in (
+            "current_floor", "current_floor_ts", "current_floor_source", "current_floor_stale",
+            "detect_floor_profiles", "detect_floor_last_match")}
+        state.current_floor = None
+        state.current_floor_stale = False
+        state.current_floor_source = ""
+        df._profiles, df._shipped, df._learned = {}, {}, {}
+        df._pending = df._candidate = None
+        df._misses = 0
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        for k, v in self.saved.items():
+            setattr(state, k, v)
+        df._profiles, df._shipped, df._learned = {}, {}, {}
+        df._pending = df._candidate = None
+        self.tmp.cleanup()
+        self.img_dir.cleanup()
+
+
+class EventTests(Base):
+    def test_note_publishes_persists_and_restores_as_stale(self):
+        with patch("features.metrics.record"):
+            df.note(17, "move")
+        self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
+                         (17, "move", False))
+        self.assertEqual(df.known_floor(), 17)
+        self.assertIsNotNone(df._pending)       # a sample follows after the banner
+        saved = json.loads((Path(self.tmp.name) / "floor_state.json").read_text())
+        self.assertEqual(saved["floor"], 17)
+        state.current_floor = None
+        self.assertEqual(df.restore_after_restart(), 17)
+        self.assertTrue(state.current_floor_stale)
+        self.assertIsNone(df.known_floor())    # stale: conditions stay false
+
+    def test_prestige_sets_floor_one_without_a_sample(self):
+        with patch("features.metrics.record"):
+            df.reset_after_prestige()
+        self.assertEqual(state.current_floor, 1)
+        self.assertIsNone(df._pending)
+
+    def test_bad_values_are_ignored(self):
+        for value in (None, "x", 0, -3, 10000):
+            df.note(value, "panel")
+        self.assertIsNone(state.current_floor)
+
+    def test_note_panel_reads_the_green_button(self):
+        with patch("features.metrics.record"):
+            self.assertEqual(df.note_panel(_img(DATA / "targets" / "floor_panel_on_9.png")), 9)
+            self.assertEqual(state.current_floor, 9)
+            self.assertEqual(df.note_panel(_img(DATA / "floors" / "floor_panel_world2_current_44.png")), 44)
+            self.assertEqual(state.current_floor, 44)
+        self.assertIsNone(df.note_panel(None))
+
+    def test_a_mine_frame_with_the_event_is_learned_at_once(self):
+        with patch("features.metrics.record"):
+            df.note(6, "panel", img=_img(FLOOR6))
+        self.assertIsNone(df._pending)
+        self.assertEqual(list(df._profiles), [6])
+        self.assertEqual(len(list((Path(self.tmp.name) / "floor_samples").glob("f006_*.png"))), 1)
+        df._profiles, df._learned = {}, {}
+        self.assertEqual(df.load_profiles(), 1)  # persisted in temp/floor_profiles.json
+
+
+class MatchTests(Base):
+    def setUp(self):
+        super().setUp()
+        with patch("features.metrics.record"):
+            df.learn(6, _img(FLOOR6))
+            df.learn(44, _img(FLOOR44))
+
+    def test_real_frames_match_their_own_floor(self):
+        for path, floor in ((FLOOR6, 6), (FLOOR44, 44)):
+            sig = df.signature(df.crop(_img(path)))
+            self.assertEqual(df.match(sig)[0][1], floor)
+            self.assertEqual(df.judge(sig, None)[:2], ("change", floor))
+            self.assertEqual(df.judge(sig, floor)[:2], ("confirm", floor))
+
+    def test_shifted_frame_still_matches(self):
+        img = np.roll(_img(FLOOR6), 40, axis=0)    # rocks move, the zone stays
+        sig = df.signature(df.crop(img))
+        self.assertEqual(df.match(sig)[0][1], 6)
+
+    def test_samples_are_capped_per_floor(self):
+        for _ in range(df.SAMPLES_PER_FLOOR + 3):
+            df.learn(6, _img(FLOOR6))
+        self.assertEqual(len(df._learned[6]), df.SAMPLES_PER_FLOOR)
+        self.assertLessEqual(len(list((Path(self.tmp.name) / "floor_samples").glob("f006_*.png"))),
+                             df.SAMPLES_PER_FLOOR)
+
+    def test_shipped_profiles_merge_with_learned_ones(self):
+        shipped = Path(self.img_dir.name) / "floors" / "profiles.json"
+        shipped.parent.mkdir(parents=True)
+        sig = df.signature(df.crop(_img(FLOOR44)))
+        shipped.write_text(json.dumps(df.profiles_json({43: [sig]})))
+        self.assertEqual(df.load_profiles(), 3)
+        stale = df.profiles_json({1: [sig]})
+        stale["signature"] = "old"
+        shipped.write_text(json.dumps(stale))
+        self.assertEqual(df.load_profiles(), 2)  # another signature version is ignored
+
+    def test_rebuild_from_samples(self):
+        (Path(self.tmp.name) / "floor_profiles.json").unlink()
+        self.assertEqual(df.rebuild_learned_from_samples(), 2)
+        self.assertEqual(sorted(df._profiles), [6, 44])
+
+
+class LookTests(Base):
+    """_look() decisions on synthetic one-hot signatures."""
+    def _sig(self, bin_):
+        v = np.zeros(240, np.float32)
+        v[bin_] = 1.0
+        return v
+
+    def setUp(self):
+        super().setUp()
+        df._profiles = {10: [self._sig(0)], 11: [self._sig(1)], 20: [self._sig(2)]}
+        self.next_sig = None
+        self.p = [patch.object(df, "crop", lambda img: img),
+                  patch.object(df, "signature", lambda img: self.next_sig),
+                  patch("features.metrics.record")]
+        for p in self.p:
+            p.start()
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        super().tearDown()
+
+    def look(self, bin_):
+        self.next_sig = self._sig(bin_)
+        return df._look(object())
+
+    def test_next_floor_down_is_taken_on_the_first_look(self):
+        df.note(10, "panel")
+        self.assertEqual(self.look(1), "change")
+        self.assertEqual((state.current_floor, state.current_floor_source), (11, "look"))
+
+    def test_a_jump_needs_two_looks(self):
+        df.note(10, "panel")
+        self.assertEqual(self.look(2), "candidate")
+        self.assertEqual(state.current_floor, 10)
+        self.assertEqual(self.look(2), "change")
+        self.assertEqual(state.current_floor, 20)
+
+    def test_unknown_picture_marks_the_floor_stale_after_two_looks(self):
+        df.note(10, "panel")
+        self.assertEqual(self.look(5), "unsure")
+        self.assertFalse(state.current_floor_stale)
+        self.look(5)
+        self.assertTrue(state.current_floor_stale)
+        self.assertEqual(state.current_floor, 10)   # kept, but not trusted
+        self.assertEqual(self.look(0), "confirm")
+        self.assertFalse(state.current_floor_stale)
+
+    def test_floor_without_profile_is_never_marked_stale(self):
+        df.note(30, "panel")
+        self.look(5)
+        self.look(5)
+        self.assertFalse(state.current_floor_stale)
+
+
+class ConditionTests(Base):
+    def cond(self, kind, value):
+        return workflows._eval_condition({"kind": kind, "value": value}, {}, True, "false")
+
+    def test_floor_conditions(self):
+        self.assertEqual(self.cond("floor_gte", 1), (False, False))     # unknown
+        with patch("features.metrics.record"):
+            df.note(40, "move")
+        self.assertEqual(self.cond("floor_eq", 40), (True, False))
+        self.assertEqual(self.cond("floor_gte", 41), (False, False))
+        self.assertEqual(self.cond("floor_lte", 40), (True, False))
+        self.assertEqual(self.cond("floor_eq", "x"), (False, False))
+        state.current_floor_stale = True
+        self.assertEqual(self.cond("floor_eq", 40), (False, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

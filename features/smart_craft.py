@@ -1444,6 +1444,11 @@ def _open_floor_panel():
     floors = read_floor_panel(img)
     if sum(kind == "green" for kind in floors.values()) != 1:
         raise _Abort(f"floor panel unreadable ({len(floors)} button(s), current floor unclear)")
+    try:
+        from features import detect_floor
+        detect_floor.note(current_floor_from(floors), "panel")
+    except Exception:
+        pass
     return img, floors
 
 

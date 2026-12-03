@@ -39,6 +39,15 @@ const FIELD_HINTS={
   'DETECT_LEVEL_CACHE_MAX_AGE_S':'reuse any recent cached screenshot younger than this (sec) before pulling fresh',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'min horizontal gap between accepted digit centers (prevents stacked matches)',
   'DETECT_LEVEL_LOG_LEVEL':'FULL | TXT | UI',
+  'detect_floor_enabled':'auto-start floor tracking on bot launch (required by workflow floor_* if-conditions)',
+  /* detect_floor */
+  'DETECT_FLOOR_ROI':'x1,y1,x2,y2 play area compared with the floor profiles (avoid HUD, buff column and bomb panel)',
+  'DETECT_FLOOR_INTERVAL_S':'seconds between looks at the mine',
+  'DETECT_FLOOR_MAX_DIST':'0.0-1.0 histogram distance a floor profile may have and still match',
+  'DETECT_FLOOR_MARGIN':'0.0-1.0 how much further the next floor must be for a confident match',
+  'DETECT_FLOOR_CACHE_MAX_AGE_S':'reuse any cached screenshot younger than this (sec) before capturing',
+  'DETECT_FLOOR_LEARN':'save a mine sample after every Floor Select read or floor tap (learns profiles in temp/)',
+  'DETECT_FLOOR_LOG_LEVEL':'FULL | TXT | UI',
   /* workflows */
   'WF_INTERVAL_VARIANCE_PCT':'global +/- variance applied to each WF interval (per-WF override possible)',
   'WORKFLOWS_TAP_JITTER_PX':'default jitter for tap_roi/tap_xy when step omits it',
@@ -214,6 +223,7 @@ const FIELD_UNITS={
   'LOOTBUG_INTERVAL_VARIANCE_PCT':'%',
   'DETECT_LEVEL_INTERVAL_S':'s','DETECT_LEVEL_CACHE_MAX_AGE_S':'s',
   'DETECT_LEVEL_NMS_MIN_DX_PX':'px',
+  'DETECT_FLOOR_INTERVAL_S':'s','DETECT_FLOOR_CACHE_MAX_AGE_S':'s',
   'LOOTBUG_SCREEN_REUSE_AGE_S':'s','LOOTBUG_POST_CLICK_DELAY_S':'s',
   'LOOTBUG_TAP_JITTER_PX':'px',
   /* smart craft */
@@ -243,6 +253,7 @@ const SECTION_NOTES={
   'smart_craft':'<b>Smart Craft</b>: opens Upgrades, scrolls through the list and reads each buyable upgrade that costs bars (bar icon + have/need). Per bar type the target is the sum of all needs. On the Craft page it presses that bar\'s Craft button in batches, verifying the bar count with a fresh screenshot after each batch; it stops at the target, when ore runs out, or when a batch shows no progress. Then (optional) it taps Buy on each affordable bar-cost upgrade, verifying every purchase on a fresh screenshot, and closes the menu. The in-game Buy All button (first tap arms it, second tap buys every affordable upgrade) is never tapped. Numbers that cannot be read with certainty are skipped, never guessed. Templates live in <code>images/smart_craft/</code>; layout targets 900x1600 portrait, English UI. Bars are never sold. Auto-start is configured under Startup Defaults. Settings require a bot restart.',
   'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Master "Auto WF" toggle pauses all scheduling and blocks manual triggers. Per-WF intervals get a global variance (set here) plus optional per-WF override.',
   'detect_level':'<b>Detect Level</b>: periodically scans <b>ROI</b> for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
+  'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.json</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 
 function loadSettings(){fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data)}).catch(()=>{})}
