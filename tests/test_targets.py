@@ -270,3 +270,84 @@ class TargetFlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FarmPulseTest(unittest.TestCase):
+    """While farming, auto-fire is pulsed: one Transmuter and one Plenty per
+    check instead of ~1.3 charges/s (owner: one per rock set applies)."""
+
+    def setUp(self):
+        self.af_on = True
+        self.taps = []
+        self.slot = None
+        self.counts = {"plenty": 1234, "transmuter": 600, "exp": 300}
+        floors._last_pulse = 0.0
+        floors._applied = None
+
+    def _found(self, _gray, tpl, _roi, _thr):
+        hit = {"found": True, "cx": 121, "cy": 1075, "score": 1.0}
+        miss = {"found": False, "score": 0.1}
+        if tpl == floors.AF_STOP:
+            return hit if self.af_on else miss
+        if tpl == floors.AF_AUTO:
+            return miss if self.af_on else hit
+        if tpl in (floors.EXP_BOMB, floors.HUD_UP):
+            return {"found": True, "cx": 412, "cy": 1231, "score": 1.0}
+        return miss            # bomb panel already open
+
+    def _tap(self, x, y):
+        self.taps.append((x, y))
+        if (x, y) == (121, 1075):
+            self.af_on = not self.af_on
+            if self.af_on and self.slot:
+                self.counts[self.slot] -= 1          # one charge per short pulse
+        for name, xy in floors.AF_BOMBS.items():
+            if (x, y) == xy and not self.af_on:
+                self.slot = name
+
+    def _run(self):
+        frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
+        logs = []
+        with mock.patch.object(floors, "_found", side_effect=self._found), \
+                mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]):
+            result = floors.farm_pulse(lambda: frame, self._tap, lambda _s: None, logs.append, 44)
+        return result, logs
+
+    def test_pulse_fires_one_of_each_and_leaves_auto_fire_off(self):
+        result, logs = self._run()
+        self.assertEqual(result, "farm pulse: transmuter, plenty")
+        self.assertFalse(self.af_on)
+        self.assertEqual((self.counts["transmuter"], self.counts["plenty"]), (599, 1233))
+        self.assertIn("farm pulse: Transmuter Bomb + Bomb of Plenty fired once", logs[0])
+        self.assertEqual(floors._applied, "pulse")
+
+    def test_not_due_only_keeps_auto_fire_off(self):
+        self._run()
+        self.taps.clear()
+        self.af_on = True                      # something switched it back on
+        result, _logs = self._run()
+        self.assertEqual(result, "auto-fire switched off (farm pulse mode)")
+        self.assertFalse(self.af_on)
+        self.assertEqual(self.taps, [(121, 1075)])
+        self.af_on = False
+        self.assertEqual(self._run()[0], "farm pulse not due")
+
+    def test_empty_bomb_is_skipped(self):
+        self.counts["transmuter"] = 0
+        result, _logs = self._run()
+        self.assertEqual(result, "farm pulse: plenty")
+        self.assertEqual(self.counts["plenty"], 1233)
+
+    def test_manage_autofire_hands_farming_to_the_pulse(self):
+        state.target_floor = 44
+        try:
+            with mock.patch.object(floors, "farm_pulse", return_value="farm pulse: transmuter, plenty") as pulse, \
+                    mock.patch.object(floors, "_found", side_effect=self._found), \
+                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]), \
+                    mock.patch.object(floors, "_world1_done", True):
+                frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
+                out = floors.manage_autofire(lambda: frame, self._tap, lambda _s: None, lambda _m: None)
+            self.assertEqual(out, "farm pulse: transmuter, plenty")
+            pulse.assert_called_once()
+        finally:
+            state.target_floor = None

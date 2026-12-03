@@ -80,6 +80,16 @@ MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
 
 _applied = None        # bomb this bot put on auto-fire (None = unknown)
+# Farming a targeted upgrade (owner 2026-12-03 23:10: only one Plenty / Exp /
+# Transmuter applies per rock set, more are wasted). The game's auto-fire
+# fires about 1.3 charges/s (measured 23:07 on floor 44, Transmuter 599 ->
+# 514 in 60 s) while a floor-44 rock set lasts minutes, so it emptied the
+# Transmuter bank in ~10 min. Instead, auto-fire stays off and each check
+# switches it on for FARM_PULSE_ON_S per bomb: one charge each (0.3 s and
+# 1.5 s both fired exactly one, 2026-12-03).
+FARM_PULSE_ON_S = 0.6
+FARM_PULSE_EVERY_S = 50.0
+_last_pulse = 0.0
 _max_floor = None      # deepest floor reached in this run (floor panel)
 _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
@@ -335,13 +345,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs)
     if farming:
-        # Targeted upgrade (features/targets.py): Transmuter (bars), else Plenty.
-        floor = farming
-        want = "farm"
-        if _applied in EARLY_BOMBS:
-            left = _bomb_count(img, _applied) if exp_count is not None else None
-            if left is None or left > 0:
-                want = _applied
+        # Targeted upgrade (features/targets.py): one Transmuter (bars) and
+        # one Plenty (ores) per check instead of continuous auto-fire.
+        return farm_pulse(screen, tap, sleep, log, farming)
     if exp_count is not None:
         _last_exp_count = exp_count
     if want is None:
@@ -374,9 +380,6 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
             want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
-        elif want == "farm":
-            counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
-            want = "plenty" if counts["transmuter"] == 0 and counts["plenty"] else "transmuter"
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
@@ -407,7 +410,6 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if ok:
             _applied = want
             why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp"
-                   else f"farming floor {farming} for a target, charges {counts}" if farming
                    else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
@@ -420,6 +422,82 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 if m["found"]:
                     tap(m["cx"], m["cy"])
                     sleep(0.4)
+
+
+def farm_pulse(screen, tap, sleep, log, farming):
+    """While farming a target: keep the game's auto-fire off and, at most
+    every FARM_PULSE_EVERY_S, fire one Transmuter and one Plenty by switching
+    auto-fire on for FARM_PULSE_ON_S each (the slot follows the selected
+    bomb while auto-fire is off). Returns a short result."""
+    global _applied, _last_pulse
+    img = screen()
+    if img is None:
+        return "no screenshot"
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    due = time.time() - _last_pulse >= FARM_PULSE_EVERY_S
+    stop = _found(gray, AF_STOP, AF_ROI, 0.85)
+    if not due and not stop["found"]:
+        return "farm pulse not due"
+    opened = False
+    closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+    if closed["found"]:
+        tap(closed["cx"], closed["cy"])
+        sleep(1.0)
+        opened = True
+    try:
+        img = screen()
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+        if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+            return "bomb panel not visible"
+        if not _auto_fire_off(screen, tap, sleep):
+            return "auto-fire switch off not confirmed"
+        _applied = "pulse"
+        if not due:
+            return "auto-fire switched off (farm pulse mode)"
+        counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
+        fired = []
+        for name in ("transmuter", "plenty"):
+            if counts[name] == 0:
+                continue
+            tap(*AF_BOMBS[name])
+            sleep(0.6)
+            img = screen()
+            auto = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_AUTO, AF_ROI, 0.85) if img is not None else None
+            if not auto or not auto["found"]:
+                continue
+            tap(auto["cx"], auto["cy"])
+            sleep(FARM_PULSE_ON_S)
+            if not _auto_fire_off(screen, tap, sleep):
+                log(f"[FLOORS] farm pulse: auto-fire did not switch off after {AF_NAMES[name]}")
+                return "auto-fire switch off not confirmed"
+            fired.append(name)
+        _last_pulse = time.time()
+        if fired:
+            log(f"[FLOORS] farm pulse: {' + '.join(AF_NAMES[n] for n in fired)} fired once "
+                f"(floor {farming}, charges before {counts})")
+        return f"farm pulse: {', '.join(fired) or 'no charges'}"
+    finally:
+        if opened:
+            img = screen()
+            if img is not None:
+                m = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
+                if m["found"]:
+                    tap(m["cx"], m["cy"])
+                    sleep(0.4)
+
+
+def _auto_fire_off(screen, tap, sleep):
+    """Tap Stop while it shows (up to twice); True once auto-fire is off."""
+    for _ in range(3):
+        img = screen()
+        if img is None:
+            return False
+        stop = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)
+        if not stop["found"]:
+            return True
+        tap(stop["cx"], stop["cy"])
+        sleep(0.7)
+    return False
 
 
 def _open_panel(screen, tap, sleep):

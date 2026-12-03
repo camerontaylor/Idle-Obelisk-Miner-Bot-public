@@ -263,6 +263,16 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
 
 ### Bombs
+- Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
+  rock set ("level"); more are wasted.
+- The game's auto-fire is not slow. With charges in stock it spent about
+  1.3 Transmuter charges/s (599 -> 514 in 60 s, 23:07). Switching it on for
+  0.3 s or 1.5 s fires exactly one charge, and the counter updates about
+  1 s later. Its Stop/Auto button is at (121,1075).
+- Plenty and the Megabomb were both capped at 1234 at 23:05 (yellow counts).
+  The Transmuter's recharge timer showed 5:20.
+- Floor 44 rock sets last more than 2 min (rocks need super crits for Lapis,
+  and Quartz takes -50% damage).
 - World 2 account on saturn (2026-12-03): 12 bombs in two rows, positions,
   Fire All and the effect of each chain bomb in [AUTOPLAY.md](AUTOPLAY.md)
   (Bomb panel). The game's auto-fire (green Stop) fires only the bomb in its
@@ -365,7 +375,9 @@ Pitfalls:
   27 of the 22:39 sweep, with the bot paused). Unidentified: a star caught by
   auto-catch, or a super star? `[CATCH] rainbow burst` lines record when it
   happens. It is NOT a rainbow floor, but the Rainbow-Floor Bombs
-  `rainbow_check` fires on it.
+  `rainbow_check` fires on it. It is not the Transmuter's effect either: it
+  kept appearing every 1-2 min on floor 44 after auto-fire was switched off
+  (23:12-23:14).
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.

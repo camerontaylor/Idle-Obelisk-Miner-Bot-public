@@ -47,6 +47,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: live banner hit rate with the Stars worker's frames, look
   decisions on Space floors during a climb, floors 45+ (no profiles yet).
 
+### Farming: pulse the resource bombs instead of continuous auto-fire
+- Problem: the Deepsea target farmed floor 44 with Transmuter on the game's
+  auto-fire. Measured at 23:07, auto-fire spends about 1.3 charges/s:
+  Transmuter went 599 -> 514 in 60 s, and was empty at about 23:12. The
+  owner says only one Plenty, Exp or Transmuter applies per rock set. A
+  floor-44 rock set lasts more than 2 min (rock positions sampled every 5 s,
+  23:08-23:11), so nearly every charge was wasted. Meanwhile Plenty sat at
+  its cap (1234), wasting its recharge.
+- Measured (bot paused, 23:12): switching auto-fire on for 0.3 s or 1.5 s
+  fires exactly one charge. The counter updates about 1 s later.
+- Change: `floors.manage_autofire` hands farming to the new `farm_pulse`.
+  Auto-fire stays off. About every 50 s (each `floor_manager` check) it
+  selects Transmuter and then Plenty, switching auto-fire on for 0.6 s each.
+  Each pulse is confirmed by Stop disappearing (it retries the Stop tap), and
+  a bomb with 0 charges is skipped. Log:
+  `[FLOORS] farm pulse: Transmuter Bomb + Bomb of Plenty fired once (floor N, charges before {...})`.
+  After the farm ends, the normal auto-fire logic takes over again.
+- Yield before the change: Lapis 819k -> 2.30m and Quartz 14k -> 691k from
+  22:32 to 23:00, about 53k and 24k a minute. At that rate the 85.2m costs
+  would take about 26 h and 58 h. The rate with one-per-set bombs is still
+  to be measured.
+- Tests: `tests/test_targets.py` FarmPulseTest, a fake auto-fire switch
+  covering the pulse, the not-due case and an empty bomb. Full suite: 510 OK.
+
 ### Star catcher: constant-velocity matching (space floors); super-star logger
 - Problem (owner, 22:30): on floor 30 (Space, the background scrolls) one star
   was caught and three were missed. The saved near-miss frames (22:20-22:28)
