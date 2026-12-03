@@ -52,7 +52,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   is now 1061 per bomb.
 - `min_charges` 1700 for the queued Deepsea target and as the default for
   new target steps (executor, editor). The armed Gild is unchanged.
+
 ### Triggered workflows and the Watchers section (watchers proposal, stages 1 and 2)
+- Merged into saturn-autoplay (d393b29) and deployed 21:43 after the Gild.
+  First checks: no errors; `/api/state` marks auto_prestige, floor_manager
+  and target_upgrade `display: watch`; first hit `[WATCH] floor_manager: hit
+  (auto-fire switched to exp); 1 today` matches the workflow's action. Still
+  to see: a Founders follow-up `trigger ... ran after Ns wait` line, a
+  prestige hit, the dashboard card itself, one day of wait/lateness data.
 - Branch `watchers-impl` (on top of the reviewed proposal): `a853073`
   (stage 1), `be1f143` (stage 2), `a5da70c` and `d0ebf7c` (lateness record), plus this
   docs commit. Not merged into `saturn-autoplay` and not deployed yet.
