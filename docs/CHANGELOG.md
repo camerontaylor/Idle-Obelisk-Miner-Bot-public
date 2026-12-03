@@ -12,6 +12,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### ROOT CAUSE of the poor runs (02:54-05:05): the G.Rainbow drone pause froze mining
+- Poor runs went on after the floor-Auto fix (04:29 level 55, 04:40 level 67, 04:51
+  level 71). Live at 05:00: floor 9, floor Auto on, but the mine field had 0
+  changed pixels over 2-6 s. No miner was visible, static rainbow stars
+  covered the floor, and only gold and XP crept up. Dismissing an "Event
+  Buddy" popup changed nothing.
+- Test (bot paused, 05:05): `drone_pause.set_mode('off')` (it was
+  `grainbow`). Within 3 s the mine moved (36285 px changed), the rainbow
+  overlay went, the rocks-to-unlock counter fell 14 -> 11, and the level went
+  61 -> 62.
+- So the "Drones Paused on G.Rainbow Floors" mode I set at 00:15 paused the
+  drones, and with them all rock damage, on floors the game counts as Golden
+  Rainbow. The floor never cleared (owner: only a floor clear or a manual tap
+  ends the pause), and each run stalled until `prestige_check` fired on "no
+  level-up". The bot never reacted: the pause button's icon does not change
+  during an active pause (classify stayed `grainbow`, distance 0.0).
+- Corrections to earlier notes: the static rainbow stars over a paused floor are
+  most likely the Rainbow floor's own look, so some "rainbow bursts" and
+  "rainbow for Ns" lines were probably Rainbow floors, not a drone shower. Such
+  floors seem far more frequent than the wiki suggests (unverified).
+- State now: drone pause mode **off** (05:05). The floor-Auto changes were real
+  fixes but not the main cause.
+- Not built yet (owner to decide): a safe Grainbow release. Detect the active
+  pause as a mine field with no motion for a few seconds while a pause mode is
+  set, fire Transmuter + Plenty, then release with the manual tap (target
+  unknown). Until then the mode stays off.
+
 ### Floor tracking: false "unusual banner" flags explained
 - Automator review of the first three `_UNUSUAL` frames: none is a special
   floor. Two (floor 6, 03:51 and 04:22) carry a black bomb-rotation

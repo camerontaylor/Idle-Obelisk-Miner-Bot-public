@@ -394,6 +394,12 @@ Pitfalls:
   (cycled and restored 2026-12-04 ~00:10, bot paused). The tap that switched it
   produced the diagonal rainbow-star shower at once. So the shower is most
   likely this drone flying across, and "II" means "running, tap to pause".
+- **WARNING (2026-12-04 05:05):** with a drone pause mode on, an active pause
+  freezes ALL rock damage on this account. The mine field is completely static,
+  the floor never clears, and runs stall (02:54-05:05: prestiges at level 55-71).
+  The pause button's icon does not change while a pause is active. Keep the mode
+  **off** until the bot can release a pause. Static rainbow stars over a frozen
+  floor were seen with the pause active.
 - **Drone pause mode** (bomb panel top bar, flat button at about (493,1073);
   owner 2026-12-04, tooltips need the game's text setting). Each tap cycles
   off (red, play + gold block) -> "Drones Paused on Golden Floors" ->
