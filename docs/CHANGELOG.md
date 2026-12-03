@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Working rules: reply to the owner in English
+- Owner (2026-12-03): the "Communicate with the user in German" line came
+  from upstream; agents on this fork talk to the owner in English. Removed it
+  from AGENTS.md; project files stay English as before.
+- Verified: docs-only change, re-read the Language Policy section.
+
 ### Gild Statue bought; two-tap buy buttons
 - 21:40 all Gild costs met (Obsidian 710m/410m, gems 1694/1300); the bot's
   tap only armed the button (orange, mean BGR 64,133,229), which still

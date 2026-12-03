@@ -4,9 +4,8 @@ These instructions apply to the entire project and our ongoing collaboration.
 
 ## Language Policy
 
-- Communicate with the user in German.
 - Use English throughout the project directory and all project content, including file and directory names, source code, comments, log messages, UI text, tests, documentation, and working instructions such as this file.
-- A German conversation or request does not change the project language. Write and update project files in English unless the user explicitly requests an exception.
+- Write and update project files in English unless the user explicitly requests an exception.
 - Before completing a change, check added or edited project content for compliance with this language policy.
 
 ## Orientation and Documentation
