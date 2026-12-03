@@ -23,6 +23,10 @@ WF dict shape:
                                  action lock (bool, default False). Use only
                                  for tiny defensive WFs (e.g. close-popup-if-
                                  visible). Does NOT preempt another running WF.
+        "display":               None (countdown in the Workflows list) or
+                                 "watch": a check-first workflow shown in the
+                                 Watchers section ("watching every 60 s, last
+                                 hit ..., hits today"), no countdown
         "steps":                 list[step-dict]
     }
 
@@ -48,6 +52,9 @@ Step types (common keys: "type", "_disabled", "sleep_after"):
                                                  min_hue_entropy,
                                                  optional, use_prev_screenshot
     call_workflow    run another workflow     -> target (slug; may be inactive)
+    trigger_workflow queue another workflow   -> target, priority (normal|urgent),
+                     (trigger queue, runs        expires_s (default 600)
+                     after this one)
     hold_and_wiggle  chained swipes in ROI    -> roi, duration_s, step_ms, max_step_px
 """
 from pathlib import Path
@@ -234,6 +241,7 @@ WORKFLOWS = {
     },
     'auto_prestige': {
         'description': 'Prestige once the time since the last level-up exceeds 8% of the run time (2 min minimum), or 5% (90 s) once the final stretch runs (Exp Bomb on the deepest floor or parked on a star floor); biased early because World 1 time is worth more (see features/run_tracker.py)',
+        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -305,6 +313,7 @@ WORKFLOWS = {
     },
     'floor_manager': {
         'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py)',
+        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -322,6 +331,7 @@ WORKFLOWS = {
     },
     'target_upgrade': {
         'description': 'Targeted upgrade: once Plenty+Transmuter charges are banked, hold prestige, farm the bars of one Workshop / Construct Research row on the best floor (Transmuter on auto-fire, pickaxe-only buying) and buy it (features/targets.py, features/ore_map.py)',
+        'display': 'watch',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,

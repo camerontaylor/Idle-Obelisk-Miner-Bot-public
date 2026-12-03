@@ -41,6 +41,9 @@ workflows_running = None
 # slug -> time of that attempt. Long lock holders (Smart Craft) pause for them.
 workflows_waiting = {}
 workflows_waiting_since = {}   # slug -> first busy attempt of the current wait (Smart Craft yield policy)
+# Urgent triggered runs (trigger queue) that wait: Smart Craft yields for them
+# at once, like SMART_CRAFT_YIELD_PRIORITY. Replaced as a whole (frozenset).
+workflows_waiting_urgent = frozenset()
 
 # ========= Feature flags =========
 gem_statistics_enabled = True

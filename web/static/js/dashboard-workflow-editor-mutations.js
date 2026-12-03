@@ -205,6 +205,7 @@ function _defaultStep(type){
   if(type==='read_number')     Object.assign(s, {roi:[0,0,900,1600], key:'value', expect:'store', optional:false, use_prev_screenshot:false});
   if(type==='rainbow_check')   Object.assign(s, {roi:[115,269,813,1041], sat_min:180, val_min:150, min_sat_pixels:40000, min_hue_buckets:5, min_pixels_per_bucket:200, hue_buckets:12, min_hue_entropy:1.5, optional:false, use_prev_screenshot:false});
   if(type==='call_workflow')   Object.assign(s, {target:''});
+  if(type==='trigger_workflow') Object.assign(s, {target:'', priority:'normal', expires_s:600});
   if(type==='event_collect')   Object.assign(s, {hold_ms:500, max_passes:6, max_seconds:45, threshold:0.3, optional:true});
   if(type==='prestige_check')  Object.assign(s, {min_level:50, ratio:0.08, min_run_s:600, min_stall_s:120, max_stall_s:1800, final_ratio:0.05, final_min_stall_s:90});
   if(type==='catch_moving') Object.assign(s, {kind:'stars'});
@@ -251,6 +252,10 @@ function showWorkflowsHelp(e){
     + '<b>Wait</b> &mdash; sleep. <b>Rainbow Check</b>, <b>Hold &amp; Wiggle</b>, '
     + '<b>Call Workflow</b> &mdash; specialised actions. <b>If / ElseIf / Else</b> &mdash; '
     + 'conditional execution (see below).</p>'
+    + '<p><b>Trigger Workflow</b> queues another workflow instead of running it inline: it runs '
+    + 'after the current one, is retried while the lock is busy or the game is down, and expires '
+    + 'after <i>Expires After</i> seconds. <i>urgent</i> makes Smart Craft pause for it. Use '
+    + '<b>Call Workflow</b> when the caller needs the result or the menu it opened.</p>'
     + '<p><b>Count</b> (tap/swipe): repeat the action N times with a configurable interval '
     + '&mdash; useful for dumb-repeat loops that don\'t need their own step each time.</p>'
     + '<p><b>Comment</b> (\u{1F4DD} field on every step): free text, purely for you to keep the '

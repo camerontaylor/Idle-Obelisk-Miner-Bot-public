@@ -238,12 +238,61 @@ function pauseLabel(d){
 
 function setBtn(id,isOn,label){const el=document.getElementById(id);if(!el)return;el.textContent=label;el.classList.toggle('on',!!isOn);el.classList.toggle('off',!isOn)}
 
+/* Trigger queue (stage 1): "on trigger: <source>" in place of the interval,
+   with the last wait for the lock and the last outcome. Null when the
+   workflow was never triggered since the bot started. */
+function triggerInfo(wf){
+  const p=wf.trigger_pending;
+  if(!wf.trigger_source && !p) return null;
+  const source=(p&&p.source)||wf.trigger_source;
+  const parts=['on trigger: '+source];
+  if(p) parts.push(`waiting ${fmtSec(Math.round(Number(p.age_s)||0))}`+(p.attempts?` (${p.attempts}x ${p.last||'tried'})`:''));
+  else if(wf.trigger_last_wait_s!=null) parts.push('waited '+fmtSec(Math.round(Number(wf.trigger_last_wait_s)||0)));
+  const ts=Number(wf.trigger_last_ts)||0;
+  const last=wf.trigger_last_outcome ? `Last: ${wf.trigger_last_outcome}`+(ts?' '+fmtSec(Math.round(Date.now()/1000-ts))+' ago':'') : 'No triggered run finished yet';
+  return {sub:parts.join(' \u00B7 '), title:last+(p?`\nPending: ${p.priority}, queued by ${p.source}`:'')};
+}
+
+/* ============ WATCHERS (stage 2) ============
+   Check-first workflows ("display": "watch") run on the scheduler as before,
+   but show a schedule instead of a countdown: "watching every 60 s · last
+   hit 12 min ago · 3 hits today". */
+function updateWatchers(list, masterOn){
+  const container = document.getElementById('watch-rows');
+  const card = document.getElementById('card-watch');
+  if(!container)return;
+  const rows = masterOn ? list.filter(wf=>wf.display==='watch' && !wf.inactive) : [];
+  if(card) card.style.display = rows.length ? '' : 'none';
+  let html='';
+  for(const wf of rows){
+    const on=!!wf.enabled;
+    const lastHit=Number(wf.last_hit_ts)||0;
+    const hit=lastHit ? 'last hit '+fmtSec(Math.round(Date.now()/1000-lastHit))+' ago' : 'no hit yet';
+    const sub=on ? `watching every ${Math.round(Number(wf.interval_s)||0)} s \u00B7 ${hit} \u00B7 ${Number(wf.hits_today)||0} today` : 'off';
+    const title=(wf.last_hit?'Last hit: '+wf.last_hit:'No hit recorded')
+      +(wf.last_status?'\nLast check: '+wf.last_status:'')+`\nChecks: ${Number(wf.run_count)||0}`
+      +(wf.last_late_s!=null?`\nStarted ${Math.round(Number(wf.last_late_s)||0)} s late (max today ${Math.round(Number(wf.late_max_today_s)||0)} s)`:'');
+    let rowCls='wf-row';
+    if(wf.running)rowCls+=' src-pilot';
+    else if(on)rowCls+=' src-manual';
+    else rowCls+=' inactive';
+    html+=`<div class="${rowCls}">
+      <div class="wf-info"><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
+      <div class="wf-eta-box" title="${esc(title)}"><div class="wf-eta-sub">${esc(sub)}</div></div>
+      <button class="btn warn" style="padding:4px 10px;font-size:.68rem" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Check now">&#x25B6;</button>
+      <button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})">Auto</button>
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
 /* ============ WORKFLOWS (dynamic) ============ */
 function updateWorkflows(d) {
   const container = document.getElementById('wf-rows');
   if(!container)return;
   const list = d.workflows||[];
   const masterOn = !!d.workflows_master_enabled;
+  updateWatchers(list, masterOn);
   const card = document.getElementById('card-wf');
   if(card) card.style.display = masterOn ? '' : 'none';
   if(!masterOn){ container.innerHTML = ''; return; }
@@ -254,19 +303,24 @@ function updateWorkflows(d) {
   }
   let html='';
   for(const wf of list){
-    if(wf.inactive)continue;
-    const on=wf.enabled, active=on&&masterOn;
-    const eta=active?(wf.next_remaining>0?fmtSec(wf.next_remaining):'now'):'--';
+    if(wf.display==='watch' && !wf.inactive)continue;   /* shown in the Watchers section */
+    /* Helpers stay hidden unless something triggers them (trigger queue) */
+    if(wf.inactive && !wf.trigger_source && !wf.trigger_pending)continue;
+    const on=wf.enabled, active=on&&masterOn&&!wf.inactive;
+    const trig=triggerInfo(wf);
+    const eta=wf.trigger_pending?'queued':(active?(wf.next_remaining>0?fmtSec(wf.next_remaining):'now'):(trig?'on trigger':'--'));
     let rowCls='wf-row';
     if(wf.running)rowCls+=' src-pilot';
-    else if(active)rowCls+=' src-manual';
+    else if(active||wf.trigger_pending)rowCls+=' src-manual';
     else rowCls+=' inactive';
     const dis = masterOn ? '' : 'disabled';
+    const sub = trig ? trig.sub : `${wf.step_count} step(s) \u00B7 ${Math.round(wf.interval_s)}s`;
+    const auto = wf.inactive ? '' : `<button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" ${dis}>Auto</button>`;
     html+=`<div class="${rowCls}">
       <div class="wf-info"><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
-      <div class="wf-eta-box"><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${wf.step_count} step(s) \u00B7 ${Math.round(wf.interval_s)}s</div></div>
+      <div class="wf-eta-box"${trig?` title="${esc(trig.title)}"`:''}><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${esc(sub)}</div></div>
       <button class="btn warn" style="padding:4px 10px;font-size:.68rem" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" ${dis} title="Run once">&#x25B6;</button>
-      <button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" ${dis}>Auto</button>
+      ${auto}
     </div>`;
   }
   if(!html){

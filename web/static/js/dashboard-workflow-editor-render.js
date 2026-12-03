@@ -171,8 +171,8 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
   } else if(f.type==='select'){
     h += `<select id="${id}" ${dataAttr} ${dis}>`;
     (f.options||[]).forEach(o=>{
-      const sel = (val===o)?'selected':'';
-      h += `<option value="${esc(o)}" ${sel}>${esc(o)}</option>`;
+      const sel = (val===o || (o==='' && val==null))?'selected':'';
+      h += `<option value="${esc(o)}" ${sel}>${esc(o===''?(f.blankLabel||'(default)'):o)}</option>`;
     });
     h += `</select>`;
   } else if(f.type==='loglevel'){

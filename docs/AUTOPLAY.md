@@ -377,6 +377,17 @@ the dashboard log. Healthy signs:
 - `prestige_check: not due - ...` every minute, then `DUE`, `[RUN] new run
   (prestige confirmed by workflow)` and `tap_lit_buttons: N tap(s)`.
 - `[EVENT] collected: N hold(s) ...` every 2.5 min.
+- Trigger queue (2026-12-03, `watchers-impl`): every `'bomb_spend_cherry'
+  queued by a feature (normal; N in the last hour)` is followed by `trigger
+  'bomb_spend_cherry' (queued by a feature, normal) ran after Ns wait (N
+  attempt(s)) -> ok` or by a logged `... expired after Ns ... -> dropped`;
+  never by silence. Busy attempts in between log `postponed — another feature
+  busy`; while the game is down the run waits 30 s per attempt.
+- `[WATCH] auto_prestige: hit (prestige due); N today`, `[WATCH]
+  floor_manager: hit (star floor: moved to floor ...)` or `(auto-fire
+  switched ...)`, `[WATCH] target_upgrade: hit (armed / bought / ...)`. The
+  dashboard Watchers section shows these three as "watching every 60 s · last
+  hit ... · N today" (no countdown); they are no longer in the Workflows list.
 - `[FREEBIES] ... tap close-menu` after each claim.
 - Level readings rising after each prestige.
 

@@ -11,7 +11,7 @@
 
    Step types:
      tap_roi, tap_xy, swipe, click_template, wait,
-     rainbow_check, call_workflow, hold_and_wiggle,
+     rainbow_check, call_workflow, trigger_workflow, hold_and_wiggle,
      if (block-step with branches + else)
 
    Step paths (address a step inside a WF):
@@ -40,6 +40,7 @@ const STEP_TYPES = [
   {value:'item_cooldown',   label:'Item Cooldown'},
   {value:'rainbow_check',   label:'Rainbow Floor Check'},
   {value:'call_workflow',   label:'Call Workflow'},
+  {value:'trigger_workflow', label:'Trigger Workflow (queue, runs later)'},
   {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
@@ -228,6 +229,12 @@ const STEP_FIELDS = {
     {k:'target',              label:'Target Workflow',                type:'wf'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
+  'trigger_workflow': [
+    {k:'target',              label:'Target Workflow',                type:'wf', hint:'Queue this workflow on the trigger queue instead of running it inline (Call Workflow). It runs after the current workflow and before any further due one, retried while the action lock is busy or the game is not running. A trigger for a target that is already queued is dropped; one for a running target queues one further run. No data is passed: the target must check the screen itself. Trigger cycles are rejected on save.'},
+    {k:'priority',            label:'Priority',                       type:'select', options:['normal','urgent'], hint:'normal: runs after the workflow in progress. urgent: in addition Smart Craft pauses for it at once, like for the workflows in SMART_CRAFT_YIELD_PRIORITY.'},
+    {k:'expires_s',           label:'Expires After (s)',              type:'num', step:10, hint:'Drop the run when it could not start within this many seconds (blank = 600). Time in "Pause after current" does not count.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
   'hold_and_wiggle': [
     {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
     {k:'duration_s',          label:'Duration (s)',                   type:'num', step:0.1},
@@ -244,6 +251,7 @@ const WF_META_FIELDS = [
   {k:'interval_s',            label:'Interval (s)',          type:'num', step:1},
   {k:'interval_variance_pct', label:'Variance % (blank=use global)', type:'num', step:1},
   {k:'enabled_default',       label:'Enabled on Startup',    type:'bool'},
+  {k:'display',               label:'Dashboard Display',     type:'select', options:['','watch'], blankLabel:'(countdown)', hint:'blank: a countdown row in the Workflows list. watch: a check-first workflow (its first step decides whether there is anything to do) shown in the Watchers section as "watching every N s, last hit, hits today" without a countdown. Scheduling and locking are the same.'},
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
@@ -372,7 +380,7 @@ function collectWorkflows(){
       const ft = el.dataset.ftype;
       if(el.tagName==='SELECT' && (v==='true'||v==='false')) v = (v==='true');
       else if(ft==='num'){ v = (v===''?null:parseFloat(v)); }
-      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy'||k==='interval_variance_pct') ? null : '';
+      else if(v==='') v = (k==='log_level'||k==='log_level_step'||k==='log_level_busy'||k==='interval_variance_pct'||k==='display') ? null : '';
       wf[k] = v;
     });
     /* All step field inputs have data-path = absolute dot-path like "3.jitter"
