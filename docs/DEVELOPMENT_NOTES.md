@@ -385,6 +385,14 @@ Pitfalls:
   `rainbow_check` fires on it. It is not the Transmuter's effect either: it
   kept appearing every 1-2 min on floor 44 after auto-fire was switched off
   (23:12-23:14).
+- The round button right of the bomb Auto button (about (190,1075)) has two
+  states. Normally it shows a green "II" with a small drone behind it; one tap
+  turns it red with a berry-like drone icon, and a second tap restores it
+  (cycled and restored 2026-12-04 ~00:10, bot paused). The tap that switched it
+  produced the diagonal rainbow-star shower at once. So the shower is most
+  likely this drone flying across, and "II" means "running, tap to pause".
+  The owner mentions a separate pause-drone button that cycles through
+  pause options (e.g. Golden Rainbow floors); not identified yet.
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.
