@@ -435,3 +435,32 @@ class CropPruneTest(unittest.TestCase):
             targets._save_crop("Zeta", img, 500, "workshop")
             names = sorted(p.name.split("_")[0] for p in Path(tmp).glob("*.png"))
             self.assertEqual(names, ["Gild", "Zeta"])          # the old Unlock crop went
+
+
+class SavingTest(unittest.TestCase):
+    """targets.saving(): Plenty/Transmuter banked while a target needs them."""
+
+    def test_saving_follows_the_workflow_switch_and_progress(self):
+        from features import targets
+        import config.app_state as st
+        old = getattr(st, "workflows", None)
+        try:
+            with mock.patch.object(targets, "armed_name", return_value=""), \
+                    mock.patch.object(targets, "_load", return_value={}):
+                st.workflows = {"target_upgrade": {"enabled": False}}
+                self.assertEqual(targets.saving(), "")
+                st.workflows = {"target_upgrade": {"enabled": True}}
+                self.assertIn("saving for", targets.saving())
+            names = {s_["name"]: 9 for s_ in targets_steps()}
+            with mock.patch.object(targets, "armed_name", return_value=""), \
+                    mock.patch.object(targets, "_load", return_value=names):
+                self.assertEqual(targets.saving(), "")                      # everything bought
+            with mock.patch.object(targets, "armed_name", return_value="Gild"):
+                self.assertIn("armed", targets.saving())
+        finally:
+            st.workflows = old
+
+
+def targets_steps():
+    from config import config_workflows
+    return [s_ for s_ in config_workflows.WORKFLOWS["target_upgrade"]["steps"] if s_.get("type") == "target_upgrade"]

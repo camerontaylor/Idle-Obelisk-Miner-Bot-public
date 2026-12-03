@@ -64,6 +64,52 @@ class DronePauseTest(unittest.TestCase):
         self.assertFalse(dp.set_mode(lambda: _frame(None), tap, lambda _s: None, "off", log=lambda _m: None))
 
 
+class BombSelectTest(unittest.TestCase):
+    """Gold selection frame (features/bomb_select.py) before a Fire All."""
+
+    def _frame(self, cx, cy):
+        import cv2
+        img = np.zeros((1600, 900, 3), np.uint8)
+        cv2.rectangle(img, (cx - 39, cy - 40), (cx + 40, cy + 39), (75, 196, 236), 5)
+        return img
+
+    def test_frame_must_surround_the_tapped_slot(self):
+        from features import bomb_select
+        img = self._frame(231, 1139)                         # Cherry selected (2026-12-04 frame)
+        self.assertTrue(bomb_select.selected_at(img, 231, 1140)[0])
+        self.assertFalse(bomb_select.selected_at(img, 139, 1131)[0])      # Gem tapped: not selected
+        self.assertFalse(bomb_select.selected_at(np.zeros((1600, 900, 3), np.uint8), 139, 1131)[0])
+
+    def test_click_template_verify_retries_then_fails(self):
+        from features import workflows
+        frames = [self._frame(231, 1139), self._frame(231, 1139)]        # never Gem
+        taps = []
+        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                mock.patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), mock.patch.object(workflows, "_log_step"):
+            self.assertFalse(workflows._verify_bomb_selected("gem", 139, 1131, 3, {}))
+        self.assertEqual(len(taps), 1)                                    # one more tap, then fail
+        frames = [self._frame(139, 1131)]
+        with mock.patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                mock.patch.object(workflows, "_interruptible_sleep"), mock.patch.object(workflows, "_log_step"):
+            self.assertTrue(workflows._verify_bomb_selected("gem", 139, 1131, 3, {}))
+
+    def test_rotation_selects_are_verified(self):
+        from config import config_workflows
+        for slug in ("bomb_gem_chain", "bomb_rotation_fire"):
+            steps = config_workflows.WORKFLOWS[slug]["steps"]
+            flat = []
+            def walk(ss):
+                for st in ss or []:
+                    flat.append(st)
+                    for br in st.get("branches") or []:
+                        walk(br.get("steps"))
+                    walk(st.get("else_steps"))
+            walk(steps)
+            selects = [st for st in flat if str(st.get("note", "")).startswith("select the")]
+            self.assertTrue(selects, slug)
+            self.assertTrue(all(st.get("verify_selected") for st in selects), slug)
+
 
 class GrainbowWiringTest(unittest.TestCase):
     def setUp(self):

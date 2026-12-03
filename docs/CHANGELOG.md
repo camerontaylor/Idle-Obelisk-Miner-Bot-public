@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Deep-run progression: star parking only with the buff, resource bombs from 700, verified bomb selection (owner 08:00)
+- Owner paused prestige for a deep run and switched `target_upgrade` off. A
+  manual Contracts run at 07:43 did not move the floor: `star_floor` mode
+  `after_world1` parks on a World 1 star floor for the rest of the run once
+  floor 42 is reached, and that hold (`floor_free` false) skips the contract
+  floor tap.
+- `star_floor` new mode `buff_only` (now the shipped setting): the climb rule
+  for the whole run, so the miner parks (deepest World 1 star floor >= 19)
+  only while the Auto-catch buff runs; otherwise floor Auto and the contract
+  jumps move freely. A failed "no star floor >= 19" look is retried after
+  SIGN_RECHECK_S instead of only at a new depth.
+- `exp_autofire` new `resource_min` (now 700, `resource_bombs` true): the
+  larger of Plenty / Transmuter fires for contracts from 700 charges, off
+  below 600, while parked, and while `targets.saving()` is set (a target
+  armed, or `target_upgrade` switched on with a purchase still to make). So
+  switching the target workflow back on banks the charges again.
+- Owner suspected a stray Fire All spent a Plenty stock (Plenty+Transmuter
+  2464 at 06:43, 1886 at 07:23; the bot was paused by the owner 06:48-07:16).
+  The log shows every bot Fire All right after a successful select tap, but a
+  select tap that hits yet does not register would fire the previous
+  selection, which after the auto-fire step is Plenty, Transmuter or Exp.
+  New `click_template` option `verify_selected`: the tapped slot must show the
+  gold selection frame (BGR 75,196,236, measured on a live frame), one more
+  tap, else the step fails and the workflow aborts before Fire All. Set on
+  every select step of `bomb_gem_chain` and `bomb_rotation_fire`.
+- Verified: 556 Python tests (new: buff_only parking, resource_min
+  hysteresis and saving, targets.saving, the selection frame on synthetic
+  frames, verify retry/fail, rotation selects all verified), 30 JS tests;
+  `bomb_select` found the selection frame on a live wf_scr frame. Not yet
+  verified live: the first Fire All after deploy, buff_only switching.
+
 ### ROOT CAUSE of the poor runs (02:54-05:05): the G.Rainbow drone pause froze mining
 - Poor runs went on after the floor-Auto fix (04:29 level 55, 04:40 level 67, 04:51
   level 71). Live at 05:00: floor 9, floor Auto on, but the mine field had 0

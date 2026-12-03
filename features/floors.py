@@ -99,6 +99,8 @@ WORLD1_LAST = 42
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
+_last_early = {}           # last Plenty / Transmuter charge counts read
+RESOURCE_HYST = 100        # resource_min: keep firing until this far below it
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _tele_misses = 0
@@ -292,7 +294,29 @@ def current_floor():
     return _max_floor
 
 
-def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True):
+def _early_count():
+    """Charges of the resource bomb on auto-fire, else the larger stock."""
+    if _applied in EARLY_BOMBS and _last_early.get(_applied) is not None:
+        return _last_early[_applied]
+    known = [v for v in _last_early.values() if v is not None]
+    return max(known) if known else None
+
+
+def _resource_rest(parked, resource_bombs, resource_min, saving):
+    """'early' or 'off' for when the Exp Bomb is not wanted."""
+    if parked or not resource_bombs or saving:
+        return "off"
+    if resource_min is None:
+        return "early"
+    count = _early_count()
+    if count is None:
+        return "early" if _applied in EARLY_BOMBS else "off"
+    floor_at = resource_min - (RESOURCE_HYST if _applied in EARLY_BOMBS else 0)
+    return "early" if count >= floor_at else "off"
+
+
+def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True,
+                resource_min=None, saving=""):
     """'exp', 'early' (Plenty or Transmuter, decided on the bomb panel),
     'off', or None when nothing is known. Owner policy (2026-12-03, third
     version): the floor decides the XP per Exp charge, so the Exp Bomb fires
@@ -301,8 +325,11 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     it continues until the stock is EXP_TIER_HYST below the tier, so it
     does not flicker. While parked on a star floor the contract bombs are
     not needed ('off'); `resource_bombs` False keeps them off outright
-    (owner 2026-12-03: bank charges for targeted upgrades)."""
-    rest = "off" if parked or not resource_bombs else "early"
+    (owner 2026-12-03: bank charges for targeted upgrades). `resource_min`
+    (owner 2026-12-04): fire them only from that many charges, until
+    RESOURCE_HYST below it, and never while `saving` (a target is armed or
+    waiting, features/targets.saving)."""
+    rest = _resource_rest(parked, resource_bombs, resource_min, saving)
     count = exp_count if exp_count is not None else _last_exp_count
     if floor is None or count is None:
         if _applied is not None:
@@ -312,7 +339,7 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     return "exp" if count > 0 and floor >= exp_min_floor(effective, tiers) else rest
 
 
-def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True):
+def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):
     """One check of the auto-fire slot; returns a short result. The Bomb of
     Plenty or the Transmuter Bomb (whichever has more charges) helps
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
@@ -336,14 +363,25 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if img is None:
             return "no screenshot"
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    exp_count = _bomb_count(img, "exp") if _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"] else None
+    panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
+    exp_count = _bomb_count(img, "exp") if panel else None
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
+    if panel and resource_min is not None:
+        for name in EARLY_BOMBS:
+            n = _bomb_count(img, name)
+            if n is not None:
+                _last_early[name] = n
+    saving = ""
+    if resource_min is not None:
+        from features import targets
+        saving = targets.saving()
     floor = current_floor()
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
-    want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs)
+    want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
+                       resource_min=resource_min, saving=saving)
     if farming:
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
@@ -373,7 +411,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                why = f"parked on floor {floor}" if parked else "resource bombs disabled"
+                why = (f"parked on floor {floor}" if parked else "resource bombs disabled" if not resource_bombs
+                       else saving or f"resource charges {_early_count()} below {resource_min}")
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
             return "switched off" if stop["found"] else "already off"
@@ -589,6 +628,10 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         the rest of the run, buff or not (the bot's own catcher taps the
         stars); re-pick when the HUD loses the telescope (the signs move
         between floors) and look for a deeper one every SIGN_RECHECK_S.
+    Mode "buff_only" (owner, 2026-12-04, for progression): the climb rule
+    for the whole run: park on the deepest star floor >= `min_sign_floor`
+    only while the Auto-catch buff runs; without the buff the floor is free
+    for floor Auto and the contract floor jumps.
     Mode "immediate": park on the deepest sign floor while the buff runs."""
     global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses
     if getattr(state, "target_hold", ""):
@@ -629,7 +672,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     _buff_misses = 0
     if active and on_sign:
         return "on a star floor"
-    climbing = mode == "after_world1"
+    climbing = mode in ("after_world1", "buff_only")
     if on_sign and not climbing:
         state.star_floor_active = True
         log("[FLOORS] Auto-catch running on a star floor -> staying")
@@ -638,7 +681,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         # Passing a low star floor on the climb must not lock the miner there.
         if _max_floor is None or _max_floor < min_sign_floor:
             return f"Auto-catch running; no floor >= {min_sign_floor} reached yet"
-        if _sign_checked_floor == _max_floor:
+        if _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
             return f"Auto-catch running; no star floor >= {min_sign_floor} reached yet"
     result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor if climbing else 1,
                                            "Auto-catch active" + (" (climb)" if climbing else ""))

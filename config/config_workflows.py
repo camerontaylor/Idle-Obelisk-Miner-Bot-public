@@ -324,9 +324,10 @@ WORKFLOWS = {
         'name': 'Floors: star floor + auto-fire bomb',
         'order': 9,
         'steps': [
-            {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19},
-            # resource_bombs False (owner 2026-12-03): bank Plenty/Transmuter charges for targeted upgrades
-            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1', 'resource_bombs': False},
+            {'type': 'star_floor', 'mode': 'buff_only', 'min_sign_floor': 19},  # owner 2026-12-04: park only while the Auto-catch buff runs
+            # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from 700 charges, off below 600,
+            # while parked, or while a target saves them (target_upgrade on with a purchase to make)
+            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1', 'resource_bombs': True, 'resource_min': 700},
         ],
     },
     'target_upgrade': {
@@ -447,7 +448,7 @@ WORKFLOWS = {
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
             {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above 700 charges',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic', 'value': 700}, 'steps': [
-                 {'type': 'click_template', 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
@@ -455,7 +456,7 @@ WORKFLOWS = {
              ]}]},
             {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above 700 charges',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity', 'value': 700}, 'steps': [
-                 {'type': 'click_template', 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
@@ -463,7 +464,7 @@ WORKFLOWS = {
              ]}]},
             {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above 700 charges',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain', 'value': 700}, 'steps': [
-                 {'type': 'click_template', 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
@@ -513,7 +514,7 @@ WORKFLOWS = {
                                {'type': 'click_template', 'note': 'open the bomb panel (cauldron)',
                                 'template': 'bomb_interface/bombinterface_closed_tpl', 'roi': [740, 1206, 893, 1469],
                                 'threshold': 0.85, 'sleep_after': 1.0},
-                               {'type': 'click_template', 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+                               {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
                                 'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                                {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                                 'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
@@ -523,7 +524,7 @@ WORKFLOWS = {
                                 'threshold': 0.85, 'optional': True, 'sleep_after': 0.3},
                            ]}],
              'else_steps': [
-                 {'type': 'click_template', 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
@@ -543,22 +544,22 @@ WORKFLOWS = {
         'name': 'Bomb-Rotation: gem chain',
         'order': 12,
         'steps': [
-            {'type': 'click_template', 'note': 'select the Gem bomb', 'template': 'bomb_interface/gem_bomb_tpl',
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Gem bomb', 'template': 'bomb_interface/gem_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'select the Cherry bomb (its timer overlay lowers the score)', 'template': 'bomb_interface/cherry_bomb_tpl',
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Cherry bomb (its timer overlay lowers the score)', 'template': 'bomb_interface/cherry_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.75, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'select the D20 bomb', 'template': 'bomb_interface/D20_bomb_tpl',
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the D20 bomb', 'template': 'bomb_interface/D20_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,

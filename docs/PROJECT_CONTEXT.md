@@ -672,8 +672,9 @@ rationale is not documented:
     with `core/digit_reader.py` (glyph templates in `images/digits/hud`
     and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
     lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
-  - `exp_autofire` (`exp_floor_tiers`), `star_floor` (`mode` immediate /
-    after_world1, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
+  - `exp_autofire` (`exp_floor_tiers`, `resource_bombs`, `resource_min`
+    with `targets.saving()`), `star_floor` (`mode` immediate / after_world1 /
+    buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
@@ -686,6 +687,10 @@ rationale is not documented:
     Buy to pickaxe-only, `floor_free` gates the contract floor tap); auto-fire uses the
     Transmuter (else Plenty) there. Progress in `temp/targets.json`, row
     crops in `temp/targets/`.
+    `click_template` takes `verify_selected` (bomb panel: the tapped slot
+    must show the gold selection frame, `features/bomb_select.py`; one more
+    tap, then the step fails) so a Fire All never fires the previous
+    selection; every select step of the bomb rotations sets it.
     `floors.final_stretch()` (World 1 cleared, or parked) switches
     `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three

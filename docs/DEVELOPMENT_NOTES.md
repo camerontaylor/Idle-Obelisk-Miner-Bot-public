@@ -279,6 +279,11 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   (Bomb panel). The game's auto-fire (green Stop) fires only the bomb in its
   slot (Exp Bomb) on a slow timer (owner); the other bombs pile up to their
   caps (900+) unless fired.
+- Selected bomb (measured 2026-12-04, live frame): a gold frame (BGR about
+  75,196,236, 5 px, about 80x80 px) around its slot, and its name, icon,
+  recharge and multiplier in the box below the slots ("Cherry Bomb",
+  1h55m, 110x). Fire All fires whatever is selected, so a select tap that
+  does not register fires the previous selection (`verify_selected`).
 - Bomb panel toggle at about (816, 1302). Selected bomb shows its recharge timer; counts show at the icon (yellow `5` observed when full; the cap was 5 for all four bombs).
 - Holding **Fire** fires rapidly; a tap fires one charge.
 - The panel shows each bomb's charge count; the Bomb Bear suit (maxed) fires a Basic bomb by itself when Basic is at max capacity, so Basic charges are not wasted.

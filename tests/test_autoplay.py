@@ -327,6 +327,22 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100, resource_bombs=False), "exp")
             floors._applied = "plenty"
             self.assertEqual(floors.wanted_bomb(resource_bombs=False), "off")             # unknown floor
+            # resource_min (owner 2026-12-04): from 700 charges, off 100 below, never while saving
+            floors._applied = None
+            floors._last_early.clear()
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")   # unread
+            floors._last_early.update(plenty=690, transmuter=650)
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")
+            floors._last_early["plenty"] = 720
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700,
+                                                saving="target X armed"), "off")
+            floors._applied = "plenty"
+            floors._last_early["plenty"] = 640                                       # hysteresis
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
+            floors._last_early["plenty"] = 590
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")
+            floors._last_early.clear()
         finally:
             floors.reset_after_prestige()
 
@@ -423,6 +439,22 @@ class StarFloorModeTest(unittest.TestCase):
         with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
             self.assertEqual(self.run_once(), "moved to floor 29")  # second miss: re-pick
         self.assertTrue(state.star_floor_active)
+
+    def test_buff_only_parks_after_world1_only_with_the_buff(self):
+        from features import floors
+        floors._world1_done = True
+        floors._max_floor = 60
+        self.buff = False
+        self.assertEqual(self.run_once(mode="buff_only"), "no Auto-catch buff")
+        self.assertEqual(self.taps, [])                            # floor left to Auto and contracts
+        self.buff = True
+        self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")
+        self.assertTrue(state.star_floor_active)
+        self.assertFalse(floors._parked_final)                    # not parked for the rest of the run
+        self.buff = False
+        self.run_once(mode="buff_only")
+        self.assertEqual(self.run_once(mode="buff_only"), "buff ended")   # two misses
+        self.assertFalse(state.star_floor_active)
 
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")

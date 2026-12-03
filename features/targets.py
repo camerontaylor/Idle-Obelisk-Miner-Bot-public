@@ -114,6 +114,29 @@ def waiting_nonbar(name):
     return time.time() < _blocked_until.get(name, 0.0)
 
 
+def saving():
+    """"" when Plenty/Transmuter charges are free to fire, else why they are
+    banked (owner 2026-12-04): a target is armed, or the target_upgrade
+    workflow is switched on with a purchase still to make."""
+    armed = armed_name()
+    if armed:
+        return f"target {armed} armed"
+    rt = (getattr(state, "workflows", None) or {}).get("target_upgrade") or {}
+    if not rt.get("enabled"):
+        return ""
+    try:
+        from config import config_workflows as cfg_wf
+        steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
+        progress = _load()
+    except Exception:
+        return "target_upgrade on"
+    for st in steps:
+        if st.get("type") == "target_upgrade" and not st.get("_disabled") \
+                and int(progress.get(st.get("name", ""), 0)) < int(st.get("purchases", 1) or 1):
+            return f"saving for {st.get('name')}"
+    return ""
+
+
 def holding_prestige():
     return bool(getattr(state, "target_hold", ""))
 

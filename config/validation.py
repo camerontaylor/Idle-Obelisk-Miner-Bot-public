@@ -277,7 +277,7 @@ REPEAT = {"count": optional(number(1, 10000, integer=True)), "count_interval_s":
 TAP = {"jitter": I, "hold_ms": optional(I)}
 MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "offset_x": number(-100000, integer=True), "offset_y": number(-100000, integer=True),
-         "optional": boolean, "use_prev_screenshot": boolean,
+         "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean,
          "clicks": optional(number(1, 10000, integer=True)), "click_interval_s": optional(N), **TAP}
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
@@ -323,12 +323,12 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
-    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean},
+    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(number(0, 100000, integer=True))},
     "farm_pulse": {},
     "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues"), "row_template": text,
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS)},
-    "star_floor": {"mode": optional(choice("immediate", "after_world1")),
+    "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only")),
                    "min_sign_floor": optional(number(1, 999, integer=True))}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},
     "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),

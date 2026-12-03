@@ -288,7 +288,29 @@ def _step_click_template(step: dict, wf: dict) -> bool:
         if not tap(cx, cy, jitter=j, hold_ms=hold_ms):
             _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
             return False
+    if step.get("verify_selected"):
+        return _verify_bomb_selected(tpl_name, cx, cy, j, wf)
     return True
+
+
+def _verify_bomb_selected(tpl_name, cx, cy, jitter, wf) -> bool:
+    """Bomb panel: the tapped slot must carry the gold selection frame
+    (features/bomb_select.py), else a following Fire All would fire the
+    previous selection. One more tap, then fail (never optional)."""
+    from features import bomb_select
+    detail = ""
+    for attempt in range(2):
+        _interruptible_sleep(0.4)
+        img, _w, _h = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+        ok, detail = bomb_select.selected_at(img, cx, cy)
+        if ok:
+            return True
+        if attempt == 0:
+            _log_step(f"[WF] click_template '{tpl_name}' not selected yet ({detail}) -> tap again", wf)
+            if not tap(cx, cy, jitter=jitter):
+                break
+    _log_step(f"[WF] click_template '{tpl_name}' NOT selected ({detail}) [FAIL: no Fire All]", wf)
+    return False
 
 
 def _step_click_rotating(step: dict, wf: dict) -> bool:
@@ -841,13 +863,16 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     """Auto-fire slot (features/floors.py): the Exp Bomb from a minimum floor
     that depends on its charge count (`exp_floor_tiers`, "0:38,300:19,900:1"),
     otherwise Plenty or Transmuter (off while parked, or always with
-    `resource_bombs` false). Never fails."""
+    `resource_bombs` false; with `resource_min` only from that many charges
+    and never while a target saves them, features/targets.saving). Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
     tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
     resource_bombs = step.get("resource_bombs", True) is not False
+    rmin = step.get("resource_min")
+    resource_min = int(rmin) if rmin not in (None, "") else None
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
-                                    resource_bombs=resource_bombs)
+                                    resource_bombs=resource_bombs, resource_min=resource_min)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     if str(result).startswith("switched"):
         _note_hit(f"auto-fire {result}")

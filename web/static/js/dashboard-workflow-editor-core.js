@@ -94,6 +94,7 @@ const STEP_FIELDS = {
     {k:'hold_ms',             label:'Hold (ms)',                      type:'num', step:50, hint:'Blank = default (~100ms). Set e.g. 5000 for 5s burst-fire / long-press. Applied to every click when Clicks > 1.'},
     {k:'optional',            label:'Optional (no fail if missing)',  type:'bool'},
     {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
+    {k:'verify_selected',     label:'Verify Bomb Selected',           type:'bool', hint:'Bomb panel: after the tap the slot must show the gold selection frame (one more tap, then the step fails), so a following Fire All never fires the previous selection.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'click_rotating': [
@@ -180,6 +181,7 @@ const STEP_FIELDS = {
   'exp_autofire': [
     {k:'exp_floor_tiers',     label:'Exp Bomb Floor Tiers',           type:'text', hint:'charges:floor pairs, e.g. 0:38,300:19,900:1 = with fewer than 300 Exp charges fire only from floor 38, with 300+ from floor 19, with 900+ anywhere. Keeps firing until 200 below the tier. Otherwise Plenty/Transmuter (off while parked on a star floor).'},
     {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
+    {k:'resource_min',        label:'Resource Bomb Min Charges',      type:'num', step:1, hint:'Blank: Plenty/Transmuter fire whenever the Exp Bomb is not wanted. A number: only from that many charges (off 100 below it), and never while a targeted upgrade saves them (target_upgrade on with a purchase still to make).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'farm_pulse': [
@@ -197,7 +199,7 @@ const STEP_FIELDS = {
   ],
   'star_floor': [
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
-    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
+    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'catch_moving': [
