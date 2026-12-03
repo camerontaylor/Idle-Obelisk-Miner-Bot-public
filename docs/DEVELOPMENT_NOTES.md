@@ -363,6 +363,12 @@ Pitfalls:
   template against all saved frames (true matches about 1.0, others well below
   the threshold) before using it.
 
+- Construct > Research (23:51, level 140): only two rows, no scrolling.
+  Row 1 is "Unlock Deepsea Zone Veins" (Atomic veins 7550, Lapis 85.2m,
+  Quartz 85.2m; at 23:51 veins 9835 ok, Lapis 30.4m, Quartz 22.3m). Row 2
+  reads "Requires Deepsea Vein To Unlock", so its name and costs appear only
+  after the purchase. Set up its target then (row template plus costs).
+
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
 - A zodiac star is gold (hue 22-34) with a grey zodiac glyph. The glyph cuts
   the body into 2-3 colour blobs, and a small gold sparkle trails about 45 px
