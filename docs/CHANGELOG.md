@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: the lasting-rainbow trigger removed
+- 00:15-00:56: `grainbow_fire` ran 16 times on "the mine stays rainbow".
+  Every saved `rainbowfloor_*` set shows the drone's rainbow-star shower,
+  which can last 8-26 s, not a rainbow floor. The shower twinkles in place:
+  rainbow-mask overlap between the first and last frame is 0.93-0.99,
+  against 0.88 for a static floor, so overlap can't separate them. The cost
+  was 2 charges each.
+- Change: the Stars worker no longer queues `grainbow_fire` for a lasting
+  rainbow; the `[CATCH] rainbow for Ns` line stays as a log. The only
+  trigger is the drone pause button changing its look. Better signal to
+  build: the floor-change banner (`detect_floor.read_banner`), if Golden or
+  Rainbow floors are named there.
+
 ### Target arm gate: an unread bomb count is not zero
 - 00:54 `waiting for bomb charges (984/1700)` while the panel showed Plenty
   1238 + Transmuter 987. The animated Plenty icon covered the first digit, so

@@ -93,8 +93,6 @@ def check_once() -> str:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"],
                           on_active=_grainbow)
-        if catcher.rainbow_lasting() >= catcher.RAINBOW_FLOOR_S:
-            _grainbow("the mine stays rainbow")
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
     if not targets:
