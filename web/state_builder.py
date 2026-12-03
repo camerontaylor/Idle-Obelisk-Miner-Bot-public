@@ -70,6 +70,8 @@ def build_state_dict():
                 "last_hit_ts": float(rt.get("last_hit_ts", 0.0) or 0.0),
                 "last_hit": rt.get("last_hit", ""),
                 "hits_today": int(rt.get("hits_today", 0) or 0) if rt.get("hits_day") == today else 0,
+                "last_late_s": rt.get("last_late_s"),
+                "late_max_today_s": rt.get("late_max_today_s") if rt.get("late_day") == today else None,
             })
 
         return {

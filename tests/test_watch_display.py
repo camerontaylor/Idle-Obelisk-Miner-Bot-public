@@ -65,6 +65,23 @@ class WatchDisplayTests(unittest.TestCase):
             self.run_due("floor_manager", self.w.cfg_wf.WORKFLOWS["floor_manager"])
             self.assertEqual(rt["hits_today"], 2)
 
+    def test_lateness_of_a_watch_workflow_is_recorded_and_logged_when_large(self):
+        wf = {"display": "watch", "steps": [TAP]}
+        self.w.cfg_wf.WORKFLOWS["watched"] = wf
+        self.w._ensure_runtime_entry("watched", wf)
+        rt = self.w.state.workflows["watched"]
+        rt.update(enabled=True, next_due_ts=time.time() - 45)
+        self.w._scheduler_tick()
+        self.assertGreaterEqual(rt["last_late_s"], 45)
+        self.assertGreaterEqual(rt["late_max_today_s"], 45)
+        self.assertTrue(any("watched: started" in m and "late" in m for m in self.logs), self.logs)
+        rt.update(next_due_ts=time.time() - 1)
+        self.logs.clear()
+        self.w._scheduler_tick()
+        self.assertLess(rt["last_late_s"], 30)
+        self.assertGreaterEqual(rt["late_max_today_s"], 45)
+        self.assertFalse(any("late" in m for m in self.logs))
+
     def test_hits_survive_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.w.s.TEMP_DIR = Path(tmp)

@@ -1616,6 +1616,26 @@ def _record_hits(slug: str, wf: dict, rt: dict):
             for name, entry in state.workflows.items() if entry.get("last_hit_ts")}
 
 
+WATCH_LATE_LOG_S = 30.0
+
+
+def _note_lateness(slug: str, wf: dict, rt: dict, due_ts: float):
+    """How late a "watch" workflow starts behind its due time (other work on
+    the scheduler thread or the lock): the evidence stage 3 (a watcher
+    thread) is gated on. Logged only when late by WATCH_LATE_LOG_S or more."""
+    if not isinstance(wf, dict) or wf.get("display") != "watch" or due_ts <= 0.0:
+        return
+    late = max(0.0, time.time() - due_ts)
+    today = _today()
+    with state.workflows_lock:
+        if rt.get("late_day") != today:
+            rt["late_day"], rt["late_max_today_s"] = today, 0.0
+        rt["last_late_s"] = round(late, 1)
+        rt["late_max_today_s"] = round(max(float(rt.get("late_max_today_s", 0.0)), late), 1)
+    if late >= WATCH_LATE_LOG_S:
+        _log(f"[WATCH] {slug}: started {late:.0f}s late", wf)
+
+
 def _save_hits(snapshot):
     path = _hits_path()
     if snapshot is None or path is None:
@@ -1924,7 +1944,7 @@ def _scheduler_tick():
                 due.append((nxt, slug, wf, rt))
     due.sort(key=lambda t: t[0])
 
-    for _, slug, wf, rt in due:
+    for nxt, slug, wf, rt in due:
         if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
             return
         # A triggered run goes before any further due workflow.
@@ -1935,6 +1955,7 @@ def _scheduler_tick():
         with state.workflows_lock:
             if not rt.get("enabled", False):
                 continue
+        _note_lateness(slug, wf, rt, nxt)
         _reset_defer()
         result = _run_workflow(slug, wf, manual=False)
         with state.workflows_lock:

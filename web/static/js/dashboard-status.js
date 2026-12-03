@@ -270,7 +270,8 @@ function updateWatchers(list, masterOn){
     const hit=lastHit ? 'last hit '+fmtSec(Math.round(Date.now()/1000-lastHit))+' ago' : 'no hit yet';
     const sub=on ? `watching every ${Math.round(Number(wf.interval_s)||0)} s \u00B7 ${hit} \u00B7 ${Number(wf.hits_today)||0} today` : 'off';
     const title=(wf.last_hit?'Last hit: '+wf.last_hit:'No hit recorded')
-      +(wf.last_status?'\nLast check: '+wf.last_status:'')+`\nChecks: ${Number(wf.run_count)||0}`;
+      +(wf.last_status?'\nLast check: '+wf.last_status:'')+`\nChecks: ${Number(wf.run_count)||0}`
+      +(wf.last_late_s!=null?`\nStarted ${Math.round(Number(wf.last_late_s)||0)} s late (max today ${Math.round(Number(wf.late_max_today_s)||0)} s)`:'');
     let rowCls='wf-row';
     if(wf.running)rowCls+=' src-pilot';
     else if(on)rowCls+=' src-manual';
