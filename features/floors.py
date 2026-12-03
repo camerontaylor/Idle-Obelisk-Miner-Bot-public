@@ -81,6 +81,7 @@ EXP_TIER_HYST = 200       # keep firing until the stock is this far below the ti
                           # (the excess tier: settings.BOMB_EXCESS_RANGE)
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
+AF_SLOT_THR = 0.7   # the slot's spark animates: the Exp slot scored 0.799 (2026-12-04), others <= 0.52
 
 _applied = None        # bomb this bot put on auto-fire (None = unknown)
 # Farming a targeted upgrade (owner 2026-12-03 23:10: only one Plenty / Exp /
@@ -435,7 +436,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
-        if stop["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]:
+        if stop["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, AF_SLOT_THR)["found"]:
             _applied = want
             return f"{want} already on auto-fire"
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
@@ -456,7 +457,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if img is None:
                 continue
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]
+            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, AF_SLOT_THR)["found"]
             if ok:
                 break
         if ok:

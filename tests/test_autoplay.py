@@ -377,8 +377,11 @@ class AutofireAndXpTest(unittest.TestCase):
     def test_slot_templates(self):
         from features import floors
         gray = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"), cv2.IMREAD_GRAYSCALE)
-        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, 0.8)["found"] for n, t in floors.AF_SLOT.items()}
+        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, floors.AF_SLOT_THR)["found"] for n, t in floors.AF_SLOT.items()}
         self.assertEqual(found, {"exp": False, "plenty": True, "transmuter": False})
+        gray = cv2.imread(str(DATA / "floors/autofire_on_exp_spark.png"), cv2.IMREAD_GRAYSCALE)   # scored 0.799
+        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, floors.AF_SLOT_THR)["found"] for n, t in floors.AF_SLOT.items()}
+        self.assertEqual(found, {"exp": True, "plenty": False, "transmuter": False})
         self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
 
     def test_star_floor_conditions(self):

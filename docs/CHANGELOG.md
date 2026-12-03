@@ -23,6 +23,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   - the Exp Bomb: tier "excess:1" fires on any floor from 1050 and stays on
     to 950 (was "900:1" with the 200 tier hysteresis, i.e. 900 / 700). The
     lower tiers (0:38, 300:19) keep the 200 hysteresis.
+- Also: since 09:03 `exp_autofire` logged "switch not confirmed" every
+  minute (re-switching each time): the Exp slot icon scored 0.799 against the
+  0.8 slot threshold (animated spark). AF_SLOT_THR 0.7 (other slots score
+  0.34 / 0.52 on that frame; fixture floors/autofire_on_exp_spark.png).
 - Verified: 558 Python tests (excess tier and hysteresis, resource_min
   "excess", tier parsing), 30 JS tests. Note: bombs whose cap is below 1050
   would never count as excess (caps seen today: Basic/Chain 1329, Exp 1228+).
