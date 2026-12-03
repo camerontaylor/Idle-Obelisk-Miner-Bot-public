@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Fix: miner climbed off the farm floor after a bot restart
+- Owner (21:27): the bot started climbing. The 21:25 deploy restart emptied
+  the in-memory floor hold; the floor Auto guard (15 s after start) turned
+  Auto on and the miner went 17 -> 32 before the target step moved it back
+  (21:26:46). Prestige stayed held.
+- The farm floor is saved in temp/targets.json (`_farm_floor`, cleared by a
+  prestige or release); the floor guard restores the prestige and floor
+  holds from it before its first check, and the target step counts it as
+  reached.
+- Verified: unit test (hold restored in a fresh process; cleared by a
+  prestige); live: no climb across the deploy restart.
+
 ### Resource farming: Buy All in World 1, craft-chance contracts
 - Owner (21:30): while gathering, grab the resource upgrades; in World 1
   simply Buy All (negligible cost for almost all resources); in resource

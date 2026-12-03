@@ -85,6 +85,7 @@ def reset_after_prestige():
     _farm_floor = None
     _last_check = 0.0
     state.target_floor = None
+    _set_saved("_farm_floor", None)    # the floors must be reached again
 
 
 def release(log=None, why=""):
@@ -93,6 +94,7 @@ def release(log=None, why=""):
         log(f"[TARGET] released ({why})")
     if _armed or _armed_saved():
         _set_armed_saved(None)
+    _set_saved("_farm_floor", None)
     _armed = False
     _farm_floor = None
     _unmet = None
@@ -149,6 +151,29 @@ def _set_armed_saved(name):
         else:
             data.pop("_armed", None)
         _save(data)
+
+
+def _set_saved(key, value):
+    data = _load()
+    if data.get(key) != value:
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
+        _save(data)
+
+
+def restore_after_restart():
+    """Right after a bot restart the in-memory holds are empty: the floor
+    Auto guard (15 s after start) switched Auto on and the miner climbed
+    17 -> 32 before the target step's first tick (2026-12-03 21:25).
+    Restore the prestige and floor holds from temp/targets.json."""
+    if getattr(state, "target_floor", None):
+        return
+    name, farm = _armed_saved(), _load().get("_farm_floor")
+    if name and farm:
+        state.target_hold = name
+        state.target_floor = int(farm)
 
 
 def parse_costs(text):
@@ -375,7 +400,9 @@ def tick(screen, tap, sleep, log, cfg):
     # The best floor overall, not the best reached so far: holding the miner
     # on floor 40 must not keep it from ever reaching 42 (Cranium).
     floor = ore_map.best_floor(wanted)
-    reached = floors._max_floor or 0
+    # The saved farm floor was reached in this run (a prestige clears it);
+    # after a restart _max_floor is unknown until the floor panel is read.
+    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if floor is not None and reached < floor and floors._world1_done \
             and time.time() - floors._floor_checked >= 60:
         # The auto-fire step stops reading the deepest floor after World 1;
@@ -392,5 +419,6 @@ def tick(screen, tap, sleep, log, cfg):
                 log(f"[TARGET] {name}: farming floor {floor} for {wanted} ({result})")
             _farm_floor = floor
             state.target_floor = floor
+            _set_saved("_farm_floor", floor)
         return result
     return f"farming floor {floor} for {wanted}"

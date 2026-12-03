@@ -230,6 +230,16 @@ class TargetFlowTest(unittest.TestCase):
                 mock.patch.object(state, "workflows", {"t": {"enabled": False}}, create=True):
             self.assertEqual(workflows._saved_target_enabled(), "")   # workflow off: prestige free
 
+    def test_floor_hold_restored_after_a_restart(self):
+        targets._set_armed_saved("t")
+        targets._set_saved("_farm_floor", 17)
+        state.target_hold, state.target_floor = "", None        # fresh process
+        self.assertEqual(floor_auto._blocked(), "farming floor 17 for a targeted upgrade")
+        self.assertEqual(state.target_hold, "t")
+        targets.reset_after_prestige()                           # a prestige: floors must be reached again
+        state.target_floor = None
+        self.assertEqual(floor_auto._blocked(), "")
+
     def test_prestige_check_held(self):
         state.target_hold = "t"
         workflows._last_click_template_missed = False

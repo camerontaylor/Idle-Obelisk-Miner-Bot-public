@@ -49,6 +49,11 @@ def _read(img):
 
 
 def _blocked() -> str:
+    try:
+        from features import targets
+        targets.restore_after_restart()
+    except Exception:
+        pass
     if getattr(state, "smart_craft_trip", None):
         return "floor trip active"
     if getattr(state, "automation_paused", False):
