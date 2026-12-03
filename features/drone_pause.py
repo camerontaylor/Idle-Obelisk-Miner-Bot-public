@@ -29,6 +29,12 @@ from core.file_logger import bot_log
 from core.image_io import read_image
 
 MODES = ("off", "golden", "rainbow", "grainbow")
+# The button at the right of the same bar is a plain toggle (probed
+# 2026-12-04): red = drones running, green "II" (tooltip "Drones Paused") =
+# all drones paused. The owner never uses it; a stray event hold paused it.
+RIGHT_ROI = (642, 1054, 712, 1092)
+RIGHT_BUTTON = (681, 1073)
+RIGHT_TEMPLATE = "workflows/bomb_interface/drone_pause/right_{}_tpl.png"
 ROI = (452, 1052, 534, 1094)             # x1, y1, x2, y2 of the icon
 BUTTON = (493, 1073)
 TEMPLATE = "workflows/bomb_interface/drone_pause/{}_tpl.png"
@@ -50,6 +56,40 @@ def _load():
             if img is not None:
                 _templates[mode] = img.astype(np.int16)
     return _templates
+
+
+_right = None
+
+
+def right_state(img):
+    """'running', 'paused' or None (bomb panel closed or another look)."""
+    global _right
+    if img is None or img.ndim != 3:
+        return None
+    if _right is None:
+        _right = {}
+        for name in ("running", "paused"):
+            tpl = read_image(str(s.IMG_DIR / RIGHT_TEMPLATE.format(name)))
+            if tpl is not None:
+                _right[name] = tpl.astype(np.int16)
+    x1, y1, x2, y2 = RIGHT_ROI
+    crop = img[y1:y2, x1:x2].astype(np.int16)
+    for name, tpl in _right.items():
+        if tpl.shape == crop.shape and float(np.abs(crop - tpl).mean()) < 3.0:
+            return name
+    return None
+
+
+def resume_right(screen, tap, sleep, img, log=bot_log):
+    """Tap the right toggle once when it shows paused; True when it then
+    shows running."""
+    if right_state(img) != "paused":
+        return False
+    tap(*RIGHT_BUTTON)
+    sleep(0.8)
+    ok = right_state(screen()) == "running"
+    log(f"[GRAINBOW] drones were paused (right toggle) -> {'resumed' if ok else 'resume NOT confirmed'}")
+    return ok
 
 
 def classify(img):

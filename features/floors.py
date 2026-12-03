@@ -77,6 +77,8 @@ AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transm
 EARLY_BOMBS = ("plenty", "transmuter")
 EXCESS = "excess"          # tier count / resource_min standing for settings.BOMB_EXCESS
 EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
+EXP_START_MIN = 100       # start the Exp Bomb only from this stock (once on: down to 0);
+                          # 2026-12-04 a regenerated charge or two flipped Plenty -> Exp each minute
 EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
                           # (the excess tier: settings.BOMB_EXCESS_RANGE)
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
@@ -299,8 +301,16 @@ def exp_min_floor(count, tiers=EXP_FLOOR_TIERS, hyst=0):
 
 
 def current_floor():
-    """The parked star floor, else the deepest floor reached (the miner
-    follows floor Auto down; contract jumps up are short)."""
+    """The floor the miner is on (features/detect_floor.py, 2026-12-04: a
+    contract jump up left the Exp Bomb firing on a low floor), else the
+    parked star floor, else the deepest floor reached."""
+    try:
+        from features import detect_floor
+        known = detect_floor.known_floor()
+    except Exception:
+        known = None
+    if known:
+        return int(known)
     if getattr(state, "star_floor_active", False) and _parked_floor:
         return _parked_floor
     return _max_floor
@@ -350,7 +360,8 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
             return _applied if _applied in ("exp", "off") else rest
         return None
     hyst = EXP_TIER_HYST if _applied == "exp" else 0
-    return "exp" if count > 0 and floor >= exp_min_floor(count, tiers, hyst) else rest
+    enough = count > 0 if _applied == "exp" else count >= EXP_START_MIN
+    return "exp" if enough and floor >= exp_min_floor(count, tiers, hyst) else rest
 
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):
@@ -379,6 +390,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
     exp_count = _bomb_count(img, "exp") if panel else None
+    if panel:
+        from features import drone_pause
+        drone_pause.resume_right(screen, tap, sleep, img, log)
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)

@@ -279,6 +279,18 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   (Bomb panel). The game's auto-fire (green Stop) fires only the bomb in its
   slot (Exp Bomb) on a slow timer (owner); the other bombs pile up to their
   caps (900+) unless fired.
+- Bomb caps (owner 2026-12-04): every bomb has the same cap (1329-1335 on
+  2026-12-04) except the Founders bomb, whose count is the number of
+  founders (about 70k; never Fire All it). The rotation's order is built to
+  grow the caps (Battery bomb). It may also be near-best for gems; owner was
+  told that with every D20 upgrade unlocked, Cherry -> D20 instead of
+  Battery gives slightly more gems, but cap growth is the priority until
+  the caps are very large.
+- Drone toggle at the right of the bomb panel's top bar (about (681,1073)),
+  probed 2026-12-04: a plain toggle, red = drones running, green "II" with
+  the tooltip "Drones Paused" = all drones paused. The owner never uses it
+  (situational pauses use the middle button). A stray event-collect hold
+  paused it 09:42-10:37; the auto-fire step now switches it back.
 - Selected bomb (measured 2026-12-04, live frame): a gold frame (BGR about
   75,196,236, 5 px, about 80x80 px) around its slot, and its name, icon,
   recharge and multiplier in the box below the slots ("Cherry Bomb",

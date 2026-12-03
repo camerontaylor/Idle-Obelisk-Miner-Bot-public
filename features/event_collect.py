@@ -92,10 +92,18 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
         for x, y in targets:
             if cancelled() or time.time() - started > float(max_seconds):
                 break
+            # A fresh frame before every hold: when the page closes mid-pass
+            # the grid lies over the mine HUD (2026-12-04 09:43: a hold on
+            # (650,1077) paused the drones; row 1157 holds select bombs).
+            cur = _screen()
+            if cur is None or not on_fight_page(cur):
+                img = cur
+                log("[EVENT] left the Fight page during collection -> stopping")
+                break
             if tap(x, y, jitter=6, hold_ms=int(hold_ms)):
                 holds[(x, y)] = holds.get((x, y), 0) + 1
                 held += 1
-        if cancelled() or time.time() - started > float(max_seconds):
+        if cancelled() or time.time() - started > float(max_seconds) or img is None or not on_fight_page(img):
             break
         flakes += _catch_flakes()
         img = _screen()

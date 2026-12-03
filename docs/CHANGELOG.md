@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Stray event holds paused the drones; Exp flip-flop on a low floor (owner 10:50)
+- The right drone toggle showed "Drones Paused" from 09:42:26-09:43:33
+  until 10:37 (saved catch_debug frames). Owner did not touch it, no star
+  tap was near it. At 09:42 `event_collect` started on the Fight page, the
+  page closed mid-pass and the remaining blind holds landed on the mine:
+  the event grid slot (650,1077) is that toggle, row 1157 lies on bomb
+  slots (selects a bomb). Fix: a fresh frame and Fight-page check before
+  every hold. The auto-fire step resumes the toggle when it shows paused
+  (`drone_pause.right_state` / `resume_right`, templates
+  right_running/right_paused; probed: one tap toggles).
+- Owner saw the Exp Bomb on auto-fire with an empty stock on a low floor
+  while Plenty and Transmuter were at the cap: the floor used was the
+  deepest floor reached (a contract jump had moved the miner up) and one or
+  two regenerated Exp charges re-armed it every minute or two (log
+  10:33-10:46: plenty, exp, plenty...). Now the floor is detect_floor's
+  current floor when known, and the Exp Bomb starts only from
+  EXP_START_MIN (100) charges (once on, down to 0).
+- Verified: 560 Python tests (event stops at the first non-Fight frame,
+  toggle looks on two live frames, EXP_START_MIN, current floor).
+
 ### One "we have excess" bomb count: settings BOMB_EXCESS 1050, BOMB_EXCESS_RANGE 100 (owner 10:10)
 - New settings section "Bomb Stock" (WebUI, `config/settings.py`,
   validation, user_overrides): `BOMB_EXCESS` (1050) and `BOMB_EXCESS_RANGE`

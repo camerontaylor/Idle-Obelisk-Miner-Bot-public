@@ -91,6 +91,35 @@ class EventSlotsTest(unittest.TestCase):
         self.assertTrue(event_collect.on_fight_page(event))
         self.assertFalse(event_collect.on_fight_page(mine))
 
+    def test_no_hold_once_the_page_has_closed(self):
+        """2026-12-04 09:43: holds went on over the mine (one paused the drones)."""
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        mine = cv2.imread(str(DATA / "event/mine_with_event_button.png"))
+        frames = [event, event, event, mine]          # the page closes after two holds
+        taps = []
+        with mock.patch.object(event_collect, "_screen", side_effect=lambda: frames.pop(0) if frames else mine), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(log=lambda m: None)
+        self.assertEqual(len(taps), 2)
+
+
+class DroneRightToggleTest(unittest.TestCase):
+    def test_paused_and_running_looks(self):
+        from features import drone_pause
+        paused = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
+        running = cv2.imread(str(DATA / "floors/drones_running_bomb_panel.png"))
+        self.assertEqual(drone_pause.right_state(paused), "paused")
+        self.assertEqual(drone_pause.right_state(running), "running")
+        self.assertIsNone(drone_pause.right_state(np.zeros((1600, 900, 3), np.uint8)))
+        taps = []
+        ok = drone_pause.resume_right(lambda: running, lambda x, y: taps.append((x, y)), lambda s: None,
+                                      paused, log=lambda m: None)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [drone_pause.RIGHT_BUTTON])
+        self.assertFalse(drone_pause.resume_right(lambda: running, taps.append, lambda s: None, running,
+                                                  log=lambda m: None))
+
 
 class LitButtonsTest(unittest.TestCase):
     def test_only_the_affordable_artifact_upgrade_is_lit(self):
@@ -333,6 +362,16 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=19, exp_count=940), "exp")      # the 300 tier (floor 19)
             floors._applied = None
             self.assertEqual(floors.parse_tiers("0:38, excess:1"), [(0, 38), ("excess", 1)])
+            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=30), "early")     # below EXP_START_MIN
+            floors._applied = "exp"
+            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=5), "exp")        # once on: down to 0
+            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=0), "early")
+            floors._applied = None
+            floors._max_floor = 60
+            with mock.patch("features.detect_floor.known_floor", return_value=12):
+                self.assertEqual(floors.current_floor(), 12)                          # the miner's floor
+            with mock.patch("features.detect_floor.known_floor", return_value=None):
+                self.assertEqual(floors.current_floor(), 60)
             self.assertEqual(floors.wanted_bomb(floor=38, exp_count=0), "early")      # nothing to fire
             self.assertEqual(floors.wanted_bomb(floor=29, exp_count=200, parked=True), "off")
             floors._applied = "exp"
