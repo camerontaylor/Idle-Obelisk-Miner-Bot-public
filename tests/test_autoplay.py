@@ -567,6 +567,13 @@ class CatcherTest(unittest.TestCase):
             self.assertEqual(len(list(Path(tmp, "catch_debug").glob("rainbow_*.png"))), 3)
             catcher._remember([plain, plain, plain], [0.0, 0.45, 0.9])
             self.assertFalse(catcher.log_rainbow_burst())
+            # rainbow in every frame for RAINBOW_FLOOR_S: reported once as a floor
+            with patch.object(catcher, "RAINBOW_FLOOR_S", 0.0):
+                catcher._remember([burst, burst, burst], [0.0, 0.45, 0.9])
+                catcher.log_rainbow_burst()
+                catcher.log_rainbow_burst()
+            floor_lines = [c.args[0] for c in log.call_args_list if "rainbow floor?" in c.args[0]]
+            self.assertEqual(len(floor_lines), 1)
 
     def test_uneven_frame_gaps_use_the_capture_times(self):
         from features import catcher

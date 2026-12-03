@@ -51,6 +51,9 @@ SUPER_EVERY_S = 120.0        # at most one saved super-star candidate set per 2 
 _debug_saved = 0.0
 _super_saved = 0.0
 _burst_saved = 0.0
+_rainbow_since = None        # time every observed frame turned rainbow (None = not now)
+_rainbow_reported = False
+RAINBOW_FLOOR_S = 8.0        # rainbow in every frame this long = a rainbow floor?
 BURST_ROI = (115, 269, 813, 1041)   # the Rainbow-Floor Bombs workflow's ROI
 _last = None                 # (frames, capture times) of the latest observe()
 
@@ -280,23 +283,35 @@ def rainbow_burst(img, roi=BURST_ROI):
 def log_rainbow_burst():
     """Log (and save, rate-limited) a rainbow shower on the last observed
     frames; what it is (a star caught, a super star) is not known yet."""
-    global _burst_saved
+    global _burst_saved, _rainbow_since, _rainbow_reported
     if _last is None:
         return False
     frames, _stamps = _last
-    for img in frames:
-        found, total, active, entropy = rainbow_burst(img)
-        if found:
-            break
+    results = [rainbow_burst(img) for img in frames]
+    hits = [r for r in results if r[0]]
+    # A rainbow floor (Grainbow research) should stay rainbow; the shower
+    # lasts a frame or two. Track how long every frame has been rainbow.
+    if len(hits) == len(frames):
+        if _rainbow_since is None:
+            _rainbow_since = time.time()
+        lasting = time.time() - _rainbow_since
+        if lasting >= RAINBOW_FLOOR_S and not _rainbow_reported:
+            _rainbow_reported = True
+            name = _save_set("rainbowfloor_", frames)
+            bot_log(f"[CATCH] rainbow for {lasting:.0f}s: a rainbow floor? -> saved "
+                    f"temp/catch_debug/{name}_*.png", "TXT")
     else:
+        _rainbow_since, _rainbow_reported = None, False
+    if not hits:
         return False
+    _found, total, active, entropy = hits[0]
     if time.time() - _burst_saved >= SUPER_EVERY_S:
         _burst_saved = time.time()
         name = _save_set("rainbow_", frames)
         bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, "
                 f"entropy {entropy}) -> saved temp/catch_debug/{name}_*.png", "TXT")
     else:
-        bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, entropy {entropy})", "TXT")
+        bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, entropy {entropy})", "FULL")
     return True
 
 
