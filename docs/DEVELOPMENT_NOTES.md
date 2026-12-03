@@ -350,10 +350,11 @@ Pitfalls:
   `[FLOORS] auto-fire: Transmuter Bomb (farming floor 40 ...)`, `prestige_check:
   held`, and the 20 pickaxe taps in Craft + Buy (unverified: the pickaxe row
   sits at (752,400) at the top of the list in World 1 late game; the frame used
-  was level 33). Unverified: met Workshop costs turn white (if they stay grey
-  the bot never leaves floor 40: check the `temp/targets/` crops); bar income
-  per minute on floors 40/42 with the Transmuter (sets how long prestige is
-  held; millions are needed). Ores and bars reset on prestige, so the bars are
+  was level 33). Confirmed 19:42-19:53: met Workshop costs turn white; the
+  first target (millions of Atomic bars) took 18 min of farming. Next target:
+  owner's call (World 2 Workshop rows wait for the Deepsea veins; Construct
+  Research Deepsea veins needs Lapis + Quartz 85.2m each on floor 44, which
+  the owner would defer until the hard-floor farm strategy is refined). Ores and bars reset on prestige, so the bars are
   gathered in one held run. Watch that `contract.prestige_point_gain` still
   reaches 5/5 without Plenty/Transmuter in normal runs.
 - Exp tiers (2026-12-03 16:00, replaces the level threshold): watch

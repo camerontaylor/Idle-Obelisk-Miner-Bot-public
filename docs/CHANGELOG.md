@@ -48,6 +48,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   after 6 min on floor 40). Follow-up: the armed state is kept in
   temp/targets.json ("_armed"), so a bot restart mid-farm keeps holding
   prestige even when the bank is below min_charges.
+- Result: Transmuter Bomb Multi 9x > 10x bought 19:53 after 18 min of
+  farming (floor 40 19:35, 39 19:42, 42 19:47); the target step now idles
+  "done". Bars overshot about 8x, so farming time per target is short.
 
 ### Toggle: Plenty/Transmuter off outright
 - Owner (17:10): bank Bomb of Plenty and Transmuter charges (target about
