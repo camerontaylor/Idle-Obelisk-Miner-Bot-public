@@ -154,6 +154,7 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Floor Select shows World 1 as a fixed two-column grid (odd floors left at x 342, even right at x 692, row 0 at y 184, pitch 51.65); current floor is green, unlocked red. 21 rows fit, so World 1 needs no scrolling.
 - The number under the floor button is the clear counter, not the floor.
 - After a prestige: floor 1, floor Auto stayed **on**. After a prestige taken while parked on a star floor (Auto off from the floor tap), Auto stayed off and the bot's star-floor hold kept the floor Auto guard away for 8 minutes (2026-12-03 11:42-11:50, levels 64 -> 71 within a minute once Auto was back on). Fixed: a prestige clears the hold, and the guard drops it when the HUD shows no zodiac telescope twice.
+- Prestige -> World 1 cleared (floor 42): 37.4 min in the 11:42 run (first `world1_clear_min`, logged 12:19:37 at level 127), including about 8 min stuck on floor 1/3 (the old immediate star-floor move right after the prestige), and up to 3 min of check lag: about 26-30 min normally. Logged per run from now on.
 - Floor Select lists only the floors reached in the current run; the World 2 tab reads "Clear Floor 42 To Proceed" (no buttons) until World 1's floor 42 is cleared (seen 2026-12-03 11:55, 13 min after a prestige, floors 1-17 listed, miner on 15).
 - Not yet verified: whether a floor tap asks for confirmation; whether leaving a floor resets its clear counter.
 

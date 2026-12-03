@@ -39,6 +39,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   screens, World 2 locked/open panel frames, stale-hold drop on a real
   frame, hindsight, artifact-panel false positive). Not yet seen live: the
   World 1 cleared line, the park on floor 22, final-stretch prestige.
+- Live 12:03: the World 1 check opens the panel, sees World 2 locked and
+  closes it in 3 s. 12:19:37: `World 1 cleared (37.4 min after the
+  prestige)` (about 8 min of it lost to the old hold).
 - Local, runtime only: Lootbug switched on via `lootbug_toggle`
   (startup default `lootbug_enabled` was already true).
 
