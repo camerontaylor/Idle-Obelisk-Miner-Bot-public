@@ -34,6 +34,11 @@ def build_state_dict():
             reload_status = state.workflows_reload_status
             reload_error = state.workflows_reload_error
         items.sort(key=lambda kv: (int(kv[1].get("order", 999)), kv[0]))
+        try:
+            from features.workflows import trigger_snapshot
+            pending = trigger_snapshot()
+        except Exception:
+            pending = {}
         for slug, wf in items:
             rt = runtime.get(slug, {})
             next_due = float(rt.get("next_due_ts", 0.0))
@@ -52,6 +57,12 @@ def build_state_dict():
                 "run_count": int(rt.get("run_count", 0)),
                 "running": (running == slug),
                 "step_count": len([st for st in (wf.get("steps") or []) if not st.get("_disabled")]),
+                # Trigger queue (stage 1): who triggers it, last wait and outcome, pending run
+                "trigger_source": rt.get("trigger_source", ""),
+                "trigger_last_wait_s": rt.get("trigger_last_wait_s"),
+                "trigger_last_outcome": rt.get("trigger_last_outcome", ""),
+                "trigger_last_ts": float(rt.get("trigger_last_ts", 0.0) or 0.0),
+                "trigger_pending": pending.get(slug),
             })
 
         return {

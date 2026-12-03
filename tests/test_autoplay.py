@@ -194,31 +194,35 @@ class QueueRunTest(unittest.TestCase):
         with patch.object(state, "workflows_master_enabled", True, create=True), \
                 patch.object(state, "workflows_running", "craft_and_buy", create=True), \
                 patch.object(workflows, "_manual_queue", []) as queue, \
+                patch.object(workflows, "_triggers", {}) as triggers, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
-            self.assertTrue(workflows.queue_run("bomb_spend_cherry"))
+            self.assertTrue(workflows.queue_run("bomb_spend_cherry"))         # coalesced
             self.assertFalse(workflows.queue_run("no_such_workflow"))
-            self.assertEqual(queue, ["bomb_spend_cherry"])
+            self.assertEqual(list(triggers), ["bomb_spend_cherry"])
+            self.assertEqual(queue, [])                                        # dashboard clicks only
 
     def test_busy_feature_run_is_retried(self):
         with patch.object(state, "workflows_master_enabled", True, create=True), \
                 patch.object(workflows, "_manual_queue", []) as queue, \
-                patch.object(workflows, "_feature_pending", {}) as pending, \
+                patch.object(workflows, "_triggers", {}) as pending, \
                 patch.object(workflows, "_log", lambda *a, **k: None):
             workflows.queue_run("bomb_spend_cherry")
             self.assertEqual(workflows._drain_manual_queue(), ["bomb_spend_cherry"])
-            workflows._feature_result("bomb_spend_cherry", "busy")       # lock held by Founders
+            workflows._trigger_result("bomb_spend_cherry", "busy")       # lock held by Founders
             self.assertEqual(workflows._drain_manual_queue(), [])         # not before the retry time
             pending["bomb_spend_cherry"]["retry_at"] = 0.5
             self.assertEqual(workflows._drain_manual_queue(), ["bomb_spend_cherry"])
-            workflows._feature_result("bomb_spend_cherry", "ok")
+            workflows._trigger_result("bomb_spend_cherry", "ok")
             self.assertEqual(pending, {})
             workflows.queue_run("bomb_spend_cherry")
             workflows._drain_manual_queue()
-            pending["bomb_spend_cherry"]["since"] -= workflows.FEATURE_QUEUE_MAX_AGE_S + 1
-            workflows._feature_result("bomb_spend_cherry", "busy")       # too old: dropped
+            workflows._trigger_result("bomb_spend_cherry", "busy")
+            pending["bomb_spend_cherry"]["since"] -= workflows.TRIGGER_EXPIRES_S + 1
+            pending["bomb_spend_cherry"]["retry_at"] = 0.5
+            self.assertEqual(workflows._drain_manual_queue(), [])          # too old: expired
             self.assertEqual(pending, {})
-            workflows._feature_result("craft_and_buy", "busy")           # dashboard click: untouched
+            workflows._trigger_result("craft_and_buy", "busy")           # dashboard click: untouched
             self.assertEqual((queue, pending), ([], {}))
 
 

@@ -97,3 +97,31 @@ test('emulator tile shows usage, restarting and off, with limits and last result
   h.status({emulator:{...emu,enabled:false}});
   assert.match(value.lastHtml||'',/Off/);
 });
+
+function workflowHarness(){
+  const elements=new Map();
+  const context=vm.createContext({fmtSec:s=>s+'s',
+    esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
+    jsArg:v=>JSON.stringify(String(v)),
+    document:{getElementById(id){if(!elements.has(id))elements.set(id,{style:{},innerHTML:''});return elements.get(id);}}});
+  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  return {elements,context};
+}
+
+test('a triggered helper shows its source, wait and outcome in place of an interval',()=>{
+  const {elements,context}=workflowHarness();
+  const base={step_count:3,interval_s:60,next_remaining:0,enabled:false,inactive:true};
+  context.updateWorkflows({workflows_master_enabled:true,workflows:[
+    {...base,slug:'hidden',name:'Hidden helper'},
+    {...base,slug:'bomb_spend_cherry',name:'Spend Cherry',trigger_source:'a feature',
+     trigger_last_wait_s:12.4,trigger_last_outcome:'ran (ok)',trigger_last_ts:Date.now()/1000-5},
+    {...base,slug:'queued_one',name:'Queued',trigger_pending:{source:"workflow 'a'",priority:'urgent',age_s:7,attempts:2,last:'busy'}},
+  ]});
+  const html=elements.get('wf-rows').innerHTML;
+  assert.ok(!html.includes('Hidden helper'));
+  assert.match(html,/on trigger: a feature · waited 12s/);
+  assert.match(html,/Last: ran \(ok\)/);
+  assert.match(html,/>queued</);
+  assert.match(html,/on trigger: workflow &#39;a&#39; · waiting 7s \(2x busy\)/);
+  assert.ok(!html.includes('wf_auto:bomb_spend_cherry'));   // no Auto toggle for a helper
+});

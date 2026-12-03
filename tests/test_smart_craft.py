@@ -1168,6 +1168,15 @@ class YieldTests(SmartCraftBase):
         self.assertTrue(f._wake_workflows.called)
         self.assertEqual(f._yield_due(["lootbug", "other"]), ["lootbug"])           # priority: at once
 
+    def test_urgent_triggered_runs_are_yielded_for_at_once(self):
+        f = self.feature
+        self.settings.SMART_CRAFT_YIELD_MIN_WAIT_S = 45.0
+        self.state.workflows_waiting_since = {"bomb_spend_cherry": 100.0}
+        self.state.workflows_waiting_urgent = frozenset()
+        self.assertEqual(f._yield_due(["bomb_spend_cherry"]), [])                  # normal: waits 45 s
+        self.state.workflows_waiting_urgent = frozenset({"bomb_spend_cherry"})
+        self.assertEqual(f._yield_due(["bomb_spend_cherry"]), ["bomb_spend_cherry"])
+
     def test_stale_waiting_entries_and_disabled_setting_are_ignored(self):
         self.state.workflows_waiting["old"] = 100.0 - 60
         self.feature._try_run_with_lock()

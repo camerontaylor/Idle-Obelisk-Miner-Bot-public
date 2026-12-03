@@ -46,13 +46,20 @@ _thread_started = False
 _stop_evt = threading.Event()
 _wake_evt = threading.Event()
 _cancel_evt = threading.Event()       # set on master-OFF -> abort step loop
-_manual_queue = []                    # list of slugs to run manually ASAP
-# Runs queued by features (queue_run) that found the action lock busy are
-# retried after WORKFLOWS_BUSY_RETRY_S for up to FEATURE_QUEUE_MAX_AGE_S
-# (2026-12-03: six of seven Founders -> bomb_spend_cherry follow-ups were
-# dropped because Founders still held the lock when it queued them).
-_feature_pending = {}                  # slug -> {"since": ts, "retry_at": ts or None}
-FEATURE_QUEUE_MAX_AGE_S = 600.0
+_manual_queue = []                    # dashboard "Run" clicks, run once ASAP, never retried
+# Trigger queue (docs/WATCHERS_PROPOSAL.md, stage 1): runs queued by features
+# (queue_run) or by a trigger_workflow step. A triggered run stays queued until
+# it runs: it is retried after WORKFLOWS_BUSY_RETRY_S while the action lock is
+# busy and after TRIGGER_NO_GAME_RETRY_S while the game is not running, and it
+# expires after `expires_s` of unpaused time (2026-12-03: eight of nine
+# Founders -> bomb_spend_cherry follow-ups were dropped because Founders still
+# held the lock when it queued them). At most one pending run per target.
+_triggers = {}                         # slug -> entry, see _new_trigger
+TRIGGER_EXPIRES_S = 600.0
+TRIGGER_NO_GAME_RETRY_S = 30.0
+_trigger_times = {}                    # slug -> queue times of the last hour (runaway check)
+_pause_clock = {"since": None, "total": 0.0}   # "Pause after current" time, stops trigger expiry
+_urgent_listed = set()                 # urgent triggers currently listed in workflows_waiting
 _manual_lock = threading.Lock()
 _reload_evt = threading.Event()
 _call_stack = []                      # active call_workflow chain (recursion guard)
@@ -602,6 +609,30 @@ def _step_call_workflow(step: dict, wf: dict) -> bool:
         return True
     _log_step(f"[WF] call_workflow '{target}' ended with '{result}' -> caller aborts", wf)
     return False
+
+
+def _step_trigger_workflow(step: dict, wf: dict) -> bool:
+    """Queue another workflow on the trigger queue (the asynchronous
+    counterpart of call_workflow): it runs after this run, retried while the
+    lock is busy or the game is down, until `expires_s`. No payload: the
+    target must check the screen itself.
+
+    Fields:
+        target     slug of the target workflow
+        priority   "normal" (default) or "urgent" (Smart Craft yields for it)
+        expires_s  drop the run when it could not start within this many
+                   unpaused seconds (default TRIGGER_EXPIRES_S)
+    Fails only for a missing or unknown target.
+    """
+    target = str(step.get("target", "")).strip()
+    if not target or target not in cfg_wf.WORKFLOWS:
+        _log_step(f"[WF] trigger_workflow unknown or missing target '{target}'", wf)
+        return False
+    source = f"workflow '{state.workflows_running or '?'}'"
+    if not queue_run(target, priority=step.get("priority") or "normal",
+                     expires_s=step.get("expires_s"), source=source):
+        _log_step(f"[WF] trigger_workflow '{target}' refused (Auto WF is off)", wf)
+    return True
 
 
 def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
@@ -1185,6 +1216,7 @@ _STEP_EXECUTORS = {
     "item_cooldown": _step_item_cooldown,
     "rainbow_check": _step_rainbow_check,
     "call_workflow": _step_call_workflow,
+    "trigger_workflow": _step_trigger_workflow,
     "hold_and_wiggle": _step_hold_and_wiggle,
     "event_collect": _step_event_collect,
     "prestige_check": _step_prestige_check,
@@ -1538,58 +1570,223 @@ def _automation_paused() -> bool:
     return bool(getattr(state, "automation_paused", False))
 
 
+# ============================================================
+#  Trigger queue (docs/WATCHERS_PROPOSAL.md, stage 1)
+# ============================================================
+
+def _paused_total(now: float) -> float:
+    """Seconds spent in "Pause after current" since start (caller holds _manual_lock)."""
+    total = _pause_clock["total"]
+    if _pause_clock["since"] is not None:
+        total += max(0.0, now - _pause_clock["since"])
+    return total
+
+
+def _track_pause(now: float):
+    """Scheduler tick: stop the trigger expiry clock while paused."""
+    paused = _automation_paused()
+    with _manual_lock:
+        if paused and _pause_clock["since"] is None:
+            _pause_clock["since"] = now
+        elif not paused and _pause_clock["since"] is not None:
+            _pause_clock["total"] += max(0.0, now - _pause_clock["since"])
+            _pause_clock["since"] = None
+
+
+def _trigger_age(entry: dict, now: float) -> float:
+    """Unpaused seconds since the trigger was queued (caller holds _manual_lock)."""
+    return (now - entry["since"]) - (_paused_total(now) - entry["pause_mark"])
+
+
+def _new_trigger(source: str, priority: str, expires_s, now: float) -> dict:
+    try:
+        expires = float(expires_s) if expires_s not in (None, "") else TRIGGER_EXPIRES_S
+    except (TypeError, ValueError):
+        expires = TRIGGER_EXPIRES_S
+    return {"since": now, "pause_mark": _paused_total(now), "retry_at": 0.0,
+            "state": "queued",          # "queued" | "running" (taken off the queue for a run)
+            "source": source, "priority": priority, "expires_s": max(1.0, expires),
+            "attempts": 0, "last": "", "again": None}
+
+
+def _note_trigger(slug: str, **fields):
+    """Remember trigger facts in the runtime entry (dashboard: on trigger)."""
+    wf = cfg_wf.WORKFLOWS.get(slug)
+    if not isinstance(wf, dict):
+        return
+    with state.workflows_lock:
+        _ensure_runtime_entry(slug, wf)
+        state.workflows[slug].update(fields)
+
+
+def _sync_waiting():
+    """List urgent triggers that wait in workflows_waiting (refreshed every
+    tick, Smart Craft ignores entries older than 30 s) and remove the entries
+    of every trigger that is no longer waiting: ran, expired, dropped, reload,
+    master off."""
+    global _urgent_listed
+    now = time.time()
+    with _manual_lock:
+        urgent = {slug: e["since"] for slug, e in _triggers.items()
+                  if e["state"] == "queued" and e["priority"] == "urgent"}
+    with state.workflows_lock:
+        waiting = getattr(state, "workflows_waiting", None)
+        since = getattr(state, "workflows_waiting_since", None)
+        for slug in _urgent_listed - set(urgent):
+            if waiting is not None:
+                waiting.pop(slug, None)
+            if since is not None:
+                since.pop(slug, None)
+        for slug, queued in urgent.items():
+            if waiting is not None:
+                waiting[slug] = now
+            if since is not None:
+                since.setdefault(slug, queued)
+        _urgent_listed = set(urgent)
+        state.workflows_waiting_urgent = frozenset(urgent)
+
+
+def _count_trigger(slug: str, now: float) -> int:
+    """Queue times of the last hour, so a runaway trigger shows in the log."""
+    times = [t for t in _trigger_times.get(slug, []) if now - t < 3600.0]
+    times.append(now)
+    _trigger_times[slug] = times
+    return len(times)
+
+
+def _queue_ready() -> bool:
+    """Is a dashboard click or a triggered run ready to start?"""
+    now = time.time()
+    with _manual_lock:
+        return bool(_manual_queue) or any(
+            e["state"] == "queued" and e["retry_at"] <= now for e in _triggers.values())
+
+
 def _drain_manual_queue():
+    """Take everything that may run now off the queue: urgent triggers first,
+    then dashboard clicks, then normal triggers. Expired triggers are dropped
+    and logged."""
+    now = time.time()
+    expired = []
     with _manual_lock:
-        now = time.time()
-        for slug, pend in _feature_pending.items():
-            if pend.get("retry_at") and pend["retry_at"] <= now and slug not in _manual_queue:
-                pend["retry_at"] = None
-                _manual_queue.append(slug)
-        items = list(_manual_queue)
+        clicks = list(_manual_queue)
         _manual_queue.clear()
-    return items
+        ready = []
+        for slug, entry in list(_triggers.items()):
+            if entry["state"] != "queued":
+                continue
+            if _trigger_age(entry, now) >= entry["expires_s"]:
+                expired.append((slug, _triggers.pop(slug), _trigger_age(entry, now)))
+                continue
+            if entry["retry_at"] <= now:
+                entry["state"] = "running"
+                ready.append((entry["priority"] != "urgent", entry["since"], slug))
+        ready.sort()
+        urgent = [slug for normal, _, slug in ready if not normal and slug not in clicks]
+        normal = [slug for normal_, _, slug in ready if normal_ and slug not in clicks]
+    for slug, entry, age in expired:
+        _log(f"[WORKFLOWS] trigger '{slug}' (queued by {entry['source']}, {entry['priority']}) expired "
+             f"after {age:.0f}s ({entry['attempts']} attempt(s), last: {entry['last'] or 'none'}) -> dropped")
+        _note_trigger(slug, trigger_last_outcome="expired", trigger_last_ts=now)
+    if expired:
+        _sync_waiting()
+    return urgent + clicks + normal
 
 
-def _feature_result(slug, result):
-    """After a manual-queue run: retry a feature-queued run that found the
-    lock busy; forget it otherwise (ran, failed, or too old)."""
+def _requeue(slugs, clicks_too: bool = True):
+    """Put runs taken off the queue back (pause or reload before they ran)."""
     with _manual_lock:
-        pend = _feature_pending.get(slug)
-        if pend is None:
-            return
-        age = time.time() - pend["since"]
-        if result == "busy" and age < FEATURE_QUEUE_MAX_AGE_S:
-            pend["retry_at"] = time.time() + float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0))
-            return
-        _feature_pending.pop(slug, None)
-    if result == "busy":
-        _log(f"[WORKFLOWS] '{slug}' (queued by a feature) still busy after {age:.0f}s -> dropped")
+        back = []
+        for slug in slugs:
+            entry = _triggers.get(slug)
+            if entry is not None and entry["state"] == "running":
+                entry["state"] = "queued"
+            elif clicks_too and slug not in back:
+                back.append(slug)
+        _manual_queue[:0] = [slug for slug in back if slug not in _manual_queue]
 
 
-def _scheduler_tick():
-    # This boundary belongs exclusively to the worker; nested calls and all
-    # result accounting from the previous tick have finished before reload.
-    _apply_pending_reload()
-    if _reload_evt.is_set():
-        return  # another reload arrived while the candidate was being loaded
-    if _automation_paused():
-        return  # "pause after current": manual triggers stay queued until resume
-    # 1) Manual triggers first (already validated when enqueued).
-    manual_items = _drain_manual_queue()
-    for index, slug in enumerate(manual_items):
+def _trigger_result(slug, result, started_ts=None):
+    """After a queue run: retry a triggered run that could not start (lock
+    busy, game not running); otherwise it is done. A trigger that arrived
+    while it ran becomes the next pending run."""
+    now = time.time()
+    started_ts = now if started_ts is None else started_ts
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        if entry is None or entry["state"] != "running":
+            return                       # a dashboard click: never retried
+        entry["attempts"] += 1
+        entry["last"] = result
+        if result in ("busy", "no_game"):
+            again = entry.get("again")
+            if again is not None:        # coalesce: still one pending run
+                if again["priority"] == "urgent":
+                    entry["priority"] = "urgent"
+                entry["again"] = None
+            entry["state"] = "queued"
+            delay = float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0)) if result == "busy" \
+                else TRIGGER_NO_GAME_RETRY_S
+            entry["retry_at"] = now + delay
+            ran = False
+        else:
+            waited = _trigger_age(entry, started_ts)
+            again = entry.get("again")
+            if again is not None:
+                _triggers[slug] = again
+            else:
+                _triggers.pop(slug, None)
+            ran = True
+    if ran:
+        _log(f"[WORKFLOWS] trigger '{slug}' (queued by {entry['source']}, {entry['priority']}) "
+             f"ran after {waited:.0f}s wait ({entry['attempts']} attempt(s)) -> {result}"
+             + ("; one more run queued" if again is not None else ""))
+        _note_trigger(slug, trigger_last_outcome=f"ran ({result})", trigger_last_wait_s=round(waited, 1),
+                      trigger_last_ts=now)
+    _sync_waiting()
+
+
+def _drop_triggers(reason: str, keep=None):
+    """Forget pending triggers (master off: all; reload: unknown targets)."""
+    with _manual_lock:
+        dropped = [slug for slug in _triggers if keep is None or slug not in keep]
+        for slug in dropped:
+            _triggers.pop(slug, None)
+    for slug in dropped:
+        _log(f"[WORKFLOWS] trigger '{slug}' dropped ({reason})")
+    _sync_waiting()
+    return dropped
+
+
+def trigger_snapshot() -> dict:
+    """Pending triggers for the dashboard: slug -> {source, priority, age_s, attempts}."""
+    now = time.time()
+    with _manual_lock:
+        return {slug: {"source": e["source"], "priority": e["priority"], "state": e["state"],
+                       "age_s": round(_trigger_age(e, now), 1), "attempts": e["attempts"],
+                       "last": e["last"]}
+                for slug, e in _triggers.items()}
+
+
+def _run_queue() -> bool:
+    """Run what is on the queue now (dashboard clicks and triggered runs).
+    Returns True when the tick must end (pause, master off, reload)."""
+    items = _drain_manual_queue()
+    for index, slug in enumerate(items):
         if _automation_paused():
-            with _manual_lock:
-                _manual_queue[:0] = manual_items[index:]
-            return
+            _requeue(items[index:])
+            return True
         wf = cfg_wf.WORKFLOWS.get(slug)
         if not wf:
+            _drop_triggers("target no longer exists", keep=set(cfg_wf.WORKFLOWS))
             continue
         with state.workflows_lock:
             _ensure_runtime_entry(slug, wf)
             rt = state.workflows[slug]
         _reset_defer()
+        started = time.time()
         result = _run_workflow(slug, wf, manual=True)
-        _feature_result(slug, result)
+        _trigger_result(slug, result, started)
         with state.workflows_lock:
             rt["last_status"] = result
             rt["last_run_ts"] = time.time()
@@ -1597,11 +1794,27 @@ def _scheduler_tick():
                 rt["run_count"] = rt.get("run_count", 0) + 1
             _apply_defer(rt)
         if _cancel_evt.is_set():
-            return
+            _requeue(items[index + 1:], clicks_too=False)
+            return True
         if _reload_evt.is_set():
-            with _manual_lock:
-                _manual_queue[:0] = manual_items[index + 1:]
-            return
+            _requeue(items[index + 1:])
+            return True
+    return False
+
+
+def _scheduler_tick():
+    # This boundary belongs exclusively to the worker; nested calls and all
+    # result accounting from the previous tick have finished before reload.
+    _apply_pending_reload()
+    _track_pause(time.time())
+    _sync_waiting()                       # keep urgent triggers fresh for Smart Craft
+    if _reload_evt.is_set():
+        return  # another reload arrived while the candidate was being loaded
+    if _automation_paused():
+        return  # "pause after current": queued runs stay queued until resume
+    # 1) Dashboard clicks and triggered runs first (validated when enqueued).
+    if _run_queue():
+        return
 
     # 2) Auto runs: collect due, FIFO by next_due_ts
     if not state.workflows_master_enabled:
@@ -1623,6 +1836,11 @@ def _scheduler_tick():
     for _, slug, wf, rt in due:
         if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
             return
+        # A triggered run goes before any further due workflow.
+        if _queue_ready() and _run_queue():
+            return
+        if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
+            return
         with state.workflows_lock:
             if not rt.get("enabled", False):
                 continue
@@ -1638,7 +1856,7 @@ def _scheduler_tick():
                 state.workflows_waiting[slug] = time.time()
                 if since is not None:
                     since.setdefault(slug, time.time())
-            else:
+            elif slug not in _urgent_listed:
                 state.workflows_waiting.pop(slug, None)
                 if since is not None:
                     since.pop(slug, None)
@@ -1703,10 +1921,10 @@ def toggle_master() -> bool:
         _wake_evt.set()
     else:
         _cancel_evt.set()
-        # Clear any queued manual runs
+        # Clear any queued manual runs and pending triggers
         with _manual_lock:
             _manual_queue.clear()
-            _feature_pending.clear()
+        _drop_triggers("Auto WF switched off")
     _log(f"[WORKFLOWS] master toggled -> {'ON' if new else 'OFF'}")
     # When OFF, leave _cancel_evt set briefly so the running step loop sees it.
     # The scheduler clears it on next master-ON.
@@ -1719,14 +1937,19 @@ def wake():
 
 
 def retry_waiting_now():
-    """Make the auto workflows that wait for the action lock due at once.
-    Called by a long lock holder (Smart Craft) right after it paused for them."""
+    """Make the auto workflows and triggered runs that wait for the action
+    lock due at once. Called by a long lock holder (Smart Craft) right after
+    it paused for them."""
     now = time.time()
     with state.workflows_lock:
         for slug in list(state.workflows_waiting):
             rt = state.workflows.get(slug)
             if rt and rt.get("enabled"):
                 rt["next_due_ts"] = min(rt.get("next_due_ts", now) or now, now)
+    with _manual_lock:
+        for entry in _triggers.values():
+            if entry["state"] == "queued" and entry["last"] == "busy":
+                entry["retry_at"] = min(entry["retry_at"], now)
     _wake_evt.set()
 
 
@@ -1771,19 +1994,44 @@ def manual_trigger(slug: str):
     _log(f"[WORKFLOWS] manual '{slug}' queued")
 
 
-def queue_run(slug: str) -> bool:
-    """Queue a run for another feature (e.g. Founders after a claim). Unlike
+def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature") -> bool:
+    """Trigger a run (Founders after a claim, a trigger_workflow step). Unlike
     manual_trigger it also queues while a workflow is running (the run waits
-    its turn) and drops duplicates; ignored while the master switch is off or
-    for an unknown slug. Helper (inactive) workflows are allowed."""
+    its turn) and survives a busy lock or a missing game until `expires_s`
+    (default TRIGGER_EXPIRES_S) of unpaused time has passed. Coalesced: a
+    trigger for a target that is already queued is dropped; one for a target
+    that is running queues one further run. `priority` "urgent" makes Smart
+    Craft yield for it. Refused while the master switch is off or for an
+    unknown slug. Helper (inactive) workflows are allowed."""
     if not state.workflows_master_enabled or slug not in cfg_wf.WORKFLOWS:
         return False
+    priority = "urgent" if str(priority).strip().lower() == "urgent" else "normal"
+    now = time.time()
     with _manual_lock:
-        if slug not in _manual_queue:
-            _manual_queue.append(slug)
-        _feature_pending.setdefault(slug, {"since": time.time(), "retry_at": None})
+        entry = _triggers.get(slug)
+        if entry is None:
+            _triggers[slug] = _new_trigger(source, priority, expires_s, now)
+            outcome = "queued"
+        elif entry["state"] == "running" and entry["again"] is None:
+            entry["again"] = _new_trigger(source, priority, expires_s, now)
+            outcome = "queued once more (target running)"
+        else:
+            pending = entry["again"] or entry
+            if priority == "urgent":
+                pending["priority"] = "urgent"
+            outcome = "dropped as duplicate"
+        per_hour = _count_trigger(slug, now)
+    if outcome == "dropped as duplicate":
+        _note_trigger(slug, trigger_source=source, trigger_last_outcome="dropped as duplicate",
+                      trigger_last_ts=now)
+    else:
+        _note_trigger(slug, trigger_source=source)
+    _sync_waiting()
     _wake_evt.set()
-    _log(f"[WORKFLOWS] '{slug}' queued by a feature")
+    if outcome == "queued":
+        _log(f"[WORKFLOWS] '{slug}' queued by {source} ({priority}; {per_hour} in the last hour)")
+    else:
+        _log(f"[WORKFLOWS] '{slug}' trigger by {source} {outcome} ({per_hour} in the last hour)")
     return True
 
 
@@ -1811,6 +2059,7 @@ def _apply_pending_reload():
                        for slug, wf in candidate.items()}
             with _manual_lock:
                 _manual_queue[:] = [slug for slug in _manual_queue if slug in candidate]
+            _drop_triggers("target removed by a reload", keep=set(candidate))
             state.workflows = runtime
             cfg_wf.WORKFLOWS = candidate
             state.workflows_reload_status = "pending" if _reload_evt.is_set() else "applied"

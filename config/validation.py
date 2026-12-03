@@ -299,6 +299,8 @@ STEPS = {
         "min_pixels_per_bucket": optional(I), "hue_buckets": optional(number(1, 180, integer=True)),
         "min_hue_entropy": optional(N), "optional": boolean, "use_prev_screenshot": boolean},
     "call_workflow": {"target": text},
+    "trigger_workflow": {"target": text, "priority": optional(choice("normal", "urgent")),
+                         "expires_s": optional(number(1, 86400))},
     "event_collect": {"hold_ms": optional(number(1, 10000, integer=True)),
                       "max_passes": optional(number(1, 50, integer=True)),
                       "max_seconds": optional(POS), "threshold": optional(UNIT), "optional": boolean},
@@ -362,12 +364,13 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False):
         if not disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"),
                         "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
-                        "call_workflow": ("target",), "use_items": ("items",),
+                        "call_workflow": ("target",), "trigger_workflow": ("target",),
+                        "use_items": ("items",),
                         "item_cooldown": ("key",),
                         "click_template": ("template",), "click_rotating": ("template",)}.get(kind, ()):
                 if step.get(key) is None or step.get(key) == "":
                     _error(f"{sp}.{key}", "required for enabled step")
-            if kind == "call_workflow" and step["target"] not in definitions:
+            if kind in ("call_workflow", "trigger_workflow") and step["target"] not in definitions:
                 _error(f"{sp}.target", "unknown workflow")
         if kind in ("click_template", "click_rotating") and step.get("template"):
             relative_path(step["template"], f"{sp}.template")
@@ -401,6 +404,66 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False):
                             f"{sp}.else_steps", definitions, depth + 1, disabled)
 
 
+def _step_edges(steps, triggers, calls):
+    """trigger_workflow and call_workflow targets of enabled steps, including
+    the steps inside if branches and else."""
+    for step in steps if isinstance(steps, list) else ():
+        if not isinstance(step, dict) or step.get("_disabled"):
+            continue
+        kind, target = step.get("type"), step.get("target")
+        if kind == "trigger_workflow" and target:
+            triggers.add(target)
+        elif kind == "call_workflow" and target:
+            calls.add(target)
+        elif kind == "if":
+            for branch in step.get("branches") or []:
+                if isinstance(branch, dict):
+                    _step_edges(branch.get("steps"), triggers, calls)
+            _step_edges(step.get("else_steps"), triggers, calls)
+
+
+def _check_trigger_cycles(data):
+    """Reject every cycle of trigger_workflow edges. A workflow triggers what
+    its own steps trigger and what the workflows it calls trigger. A cycle
+    behind an if is rejected too: validation cannot tell whether the
+    condition ever turns false."""
+    direct = {}
+    for slug, workflow in data.items():
+        triggers, calls = set(), set()
+        _step_edges(workflow.get("steps"), triggers, calls)
+        direct[slug] = (triggers, calls)
+
+    def reachable(slug):
+        seen, todo, out = set(), [slug], set()
+        while todo:
+            current = todo.pop()
+            if current in seen or current not in direct:
+                continue
+            seen.add(current)
+            triggers, calls = direct[current]
+            out |= triggers
+            todo.extend(calls)
+        return out
+
+    graph = {slug: sorted(t for t in reachable(slug) if t in direct) for slug in direct}
+    done, path = set(), []
+
+    def visit(slug):
+        if slug in path:
+            cycle = path[path.index(slug):] + [slug]
+            _error(f"workflows.{cycle[0]}.steps", "trigger cycle: " + " -> ".join(cycle))
+        if slug in done:
+            return
+        path.append(slug)
+        for target in graph[slug]:
+            visit(target)
+        path.pop()
+        done.add(slug)
+
+    for slug in sorted(graph):
+        visit(slug)
+
+
 def validate_workflows(data):
     if not isinstance(data, dict):
         _error("workflows", "expected object keyed by workflow slug")
@@ -414,4 +477,5 @@ def validate_workflows(data):
             workflow["interval_variance_pct"] = None
         _validate_steps(workflow.get("steps", []), f"{path}.steps", data,
                         inactive=workflow.get("inactive", False))
+    _check_trigger_cycles(data)
     return data

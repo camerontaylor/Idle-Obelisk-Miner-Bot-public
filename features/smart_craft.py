@@ -430,12 +430,13 @@ def _waiting_workflows():
 
 def _yield_due(waiting):
     """The waiting entries Smart Craft pauses for now: priority ones at once
-    (SMART_CRAFT_YIELD_PRIORITY), the others (e.g. bombs) only after waiting
-    SMART_CRAFT_YIELD_MIN_WAIT_S, so short-interval workflows do not interrupt
-    every step of a cycle."""
+    (SMART_CRAFT_YIELD_PRIORITY and urgent triggered runs), the others (e.g.
+    bombs) only after waiting SMART_CRAFT_YIELD_MIN_WAIT_S, so short-interval
+    workflows do not interrupt every step of a cycle."""
     priority = {name.strip() for name in
                 str(getattr(s, "SMART_CRAFT_YIELD_PRIORITY", "obelisk_fight,auto_prestige,lootbug")).split(",")
                 if name.strip()}
+    priority |= set(getattr(state, "workflows_waiting_urgent", None) or ())
     min_wait = float(getattr(s, "SMART_CRAFT_YIELD_MIN_WAIT_S", 45.0))
     since = dict(getattr(state, "workflows_waiting_since", {}) or {})
     now = time.time()
