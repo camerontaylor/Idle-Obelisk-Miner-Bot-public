@@ -183,6 +183,8 @@ SETTINGS = {
         roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
+    "bombs": {"BOMB_EXCESS": number(1, 100000, integer=True),
+              "BOMB_EXCESS_RANGE": number(0, 100000, integer=True)},
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "emulator": {"EMULATOR_RESTART_ENABLED": boolean,
@@ -279,6 +281,13 @@ MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "offset_x": number(-100000, integer=True), "offset_y": number(-100000, integer=True),
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean,
          "clicks": optional(number(1, 10000, integer=True)), "click_interval_s": optional(N), **TAP}
+def _resource_min(value, path):
+    """exp_autofire resource_min: "excess" (settings BOMB_EXCESS) or a count."""
+    if value == "excess" or (isinstance(value, str) and value.strip().isdigit()):
+        return
+    number(0, 100000, integer=True)(value, path)
+
+
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT},
@@ -323,7 +332,7 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
-    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(number(0, 100000, integer=True))},
+    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min)},
     "farm_pulse": {},
     "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues"), "row_template": text,
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),

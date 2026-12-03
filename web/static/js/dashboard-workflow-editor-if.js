@@ -177,7 +177,7 @@ function renderConditionEditor(cond, condPath){
   } else if(kind === 'bomb_count_gt'){
     const bombs = ['gem','cherry','battery','d20','basic','chain','exp','infinity'];
     h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb">${bombs.map(b=>`<option value="${b}"${cond.bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
-    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:700}"></div>`;
+    h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:''}" placeholder="excess (Bomb Stock setting)"></div>`;
   } else if(kind === 'floor_eq' || kind === 'floor_gte' || kind === 'floor_lte'){
     h += `<div class="wfe-cond-row"><label>Floor</label><input type="number" data-cond-field="value" data-ftype="num" step="1" value="${cond.value!=null?cond.value:1}"></div>`;
     h += `<div class="wfe-cond-warn">False while the floor is unknown or stale (Floor tile shows "?").</div>`;

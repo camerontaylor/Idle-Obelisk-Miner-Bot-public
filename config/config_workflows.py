@@ -325,9 +325,10 @@ WORKFLOWS = {
         'order': 9,
         'steps': [
             {'type': 'star_floor', 'mode': 'buff_only', 'min_sign_floor': 19},  # owner 2026-12-04: park only while the Auto-catch buff runs
-            # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from 700 charges, off below 600,
-            # while parked, or while a target saves them (target_upgrade on with a purchase to make)
-            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1', 'resource_bombs': True, 'resource_min': 700},
+            # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
+            # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
+            # the Exp Bomb fires on any floor from the excess count (tier excess:1)
+            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,excess:1', 'resource_bombs': True, 'resource_min': 'excess'},
         ],
     },
     'target_upgrade': {
@@ -399,7 +400,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain only above 700 charges; reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain only above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,
@@ -429,7 +430,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Infinity and Chain only when above 700 charges (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Infinity and Chain only when above the excess count, settings BOMB_EXCESS (owner 2026-12-03: less lock time, the next run takes the rest)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -446,24 +447,24 @@ WORKFLOWS = {
             # Battery refills; the refills left over are spent by the next run
             # (no capacity pressure). Until then three passes and a Battery first.
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above 700 charges',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic', 'value': 700}, 'steps': [
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above the excess count (settings BOMB_EXCESS)',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above 700 charges',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity', 'value': 700}, 'steps': [
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above the excess count (settings BOMB_EXCESS)',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above 700 charges',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain', 'value': 700}, 'steps': [
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above the excess count (settings BOMB_EXCESS)',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',

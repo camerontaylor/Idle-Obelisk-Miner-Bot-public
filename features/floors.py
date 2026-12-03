@@ -6,7 +6,7 @@ Auto-fire bomb (owner policy 2026-12-03, third version)
     The floor decides the XP per Exp charge (rock XP), and XP per minute is
     about the prestige rate, so the Exp Bomb fires from a minimum floor that
     depends on the stock: EXP_FLOOR_TIERS (charges -> floor; default under
-    300: 38, from 300: 19, from 900: any floor), with EXP_TIER_HYST
+    300: 38, from 300: 19, from settings.BOMB_EXCESS: any floor), with EXP_TIER_HYST
     hysteresis. Measured 2026-12-03: supply about 20-30 charges/min, auto-fire
     burns about 40/min. Otherwise the Bomb of Plenty (10x ores) or the
     Transmuter Bomb (10x bars), whichever has more charges, for contracts;
@@ -41,6 +41,7 @@ import cv2
 import numpy as np
 
 import config.app_state as state
+import config.settings as s
 from core.file_logger import bot_log
 from core.vision import find_template
 
@@ -74,8 +75,10 @@ AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231)}
 AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb"}
 EARLY_BOMBS = ("plenty", "transmuter")
-EXP_FLOOR_TIERS = ((0, 38), (300, 19), (900, 1))  # Exp charges >= c: fire from floor f (cap ~1005)
+EXCESS = "excess"          # tier count / resource_min standing for settings.BOMB_EXCESS
+EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
 EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
+                          # (the excess tier: settings.BOMB_EXCESS_RANGE)
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
 
@@ -100,7 +103,11 @@ _parked_final = False  # parked on a star floor for the rest of the run (after_w
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
-RESOURCE_HYST = 100        # resource_min: keep firing until this far below it
+
+
+def excess():
+    """(BOMB_EXCESS, BOMB_EXCESS_RANGE): the owner's "we have excess" count."""
+    return int(getattr(s, "BOMB_EXCESS", 1050)), int(getattr(s, "BOMB_EXCESS_RANGE", 100))
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _tele_misses = 0
@@ -265,24 +272,28 @@ def _bomb_count(img, name):
 
 
 def parse_tiers(text):
-    """"0:38,300:19,900:1" -> [(0, 38), (300, 19), (900, 1)] sorted by count."""
+    """"0:38,300:19,excess:1" -> [(0, 38), (300, 19), ("excess", 1)]; the
+    count "excess" stands for settings.BOMB_EXCESS."""
     tiers = []
     for part in str(text or "").split(","):
         if ":" in part:
-            c, f = part.split(":", 1)
+            c, f = (v.strip() for v in part.split(":", 1))
             try:
-                tiers.append((int(c), int(f)))
+                tiers.append((EXCESS if c.lower() == EXCESS else int(c), int(f)))
             except ValueError:
                 continue
-    return sorted(tiers) or list(EXP_FLOOR_TIERS)
+    return sorted(tiers, key=lambda cf: excess()[0] if cf[0] == EXCESS else cf[0]) or list(EXP_FLOOR_TIERS)
 
 
-def exp_min_floor(count, tiers=EXP_FLOOR_TIERS):
-    """Shallowest floor the Exp Bomb may fire on with `count` charges."""
+def exp_min_floor(count, tiers=EXP_FLOOR_TIERS, hyst=0):
+    """Shallowest floor the Exp Bomb may fire on with `count` charges; `hyst`
+    (while it fires) lowers each tier, the excess tier by BOMB_EXCESS_RANGE."""
+    ex, ex_range = excess()
     floor = 10 ** 6
-    for c, f in sorted(tiers):
-        if count >= c:
-            floor = f
+    for c, f in tiers:
+        need = ex - (ex_range if hyst else 0) if c == EXCESS else c - hyst
+        if count >= need:
+            floor = min(floor, f)
     return floor
 
 
@@ -311,7 +322,9 @@ def _resource_rest(parked, resource_bombs, resource_min, saving):
     count = _early_count()
     if count is None:
         return "early" if _applied in EARLY_BOMBS else "off"
-    floor_at = resource_min - (RESOURCE_HYST if _applied in EARLY_BOMBS else 0)
+    ex, ex_range = excess()
+    start = ex if resource_min == EXCESS else int(resource_min)
+    floor_at = start - (ex_range if _applied in EARLY_BOMBS else 0)
     return "early" if count >= floor_at else "off"
 
 
@@ -327,7 +340,7 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     not needed ('off'); `resource_bombs` False keeps them off outright
     (owner 2026-12-03: bank charges for targeted upgrades). `resource_min`
     (owner 2026-12-04): fire them only from that many charges, until
-    RESOURCE_HYST below it, and never while `saving` (a target is armed or
+    BOMB_EXCESS_RANGE below it ("excess": BOMB_EXCESS), and never while `saving` (a target is armed or
     waiting, features/targets.saving)."""
     rest = _resource_rest(parked, resource_bombs, resource_min, saving)
     count = exp_count if exp_count is not None else _last_exp_count
@@ -335,8 +348,8 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
         if _applied is not None:
             return _applied if _applied in ("exp", "off") else rest
         return None
-    effective = count + (EXP_TIER_HYST if _applied == "exp" else 0)
-    return "exp" if count > 0 and floor >= exp_min_floor(effective, tiers) else rest
+    hyst = EXP_TIER_HYST if _applied == "exp" else 0
+    return "exp" if count > 0 and floor >= exp_min_floor(count, tiers, hyst) else rest
 
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):

@@ -672,8 +672,10 @@ rationale is not documented:
     with `core/digit_reader.py` (glyph templates in `images/digits/hud`
     and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
     lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
-  - `exp_autofire` (`exp_floor_tiers`, `resource_bombs`, `resource_min`
-    with `targets.saving()`), `star_floor` (`mode` immediate / after_world1 /
+  - `exp_autofire` (`exp_floor_tiers` with an "excess" tier, `resource_bombs`,
+    `resource_min` a count or "excess", with `targets.saving()`; settings
+    `BOMB_EXCESS` / `BOMB_EXCESS_RANGE`, also the default of
+    `bomb_count_gt`), `star_floor` (`mode` immediate / after_world1 /
     buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.

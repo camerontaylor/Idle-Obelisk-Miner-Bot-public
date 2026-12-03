@@ -122,6 +122,10 @@ def settings_get():
                 "FOUNDERS_LOG_LEVEL_CLICK": s.FOUNDERS_LOG_LEVEL_CLICK,
                 "FOUNDERS_LOG_LEVEL_BUSY": s.FOUNDERS_LOG_LEVEL_BUSY,
             },
+            "bombs": {
+                "BOMB_EXCESS": s.BOMB_EXCESS,
+                "BOMB_EXCESS_RANGE": s.BOMB_EXCESS_RANGE,
+            },
             "star_catcher": {
                 "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,
                 "STAR_CATCHER_SETTLE_S": s.STAR_CATCHER_SETTLE_S,

@@ -871,7 +871,7 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
-    resource_min = int(rmin) if rmin not in (None, "") else None
+    resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min)
     _log_step(f"[WF] exp_autofire: {result}", wf)
@@ -1350,8 +1350,8 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         # unreadable counts as not above (the next run tries again).
         from core.digit_reader import read_int
         slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
-        try:
-            v = int(cond.get("value"))
+        try:  # no value: the owner's "we have excess" count (settings.BOMB_EXCESS)
+            v = int(cond["value"]) if cond.get("value") not in (None, "") else int(getattr(s, "BOMB_EXCESS", 1050))
         except (TypeError, ValueError):
             return False, False
         if slot is None:

@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### One "we have excess" bomb count: settings BOMB_EXCESS 1050, BOMB_EXCESS_RANGE 100 (owner 10:10)
+- New settings section "Bomb Stock" (WebUI, `config/settings.py`,
+  validation, user_overrides): `BOMB_EXCESS` (1050) and `BOMB_EXCESS_RANGE`
+  (100). Used by:
+  - the bomb rotation: Basic / Infinity / Chain Fire All only above it
+    (`bomb_count_gt` without a value; was a fixed 700);
+  - the contract auto-fire: `exp_autofire` `resource_min` "excess":
+    Plenty / Transmuter from 1050, off below 950 (was 700 / 600);
+  - the Exp Bomb: tier "excess:1" fires on any floor from 1050 and stays on
+    to 950 (was "900:1" with the 200 tier hysteresis, i.e. 900 / 700). The
+    lower tiers (0:38, 300:19) keep the 200 hysteresis.
+- Verified: 558 Python tests (excess tier and hysteresis, resource_min
+  "excess", tier parsing), 30 JS tests. Note: bombs whose cap is below 1050
+  would never count as excess (caps seen today: Basic/Chain 1329, Exp 1228+).
+
 ### Maxed (yellow) bomb counts were unreadable, so maxed bombs were never fired (owner 09:55)
 - 09:51 rotation: `bomb_count_gt` read basic = None and chain = None (both
   1327, at the cap, yellow) and skipped them; Infinity (753, white) fired.

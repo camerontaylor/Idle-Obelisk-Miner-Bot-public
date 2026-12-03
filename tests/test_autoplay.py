@@ -325,7 +325,14 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=100), "early")    # < 300: from 38
             self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100), "exp")
             self.assertEqual(floors.wanted_bomb(floor=29, exp_count=350), "exp")      # >= 300: from 19
-            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=950), "exp")       # >= 900: anywhere
+            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=950), "early")     # below the excess count
+            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=1060), "exp")      # >= BOMB_EXCESS: anywhere
+            floors._applied = "exp"
+            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=960), "exp")       # until excess - range
+            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=940), "early")
+            self.assertEqual(floors.wanted_bomb(floor=19, exp_count=940), "exp")      # the 300 tier (floor 19)
+            floors._applied = None
+            self.assertEqual(floors.parse_tiers("0:38, excess:1"), [(0, 38), ("excess", 1)])
             self.assertEqual(floors.wanted_bomb(floor=38, exp_count=0), "early")      # nothing to fire
             self.assertEqual(floors.wanted_bomb(floor=29, exp_count=200, parked=True), "off")
             floors._applied = "exp"
@@ -352,6 +359,17 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
             floors._last_early["plenty"] = 590
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")
+            floors._applied = None                                              # "excess" = settings
+            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+                floors._last_early["plenty"] = 1040
+                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "off")
+                floors._last_early["plenty"] = 1055
+                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "early")
+                floors._applied = "plenty"
+                floors._last_early["plenty"] = 951
+                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "early")
+                floors._last_early["plenty"] = 949
+                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "off")
             floors._last_early.clear()
         finally:
             floors.reset_after_prestige()

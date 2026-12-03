@@ -208,6 +208,15 @@ STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" togg
 STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three frames ~0.25 s apart
 STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent input this soon before the frames
 
+# --- Bomb stock (owner 2026-12-04) ------------------------------------------------
+# One "we have excess" charge count for every rule that spends a stock down:
+# the bomb rotation fires Basic/Infinity/Chain above it (bomb_count_gt without
+# a value), Plenty/Transmuter go on auto-fire for contracts from it
+# (exp_autofire resource_min "excess"), and the Exp Bomb fires on any floor
+# from it (tier "excess:1"). Auto-fire stays on until BOMB_EXCESS - RANGE.
+BOMB_EXCESS = 1050
+BOMB_EXCESS_RANGE = 100
+
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
 ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)
