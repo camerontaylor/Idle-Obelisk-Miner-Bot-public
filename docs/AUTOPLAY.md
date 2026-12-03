@@ -76,15 +76,15 @@ verified or dropped.
 | `contracts_buy` | 300 s | Menu -> Contracts -> **Complete** (when shown) -> **Buy 1** mode -> scroll to the top -> pass 1 `buy_rows` over the 18 rows of World 1 and 2 in screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row (including the vein rows) gets one level, only to unlock the next row. Strict order: a row that is locked or not affordable yet ends the run, so its points are saved. Only when pass 1 finished (Base Game Speed maxed): back to the top, pass 2 buys up Vein Income Multiplier and Golden Vein Chance -> tap the current contract's floor button (moves the miner to the floor whose ore the contract needs; floor Auto then descends again) -> close. Priority Exp > PP > Game Speed > veins (owner, 2026-12-03). | first live run 2026-12-03 08:28 (new prestige run): unlocked 3 rows, Exp Gain 0 -> 6/6 Maxed, stopped at Crit Damage (unaffordable) |
 | `bomb_basic_rotation_all` | 600 s | Close a leftover menu; open the bomb panel (cauldron) if closed; **Battery** first (spends free Cherry charges), then three passes of **Gem -> Cherry -> Battery -> D20** with **Fire All** (two taps: arm, confirm) on each; then Basic, Infinity, Chain; close the panel again if it was closed. Helpers `bomb_rotation_fire`, `bomb_gem_chain`. About 46 s. | 2026-12-03 08:17, every template 0.996-1.000 |
 | Founders | 180 s scan (3000 s after a find) | Colour detector (orange emblem between blue straps) on the mine, one tap on the crate. The reward popup closes itself. Each claim queues `bomb_spend_cherry` (Battery Fire All) to spend the free Cherry charges it grants. | detector: 1.00 on 13 crate frames, 0.00 on 245 others; first automatic claim not yet seen |
-| `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. | 19 prestiges 2026-12-02/03 |
+| `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. 8% / 2 min until the final stretch, then 5% / 90 s (`final_ratio`, `final_min_stall_s`). | 19 prestiges 2026-12-02/03; final-stretch thresholds not yet seen live |
 | `prestige` (helper) | - | Menu -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, then four slow 350 px drags down the page with a pass of `tap_lit_buttons` after each (buys every affordable PP upgrade incl. Summon Artifact while the PP balance keeps changing), close. | yes; PP buying fixed 2026-12-02 23:49 |
 | `event_collect` | 150 s | Event icon -> dismiss "While you were away" -> Fight tab -> hold every ore on the event field until empty -> back to the mine. Skips itself when no event button is shown. | 146 runs, 11-16 s each, field cleared |
 | Freebies | 15 min | Store -> Freebie Pack -> Claim (one tap claims every banked pack on this account; 7+ bank) -> close. | yes |
-| Lootbug | 15 s scan | Taps a lootbug and its Buy box. | yes |
+| Lootbug | 15 s scan | Taps a lootbug and its Buy box. The owner's popup ticks (Game Speed only) are kept by the game. A match is ignored while a menu's red X shows (the Tier 4 artifact row on the Prestige page scored 0.884). On again from 2026-12-03 11:58. | yes |
 | Floor Auto guard | 30 s | Turns the floor **Auto** toggle back on when found off. | yes |
 | Level detection + run tracker | 60 s | Reads the HUD level; feeds `features/run_tracker.py`. No failed scan since 2026-12-01. | yes |
 | Bomb auto-fire | game | The game fires one chosen bomb on a slow timer (here the Exp Bomb, in the slot above **Stop**). It does not spend the other bombs; `bomb_basic_rotation_all` does. | owner, 2026-12-03 |
-| `floor_manager` | 60 s | `star_floor`: while the Auto-catch buff (star icon in the buff column) runs, open the floor panel, World 1 tab, tap the deepest floor with a zodiac icon, and suspend the floor Auto guard until the buff ends. `exp_autofire`: Exp Bomb in the auto-fire slot with auto-fire on only on the run's deepest floor (no HUD down arrow and, in the floor panel, the green current floor is the last floor of the last open world tab); off otherwise and after a prestige. | star floor: automatic move to floor 22 live 11:38 (signs on 3, 9, 22); auto-fire: ON live 11:25 and 11:29 on the deepest floor, OFF 11:27 when a deeper floor opened (expected flip) and 11:38 after the star-floor move |
+| `floor_manager` | 60 s | `star_floor` (mode `after_world1`, the default since 2026-12-03): every 3 min until World 1 is cleared, open the floor panel's World 2 tab (no floor buttons until floor 42 is cleared) and log `[FLOORS] World 1 cleared (N min after the prestige)` plus the metric `world1_clear_min`. While the Auto-catch buff runs and World 1 is cleared, open the World 1 tab, tap the deepest floor with a zodiac icon and stay for the rest of the run (Exp Bomb on auto-fire there); the floor Auto guard is suspended only while the HUD shows the zodiac telescope (two misses drop the hold), and a prestige drops it at once. Mode `immediate` moves as soon as the buff shows. `exp_autofire`: Exp Bomb in the auto-fire slot with auto-fire on only on the run's deepest floor (no HUD down arrow and, in the floor panel, the green current floor is the last floor of the last open world tab); off otherwise and after a prestige. | star floor: automatic move to floor 22 live 11:38 (signs on 3, 9, 22); auto-fire: ON live 11:25 and 11:29 on the deepest floor, OFF 11:27 when a deeper floor opened (expected flip) and 11:38 after the star-floor move |
 | `catch_stars` | 5 s | Three frames 0.25 s apart on the mine; taps gold blobs that move steadily (zodiac stars, about 75 px/s), aiming 0.2 s ahead. Logs only to the dashboard; taps appear as `[CATCH]` in bot.log. `event_collect` also taps falling snowflakes between its passes. | `[CATCH] stars: 1 tap` 11:06; 2 snowflake taps per event visit |
 | Metrics | - | `[METRIC]` lines and `temp/metrics.csv`: gems before/after each bomb rotation (`gems_from_bombs`), bomb charge counts (Gem, Cherry, Battery, D20, Basic, Chain, Exp, Infinity) every 10 min, Upgrade Pickaxe level every 5 min, contract levels (`contract.exp_gain=6/7`) every 5 min. The `[RUN]` line at a prestige ends with the last values. Reader: `core/digit_reader.py`. | pickaxe and contracts live 11:06-11:07 |
 | Notices | 5 min (local; default 45 min) | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). Pet level banners ("Axolotl Level 4!") stay until tapped and hide the buff column. | on since 2026-12-03 at the owner's request |
@@ -158,6 +158,26 @@ scans run every 60 s), and `max_stall_s` 1800 (always prestige after 30 min
 without a level-up, e.g. at the level cap: XP past the cap does nothing).
 Its log line shows the inputs, e.g. `prestige_check: DUE - level 128, run
 25.2 min, no level-up for 2.1 min (threshold 2.0 min)`.
+
+Early bias (owner, 2026-12-03): World 1 time is worth more than World 2
+time (veins exist only in World 1), so up to 10% PP/h may be traded for an
+earlier prestige. Analysis of 24 logged runs (script idea: rebuild each
+run's level curve from `Level scanned` lines, PP/h = 1.084^L / (T + 1.5 min)):
+- Runs before contracts and the Exp Bomb peaked at about level 126 after
+  20 min; 90% of the peak was reached at about level 123 after 16 min. The
+  bot prestiged at 127-129 after 24-26 min (about 91%).
+- The two runs with contracts and the Exp Bomb keep levelling once the
+  miner reaches the deepest floor and the Exp Bomb fires (11:02 run: 126 at
+  23 min, 138 at 36 min); their peak moved to about level 138 after 36 min.
+  Any rule that fires on the mid-run plateau (about 28 min) loses 20-40%
+  there, and a 5-min level-rate window rule fell to 57%.
+So the stall rule stays at 8% / 2 min until the final stretch has begun
+(Exp Bomb on auto-fire on the deepest floor, or parked on a star floor in
+`after_world1` mode; `floors.final_stretch()`), then uses 5% / 90 s. In
+`after_world1` mode the run ends on a World 1 star floor, where levelling is
+slower, which brings the prestige forward by itself. Each `[RUN]` line now
+ends with `hindsight best: level L at M min, this run X% of it`: if X stays
+above 95%, lower `final_ratio`; below 90%, raise it.
 
 The run tracker (`features/run_tracker.py`) median-filters the level over
 three scans, starts a new run on `mark_prestige` or on a confirmed level drop
@@ -292,6 +312,10 @@ Coordinates are full-resolution screen pixels.
   Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
   (2026-12-03: Taurus 3, Gemini 9, Aries 22); on such a floor the HUD shows a
   telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
+  The panel lists only floors reached in this run (17 rows of buttons at
+  13 min after a prestige); until floor 42 is cleared the World 2 tab shows
+  "Clear Floor 42 To Proceed" and "World 2 Traits: Each Ore has a Modifier"
+  instead of buttons (2026-12-03 11:55).
   After a prestige every floor must be cleared again (the HUD shows a
   counter box instead of the down arrow until it is), floors 43-44 included;
   floor 44's box counts the rocks to unlock floor 45 (234 on 2026-12-03).

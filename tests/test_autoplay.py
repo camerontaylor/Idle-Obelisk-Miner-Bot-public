@@ -3,9 +3,11 @@ event ore slots on a live frame, and affordable-button detection."""
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 import cv2
+import numpy as np
 
 import config.app_state as state
 from features import event_collect, founders, run_tracker, workflows
@@ -243,6 +245,115 @@ class FloorsTest(unittest.TestCase):
         self.assertTrue(floors.on_mine(deep) and floors.on_mine(upper))
         self.assertTrue(floors.deepest_floor(deep))
         self.assertFalse(floors.deepest_floor(upper))
+
+
+class StarFloorModeTest(unittest.TestCase):
+    """after_world1: clear World 1 first, then park on the deepest sign floor."""
+
+    def setUp(self):
+        from features import floors
+        floors.reset_after_prestige()
+        self.taps = []
+        self.buff = True
+        self.on_sign = False
+        self.world2_open = False
+        self.patches = [
+            mock.patch.object(floors, "on_mine", return_value=True),
+            mock.patch.object(floors, "on_star_floor", side_effect=lambda g: self.on_sign),
+            mock.patch.object(floors, "_found", side_effect=self.found),
+            mock.patch.object(floors, "world_has_floors", side_effect=lambda img: self.world2_open),
+            mock.patch.object(floors, "sign_floors", return_value=[3, 9, 22]),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        from features import floors
+        floors.reset_after_prestige()
+
+    def found(self, gray, tpl, roi, thr):
+        from features import floors
+        if tpl == floors.AUTOCATCH:
+            return {"found": self.buff}
+        return {"found": tpl == floors.PANEL_TITLE}
+
+    def run_once(self, mode="after_world1"):
+        from features import floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        return floors.manage_star_floor(lambda: img, lambda x, y: self.taps.append((x, y)),
+                                        lambda s: None, lambda m: None, mode=mode)
+
+    def test_waits_for_world1_then_parks_with_exp_bomb(self):
+        from features import floors
+        result = self.run_once()
+        self.assertIn("clearing World 1 first", result)
+        self.assertIn(floors.WORLD2_TAB, self.taps)           # looked at the World 2 tab
+        self.assertNotIn(floors.floor_button(22), self.taps)
+        self.assertFalse(getattr(state, "star_floor_active", False))
+        self.assertFalse(floors.final_stretch())
+        self.world2_open = True
+        floors._world1_checked = 0.0                           # recheck due
+        with mock.patch("features.metrics.record") as rec:
+            result = self.run_once()
+        rec.assert_called_once()
+        self.assertEqual(rec.call_args[0][0], "world1_clear_min")
+        self.assertEqual(result, "moved to floor 22")
+        self.assertTrue(state.star_floor_active)
+        self.assertTrue(floors.final_stretch())                # Exp Bomb wanted on the parked floor
+
+    def test_immediate_mode_moves_before_world1(self):
+        self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")
+
+    def test_prestige_releases_the_star_floor(self):
+        from features import floors
+        state.star_floor_active = True
+        floors._parked_final = True
+        floors.reset_after_prestige()
+        self.assertFalse(state.star_floor_active)
+        self.assertFalse(floors.final_stretch())
+
+
+class WorldPanelTest(unittest.TestCase):
+    def test_world2_locked_until_floor42(self):
+        from features import floors
+        locked = cv2.imread(str(DATA / "floors/floor_panel_world2_locked.png"))
+        open_w2 = cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))
+        w1 = cv2.imread(str(DATA / "floors/floor_panel_world1_floors_1_17.png"))
+        self.assertFalse(floors.world_has_floors(locked))
+        self.assertTrue(floors.world_has_floors(open_w2))
+        self.assertTrue(floors.world_has_floors(w1))
+        self.assertEqual(floors.sign_floors(w1), [3, 9])  # only floors reached this run are listed
+
+    def test_floor_auto_drops_a_stale_star_hold(self):
+        from features import floor_auto
+        img = cv2.imread(str(DATA / "floors/mine_floor6_no_sign.png"))
+        state.star_floor_active = True
+        try:
+            self.assertFalse(floor_auto._star_flag_stale(img))  # one miss may be a banner
+            self.assertTrue(floor_auto._star_flag_stale(img))
+        finally:
+            state.star_floor_active = False
+
+
+class LootbugMenuTest(unittest.TestCase):
+    def test_artifact_panel_is_not_a_lootbug(self):
+        from features import lootbug
+        img = cv2.imread(str(DATA / "lootbug/lootbug_false_artifact_panel.png"), cv2.IMREAD_GRAYSCALE)
+        self.assertTrue(lootbug._menu_open(img))
+        m, _buy = lootbug._detect(img)
+        self.assertFalse(m["found"])
+
+
+class HindsightTest(unittest.TestCase):
+    def test_best_point_and_share(self):
+        from features import run_tracker
+        start = 1000.0
+        ups = [[start + 60 * m, lv] for m, lv in ((5, 100), (10, 110), (20, 126), (30, 128))]
+        level, minutes, share = run_tracker.hindsight(ups, start, start + 40 * 60)
+        self.assertEqual((level, round(minutes)), (126, 20))
+        self.assertTrue(0.5 < share < 0.8, share)
 
 
 class CatcherTest(unittest.TestCase):

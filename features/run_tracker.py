@@ -89,6 +89,22 @@ def _base_pp_per_hour(level, seconds):
     return 12 * _PP_GROWTH ** (level - 10) / (seconds / 3600.0)
 
 
+def hindsight(levelups, start, end):
+    """Best prestige point of a finished run in hindsight: (level, minutes,
+    share) where share = this run's PP/h over the best PP/h it could have had
+    by prestiging at an earlier level-up. None without data."""
+    if not start or end <= start or not levelups:
+        return None
+    best_level = max(int(lv) for _t, lv in levelups)
+    actual = _base_pp_per_hour(best_level, end - start)
+    best = max(((_base_pp_per_hour(int(lv), float(t) - start), int(lv), float(t))
+                for t, lv in levelups if float(t) - start >= 300), default=None)
+    if not best or not actual or best[0] <= 0:
+        return None
+    rate, level, ts = max(best, (actual, best_level, end))
+    return level, (ts - start) / 60.0, actual / rate
+
+
 def _summary(now):
     start = float(_run["run_start_ts"] or 0)
     if not start or not _run["best_level"]:
@@ -96,6 +112,9 @@ def _summary(now):
     dur = now - start
     text = (f"previous run: best level {_run['best_level']} after {dur / 60:.1f} min "
             f"(base PP/h {_base_pp_per_hour(_run['best_level'], dur):.3g})")
+    hs = hindsight(_run.get("levelups") or [], start, now)
+    if hs:
+        text += f"; hindsight best: level {hs[0]} at {hs[1]:.1f} min, this run {hs[2]:.0%} of it"
     try:  # last readings before the prestige (pickaxe, contracts, bombs, gems)
         from features import metrics
         extra = metrics.summary(_SUMMARY_METRICS)

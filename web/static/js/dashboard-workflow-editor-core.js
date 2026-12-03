@@ -142,6 +142,8 @@ const STEP_FIELDS = {
     {k:'min_run_s',           label:'Min Run (s)',                    type:'num', step:60},
     {k:'min_stall_s',         label:'Min Stall (s)',                  type:'num', step:30, hint:'Never due sooner than this after a level-up (level scans run every 60 s).'},
     {k:'max_stall_s',         label:'Max Stall (s)',                  type:'num', step:60, hint:'Always due after this long without a level-up.'},
+    {k:'final_ratio',         label:'Final-Stretch Ratio',            type:'num', step:0.01, hint:'Used instead of Stall Ratio once the final stretch runs (Exp Bomb on auto-fire on the deepest floor, or parked on a star floor). Lower = earlier prestige. Empty = off.'},
+    {k:'final_min_stall_s',   label:'Final-Stretch Min Stall (s)',    type:'num', step:30},
   ],
   'mark_prestige': [
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
@@ -175,6 +177,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [
+    {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'catch_moving': [

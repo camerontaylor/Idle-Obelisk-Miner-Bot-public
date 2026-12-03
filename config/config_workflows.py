@@ -204,7 +204,7 @@ WORKFLOWS = {
         ],
     },
     'auto_prestige': {
-        'description': 'Prestige once the time since the last level-up exceeds 8% of the run time (maximises PP per hour; see features/run_tracker.py)',
+        'description': 'Prestige once the time since the last level-up exceeds 8% of the run time (2 min minimum), or 5% (90 s) once the final stretch runs (Exp Bomb on the deepest floor or parked on a star floor); biased early because World 1 time is worth more (see features/run_tracker.py)',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -216,7 +216,7 @@ WORKFLOWS = {
         'order': 70,
         'steps': [
             {'type': 'prestige_check', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 600, 'min_stall_s': 120,
-             'max_stall_s': 1800},
+             'max_stall_s': 1800, 'final_ratio': 0.05, 'final_min_stall_s': 90},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'branches': [{'condition': {'kind': 'last_step_ok'},
                            'steps': [{'type': 'call_workflow', 'target': 'prestige'}]}]},
@@ -275,7 +275,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Star floor while the Auto-catch buff runs, and Exp Bomb auto-fire only on the deepest floor (features/floors.py)',
+        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; Exp Bomb auto-fire only in the final stretch (deepest floor, or parked) (features/floors.py)',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -286,7 +286,7 @@ WORKFLOWS = {
         'name': 'Floors: star floor + Exp Bomb auto-fire',
         'order': 9,
         'steps': [
-            {'type': 'star_floor'},
+            {'type': 'star_floor', 'mode': 'after_world1'},
             {'type': 'exp_autofire'},
         ],
     },

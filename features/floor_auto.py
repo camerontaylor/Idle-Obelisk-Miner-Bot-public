@@ -58,14 +58,42 @@ def _blocked() -> str:
     return ""
 
 
+_star_misses = 0
+
+
+def _star_flag_stale(img) -> bool:
+    """The star-floor hold is set but the mine HUD has shown no zodiac
+    telescope on two checks in a row (for example right after a prestige,
+    back on floor 1; one miss can be a notice banner)."""
+    global _star_misses
+    if img is None or not getattr(state, "star_floor_active", False):
+        _star_misses = 0
+        return False
+    from features import floors
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not floors.on_mine(gray) or floors.on_star_floor(gray):
+        _star_misses = 0
+        return False
+    _star_misses += 1
+    if _star_misses >= 2:
+        _star_misses = 0
+        return True
+    return False
+
+
 def check_once() -> str:
     """One check. Returns on | unknown | blocked | busy | restored | failed | no_game."""
     if not is_game_running():
         return "no_game"
-    if _blocked():
+    if _blocked() and not getattr(state, "star_floor_active", False):
         return "blocked"
     img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),
                                     color=True)
+    if _star_flag_stale(img):
+        state.star_floor_active = False
+        _log("[FLOOR_AUTO] star-floor hold dropped: the HUD shows no zodiac floor", "FULL")
+    if _blocked():
+        return "blocked"
     on, _pos = _read(img)
     if on is not False:
         return "on" if on else "unknown"

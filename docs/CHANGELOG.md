@@ -12,6 +12,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Star floor after World 1, earlier prestige, Lootbug back on
+- Owner requests: World 1 time is worth more than World 2 time (veins only
+  in World 1), so prestige earlier at up to 10% PP/h cost; an alternative
+  flow that clears World 1, then stays on the highest star floor (Auto-catch
+  is now nearly permanent); note how long 1 -> end of World 1 takes after a
+  prestige; floor Auto must come back on after a prestige; Lootbug on again
+  (owner set the ticks; the 2026-12-03 gem drops were the owner's buys).
+- `star_floor` gains `mode`: `after_world1` (new default) checks the floor
+  panel's World 2 tab every 3 min until it has floor buttons, logs `World 1
+  cleared (N min after the prestige)` and metric `world1_clear_min`, then
+  parks on the deepest World 1 sign floor while Auto-catch runs, with the
+  Exp Bomb on auto-fire there. `immediate` keeps the old behaviour.
+- Fix: after the 11:42 prestige the star-floor hold stayed set and kept
+  floor Auto off on floor 1 for 8 minutes. `reset_after_prestige()` clears
+  it, and the floor Auto guard drops a hold when the HUD shows no zodiac
+  telescope on two checks.
+- `prestige_check` gains `final_ratio` / `final_min_stall_s` (0.05 / 90 s),
+  used once the final stretch runs (Exp Bomb on the deepest floor, or
+  parked); 0.08 / 120 s before. Analysis of 24 runs in AUTOPLAY.md
+  (Prestige timing). `[RUN]` lines add the hindsight-best level and this
+  run's share of its PP/h.
+- Lootbug ignores matches while a menu's red X shows: the Tier 4 artifact
+  row on the Prestige page scored 0.884 against the lootbug templates.
+- Verified: 426 Python and 28 JavaScript tests (new: mode flow with mocked
+  screens, World 2 locked/open panel frames, stale-hold drop on a real
+  frame, hindsight, artifact-panel false positive). Not yet seen live: the
+  World 1 cleared line, the park on floor 22, final-stretch prestige.
+- Local, runtime only: Lootbug switched on via `lootbug_toggle`
+  (startup default `lootbug_enabled` was already true).
+
 ### Live verification (docs only)
 - 11:25-11:38: Exp Bomb auto-fire switched ON on the deepest floor (11:25,
   11:29), OFF when a deeper floor opened (11:27) and after the star-floor

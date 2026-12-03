@@ -724,11 +724,19 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         v = step.get(key)
         return default if v in (None, "") else float(v)
 
+    ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
+    phase = ""
+    if step.get("final_ratio") not in (None, ""):
+        from features import floors
+        if floors.final_stretch():
+            ratio = _opt("final_ratio", ratio)
+            min_stall = _opt("final_min_stall_s", min_stall)
+            phase = "final stretch, "
     due, why = run_tracker.prestige_due(
-        min_level=int(_opt("min_level", 50)), ratio=_opt("ratio", 0.08),
-        min_run_s=_opt("min_run_s", 600.0), min_stall_s=_opt("min_stall_s", 120.0),
+        min_level=int(_opt("min_level", 50)), ratio=ratio,
+        min_run_s=_opt("min_run_s", 600.0), min_stall_s=min_stall,
         max_stall_s=_opt("max_stall_s", 1800.0))
-    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {phase}{why}", wf)
     if not due:
         _last_click_template_missed = True
     return True
@@ -770,10 +778,12 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
 
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """While Auto-catch runs, stay on a zodiac floor (features/floors.py).
-    Never fails."""
+    mode "immediate" (default) or "after_world1" (clear World 1 first, then
+    park on the deepest World 1 sign floor). Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
-    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf))
+    mode = str(step.get("mode") or "immediate")
+    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode)
     _log_step(f"[WF] star_floor: {result}", wf)
     return True
 

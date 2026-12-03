@@ -562,7 +562,7 @@ rationale is not documented:
 - Core-loop steps (2026-12-02; operations and game map in
   [AUTOPLAY.md](AUTOPLAY.md)):
   - `prestige_check` (`min_level`, `ratio`, `min_run_s`, `min_stall_s`,
-    `max_stall_s`): never fails; `last_step_ok` is true when a prestige is due
+    `max_stall_s`, `final_ratio`, `final_min_stall_s`): never fails; `last_step_ok` is true when a prestige is due
     according to `features/run_tracker.py` (stall since the last level-up >=
     ratio x run time, or >= max_stall_s). The run tracker is fed by every
     level scan (`detect_level._run_cycle` -> `run_tracker.note_level`),
@@ -602,8 +602,12 @@ rationale is not documented:
     with `core/digit_reader.py` (glyph templates in `images/digits/hud`
     and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
     lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
-  - `exp_autofire`, `star_floor` (no fields): `features/floors.py`; the
-    floor Auto guard is blocked while `state.star_floor_active`.
+  - `exp_autofire` (no fields), `star_floor` (`mode` immediate /
+    after_world1): `features/floors.py`; the floor Auto guard is blocked
+    while `state.star_floor_active` and the HUD shows the zodiac telescope;
+    `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
+    `floors.final_stretch()` (Exp Bomb on, or parked) switches
+    `prestige_check` to `final_ratio` / `final_min_stall_s` when set.
   - `catch_moving` (`kind` stars / flakes): `features/catcher.py`, three
     colour frames 0.25 s apart, taps blobs moving steadily.
 - Freebies closes the Store with `FREEBIES_CLOSE_TEMPLATE` and falls back to
