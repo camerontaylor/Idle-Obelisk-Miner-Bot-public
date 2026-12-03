@@ -45,7 +45,8 @@ ADB input -> runtime state/logging -> dashboard.
 `state.cfg` references `config_workflows` and supplies the logger with settings
 including file path and enablement. The logger connects to the WebUI through
 lazy imports to avoid circular imports. Level detection writes
-`state.current_level`; workflow conditions read this value.
+`state.current_level`, floor tracking `state.current_floor`; workflow
+conditions read these values.
 
 ## Implemented Features
 
@@ -345,6 +346,28 @@ lazy imports to avoid circular imports. Level detection writes
 - **Level detection:** periodic scan, digit assembly for levels 1-999, filtering
   of horizontally overlapping matches, display and manual scan. Templates for
   digits 0-9 exist in the inspected files.
+- **Floor tracking** (`features/detect_floor.py`, 2026-12-03): publishes
+  `state.current_floor` (plus `_source`, `_stale`, `_ts`) without opening
+  anything or taking the action lock. The HUD shows no floor number (the box
+  by the floor arrows is the rock counter). Exact sources: the floor-change
+  banner ("Floor NN", read with the `floor` digit font about twice a second
+  from whatever frames the other workers cached; no capture), every Floor
+  Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
+  `targets.move_to`, `smart_craft._open_floor_panel` call
+  `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
+  Between banners, a look every 10 s compares a hue/saturation histogram of
+  the play area (`DETECT_FLOOR_ROI`) with per-floor profiles
+  (`images/floors/profiles.json`, built by `tools/build_floor_profiles.py`
+  from a labelled sweep, plus samples learned after panel reads and floor
+  taps in `temp/floor_samples/`). Looks work on ore pairs, because the odd
+  and even floor of a pair look alike: same pair keeps the floor, the next
+  pair down is floor Auto's exact step, any other pair gives an approximate
+  floor (stale, shown as "17?"). Conditions `floor_eq/gte/lte` are False
+  while the floor is unknown or stale. `temp/floor_state.json` restores the
+  last floor (stale) after a restart. Dashboard tile "Floor"; settings
+  section `detect_floor`; startup switch `detect_floor_enabled`. The older
+  floor helpers (`floors._max_floor`, `floors.current_floor()`,
+  `targets._farm_floor`) are unchanged and do not read it yet.
 - **Workflows:** individual intervals and random variance, automatic/manual
   execution, master switch, per-workflow activation, status and counters.
   Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `click_rotating`, `wait`,

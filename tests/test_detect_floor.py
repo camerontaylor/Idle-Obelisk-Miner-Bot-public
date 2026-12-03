@@ -15,8 +15,13 @@ from features import detect_floor as df
 from features import workflows
 
 DATA = Path(__file__).parent / "data"
-FLOOR6 = DATA / "floors" / "mine_floor6_no_sign.png"        # Magma zone, floor 6
+# The "6" in this file name is the rock counter, not the floor: Magma with
+# Topaz and Obsidian is floor 15 or 16. Within these tests it is a stand-in.
+FLOOR6 = DATA / "floors" / "mine_floor6_no_sign.png"
 FLOOR44 = DATA / "floors" / "mine_deepest_floor.png"         # Deep Sea, floor 44 (box 234)
+FLOOR18 = DATA / "floors" / "mine_floor_not_deepest.png"     # Magma, Obsidian/Demonite 50/50
+FLOOR27 = DATA / "floors" / "mine_floor27_space.png"         # Space (scrolling background)
+REPO = Path(__file__).resolve().parents[1]
 
 
 def _img(path):
@@ -143,7 +148,8 @@ class MatchTests(Base):
 
 
 class LookTests(Base):
-    """_look() decisions on synthetic one-hot signatures."""
+    """_look() decisions on synthetic one-hot signatures (floors 9/10 share
+    an ore pair, 11 is the next pair, 20 is far away)."""
     def _sig(self, bin_):
         v = np.zeros(240, np.float32)
         v[bin_] = 1.0
@@ -151,7 +157,7 @@ class LookTests(Base):
 
     def setUp(self):
         super().setUp()
-        df._profiles = {10: [self._sig(0)], 11: [self._sig(1)], 20: [self._sig(2)]}
+        df._profiles = {9: [self._sig(0)], 10: [self._sig(0)], 11: [self._sig(1)], 20: [self._sig(2)]}
         self.next_sig = None
         self.p = [patch.object(df, "crop", lambda img: img),
                   patch.object(df, "signature", lambda img: self.next_sig),
@@ -168,17 +174,28 @@ class LookTests(Base):
         self.next_sig = self._sig(bin_)
         return df._look(object())
 
-    def test_next_floor_down_is_taken_on_the_first_look(self):
-        df.note(10, "panel")
-        self.assertEqual(self.look(1), "change")
-        self.assertEqual((state.current_floor, state.current_floor_source), (11, "look"))
+    def test_odd_and_even_floor_of_a_pair_are_not_told_apart(self):
+        df.note(9, "banner")
+        self.assertEqual(self.look(0), "confirm")
+        self.assertEqual((state.current_floor, state.current_floor_stale), (9, False))
 
-    def test_a_jump_needs_two_looks(self):
+    def test_next_pair_down_is_floor_autos_exact_step(self):
+        df.note(10, "banner")
+        self.assertEqual(self.look(1), "change")
+        self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
+                         (11, "look", False))
+
+    def test_a_jump_needs_two_looks_and_stays_approximate(self):
         df.note(10, "panel")
         self.assertEqual(self.look(2), "candidate")
         self.assertEqual(state.current_floor, 10)
         self.assertEqual(self.look(2), "change")
-        self.assertEqual(state.current_floor, 20)
+        self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
+                         (20, "look?", True))
+        self.assertEqual(self.look(2), "confirm")
+        self.assertTrue(state.current_floor_stale)    # only a banner or event makes it exact
+        df.note(20, "banner")
+        self.assertFalse(state.current_floor_stale)
 
     def test_unknown_picture_marks_the_floor_stale_after_two_looks(self):
         df.note(10, "panel")
@@ -190,11 +207,74 @@ class LookTests(Base):
         self.assertEqual(self.look(0), "confirm")
         self.assertFalse(state.current_floor_stale)
 
+    def test_restored_floor_is_confirmed_by_its_pair(self):
+        state.current_floor, state.current_floor_source, state.current_floor_stale = 10, "restored", True
+        self.assertEqual(self.look(0), "confirm")
+        self.assertFalse(state.current_floor_stale)
+
     def test_floor_without_profile_is_never_marked_stale(self):
         df.note(30, "panel")
         self.look(5)
         self.look(5)
         self.assertFalse(state.current_floor_stale)
+
+
+class BannerTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.p = patch.object(s, "IMG_DIR", REPO / "images")
+        self.p.start()
+        df._banner_tpl = None
+
+    def tearDown(self):
+        self.p.stop()
+        df._banner_tpl = None
+        super().tearDown()
+
+    def test_banner_numbers(self):
+        for name, floor in (("banner_floor_17.png", 17), ("banner_floor_38.png", 38), ("banner_floor_9.png", 9)):
+            self.assertEqual(df.read_banner(_img(DATA / "floors" / name)), floor, name)
+
+    def test_no_banner_on_mine_frames(self):
+        for path in (FLOOR6, FLOOR18, FLOOR44, FLOOR27):
+            img = _img(path)
+            self.assertFalse(df.banner_visible(img), path.name)
+            self.assertIsNone(df.read_banner(img))
+
+    def test_check_banner_reads_each_new_frame_once(self):
+        img = _img(DATA / "floors" / "banner_floor_17.png")
+        df._last_banner_frame = 0.0
+        with patch.object(df, "_newest_mtime", return_value=100.0), \
+             patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "star_scr", 0.2)) as get, \
+             patch("features.metrics.record"):
+            self.assertEqual(df._check_banner(), 17)
+            self.assertEqual((state.current_floor, state.current_floor_source), (17, "banner"))
+            self.assertIsNone(df._check_banner())    # same file, not decoded again
+            self.assertEqual(get.call_count, 1)
+        self.assertIsNone(df._pending)              # no samples from banners
+
+
+class ShippedProfileTests(Base):
+    """images/floors/profiles.json (2026-12-03 sweep) on frames from other days."""
+    def setUp(self):
+        super().setUp()
+        self.p = patch.object(s, "IMG_DIR", REPO / "images")
+        self.p.start()
+        self.assertEqual(df.load_profiles(), 44)
+
+    def tearDown(self):
+        self.p.stop()
+        super().tearDown()
+
+    def test_pairs_of_older_frames(self):
+        for path, floor in ((FLOOR18, 18), (FLOOR44, 44)):
+            action, found, _info = df.judge(df.signature(df.crop(_img(path))), None)
+            self.assertEqual(action, "change", path.name)
+            self.assertEqual(df.pair_of(found), df.pair_of(floor), path.name)
+        # Floor 15/16 at level 78 (other rocks, Chain Bomb tab): right pair,
+        # but too close to the next one to count as a confident change.
+        ranked = df.match(df.signature(df.crop(_img(FLOOR6))))
+        self.assertEqual(df.pair_of(ranked[0][1]), df.pair_of(16))
 
 
 class ConditionTests(Base):

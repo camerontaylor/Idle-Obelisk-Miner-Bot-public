@@ -7,6 +7,8 @@ Two fonts, each with binary glyph templates under images/digits/<font>/:
          boxes); ink = any channel >= 170.
   cnt  - 16 px tall bomb charge counts drawn over the bomb artwork in green
          (free Cherry charges pending), white or yellow (at the cap).
+  floor - the "Floor NN" line of the floor-change banner: the hud font's
+         shapes, but each digit comes 8 or 9 px wide (both are templates).
 Ink pixels are split into glyphs at empty columns; each glyph is compared
 with every template of similar width. A glyph that matches nothing well makes
 the whole read fail (None) rather than guess. Built 2026-12-03 from labelled
@@ -18,7 +20,7 @@ import cv2
 import numpy as np
 
 _DIR = Path(__file__).resolve().parents[1] / "images" / "digits"
-_FONTS = {"hud": (17, 24), "cnt": (14, 17), "xp": (12, 24)}  # accepted glyph heights
+_FONTS = {"hud": (17, 24), "cnt": (14, 17), "xp": (12, 24), "floor": (17, 24)}  # accepted glyph heights
 _cache = {}
 
 
@@ -37,7 +39,7 @@ def _templates(font):
 
 
 def _ink(area, font):
-    if font in ("hud", "xp"):
+    if font in ("hud", "xp", "floor"):
         return (area if area.ndim == 2 else area.max(axis=2)) >= 170
     b, g, r = (area[..., i].astype(int) for i in range(3))
     lo = np.minimum(np.minimum(b, g), r)

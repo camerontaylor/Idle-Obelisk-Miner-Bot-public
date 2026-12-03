@@ -3,7 +3,14 @@
 Publishes the current floor to state.current_floor, the way detect_level
 publishes the level. The mine HUD shows no floor number (the box beside the
 floor arrows counts the rocks left to unlock the next floor), so the floor is
-tracked from two kinds of evidence:
+tracked from three kinds of evidence:
+
+Banner (exact)
+    Every floor change - floor Auto descending, a contract floor jump, a
+    floor tap - shows a banner for about a second: zone name, "Floor NN"
+    and the ore split. The worker checks every fresh cached frame (about
+    twice a second, no capture) for the "Floor" word and reads the number
+    with the "floor" digit font (core/digit_reader.py).
 
 Events (exact)
     Every helper that opens Floor Select or taps a floor button reports what
@@ -11,29 +18,31 @@ Events (exact)
     note(floor, "move") follows a floor tap, note(1, "prestige") follows a
     prestige. Nothing here opens the panel itself.
 
-Looks (visual, between events)
-    Floor Auto descends and the contract floor button jumps without telling
-    anyone, so a worker compares the mine picture with stored profiles: a
-    hue/saturation histogram of the play area (ROI), which captures the
-    zone art (one background per 7-floor zone) and the ore pair and its mix
-    (odd floor 80/20, even floor 50/50; features/ore_map.py). Profiles are
-    learned online: after each event, the next mine frame becomes a sample
-    for that floor (temp/floor_samples/, temp/floor_profiles.json); shipped
-    profiles in images/floors/profiles.json seed every install.
+Looks (ore pair, between banners)
+    A banner can fall between two frames, so every DETECT_FLOOR_INTERVAL_S a
+    hue/saturation histogram of the play area (ROI) is compared with
+    per-floor profiles. It tells the zone and the ore pair apart reliably
+    (119 of 122 sweep frames; Space floors, whose background scrolls, are
+    the weak spot) but not the odd and even floor of one pair (80/20 vs
+    50/50 mix): so looks work on pairs. A look that confirms the current
+    floor's pair keeps it; a new pair that contains current + 1 (floor
+    Auto's step) moves there exactly; any other new pair (seen twice) gives
+    an approximate floor, published as stale. Profiles: images/floors/
+    profiles.json (2026-12-03 sweep, tools/build_floor_profiles.py) plus
+    samples learned after Floor Select reads and floor taps
+    (temp/floor_samples/, temp/floor_profiles.json).
 
 Rules
-    - An event always wins and resets the "stale" flag.
-    - A confident visual match (distance <= MAX_DIST and a margin to the
-      next floor) confirms the floor or, seen on two scans in a row, changes
-      it (one scan when it is the next floor down: floor Auto's normal step).
-    - When the picture no longer matches the current floor and no floor
-      matches confidently, the value is kept but marked stale; workflow
-      floor_* conditions are False while the floor is unknown or stale.
+    - Banners and events always win and clear the stale flag.
+    - When the picture matches no pair confidently twice in a row, the
+      value is kept but marked stale.
+    - Workflow floor_* conditions are False while the floor is unknown or
+      stale.
     - The last floor is saved in temp/floor_state.json and restored as stale
-      after a restart, until an event or a look confirms it.
+      after a restart, until a banner, an event or a look confirms it.
 
-Read-only: the worker reuses cached screenshots (or captures its own slot)
-and never takes the action lock or taps.
+Read-only: the worker reuses cached screenshots (or captures its own slot
+for looks) and never takes the action lock or taps.
 """
 import json
 import os
@@ -57,6 +66,11 @@ SAMPLES_PER_FLOOR = 6           # learned samples kept per floor (newest win)
 MOVE_SETTLE_S = 4.0             # floor-change banner fades before a sample
 PENDING_EXPIRE_S = 45.0         # give up on a sample nobody could take
 MAX_FLOOR = 999
+BANNER_POLL_S = 0.5             # banner check cadence (cached frames only)
+BANNER_TPL = "floors/banner_floor_word_tpl.png"   # the word "Floor" on the banner
+BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
+BANNER_THRESHOLD = 0.8          # sweep banners >= 0.92, settled mine frames <= 0.33
+LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
 
 _thread = None
 _thread_started = False
@@ -70,6 +84,8 @@ _learned = {}         # floor -> signatures learned on this install
 _pending = None       # (floor, due_ts, expire_ts) sample to take
 _candidate = None     # (floor, hits) visual change seen on consecutive scans
 _misses = 0           # consecutive scans that did not match the current floor
+_banner_tpl = None
+_last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 
 
 def _log(msg, level=None):
@@ -272,10 +288,11 @@ def _publish(floor, source, stale=False, ts=None):
 
 
 def note(floor, source="event", img=None):
-    """An exact floor from an event: a floor panel read, a floor tap or a
-    prestige. `img` (a mine frame) is learned at once; otherwise the worker
-    takes the next mine frame (after the floor-change banner for a move).
-    Never raises: callers are game actions."""
+    """An exact floor: a banner read, a Floor Select read, a floor tap or a
+    prestige. For "panel" and "move" a mine frame is learned as a sample of
+    the floor: `img` at once, otherwise the next mine frame the worker sees
+    (after the floor-change banner for a move). Never raises: callers are
+    game actions."""
     global _pending, _candidate, _misses
     try:
         floor = int(floor)
@@ -284,15 +301,19 @@ def note(floor, source="event", img=None):
     if not 1 <= floor <= MAX_FLOOR:
         return
     prev = getattr(state, "current_floor", None)
+    was_stale = getattr(state, "current_floor_stale", False)
     _publish(floor, source)
     _candidate, _misses = None, 0
-    if prev != floor:
-        _log(f"[FLOOR] floor {floor} ({source}; was {prev})")
-    if source == "prestige" or not getattr(s, "DETECT_FLOOR_LEARN", True):
-        _pending = None        # floor 1 is left within seconds after a prestige
+    if prev != floor or was_stale:
+        _log(f"[FLOOR] floor {floor} ({source}; was {prev}{'?' if was_stale and prev is not None else ''})")
+    if _pending is not None and _pending[0] != floor:
+        _pending = None
+    if source not in LEARN_SOURCES or not getattr(s, "DETECT_FLOOR_LEARN", True):
+        # A banner shows while floor Auto may still be descending, and floor
+        # 1 is left within seconds after a prestige: no samples from those.
         return
     try:
-        if img is not None and _on_mine(img):
+        if img is not None and _on_mine(img) and not banner_visible(img):
             learn(floor, img, source)
             _pending = None
             return
@@ -347,6 +368,81 @@ def known_floor():
     return getattr(state, "current_floor", None)
 
 
+# ------------------------------------------------------------------ banner
+
+def _banner_template():
+    global _banner_tpl
+    if _banner_tpl is None:
+        _banner_tpl = read_image(os.path.join(str(s.IMG_DIR), BANNER_TPL), cv2.IMREAD_GRAYSCALE)
+    return _banner_tpl
+
+
+def _banner_word(img_bgr):
+    """(score, x, y) of the word "Floor" on the floor-change banner."""
+    tpl = _banner_template()
+    if tpl is None or img_bgr is None or img_bgr.ndim != 3:
+        return 0.0, 0, 0
+    x1, y1, x2, y2 = BANNER_ROI
+    area = cv2.cvtColor(img_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    if area.shape[0] < tpl.shape[0] or area.shape[1] < tpl.shape[1]:
+        return 0.0, 0, 0
+    res = cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED)
+    _mn, score, _l, loc = cv2.minMaxLoc(res)
+    return float(score), loc[0] + x1, loc[1] + y1
+
+
+def banner_visible(img_bgr):
+    return _banner_word(img_bgr)[0] >= BANNER_THRESHOLD
+
+
+def read_banner(img_bgr):
+    """The floor number on a floor-change banner, or None (no banner, or a
+    digit that matches no template)."""
+    score, x, y = _banner_word(img_bgr)
+    if score < BANNER_THRESHOLD:
+        return None
+    from core.digit_reader import read_text
+    text = read_text(img_bgr, (x + 70, y - 3, x + 150, y + 34), "floor")
+    if not text or not text.isdigit():
+        return None
+    floor = int(text)
+    return floor if 1 <= floor <= MAX_FLOOR else None
+
+
+def _accept_slots():
+    return list(getattr(s, "DETECT_FLOOR_ACCEPT_SLOTS",
+                        ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "star_scr", _SCR_SLOT_DEFAULT]))
+
+
+def _newest_mtime(slots):
+    from core.screen_cache import screen_path
+    newest = 0.0
+    for slot in slots:
+        try:
+            newest = max(newest, os.path.getmtime(screen_path(slot)))
+        except OSError:
+            continue
+    return newest
+
+
+def _check_banner():
+    """Read the newest cached frame (never capture) when a slot file changed
+    since the last check. Returns the floor read or None."""
+    global _last_banner_frame
+    slots = _accept_slots()
+    newest = _newest_mtime(slots)
+    if newest <= _last_banner_frame:
+        return None
+    _last_banner_frame = newest
+    img, _w, _h, _slot, _age = get_latest_cached_screen(slots, 3.0, color=True)
+    if img is None:
+        return None
+    floor = read_banner(img)
+    if floor is not None:
+        note(floor, "banner")
+    return floor
+
+
 # ------------------------------------------------------------------ looks
 
 def _on_mine(img_bgr):
@@ -355,26 +451,41 @@ def _on_mine(img_bgr):
     return floors.on_mine(gray)
 
 
-def judge(sig, current, stale=False):
-    """Decide what one look means. Returns (action, floor, info):
-    "confirm" (current floor matches), "change" (a confident other floor;
-    the caller requires it twice unless it is current + 1), "unsure"
-    (nothing confident) or "none" (no profiles)."""
+def pair_of(floor):
+    """Floors 2k-1 and 2k share one ore pair (features/ore_map.py)."""
+    return (int(floor) + 1) // 2
+
+
+def pair_floors(pair):
+    return (2 * pair - 1, 2 * pair)
+
+
+def judge(sig, current):
+    """What one look means, on ore pairs. Returns (action, floor, info):
+    "confirm"  the current floor's pair matches (about as well as the best);
+    "change"   another pair matches confidently; floor is current + 1 when
+               that pair holds it (floor Auto's step), else the pair's
+               closer floor;
+    "unsure"   nothing confident;  "none"  no profiles."""
     ranked = match(sig)
     if not ranked:
         return "none", None, "no profiles"
     max_dist = float(getattr(s, "DETECT_FLOOR_MAX_DIST", 0.35))
     margin = float(getattr(s, "DETECT_FLOOR_MARGIN", 0.05))
-    d1, f1 = ranked[0]
-    d2 = ranked[1][0] if len(ranked) > 1 else 1.0
-    info = f"best {f1} ({d1:.3f}), next {d2:.3f}"
-    if current is not None:
-        cur = next((d for d, f in ranked if f == current), None)
-        # The current floor is kept while it is about as close as the best:
-        # odd/even floors of a pair look alike and differ only in the mix.
-        if cur is not None and cur <= max_dist and cur - d1 <= margin:
-            return "confirm", current, info + f", current {current} ({cur:.3f})"
+    pairs = {}
+    for d, f in ranked:                       # ranked best first
+        pairs.setdefault(pair_of(f), (d, f))
+    order = sorted((d, p, f) for p, (d, f) in pairs.items())
+    d1, p1, f1 = order[0]
+    d2 = order[1][0] if len(order) > 1 else 1.0
+    info = f"pair {pair_floors(p1)[0]}-{pair_floors(p1)[1]} ({d1:.3f}), next {d2:.3f}"
+    if current is not None and pair_of(current) in pairs:
+        dc = pairs[pair_of(current)][0]
+        if dc <= max_dist and dc - d1 <= margin:
+            return "confirm", current, info
     if d1 <= max_dist and d2 - d1 >= margin:
+        if current is not None and current + 1 in pair_floors(p1):
+            return "change", current + 1, info
         return "change", f1, info
     return "unsure", None, info
 
@@ -387,39 +498,40 @@ def _look(img_bgr):
     if sig is None:
         return "no signature"
     current = getattr(state, "current_floor", None)
+    source = getattr(state, "current_floor_source", "")
     action, floor, info = judge(sig, current)
     state.detect_floor_last_match = info
     if action == "confirm":
         _candidate, _misses = None, 0
-        if getattr(state, "current_floor_stale", False):
+        approx = source == "look?"
+        if getattr(state, "current_floor_stale", False) and not approx:
             _log(f"[FLOOR] floor {current} confirmed by a look ({info})")
-        _publish(current, getattr(state, "current_floor_source", "") or "look")
+        _publish(current, source or "look", stale=approx)
         return "confirm"
     if action == "change":
+        step = current is not None and floor == current + 1
         hits = _candidate[1] + 1 if _candidate and _candidate[0] == floor else 1
         _candidate = (floor, hits)
-        if hits >= 2 or (current is not None and floor == current + 1):
-            _log(f"[FLOOR] floor {floor} by a look (was {current}; {info})")
-            _publish(floor, "look")
+        if step or hits >= 2:
+            # Only floor Auto's one-floor step is exact; a jump (contract
+            # floor button, a missed banner) is right to the ore pair.
+            _log(f"[FLOOR] floor {floor}{'' if step else '?'} by a look (was {current}; {info})")
+            _publish(floor, "look" if step else "look?", stale=not step)
             _candidate, _misses = None, 0
             return "change"
         return "candidate"
     _candidate = None
-    if action == "unsure" and current is not None and floor is None:
-        cur_profiles = _profiles.get(current)
-        if cur_profiles:   # only a floor with a profile can be told apart
-            _misses += 1
-            if _misses >= 2 and not getattr(state, "current_floor_stale", False):
-                state.current_floor_stale = True
-                _log(f"[FLOOR] floor {current} no longer matches the picture -> unknown ({info})")
+    if action == "unsure" and current is not None and _profiles.get(current):
+        _misses += 1
+        if _misses >= 2 and not getattr(state, "current_floor_stale", False):
+            state.current_floor_stale = True
+            _log(f"[FLOOR] floor {current} no longer matches the picture -> unknown ({info})")
     return action
 
 
 def _get_frame(fresh=False):
     max_age = 2.0 if fresh else float(getattr(s, "DETECT_FLOOR_CACHE_MAX_AGE_S", 10.0))
-    slots = list(getattr(s, "DETECT_FLOOR_ACCEPT_SLOTS",
-                         ["game_scr", "freebie_scr", "lootbug_scr", "wf_scr", "star_scr", _SCR_SLOT_DEFAULT]))
-    img, _w, _h, _slot, _age = get_latest_cached_screen(slots, max_age, color=True)
+    img, _w, _h, _slot, _age = get_latest_cached_screen(_accept_slots(), max_age, color=True)
     if img is not None:
         return img
     img, _w, _h = get_screen(_SCR_SLOT_DEFAULT, max_age=0.0, force=True, color=True)
@@ -440,8 +552,8 @@ def _take_pending():
     if now < due:
         return False
     img = _get_frame(fresh=True)
-    if img is None or img.ndim != 3 or not _on_mine(img):
-        return False       # a menu is open; try again until it expires
+    if img is None or img.ndim != 3 or not _on_mine(img) or banner_visible(img):
+        return False       # a menu or the banner is up; try again until it expires
     learn(floor, img, getattr(state, "current_floor_source", "") or "event")
     if _pending == pending:
         _pending = None
@@ -449,7 +561,8 @@ def _take_pending():
     return True
 
 
-def run_cycle():
+def run_look():
+    """One look (or a pending sample). Returns a short result."""
     if _take_pending():
         return "sample"
     if not _profiles:
@@ -458,6 +571,8 @@ def run_cycle():
     if img is None or img.ndim != 3:
         state.detect_floor_last_error = "no screenshot"
         return "no screenshot"
+    if banner_visible(img):
+        return "banner"
     if not _on_mine(img):
         return "not on the mine"
     state.detect_floor_last_error = ""
@@ -472,22 +587,24 @@ def _sleep_interruptible(seconds):
 def _worker():
     _log("[FLOOR] worker thread started", "FULL")
     _sleep_interruptible(3.0)
+    next_look = 0.0
     while not _stop_evt.is_set():
         try:
             interval = float(getattr(s, "DETECT_FLOOR_INTERVAL_S", 10.0))
-            if _pending is not None:
-                interval = min(interval, 1.0)
             if not getattr(state, "detect_floor_enabled", True):
                 state.detect_floor_next_check_ts = 0.0
-                _sleep_interruptible(min(5.0, interval))
+                _sleep_interruptible(5.0)
                 continue
             if not is_game_running():
-                state.detect_floor_next_check_ts = time.time() + min(30.0, interval)
-                _sleep_interruptible(min(30.0, interval))
+                state.detect_floor_next_check_ts = time.time() + 30.0
+                _sleep_interruptible(30.0)
                 continue
-            run_cycle()
-            state.detect_floor_next_check_ts = time.time() + interval
-            _sleep_interruptible(interval)
+            _check_banner()
+            if time.time() >= next_look or (_pending is not None and time.time() >= _pending[1]):
+                run_look()
+                next_look = time.time() + interval
+                state.detect_floor_next_check_ts = next_look
+            _sleep_interruptible(BANNER_POLL_S)
         except Exception as e:
             _log(f"[FLOOR] worker error: {type(e).__name__}: {e}")
             time.sleep(5.0)

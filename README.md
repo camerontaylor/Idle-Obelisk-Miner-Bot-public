@@ -105,6 +105,7 @@ Expand **Configuration** and select **Settings**. Sections open independently. F
 | --- | --- |
 | **adb** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
 | **detect_level** | Detection enablement, digit ROI, interval, threshold and cache age. |
+| **detect_floor** | Floor tracking: play-area ROI, look interval, match distance and margin, cache age, sample learning and logging. |
 | **FOUNDERS BUNDLE** | Initial/long-term intervals, template and ROI, jitter, claim-chain limit and logging. |
 | **Smart Craft** | Interval, purchase switch and limits, pausing for waiting workflows, floor trips and trip time, craft batch size, list scrolling, recognition thresholds and logging. |
 | **freebies** | Visit intervals (after a failed / completed visit), Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |

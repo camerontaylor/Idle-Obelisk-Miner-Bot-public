@@ -161,7 +161,10 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
 - Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). Smart Craft therefore reads Auto before moving.
 - Floor Select shows World 1 as a fixed two-column grid (odd floors left at x 342, even right at x 692, row 0 at y 184, pitch 51.65); current floor is green, unlocked red. 21 rows fit, so World 1 needs no scrolling.
-- The number under the floor button is the clear counter, not the floor.
+- The number under the floor button is the clear counter, not the floor. `tests/data/floors/mine_floor6_no_sign.png` is named after that counter; the frame is Magma with Topaz and Obsidian, so floor 15 or 16.
+- Floor-change banner (2026-12-03 sweep, `~/scratch/floor_samples/` on saturn, 44 floors): every floor change shows zone name, a dark box "Floor NN" and the ore split ("80% / 20%" on odd, "50% / 50%" on even floors) at about x 300-600, y 260-450. The word "Floor" sits at (386, 368) for two-digit and (394, 368) for one-digit floors. It is gone 4 s after the change and was missed once at 0.5 s (floor 9, first pass), so it lasts about a second; the Stars worker's three-frame bursts caught it 26 times in 7 h of debug frames, including 30 -> 31 -> 32 within one burst during a climb. Digits are the HUD font's shapes at 8 or 9 px width (`images/digits/floor/`); the HUD font itself misreads two-digit 8s as 0 (18 -> 10, 38 -> 30).
+- Zone art (sweep, histogram distance between neighbouring floors): Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deep Sea 43-44. Virtual and Space change their art between pairs too. Within a zone the ore pair and its mix decide the colours, but the odd and even floor of one pair cannot be told apart by colour (80/20 vs 50/50 is drowned by which rocks happen to be left).
+- `floors.on_mine()` is False on floor 1: it looks for the "up" floor arrow, which floor 1 does not have.
 - After a prestige: floor 1, floor Auto stayed **on**. After a prestige taken while parked on a star floor (Auto off from the floor tap), Auto stayed off and the bot's star-floor hold kept the floor Auto guard away for 8 minutes (2026-12-03 11:42-11:50, levels 64 -> 71 within a minute once Auto was back on). Fixed: a prestige clears the hold, and the guard drops it when the HUD shows no zodiac telescope twice.
 - Prestige -> World 1 cleared (floor 42): 37.4 min in the 11:42 run (first `world1_clear_min`, logged 12:19:37 at level 127), including about 8 min stuck on floor 1/3 (the old immediate star-floor move right after the prestige), and up to 3 min of check lag: about 26-30 min normally. Logged per run from now on.
 - Owner (2026-12-03, not measured by the bot): floor progress is close to deterministic until a little into World 2: mining is effectively instant and each floor has a clear counter (clears needed). Deeper World 2 delves are where it would matter to detect when kill rate no longer justifies the higher exp per floor, and when to unpause the Chain Bomber.
@@ -379,9 +382,20 @@ Pitfalls:
   ×250 ore. It needs a Rainbow Floor Chance Divine Relic (Obelisk 19+) and a
   maxed Transmuter. Whether this account has the relic is unchecked. Plan:
   detect Golden/Rainbow floors from the floor-change banner or the floor
-  look, then fire Transmuter + Plenty there (the "rainbow floor bombs"
+  look (`features/detect_floor.py` already reads the banner and matches
+  looks; a Golden/Rainbow banner or tint needs its own template), then fire Transmuter + Plenty there (the "rainbow floor bombs"
   idea). Open question: on a hard floor (many hits per rock), the floor may
   stay paused for long, or Plenty/Transmuter alone may not clear it.
+- Floor tracking (`features/detect_floor.py`, built 2026-12-03 23:xx, tested
+  offline): live checks still open. Watch `[FLOOR] floor N (banner ...)` lines
+  during a climb (expect most floors from banners; a run climbs 1 -> 42 in
+  about 20 min), `[FLOOR] ... by a look` after contract floor jumps, and the
+  Floor tile against `[TARGET] ... farming floor N`. Cost: one PNG decode per
+  changed cache file, at most twice a second. If banners are mostly missed,
+  the Stars worker may be off (its frames are the main source). Not yet
+  used by `floors.current_floor()` / the Exp Bomb rule / targets: decide
+  once it has proven itself live. Floors 45+ have no profiles until a later
+  sweep or panel reads there.
 
 - Stars worker (merged into saturn-autoplay as d282c19 and deployed
   2026-12-03 20:29; startup line `Star catcher armed (enabled=True)` seen).
