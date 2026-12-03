@@ -28,7 +28,7 @@ Looks (ore pair, between banners)
     floor's pair keeps it; a new pair that contains current + 1 (floor
     Auto's step) moves there exactly; any other new pair (seen twice) gives
     an approximate floor, published as stale. Profiles: images/floors/
-    profiles.json (2026-12-03 sweep, tools/build_floor_profiles.py) plus
+    profiles.npz (2026-12-03 sweep, tools/build_floor_profiles.py) plus
     samples learned after Floor Select reads and floor taps
     (temp/floor_samples/, temp/floor_profiles.json).
 
@@ -79,7 +79,7 @@ _wake_evt = threading.Event()
 _lock = threading.Lock()
 
 _profiles = {}        # floor -> [np.ndarray signature]
-_shipped = {}         # floor -> signatures from images/floors/profiles.json
+_shipped = {}         # floor -> signatures from images/floors/profiles.npz
 _learned = {}         # floor -> signatures learned on this install
 _pending = None       # (floor, due_ts, expire_ts) sample to take
 _candidate = None     # (floor, hits) visual change seen on consecutive scans
@@ -139,7 +139,8 @@ def match(sig, profiles=None):
 # ------------------------------------------------------------------ profiles
 
 def _shipped_path():
-    return os.path.join(str(s.IMG_DIR), "floors", "profiles.json")
+    # .npz: the repository ignores every JSON file on purpose (local data)
+    return os.path.join(str(s.IMG_DIR), "floors", "profiles.npz")
 
 
 def _learned_path():
@@ -167,6 +168,30 @@ def _read_profiles(path):
     return out
 
 
+def read_npz_profiles(path):
+    """Shipped profiles: arrays "floors" (N,) and "sigs" (N, bins) plus a
+    "signature" string; {} when missing or of another signature version."""
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            if str(data["signature"]) != SIGNATURE:
+                return {}
+            out = {}
+            for floor, sig in zip(data["floors"], data["sigs"]):
+                out.setdefault(int(floor), []).append(np.asarray(sig, dtype=np.float32))
+            return out
+    except (OSError, KeyError, ValueError):
+        return {}
+
+
+def write_npz_profiles(path, profiles):
+    floors = [f for f, sigs in sorted(profiles.items()) for _ in sigs]
+    sigs = [sig for _f, v in sorted(profiles.items()) for sig in v]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    np.savez_compressed(path, signature=np.array(SIGNATURE), roi=np.array(_roi()),
+                        floors=np.array(floors, dtype=np.int16),
+                        sigs=np.array(sigs, dtype=np.float32))
+
+
 def _write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -192,7 +217,7 @@ def load_profiles():
     """Shipped profiles plus the ones learned on this install."""
     global _profiles, _shipped, _learned
     with _lock:
-        _shipped = _read_profiles(_shipped_path())
+        _shipped = read_npz_profiles(_shipped_path())
         _learned = _read_profiles(_learned_path())
         _profiles = _merge()
     state.detect_floor_profiles = len(_profiles)

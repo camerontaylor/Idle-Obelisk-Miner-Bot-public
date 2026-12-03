@@ -131,14 +131,12 @@ class MatchTests(Base):
                              df.SAMPLES_PER_FLOOR)
 
     def test_shipped_profiles_merge_with_learned_ones(self):
-        shipped = Path(self.img_dir.name) / "floors" / "profiles.json"
-        shipped.parent.mkdir(parents=True)
+        shipped = Path(self.img_dir.name) / "floors" / "profiles.npz"
         sig = df.signature(df.crop(_img(FLOOR44)))
-        shipped.write_text(json.dumps(df.profiles_json({43: [sig]})))
+        df.write_npz_profiles(str(shipped), {43: [sig]})
         self.assertEqual(df.load_profiles(), 3)
-        stale = df.profiles_json({1: [sig]})
-        stale["signature"] = "old"
-        shipped.write_text(json.dumps(stale))
+        with patch.object(df, "SIGNATURE", "old"):
+            df.write_npz_profiles(str(shipped), {1: [sig]})
         self.assertEqual(df.load_profiles(), 2)  # another signature version is ignored
 
     def test_rebuild_from_samples(self):
@@ -255,7 +253,7 @@ class BannerTests(Base):
 
 
 class ShippedProfileTests(Base):
-    """images/floors/profiles.json (2026-12-03 sweep) on frames from other days."""
+    """images/floors/profiles.npz (2026-12-03 sweep) on frames from other days."""
     def setUp(self):
         super().setUp()
         self.p = patch.object(s, "IMG_DIR", REPO / "images")

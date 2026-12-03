@@ -357,7 +357,7 @@ conditions read these values.
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
   Between banners, a look every 10 s compares a hue/saturation histogram of
   the play area (`DETECT_FLOOR_ROI`) with per-floor profiles
-  (`images/floors/profiles.json`, built by `tools/build_floor_profiles.py`
+  (`images/floors/profiles.npz`, built by `tools/build_floor_profiles.py`
   from a labelled sweep, plus samples learned after panel reads and floor
   taps in `temp/floor_samples/`). Looks work on ore pairs, because the odd
   and even floor of a pair look alike: same pair keeps the floor, the next

@@ -1,7 +1,7 @@
-"""Build images/floors/profiles.json from a labelled floor sweep.
+"""Build images/floors/profiles.npz from a labelled floor sweep.
 
 Usage:
-    python tools/build_floor_profiles.py SWEEP_DIR [--out images/floors/profiles.json]
+    python tools/build_floor_profiles.py SWEEP_DIR [--out images/floors/profiles.npz]
     python tools/build_floor_profiles.py SWEEP_DIR --check
 
 SWEEP_DIR holds full 900x1600 mine frames named fNN_K.png (NN = floor,
@@ -16,7 +16,6 @@ matched against the profiles of all other frames, and the floor, the ore
 pair and the confident pair decisions are counted.
 """
 import argparse
-import json
 import os
 import re
 import sys
@@ -81,7 +80,7 @@ def check(sigs):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("sweep_dir")
-    ap.add_argument("--out", default=os.path.join("images", "floors", "profiles.json"))
+    ap.add_argument("--out", default=os.path.join("images", "floors", "profiles.npz"))
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     sigs, skipped = load(args.sweep_dir)
@@ -90,11 +89,7 @@ def main():
     if args.check:
         check(sigs)
         return
-    data = df.profiles_json(sigs)
-    data["source"] = os.path.basename(os.path.normpath(args.sweep_dir))
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, separators=(",", ":"))
+    df.write_npz_profiles(args.out, sigs)
     print(f"wrote {args.out}: {len(sigs)} floors, {sum(len(v) for v in sigs.values())} samples")
 
 
