@@ -259,6 +259,47 @@ class BannerTests(Base):
         self.assertIsNone(df._pending)              # no samples from banners
 
 
+class UnusualBannerTests(Base):
+    """Banners are compared with the sweep's banner of the same floor
+    (images/floors/banners.npz) to catch the first Golden / Rainbow one."""
+    def setUp(self):
+        super().setUp()
+        self.p = patch.object(s, "IMG_DIR", REPO / "images")
+        self.p.start()
+        df._banner_tpl = df._banner_refs = None
+        df._banner_seen = (None, 0.0)
+        state.floor_banner_unusual = None
+
+    def tearDown(self):
+        self.p.stop()
+        df._banner_tpl = df._banner_refs = None
+        state.floor_banner_unusual = None
+        super().tearDown()
+
+    def test_normal_banners_match_their_reference(self):
+        for name, floor in (("banner_floor_17.png", 17), ("banner_floor_38.png", 38), ("banner_floor_9.png", 9)):
+            self.assertLessEqual(df.banner_diff(_img(DATA / "floors" / name), floor), 2.5, name)
+
+    def test_a_recoloured_banner_is_flagged_and_saved_once(self):
+        img = _img(DATA / "floors" / "banner_floor_17.png")
+        x1, y1, x2, y2 = df.BANNER_SPLIT
+        img[y1:y2, x1:x2] = (0, 200, 255)        # a gold ore-split row (look unknown)
+        self.assertGreater(df.banner_diff(img, 17), df.BANNER_UNUSUAL_DIFF)
+        df._collect_banner(img, 17)
+        self.assertEqual(state.floor_banner_unusual["floor"], 17)
+        df._collect_banner(img, 17)              # same banner, next frame: not again
+        files = list((Path(self.tmp.name) / "floor_banners").glob("*_UNUSUAL.png"))
+        self.assertEqual(len(files), 1)
+
+    def test_normal_banner_is_kept_as_a_crop_without_a_flag(self):
+        df._collect_banner(_img(DATA / "floors" / "banner_floor_38.png"), 38)
+        self.assertIsNone(state.floor_banner_unusual)
+        self.assertEqual(len(list((Path(self.tmp.name) / "floor_banners").glob("*_f038_d*.png"))), 1)
+
+    def test_no_reference_beyond_the_sweep(self):
+        self.assertIsNone(df.banner_diff(_img(DATA / "floors" / "banner_floor_17.png"), 50))
+
+
 class ShippedProfileTests(Base):
     """images/floors/profiles.npz (2026-12-03 sweep) on frames from other days."""
     def setUp(self):

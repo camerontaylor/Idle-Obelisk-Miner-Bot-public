@@ -425,17 +425,25 @@ Pitfalls:
   looks; a Golden/Rainbow banner or tint needs its own template), then fire Transmuter + Plenty there (the "rainbow floor bombs"
   idea). Open question: on a hard floor (many hits per rock), the floor may
   stay paused for long, or Plenty/Transmuter alone may not clear it.
-- Floor tracking (`features/detect_floor.py`, built 2026-12-03 23:xx, tested
-  offline): live checks still open. Watch `[FLOOR] floor N (banner ...)` lines
-  during a climb (expect most floors from banners; a run climbs 1 -> 42 in
-  about 20 min), `[FLOOR] ... by a look` after contract floor jumps, and the
-  Floor tile against `[TARGET] ... farming floor N`. Cost: one PNG decode per
-  changed cache file, at most twice a second. If banners are mostly missed,
-  the Stars worker may be off (its frames are the main source). Not yet
-  used by `floors.current_floor()` / the Exp Bomb rule / targets: decide
-  once it has proven itself live. Floors 45+ have no profiles until a later
-  sweep or panel reads there.
-
+- Floor tracking (`features/detect_floor.py`, live since 2026-12-03 23:15).
+  First live climb after the 00:42 prestige: floors 2-10, 13 and 15-19 from
+  banners, 11 by an exact one-floor look, 12 from a panel read, 14 skipped
+  (13 -> 15 between two frames); the floor was restored across three bot
+  restarts. Still open: the share of banners over a full climb to 42 and on
+  Space floors, and whether `floors.current_floor()` / the Exp Bomb rule /
+  targets should read it (owner's call). Floors 45+ have no profiles or
+  reference banners until a later sweep.
+- Golden / Rainbow floor banners (2026-12-04): none seen yet (about 70
+  banners, all normal), and the wiki does not describe one. Every banner is
+  now compared with the sweep's banner of the same floor on its opaque parts
+  (the "Floor NN" box and the ore-split row; normal <= 2.5) and kept as a
+  crop in `temp/floor_banners/` (300 newest); a diff above 8 is logged as
+  `[FLOOR] unusual banner on floor N`, saved as a full frame
+  (`*_UNUSUAL.png`, never pruned) and published as
+  `state.floor_banner_unusual`. When one shows up: label it, then decide
+  whether `state.floor_special` can be derived from it. The zone title is
+  see-through (the sky behind it differs between frames), so it is not
+  compared.
 - Stars worker (merged into saturn-autoplay as d282c19 and deployed
   2026-12-03 20:29; startup line `Star catcher armed (enabled=True)` seen).
   First 12 min (20:29-20:41, three bot restarts in between, miner parked on

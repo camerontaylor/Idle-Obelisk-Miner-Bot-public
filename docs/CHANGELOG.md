@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor tracking: flag banners unlike the floor's usual banner (Grainbow groundwork)
+- Automator request (00:5x): can the banner tell Golden / Rainbow floors?
+  No such banner has been seen yet, so `detect_floor` now compares every
+  banner's opaque parts with the sweep's banner of the same floor
+  (`images/floors/banners.npz`, `tools/build_floor_profiles.py --banners`),
+  keeps a crop per floor change in `temp/floor_banners/`, and logs / saves /
+  publishes (`state.floor_banner_unusual`) one that differs by more than 8.
+- Verified: normal banners 0.0-2.5 (15 live banners, 3 test frames); a
+  recoloured split row is flagged once and saved; 26 tests in
+  `tests/test_detect_floor.py`.
+- Live first climb (00:54-00:59): banners gave floors 2-10, 13, 15-19.
+
 ### Grainbow: the lasting-rainbow trigger removed
 - 00:15-00:56: `grainbow_fire` ran 16 times on "the mine stays rainbow".
   Every saved `rainbowfloor_*` set shows the drone's rainbow-star shower,

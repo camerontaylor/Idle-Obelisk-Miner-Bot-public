@@ -74,6 +74,7 @@ detect_floor_next_check_ts = 0.0
 detect_floor_profiles = 0            # floors with a stored visual profile
 detect_floor_last_match = ""         # last visual match summary (UI tooltip)
 detect_floor_last_error = ""
+floor_banner_unusual = None          # {"floor", "ts", "diff", "file"}: a banner unlike the floor's usual one
 
 # ========= Lootbug feature =========
 lootbug_enabled = False

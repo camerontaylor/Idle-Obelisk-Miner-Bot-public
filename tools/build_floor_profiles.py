@@ -11,6 +11,10 @@ Frames that are not on the mine (a menu was open) or that still show the
 floor-change banner are skipped. Floor 1 has no "up" arrow, so the mine
 check is skipped there.
 
+--banners also writes images/floors/banners.npz from the fNN_banner.png
+frames (the "Floor NN" box and the ore-split row per floor, half size), the
+reference detect_floor.banner_diff() compares live banners with.
+
 --check prints a leave-one-out test instead of writing: each frame is
 matched against the profiles of all other frames, and the floor, the ore
 pair and the confident pair decisions are counted.
@@ -21,6 +25,7 @@ import re
 import sys
 
 import cv2
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -77,11 +82,31 @@ def check(sigs):
           f"confident pair decisions {conf} ({conf_wrong} wrong)")
 
 
+def write_banners(sweep_dir, out):
+    floors, box, split = [], [], []
+    for name in sorted(os.listdir(sweep_dir)):
+        m = re.match(r"^f(\d{2,3})_banner\.png$", name)
+        img = cv2.imread(os.path.join(sweep_dir, name)) if m else None
+        if img is None:
+            continue
+        if df.read_banner(img) != int(m.group(1)):
+            print(f"skipped {name}: no readable banner")
+            continue
+        b, sp = df._banner_parts(img, df._banner_word(img)[1])
+        floors.append(int(m.group(1)))
+        box.append(b)
+        split.append(sp)
+    np.savez_compressed(out, floors=np.array(floors, np.int16), box=np.array(box, np.uint8),
+                        split=np.array(split, np.uint8))
+    print(f"wrote {out}: {len(floors)} banners")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("sweep_dir")
     ap.add_argument("--out", default=os.path.join("images", "floors", "profiles.npz"))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--banners", action="store_true")
     args = ap.parse_args()
     sigs, skipped = load(args.sweep_dir)
     for name, why in skipped:
@@ -90,6 +115,8 @@ def main():
         check(sigs)
         return
     df.write_npz_profiles(args.out, sigs)
+    if args.banners:
+        write_banners(args.sweep_dir, os.path.join(os.path.dirname(args.out), "banners.npz"))
     print(f"wrote {args.out}: {len(sigs)} floors, {sum(len(v) for v in sigs.values())} samples")
 
 

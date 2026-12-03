@@ -70,6 +70,10 @@ BANNER_POLL_S = 0.5             # banner check cadence (cached frames only)
 BANNER_TPL = "floors/banner_floor_word_tpl.png"   # the word "Floor" on the banner
 BANNER_ROI = (300, 330, 520, 420)  # where the word sits (x 386 or 394, y 368)
 BANNER_THRESHOLD = 0.8          # sweep banners >= 0.92, settled mine frames <= 0.33
+BANNER_BOX = (320, 358, 580, 408)     # the opaque "Floor NN" box (two-digit position)
+BANNER_SPLIT = (340, 412, 560, 452)   # the opaque ore-split row
+BANNER_UNUSUAL_DIFF = 8.0       # same floor: <= 2.5 (sweep vs live); see banner_diff()
+BANNER_KEEP = 300               # banner crops kept in temp/floor_banners/
 LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
 
 _thread = None
@@ -85,6 +89,8 @@ _pending = None       # (floor, due_ts, expire_ts) sample to take
 _candidate = None     # (ore pair, hits) visual change seen on consecutive scans
 _misses = 0           # consecutive scans that did not match the current floor
 _banner_tpl = None
+_banner_refs = None        # floor -> (box, split) half-size crops from images/floors/banners.npz
+_banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 
 
@@ -450,6 +456,76 @@ def _newest_mtime(slots):
     return newest
 
 
+def _banner_parts(img_bgr, x):
+    dx = int(x) - 386
+    out = []
+    for x1, y1, x2, y2 in (BANNER_BOX, BANNER_SPLIT):
+        part = img_bgr[y1:y2, x1 + dx:x2 + dx]
+        out.append(cv2.resize(part, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA))
+    return out
+
+
+def _load_banner_refs():
+    global _banner_refs
+    if _banner_refs is None:
+        refs = {}
+        try:
+            with np.load(os.path.join(str(s.IMG_DIR), "floors", "banners.npz"), allow_pickle=False) as data:
+                for floor, box, split in zip(data["floors"], data["box"], data["split"]):
+                    refs[int(floor)] = (box, split)
+        except (OSError, KeyError, ValueError):
+            pass
+        _banner_refs = refs
+    return _banner_refs
+
+
+def banner_diff(img_bgr, floor):
+    """Mean absolute difference of the banner's opaque parts (the "Floor NN"
+    box and the ore-split row) from the sweep's banner of the same floor, or
+    None without a reference. Normal banners: <= 2.5. The zone title is
+    left out: it is see-through, so the floor behind it shows."""
+    ref = _load_banner_refs().get(int(floor))
+    score, x, _y = _banner_word(img_bgr)
+    if ref is None or score < BANNER_THRESHOLD:
+        return None
+    parts = _banner_parts(img_bgr, x)
+    diffs = [float(np.abs(a.astype(int) - b.astype(int)).mean())
+             for a, b in zip(parts, ref) if a.shape == b.shape]
+    return max(diffs) if diffs else None
+
+
+def _collect_banner(img_bgr, floor):
+    """Once per floor change: keep a crop of the banner (temp/floor_banners/)
+    and flag one that differs from the floor's usual banner, so the first
+    Golden / Rainbow floor banner (look unknown, 2026-12-04) can be found
+    and labelled. Publishes state.floor_banner_unusual."""
+    global _banner_seen
+    now = time.time()
+    if _banner_seen[0] == floor and now - _banner_seen[1] < 30.0:
+        return None
+    _banner_seen = (floor, now)
+    diff = banner_diff(img_bgr, floor)
+    unusual = diff is not None and diff > BANNER_UNUSUAL_DIFF
+    try:
+        d = os.path.join(str(s.TEMP_DIR), "floor_banners")
+        os.makedirs(d, exist_ok=True)
+        tag = "x" if diff is None else f"{diff:.1f}"
+        name = f"{time.strftime('%Y%m%d_%H%M%S')}_f{floor:03d}_d{tag}{'_UNUSUAL' if unusual else ''}.png"
+        ok, buf = cv2.imencode(".png", img_bgr[230:480, 250:650] if not unusual else img_bgr)
+        if ok:
+            with open(os.path.join(d, name), "wb") as fh:
+                fh.write(buf.tobytes())
+        names = sorted(n for n in os.listdir(d) if n.endswith(".png") and "_UNUSUAL" not in n)
+        for old in names[:-BANNER_KEEP]:
+            os.remove(os.path.join(d, old))
+    except OSError:
+        name = None
+    if unusual:
+        state.floor_banner_unusual = {"floor": int(floor), "ts": now, "diff": round(diff, 1), "file": name}
+        _log(f"[FLOOR] unusual banner on floor {floor} (diff {diff:.1f}, usual <= 2.5) -> temp/floor_banners/{name}")
+    return diff
+
+
 def _check_banner():
     """Read the newest cached frame (never capture) when a slot file changed
     since the last check. Returns the floor read or None."""
@@ -465,6 +541,10 @@ def _check_banner():
     floor = read_banner(img)
     if floor is not None:
         note(floor, "banner")
+        try:
+            _collect_banner(img, floor)
+        except Exception as e:
+            _log(f"[FLOOR] banner collect failed: {type(e).__name__}: {e}")
     return floor
 
 
