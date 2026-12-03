@@ -250,7 +250,9 @@ def _save_crop(name, img, cy, page):
         slug = "".join(c if c.isalnum() else "_" for c in name)[:40]
         cv2.imwrite(str(_CROPS / f"{slug}_{time.strftime('%Y%m%d_%H%M%S')}.png"),
                     img[max(0, cy + y1):cy + y2, x1:x2])
-        files = sorted(_CROPS.glob("*.png"))
+        # Oldest first by time: sorting by name deleted every "Gild_..." crop
+        # before any "Transmuter_..." or "Unlock_..." one (2026-12-04).
+        files = sorted(_CROPS.glob("*.png"), key=lambda f: f.stat().st_mtime)
         for old in files[:-_CROPS_KEEP]:
             old.unlink()
     except Exception:

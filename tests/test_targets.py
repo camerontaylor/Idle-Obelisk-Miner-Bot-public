@@ -418,3 +418,20 @@ class FarmPulseTest(unittest.TestCase):
             pulse.assert_called_once()
         finally:
             state.target_floor = None
+
+
+class CropPruneTest(unittest.TestCase):
+    def test_oldest_crops_go_first_whatever_their_name(self):
+        import os
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(targets, "_CROPS", Path(tmp)), \
+                mock.patch.object(targets, "_CROPS_KEEP", 2):
+            old = Path(tmp, "Unlock_old.png")
+            cv2.imwrite(str(old), np.zeros((4, 4, 3), np.uint8))
+            os.utime(old, (1, 1))
+            img = np.zeros((1600, 900, 3), np.uint8)
+            targets._save_crop("Gild Statue", img, 1339, "construct_statues")
+            targets._save_crop("Zeta", img, 500, "workshop")
+            names = sorted(p.name.split("_")[0] for p in Path(tmp).glob("*.png"))
+            self.assertEqual(names, ["Gild", "Zeta"])          # the old Unlock crop went

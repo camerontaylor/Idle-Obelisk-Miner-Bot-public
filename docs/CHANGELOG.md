@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Target crops pruned by age, not name
+- `temp/targets/` kept the 30 newest crops by sorted file name, so every
+  `Gild_...` crop was deleted before any `Transmuter_...` or `Unlock_...`
+  crop: no Gild crop survived. Now it prunes by modification time.
+  Test: `CropPruneTest`.
+- Beach veins crop at 03:07: Deepsea veins 261/11275 (7 at 00:42, about
+  105/h, before the 2x spawn rate had much effect), bars 0/125m each.
+
 ### Target queue: a step waiting for veins/gems no longer blocks the next; Beach veins queued
 - Problem: target steps run strictly in order. Gild Statue 3 waits for gems
   (1146/1400) and Virtual veins, and blocked any row queued after it.
