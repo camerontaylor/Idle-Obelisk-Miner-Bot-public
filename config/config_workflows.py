@@ -322,6 +322,9 @@ WORKFLOWS = {
             # counted per name in temp/targets.json). Owner 2026-12-03: World 1 Workshop
             # first (bought 19:53), then the Gild (gems met 20:00), then the Deepsea
             # veins (early World 2 collection); World 2 Workshop rows after that.
+            # Owner 2026-12-03 20:55: bank a large stockpile before a farming task
+            # starts (about 1700 Plenty+Transmuter; cap 1061 per bomb) - the Gild
+            # armed at 1456 ran out of charges and farms slowly.
             {'type': 'target_upgrade', 'name': 'Transmuter Bomb Multi 9x>10x', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_transmuter_bomb_multi_tpl',
              'costs': 'Beepboopium,Radion-73,Cranium', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
@@ -330,7 +333,7 @@ WORKFLOWS = {
              'costs': '-,Obsidian,-', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
             {'type': 'target_upgrade', 'name': 'Unlock Deepsea Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_deepsea_veins_tpl',
-             'costs': '-,Lapis,Quartz', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
+             'costs': '-,Lapis,Quartz', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

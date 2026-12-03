@@ -249,7 +249,7 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Cost text colour: grey (128,128,128) when short, white when met (seen on Construct Research: veins 8750/7550 white; not yet seen on a Workshop row). Buy buttons: dark mean BGR about (26,20,83), lit (50,39,164).
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
 - The floor-change banner shows the split: floor 7 Adamant 80% / Runite 20%, floor 8 50% / 50%, floor 9 Runite 80% / Citrine 20% (wiki rule confirmed). Floor Select shows each pair's two ores (ore + bar icon) between the odd and even floor buttons.
-- Plenty and Transmuter charge counts stop at 1029 (both read 1029 at 18:56).
+- Plenty and Transmuter charge counts stop at a cap: 1029 at 18:56, 1061 per bomb by 20:55 (owner). Owner rule: start a farming target only with a large stockpile, about 1700 in total.
 - Mine HUD top right lists three ore counts (e.g. Runite-like 24123, 25023, 4512); not read by the bot.
 - Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
 

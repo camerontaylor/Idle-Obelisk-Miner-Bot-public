@@ -186,7 +186,7 @@ const STEP_FIELDS = {
     {k:'row_template',        label:'Row Label Template',             type:'text', hint:'Template of the row label (images/...), e.g. workflows/targets/workshop_transmuter_bomb_multi_tpl'},
     {k:'costs',               label:'Bar per Cost (in row order)',    type:'text', hint:'Ore/bar names as on the wiki Floors page, comma separated, "-" for a cost that is not a bar (veins, gems: the target waits until it is met). E.g. Beepboopium,Radion-73,Cranium'},
     {k:'purchases',           label:'Purchases Wanted',               type:'num', step:1},
-    {k:'min_charges',         label:'Min Plenty+Transmuter Charges',  type:'num', step:50, hint:'Bank this many charges before arming (prestige is held from then on until the row is bought).'},
+    {k:'min_charges',         label:'Min Plenty+Transmuter Charges',  type:'num', step:50, hint:'Bank this many charges before arming (prestige is held from then on until the row is bought). Owner: about 1700 (cap 1061 per bomb); running out makes farming slow.'},
     {k:'check_every_s',       label:'Page Check Every (s)',           type:'num', step:30},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

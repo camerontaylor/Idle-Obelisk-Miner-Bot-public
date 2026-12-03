@@ -834,7 +834,7 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         "row_template": tpl if tpl.endswith(".png") else tpl + ".png",
         "costs": targets.parse_costs(step.get("costs")),
         "purchases": _num("purchases", 1),
-        "min_charges": _num("min_charges", 1200),
+        "min_charges": _num("min_charges", 1700),
         "check_every_s": _num("check_every_s", 300.0, float),
     }
     if cfg["page"] not in targets.LAYOUTS or not tpl:

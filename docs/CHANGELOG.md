@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Targets: bank about 1700 bomb charges before farming
+- Owner (20:55): wait for a significant stockpile of resource bombs before a
+  farming task; the Gild (armed at 1456) ran out and will take a while. Cap
+  is now 1061 per bomb.
+- `min_charges` 1700 for the queued Deepsea target and as the default for
+  new target steps (executor, editor). The armed Gild is unchanged.
+
 ### Fix: Founders follow-up runs dropped while the lock was busy
 - Reported by the star-catcher agent: Founders queues `bomb_spend_cherry`
   (`workflows.queue_run`) while it still holds the action lock; the run
