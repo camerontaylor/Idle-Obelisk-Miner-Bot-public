@@ -5,8 +5,12 @@ lock (features/workflows.py: `exp_autofire`, `star_floor`):
 Exp Bomb auto-fire
     Only worth it on the deepest floor (most exp per rock), i.e. in the last
     stretch of a run when floors no longer advance and only levels are left.
-    The HUD shows a down arrow under the floor buttons while a deeper floor is
-    available and a counter box instead on the deepest one. So: deepest ->
+    After a prestige every floor must be cleared again, so the HUD's counter
+    box (shown instead of the down arrow until the floor is cleared) does not
+    mean "deepest". A down arrow does mean "not deepest"; otherwise the floor
+    panel decides: it opens on the current world, and the deepest floor is the
+    green (current) button being the last floor of the last unlocked world
+    tab (checked at most every PANEL_RECHECK_S). So: deepest ->
     Exp Bomb in the auto-fire slot with auto-fire on (green Stop); not deepest
     (after a prestige, on a contract or star floor) -> auto-fire off (red
     Auto). The slot takes the selected bomb while auto-fire is off.
@@ -40,7 +44,7 @@ PANEL_TITLE_ROI = (60, 100, 400, 170)
 WORLD1_TAB = (582, 134)
 PANEL_CLOSE = (450, 1296)
 FLOOR_ROW0_Y, FLOOR_PITCH, FLOOR_ROWS = 186.0, 51.5, 21
-FLOOR_X = (370, 690)             # odd floors left, even floors right
+FLOOR_X = (341, 691)             # odd floors left, even floors right
 SIGN_X = ((190, 290), (745, 845))
 
 BOMB_CLOSED = "workflows/bomb_interface/bombinterface_closed_tpl.png"
@@ -55,13 +59,16 @@ AF_SLOT_EXP = "workflows/bomb_interface/autofire_slot_exp_tpl.png"
 AF_SLOT_ROI = (60, 970, 160, 1050)
 
 _exp_applied = None    # last auto-fire state this bot set (None = unknown)
+_panel_checked = 0.0   # when the floor panel last said "not deepest"
+PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _exp_applied
+    global _exp_applied, _panel_checked
     _exp_applied = None
+    _panel_checked = 0.0
 
 
 def _found(gray, tpl, roi, thr):
@@ -89,6 +96,37 @@ def sign_floors(img_bgr):
     return sorted(floors)
 
 
+def _blobs(mask, roi, w=(60, 130), h=(30, 50), area=1500):
+    x1, y1, x2, y2 = roi
+    sub = np.zeros(mask.shape, np.uint8)
+    sub[y1:y2, x1:x2] = mask[y1:y2, x1:x2]
+    count, _l, stats, cents = cv2.connectedComponentsWithStats(sub, 8)
+    return [(int(cents[i][0]), int(cents[i][1])) for i in range(1, count)
+            if w[0] <= stats[i][2] <= w[1] and h[0] <= stats[i][3] <= h[1] and stats[i][4] >= area]
+
+
+def panel_deepest(img_bgr):
+    """On the open floor panel: True when the current floor (green button)
+    is the last floor of the last unlocked world tab, False when not, None
+    when the current floor is not on the shown tab."""
+    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
+    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
+    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
+    dark = ((r < 60) & (g < 40) & (b < 30) & (r > b)).astype(np.uint8)  # locked tabs (11, 8, 42 BGR)
+    tabs_roi = (540, 115, 860, 155)
+    sel = _blobs(green, tabs_roi, w=(25, 70), h=(25, 45), area=500)
+    open_tabs = _blobs(red, tabs_roi, w=(25, 70), h=(25, 45), area=500) + sel
+    if not sel:
+        return None
+    grid = (280, 160, 780, 1270)
+    current = _blobs(green, grid)
+    buttons = _blobs(red, grid) + current
+    if not current:
+        return None
+    last = max(buttons, key=lambda p: (p[1] // 20, p[0]))
+    return sel[0][0] >= max(x for x, _y in open_tabs) and current[0] == last
+
+
 def floor_button(floor):
     row, col = (floor - 1) // 2, (floor - 1) % 2
     return FLOOR_X[col], int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
@@ -103,7 +141,32 @@ def manage_exp_autofire(screen, tap, sleep, log):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return "skip (mine HUD not visible)"
-    want = deepest_floor(gray) and not getattr(state, "star_floor_active", False)
+    global _panel_checked
+    if getattr(state, "star_floor_active", False) or not deepest_floor(gray):
+        want = False  # a deeper floor is open, or we sit on a star floor
+    elif _exp_applied is True:
+        want = True   # still no down arrow: still on the deepest floor
+    elif time.time() - _panel_checked < PANEL_RECHECK_S:
+        return "not the deepest floor (panel checked recently)"
+    else:
+        tap(*PANEL_BUTTON)
+        sleep(1.2)
+        panel = screen()
+        title = panel is not None and _found(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY), PANEL_TITLE,
+                                              PANEL_TITLE_ROI, 0.85)["found"]
+        deepest = panel_deepest(panel) if title else None
+        if title:
+            tap(*PANEL_CLOSE)
+            sleep(0.6)
+        if deepest is None:
+            return "floor panel unreadable"
+        if not deepest:
+            _panel_checked = time.time()
+        want = deepest
+        img = screen()
+        if img is None:
+            return "no screenshot"
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if want == _exp_applied:
         return "unchanged"
     opened = False

@@ -230,7 +230,11 @@ class FloorsTest(unittest.TestCase):
         from features import floors
         img = cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))
         self.assertEqual(floors.sign_floors(img), [3, 9, 22])
-        self.assertEqual(floors.floor_button(22), (690, 701))
+        self.assertEqual(floors.floor_button(22), (691, 701))
+        self.assertIsNone(floors.panel_deepest(img))  # World 1 tab; the current floor is on World 2
+        deepest = cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))
+        self.assertTrue(floors.panel_deepest(deepest))  # floor 44 green, last floor of the last open world
+
 
     def test_deepest_floor_from_the_hud_arrows(self):
         from features import floors
