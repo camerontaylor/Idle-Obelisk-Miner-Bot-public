@@ -66,8 +66,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   After the farm ends, the normal auto-fire logic takes over again.
 - Yield before the change: Lapis 819k -> 2.30m and Quartz 14k -> 691k from
   22:32 to 23:00, about 53k and 24k a minute. At that rate the 85.2m costs
-  would take about 26 h and 58 h. The rate with one-per-set bombs is still
-  to be measured.
+  would take about 26 h and 58 h. Measured with the pulse (23:16-23:44,
+  Transmuter + Plenty once per check): Lapis 24.5m -> 30.4m and Quartz
+  17.1m -> 22.2m, about 210k and 182k a minute (4x and 7.5x). Charges now
+  rise (Transmuter 107 -> 384 by 23:46). Expected completion about
+  05:30-06:00. (Between 23:00 and 23:16 Lapis also jumped 2.3m -> 24.5m,
+  probably Craft All turning stocked ore into bars.)
 - Tests: `tests/test_targets.py` FarmPulseTest, a fake auto-fire switch
   covering the pulse, the not-due case and an empty bomb. Full suite: 510 OK.
 
