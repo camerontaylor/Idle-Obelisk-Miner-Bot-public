@@ -129,6 +129,7 @@ class TargetFlowTest(unittest.TestCase):
         self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
+        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 40: Buy All
         self.assertEqual(floors.manage_star_floor(None, None, None, logs.append), "paused for a targeted upgrade")
 
     def test_next_floor_when_a_cost_is_met(self):

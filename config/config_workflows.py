@@ -96,8 +96,8 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'while farming for a targeted upgrade its bars are saved: pickaxe only (owner 2026-12-03); otherwise (also on the climb) Buy All',
-             'branches': [{'condition': {'kind': 'target_farming'}, 'steps': [
+             'note': 'farming a World 2 floor for a targeted upgrade saves its bars: pickaxe only; World 1 farming and the climb keep Buy All (owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
+             'branches': [{'condition': {'kind': 'target_farming_w2'}, 'steps': [
                  {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                   'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                   'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
@@ -176,6 +176,20 @@ WORKFLOWS = {
                   'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
                   'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
                   'strict_order': True},
+             ]}]},
+            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+             'note': 'pass 3 only while farming for a targeted upgrade: buy up the extra-crafting rows (owner 2026-12-03 21:30); not strict, so one short row does not block the other',
+             'branches': [{'condition': {'kind': 'target_farming'}, 'steps': [
+                 {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
+                  'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
+                  'count_interval_s': 0.3, 'sleep_after': 1.0},
+                 {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
+                  'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
+                               'menu/this_prestige/contracts/craft_10x_chance_tpl',
+                  'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+                  'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+                  'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+                  'strict_order': False},
              ]}]},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it',

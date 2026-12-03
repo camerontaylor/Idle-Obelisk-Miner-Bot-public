@@ -337,7 +337,7 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
       "steps": lambda v, p: None}
 CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",
     "level_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive",
-    "target_active", "target_inactive", "target_farming", "floor_free", "bomb_count_gt"), "template": text,
+    "target_active", "target_inactive", "target_farming", "target_farming_w2", "floor_free", "bomb_count_gt"), "template": text,
     "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "infinity")),
     "roi": optional_roi, "threshold": UNIT, "value": optional(number(0, 100000, integer=True)),
     "use_prev_screenshot": boolean}

@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Resource farming: Buy All in World 1, craft-chance contracts
+- Owner (21:30): while gathering, grab the resource upgrades; in World 1
+  simply Buy All (negligible cost for almost all resources); in resource
+  mode also buy the extra-crafting contract rows.
+- Craft + Buy is pickaxe-only only when farming past floor 42 (new
+  condition `target_farming_w2`); World 1 farming keeps Buy All.
+- `contracts_buy` pass 3 under `target_farming`: buy up Triple Craft Chance
+  and 10x Craft Chance (not strict). It can take points before pass 1 has
+  maxed Prestige Point Gain; prestige is held while farming anyway.
+- Verified: tests, workflow validation. Unverified live: pass 3 purchases.
+
 ### Targets: bank about 1700 bomb charges before farming
 - Owner (20:55): wait for a significant stockpile of resource bombs before a
   farming task; the Gild (armed at 1456) ran out and will take a while. Cap

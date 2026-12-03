@@ -265,6 +265,7 @@ const CONDITION_KINDS = [
   {value:'target_active',        label:'Targeted upgrade armed (prestige held)'},
   {value:'target_inactive',      label:'NO targeted upgrade armed'},
   {value:'target_farming',       label:'Farming a target floor (bars saved)'},
+  {value:'target_farming_w2',    label:'Farming a target floor in World 2+'},
   {value:'bomb_count_gt',        label:'Bomb charges > value (panel open)'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
 ];

@@ -1241,6 +1241,8 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         return (active if kind == "target_active" else not active), False
     if kind == "target_farming":  # the miner is held on a target's farm floor
         return bool(getattr(state, "target_floor", None)), False
+    if kind == "target_farming_w2":  # ... on a World 2+ floor (World 1 keeps Buy All)
+        return (getattr(state, "target_floor", None) or 0) > 42, False
     if kind == "floor_free":   # no star-floor or targeted-upgrade floor hold
         held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
         return (not held), False
