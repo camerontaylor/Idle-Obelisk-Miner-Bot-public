@@ -66,6 +66,7 @@ def _blocked() -> str:
 
 
 _star_misses = 0
+_last_result = None
 
 
 def _star_flag_stale(img) -> bool:
@@ -136,6 +137,7 @@ def check_once() -> str:
 
 
 def _worker():
+    global _last_result
     _log("[FLOOR_AUTO] worker thread started")
     _stop_evt.wait(5.0)
     while not _stop_evt.is_set():
@@ -143,6 +145,13 @@ def _worker():
         try:
             if getattr(s, "FLOOR_AUTO_GUARD", True):
                 result = check_once()
+                # 2026-12-04 03:20-03:32: Auto stayed off 12 min after a prestige with
+                # no log line saying why. Log every change of the check result.
+                why = _blocked() if result == "blocked" else ""
+                label = f"{result} ({why})" if why else result
+                if label != _last_result:
+                    _log(f"[FLOOR_AUTO] check: {label} (was {_last_result})", "TXT")
+                    _last_result = label
                 if result == "busy":
                     interval = min(interval, 10.0)
                 elif result == "failed":
