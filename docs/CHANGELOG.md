@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Dashboard Auto toggles survive a restart (my deploy at 08:14 lost the deep run)
+- Deploying b945156 restarted the bot; per-workflow Auto toggles lived only
+  in memory, so `auto_prestige` came back ON (`enabled_default`) and
+  prestiged the owner's deep run at 08:15:26 (level 137 after 100.7 min).
+  Switched `auto_prestige` and `target_upgrade` off again at 08:17.
+- Fix: `toggle_wf` writes `temp/workflow_auto.json` ({slug: bool}); a new
+  runtime entry (start-up or workflow reload) takes the saved toggle over
+  `enabled_default`. The live file was seeded with the current toggles
+  before the restart. Verified: 557 Python tests (new
+  WorkflowAutoPersistTest); live: both stayed off after the restart.
+
 ### Deep-run progression: star parking only with the buff, resource bombs from 700, verified bomb selection (owner 08:00)
 - Owner paused prestige for a deep run and switched `target_upgrade` off. A
   manual Contracts run at 07:43 did not move the floor: `star_floor` mode

@@ -24,6 +24,7 @@ import random
 import threading
 import time
 from functools import wraps
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -1607,11 +1608,51 @@ def _next_due(wf: dict) -> float:
 @_with_state_lock
 def _ensure_runtime_entry(slug: str, wf: dict):
     if slug not in state.workflows:
-        state.workflows[slug] = _new_runtime_entry(wf)
+        state.workflows[slug] = _new_runtime_entry(wf, slug)
 
 
-def _new_runtime_entry(wf):
-    return {"enabled": bool(wf.get("enabled_default", False)), "next_due_ts": 0.0,
+def _auto_file():
+    temp = getattr(s, "TEMP_DIR", None)
+    return Path(temp) / "workflow_auto.json" if temp else None
+
+
+def _saved_auto() -> dict:
+    """Per-workflow Auto toggles set on the dashboard, {slug: bool}; they
+    survive a bot restart (2026-12-04: a restart switched auto_prestige back
+    on from its default and prestiged the owner's deep run)."""
+    path = _auto_file()
+    if path is None:
+        return {}
+    try:
+        import json
+        data = json.loads(path.read_text())
+        return {k: bool(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_auto(slug: str, enabled: bool):
+    path = _auto_file()
+    if path is None:
+        return
+    try:
+        import json
+        import os
+        data = _saved_auto()
+        data[slug] = bool(enabled)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+        os.replace(tmp, path)
+    except OSError as exc:
+        _log(f"[WORKFLOWS] could not save the Auto toggle of {slug}: {exc}")
+
+
+def _new_runtime_entry(wf, slug=None):
+    enabled = bool(wf.get("enabled_default", False))
+    if slug is not None:
+        enabled = _saved_auto().get(slug, enabled)
+    return {"enabled": enabled, "next_due_ts": 0.0,
             "last_run_ts": 0.0, "run_count": 0, "last_status": ""}
 
 
@@ -2155,6 +2196,7 @@ def toggle_wf(slug: str) -> bool:
         rt["next_due_ts"] = 0.0
         state.workflows_waiting.pop(slug, None)
         getattr(state, "workflows_waiting_since", {}).pop(slug, None)
+    _save_auto(slug, rt["enabled"])
     _log(f"[WORKFLOWS] {slug} auto -> {'ON' if rt['enabled'] else 'OFF'}")
     return rt["enabled"]
 
@@ -2241,7 +2283,7 @@ def _apply_pending_reload():
         candidate = cfg_wf.load_workflow_definitions()
         with state.workflows_lock:
             # Publish definitions and matching runtime as one metadata update.
-            runtime = {slug: state.workflows[slug] if slug in state.workflows else _new_runtime_entry(wf)
+            runtime = {slug: state.workflows[slug] if slug in state.workflows else _new_runtime_entry(wf, slug)
                        for slug, wf in candidate.items()}
             with _manual_lock:
                 _manual_queue[:] = [slug for slug in _manual_queue if slug in candidate]

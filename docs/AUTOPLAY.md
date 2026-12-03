@@ -18,6 +18,7 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 | Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug / Founders / Notices on, Smart Craft off |
 | Workflows | the built-in defaults in `config/config_workflows.py` (there is no `config/user_workflows.json`) |
 | Run state | `temp/run_tracker.json` (current prestige run: start, best level, level-ups) |
+| Workflow Auto toggles | `temp/workflow_auto.json` (dashboard per-workflow Auto, kept across restarts since 2026-12-04; without an entry a workflow starts at its `enabled_default`) |
 
 ### Restarting safely
 

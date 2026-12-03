@@ -464,3 +464,19 @@ class SavingTest(unittest.TestCase):
 def targets_steps():
     from config import config_workflows
     return [s_ for s_ in config_workflows.WORKFLOWS["target_upgrade"]["steps"] if s_.get("type") == "target_upgrade"]
+
+
+class WorkflowAutoPersistTest(unittest.TestCase):
+    """Dashboard Auto toggles survive a restart (2026-12-04 deep-run loss)."""
+
+    def test_toggle_is_saved_and_beats_the_default(self):
+        import tempfile
+        from pathlib import Path
+        from features import workflows
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(workflows.s, "TEMP_DIR", Path(tmp)):
+            wf = {"enabled_default": True}
+            self.assertTrue(workflows._new_runtime_entry(wf, "auto_prestige")["enabled"])
+            workflows._save_auto("auto_prestige", False)
+            self.assertFalse(workflows._new_runtime_entry(wf, "auto_prestige")["enabled"])
+            self.assertTrue(workflows._new_runtime_entry(wf, "other")["enabled"])     # untouched default
+            self.assertTrue(workflows._new_runtime_entry(wf)["enabled"])
