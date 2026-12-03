@@ -279,7 +279,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from level 126 or near its cap (features/floors.py)',
+        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py)',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 60,
@@ -291,7 +291,7 @@ WORKFLOWS = {
         'order': 9,
         'steps': [
             {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19},
-            {'type': 'exp_autofire', 'exp_from_level': 126},
+            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,900:1'},
         ],
     },
     'catch_stars': {

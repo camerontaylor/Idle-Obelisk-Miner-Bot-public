@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Exp Bomb by floor and stock (tiers)
+- Owner (16:00): Exp timing should follow the floor (it sets the XP per
+  charge), not the level; the floor depends on the charge counts.
+- `exp_autofire` `exp_floor_tiers` "0:38,300:19,900:1": Exp from floor 38
+  with under 300 charges, from 19 (star floors) with 300+, anywhere with
+  900+; 200 hysteresis. Floor = parked star floor, else deepest reached.
+  Last count is kept when the bomb panel is closed.
+- Data used: Exp stock 0 at 15:41 -> 163 at 15:50 (about 20-30/min supply);
+  320 charges burnt in about 8 min of auto-fire.
+- Verified: 434 Python, 28 JavaScript tests, schema validation.
+
 ### Follow star floors after floor 42, auto-fire off while parked, catcher near-miss frames
 - Owner (15:45): once floor 42 is reached (clearing optional), follow the
   deepest World 1 star floor for the rest of the run, with or without the

@@ -175,7 +175,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'exp_autofire': [
-    {k:'exp_from_level',      label:'Exp Bomb from Level',            type:'num', step:1, hint:'Below this level, auto-fire Bomb of Plenty or Transmuter (more charges); from here on the Exp Bomb. Exp charges near the cap (900) are spent anyway, down to 300.'},
+    {k:'exp_floor_tiers',     label:'Exp Bomb Floor Tiers',           type:'text', hint:'charges:floor pairs, e.g. 0:38,300:19,900:1 = with fewer than 300 Exp charges fire only from floor 38, with 300+ from floor 19, with 900+ anywhere. Keeps firing until 200 below the tier. Otherwise Plenty/Transmuter (off while parked on a star floor).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [

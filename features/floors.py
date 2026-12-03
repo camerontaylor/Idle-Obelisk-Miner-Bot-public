@@ -2,14 +2,17 @@
 """Two owner requests (2026-12-03), run as workflow steps under the action
 lock (features/workflows.py: `exp_autofire`, `star_floor`):
 
-Auto-fire bomb (owner policy 2026-12-03, revised)
-    The Bomb of Plenty (10x ores) or the Transmuter Bomb (10x bars),
-    whichever has more charges, helps contracts complete. Exp charges run out
-    every run (measured), so they are saved for high levels: the Exp Bomb
-    from level EXP_FROM_LEVEL on, or when its charges near the cap (spent
-    down to EXP_OVERFLOW_OFF). A run that stays low keeps its charges for a
-    later, faster run. The slot takes the selected bomb only while auto-fire
-    is off (red Auto); slot icons are dimmed while off.
+Auto-fire bomb (owner policy 2026-12-03, third version)
+    The floor decides the XP per Exp charge (rock XP), and XP per minute is
+    about the prestige rate, so the Exp Bomb fires from a minimum floor that
+    depends on the stock: EXP_FLOOR_TIERS (charges -> floor; default under
+    300: 38, from 300: 19, from 900: any floor), with EXP_TIER_HYST
+    hysteresis. Measured 2026-12-03: supply about 20-30 charges/min, auto-fire
+    burns about 40/min. Otherwise the Bomb of Plenty (10x ores) or the
+    Transmuter Bomb (10x bars), whichever has more charges, for contracts;
+    off while parked on a star floor. The floor is the parked star floor,
+    else the deepest floor reached. The slot takes the selected bomb only
+    while auto-fire is off (red Auto); slot icons are dimmed while off.
 
 Star floors
     While the Auto-catch buff (star icon in the left buff column) runs, move
@@ -71,8 +74,8 @@ AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231)}
 AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb"}
 EARLY_BOMBS = ("plenty", "transmuter")
-EXP_FROM_LEVEL = 126      # Exp Bomb from this level on (owner: save charges for high levels)
-EXP_OVERFLOW_ON, EXP_OVERFLOW_OFF = 900, 300   # cap is about 1005 charges
+EXP_FLOOR_TIERS = ((0, 38), (300, 19), (900, 1))  # Exp charges >= c: fire from floor f (cap ~1005)
+EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
 
@@ -85,6 +88,7 @@ _world1_done = False   # World 1 cleared in this run
 WORLD1_LAST = 42
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
+_last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _tele_misses = 0
@@ -232,33 +236,62 @@ def _bomb_count(img, name):
     return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
 
 
-def wanted_bomb(exp_from_level=EXP_FROM_LEVEL, level=None, exp_count=None, parked=False):
-    """'exp' or 'early' (Plenty or Transmuter, decided on the bomb panel), or
-    None when nothing is known. Owner policy (2026-12-03, second version):
-    Exp charges run out every run, so save them for the high levels: Exp from
-    `exp_from_level` on, or when the charges near the cap (>= EXP_OVERFLOW_ON,
-    kept until <= EXP_OVERFLOW_OFF) so none are wasted. A run that stays low
-    (e.g. parked on a star floor) keeps its charges for later runs. While parked on a star floor the contract bombs are
-    not needed: auto-fire is "off" unless the Exp Bomb is due."""
+def parse_tiers(text):
+    """"0:38,300:19,900:1" -> [(0, 38), (300, 19), (900, 1)] sorted by count."""
+    tiers = []
+    for part in str(text or "").split(","):
+        if ":" in part:
+            c, f = part.split(":", 1)
+            try:
+                tiers.append((int(c), int(f)))
+            except ValueError:
+                continue
+    return sorted(tiers) or list(EXP_FLOOR_TIERS)
+
+
+def exp_min_floor(count, tiers=EXP_FLOOR_TIERS):
+    """Shallowest floor the Exp Bomb may fire on with `count` charges."""
+    floor = 10 ** 6
+    for c, f in sorted(tiers):
+        if count >= c:
+            floor = f
+    return floor
+
+
+def current_floor():
+    """The parked star floor, else the deepest floor reached (the miner
+    follows floor Auto down; contract jumps up are short)."""
+    if getattr(state, "star_floor_active", False) and _parked_floor:
+        return _parked_floor
+    return _max_floor
+
+
+def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS):
+    """'exp', 'early' (Plenty or Transmuter, decided on the bomb panel),
+    'off', or None when nothing is known. Owner policy (2026-12-03, third
+    version): the floor decides the XP per Exp charge, so the Exp Bomb fires
+    from a minimum floor, and the minimum depends on the stock (tiers:
+    charges -> floor, default <300: 38, >=300: 19, >=900: any). Once firing
+    it continues until the stock is EXP_TIER_HYST below the tier, so it
+    does not flicker. While parked on a star floor the contract bombs are
+    not needed ('off')."""
     rest = "off" if parked else "early"
-    if level is not None and level >= exp_from_level:
-        return "exp"
-    if exp_count is not None:
-        if exp_count >= EXP_OVERFLOW_ON or (_applied == "exp" and exp_count > EXP_OVERFLOW_OFF):
-            return "exp"  # near the cap: spend down to EXP_OVERFLOW_OFF
-        return rest
-    if level is None:
-        return None       # nothing known: leave the slot alone
-    return "exp" if _applied == "exp" else rest
+    count = exp_count if exp_count is not None else _last_exp_count
+    if floor is None or count is None:
+        if _applied is not None:
+            return _applied if _applied in ("exp", "off") else "early"
+        return None
+    effective = count + (EXP_TIER_HYST if _applied == "exp" else 0)
+    return "exp" if count > 0 and floor >= exp_min_floor(effective, tiers) else rest
 
 
-def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
+def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS):
     """One check of the auto-fire slot; returns a short result. The Bomb of
     Plenty or the Transmuter Bomb (whichever has more charges) helps
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
     Also reads the deepest floor (floor panel) until World 1 is cleared and
     records the Exp charge count whenever the bomb panel is open."""
-    global _applied
+    global _applied, _last_exp_count
     img = screen()
     if img is None:
         return "no screenshot"
@@ -280,10 +313,12 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
-    level = getattr(state, "current_level", None)
-    want = wanted_bomb(exp_from_level, level, exp_count, parked=getattr(state, "star_floor_active", False))
+    floor = current_floor()
+    want = wanted_bomb(floor, exp_count, parked=getattr(state, "star_floor_active", False), tiers=tiers)
+    if exp_count is not None:
+        _last_exp_count = exp_count
     if want is None:
-        return "level unknown"
+        return "floor or Exp charges unknown"
     if want == _applied or (want == "early" and _applied in EARLY_BOMBS):
         return "unchanged"
     opened = False
@@ -305,7 +340,7 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                log("[FLOORS] auto-fire: off (parked on a star floor, level below the Exp threshold)")
+                log(f"[FLOORS] auto-fire: off (parked on floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
             return "switched off" if stop["found"] else "already off"
         if want == "early":
@@ -340,7 +375,7 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
                 break
         if ok:
             _applied = want
-            why = (f"level {level}, Exp charges {exp_count}" if want == "exp" else f"charges {counts}")
+            why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp" else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
         return "switch not confirmed"

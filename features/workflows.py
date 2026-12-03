@@ -767,15 +767,13 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot (features/floors.py): Plenty or Transmuter, the Exp
-    Bomb from level `exp_from_level` (126) or near its charge cap. Never fails."""
+    """Auto-fire slot (features/floors.py): the Exp Bomb from a minimum floor
+    that depends on its charge count (`exp_floor_tiers`, "0:38,300:19,900:1"),
+    otherwise Plenty or Transmuter (off while parked). Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
-    try:
-        exp_from = int(step.get("exp_from_level") or floors.EXP_FROM_LEVEL)
-    except (TypeError, ValueError):
-        exp_from = floors.EXP_FROM_LEVEL
-    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), exp_from_level=exp_from)
+    tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
+    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     return True
 

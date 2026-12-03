@@ -332,11 +332,12 @@ Pitfalls:
 
 ## Open Items
 
-- Exp threshold (2026-12-03 15:30): watch `[FLOORS] auto-fire: Exp Bomb
-  (level L, Exp charges N)` and `bombs.exp` rows (now every minute while the
-  bomb panel is open). If charges start piling up across runs, lower
-  `exp_from_level` or the 900 cap guard; if prestiges get much slower,
-  raise it. Owner idea (not built): floor progress is deterministic, so the
+- Exp tiers (2026-12-03 16:00, replaces the level threshold): watch
+  `[FLOORS] auto-fire: Exp Bomb (floor F, Exp charges N)` and the per-minute
+  `bombs.exp` rows. If the stock keeps hitting 900, lower the 300 tier's
+  count or floor; if it sits near 0 at the end of the climb, raise the
+  floors. Owner: XP per minute is about the prestige rate, the floor sets
+  the XP per charge. Owner idea (not built): floor progress is deterministic, so the
   bombs needed to clear World 1 could be computed.
 - Auto-fire policy (2026-12-03 12:50, superseded by the level rule): watch for `[FLOORS] auto-fire:
   Bomb of Plenty|Transmuter Bomb (charges ...)` after a prestige and

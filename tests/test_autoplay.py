@@ -281,21 +281,22 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
 
-    def test_wanted_bomb_by_level_and_cap(self):
+    def test_wanted_bomb_by_floor_and_stock(self):
         from features import floors
         floors.reset_after_prestige()
+        floors._last_exp_count = None
         try:
-            self.assertIsNone(floors.wanted_bomb(126))                          # nothing known
-            self.assertEqual(floors.wanted_bomb(126, level=110, exp_count=400), "early")
-            self.assertEqual(floors.wanted_bomb(126, level=126, exp_count=10), "exp")
-            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=950), "exp")  # near the cap
+            self.assertIsNone(floors.wanted_bomb())                                   # nothing known
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=100), "early")    # < 300: from 38
+            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100), "exp")
+            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=350), "exp")      # >= 300: from 19
+            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=950), "exp")       # >= 900: anywhere
+            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=0), "early")      # nothing to fire
+            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=200, parked=True), "off")
             floors._applied = "exp"
-            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=500), "exp")  # spend down
-            self.assertEqual(floors.wanted_bomb(126, level=90, exp_count=250), "early")
-            self.assertEqual(floors.wanted_bomb(126, level=90), "exp")  # panel closed: keep
-            floors._applied = None
-            self.assertEqual(floors.wanted_bomb(126, level=110, exp_count=400, parked=True), "off")
-            self.assertEqual(floors.wanted_bomb(126, level=130, exp_count=400, parked=True), "exp")
+            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=150, parked=True), "exp")  # hysteresis
+            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=90, parked=True), "off")
+            self.assertEqual(floors.parse_tiers("900:1, 0:40"), [(0, 40), (900, 1)])
         finally:
             floors.reset_after_prestige()
 

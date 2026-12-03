@@ -602,7 +602,7 @@ rationale is not documented:
     with `core/digit_reader.py` (glyph templates in `images/digits/hud`
     and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
     lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
-  - `exp_autofire` (`exp_from_level`), `star_floor` (`mode` immediate /
+  - `exp_autofire` (`exp_floor_tiers`), `star_floor` (`mode` immediate /
     after_world1, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
     while `state.star_floor_active` and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
