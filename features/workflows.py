@@ -813,6 +813,19 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     if cfg["page"] not in targets.LAYOUTS or not tpl:
         _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)
         return True
+    # Several target steps run in order: wait while an earlier one is unfinished.
+    for other in (wf or {}).get("steps") or []:
+        if other is step:
+            break
+        if isinstance(other, dict) and other.get("type") == "target_upgrade" and not other.get("_disabled"):
+            oname = str(other.get("name") or other.get("row_template") or "target")
+            try:
+                owant = int(other.get("purchases") or 1)
+            except (TypeError, ValueError):
+                owant = 1
+            if targets.bought(oname) < owant:
+                _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {oname}", wf)
+                return True
     screen, tap_, sleep = _game_io()
     result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
     _log_step(f"[WF] target_upgrade: {result}", wf)

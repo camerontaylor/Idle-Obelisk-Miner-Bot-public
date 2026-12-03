@@ -318,10 +318,19 @@ WORKFLOWS = {
         'name': 'Targeted Upgrade',
         'order': 8,
         'steps': [
-            # Owner 2026-12-03: World 1 Workshop first; World 2 rows wait for the Deepsea veins (Construct Research).
+            # Run in order; a step waits while an earlier one is unfinished (purchases
+            # counted per name in temp/targets.json). Owner 2026-12-03: World 1 Workshop
+            # first (bought 19:53), then the Gild (gems met 20:00), then the Deepsea
+            # veins (early World 2 collection); World 2 Workshop rows after that.
             {'type': 'target_upgrade', 'name': 'Transmuter Bomb Multi 9x>10x', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_transmuter_bomb_multi_tpl',
              'costs': 'Beepboopium,Radion-73,Cranium', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Gild Statue (World 1)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl',
+             'costs': '-,Obsidian,-', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Unlock Deepsea Zone Veins', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_deepsea_veins_tpl',
+             'costs': '-,Lapis,Quartz', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

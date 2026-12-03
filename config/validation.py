@@ -316,7 +316,7 @@ STEPS = {
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
     "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean},
-    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research"), "row_template": text,
+    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues"), "row_template": text,
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS)},
     "star_floor": {"mode": optional(choice("immediate", "after_world1")),

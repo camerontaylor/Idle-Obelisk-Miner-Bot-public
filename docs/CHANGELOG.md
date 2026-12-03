@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-03
 
+### Targets in sequence: Gild Statue, then the Deepsea veins
+- Owner (20:20): go ahead with the Gild (gems 1338/1300 now), then the
+  Deepsea vein unlock on Construct Research (early World 2 collection).
+- `target_upgrade` page `construct_statues` (anchor: the cost box's gem
+  icon; Gild Statue button at (708,1265); costs veins / bar / gems; a
+  covered page after the tap is saved, not counted). The Gild bar is
+  Obsidian (icon colour matched within 1), farm floor 17.
+- Several target steps run in order (later ones log "queued behind");
+  a finished target no longer releases another target's hold.
+- A target whose farm floor lies past World 1 reads the deepest floor itself
+  (the auto-fire step stops after floor 42).
+- Verified: 20 target tests on live frames (statues costs veins met / Obsidian
+  short / gems met; gems short on the 17:20 frame). Unverified live: whether
+  Gild Statue asks for confirmation; the floor 44 move on the World 2 tab.
+
 ### Lootbug: loot the bank
 - Owner (19:50): lootbug not working, festive skin? The "7" in the left
   column: queued lootbugs? Yes: no lootbug was tapped after 10:17; the game

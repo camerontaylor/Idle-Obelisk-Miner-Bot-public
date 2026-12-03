@@ -49,6 +49,16 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(row["met"], [True, False, False])      # veins 8750/7550 white, bars grey
         self.assertFalse(row["lit"])
 
+    def test_statues_row(self):
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        row = targets.read_row(_img("construct_statues.png"), tpl, "construct_statues")
+        self.assertEqual(row["met"], [True, False, True])      # veins 12470/6892, Obsidian 403k/410m, gems 1338/1300
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 1265), 6)
+        row = targets.read_row(_img("construct_statues_gems_short.png"), tpl, "construct_statues")
+        self.assertEqual(row["met"], [True, False, False])     # gems 1073/1300
+        self.assertIsNone(targets.read_row(_img("construct_research.png"), tpl, "construct_statues"))
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
@@ -178,6 +188,24 @@ class TargetFlowTest(unittest.TestCase):
                 r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
         self.assertIn("climbing", r)
         self.assertTrue(targets.holding_prestige())
+
+    def test_done_target_keeps_the_next_targets_hold(self):
+        targets._add_bought("first")
+        state.target_hold = "second"
+        r = targets.tick(None, None, None, lambda m: None, dict(self.CFG, name="first"))
+        self.assertIn("done", r)
+        self.assertEqual(state.target_hold, "second")
+
+    def test_steps_run_in_order(self):
+        first = {"type": "target_upgrade", "name": "first", "page": "workshop", "row_template": "x", "purchases": 1}
+        second = {"type": "target_upgrade", "name": "second", "page": "workshop", "row_template": "x", "purchases": 1}
+        wf = {"steps": [first, second]}
+        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
+            workflows._step_target_upgrade(second, wf)
+            tick.assert_not_called()                          # queued behind "first"
+            targets._add_bought("first")
+            workflows._step_target_upgrade(second, wf)
+            tick.assert_called_once()
 
     def test_prestige_check_held(self):
         state.target_hold = "t"

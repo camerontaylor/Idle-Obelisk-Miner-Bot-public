@@ -45,9 +45,10 @@ CLOSE_ROI = (405, 1471, 658, 1546)
 MENU_TPL = "workflows/menu/main_menu_tpl.png"
 MENU_ROI = (350, 1470, 550, 1560)
 TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
-         "construct_research": "workflows/menu/permanent/construct_tpl.png"}
+         "construct_research": "workflows/menu/permanent/construct_tpl.png",
+         "construct_statues": "workflows/menu/permanent/construct_tpl.png"}
+TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405)}
 TILE_ROI = (10, 100, 890, 770)
-RESEARCH_TAB = (233, 1405)
 ROW_ROI = (40, 150, 860, 1460)
 # Offsets from the label template's centre (measured 2026-12-03 frames:
 # Workshop "Transmuter Bomb Multi" label y 371, Buy 413, costs' "have/"
@@ -60,6 +61,13 @@ LAYOUTS = {
     "construct_research": {"buy": (770, 81), "level": None,
                            "costs": [(365, 37, 520, 69), (365, 88, 520, 120), (365, 138, 520, 170)],
                            "crop": (50, -30, 850, 195)},
+    # Statues: anchored on the gem icon of the cost box (1339), which looks
+    # the same whether Gild Statue (708,1265) is lit or not; costs veins
+    # 1187, bar 1263, gems 1339. Only a button that went dark counts as a
+    # purchase (gone_ok False): anything covering the page is a dialog.
+    "construct_statues": {"buy": (708, -74), "level": None, "gone_ok": False,
+                          "costs": [(328, -167, 462, -137), (328, -89, 472, -59), (328, -14, 462, 16)],
+                          "crop": (80, -185, 820, 25)},
 }
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
@@ -229,8 +237,8 @@ def _open_page(screen, tap, sleep, page):
         return None
     tap(tile["cx"], tile["cy"])
     sleep(1.2)
-    if page == "construct_research":
-        tap(*RESEARCH_TAB)
+    if page in TABS:
+        tap(*TABS[page])
         sleep(1.0)
     return screen()
 
@@ -260,6 +268,9 @@ def check_page(screen, tap, sleep, log, cfg):
         if after_img is None:
             return "no screenshot after Buy", row, False
         after = read_row(after_img, tpl, page)
+        if after is None and not lay.get("gone_ok", True):
+            _save_crop(name + "_after_buy", after_img, 800, page)
+            return "Buy tapped, page covered (dialog?)", row, False
         changed = after is None or not after["lit"]
         if not changed and before is not None:
             x1, y1, x2, y2 = lay["level"]
@@ -310,7 +321,8 @@ def tick(screen, tap, sleep, log, cfg):
     global _armed, _farm_floor, _last_check, _unmet
     name = cfg["name"]
     if bought(name) >= cfg["purchases"]:
-        release(log, f"{name} done")
+        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+            release(log, f"{name} done")   # only this target's own hold
         return f"done ({name})"
     img = screen()
     if img is None:
@@ -361,6 +373,12 @@ def tick(screen, tap, sleep, log, cfg):
     # on floor 40 must not keep it from ever reaching 42 (Cranium).
     floor = ore_map.best_floor(wanted)
     reached = floors._max_floor or 0
+    if floor is not None and reached < floor and floors._world1_done \
+            and time.time() - floors._floor_checked >= 60:
+        # The auto-fire step stops reading the deepest floor after World 1;
+        # a World 2 farm floor needs it (the panel opens on the current world).
+        floors._read_max_floor(screen, tap, sleep, log)
+        reached = floors._max_floor or 0
     if floor is None or reached < floor:
         state.target_floor = None
         return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
