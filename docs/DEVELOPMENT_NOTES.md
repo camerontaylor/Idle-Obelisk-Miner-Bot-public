@@ -357,6 +357,12 @@ Pitfalls:
   and blue comets drift with it, and stars move faster on screen.
 - The bot's three frames are about 0.45 s apart (a PNG screencap takes about
   0.2 s), not the nominal 0.25 s.
+- A diagonal shower of rainbow stars sometimes crosses the mine (top-left to
+  bottom-right, visible in one frame and gone 5 s later; floors 16, 17 and
+  27 of the 22:39 sweep, with the bot paused). Unidentified: a star caught by
+  auto-catch, or a super star? `[CATCH] rainbow burst` lines record when it
+  happens. It is NOT a rainbow floor, but the Rainbow-Floor Bombs
+  `rainbow_check` fires on it.
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.

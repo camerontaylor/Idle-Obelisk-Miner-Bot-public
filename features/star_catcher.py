@@ -73,6 +73,7 @@ def check_once() -> str:
                                      exclude=catcher.STAR_EXCLUDE, first=(img, before))
     try:
         catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
+        catcher.log_rainbow_burst()
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
     if not targets:

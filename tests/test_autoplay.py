@@ -549,6 +549,25 @@ class CatcherTest(unittest.TestCase):
             # gold-only matcher ignores it
             self.assertEqual(catcher.moving_targets(frames, catcher.STAR, dt=0.45), [])
 
+    def test_rainbow_burst_is_seen_but_not_a_plain_floor(self):
+        # Floor sweep 2026-12-03: a one-frame diagonal shower of rainbow stars
+        # on floor 16; the same floor without it is not rainbow.
+        from features import catcher
+        burst = cv2.imread(str(DATA / "catcher/rainbow_burst.png"))
+        plain = cv2.imread(str(DATA / "catcher/magma_floor_16.png"))
+        self.assertTrue(catcher.rainbow_burst(burst)[0])
+        self.assertFalse(catcher.rainbow_burst(plain)[0])
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(catcher.s, "TEMP_DIR", Path(tmp)), \
+                patch.object(catcher, "bot_log") as log, \
+                patch.object(catcher, "_burst_saved", 0.0):
+            catcher._remember([plain, burst, plain], [0.0, 0.45, 0.9])
+            self.assertTrue(catcher.log_rainbow_burst())
+            self.assertIn("rainbow burst", log.call_args.args[0])
+            self.assertEqual(len(list(Path(tmp, "catch_debug").glob("rainbow_*.png"))), 3)
+            catcher._remember([plain, plain, plain], [0.0, 0.45, 0.9])
+            self.assertFalse(catcher.log_rainbow_burst())
+
     def test_uneven_frame_gaps_use_the_capture_times(self):
         from features import catcher
         frames = self.frames("space_star")

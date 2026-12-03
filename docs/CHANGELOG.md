@@ -44,6 +44,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   - logs `[CATCH] super-star candidate(s) at ..., hue [...]` and saves
     `temp/catch_debug/super_*` at most every 2 min;
   - does not tap. It fired on 4 of 152 saved sets, all rock swaps.
+- Rainbow burst: I scored the floor sweep frames (floors 1-44, 22:39-22:54)
+  with the Rainbow-Floor Bombs detector (`rainbow_check` defaults). No floor
+  is rainbow by itself. The detector fires only on floors 16, 17 and 27, and
+  only in one frame each: a diagonal shower of rainbow stars (top-left to
+  bottom-right) that is gone 5 s later. It's probably a star being collected
+  (auto-catch or a super star), but that's unconfirmed. The upstream
+  workflow would false-trigger on it. New `catcher.log_rainbow_burst()` (star
+  worker) logs `[CATCH] rainbow burst on the mine (...)` and saves
+  `temp/catch_debug/rainbow_*` at most every 2 min, to learn when it happens.
 - Tests: `tests/test_autoplay.py` CatcherTest has a space-floor star (one
   target), a rock swap (none), timestamped gaps and the super-star logger
   (synthetic blue disc). `tests/test_screenshot_consumers.py` now sets the

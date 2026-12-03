@@ -50,6 +50,8 @@ DEBUG_KEEP = 240             # newest files kept per kind in temp/catch_debug
 SUPER_EVERY_S = 120.0        # at most one saved super-star candidate set per 2 min
 _debug_saved = 0.0
 _super_saved = 0.0
+_burst_saved = 0.0
+BURST_ROI = (115, 269, 813, 1041)   # the Rainbow-Floor Bombs workflow's ROI
 _last = None                 # (frames, capture times) of the latest observe()
 
 
@@ -254,6 +256,48 @@ def _save_set(prefix, frames):
         return name
     except OSError:
         return ""
+
+
+def rainbow_burst(img, roi=BURST_ROI):
+    """(found, saturated px, active hue buckets, hue entropy) with the
+    Rainbow-Floor Bombs thresholds (sat 180, val 150, 40000 px, 5 of 12
+    buckets with 200 px, entropy 1.5). Floor sweep 2026-12-03: no floor 1-44
+    is rainbow by itself; it fires on a brief diagonal shower of rainbow
+    stars (one frame, then gone), seen on floors 16, 17 and 27."""
+    x1, y1, x2, y2 = roi
+    hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    mask = (hsv[..., 1] >= 180) & (hsv[..., 2] >= 150)
+    counts, _ = np.histogram(hsv[..., 0][mask], bins=np.linspace(0, 180, 13))
+    total = int(counts.sum())
+    active = int((counts >= 200).sum())
+    entropy = 0.0
+    if total:
+        p = counts[counts > 0] / total
+        entropy = float(-(p * np.log2(p)).sum())
+    return total >= 40000 and active >= 5 and entropy >= 1.5, total, active, round(entropy, 2)
+
+
+def log_rainbow_burst():
+    """Log (and save, rate-limited) a rainbow shower on the last observed
+    frames; what it is (a star caught, a super star) is not known yet."""
+    global _burst_saved
+    if _last is None:
+        return False
+    frames, _stamps = _last
+    for img in frames:
+        found, total, active, entropy = rainbow_burst(img)
+        if found:
+            break
+    else:
+        return False
+    if time.time() - _burst_saved >= SUPER_EVERY_S:
+        _burst_saved = time.time()
+        name = _save_set("rainbow_", frames)
+        bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, "
+                f"entropy {entropy}) -> saved temp/catch_debug/{name}_*.png", "TXT")
+    else:
+        bot_log(f"[CATCH] rainbow burst on the mine (sat_px {total}, buckets {active}, entropy {entropy})", "TXT")
+    return True
 
 
 def log_super_candidates(exclude=()):
