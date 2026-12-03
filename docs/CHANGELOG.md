@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Target arm gate: an unread bomb count is not zero
+- 00:54 `waiting for bomb charges (984/1700)` while the panel showed Plenty
+  1238 + Transmuter 987. The animated Plenty icon covered the first digit, so
+  the reader returned None. The restart at 00:44 had cleared the stored
+  value, so the gate summed Plenty as 0.
+- Change (`features/targets.py` tick): when a count is missing it re-reads
+  up to twice on fresh frames (0.5 s apart). The gate only sums when both
+  counts have been read since the start, otherwise `waiting for bomb
+  charges (not read yet: plenty)`. Moving the digit band lower made the
+  reader worse on 9 saved frames, so the crop is unchanged.
+- Test: `test_an_unread_count_is_not_zero`. Full suite: 540 OK.
+
 ### Deepsea veins bought; next Research row queued
 - 00:40:54 `[TARGET] bought Unlock Deepsea Zone Veins (1/1)`, about 5 h earlier
   than the 23:44 estimate (the pulsed farm kept speeding up). The hold was

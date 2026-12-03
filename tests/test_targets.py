@@ -125,6 +125,30 @@ class TargetFlowTest(unittest.TestCase):
         self.assertIn("waiting for bomb charges (300/1200)", r)
         self.assertEqual(getattr(state, "target_hold", ""), "")
 
+    def test_an_unread_count_is_not_zero(self):
+        # 2026-12-04: Plenty's animated icon covered its first digit; the
+        # gate counted only the Transmuter (984/1700 with 2225 in the bank).
+        mine = _img("mine_bombs_1029.png")
+        reads = []
+
+        def read(_img):
+            reads.append(1)
+            if len(reads) >= 3:                      # readable on the third frame
+                targets._charges.update({"plenty": 1029})
+            targets._charges.setdefault("transmuter", 200)
+
+        with mock.patch.object(targets, "_read_charges", side_effect=read):
+            r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertEqual(len(reads), 3)
+        self.assertTrue(targets._armed, r)            # 1229 >= 1200 once both are read: armed
+        targets.release()
+        targets._charges.clear()
+        with mock.patch.object(targets, "_read_charges",
+                               side_effect=lambda _i: targets._charges.setdefault("transmuter", 2000)):
+            r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
+        self.assertIn("not read yet: plenty", r)
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+
     def test_reads_bank_from_bomb_panel(self):
         targets._read_charges(_img("mine_bombs_1029.png"))
         self.assertEqual(targets._charges, {"plenty": 1029, "transmuter": 1029})

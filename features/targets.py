@@ -376,15 +376,30 @@ def tick(screen, tap, sleep, log, cfg):
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
     _read_charges(img)
+    for _ in range(2):
+        # The bomb icons are animated and their art sometimes covers the first
+        # digit (2026-12-04: Plenty 1238 read as None, so only the Transmuter
+        # counted: 984/1700 instead of 2225). Re-read on fresh frames.
+        if all(n in _charges for n in ("plenty", "transmuter")):
+            break
+        sleep(0.5)
+        again = screen()
+        if again is None:
+            break
+        _read_charges(again)
     costs = cfg["costs"]
     if not _armed and _armed_saved() == name:
         _armed = True
         _last_check = 0.0
         log(f"[TARGET] {name}: still armed from before the restart; prestige held")
     if not _armed:
-        total = sum(_charges.get(n, 0) for n in ("plenty", "transmuter")) if _charges else None
-        if total is None or total < cfg["min_charges"]:
-            return f"waiting for bomb charges ({total if total is not None else '?'}/{cfg['min_charges']})"
+        known = all(n in _charges for n in ("plenty", "transmuter"))
+        total = sum(_charges[n] for n in ("plenty", "transmuter")) if known else None
+        if total is None:
+            unread = [n for n in ("plenty", "transmuter") if n not in _charges]
+            return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
+        if total < cfg["min_charges"]:
+            return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
         _armed = True
         _last_check = 0.0
         _set_armed_saved(name)
