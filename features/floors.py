@@ -306,10 +306,17 @@ def manage_autofire(screen, tap, sleep, log, exp_from_level=EXP_FROM_LEVEL):
         if not auto["found"]:
             return "Auto button not found"
         tap(auto["cx"], auto["cy"])
-        sleep(0.8)
-        img = screen()
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        if _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]:
+        ok = False
+        for _ in range(3):  # the slot icon brightens a moment after the tap
+            sleep(0.8)
+            img = screen()
+            if img is None:
+                continue
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, 0.8)["found"]
+            if ok:
+                break
+        if ok:
             _applied = want
             why = (f"level {level}, Exp charges {exp_count}" if want == "exp" else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
