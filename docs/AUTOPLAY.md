@@ -311,7 +311,7 @@ Coordinates are full-resolution screen pixels.
 
 A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
 (Claude Sonnet 5.5, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
-workspace of this worktree). A heartbeat on itself (`0 */3 * * *`,
+workspace of this worktree). A heartbeat on itself (`0 * * * *`, hourly since 2026-12-03 at the owner's request,
 Australia/Sydney) runs this checklist; it may fix workflows, templates and
 code (commit, push to `fork/saturn-autoplay`, fast-forward the live
 checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
