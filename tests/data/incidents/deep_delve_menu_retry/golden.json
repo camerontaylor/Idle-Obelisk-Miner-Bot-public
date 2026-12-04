@@ -16,15 +16,13 @@
   "f01.png",
   "f02.png"
  ],
- "virtual_s": 4.455,
+ "virtual_s": 6.155,
  "wf_log": [
-  "[WF:contracts_delve] starting (7 step(s), manual)",
+  "[WF:contracts_delve] starting (6 step(s), manual)",
   "[WF] click_template 'menu/close_menu_tpl' NOT found (score=* thr=0.9) [optional]",
   "[WF] click_template 'menu/main_menu_tpl' hit (score=*) -> tap (450,1508) offset=(0,0) jitter=+/-0px clicks=1 interval=0.5s",
-  "[WF] click_template 'menu/this_prestige/contracts_tpl' NOT found (score=* thr=0.9) [optional]",
-  "[WF:contracts_delve] if-step: branch 'if' matched [last_step_failed]",
-  "[WF] click_template 'menu/main_menu_tpl' hit (score=*) -> tap (450,1508) offset=(0,0) jitter=+/-0px clicks=1 interval=0.5s",
-  "[WF] click_template 'menu/this_prestige/contracts_tpl' NOT found (score=* thr=0.9) [FAIL]",
+  "[WF] tap not taken: retry 1/1 click_template 'menu/main_menu_tpl' -> tap (450,1508) (expect template_visible('menu/this_prestige/contracts_tpl' thr=0.9))",
+  "[WF] click_template 'menu/main_menu_tpl': tap not taken after 2 attempt(s) (expect template_visible('menu/this_prestige/contracts_tpl' thr=0.9) within 2.0s) [FAIL]",
   "[WF:contracts_delve] step 2 (click_template) reported failure -> abort"
  ]
 }

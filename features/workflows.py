@@ -20,6 +20,7 @@ Scheduling rules:
       currently executing a step.
     - Master OFF cancels in-progress WFs cooperatively between steps.
 """
+import math
 import random
 import threading
 import time
@@ -327,9 +328,12 @@ def _expect_check(spec, baseline, wf) -> bool:
 
 
 def _expect_wait(spec, baseline, wf) -> bool:
-    """Poll until the expectation holds (True) or `timeout` passed (False)."""
+    """Poll until the expectation holds (True) or `timeout` passed (False).
+    The number of polls is capped as well (timeout / EXPECT_POLL_S), so a
+    replay (tools/replay.py, virtual time.time only) ends on schedule too."""
     start = time.monotonic()
-    while True:
+    max_polls = max(1, int(math.ceil(spec["timeout"] / EXPECT_POLL_S)))
+    for _ in range(max_polls):
         _interruptible_sleep(EXPECT_POLL_S)
         if _cancelled():
             return False
@@ -337,6 +341,7 @@ def _expect_wait(spec, baseline, wf) -> bool:
             return True
         if time.monotonic() - start >= spec["timeout"]:
             return False
+    return False
 
 
 def _tap_incident(detail: str):

@@ -864,7 +864,14 @@ Behaviour and fields: [RELIABILITY.md](RELIABILITY.md) "Verified Taps".
 - **Tests:** `tests/test_verified_taps.py` (dropped tap then taken,
   retry count, failure -> incident, optional, on_error, template gone,
   `"changed"` with ROI and without frames, cancel, tap_xy count, validation,
-  built-in steps and the Deep Delve behaviour) and the editor case in
+  built-in steps and the Deep Delve behaviour), the incident replay
+  `tests/test_incident_deep_delve_menu_retry.py` (re-blessed: same taps,
+  main menu twice at (450,1508), same result `error` because the saved
+  frames never show the Contracts tile; the run now fails at the main-menu
+  step with "tap not taken" instead of at the tile step inside the old
+  branch, and takes 6.2 s virtual instead of 4.5 s, two 2 s polls; the
+  poll count is capped at timeout/0.3 s so replays with virtual time end on
+  schedule) and the editor case in
   `tests/test_dashboard_workflow_conditions.cjs`. Editor: Expect is a text
   field taking `changed` or one JSON condition; invalid input blocks Save.
 - **Unverified:** nothing ran in game; the poll interval and timeout are
