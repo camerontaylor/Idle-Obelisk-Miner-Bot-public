@@ -265,7 +265,7 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fight tab (the event remembers its last tab)',
              'template': 'event/event_fight_tab_tpl', 'roi': [20, 1415, 175, 1475], 'threshold': 0.85,
              'optional': True, 'sleep_after': 1.0},
-            {'type': 'event_collect', 'hold_ms': 500, 'max_passes': 6, 'max_seconds': 45, 'threshold': 0.3,
+            {'type': 'event_collect', 'mode': 'path', 'dwell_ms': 260, 'hold_ms': 500, 'max_passes': 6, 'max_seconds': 45, 'threshold': 0.3,
              'optional': True},
             {'type': 'click_template', 'note': 'back to the mine', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},

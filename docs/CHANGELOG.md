@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Event collection: hybrid path mode on by default (live test 19:20)
+- Live test of the hybrid (paused bot, Fight page only, scratch copy of
+  71fdfbb): `18 hold(s) (2 path gesture(s)) on 16 slot(s) in 3 pass(es),
+  11.5s, 15 slot(s) occupied on arrival, 0 still occupied`; each
+  three-Bauble gesture took 0.91-0.94 s (three holds ~1.8 s). 0.72 s per
+  slot against 0.75-0.95 s (typically ~0.78) in the last 12 live hold-mode
+  visits; the saving grows with the share of plain Baubles (6 of 15 here),
+  and heavy ores cost the same as in hold mode.
+- The shipped `event_collect` step now uses `mode: "path"`, `dwell_ms: 260`
+  (`config/config_workflows.py`; the live checkout has no
+  `config/user_workflows.json`). Set `mode` to "hold" in the editor to go
+  back.
+- Spawn rate seen while waiting for the field to fill: 3 -> 15 ores in
+  82 s (~8/min, not the ~6/min assumed). Live visits arrive at 19-21 of 22
+  slots after 150-180 s gaps, so gaps above ~170 s probably overflow the
+  field (oldest ore overwritten). Interval left at 150 s for the automator
+  to decide (proposal: 120 s).
+
 ### Event collection: hybrid path mode, off by default (automator approval 17:50, live test 18:30)
 - Live after the cache fix (deployed 17:42): `21 hold(s) on 20 slot(s) in
   3 pass(es), 14.4s, 19 slot(s) occupied on arrival` (21-24 s before).

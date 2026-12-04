@@ -484,15 +484,17 @@ Pitfalls:
   Baubles only, other ores held. Its first version lost live (18:30: 21.7 s
   on a field of 14/19 heavy ores, see CHANGELOG); the field drifts toward
   golden/heavy ores, so the gain depends on how many plain Baubles are left.
-  Next: one paused live test of the hybrid (window via the automator), then
-  decide the default in `config/config_workflows.py` (the live checkout has
-  no `config/user_workflows.json`; do not create one). Safety rules are in
+  The hybrid passed its live test (19:20: 0.72 s per slot against ~0.78 in
+  hold mode, 6 of 15 plain Baubles) and is the shipped default in
+  `config/config_workflows.py` (the live checkout has no
+  `config/user_workflows.json`; do not create one). Safety rules are in
   the module docstring and CHANGELOG: keep the HUD-row slots out of paths and
   the segments short. Still open: (1) multi-touch via `sendevent` (shell is in the
   `input` group, 11 MT slots); (2) the field cap and spawn rate: read
   "N slot(s) occupied on arrival" against "Ns since the last visit" in the
-  `[EVENT] collected` lines (21 of 22 after ~7 min unvisited; 15 after
-  150 s on 17:41, i.e. ~6/min: the 150 s interval keeps the field below 22);
+  `[EVENT] collected` lines (21 of 22 after ~7 min unvisited; 3 -> 15 in
+  82 s on 19:18, ~8/min; live visits arrive at 19-21 of 22 after 150-180 s,
+  so gaps above ~170 s probably overflow: proposed interval 120 s);
   (3) the look of Golden and Rainbow snowflakes: check `[EVENT] ... Rainbow
   snowflake?` lines and `temp/catch_debug/eventflake_*`, then narrow
   `GOLD_FLAKE` / add a rainbow spec that taps. The first live run logged
