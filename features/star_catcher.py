@@ -61,6 +61,7 @@ def _frame():
 
 GRAINBOW_EVERY_S = 30.0
 GRAINBOW_RAINBOW_S = 4.0   # a rainbow this long on a hunting floor = paused
+GRAINBOW_STUCK_S = 20.0    # ... this long with a pause mode set = paused, hunting or not
 _grainbow_ts = 0.0
 _frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
 
@@ -85,6 +86,13 @@ def grainbow_check() -> bool:
     global _frozen_checks
     try:
         if not floors.grainbow_hunting():
+            # Safety net: a pause mode is set and a rainbow has stayed for
+            # GRAINBOW_STUCK_S -> handle it whatever the floor gate says
+            # (never leave a pause unhandled; 21:37 floor 30 stayed paused).
+            lasting = catcher.rainbow_lasting()
+            if drone_pause._last_mode not in (None, "off") and lasting >= GRAINBOW_STUCK_S:
+                _grainbow(f"rainbow for {lasting:.0f}s with pause mode {drone_pause._last_mode} (not hunting)")
+                return True
             _frozen_checks = 0
             return False
         frozen, motion = catcher.paused_rainbow(frozen_px=int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)))

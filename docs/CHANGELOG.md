@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: stale floor deadlock fixed; stuck-pause safety net (21:50)
+- Owner 21:38: frozen on floor 30 (a moving Space floor). After the 21:36
+  restart the tracker restored "30?" as stale; current_floor() skips stale
+  values and fell back to the deepest floor (64), so hunting was off; a
+  paused floor shows no banner, so it stayed stale; the guard kept the pause
+  mode on (rainbow showing) -> paused for good.
+- The hunting gate now uses the stale estimate before the deepest floor.
+  Safety net in the Stars worker: a pause mode set and a rainbow lasting
+  20 s queues the Grainbow run even when not hunting.
+
 ### Grainbow: "after" shots at once; Transmuter damage was on (21:45)
 - 21:29 instance (rainbow floor 43, paused ~10 s): frame 2 (before Plenty)
   already showed floor 44. Owner: the game option "Make Transmuter Bomb Do

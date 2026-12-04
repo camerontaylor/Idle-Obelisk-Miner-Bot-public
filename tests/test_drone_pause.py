@@ -270,6 +270,30 @@ class GrainbowHuntTest(unittest.TestCase):
                 self.assertEqual(len(queued), 1)
                 self.assertIn("rainbow for 5s", queued[0])
 
+    def test_stale_floor_estimate_gates_hunting(self):
+        from features import floors
+        on = {"grainbow_fire": {"enabled": True}}
+        with mock.patch.object(floors.state, "workflows", on, create=True), \
+                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
+                mock.patch.object(floors.state, "floor_hold_until", 0.0, create=True), \
+                mock.patch.object(floors.state, "current_floor", 30, create=True), \
+                mock.patch.object(floors.state, "current_floor_stale", True, create=True), \
+                mock.patch.object(floors, "_max_floor", 64):
+            self.assertTrue(floors.grainbow_hunting())              # stale 30, not the deepest 64
+
+    def test_stuck_pause_is_handled_when_not_hunting(self):
+        from features import catcher, star_catcher
+        queued = []
+        with mock.patch.object(star_catcher.floors, "grainbow_hunting", return_value=False), \
+                mock.patch.object(star_catcher.drone_pause, "_last_mode", "rainbow"), \
+                mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
+            with mock.patch.object(catcher, "rainbow_lasting", return_value=10.0):
+                self.assertFalse(star_catcher.grainbow_check())
+            with mock.patch.object(catcher, "rainbow_lasting", return_value=25.0):
+                self.assertTrue(star_catcher.grainbow_check())
+        self.assertEqual(len(queued), 1)
+        self.assertIn("not hunting", queued[0])
+
     def test_contract_hold_counts_as_hunting(self):
         from features import floors
         on = {"grainbow_fire": {"enabled": True}}

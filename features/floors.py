@@ -382,7 +382,12 @@ def grainbow_hunting(floor=None):
         return False
     if time.time() < getattr(state, "floor_hold_until", 0.0):
         return True   # just jumped to a contract floor: the tracker can miss that banner (20:50)
-    floor = current_floor() if floor is None else floor
+    if floor is None:
+        # A stale estimate beats the deepest floor here: a paused floor shows
+        # no banner, so after a restart "30?" stayed stale and the deepest
+        # floor (64) switched hunting off on a paused floor (21:37).
+        from features import detect_floor
+        floor = detect_floor.known_floor() or getattr(state, "current_floor", None) or current_floor()
     return floor is not None and floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
 
 
