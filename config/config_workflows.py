@@ -537,7 +537,7 @@ WORKFLOWS = {
         ],
     },
     'grainbow_fire': {
-        'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The Stars worker queues this run when a rainbow floor stays frozen (drones paused): one Transmuter + one Plenty (auto-fire on 0.6 s each, never Fire All); if the floor is still paused, two centre holds; then the pause mode is switched off for 3 min. Game option "Make Transmuter Bomb Do No Damage" should be on.',
+        'description': 'Grainbow hunting on cheap floors (owner 2026-12-04; switch on to hunt): up to BOMB_GRAINBOW_MAX_FLOOR the floor manager keeps auto-fire off and the drone pause mode on (BOMB_GRAINBOW_PAUSE_MODE). The Stars worker queues this run when a rainbow floor stays frozen (drones paused): Transmuter 0.6 s, Plenty 0.6 s (auto-fire, never Fire All), then only while the rainbow stays: Infinity on auto-fire + alternating centre holds until it is gone; after 60 s the pause mode goes off for 3 min. Every instance is logged ([GRAINBOW], metric grainbow). Game option "Make Transmuter Bomb Do No Damage" should be on.',
         'enabled_default': False,
         'inactive': False,
         'interval_s': 600,

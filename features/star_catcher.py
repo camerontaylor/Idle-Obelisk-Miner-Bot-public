@@ -77,8 +77,8 @@ def _grainbow(reason):
 
 
 def grainbow_check() -> bool:
-    """Grainbow hunting (features/floors.grainbow_hunting): a rainbow floor
-    frozen on two checks in a row is a drone-paused Golden Rainbow floor ->
+    """Grainbow hunting (features/floors.grainbow_hunting): a frozen rainbow
+    floor is a drone-paused (Golden) Rainbow floor ->
     queue the Grainbow workflow. True while the floor looks paused (the star
     taps then wait: any tap on the mine ends the pause before the marks)."""
     global _frozen_checks
@@ -91,7 +91,7 @@ def grainbow_check() -> bool:
         _log(f"[GRAINBOW] check error: {type(exc).__name__}: {exc}", "FULL")
         return False
     _frozen_checks = _frozen_checks + 1 if paused else 0
-    if _frozen_checks >= 2:
+    if _frozen_checks >= 1:   # the workflow re-checks on fresh frames, so one look is enough
         _grainbow(f"rainbow floor frozen on {_frozen_checks} checks (motion {motion} px)")
     return paused
 

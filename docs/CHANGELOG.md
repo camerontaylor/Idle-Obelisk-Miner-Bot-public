@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow response = owner protocol; Chain on while hunting; instances logged (20:40)
+- Owner protocol replaces the wait-and-see finisher: auto-fire off ->
+  Transmuter on 0.6 s (Plenty selected meanwhile; the slot follows the
+  selection only while auto-fire is off) -> off/on: Plenty 0.6 s (Infinity
+  selected meanwhile) -> off. Then, only while the rainbow is still there
+  (two frames without rainbow = gone): Infinity on auto-fire plus
+  alternating 0.6 s centre holds (450,480)/(450,820) until it is gone, then
+  Infinity off. Infinity and clicks are not scarce, so no waiting. After 60
+  s: pause mode off for 3 min.
+- The Stars worker queues the run on the first frozen-rainbow check (the
+  workflow re-checks on 3 fresh frames): detection under ~3 s; the action
+  lock adds 0-1 s usually, up to ~33 s behind an event visit.
+- While hunting, the Chain bomb pause is kept running (owner: the drone
+  pause stops it too, so its drawbacks do not apply).
+- Every instance: `[GRAINBOW] floor N: <outcome> in Xs, H hold(s), charges
+  before {...}` and metric `grainbow` "floor|outcome|seconds|holds".
+- Detection covers plain Rainbow floors too (same rainbow + frozen look), so
+  `BOMB_GRAINBOW_PAUSE_MODE` "rainbow" gives faster feedback.
+- Verified: tests for the tap order, Infinity only when needed, alternating
+  holds, timeout release, metric. Not live-verified.
+
 ### Floor tracking: accuracy audit, new-floor collection, two fixes
 - Owner (evening): before relying on the tracked floor, can we tell
   whether it has been right? A log audit 08:13-17:55 (1250 floor changes,

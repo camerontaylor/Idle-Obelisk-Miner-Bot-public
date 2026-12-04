@@ -366,8 +366,6 @@ def delve_on():
 GRAINBOW_WORKFLOW = "grainbow_fire"
 GRAINBOW_HOLDS = ((450, 480), (450, 820))   # two centre holds cover the field (radius ~330 px)
 GRAINBOW_HOLD_MS = 600
-GRAINBOW_SETTLE_S = 5.0     # after Transmuter + Plenty: wait this long for the floor to clear
-GRAINBOW_FINISH_S = 10.0    # after the holds: wait this long, then release the pause mode
 GRAINBOW_RELEASE_S = 180.0  # pause mode left off this long after a forced release
 
 
@@ -397,49 +395,93 @@ def _paused_rainbow_now(screen, sleep, frozen_px):
     return catcher.paused_rainbow(frames, frozen_px)
 
 
-def _wait_resumed(screen, sleep, frozen_px, seconds):
-    """True once the floor is no longer a paused rainbow (cleared or moving)."""
-    end = time.time() + seconds
-    while True:   # at least one look
-        paused, _motion = _paused_rainbow_now(screen, sleep, frozen_px)
-        if not paused:
-            return True
-        if time.time() >= end:
+GRAINBOW_MAX_S = 60.0       # destruction loop limit, then the pause mode goes off
+AF_BUTTON = (120, 1073)     # auto-fire Auto / Stop (same spot)
+
+
+def _rainbow_gone(screen):
+    """True when two frames in a row show no rainbow (floor cleared)."""
+    from features import catcher
+    for _ in range(2):
+        img = screen()
+        if img is None or catcher.rainbow_burst(img)[0]:
             return False
-        sleep(0.5)
+    return True
 
 
 def grainbow_mark(screen, tap, sleep, log, hold=None):
-    """A drone-paused Golden Rainbow floor (owner 2026-12-04): fire one
-    Transmuter and one Plenty (farm pulse: auto-fire on 0.6 s each, never
-    Fire All); Plenty usually clears a cheap floor. Finisher when the floor
-    is still paused: two short centre holds (they also end the pause), then
-    the pause mode is switched off for GRAINBOW_RELEASE_S. `hold(x, y, ms)`
-    sends a hold. Returns a short result."""
-    from features import drone_pause
+    """A drone-paused (Golden) Rainbow floor, owner protocol 2026-12-04:
+    Transmuter on auto-fire 0.6 s (Plenty selected meanwhile; the slot only
+    follows the selection while auto-fire is off), then Plenty 0.6 s
+    (Infinity selected meanwhile), auto-fire off. If the rainbow is still
+    there: Infinity on auto-fire plus alternating centre holds until it is
+    gone (Infinity and clicks are not scarce: no wait-and-see), then
+    auto-fire off. After GRAINBOW_MAX_S the pause mode goes off for
+    GRAINBOW_RELEASE_S. `hold(x, y, ms)` sends a hold. Every instance is
+    logged and recorded as metric grainbow "floor|outcome|seconds|holds".
+    Returns a short result."""
+    global _applied
+    from features import drone_pause, metrics
+    started = time.time()
     frozen_px = int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150))
     paused, motion = _paused_rainbow_now(screen, sleep, frozen_px)
     if not paused:
         return f"not a paused rainbow floor (motion {motion})"
     floor = current_floor()
-    pulse = farm_pulse(screen, tap, sleep, log, floor, force=True)
-    log(f"[GRAINBOW] paused rainbow floor {floor} (motion {motion} px): {pulse}")
-    if _wait_resumed(screen, sleep, frozen_px, GRAINBOW_SETTLE_S):
-        return f"marked, cleared ({pulse})"
     img = screen()
-    if img is None or not on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
-        return f"marked; mine not visible for the finisher ({pulse})"
-    for x, y in GRAINBOW_HOLDS:
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+    if gray is None:
+        return "no screenshot"
+    if _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)["found"]:
+        m = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        tap(m["cx"], m["cy"])
+        sleep(0.8)
+        img = screen()
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+    if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+        return "bomb panel not visible"
+    before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
+    if _found(gray, AF_STOP, AF_ROI, 0.85)["found"]:
+        tap(*AF_BUTTON)              # off first: the slot follows the selection only while off
+        sleep(0.3)
+    tap(*AF_BOMBS["transmuter"])
+    tap(*AF_BUTTON)                  # Transmuter fires on the off -> on edge
+    tap(*AF_BOMBS["plenty"])         # selected during the 0.6 s
+    sleep(FARM_PULSE_ON_S)
+    tap(*AF_BUTTON)
+    tap(*AF_BUTTON)                  # Plenty fires
+    tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
+    sleep(FARM_PULSE_ON_S)
+    tap(*AF_BUTTON)                  # off
+    _applied = "off"
+    holds, infinity, outcome = 0, False, ""
+    while True:
+        if _rainbow_gone(screen):
+            outcome = "cleared by Infinity + holds" if infinity else "cleared by Plenty"
+            break
+        if time.time() - started > GRAINBOW_MAX_S:
+            outcome = "timeout"
+            break
+        if not infinity:
+            tap(*AF_BUTTON)          # Infinity on auto-fire (selected above)
+            infinity = True
+            log("[GRAINBOW] rainbow still there after Plenty -> Infinity on + centre holds")
+        x, y = GRAINBOW_HOLDS[holds % len(GRAINBOW_HOLDS)]
         (hold or (lambda hx, hy, ms: tap(hx, hy)))(x, y, GRAINBOW_HOLD_MS)
-        sleep(0.2)
-    log("[GRAINBOW] still paused after Plenty -> two centre holds")
-    if _wait_resumed(screen, sleep, frozen_px, GRAINBOW_FINISH_S):
-        return f"marked, finished by holds ({pulse})"
-    state.grainbow_release_until = time.time() + GRAINBOW_RELEASE_S
-    ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
-    log(f"[GRAINBOW] still paused after the holds -> pause mode off for {GRAINBOW_RELEASE_S:.0f}s "
-        f"({'done' if ok else 'NOT confirmed'})")
-    return f"marked, pause released ({pulse})"
+        holds += 1
+    if infinity:
+        img = screen()
+        if img is not None and _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
+            tap(*AF_BUTTON)          # Infinity off again
+    if outcome == "timeout":
+        state.grainbow_release_until = time.time() + GRAINBOW_RELEASE_S
+        ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
+        outcome = f"timeout, pause mode off for {GRAINBOW_RELEASE_S:.0f}s ({'done' if ok else 'NOT confirmed'})"
+    secs = time.time() - started
+    log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
+        f"charges before {before}, motion {motion} px")
+    metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
+    return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
 
 
 def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
@@ -584,9 +626,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if panel:
         from features import drone_pause
         deep = floor is not None and floor >= destruct_floor()
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": "running" if deep else "paused"})
+        hunting = grainbow_hunting(floor)   # owner 2026-12-04: Chain on while hunting (the pause stops it too)
+        drone_pause.fix_toggles(screen, tap, sleep, img, log,
+                                want={"chain": "running" if deep or hunting else "paused"})
         fresh = screen()
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, grainbow_hunting(floor), log)
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:

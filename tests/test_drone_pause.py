@@ -172,42 +172,59 @@ class GrainbowHuntTest(unittest.TestCase):
         with mock.patch.object(floors.state, "workflows", {}, create=True):
             self.assertFalse(floors.grainbow_hunting(5))
 
-    def test_mark_then_finish_then_release(self):
+    def test_rainbow_gone_needs_two_clear_frames(self):
+        import cv2
         from features import floors
-        paused, running = self.frames("paused"), self.frames("running")
-        log, holds = [], []
-        for after_mark, after_holds, want in ((running, running, "marked, cleared"),
-                                              (paused, running, "marked, finished by holds"),
-                                              (paused, paused, "marked, pause released")):
-            phase = {"now": "before"}
-            frames = {"before": paused, "marked": after_mark}
-            count = {"n": 0}
+        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))
+        rainbow = self.frames("paused")[0]
+        self.assertTrue(floors._rainbow_gone(iter([clear, clear]).__next__))
+        self.assertFalse(floors._rainbow_gone(iter([clear, rainbow]).__next__))
+        self.assertFalse(floors._rainbow_gone(iter([rainbow, clear]).__next__))
 
-            def screen():
-                key = "held" if holds else phase["now"]
-                count["n"] += 1
-                return (after_holds if key == "held" else frames[key])[count["n"] % 3]
-            holds.clear()
-            def fire(*a, **k):
-                phase["now"] = "marked"
-                return "farm pulse: transmuter, plenty"
-            with mock.patch.object(floors, "farm_pulse", side_effect=fire) as pulse, \
-                    mock.patch.object(floors, "on_mine", return_value=True), \
+    def test_protocol_plenty_then_infinity_until_gone(self):
+        """Owner 2026-12-04: Transmuter 0.6 s, Plenty 0.6 s, screen check; only if the rainbow
+        stays: Infinity on + alternating centre holds until it is gone, then Infinity off."""
+        from features import floors
+        paused = self.frames("paused")[0]          # bomb panel open, auto-fire off
+        for gone, want, n_holds in (([True], "cleared by Plenty", 0),
+                                    ([False, False, False, True], "cleared by Infinity + holds", 3)):
+            taps, holds, log = [], [], []
+            with mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
+                    mock.patch.object(floors, "_rainbow_gone", side_effect=gone), \
+                    mock.patch.object(floors, "_bomb_count", return_value=900), \
                     mock.patch.object(floors, "current_floor", return_value=12), \
-                    mock.patch.object(floors, "GRAINBOW_SETTLE_S", 0.01), \
-                    mock.patch.object(floors, "GRAINBOW_FINISH_S", 0.01), \
-                    mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode, \
-                    mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True):
-                out = floors.grainbow_mark(screen, lambda x, y: None, lambda s: None, log.append,
-                                           hold=lambda x, y, ms: holds.append((x, y, ms)))
-                self.assertTrue(out.startswith(want), out)
-                pulse.assert_called_once()
-                self.assertEqual(len(holds), 0 if want == "marked, cleared" else 2)
-                self.assertEqual(set_mode.called, want == "marked, pause released")
-        cyc = iter(running * 2)
-        quiet = floors.grainbow_mark(lambda: next(cyc), lambda x, y: None, lambda s: None, log.append)
-        self.assertTrue(quiet.startswith("not a paused rainbow floor"))
+                    mock.patch("features.metrics.record") as rec:
+                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                           log.append, hold=lambda x, y, ms: holds.append((x, y)))
+            self.assertIn(want, out)
+            self.assertEqual(len(holds), n_holds)
+            if n_holds:
+                self.assertEqual(holds[:2], list(floors.GRAINBOW_HOLDS))         # alternating
+            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+            self.assertEqual(taps[:7], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
+            self.assertEqual(taps[7:], [AF] if n_holds else [])                  # Infinity on only if needed
+            self.assertTrue(rec.call_args[0][1].startswith(f"12|{want}|"))
 
+    def test_protocol_timeout_releases_the_pause(self):
+        from features import floors
+        paused = self.frames("paused")[0]
+        with mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=False), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch.object(floors, "GRAINBOW_MAX_S", -1), \
+                mock.patch("features.metrics.record"), \
+                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
+                mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode:
+            out = floors.grainbow_mark(lambda: paused, lambda x, y: None, lambda s: None, lambda m: None)
+        self.assertIn("timeout", out)
+        set_mode.assert_called_once()
+
+    def test_not_paused_does_nothing(self):
+        from features import floors
+        cyc = iter(self.frames("running") * 2)
+        out = floors.grainbow_mark(lambda: next(cyc), lambda x, y: None, lambda s: None, lambda m: None)
+        self.assertTrue(out.startswith("not a paused rainbow floor"))
 
 if __name__ == "__main__":
     unittest.main()
