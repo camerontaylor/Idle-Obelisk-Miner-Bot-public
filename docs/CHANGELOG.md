@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Gild 4 queued; star floors follow the veins a gild is short of (23:20)
+- Gild Statue 3 bought 22:50:15. New target row "Gild Statue 4 (Meteorite)"
+  (wiki: Space veins 11.63k, Meteorite 863.81m, 1500 gems).
+- Owner 2026-12-04 23:10: if a gild misses particular veins, prefer star
+  floors in that range (as with Virtual). New `target_upgrade` option
+  `veins` (zone of the row's first cost; Gild 3 Virtual, Gild 4 Space).
+  When a page check finds that cost short, `targets.vein_prefer()` returns
+  the zone's floors (`ore_map.VEIN_ZONES`: Virtual 19-24, Space 25-30, Cloud
+  31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54) and the star_floor step
+  uses it instead of `prefer_floors`; a changed preference re-picks the
+  star floor at once (`[WF] star_floor: ... (prefer 25-30: Space veins short)`).
+  Verified: unit tests (zone map, preference set/cleared). Unverified live:
+  the first Space re-pick (expected within 5 min of the first Gild 4 check).
+
 ### Star taps go out on rainbow floors (22:40)
 - Owner: star taps should not wait while a rainbow shows; they do not
   interfere with Grainbow. `star_catcher.check_once` still runs

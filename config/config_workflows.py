@@ -430,8 +430,15 @@ WORKFLOWS = {
             # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:
             # gems may be spent on gilds. Veins and gems short -> waits, prestige free.
             {'type': 'target_upgrade', 'name': 'Gild Statue 3 (VR-Demonite)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Virtual',
              'costs': '-,VR-Demonite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Fourth gild (bought Gild 3 2026-12-04 22:50; wiki order): Space veins
+            # 11.63k, Meteorite bars 863.81m (floors 27-30, 80% on 29), 1500 gems.
+            # Owner 2026-12-04 23:10: while the veins are short, star following
+            # prefers the Space star floors (25-30).
+            {'type': 'target_upgrade', 'name': 'Gild Statue 4 (Meteorite)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
+             'costs': '-,Meteorite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Research row 1 after the Deepsea unlock: Deepsea veins 11275 + two 125m bars.
             # Bar names INFERRED from the pattern (a zone unlock costs the previous zone's
             # veins + the new zone's first two ores: Deepsea = Atomic veins + Lapis +

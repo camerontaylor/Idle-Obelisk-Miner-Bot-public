@@ -33,6 +33,19 @@ PAIRS = {
 }
 LAST_FLOOR = 72
 
+# Vein zones -> floors (zone starts in the docstring; each zone is 3 pairs).
+# Stone and Magma (floors 1-18) are left out: their boundaries are not
+# verified and their floors have no zodiac signs worth parking on (>= 19).
+VEIN_ZONES = {
+    "virtual": (19, 24), "space": (25, 30), "cloud": (31, 36), "atomic": (37, 42),
+    "deepsea": (43, 48), "beach": (49, 54),
+}
+
+
+def zone_floors(zone):
+    """(first, last) floor of a vein zone, e.g. "Space" -> (25, 30); None if unknown."""
+    return VEIN_ZONES.get(str(zone or "").strip().lower())
+
 
 def _key(name):
     return str(name).strip().lower().replace(" bar", "").replace(" ore", "")

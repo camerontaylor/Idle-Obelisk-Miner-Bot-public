@@ -78,6 +78,27 @@ RECHECK_AFTER_BUY_S = 30.0
 _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
+_vein_short = {}       # name -> vein zone, while that target's veins cost is short
+
+
+def vein_prefer():
+    """(first, last) floors of the vein zone a waiting target is short of
+    (its step's `veins`, e.g. "Space"), else None. Owner 2026-12-04 23:10:
+    when a gild misses particular veins, prefer star floors in that range
+    (as with Virtual 19-24); the stars' veins and drops fill it."""
+    for zone in _vein_short.values():
+        rng = ore_map.zone_floors(zone)
+        if rng:
+            return rng
+    return None
+
+
+def vein_short_zone():
+    """The vein zone named by vein_prefer(), or ""."""
+    for zone in _vein_short.values():
+        if ore_map.zone_floors(zone):
+            return str(zone)
+    return ""
 
 
 def reset_after_prestige():
@@ -406,6 +427,7 @@ def tick(screen, tap, sleep, log, cfg):
     global _armed, _farm_floor, _last_check, _unmet
     name = cfg["name"]
     if bought(name) >= cfg["purchases"]:
+        _vein_short.pop(name, None)
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         return f"done ({name})"
@@ -472,6 +494,10 @@ def tick(screen, tap, sleep, log, cfg):
             return result
         met = row["met"]
         blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]
+        if cfg.get("veins") and 0 in blocked:
+            _vein_short[name] = cfg["veins"]
+        else:
+            _vein_short.pop(name, None)
         if blocked:
             if getattr(state, "target_hold", ""):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")

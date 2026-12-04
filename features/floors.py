@@ -123,6 +123,7 @@ def excess():
     return int(getattr(s, "BOMB_EXCESS", 1050)), int(getattr(s, "BOMB_EXCESS_RANGE", 100))
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
+_sign_prefer = None    # the floor preference of the last star-floor pick
 _tele_misses = 0
 SIGN_RECHECK_S = 600.0
 
@@ -1008,7 +1009,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     only while the Auto-catch buff runs; without the buff the floor is free
     for floor Auto and the contract floor jumps.
     Mode "immediate": park on the deepest sign floor while the buff runs."""
-    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses
+    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):
@@ -1026,11 +1027,13 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     active = getattr(state, "star_floor_active", False)
     if mode == "after_world1" and _world1_done:
         _tele_misses = 0 if on_sign else _tele_misses + 1
-        due = time.time() - _sign_looked >= SIGN_RECHECK_S
+        # A new floor preference (a gild short of another zone's veins) re-picks at once.
+        due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
         if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
             return "following star floors: on a star floor"
         result, target = _move_to_deepest_sign(screen, tap, sleep, log, 1, "World 1 done, following stars",
                                                prefer=prefer)
+        _sign_prefer = prefer
         if target is not None:
             state.star_floor_active = True
             _parked_final = True

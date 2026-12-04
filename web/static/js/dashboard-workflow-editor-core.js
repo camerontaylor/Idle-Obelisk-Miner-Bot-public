@@ -203,6 +203,7 @@ const STEP_FIELDS = {
     {k:'purchases',           label:'Purchases Wanted',               type:'num', step:1},
     {k:'min_charges',         label:'Min Plenty+Transmuter Charges',  type:'num', step:50, hint:'Bank this many charges before arming (prestige is held from then on until the row is bought). Owner: about 1700 (cap 1061 per bomb); running out makes farming slow.'},
     {k:'check_every_s',       label:'Page Check Every (s)',           type:'num', step:30},
+    {k:'veins',               label:'Vein Zone of the First Cost',    type:'select', options:['','Virtual','Space','Cloud','Atomic','Deepsea','Beach'], hint:'For a row whose first cost is veins (Gild Statue, zone unlocks): while that cost is short, star following prefers star floors in this zone (Space = 25-30).'},
     {k:'label_dy',            label:'Label Offset (px)',              type:'num', step:1, hint:'Moves the row anchor from the label template to where a one-line label sits; a two-line Workshop label with the template on its first line needs +20.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

@@ -1033,9 +1033,18 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
     except (TypeError, ValueError):
         min_sign = floors.MIN_SIGN_FLOOR
+    prefer = floors.parse_range(step.get("prefer_floors"))
+    try:  # a target short of veins prefers its vein zone (owner 2026-12-04 23:10)
+        from features import targets
+        vein = targets.vein_prefer()
+    except Exception:
+        vein = None
+    if vein:
+        prefer = vein
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
-                                      min_sign_floor=min_sign,
-                                      prefer=floors.parse_range(step.get("prefer_floors")))
+                                      min_sign_floor=min_sign, prefer=prefer)
+    if vein:
+        result = f"{result} (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)"
     _log_step(f"[WF] star_floor: {result}", wf)
     if str(result).startswith("moved to floor"):
         _note_hit(f"star floor: {result}")

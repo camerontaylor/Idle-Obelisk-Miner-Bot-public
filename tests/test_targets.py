@@ -24,6 +24,13 @@ class OreMapTest(unittest.TestCase):
         self.assertEqual(ore_map.floor_ores(9), {"Runite": 0.8, "Citrine": 0.2})
         self.assertEqual(ore_map.floor_ores(73), {})
 
+    def test_zone_floors(self):
+        self.assertEqual(ore_map.zone_floors("Space"), (25, 30))
+        self.assertEqual(ore_map.zone_floors("virtual"), (19, 24))
+        self.assertIsNone(ore_map.zone_floors("Stone"))
+        # every zone range is three ore pairs that start at a zone boundary
+        self.assertEqual(ore_map.floor_ores(25), {"Lunarium": 0.8, "Earth-C-137": 0.2})
+
     def test_best_floor(self):
         atomic = ["Beepboopium", "Radion-73", "Cranium"]
         self.assertEqual(ore_map.best_floor(atomic), 40)                   # 50/50 of the first two
@@ -231,6 +238,28 @@ class TargetFlowTest(unittest.TestCase):
         self.assertFalse([m for m in logs if "armed" in m])
         self.assertFalse(targets.holding_prestige())
         targets._blocked_until.clear()
+
+    def test_short_veins_prefer_their_zone(self):
+        # Owner 2026-12-04 23:10: a gild short of Space veins prefers the Space star floors.
+        cfg = dict(self.CFG, costs=[None, "Meteorite", None], page="construct_statues", veins="Space")
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        tick = lambda met: targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
+                                        lambda m: None, cfg)
+        try:
+            page = {"met": [False, False, True], "lit": False, "cy": 469, "buy": (708, 400)}
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+                tick(page)
+            self.assertEqual(targets.vein_prefer(), (25, 30))
+            self.assertEqual(targets.vein_short_zone(), "Space")
+            # Veins met (gems short): no vein preference any more.
+            targets._blocked_until.clear()
+            page = {"met": [True, False, False], "lit": False, "cy": 469, "buy": (708, 400)}
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+                tick(page)
+            self.assertIsNone(targets.vein_prefer())
+        finally:
+            targets._vein_short.clear()
+            targets._blocked_until.clear()
 
     def test_bought_releases_and_stays_done(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
