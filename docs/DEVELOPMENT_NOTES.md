@@ -556,7 +556,18 @@ Pitfalls:
   ~/scratch/floor_samples temp/floor_new --banners` (check with `--check`
   first; banner-labelled samples can be off by one if a banner was missed).
   Unexplained miss: tracker 39, panel 36 at 2026-12-04 11:10 (Atomic vs
-  Cloud; the log rotated before it was traced).
+  Cloud; the log rotated before it was traced). Outcomes: `behind` = the
+  exact value was right a few seconds earlier (after a contract jump the
+  miner descends about a floor a second and the open panel hides the
+  banners); only `wrong` is a tracking error. Restored floors stay
+  approximate until a banner, panel read, floor tap or contract read; the
+  `floor_confirm` step (third step of `floor_manager`, 60 s) forces a
+  panel read when the floor has been unknown for a minute, except on a
+  possibly drone-paused rainbow floor.
+- Contract floor button (Contracts page, about (163, 363)): an up arrow and
+  the target floor in white digits on red (digits x 178-201, y 352-369),
+  the banner's glyphs; the bot reads it at the tap. The Contracts page
+  hides the floor-change banner of that jump.
 - Golden / Rainbow floor banners (2026-12-04): none seen yet (about 70
   banners, all normal), and the wiki does not describe one. Every banner is
   now compared with the sweep's banner of the same floor on its opaque parts

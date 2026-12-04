@@ -70,6 +70,7 @@ current_floor = None                 # int or None when unknown
 current_floor_ts = 0.0               # unix ts of the last confirmation (event or look)
 current_floor_source = ""            # panel | move | prestige | look | restored
 current_floor_stale = False          # the picture stopped matching; value may be off
+current_floor_stale_since = 0.0      # when the floor became unknown/stale (floor_confirm step)
 detect_floor_next_check_ts = 0.0
 detect_floor_profiles = 0            # floors with a stored visual profile
 detect_floor_last_match = ""         # last visual match summary (UI tooltip)

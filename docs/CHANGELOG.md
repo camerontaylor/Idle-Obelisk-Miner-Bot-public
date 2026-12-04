@@ -12,6 +12,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor tracking: contract jumps, restored floors, audit "behind", floor_confirm step
+- First audit evening (20:04-21:41, 13 panel checks): 4 of 7 exact values
+  right. Two wrong ones were restored floors after a bot restart (63 ->
+  64, 54 -> 59: the miner kept descending while the bot restarted) that a
+  look had "confirmed", but looks only confirm the ore pair. The third
+  (banner 53, panel 61 seven seconds later) was lag: after a contract jump
+  floor Auto descends about a floor a second and the open panel hides the
+  banners. The automator passed on two owner cases: the contract floor
+  button jumps (63 -> 5 at 20:50, 64 -> 30 at 21:30) were noticed late
+  because the Contracts page hides the banner, and after a restart on a
+  drone-paused rainbow Space floor (21:36) floor 30 stayed stale for
+  minutes (no banner, the picture matches no profile).
+- Change: (1) the contract floor button's number is read at the tap
+  (white digits on red, "floor" font; colour and grayscale) and noted as
+  the exact floor ("contract", learned like a floor tap). (2) A restored
+  floor stays approximate after a pair-level look. (3) The audit records
+  the tracked value's age; deeper and at most 15 s old counts as "behind",
+  not "wrong" (`floor_check` value gains `|age_s`; the tool reports it).
+  (4) New workflow step `floor_confirm` (`min_stale_s`, default 60): a
+  Floor Select read when the floor has been unknown or stale that long, on
+  the mine only, never on a possibly drone-paused rainbow floor (any tap
+  can end the pause before the Grainbow marks). Wired into `floor_manager`
+  as its third step (`min_stale_s` 60) at the automator's request.
+- Verified: 46 tests in `tests/test_detect_floor.py` (contract frames in
+  `tests/data/contracts/` read 23/30 in colour and gray, off-centre by up
+  to 4 px), related suites, 30 JS tests.
+
 ### Grainbow: react to the pause mode; guessed floors change nothing (22:00)
 - Owner: base the reaction on whether a pause mode is on - destroying the
   ores of a paused floor is never unwanted - and be careful with decisions

@@ -51,6 +51,7 @@ const STEP_TYPES = [
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
   {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
+  {value:'floor_confirm',   label:'Floor Confirm (Floor Select read when the floor is unknown)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
   {value:'target_upgrade',  label:'Targeted Upgrade (farm bars, then buy one row)'},
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
@@ -187,6 +188,9 @@ const STEP_FIELDS = {
     {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
     {k:'resource_min',        label:'Resource Bomb Min Charges',      type:'text', hint:'Blank: Plenty/Transmuter fire whenever the Exp Bomb is not wanted. "excess": from the Bomb Stock setting BOMB_EXCESS (off below BOMB_EXCESS - BOMB_EXCESS_RANGE). A number: from that many charges (off BOMB_EXCESS_RANGE below it). Never while a targeted upgrade saves them (target_upgrade on with a purchase still to make).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'floor_confirm': [
+    {k:'min_stale_s',         label:'Min Unknown (s)',                type:'num', step:1, hint:'Open Floor Select only when the tracked floor has been unknown or stale this long (default 60). Nothing happens while the floor is known.'},
   ],
   'farm_pulse': [
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},

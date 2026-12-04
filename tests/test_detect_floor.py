@@ -42,7 +42,8 @@ class Base(unittest.TestCase):
             p.start()
         self.saved = {k: getattr(state, k) for k in (
             "current_floor", "current_floor_ts", "current_floor_source", "current_floor_stale",
-            "detect_floor_profiles", "detect_floor_last_match", "detect_floor_checks")}
+            "detect_floor_profiles", "detect_floor_last_match", "detect_floor_checks",
+            "current_floor_stale_since")}
         state.detect_floor_checks = {}
         df._last_mine_frame = None
         state.current_floor = None
@@ -215,9 +216,12 @@ class LookTests(Base):
         self.assertEqual(self.look(0), "confirm")
         self.assertFalse(state.current_floor_stale)
 
-    def test_restored_floor_is_confirmed_by_its_pair(self):
+    def test_restored_floor_stays_approximate_after_a_pair_look(self):
+        # The miner can descend during a restart (63 -> 64, 54 -> 59 on 2026-12-04).
         state.current_floor, state.current_floor_source, state.current_floor_stale = 10, "restored", True
         self.assertEqual(self.look(0), "confirm")
+        self.assertTrue(state.current_floor_stale)
+        df.note(10, "banner")
         self.assertFalse(state.current_floor_stale)
 
     def test_a_look_does_not_move_an_exact_floor_without_profile(self):
@@ -416,12 +420,19 @@ class AuditTests(Base):
         df.note(5, "panel")                          # nothing tracked yet
         df.note(5, "panel")                          # agree
         df.note(6, "banner")
-        df.note(7, "panel")                          # wrong: tracked 6 from a banner
+        df.note(7, "panel")                          # deeper, seconds old: behind a fast descent
+        df.note(9, "banner")
+        state.current_floor_ts = time.time() - 100
+        df.note(10, "panel")                         # deeper but old: wrong
+        df.note(12, "banner")
+        df.note(11, "panel")                         # shallower: wrong at any age
         state.current_floor_stale = True
-        df.note(7, "panel")                          # approx-agree
-        self.assertEqual(self.checks(), ["unknown|None|5|", "agree|5|5|panel", "wrong|6|7|banner",
-                                         "approx-agree|7|7|panel"])
-        self.assertEqual(state.detect_floor_checks, {"unknown": 1, "agree": 1, "wrong": 1, "approx-agree": 1})
+        df.note(11, "panel")                         # approx-agree
+        self.assertEqual(self.checks(), ["unknown|None|5||", "agree|5|5|panel|0", "behind|6|7|banner|0",
+                                         "wrong|9|10|banner|100", "wrong|12|11|banner|0",
+                                         "approx-agree|11|11|panel|0"])
+        self.assertEqual(state.detect_floor_checks,
+                         {"unknown": 1, "agree": 1, "behind": 1, "wrong": 2, "approx-agree": 1})
 
     def test_a_wrong_floor_keeps_the_last_mine_frame(self):
         df._last_mine_frame = (0.0, _img(FLOOR18))
@@ -436,12 +447,13 @@ class AuditTests(Base):
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         csv_path = Path(self.tmp.name) / "metrics.csv"
-        csv_path.write_text("2026-12-05 01:00:00,floor_check,agree|44|44|banner\n"
+        csv_path.write_text("2026-12-05 00:59:00,floor_check,behind|50|53|banner|4\n"
+                            "2026-12-05 01:00:00,floor_check,agree|44|44|banner\n"
                             "2026-12-05 01:05:00,floor_check,wrong|40|41|banner\n"
                             "2026-12-05 01:06:00,level,140\n"
                             "2026-12-05 01:07:00,floor_check,approx-wrong|47|48|look?\n")
         text = tool.report(tool.load(str(csv_path)))
-        self.assertIn("exact tracked floor right: 1/2 (50.0%)", text)
+        self.assertIn("exact tracked floor right: 1/3 (33.3%); behind a fast descent: 1; wrong: 1", text)
         self.assertIn("tracked 40 (banner), panel 41, off by 1", text)
         self.assertEqual(len(tool.load(str(csv_path), since="2026-12-05 01:06")), 1)
 
@@ -492,6 +504,104 @@ class NewFloorTests(Base):
             with patch.object(df.time, "time", return_value=1000.0 + i):
                 df._save_new_floor(49, img)
         self.assertEqual(len(list((Path(self.tmp.name) / "floor_new").glob("f049_1*.png"))), df.NEW_FLOOR_FRAMES)
+
+
+class ContractTests(Base):
+    """The Contracts page's floor button shows the target floor; the page
+    hides the floor-change banner (2026-12-04 20:50, 63 -> 5)."""
+    FRAMES = (("contracts_after_prestige_locked.png", 23), ("contracts_w2_lit.png", 30),
+              ("contracts_exp_gain_maxed.png", 30))
+
+    def setUp(self):
+        super().setUp()
+        self.rec = patch("features.metrics.record")
+        self.rec.start()
+
+    def tearDown(self):
+        self.rec.stop()
+        super().tearDown()
+
+    def test_reads_the_button_in_colour_and_gray(self):
+        for name, floor in self.FRAMES:
+            img = _img(DATA / "contracts" / name)
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            for frame in (img, gray):
+                for dx, dy in ((0, 0), (-3, 3), (4, -4)):
+                    self.assertEqual(df.read_contract_button(frame, 163 + dx, 363 + dy), floor, name)
+
+    def test_no_number_elsewhere(self):
+        self.assertIsNone(df.read_contract_button(_img(FLOOR18), 163, 363))
+
+    def test_note_contract_sets_an_exact_floor_and_a_sample(self):
+        df.note(63, "banner")
+        self.assertEqual(df.note_contract(_img(DATA / "contracts" / "contracts_w2_lit.png"), 163, 363), 30)
+        self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
+                         (30, "contract", False))
+        self.assertEqual(df._pending[0], 30)         # learned once the mine shows again
+
+    def test_click_template_on_the_contract_button_tells_the_tracker(self):
+        img = cv2.cvtColor(_img(DATA / "contracts" / "contracts_w2_lit.png"), cv2.COLOR_BGR2GRAY)
+        step = {"template": "menu/this_prestige/contracts/contract_floor_btn_tpl", "roi": [110, 330, 260, 400]}
+        with patch.object(workflows, "_wf_screen", return_value=img), \
+             patch.object(workflows, "find_template", return_value={"found": True, "score": 0.97, "cx": 163, "cy": 363}), \
+             patch.object(workflows, "tap", return_value=True), \
+             patch.object(workflows, "_log_step"):
+            self.assertTrue(workflows._step_click_template(step, {}))
+        self.assertEqual((state.current_floor, state.current_floor_source), (30, "contract"))
+
+
+class FloorConfirmStepTests(Base):
+    """floor_confirm: a Floor Select read only when the floor has been
+    unknown or stale long enough."""
+    def setUp(self):
+        super().setUp()
+        self.p = [patch("features.metrics.record"), patch.object(workflows, "_log_step")]
+        for p in self.p:
+            p.start()
+        self.taps = []
+        mine = _img(FLOOR18)
+        panel = _img(DATA / "targets" / "floor_panel_on_9.png")
+        io = (lambda: mine, lambda x, y: self.taps.append((x, y)), lambda t: None)
+        self.p2 = [patch.object(workflows, "_game_io", return_value=io),
+                   patch("features.floors._open_panel", return_value=panel)]
+        for p in self.p2:
+            p.start()
+
+    def tearDown(self):
+        for p in self.p + self.p2:
+            p.stop()
+        super().tearDown()
+
+    def test_known_floor_opens_nothing(self):
+        df.note(9, "banner")
+        self.assertTrue(workflows._step_floor_confirm({"min_stale_s": 60}, {}))
+        self.assertEqual(self.taps, [])
+
+    def test_long_stale_floor_is_read_from_the_panel(self):
+        from features import floors
+        state.current_floor, state.current_floor_source = 30, "restored"
+        state.current_floor_stale, state.current_floor_stale_since = True, time.time() - 120
+        self.assertGreaterEqual(df.stale_for(), 119)
+        self.assertTrue(workflows._step_floor_confirm({"min_stale_s": 60}, {}))
+        self.assertEqual((state.current_floor, state.current_floor_stale), (9, False))
+        self.assertEqual(self.taps, [floors.PANEL_CLOSE])
+        self.assertEqual(state.detect_floor_checks.get("approx-wrong"), 1)
+
+    def test_possibly_paused_rainbow_floor_is_left_alone(self):
+        from features import catcher, drone_pause
+        state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 120
+        with patch.object(drone_pause, "_last_mode", "grainbow"), patch.object(catcher, "rainbow_lasting", return_value=12.0):
+            workflows._step_floor_confirm({"min_stale_s": 60}, {})
+        self.assertEqual(self.taps, [])
+        self.assertTrue(state.current_floor_stale)
+        with patch.object(drone_pause, "_last_mode", "off"), patch.object(catcher, "rainbow_lasting", return_value=12.0):
+            workflows._step_floor_confirm({"min_stale_s": 60}, {})
+        self.assertEqual(state.current_floor, 9)     # pause off: the read goes ahead
+
+    def test_recently_stale_floor_waits(self):
+        state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 10
+        workflows._step_floor_confirm({"min_stale_s": 60}, {})
+        self.assertEqual(self.taps, [])
 
 
 class ConditionTests(Base):

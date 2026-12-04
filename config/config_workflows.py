@@ -344,7 +344,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py)',
+        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,
@@ -361,6 +361,9 @@ WORKFLOWS = {
             # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
             {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,excess:1', 'resource_bombs': True, 'resource_min': 'excess'},
+            # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
+            # (features/detect_floor.py; skipped on a possibly drone-paused rainbow floor)
+            {'type': 'floor_confirm', 'min_stale_s': 60},
         ],
     },
     'target_upgrade': {

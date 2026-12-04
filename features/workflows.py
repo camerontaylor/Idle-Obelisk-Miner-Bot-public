@@ -291,6 +291,15 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             return False
     if step.get("verify_selected"):
         return _verify_bomb_selected(tpl_name, cx, cy, j, wf)
+    if "contract_floor_btn" in tpl_name:
+        # The button shows the target floor; the Contracts page hides the
+        # floor-change banner, so tell the floor tracker here.
+        try:
+            from features import detect_floor
+            floor = detect_floor.note_contract(img, m["cx"], m["cy"])
+            _log_step(f"[WF] contract floor button: floor {floor if floor is not None else 'unread'}", wf)
+        except Exception as exc:
+            _log_step(f"[WF] contract floor read failed: {exc}", wf)
     hold = float(step.get("hold_floor_s") or 0)
     if hold > 0:  # owner 2026-12-04: stay on the contract floor before floor Auto descends
         state.floor_hold_until = time.time() + hold
@@ -885,6 +894,46 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_floor_confirm(step: dict, wf: dict) -> bool:
+    """Floor Select read when the tracked floor (features/detect_floor.py)
+    has been unknown or stale for `min_stale_s` (default 60): opens the
+    panel, reads the green button (note_panel, also an audit check) and
+    closes it. Only on the mine and never on a possibly drone-paused
+    rainbow floor; nothing to do while the floor is known.
+    For floors whose picture cannot confirm them (a paused rainbow floor
+    after a restart, 2026-12-04 21:36). Never fails."""
+    from features import detect_floor, floors
+    wait = float(step.get("min_stale_s") or 60.0)
+    stale = detect_floor.stale_for()
+    if stale < wait:
+        _log_step(f"[WF] floor_confirm: floor known ({getattr(state, 'current_floor', None)})", wf)
+        return True
+    try:
+        from features import catcher, drone_pause
+        paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
+    except Exception:
+        paused_rainbow = False
+    if paused_rainbow:
+        # Automator 2026-12-04: any tap can end a drone pause before the
+        # Grainbow marks; that run handles such floors without a floor.
+        _log_step("[WF] floor_confirm: skip (paused rainbow floor)", wf)
+        return True
+    screen, tap_, sleep = _game_io()
+    img = screen()
+    if img is None or not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        _log_step("[WF] floor_confirm: skip (mine HUD not visible)", wf)
+        return True
+    opened = floors._open_panel(screen, tap_, sleep)
+    if opened is None:
+        _log_step("[WF] floor_confirm: floor panel did not open", wf)
+        return True
+    floor = detect_floor.note_panel(opened)
+    tap_(*floors.PANEL_CLOSE)
+    sleep(0.5)
+    _log_step(f"[WF] floor_confirm: panel shows floor {floor} (was unknown/stale {stale:.0f}s)", wf)
+    return True
+
+
 def _step_grainbow(step: dict, wf: dict) -> bool:
     """Grainbow (features/floors.grainbow_mark): on a drone-paused Golden
     Rainbow floor fire one Transmuter and one Plenty, finish with two centre
@@ -1291,6 +1340,7 @@ _STEP_EXECUTORS = {
     "target_upgrade": _step_target_upgrade,
     "farm_pulse": _step_farm_pulse,
     "grainbow": _step_grainbow,
+    "floor_confirm": _step_floor_confirm,
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,

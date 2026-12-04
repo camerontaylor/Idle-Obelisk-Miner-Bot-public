@@ -369,7 +369,10 @@ conditions read these values.
   last floor (stale) after a restart. Every Floor Select read is also an
   audit (`floor_check` in `temp/metrics.csv`, `tools/audit_floor_tracking.py`),
   and floors without a shipped profile are collected in `temp/floor_new/`
-  from their banners. Dashboard tile "Floor"; settings
+  from their banners. A tap on the contract floor button (`click_template`
+  with `contract_floor_btn`) reads the button's floor number and notes it.
+  Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
+  when the floor has been unknown or stale that long. Dashboard tile "Floor"; settings
   section `detect_floor`; startup switch `detect_floor_enabled`. The older
   floor helpers (`floors._max_floor`, `floors.current_floor()`,
   `targets._farm_floor`) are unchanged and do not read it yet.

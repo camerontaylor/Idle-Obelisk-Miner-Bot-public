@@ -78,7 +78,8 @@ BANNER_JUMP = 2                 # a banner this far below the known floor needs 
 BANNER_UNUSUAL_DIFF = 8.0       # same floor: <= 2.5 (sweep vs live); see banner_diff()
 BANNER_SPLIT_COVERED = 0.3      # near-black share of the split row: normal <= 0.22, notification strip 0.35-0.50
 BANNER_KEEP = 300               # banner crops kept in temp/floor_banners/
-LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
+LEARN_SOURCES = ("panel", "move", "contract")  # exact, and the miner stays for seconds (a tap switches Auto off; contract floors are held)
+LAG_S = 15.0                    # a panel read this soon after the tracked value, and deeper, counts as "behind"
 BANNER_DOUBT_S = 30.0           # a doubtful deep banner waits this long for a confirming one
 NEW_FLOOR_FRAMES = 3            # full mine frames kept per floor without a shipped profile
 AUDIT_KEEP = 100                # frames kept in temp/floor_audit/ (panel reads that disagreed)
@@ -308,8 +309,24 @@ def _state_path():
     return os.path.join(str(s.TEMP_DIR), "floor_state.json")
 
 
+def _mark_stale():
+    if not getattr(state, "current_floor_stale", False):
+        state.current_floor_stale_since = time.time()
+    state.current_floor_stale = True
+
+
+def stale_for():
+    """Seconds the floor has been unknown or stale (0 while it is exact)."""
+    if getattr(state, "current_floor", None) is not None and not getattr(state, "current_floor_stale", False):
+        return 0.0
+    since = getattr(state, "current_floor_stale_since", 0.0) or 0.0
+    return time.time() - since if since else float("inf")
+
+
 def _publish(floor, source, stale=False, ts=None):
     prev = getattr(state, "current_floor", None)
+    if stale and not getattr(state, "current_floor_stale", False):
+        state.current_floor_stale_since = time.time()
     state.current_floor = int(floor) if floor is not None else None
     state.current_floor_source = source
     state.current_floor_stale = bool(stale)
@@ -327,7 +344,7 @@ def _publish(floor, source, stale=False, ts=None):
             pass
 
 
-def _audit(panel, tracked, stale, tracked_source):
+def _audit(panel, tracked, stale, tracked_source, age=None):
     """Score the tracker against a Floor Select read (exact, independent):
     agree / wrong, or approx-* when the tracked value was already marked
     stale or approximate. Logged, kept in temp/metrics.csv (key floor_check,
@@ -338,18 +355,27 @@ def _audit(panel, tracked, stale, tracked_source):
         outcome = "unknown"
     elif tracked == panel:
         outcome = "approx-agree" if stale else "agree"
+    elif stale:
+        outcome = "approx-wrong"
+    elif panel > tracked and age is not None and age <= LAG_S:
+        # Floor Auto descends about a floor a second after a contract jump;
+        # the open panel hides the banners in between (20:55: banner 53 at
+        # 20:54:57, panel 61 at 20:55:04).
+        outcome = "behind"
     else:
-        outcome = "approx-wrong" if stale else "wrong"
+        outcome = "wrong"
     counts = dict(getattr(state, "detect_floor_checks", None) or {})
     counts[outcome] = counts.get(outcome, 0) + 1
     state.detect_floor_checks = counts
     try:
         from features import metrics
-        metrics.record("floor_check", f"{outcome}|{tracked}|{panel}|{tracked_source}", log=False)
+        age_txt = "" if age is None else f"{age:.0f}"
+        metrics.record("floor_check", f"{outcome}|{tracked}|{panel}|{tracked_source}|{age_txt}", log=False)
     except Exception:
         pass
     level = "TXT" if outcome == "wrong" else "FULL"
-    _log(f"[FLOOR] panel check: {outcome} (tracked {tracked} from {tracked_source or '-'}, panel {panel})", level)
+    age_note = "" if age is None else f", {age:.0f}s old"
+    _log(f"[FLOOR] panel check: {outcome} (tracked {tracked} from {tracked_source or '-'}{age_note}, panel {panel})", level)
     if outcome == "wrong" and _last_mine_frame is not None:
         try:
             d = os.path.join(str(s.TEMP_DIR), "floor_audit")
@@ -381,7 +407,9 @@ def note(floor, source="event", img=None):
     prev = getattr(state, "current_floor", None)
     was_stale = getattr(state, "current_floor_stale", False)
     if source == "panel":
-        _audit(floor, prev, was_stale, getattr(state, "current_floor_source", ""))
+        ts = getattr(state, "current_floor_ts", 0.0) or 0.0
+        _audit(floor, prev, was_stale, getattr(state, "current_floor_source", ""),
+               age=(time.time() - ts) if ts and prev is not None else None)
     _publish(floor, source)
     _candidate, _misses = None, 0
     if prev != floor or was_stale:
@@ -403,7 +431,7 @@ def note(floor, source="event", img=None):
     except Exception as e:
         _log(f"[FLOOR] sample failed: {type(e).__name__}: {e}")
     now = time.time()
-    settle = MOVE_SETTLE_S if source in ("move", "banner") else 0.0
+    settle = MOVE_SETTLE_S if source in ("move", "banner", "contract") else 0.0
     _pending = (floor, now + settle, now + PENDING_EXPIRE_S)
     _wake_evt.set()
 
@@ -423,6 +451,44 @@ def note_panel(img_bgr, source="panel"):
     return floor
 
 
+def read_contract_button(img_bgr, cx, cy):
+    """The floor number on the Contracts page's floor button (an up arrow
+    and white digits on red, button centre (cx, cy), e.g. (163, 363) with
+    digits at x 178-201, y 352-369). White ink only: the red button is bright
+    in red. Same glyphs as the banner ("floor" font). None when unreadable."""
+    try:
+        from core import digit_reader as dr
+        area = img_bgr[int(cy) - 18:int(cy) + 22, int(cx) + 9:int(cx) + 62]
+        if area.size == 0:
+            return None
+        # Colour: white = every channel bright. Grayscale (workflow frames):
+        # the red button is about 80, its pink edges up to 175, digits 199+.
+        ink = area.min(axis=2) >= 170 if area.ndim == 3 else area >= 190
+        glyphs = dr._glyphs(ink, 14, 24)
+        if not 1 <= len(glyphs) <= 3:
+            return None
+        text = ""
+        for glyph in glyphs:
+            ch, score = dr._classify(glyph, dr._templates("floor"))
+            if ch is None or score < 0.85 or not ch.isdigit():
+                return None
+            text += ch
+        floor = int(text)
+        return floor if 1 <= floor <= MAX_FLOOR else None
+    except Exception:
+        return None
+
+
+def note_contract(img_bgr, cx, cy):
+    """After a tap on the contract floor button: the miner goes to the floor
+    the button shows. The Contracts page hides the floor-change banner
+    (2026-12-04 20:50: 63 -> 5 noticed 44 s later by a look)."""
+    floor = read_contract_button(img_bgr, cx, cy)
+    if floor is not None:
+        note(floor, "contract")
+    return floor
+
+
 def reset_after_prestige():
     note(1, "prestige")
 
@@ -439,6 +505,7 @@ def restore_after_restart():
         state.current_floor = floor
         state.current_floor_source = "restored"
         state.current_floor_stale = True
+        state.current_floor_stale_since = time.time()
         state.current_floor_ts = float(data.get("ts") or 0.0)
         return floor
     return None
@@ -704,7 +771,11 @@ def _look(img_bgr):
     state.detect_floor_last_match = info
     if action == "confirm":
         _candidate, _misses = None, 0
-        approx = source == "look?"
+        # A look confirms the ore pair only. A restored floor may be one off
+        # (the miner kept descending during the restart: 63 -> 64, 54 -> 59
+        # on 2026-12-04), so like an approximate one it stays stale until a
+        # banner, panel read, floor tap or contract read.
+        approx = source in ("look?", "restored")
         if getattr(state, "current_floor_stale", False) and not approx:
             _log(f"[FLOOR] floor {current} confirmed by a look ({info})")
         _publish(current, source or "look", stale=approx)
@@ -733,7 +804,7 @@ def _look(img_bgr):
     if action == "unsure" and current is not None and _profiles.get(current):
         _misses += 1
         if _misses >= 2 and not getattr(state, "current_floor_stale", False):
-            state.current_floor_stale = True
+            _mark_stale()
             _log(f"[FLOOR] floor {current} no longer matches the picture -> unknown ({info})")
     return action
 
