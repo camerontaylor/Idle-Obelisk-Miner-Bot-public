@@ -386,8 +386,8 @@ and a shared frame bus for all workers.
 - **Event taps such as snowflakes belong in a workflow, not a worker**
   (owner). Snowflakes stay inside `event_collect`: that step owns the lock and
   the event screen; passive taps there would only compete with its own ore
-  holds. Improvement idea: reuse the frames each collection pass already
-  takes, so catching them does not slow the pass.
+  holds. Done 2026-12-04: the frames taken during the holds feed the
+  snowflake window, so catching them does not slow the pass.
 
 ## Open questions
 

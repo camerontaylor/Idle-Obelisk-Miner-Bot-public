@@ -42,6 +42,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | Obelisk (main page section) | 30 s fights, 20 min cooldown, armor is subtracted from damage, damage carries over |
 | [Prestige](https://shminer.miraheze.org/wiki/Prestige) (re-read 2026-12-02 via a research summary, not verbatim) | PP = 12 x 1.084^(level - 10) x PP gain multiplier below level 200 (x (1 + 0.05 (level - 200)) above); depends only on the level reached. Basis of `prestige_check` ([AUTOPLAY.md](AUTOPLAY.md)). Level cap 30 + 5 per obelisk; XP past the cap does nothing. |
 | [Events](https://shminer.miraheze.org/wiki/Events) (read 2026-12-02 via a research summary) | Current event system since v2.2.61, every other month (December: Christmas). Event ores spawn beside the miner's path; tap or hold to mine; a field cap overwrites the oldest ore; gifts every ~2 h; snowflakes fall and can be tapped (Auto Catch upgrade). Grid layout not documented (measured, see AUTOPLAY.md). |
+| [Events](https://shminer.miraheze.org/wiki/Events) (re-read 2026-12-04, first ~80k of 221k characters verbatim, rest via a summary) and [Guides/Events Guide](https://shminer.miraheze.org/wiki/Guides/Events_Guide) (read 2026-12-04, verbatim) | Ore HP: Bauble 10, Cookies 40, Gingerbread 70, Sleigh Bells 110, Holly "200?"; tap damage only via upgrades (base not given); "you can also hold to tap" (hold hit rate not given); spawn interval and field cap not given as numbers (upgrades: -0.4 s spawn time, +1 / +2 max on field); a full field overwrites the oldest ore. Snowflakes: one every 6-10 s (guide), Golden (from the pool) and Rainbow (from the Golden pool), both start at x5 and multiply; colours not documented. Used for `event_collect` timing and `catcher.GOLD_FLAKE`. Not documented: swipe/drag behaviour, flake fall time, offline accumulation. |
 | [Contracts](https://shminer.miraheze.org/wiki/Contracts) (read 2026-12-03, oldid 30728, "up to date (v2.2.61)"; first ~40k characters verbatim, the rest via a summary) | "Contract upgrades are not permanent; they will reset on Prestige." 10 points per contract; refunds (Respec) reset to max on prestige. Base max levels: Exp Gain 5, Prestige Point Gain 3, Vein Income 5, Golden Vein 5, Base Game Speed 10 (the game shows one more: 6, 4, 6, 6, 11). Nothing on the row unlock chain or the Complete button (seen in game). |
 | [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Craft](https://shminer.miraheze.org/wiki/Craft), [Progression Guide](https://shminer.miraheze.org/wiki/Progression_Guide), [Obelisk](https://shminer.miraheze.org/wiki/Obelisk) (2026-12-02, research summary) | Craft All exists; Buy All is not documented (measured in game: arm + confirm). Monuments: World 2 at obelisk 19, World 3 at 42. Obelisk HP and armor grow about 2.8x per level. |
 
@@ -441,6 +442,21 @@ Pitfalls:
 
 ## Open Items
 
+- Event collection (2026-12-04, `features/event_collect.py`). Open game
+  facts, each needs an in-game test (coordinate with the automator):
+  (1) hit rate while holding vs tap damage: decides `hold_ms` per ore type
+  (a Bauble at HP 10 may break on the first touch; 500 ms may be wasted);
+  (2) whether a drag (`input motionevent DOWN/MOVE/UP`, Android 14) hits
+  each ore it passes over, which would clear a column in one gesture;
+  (3) whether two fingers hit two ores at once: the shell user is in the
+  `input` group and the emulator touchscreen has 11 MT slots, so raw
+  `sendevent` multi-touch holds are possible; (4) the field cap: read
+  "N slot(s) occupied on arrival" against "Ns since the last visit" in the
+  `[EVENT] collected` lines. If arrival counts plateau below 22, ores are
+  overwritten and the interval should shrink; (5) the look of Golden and
+  Rainbow snowflakes: check `[EVENT] ... Rainbow snowflake?` lines and
+  `temp/catch_debug/eventflake_*`, then narrow `GOLD_FLAKE` / add a rainbow
+  spec that taps.
 - Target queue status (2026-12-04 03:10). Bought: Transmuter Bomb Multi, Gild 2
   (Obsidian), Unlock Deepsea Zone Veins (00:40), Deepsea Vein Spawn Rate 2x
   (02:31). Waiting on veins:

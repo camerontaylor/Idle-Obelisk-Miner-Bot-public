@@ -28,7 +28,18 @@ SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "clus
          "hue_tol": 15,                             # rock swaps (pink Quartz -> blue Lapis) change colour
          "field": (150, 280, 780, 1060)}            # below the World 2 floor modifier box
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
-         "field": (130, 300, 770, 1180)}            # event Fight field
+         "field": (130, 300, 770, 1180),            # event Fight field
+         "fall": 30.0}                              # px/s down: rising coin text, ice-blast bubbles are not flakes
+# Golden and Rainbow snowflakes (wiki Events Guide: Golden x5+, Rainbow x25+
+# of a normal one) have no documented look. Assumed: a flake-sized sprite that
+# falls like a blue one; golden = the gold hue of stars and coin text. Gold
+# ores are static and coin text rises, so the fall test separates them.
+GOLD_FLAKE = {"hue": (15, 35), "sat": 110, "val": 200, "area": (700, 4000),
+              "field": FLAKE["field"], "fall": 30.0}
+# Any bright falling flake-sized blob: logs (and saves) the ones that are
+# neither blue nor gold as Rainbow candidates; never tapped.
+FALLING_ANY = {"not_hue": (-1, -1), "sat": 120, "val": 150, "area": (700, 4000),
+               "field": FLAKE["field"], "fall": 30.0}
 # Never tap here on the mine (boxes include about 25 px margin for the aim-ahead):
 # the buff column and notices on the left, the ore counters top right, and the
 # bomb panel's cauldron icon plus its Auto / pause / tab row, which reach into
@@ -135,7 +146,8 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
     scrolling space rings sit about one step away and hijacked the match.
     A blob whose spot is still occupied one frame earlier is static (lava
     glow, blinking background dots) and skipped. A target within DEDUP_PX
-    of a bigger one (the sparkle behind its star) is dropped."""
+    of a bigger one (the sparkle behind its star) is dropped. A spec with
+    "fall" only accepts blobs moving down at least that many px/s."""
     f0, f1, f2 = (_blob_list(img, spec) for img in frames)
     if times is None:
         g0 = g1 = float(dt)
@@ -168,6 +180,8 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
                     or occupied(f0, x1, y1) or occupied(f2, x1, y1):
                 continue
             vx, vy = (x2 - x1) / g1, (y2 - y1) / g1
+            if spec.get("fall") is not None and vy < spec["fall"]:
+                continue
             px, py = x1 - vx * g0, y1 - vy * g0
             tol = max(TOL_PX, TOL_REL * speed * g0)
             for b0 in f0:

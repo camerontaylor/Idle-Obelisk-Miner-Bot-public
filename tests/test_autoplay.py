@@ -2,6 +2,7 @@
 event ore slots on a live frame, and affordable-button detection."""
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 from unittest.mock import patch
@@ -95,13 +96,48 @@ class EventSlotsTest(unittest.TestCase):
         """2026-12-04 09:43: holds went on over the mine (one paused the drones)."""
         event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
         mine = cv2.imread(str(DATA / "event/mine_with_event_button.png"))
-        frames = [event, event, event, mine]          # the page closes after two holds
-        taps = []
-        with mock.patch.object(event_collect, "_screen", side_effect=lambda: frames.pop(0) if frames else mine), \
-                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+        frames = [event, event, event, mine]          # the frame taken during the third hold shows the mine
+        seen = []
+
+        def screen():
+            img = frames.pop(0) if frames else mine
+            seen.append("event" if img is event else "mine")
+            return img
+
+        with mock.patch.object(event_collect, "_screen", side_effect=screen), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: seen.append("tap") or True), \
                 mock.patch.object(event_collect, "_catch_flakes", return_value=0):
-            event_collect.collect(log=lambda m: None)
-        self.assertEqual(len(taps), 2)
+            event_collect.collect(hold_ms=event_collect.CAPTURE_S * 1000, log=lambda m: None)
+        self.assertEqual(seen.count("tap"), 3)
+        self.assertNotIn("tap", seen[seen.index("mine"):])
+
+    def test_next_frame_is_taken_during_the_hold(self):
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        spans, shots = [], []
+
+        def hold(x, y, **k):
+            start = time.time()
+            time.sleep(k["hold_ms"] / 1000.0)
+            spans.append((start, time.time()))
+            return True
+
+        with mock.patch.object(event_collect, "_screen", side_effect=lambda: shots.append(time.time()) or event), \
+                mock.patch.object(event_collect, "tap", side_effect=hold):
+            ok, _img, _ts = event_collect._hold_then_frame(250, 357, 300)
+        self.assertTrue(ok)
+        self.assertEqual(len(spans), 1)
+        self.assertTrue(spans[0][0] < shots[-1] < spans[0][1], (spans, shots))
+
+    def test_collect_logs_arrival_occupancy(self):
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        lines = []
+        with mock.patch.object(event_collect, "_screen", return_value=event), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 1.0), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(hold_ms=1, max_passes=1, log=lines.append)
+        self.assertIn("16 slot(s) occupied on arrival", lines[-1])
+        self.assertIn("16 hold(s) on 16 slot(s)", lines[-1])
 
 
 class ExcessClearSettingTest(unittest.TestCase):
@@ -658,6 +694,35 @@ class CatcherTest(unittest.TestCase):
     def test_snowflake_is_targeted(self):
         from features import catcher
         self.assertEqual(len(catcher.moving_targets(self.frames("flake"), catcher.FLAKE, dt=0.38)), 1)
+
+    def disc_frames(self, ys, colour=(40, 190, 250)):
+        frames = []
+        for y in ys:
+            img = np.full((1600, 900, 3), (235, 225, 215), np.uint8)   # snow
+            cv2.circle(img, (450, y), 20, colour, -1)
+            frames.append(img)
+        return frames
+
+    def test_gold_flake_must_fall(self):
+        from features import catcher
+        falling = catcher.moving_targets(self.disc_frames([500, 545, 590]), catcher.GOLD_FLAKE, dt=0.5)
+        rising = catcher.moving_targets(self.disc_frames([590, 545, 500]), catcher.GOLD_FLAKE, dt=0.5)
+        self.assertEqual(len(falling), 1)
+        self.assertEqual(rising, [])                # "+125 Coins" text floats up
+
+    def test_rainbow_candidate_is_logged_not_tapped(self):
+        from features import catcher
+        frames = self.disc_frames([500, 545, 590], colour=(200, 40, 220))   # magenta
+        win = event_collect._Window()
+        for i, f in enumerate(frames):
+            win.add(f, i * 0.5)
+        tally = {}
+        with mock.patch.object(event_collect, "tap", return_value=True) as tap, \
+                mock.patch.object(event_collect, "bot_log") as log, \
+                mock.patch.object(catcher, "_save_set", return_value="x"):
+            self.assertEqual(event_collect._tap_flakes(win, tally), 0)
+        tap.assert_not_called()
+        self.assertIn("Rainbow snowflake?", log.call_args[0][0])
 
     def test_glowing_lava_is_not_a_target(self):
         from features import catcher

@@ -12,12 +12,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Event collection: page check overlapped with the hold, snowflakes from the hold frames, golden flakes (owner 17:30)
+- Measured (saturn bot.log 16:48-17:19): `event_collect` took ~28 s every
+  ~165 s (22 s in the step: ~24 holds of 500 ms, a fresh PNG screencap of
+  ~0.19 s before every hold since the 09:43 fix, and a 0.9 s three-frame
+  snowflake look after every pass; 0-2 flake taps per visit). ADB shell
+  round trip ~0.05 s.
+- Now the frame that must show the Fight page before the next hold is
+  captured during the last 0.22 s of the current hold (same frame age at the
+  next hold as before, ~0.2 s less per hold). Those frames feed a rolling
+  three-frame snowflake window, so flakes are watched during the whole visit
+  and tapped between holds; the per-pass looks are gone (one final look
+  stays). Expected step time ~14-16 s instead of 21-24 s (estimate, not yet
+  measured live).
+- Golden snowflakes (wiki Events Guide: x5+ value; Rainbow x25+) were never
+  looked for: `catcher.FLAKE` only accepted light blue. New
+  `catcher.GOLD_FLAKE` (gold hue) is tapped; falling blobs that are neither
+  blue nor gold are logged as `[EVENT] falling non-blue/non-gold blob(s)
+  (Rainbow snowflake?)` and saved as `temp/catch_debug/eventflake_*` (once
+  a minute at most), not tapped. Flake specs now require a downward speed
+  of 30 px/s ("fall"): rising "+125 Coins" text and ice-blast bubbles moved
+  steadily enough to pass otherwise.
+- The `[EVENT] collected` line now gives slots held, slots occupied on
+  arrival, seconds since the last visit and flake taps per colour, to check
+  the 150 s interval against the field cap.
+- Verified: 570 Python tests (new: no hold after a non-Fight frame, capture
+  inside the hold, arrival count, gold flake must fall, Rainbow candidate
+  not tapped); replay of the 24 saved Fight-page frame sets from
+  `temp/catch_debug`: the one real blue flake still found, no gold or
+  Rainbow false positives. Not verified live yet; a golden flake has not
+  been seen in a frame (assumed gold, not confirmed).
+
 ### Capped resource bombs fire while targets only wait for veins (owner 17:30)
 - With only vein-bound targets left (Gild 3, Beach), `targets.saving()` said
   "saving for ..." and kept Plenty / Transmuter off at the cap. Now only an
   armed target blocks them; a queued one blocks only below the excess count
   (from 1050 per bomb the 1700-charge bank is already full).
 - Verified: 566 Python tests.
+||||||| parent of 8a1bbdd (Event collect: page-check frame captured during the hold, snowflakes from hold frames, golden flakes)
 
 ### ws-scrcpy on saturn, tailnet only (owner 17:20)
 - ws-scrcpy (browser scrcpy) set up outside the repo, see AUTOPLAY.md
