@@ -1,0 +1,408 @@
+[2026-12-04 23:40:00] [GRAINBOW] floor 36: cleared by Plenty in 4.1s, 0 hold(s), charges before {'plenty': 1406, 'transmuter': 995} after {'plenty': 1406, 'transmuter': 994}, motion 9477 px
+[2026-12-04 23:40:00] [WF] grainbow: marked, cleared by Plenty (4.1s, 0 holds)
+[2026-12-04 23:40:00] [WF:grainbow_fire] completed
+[2026-12-04 23:40:00] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 5080 px, 0s, pause mode rainbow, urgent) ran after 0s wait (1 attempt(s)) -> ok
+[2026-12-04 23:40:02] [LEVEL] Level scanned - current 165
+[2026-12-04 23:40:15] [WF:target_upgrade] starting (10 step(s))
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Transmuter Bomb Multi 9x>10x)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Gild Statue (World 1))
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Unlock Deepsea Zone Veins)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Deepsea Vein Spawn Rate 2x)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Megabomb Damage Mark)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Workshop Bomb Damage)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Transmuter applies Plenty)
+[2026-12-04 23:40:15] [WF] target_upgrade: done (Gild Statue 3 (VR-Demonite))
+[2026-12-04 23:40:15] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 172 s)
+[2026-12-04 23:40:15] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 178 s)
+[2026-12-04 23:40:15] [WF:target_upgrade] completed
+[2026-12-04 23:40:16] [WF:event_collect] starting (6 step(s))
+[2026-12-04 23:40:17] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:40:17] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:40:18] [CATCH] rainbow burst on the mine (sat_px 67742, buckets 6, entropy 2.36)
+[2026-12-04 23:40:32] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:40:32] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:40:36] [WF] [EVENT] collected: 22 hold(s) (2 path gesture(s)) on 20 slot(s) in 3 pass(es), 14.0s, 19 slot(s) occupied on arrival, 141s since the last visit, 0 still occupied, 2 snowflake tap(s) (blue 1, gold 1)
+[2026-12-04 23:40:36] [WF:event_collect] completed
+[2026-12-04 23:40:38] [CATCH] rainbow burst on the mine (sat_px 67302, buckets 8, entropy 2.54)
+[2026-12-04 23:40:38] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor rainbow, motion 82445 px, 0s, pause mode rainbow (urgent; 14 in the last hour)
+[2026-12-04 23:40:38] [GRAINBOW] rainbow floor rainbow, motion 82445 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:40:38] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:40:40] [CATCH] rainbow burst on the mine (sat_px 71896, buckets 8, entropy 2.51)
+[2026-12-04 23:40:42] [CATCH] rainbow burst on the mine (sat_px 71976, buckets 8, entropy 2.51) -> saved temp/catch_debug/rainbow_20261204_234042_*.png
+[2026-12-04 23:40:43] [GRAINBOW] rainbow still there after Plenty -> Infinity on + centre holds
+[2026-12-04 23:40:44] [CATCH] near miss: moved blobs [((576, 507), 8), ((572, 735), 16)] (dt 0.42s, blobs per frame [5, 6, 5]) -> saved temp/catch_debug/20261204_234044_*.png
+[2026-12-04 23:40:44] [CATCH] rainbow burst on the mine (sat_px 71014, buckets 7, entropy 2.49)
+[2026-12-04 23:40:44] [WORKFLOWS] 'grainbow_fire' trigger by stars worker: rainbow floor rainbow, motion 40688 px, 6s, pause mode rainbow queued once more (target running) (15 in the last hour)
+[2026-12-04 23:40:44] [GRAINBOW] rainbow floor rainbow, motion 40688 px, 6s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:40:46] [GRAINBOW] floor 36: cleared by Infinity + holds in 6.3s, 2 hold(s), charges before {'plenty': 1407, 'transmuter': 998} after {'plenty': 1406, 'transmuter': 997}, motion 39129 px
+[2026-12-04 23:40:46] [WF] grainbow: marked, cleared by Infinity + holds (6.3s, 2 holds)
+[2026-12-04 23:40:46] [WF:grainbow_fire] completed
+[2026-12-04 23:40:46] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 82445 px, 0s, pause mode rainbow, urgent) ran after 0s wait (1 attempt(s)) -> ok; one more run queued
+[2026-12-04 23:40:46] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:40:47] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:40:47] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:40:48] [WF] grainbow: no rainbow floor on screen
+[2026-12-04 23:40:48] [WF:grainbow_fire] completed
+[2026-12-04 23:40:48] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 40688 px, 6s, pause mode rainbow, urgent) ran after 2s wait (1 attempt(s)) -> ok
+[2026-12-04 23:40:48] [WF:floor_manager] starting (3 step(s))
+[2026-12-04 23:40:48] [WF] star_floor: following star floors: on a star floor
+[2026-12-04 23:40:49] [WF] exp_autofire: unchanged
+[2026-12-04 23:40:49] [WF] floor_confirm: floor known (36)
+[2026-12-04 23:40:49] [WF:floor_manager] completed
+[2026-12-04 23:40:51] [WF:contracts_delve] starting (6 step(s))
+[2026-12-04 23:40:55] [WF:contracts_delve] if-step: no branch matched, no else -> skip
+[2026-12-04 23:40:56] [WF:contracts_delve] completed
+[2026-12-04 23:40:57] [WF:craft_and_buy] starting (9 step(s))
+[2026-12-04 23:41:02] [LEVEL] Level scanned - current 165
+[2026-12-04 23:41:02] [XP] level 165, xp unread, auto-fire off, star floor 1, deepest floor 64
+[2026-12-04 23:41:02] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:41:02] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:41:05] [WF:craft_and_buy] if-step: no branch matched, entering else
+[2026-12-04 23:41:07] [METRIC] pickaxe_level=82/171
+[2026-12-04 23:41:08] [WF:craft_and_buy] completed
+[2026-12-04 23:41:10] [CATCH] rainbow burst on the mine (sat_px 69602, buckets 7, entropy 2.48)
+[2026-12-04 23:41:12] [CATCH] rainbow burst on the mine (sat_px 69794, buckets 7, entropy 2.49)
+[2026-12-04 23:41:12] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor rainbow, motion 40634 px, 0s, pause mode rainbow (urgent; 16 in the last hour)
+[2026-12-04 23:41:12] [GRAINBOW] rainbow floor rainbow, motion 40634 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:41:12] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:41:14] [CATCH] rainbow burst on the mine (sat_px 70077, buckets 7, entropy 2.49)
+[2026-12-04 23:41:16] [CATCH] rainbow burst on the mine (sat_px 68953, buckets 7, entropy 2.48)
+[2026-12-04 23:41:17] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:41:17] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:41:18] [GRAINBOW] floor 36: cleared by Plenty in 4.2s, 0 hold(s), charges before {'plenty': 1407, 'transmuter': 998} after {'plenty': 1406, 'transmuter': 997}, motion 37991 px
+[2026-12-04 23:41:18] [WF] grainbow: marked, cleared by Plenty (4.2s, 0 holds)
+[2026-12-04 23:41:18] [WF:grainbow_fire] completed
+[2026-12-04 23:41:18] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 40634 px, 0s, pause mode rainbow, urgent) ran after 0s wait (1 attempt(s)) -> ok
+[2026-12-04 23:41:18] [WF:target_upgrade] starting (10 step(s))
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Transmuter Bomb Multi 9x>10x)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Gild Statue (World 1))
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Unlock Deepsea Zone Veins)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Deepsea Vein Spawn Rate 2x)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Megabomb Damage Mark)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Workshop Bomb Damage)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Transmuter applies Plenty)
+[2026-12-04 23:41:18] [WF] target_upgrade: done (Gild Statue 3 (VR-Demonite))
+[2026-12-04 23:41:18] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 109 s)
+[2026-12-04 23:41:18] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 114 s)
+[2026-12-04 23:41:18] [WF:target_upgrade] completed
+[2026-12-04 23:41:24] [STARTUP] ADB: adb | Device: emulator-5554
+[2026-12-04 23:41:24] [STARTUP] SUPPRESS_EXCEPTIONS=True | MAIN_LOOP_TICK=1.5s
+[2026-12-04 23:41:24] [STARTUP] Idle Obelisk Miner Bot started - main loop running
+[2026-12-04 23:41:24] [FREEBIES] worker thread started (enabled=True, FIRST=300s, SLOW=900s)
+[2026-12-04 23:41:24] [LOOTBUG] worker thread started
+[2026-12-04 23:41:24] [FOUNDERS] worker thread started (enabled=True, mode=FIRST, FIRST=180s, SLOW=3000s)
+[2026-12-04 23:41:24] [WORKFLOWS] worker thread started
+[2026-12-04 23:41:24] [LEVEL] Level detection armed (10 digit templates loaded)
+[2026-12-04 23:41:24] [LEVEL] worker thread started
+[2026-12-04 23:41:24] [FLOOR] floor tracking armed (59 floor profile(s); last floor 36)
+[2026-12-04 23:41:24] [FLOOR] worker thread started
+[2026-12-04 23:41:24] [RUNNING] state change: False -> True (score=1.000 thr=0.8 source=cache:lootbug_scr age=2.817s)
+[2026-12-04 23:41:24] [SMART_CRAFT] armed (12 bar types: adamant, amethyst, citrine, copper, demonite, mithril, obsidian, runite, tin, topaz, vr_amethyst, vr_tin)
+[2026-12-04 23:41:24] [SMART_CRAFT] worker thread started (enabled=False)
+[2026-12-04 23:41:24] [FLOOR_AUTO] worker thread started
+[2026-12-04 23:41:24] [ITEMS] armed (14 item templates, 9 count digits; enabled=False)
+[2026-12-04 23:41:24] [ITEMS] worker thread started
+[2026-12-04 23:41:24] [EMULATOR] worker started (enabled=False, limits 6 h / 40 GB private)
+[2026-12-04 23:41:24] [STARS] worker thread started
+[2026-12-04 23:41:24] [STARTUP] Freebies feature armed (enabled=True)
+[2026-12-04 23:41:24] [STARTUP] Lootbug feature armed (enabled=True)
+[2026-12-04 23:41:24] [STARTUP] Founders feature armed (enabled=True)
+[2026-12-04 23:41:24] [STARTUP] Star catcher armed (enabled=True)
+[2026-12-04 23:41:24] [STARTUP] Workflows feature armed (master=True)
+[2026-12-04 23:41:27] [LOOTBUG] Founders check due soon/pending -> waiting without action lock
+[2026-12-04 23:41:27] [FREEBIES] another feature is busy -> waiting for action lock
+[2026-12-04 23:41:27] [LEVEL] Level scanned - current 165
+[2026-12-04 23:41:28] [XP] level 165, xp unread, auto-fire unknown, star floor 0, deepest floor None
+[2026-12-04 23:41:28] [FOUNDERS] first bundle detected -> mode=SLOW (interval=3000s)
+[2026-12-04 23:41:28] [FOUNDERS] founders lootbox detected (score=1.000) -> clicking
+[2026-12-04 23:41:28] [FOUNDERS] tap founders-lootbox at (590,741) jitter=+/-4px
+[2026-12-04 23:41:28] [WORKFLOWS] 'bomb_spend_cherry' queued by a feature (normal; 1 in the last hour)
+[2026-12-04 23:41:28] [FOUNDERS] queued 'bomb_spend_cherry' to spend the claimed Cherry charges
+[2026-12-04 23:41:28] [FOUNDERS] tap sent (1/3) -> checking fresh screen for another bundle
+[2026-12-04 23:41:28] [WF:bomb_spend_cherry] postponed — another feature busy
+[2026-12-04 23:41:28] [FOUNDERS] founders lootbox detected (score=1.000) -> clicking
+[2026-12-04 23:41:28] [FOUNDERS] tap founders-lootbox at (653,738) jitter=+/-4px
+[2026-12-04 23:41:28] [WORKFLOWS] 'bomb_spend_cherry' trigger by a feature dropped as duplicate (2 in the last hour)
+[2026-12-04 23:41:28] [FOUNDERS] queued 'bomb_spend_cherry' to spend the claimed Cherry charges
+[2026-12-04 23:41:28] [FOUNDERS] tap sent (2/3) -> checking fresh screen for another bundle
+[2026-12-04 23:41:28] [FOUNDERS] fresh recheck: no further bundle
+[2026-12-04 23:41:28] [FOUNDERS] next check in 3000s (mode=SLOW, reason=ok)
+[2026-12-04 23:41:29] [FREEBIES] tap main menu at (450,1508) jitter=+/-4px
+[2026-12-04 23:41:29] [FREEBIES] Store tile not found (score=0.773) -> abort cycle
+[2026-12-04 23:41:29] [FREEBIES] next check in 300s (reason=visit_failed)
+[2026-12-04 23:41:30] [FLOOR_AUTO] check: unknown (was None)
+[2026-12-04 23:41:38] [WF:bomb_spend_cherry] starting (2 step(s), manual)
+[2026-12-04 23:41:40] [WF:bomb_spend_cherry] if-step: no branch matched, entering else
+[2026-12-04 23:41:41] [GRAINBOW] drone pause mode: rainbow
+[2026-12-04 23:41:41] [WORKFLOWS] trigger 'bomb_spend_cherry' (queued by a feature, normal) ran after 10s wait (2 attempt(s)) -> error
+[2026-12-04 23:41:51] [CATCH] stars: 1 tap(s), 0 skipped (other input), 0 failed at [(369, 854)]
+[2026-12-04 23:41:59] [LOOTBUG] existing Buy box detected -> resuming bounded Buy search
+[2026-12-04 23:42:00] [FLOOR_AUTO] check: busy (was unknown)
+[2026-12-04 23:42:01] [LOOTBUG] buy attempt 1/5
+[2026-12-04 23:42:01] [LOOTBUG] buy box detected (score=0.998) -> tap near target center (409,617); position jitter +/-4px per axis applied by tapper
+[2026-12-04 23:42:03] [CATCH] rainbow burst on the mine (sat_px 63591, buckets 6, entropy 2.35) -> saved temp/catch_debug/rainbow_20261204_234203_*.png
+[2026-12-04 23:42:03] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor rainbow, motion 60175 px, 0s, pause mode rainbow (urgent; 1 in the last hour)
+[2026-12-04 23:42:03] [GRAINBOW] rainbow floor rainbow, motion 60175 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:42:03] [WF:grainbow_fire] postponed — another feature busy
+[2026-12-04 23:42:05] [CATCH] rainbow burst on the mine (sat_px 67410, buckets 6, entropy 2.33)
+[2026-12-04 23:42:05] [LOOTBUG] Buy box absent after tap; reward not independently verified
+[2026-12-04 23:42:07] [CATCH] rainbow burst on the mine (sat_px 67410, buckets 6, entropy 2.33)
+[2026-12-04 23:42:09] [CATCH] rainbow burst on the mine (sat_px 67410, buckets 6, entropy 2.33)
+[2026-12-04 23:42:09] [WORKFLOWS] 'grainbow_fire' trigger by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow dropped as duplicate (2 in the last hour)
+[2026-12-04 23:42:09] [GRAINBOW] rainbow floor frozen (motion 0 px), pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:42:10] [FLOOR_AUTO] floor Auto is off -> switching it on at (843, 867)
+[2026-12-04 23:42:11] [CATCH] rainbow for 8s: a rainbow floor? -> saved temp/catch_debug/rainbowfloor_20261204_234211_*.png
+[2026-12-04 23:42:11] [CATCH] rainbow burst on the mine (sat_px 62832, buckets 6, entropy 2.33)
+[2026-12-04 23:42:11] [FLOOR_AUTO] floor Auto is on again
+[2026-12-04 23:42:11] [FLOOR_AUTO] check: restored (was busy)
+[2026-12-04 23:42:13] [CATCH] rainbow burst on the mine (sat_px 67410, buckets 6, entropy 2.33)
+[2026-12-04 23:42:14] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:42:15] [CATCH] rainbow burst on the mine (sat_px 67410, buckets 6, entropy 2.33)
+[2026-12-04 23:42:15] [WORKFLOWS] 'grainbow_fire' trigger by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow queued once more (target running) (3 in the last hour)
+[2026-12-04 23:42:15] [GRAINBOW] rainbow floor frozen (motion 0 px), pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:42:17] [CATCH] rainbow burst on the mine (sat_px 67107, buckets 6, entropy 2.34)
+[2026-12-04 23:42:19] [CATCH] near miss: moved blobs [((301, 369), 241), ((561, 514), 179), ((678, 592), 248), ((445, 827), 55), ((561, 906), 57), ((678, 984), 192)] (dt 0.42s, blobs per frame [4, 4, 8]) -> saved temp/catch_debug/20261204_234219_*.png
+[2026-12-04 23:42:19] [CATCH] rainbow burst on the mine (sat_px 66340, buckets 6, entropy 2.35)
+[2026-12-04 23:42:19] [FLOOR] floor 37 (banner; was 36?)
+[2026-12-04 23:42:20] [GRAINBOW] floor None: cleared by Plenty in 4.2s, 0 hold(s), charges before {'plenty': 1407, 'transmuter': 1002} after {'plenty': 1406, 'transmuter': 1001}, motion 815 px
+[2026-12-04 23:42:20] [WF] grainbow: marked, cleared by Plenty (4.2s, 0 holds)
+[2026-12-04 23:42:20] [WF:grainbow_fire] completed
+[2026-12-04 23:42:20] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 60175 px, 0s, pause mode rainbow, urgent) ran after 11s wait (2 attempt(s)) -> ok; one more run queued
+[2026-12-04 23:42:20] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:42:20] [FLOOR] floor 39 (banner; was 37)
+[2026-12-04 23:42:21] [CATCH] rainbow burst on the mine (sat_px 56218, buckets 7, entropy 1.9)
+[2026-12-04 23:42:21] [FLOOR] floor 40 (banner; was 39)
+[2026-12-04 23:42:21] [WORKFLOWS] 'grainbow_fire' trigger by stars worker: rainbow floor rainbow, motion 40646 px, 0s, pause mode rainbow queued once more (target running) (4 in the last hour)
+[2026-12-04 23:42:21] [GRAINBOW] rainbow floor rainbow, motion 40646 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:42:22] [FLOOR] floor 42 (banner; was 40)
+[2026-12-04 23:42:22] [WF] grainbow: no rainbow floor on screen
+[2026-12-04 23:42:22] [WF:grainbow_fire] completed
+[2026-12-04 23:42:22] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow, urgent) ran after 5s wait (1 attempt(s)) -> ok; one more run queued
+[2026-12-04 23:42:22] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:42:22] [FLOOR] floor 43 (banner; was 42)
+[2026-12-04 23:42:23] [CATCH] rainbow burst on the mine (sat_px 51167, buckets 7, entropy 1.68)
+[2026-12-04 23:42:23] [FLOOR] floor 44 (banner; was 43)
+[2026-12-04 23:42:24] [FLOOR] floor 45 (banner; was 44)
+[2026-12-04 23:42:24] [WF] grainbow: no rainbow floor on screen
+[2026-12-04 23:42:24] [WF:grainbow_fire] completed
+[2026-12-04 23:42:24] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 40646 px, 0s, pause mode rainbow, urgent) ran after 1s wait (1 attempt(s)) -> ok
+[2026-12-04 23:42:24] [FLOOR] floor 46 (banner; was 45)
+[2026-12-04 23:42:26] [FLOOR] banner reads floor 49 on floor 46: waiting for a second frame
+[2026-12-04 23:42:27] [FLOOR] floor 49 (banner; was 46)
+[2026-12-04 23:42:28] [LEVEL] Level scanned - current 165
+[2026-12-04 23:42:28] [FLOOR] floor 51 (banner; was 49)
+[2026-12-04 23:42:28] [WF:floor_manager] starting (3 step(s))
+[2026-12-04 23:42:28] [WF] star_floor: Auto-catch running; no floor >= 19 reached yet
+[2026-12-04 23:42:29] [FLOOR] floor 53 (banner; was 51)
+[2026-12-04 23:42:30] [FLOOR] panel check: behind (tracked 53 from banner, 1s old, panel 55)
+[2026-12-04 23:42:30] [FLOOR] floor 55 (panel; was 53)
+[2026-12-04 23:42:31] [METRIC] world1_reached_min=927.1
+[2026-12-04 23:42:31] [FLOORS] World 1 floor 42 reached (927.1 min after the prestige) -> following star floors
+[2026-12-04 23:42:31] [WF] exp_autofire: unchanged
+[2026-12-04 23:42:31] [WF] floor_confirm: floor known (55)
+[2026-12-04 23:42:31] [WF:floor_manager] completed
+[2026-12-04 23:42:31] [WF:target_upgrade] starting (10 step(s))
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Transmuter Bomb Multi 9x>10x)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Gild Statue (World 1))
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Unlock Deepsea Zone Veins)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Deepsea Vein Spawn Rate 2x)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Megabomb Damage Mark)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Workshop Bomb Damage)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Transmuter applies Plenty)
+[2026-12-04 23:42:31] [WF] target_upgrade: done (Gild Statue 3 (VR-Demonite))
+[2026-12-04 23:42:31] [TARGET] Gild Statue 4 (Meteorite): armed (Plenty+Transmuter 2409); prestige held
+[2026-12-04 23:42:37] [WF] target_upgrade: waiting for a non-bar cost (veins/gems)
+[2026-12-04 23:42:37] [TARGET] Unlock Beach Zone Veins: armed (Plenty+Transmuter 2410); prestige held
+[2026-12-04 23:42:38] [FLOOR] new floor 55: saved f055_1796388158.png (temp/floor_new/)
+[2026-12-04 23:42:38] [FLOOR] learned a sample of floor 55 (3 profile(s))
+[2026-12-04 23:42:41] [FLOOR_AUTO] check: unknown (toggle not visible) (was restored)
+[2026-12-04 23:42:42] [FLOOR] banner reads floor 63 on floor 55: waiting for a second frame
+[2026-12-04 23:42:42] [WF] target_upgrade: waiting for a non-bar cost (veins/gems)
+[2026-12-04 23:42:42] [WF:target_upgrade] completed
+[2026-12-04 23:42:48] [FLOOR] floor 55 no longer matches the picture -> unknown (pair 63-64 (0.097), next 0.102)
+[2026-12-04 23:42:54] [LOOTBUG] lootbug detected via Lootbug/lootbug_tpl_1.png (score=0.895) -> clicking
+[2026-12-04 23:42:54] [LOOTBUG] tap lootbug at (357,812) jitter=+/-4px
+[2026-12-04 23:42:56] [LOOTBUG] buy attempt 1/5
+[2026-12-04 23:42:56] [LOOTBUG] buy box detected (score=0.998) -> tap near target center (409,617); position jitter +/-4px per axis applied by tapper
+[2026-12-04 23:42:59] [LOOTBUG] Buy box absent after tap; reward not independently verified
+[2026-12-04 23:43:00] [FLOOR] floor 64 (banner; was 55?)
+[2026-12-04 23:43:02] [WF:contracts_delve] starting (6 step(s))
+[2026-12-04 23:43:07] [WF:contracts_delve] if-step: branch 'if' matched [delve_active]
+[2026-12-04 23:43:07] [FLOOR] floor 3 (contract; was 64)
+[2026-12-04 23:43:07] [WF] contract floor button: floor 3
+[2026-12-04 23:43:07] [WF] floor Auto held off for 120s
+[2026-12-04 23:43:09] [WF:contracts_delve] completed
+[2026-12-04 23:43:11] [FLOOR_AUTO] check: blocked (holding the contract floor (116s left)) (was unknown (toggle not visible))
+[2026-12-04 23:43:12] [FLOOR] learned a sample of floor 3 (5 profile(s))
+[2026-12-04 23:43:17] [WF:event_collect] starting (6 step(s))
+[2026-12-04 23:43:19] [CATCH] rainbow burst on the mine (sat_px 62735, buckets 8, entropy 2.63)
+[2026-12-04 23:43:25] [EVENT] falling non-blue/non-gold blob(s) (Rainbow snowflake?) [((566, 856), 60)] -> saved temp/catch_debug/eventflake_20261204_234325_*.png
+[2026-12-04 23:43:28] [LEVEL] Level scanned - current 165
+[2026-12-04 23:43:37] [WF] [EVENT] collected: 23 hold(s) (3 path gesture(s)) on 20 slot(s) in 4 pass(es), 14.9s, 20 slot(s) occupied on arrival, 0 still occupied, 1 snowflake tap(s) (gold 1)
+[2026-12-04 23:43:38] [WF:event_collect] completed
+[2026-12-04 23:43:39] [CATCH] rainbow burst on the mine (sat_px 63494, buckets 8, entropy 2.62)
+[2026-12-04 23:43:39] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow (urgent; 5 in the last hour)
+[2026-12-04 23:43:39] [GRAINBOW] rainbow floor frozen (motion 0 px), pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:43:39] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:43:41] [CATCH] rainbow burst on the mine (sat_px 63494, buckets 8, entropy 2.62)
+[2026-12-04 23:43:41] [FLOOR_AUTO] check: blocked (holding the contract floor (86s left)) (was blocked (holding the contract floor (116s left)))
+[2026-12-04 23:43:43] [CATCH] rainbow burst on the mine (sat_px 63536, buckets 8, entropy 2.62)
+[2026-12-04 23:43:45] [GRAINBOW] floor 3: cleared by Plenty in 4.4s, 0 hold(s), charges before {'plenty': 1406, 'transmuter': 1008} after {'plenty': 1405, 'transmuter': 1008}, motion 0 px
+[2026-12-04 23:43:45] [WF] grainbow: marked, cleared by Plenty (4.4s, 0 holds)
+[2026-12-04 23:43:45] [WF:grainbow_fire] completed
+[2026-12-04 23:43:45] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow, urgent) ran after 0s wait (1 attempt(s)) -> ok
+[2026-12-04 23:43:45] [WF:floor_manager] starting (3 step(s))
+[2026-12-04 23:43:47] [FLOOR] panel check: agree (tracked 3 from contract, 4s old, panel 3)
+[2026-12-04 23:43:50] [FLOOR] floor 36 (move; was 3)
+[2026-12-04 23:43:50] [FLOORS] World 1 done, following stars -> moved to star floor 36 (signs on [26, 36])
+[2026-12-04 23:43:50] [WF] star_floor: moved to floor 36
+[2026-12-04 23:43:50] [WF] exp_autofire: unchanged
+[2026-12-04 23:43:50] [WF] floor_confirm: floor known (36)
+[2026-12-04 23:43:50] [WF:floor_manager] completed
+[2026-12-04 23:43:50] [WATCH] floor_manager: hit (star floor: moved to floor 36); 207 today
+[2026-12-04 23:43:50] [WF:target_upgrade] starting (10 step(s))
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Transmuter Bomb Multi 9x>10x)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Gild Statue (World 1))
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Unlock Deepsea Zone Veins)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Deepsea Vein Spawn Rate 2x)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Megabomb Damage Mark)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Workshop Bomb Damage)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Transmuter applies Plenty)
+[2026-12-04 23:43:50] [WF] target_upgrade: done (Gild Statue 3 (VR-Demonite))
+[2026-12-04 23:43:51] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 226 s)
+[2026-12-04 23:43:51] [WF] target_upgrade: waiting for a non-bar cost (veins/gems; next look in 231 s)
+[2026-12-04 23:43:51] [WF:target_upgrade] completed
+[2026-12-04 23:43:55] [FLOOR] learned a sample of floor 36 (9 profile(s))
+[2026-12-04 23:44:07] [CATCH] rainbow burst on the mine (sat_px 74564, buckets 6, entropy 2.35) -> saved temp/catch_debug/rainbow_20261204_234407_*.png
+[2026-12-04 23:44:09] [CATCH] rainbow burst on the mine (sat_px 74564, buckets 6, entropy 2.35)
+[2026-12-04 23:44:09] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow (urgent; 6 in the last hour)
+[2026-12-04 23:44:09] [GRAINBOW] rainbow floor frozen (motion 0 px), pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:44:09] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:44:11] [CATCH] rainbow burst on the mine (sat_px 74564, buckets 6, entropy 2.35)
+[2026-12-04 23:44:11] [FLOOR_AUTO] check: blocked (staying on a star floor (Auto-catch)) (was blocked (holding the contract floor (86s left)))
+[2026-12-04 23:44:13] [CATCH] rainbow burst on the mine (sat_px 74606, buckets 6, entropy 2.35)
+[2026-12-04 23:44:15] [GRAINBOW] floor 36: cleared by Plenty in 4.3s, 0 hold(s), charges before {'plenty': 1407, 'transmuter': 1010} after {'plenty': 1406, 'transmuter': 1009}, motion 0 px
+[2026-12-04 23:44:15] [WF] grainbow: marked, cleared by Plenty (4.3s, 0 holds)
+[2026-12-04 23:44:15] [WF:grainbow_fire] completed
+[2026-12-04 23:44:15] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor frozen (motion 0 px), pause mode rainbow, urgent) ran after 0s wait (1 attempt(s)) -> ok
+[2026-12-04 23:44:17] [STARTUP] ADB: adb | Device: emulator-5554
+[2026-12-04 23:44:17] [STARTUP] SUPPRESS_EXCEPTIONS=True | MAIN_LOOP_TICK=1.5s
+[2026-12-04 23:44:17] [STARTUP] Idle Obelisk Miner Bot started - main loop running
+[2026-12-04 23:44:17] [FREEBIES] worker thread started (enabled=True, FIRST=300s, SLOW=900s)
+[2026-12-04 23:44:17] [LOOTBUG] worker thread started
+[2026-12-04 23:44:17] [FOUNDERS] worker thread started (enabled=True, mode=FIRST, FIRST=180s, SLOW=3000s)
+[2026-12-04 23:44:17] [WORKFLOWS] worker thread started
+[2026-12-04 23:44:17] [LEVEL] Level detection armed (10 digit templates loaded)
+[2026-12-04 23:44:17] [LEVEL] worker thread started
+[2026-12-04 23:44:17] [FLOOR] floor tracking armed (59 floor profile(s); last floor 36)
+[2026-12-04 23:44:17] [FLOOR] worker thread started
+[2026-12-04 23:44:17] [SMART_CRAFT] armed (12 bar types: adamant, amethyst, citrine, copper, demonite, mithril, obsidian, runite, tin, topaz, vr_amethyst, vr_tin)
+[2026-12-04 23:44:17] [SMART_CRAFT] worker thread started (enabled=False)
+[2026-12-04 23:44:17] [FLOOR_AUTO] worker thread started
+[2026-12-04 23:44:17] [ITEMS] armed (14 item templates, 9 count digits; enabled=False)
+[2026-12-04 23:44:17] [ITEMS] worker thread started
+[2026-12-04 23:44:17] [EMULATOR] worker started (enabled=False, limits 6 h / 40 GB private)
+[2026-12-04 23:44:17] [STARS] worker thread started
+[2026-12-04 23:44:17] [STARTUP] Freebies feature armed (enabled=True)
+[2026-12-04 23:44:17] [STARTUP] Lootbug feature armed (enabled=True)
+[2026-12-04 23:44:17] [STARTUP] Founders feature armed (enabled=True)
+[2026-12-04 23:44:17] [STARTUP] Star catcher armed (enabled=True)
+[2026-12-04 23:44:17] [STARTUP] Workflows feature armed (master=True)
+[2026-12-04 23:44:17] [RUNNING] state change: False -> True (score=1.000 thr=0.8 source=fresh:game_scr)
+[2026-12-04 23:44:20] [LOOTBUG] Founders check due soon/pending -> waiting without action lock
+[2026-12-04 23:44:20] [FOUNDERS] another feature is busy -> postponing
+[2026-12-04 23:44:20] [FOUNDERS] next check in 15s (mode=FIRST, reason=busy)
+[2026-12-04 23:44:20] [LEVEL] Level scanned - current 165
+[2026-12-04 23:44:20] [XP] level 165, xp unread, auto-fire unknown, star floor 0, deepest floor None
+[2026-12-04 23:44:20] [FREEBIES] tap main menu at (450,1508) jitter=+/-4px
+[2026-12-04 23:44:21] [FREEBIES] tap Store at (166,397) jitter=+/-4px
+[2026-12-04 23:44:21] [FREEBIES] tap claim-button at (747,277) jitter=+/-4px
+[2026-12-04 23:44:22] [FREEBIES] Freebie-Gems stats updated (+5)
+[2026-12-04 23:44:22] [FREEBIES] claimed 1 of 5 banked (confirmed); estimated +5 Diamonds (totals: 5 estimated gems / 1x)
+[2026-12-04 23:44:22] [FLOOR_AUTO] check: busy (was None)
+[2026-12-04 23:44:23] [FREEBIES] tap close-menu at (550,1512) jitter=+/-4px
+[2026-12-04 23:44:23] [FREEBIES] next check in 900s (reason=ok)
+[2026-12-04 23:44:25] [GRAINBOW] drone pause mode: rainbow
+[2026-12-04 23:44:32] [FLOOR_AUTO] floor Auto is off -> switching it on at (843, 867)
+[2026-12-04 23:44:33] [CATCH] near miss: moved blobs [((447, 271), 259), ((682, 326), 42), ((561, 514), 265)] (dt 0.43s, blobs per frame [1, 1, 10]) -> saved temp/catch_debug/20261204_234433_*.png
+[2026-12-04 23:44:33] [FLOOR] floor 37 (banner; was 36?)
+[2026-12-04 23:44:33] [FLOOR_AUTO] floor Auto is on again
+[2026-12-04 23:44:33] [FLOOR_AUTO] check: restored (was busy)
+[2026-12-04 23:44:34] [FLOOR] floor 39 (banner; was 37)
+[2026-12-04 23:44:35] [FLOOR] floor 40 (banner; was 39)
+[2026-12-04 23:44:35] [CATCH] rainbow burst on the mine (sat_px 51345, buckets 6, entropy 1.83) -> saved temp/catch_debug/rainbow_20261204_234435_*.png
+[2026-12-04 23:44:35] [WORKFLOWS] 'grainbow_fire' queued by stars worker: rainbow floor rainbow, motion 36081 px, 0s, pause mode rainbow (urgent; 1 in the last hour)
+[2026-12-04 23:44:35] [GRAINBOW] rainbow floor rainbow, motion 36081 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:44:35] [WF:grainbow_fire] postponed — another feature busy
+[2026-12-04 23:44:35] [FOUNDERS] founders: not present (template score=0.383, colour=0.00)
+[2026-12-04 23:44:35] [FOUNDERS] next check in 180s (mode=FIRST, reason=ok)
+[2026-12-04 23:44:36] [FLOOR] banner reads floor 43 on floor 40: waiting for a second frame
+[2026-12-04 23:44:37] [CATCH] rainbow burst on the mine (sat_px 50744, buckets 6, entropy 1.64)
+[2026-12-04 23:44:37] [FLOOR] floor 44 (banner; was 40)
+[2026-12-04 23:44:38] [FLOOR] floor 46 (banner; was 44)
+[2026-12-04 23:44:39] [CATCH] stars: 1 tap(s), 0 skipped (other input), 0 failed at [(593, 411)]
+[2026-12-04 23:44:39] [FLOOR] floor 47 (banner; was 46)
+[2026-12-04 23:44:40] [FLOOR] floor 49 (banner; was 47)
+[2026-12-04 23:44:41] [FLOOR] floor 50 (banner; was 49)
+[2026-12-04 23:44:42] [FLOOR] floor 52 (banner; was 50)
+[2026-12-04 23:44:43] [FLOOR] floor 53 (banner; was 52)
+[2026-12-04 23:44:45] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:44:47] [CATCH] rainbow burst on the mine (sat_px 59815, buckets 7, entropy 2.3)
+[2026-12-04 23:44:49] [FLOOR] new floor 53: saved f053_1796388289.png (temp/floor_new/)
+[2026-12-04 23:44:49] [FLOOR] learned a sample of floor 53 (2 profile(s))
+[2026-12-04 23:44:49] [CATCH] rainbow burst on the mine (sat_px 60346, buckets 7, entropy 2.31)
+[2026-12-04 23:44:49] [WORKFLOWS] 'grainbow_fire' trigger by stars worker: rainbow floor rainbow, motion 11450 px, 0s, pause mode rainbow queued once more (target running) (2 in the last hour)
+[2026-12-04 23:44:49] [GRAINBOW] rainbow floor rainbow, motion 11450 px, 0s, pause mode rainbow -> fire Transmuter + Plenty (queued)
+[2026-12-04 23:44:50] [GRAINBOW] rainbow still there after Plenty -> Infinity on + centre holds
+[2026-12-04 23:44:51] [CATCH] rainbow burst on the mine (sat_px 59867, buckets 8, entropy 2.33)
+[2026-12-04 23:44:52] [FLOOR] banner reads floor 61 on floor 53: waiting for a second frame
+[2026-12-04 23:44:53] [FLOOR] floor 61 (banner; was 53)
+[2026-12-04 23:44:54] [GRAINBOW] floor 53: cleared by Infinity + holds in 6.5s, 2 hold(s), charges before {'plenty': 1407, 'transmuter': 1013} after {'plenty': 1407, 'transmuter': 1012}, motion 3556 px
+[2026-12-04 23:44:54] [WF] grainbow: marked, cleared by Infinity + holds (6.5s, 2 holds)
+[2026-12-04 23:44:54] [WF:grainbow_fire] completed
+[2026-12-04 23:44:54] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 36081 px, 0s, pause mode rainbow, urgent) ran after 10s wait (2 attempt(s)) -> ok; one more run queued
+[2026-12-04 23:44:54] [WF:grainbow_fire] starting (2 step(s), manual)
+[2026-12-04 23:44:56] [WF] grainbow: no rainbow floor on screen
+[2026-12-04 23:44:56] [WF:grainbow_fire] completed
+[2026-12-04 23:44:56] [WORKFLOWS] trigger 'grainbow_fire' (queued by stars worker: rainbow floor rainbow, motion 11450 px, 0s, pause mode rainbow, urgent) ran after 5s wait (1 attempt(s)) -> ok
+[2026-12-04 23:44:56] [FLOOR] floor 62 (banner; was 61)
+[2026-12-04 23:44:58] [FLOOR] floor 63 (banner; was 62)
+[2026-12-04 23:44:59] [FLOOR] banner reads floor 68 on floor 63: waiting for a second frame
+[2026-12-04 23:45:03] [FLOOR] learned a sample of floor 63 (6 profile(s))
+[2026-12-04 23:45:03] [FLOOR_AUTO] check: on (was restored)
+[2026-12-04 23:45:18] [FLOOR] floor 64 (banner; was 63)
+[2026-12-04 23:45:20] [LEVEL] Level scanned - current 165
+[2026-12-04 23:45:21] [WF:floor_manager] starting (3 step(s))
+[2026-12-04 23:45:21] [WF] star_floor: Auto-catch running; no floor >= 19 reached yet
+[2026-12-04 23:45:23] [FLOOR] panel check: agree (tracked 64 from banner, 4s old, panel 64)
+[2026-12-04 23:45:23] [METRIC] world1_reached_min=930.0
+[2026-12-04 23:45:23] [FLOORS] World 1 floor 42 reached (930.0 min after the prestige) -> following star floors
+[2026-12-04 23:45:24] [FLOOR] learned a sample of floor 64 (6 profile(s))
+[2026-12-04 23:45:26] [GRAINBOW] drone pause mode rainbow -> off (not hunting)
+[2026-12-04 23:45:27] [GRAINBOW] drone pause mode: off (was rainbow)
+[2026-12-04 23:45:28] [FLOORS] auto-fire: Megabomb (floor 64, charges {'mega': 1407, 'infinity': 1407})
+[2026-12-04 23:45:28] [WF] exp_autofire: switched to mega
+[2026-12-04 23:45:28] [WF] floor_confirm: floor known (64)
+[2026-12-04 23:45:28] [WF:floor_manager] completed
+[2026-12-04 23:45:28] [WATCH] floor_manager: hit (auto-fire switched to mega); 208 today
+[2026-12-04 23:45:28] [WF:target_upgrade] starting (10 step(s))
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Transmuter Bomb Multi 9x>10x)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Gild Statue (World 1))
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Unlock Deepsea Zone Veins)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Deepsea Vein Spawn Rate 2x)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Megabomb Damage Mark)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Workshop Bomb Damage)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Transmuter applies Plenty)
+[2026-12-04 23:45:28] [WF] target_upgrade: done (Gild Statue 3 (VR-Demonite))
+[2026-12-04 23:45:29] [TARGET] Gild Statue 4 (Meteorite): armed (Plenty+Transmuter 2422); prestige held
+[2026-12-04 23:45:33] [FLOOR_AUTO] check: unknown (toggle not visible) (was on)
+[2026-12-04 23:45:34] [WF] target_upgrade: waiting for a non-bar cost (veins/gems)
+[2026-12-04 23:45:34] [TARGET] Unlock Beach Zone Veins: armed (Plenty+Transmuter 2424); prestige held
+[2026-12-04 23:50:00] [WF:demo] boom
+Traceback (most recent call last):
+  File "x.py", line 1, in f
+ValueError: bad thing 12
+[2026-12-04 23:50:01] [ERROR] something failed 3 times
+this is not a log line
+[garbage
+[2026-12-04 23:50:02] [GRAINBOW] floor 7: lost the rainbow in 3.5s, 1 hold(s)

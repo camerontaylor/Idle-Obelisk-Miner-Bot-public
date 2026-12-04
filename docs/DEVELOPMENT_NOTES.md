@@ -653,6 +653,36 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
 
+## Morning report (branch `exp/morning-report`, 2026-12-05, not deployed)
+
+Read-only summary of the last N hours from files the bot already writes:
+`features/report.py` (`build_report(hours)` returns JSON, `render_markdown`
+the text), `tools/report.py [--hours 12] [--json] [--base-dir PATH]`,
+`GET /api/report?hours=N` and the dashboard card "Morning report" (loads when
+opened). Sources: `bot.log` plus rotations (streamed; rotations that ended
+before the window are skipped), `temp/metrics.csv` (floor, star_floor, level),
+`metrics_latest.json` (bomb stock), `run_tracker.json`, `targets.json`,
+`decisions.jsonl` (arbiter), `temp/incidents/`, `temp/grainbow/`.
+
+Facts and limits worth knowing:
+- The bot logs no prestige line. Runs are split where the `level` metric
+  drops by more than 5 (the run_tracker rule), so a run that began before the
+  window is clipped to the window. A prestige held by a target shows as one
+  very long run.
+- Time on star floors is the share of `star_floor` metric samples that are 1
+  (each sample counts until the next one, at most 120 s).
+- Grainbow outcomes are the text after `[GRAINBOW] floor N:` (for example
+  `cleared by Plenty`); new outcome texts appear without a code change.
+- Bombs fired by type are only derivable as auto-fire slot switches
+  (`[FLOORS] auto-fire:`), Fire All taps and queued Grainbow fires; the log
+  has no per-bomb counter.
+- Arbiter kinds are the first words of each `differs` text (autofire, chain,
+  drone, floor guard, star move, drone state).
+- Unknown lines are ignored; missing files give empty sections. A whole 8 h
+  read of the live 70k-line log takes about 0.5 s.
+- Tests: `tests/test_report.py` with fixture excerpts in `tests/data/report/`
+  (the log excerpt is `.txt` because git ignores `*.log` and `*.json`).
+
 ## Open Items
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold

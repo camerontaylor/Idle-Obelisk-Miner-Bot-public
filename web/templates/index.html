@@ -91,6 +91,24 @@
     </div>
   </div>
 
+  <!-- MORNING REPORT: last N hours from the bot's own logs and files (features/report.py) -->
+  <div class="card" id="card-report">
+    <div class="card-hdr" onclick="toggleCard('report')">
+      <div class="card-title">&#x1F305; Morning report <span class="why-sub">read-only summary</span></div>
+      <span class="card-toggle" id="tog-report">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-report">
+      <div class="report-bar">
+        <label>Last <select id="report-hours">
+          <option value="4">4 h</option><option value="8">8 h</option>
+          <option value="12" selected>12 h</option><option value="24">24 h</option>
+          <option value="72">72 h</option></select></label>
+        <button class="btn" id="report-refresh">Refresh</button>
+      </div>
+      <div id="report-panel" class="why-panel">open the card to load</div>
+    </div>
+  </div>
+
   <!-- WORKFLOWS -->
   <div class="card" id="card-wf">
     <div class="card-hdr" onclick="toggleCard('wf')">
@@ -235,5 +253,6 @@
 <script src="/static/js/dashboard-notices.js"></script>
 <script src="/static/js/dashboard-gem-stats.js"></script>
 <script src="/static/js/dashboard-why.js"></script>
+<script src="/static/js/dashboard-report.js"></script>
 </body>
 </html>

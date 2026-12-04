@@ -530,3 +530,7 @@ header::after{
 .why-beliefs td{padding:1px 6px 1px 0;border-top:1px solid var(--border);vertical-align:top}
 .why-beliefs .guess{color:#f59e0b}
 .why-beliefs .dim{color:var(--text-dim)}
+.report-bar{display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:.68rem}
+.report-sec{margin:6px 0 2px;font-weight:600;color:var(--text-hi)}
+.report-kv span{margin-right:12px}
+.report-kv b{color:var(--text-hi);font-weight:600}

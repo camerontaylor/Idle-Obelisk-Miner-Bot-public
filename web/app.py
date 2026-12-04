@@ -104,6 +104,19 @@ def api_arbiter():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/report")
+def api_report():
+    """Morning report (features/report.py): the last `hours` (default 12) from
+    bot.log, temp/metrics.csv and the other files the bot already writes.
+    Read-only; the same _before_request origin/LAN checks as every /api/ route."""
+    try:
+        from features import report
+        hours = request.args.get("hours", default=report.DEFAULT_HOURS, type=float)
+        return jsonify(report.build_report(hours))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route("/api/command", methods=["POST"])
 def api_command():
     cmd = request.json.get("cmd", "")

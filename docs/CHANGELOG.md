@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Morning report (branch `exp/morning-report`, experiment branch, not deployed)
+- Problem: finding out what the bot did overnight meant grepping a 70k-line log.
+- Change: `features/report.py`, `tools/report.py`, `GET /api/report?hours=N`
+  and a collapsed dashboard card summarise runs/prestiges, floors and star-floor
+  time, stars and near misses, Grainbow outcomes, targets, bomb switches,
+  workflow aborts and incident bundles, arbiter differences by kind, errors and
+  restarts. Read-only; see DEVELOPMENT_NOTES "Morning report".
+- Verified: `tests/test_report.py` (fixture excerpts), the Python and Node
+  suites, `/api/report` through the Flask test client, and
+  `tools/report.py --hours 8` against the live files. Not verified: the card in
+  a browser.
+
 ### Watcher host and ui_nav (branch `exp/watchers`, merged and deployed 23:35)
 - Problem: four passive checks were piggybacked inside
   `star_catcher.check_once` (super-star and rainbow-burst loggers,
