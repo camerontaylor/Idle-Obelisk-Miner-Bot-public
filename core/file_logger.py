@@ -20,6 +20,7 @@ import threading
 from datetime import datetime
 
 import config.runtime_flags as runtime_flags
+from core import flight_recorder
 import config.app_state as state
 import config.settings as settings
 
@@ -197,6 +198,7 @@ def bot_log(msg: str, level: str = "FULL"):
       "TXT"  — bot.log only
       "UI"   — WebUI only
     """
+    flight_recorder.note_log(msg, level)
     if level in ("TXT", "FULL"):
         _write_to_file(msg)
     if level in ("UI", "FULL"):

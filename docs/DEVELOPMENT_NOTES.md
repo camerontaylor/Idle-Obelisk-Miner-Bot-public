@@ -490,6 +490,61 @@ Pitfalls:
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.
 
+## Flight recorder & replay
+
+Experiment on branch `exp/flight-recorder` (2026-12-04, not deployed). Ideas
+taken from ALAS (error screenshots), MaaFramework (recorded task runs) and
+ok-script (frame-source testing); written from scratch.
+
+- Recorder (`core/flight_recorder.py`): with `FLIGHT_RECORDER_ENABLED` (WebUI
+  settings section "Flight Recorder", off by default) it keeps in memory the
+  raw PNG bytes of every validated capture from `core/screen_cache.capture_screen`
+  (no decode or re-encode), every input from `core/tapper` (`send_input`,
+  `path`, `passive_tap` with its result) and every `bot_log` line, each with
+  thread, running workflow and the first calling function outside `core/`
+  (log wrappers such as `_log_step` and lambdas are skipped). Limits:
+  `FLIGHT_RECORDER_SECONDS` (90), `FLIGHT_RECORDER_MAX_FRAMES` (120),
+  `FLIGHT_RECORDER_MAX_MB` (24); inputs and log lines are rings of 4000/6000.
+  Off: each hook is one attribute read (~0.1 us).
+- Measured on neptune (2026-12-04, 113 KB live frame): on, `note_frame`
+  ~3.5 us per capture, `note_input` ~1.3 us, `note_log` ~1.0 us; 120 live
+  frames = ~13 MB. A capture itself takes ~220 ms, so the overhead is noise.
+- Incident bundle: `dump_incident(reason)` writes
+  `temp/incidents/<YYYYmmdd_HHMMSSmmm>_<reason>/` with `frames/NNNN_<time>_<slot>.png`,
+  `inputs.jsonl`, `log.jsonl`, `state.json` (public `config.app_state`
+  fields) and `manifest.json` (reason, context, frame list with slot/thread/time).
+  The rings are copied under a short lock and written by a thread (~0.5 s
+  for a full 120-frame bundle), then the oldest bundles beyond
+  `FLIGHT_RECORDER_INCIDENTS_KEEP` (20) are deleted. Triggers: a workflow step
+  that reports failure or raises (`features/workflows._incident`, needs
+  `FLIGHT_RECORDER_AUTO_DUMP`, at most one per 30 s), and the dashboard header
+  button **Save incident** (`POST /api/incident`, same origin/LAN checks as
+  every `/api/` route). With the recorder off a manual bundle holds the state
+  and the last 400 lines of `bot.log` only.
+- Replay (`core/replay.py`, `tools/replay.py`): `FrameSource` hands out saved
+  frames in order (bundle manifest order with an optional `--slot` filter, a
+  PNG directory in name order, or a file list). `Replay` installs it in
+  `core/screen_cache` (`get_screen`/`capture_screen` advance,
+  `get_cached_screen`/`get_latest_cached_screen` return the current frame) and
+  an input sink in `core/tapper`, so neither ADB nor `temp/` is touched;
+  `settings.TEMP_DIR` points at a scratch directory meanwhile. Functions taking
+  `(screen, tap, sleep, log)` get the replay's callables (sleep advances a
+  virtual clock); worker checks that capture through `core` directly
+  (`star_catcher.check_once`) run with `--no-io` and `--state name=json`.
+  When the frames run out the run stops with `exhausted: true` and the taps so
+  far. Example (G=tests/data/grainbow, C=tests/data/floors/autofire_on_mega.png):
+  `python tools/replay.py features.floors.grainbow_mark $G/paused_0.png $G/paused_1.png $G/paused_2.png $G/paused_0.png $G/paused_0.png $G/paused_0.png $C $C $C $C --hold`
+  prints "marked, cleared by Plenty" and the seven taps; with only the three
+  paused frames it stops "frames exhausted" before the first tap.
+  Regression test: `tests/test_replay.py` replays the `tests/data/grainbow`
+  paused frames through the real `floors.grainbow_mark` and asserts the
+  Transmuter/Plenty tap sequence.
+- Limits: frames are only the captures features took (no video); replay timing
+  is not real (features that read `time.time()` see real time); a replayed
+  feature still reads live module state (`detect_floor`, `state.workflows`),
+  so set or mock what it depends on; jittered `core.tapper` taps are not
+  deterministic (use the replay's own `tap`).
+
 ## Open Items
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold

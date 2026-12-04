@@ -1,0 +1,212 @@
+"""Flight recorder, incident bundles and the replay harness (experiment):
+saved frames replay through real feature code with taps recorded, never sent;
+the recorder is bounded and inert when off; bundles round-trip into replay;
+settings and the dashboard endpoint follow the usual rules."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import cv2
+from flask import Flask
+
+import config.settings as settings
+from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
+from core import flight_recorder, replay, screen_cache, tapper
+from test_founders import load_module
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "tests" / "data"
+
+
+def _no_adb(*_a, **_k):
+    raise AssertionError("ADB must not be called during a replay")
+
+
+class ReplayHarnessTests(unittest.TestCase):
+    def test_grainbow_mark_replays_fixture_frames(self):
+        """The paused Golden Rainbow fixtures through floors.grainbow_mark:
+        Transmuter 0.6 s, Plenty 0.6 s, the floor clears -> no Infinity."""
+        from features import floors
+        g = DATA / "grainbow"
+        clear = DATA / "floors" / "autofire_on_mega.png"
+        frames = [g / "paused_0.png", g / "paused_1.png", g / "paused_2.png",   # paused check
+                  g / "paused_0.png",                                          # detect shot
+                  g / "paused_0.png", g / "paused_0.png",                      # stage shots
+                  clear, clear,                                                # rainbow gone
+                  clear, clear]                                                # after shots
+        with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch("features.metrics.record") as rec:
+            out = replay.run(floors.grainbow_mark, replay.FrameSource(frames), with_hold=True)
+        self.assertFalse(out["exhausted"], out["result"])
+        self.assertEqual(out["result"].split(" (")[0], "marked, cleared by Plenty")
+        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
+        self.assertEqual(len(out["frames_used"]), len(frames))
+        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.5 + 0.7)
+        rec.assert_called_once()
+        self.assertIsNone(screen_cache._frame_source)
+        self.assertIsNone(tapper._input_sink)
+        self.assertEqual(settings.TEMP_DIR, ROOT / "temp")          # scratch dir restored
+
+    def test_seams_redirect_core_capture_and_input(self):
+        img = cv2.imread(str(DATA / "grainbow" / "paused_0.png"))
+        with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb):
+            with replay.Replay([img, img]) as rp:
+                got, w, h = screen_cache.get_screen("wf_scr", force=True, color=True)
+                self.assertEqual((w, h), (img.shape[1], img.shape[0]))
+                gray, _, _ = screen_cache.get_cached_screen("wf_scr", color=False)
+                self.assertEqual(gray.ndim, 2)                                    # current frame, not advanced
+                self.assertTrue(tapper.tap(100, 200, jitter=0, hold_ms=0))
+                self.assertEqual(tapper.passive_tap(300, 400, since_ts=time.time() + 10, jitter=0), "tapped")
+                self.assertTrue(tapper.path([(1, 2, 50), (3, 4, 50)], jitter=0))
+                screen_cache.get_screen("wf_scr", force=True)
+                with self.assertRaises(replay.FramesExhausted):
+                    screen_cache.get_screen("wf_scr", force=True)
+            self.assertEqual(rp.taps, [(100, 200), (300, 400)])
+            self.assertEqual([e["kind"] for e in rp.inputs], ["input", "passive_tap", "path"])
+
+    def test_exhausted_frames_end_the_run(self):
+        img = cv2.imread(str(DATA / "grainbow" / "paused_0.png"))
+
+        def feature(screen, tap, sleep, log):
+            while True:
+                screen()
+                tap(1, 2)
+        out = replay.run(feature, [img, img, img])
+        self.assertTrue(out["exhausted"])
+        self.assertEqual(len(out["taps"]), 3)
+
+
+class FlightRecorderTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patches = [mock.patch.multiple(settings, create=True, TEMP_DIR=Path(self.tmp.name),
+                                            FLIGHT_RECORDER_ENABLED=True, FLIGHT_RECORDER_SECONDS=90.0,
+                                            FLIGHT_RECORDER_MAX_FRAMES=3, FLIGHT_RECORDER_MAX_MB=50.0,
+                                            FLIGHT_RECORDER_AUTO_DUMP=True, FLIGHT_RECORDER_INCIDENTS_KEEP=2)]
+        for p in self.patches:
+            p.start()
+        flight_recorder.clear()
+        flight_recorder._last_auto_dump = 0.0
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        flight_recorder.clear()
+        self.tmp.cleanup()
+
+    def png(self):
+        return (DATA / "grainbow" / "paused_0.png").read_bytes()
+
+    def test_off_records_nothing(self):
+        settings.FLIGHT_RECORDER_ENABLED = False
+        flight_recorder.note_frame("wf_scr", self.png())
+        flight_recorder.note_input("input", ("tap", 1, 2))
+        flight_recorder.note_log("x")
+        self.assertEqual(flight_recorder.stats(), {"enabled": False, "frames": 0, "frame_mb": 0.0,
+                                                   "inputs": 0, "logs": 0})
+        self.assertIsNone(flight_recorder.dump_incident("abort", auto=True))
+
+    def test_ring_bounded_by_count_and_bytes(self):
+        data = self.png()
+        for _ in range(5):
+            flight_recorder.note_frame("wf_scr", data)
+        self.assertEqual(flight_recorder.stats()["frames"], 3)
+        settings.FLIGHT_RECORDER_MAX_MB = len(data) * 1.5 / 1048576
+        flight_recorder.note_frame("wf_scr", data)
+        self.assertEqual(flight_recorder.stats()["frames"], 1)
+
+    def test_bundle_round_trips_into_replay(self):
+        flight_recorder.note_frame("wf_scr", self.png(), 900, 1600)
+        flight_recorder.note_frame("star_scr", self.png(), 900, 1600)
+        tapper_args = ("swipe", 5, 6, 5, 6, 100)
+        flight_recorder.note_input("input", tapper_args)
+        from core.file_logger import bot_log
+        with mock.patch("core.file_logger._write_to_file"), mock.patch("core.file_logger._push_to_webui"):
+            bot_log("[TEST] something happened")
+        path = flight_recorder.dump_incident("wf abort/step 3", "detail", wait=True)
+        self.assertTrue(os.path.basename(path).endswith("_wf_abort_step_3"))
+        manifest = json.loads(Path(path, "manifest.json").read_text())
+        self.assertEqual([f["slot"] for f in manifest["frames"]], ["wf_scr", "star_scr"])
+        inputs = [json.loads(ln) for ln in Path(path, "inputs.jsonl").read_text().splitlines()]
+        self.assertEqual(inputs[0]["args"], [str(a) for a in tapper_args])
+        self.assertIn("caller", inputs[0])
+        logs = Path(path, "log.jsonl").read_text()
+        self.assertIn("something happened", logs)
+        self.assertIn("test_replay.py", logs)                       # the calling code is named
+        self.assertIn("game_running", json.loads(Path(path, "state.json").read_text()))
+        src = replay.FrameSource.from_path(path, slot="star_scr")
+        self.assertEqual(len(src), 1)
+        self.assertEqual(src.next().shape[:2], (1600, 900))
+
+    def test_auto_dump_rate_limited_and_pruned(self):
+        self.assertIsNotNone(flight_recorder.dump_incident("a", auto=True, wait=True))
+        self.assertIsNone(flight_recorder.dump_incident("b", auto=True))
+        for i in range(3):
+            flight_recorder.dump_incident(f"m{i}", wait=True)
+            time.sleep(0.002)
+        self.assertEqual(len(os.listdir(flight_recorder.incidents_dir())), 2)
+
+    def test_workflow_abort_dumps_a_bundle(self):
+        from features import workflows
+        with mock.patch.object(workflows, "_STEP_EXECUTORS", {"fail": lambda step, wf: False}), \
+                mock.patch.object(workflows, "_log_step"), mock.patch.object(workflows, "_log"), \
+                mock.patch.object(flight_recorder, "dump_incident", return_value="p") as dump:
+            out = workflows._run_step_list("demo", {}, [{"type": "fail"}], 0, [True])
+        self.assertEqual(out, "error")
+        dump.assert_called_once()
+        self.assertEqual(dump.call_args.args[0], "wf_demo_step1_fail")
+        self.assertTrue(dump.call_args.kwargs["auto"])
+
+
+class RecorderSettingsTests(unittest.TestCase):
+    VALUES = {"FLIGHT_RECORDER_ENABLED": True, "FLIGHT_RECORDER_SECONDS": 60.0,
+              "FLIGHT_RECORDER_MAX_FRAMES": 80, "FLIGHT_RECORDER_MAX_MB": 16.0,
+              "FLIGHT_RECORDER_AUTO_DUMP": False, "FLIGHT_RECORDER_INCIDENTS_KEEP": 5}
+
+    def test_invalid_values_rejected(self):
+        for key, value in (("FLIGHT_RECORDER_ENABLED", 1), ("FLIGHT_RECORDER_SECONDS", 1),
+                           ("FLIGHT_RECORDER_MAX_FRAMES", 1.5), ("FLIGHT_RECORDER_MAX_MB", 0),
+                           ("FLIGHT_RECORDER_INCIDENTS_KEEP", 0)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                normalize_user_settings({"flight_recorder": {key: value}})
+
+    def test_api_round_trip_and_runtime_application(self):
+        api = load_module("recorder_config_api", "web/config_api.py")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            with mock.patch.object(api, "BASE_DIR", root), mock.patch.object(api, "_push_log"):
+                client = app.test_client()
+                self.assertFalse(client.get("/api/config/settings").json["flight_recorder"]["FLIGHT_RECORDER_ENABLED"])
+                response = client.post("/api/config/settings", json={"flight_recorder": self.VALUES})
+                self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual(client.get("/api/config/settings").json["flight_recorder"], self.VALUES)
+        runtime = {}
+        apply_overrides_to_settings(runtime, {"flight_recorder": self.VALUES})
+        self.assertEqual(runtime, self.VALUES)
+
+    def test_incident_endpoint(self):
+        web = load_module("incident_web_under_test", "web/app.py")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(web, "enforce_dashboard_access_policy", return_value=None), \
+                mock.patch.object(settings, "TEMP_DIR", Path(tmp)), \
+                mock.patch.object(web, "push_log"):
+            response = web.app.test_client().post("/api/incident", json={"reason": "manual"})
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertTrue(response.json["ok"])
+            deadline = time.time() + 5
+            while time.time() < deadline and not list(Path(tmp, "incidents").glob("*/manifest.json")):
+                time.sleep(0.02)
+            self.assertEqual(len(list(Path(tmp, "incidents").glob("*_manual/manifest.json"))), 1)
+        self.assertIsNone(web._bot_thread)
+
+
+if __name__ == "__main__":
+    unittest.main()

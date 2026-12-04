@@ -145,4 +145,12 @@ function restartBot(){
   }).catch(e=>showToast('Restart error: '+e,true));
 }
 
+/* ============ INCIDENT (flight recorder) ============ */
+function saveIncident(){
+  fetch('/api/incident',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'manual'})}).then(r=>r.json()).then(r=>{
+    if(r.ok)showToast('Incident saved: '+r.path+(r.recorder&&r.recorder.enabled?' ('+r.recorder.frames+' frames)':' (recorder off: state + log only)'));
+    else showToast('Incident failed: '+(r.error||''),true);
+  }).catch(e=>showToast('Incident error: '+e,true));
+}
+
 function showToast(msg,isErr){const el=document.createElement('div');el.style.cssText=`position:fixed;bottom:20px;right:20px;padding:10px 18px;border-radius:8px;font-family:var(--font);font-size:.8rem;z-index:9999;color:#fff;background:${isErr?'var(--red)':'var(--green)'};box-shadow:0 4px 20px rgba(0,0,0,.4);animation:slideIn .2s ease-out`;el.textContent=msg;document.body.appendChild(el);setTimeout(()=>el.remove(),3500)}

@@ -266,6 +266,10 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if key.startswith("STAR_CATCHER_"):
             settings_globals[key] = value
 
+    for key, value in overrides.get("flight_recorder", {}).items():
+        if key.startswith("FLIGHT_RECORDER_"):
+            settings_globals[key] = value
+
     for key, value in overrides.get("emulator", {}).items():
         if key.startswith("EMULATOR_"):
             settings_globals[key] = value

@@ -373,6 +373,17 @@ EMULATOR_INSTANCE = "Pie64"              # BlueStacks instance (bluestacks.conf 
 EMULATOR_GAME_PACKAGE = "com.checkbox.minershminer"
 EMULATOR_BOOT_TIMEOUT_S = 180.0          # emulator start until the game is seen running
 
+# ========= Flight recorder (core/flight_recorder.py, experiment) =========
+# Keeps the last captured frames (raw PNG bytes, no re-encoding), inputs and
+# log lines in memory so an incident bundle (temp/incidents/) can show what
+# the bot saw and did. Off by default; when off every hook returns at once.
+FLIGHT_RECORDER_ENABLED = False
+FLIGHT_RECORDER_SECONDS = 90.0           # keep frames/inputs/log lines this long
+FLIGHT_RECORDER_MAX_FRAMES = 120         # ... but at most this many frames
+FLIGHT_RECORDER_MAX_MB = 24.0            # ... and at most this much PNG data
+FLIGHT_RECORDER_AUTO_DUMP = True         # write a bundle when a workflow step aborts the workflow
+FLIGHT_RECORDER_INCIDENTS_KEEP = 20      # oldest bundles beyond this are deleted
+
 # ========= Notices feature =========
 from config.notice_defaults import NOTICE_DEFAULTS
 globals().update(NOTICE_DEFAULTS)

@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Flight recorder, incident bundles and replay harness (experiment branch, not deployed)
+- Branch `exp/flight-recorder` only; not on `saturn-autoplay`, not deployed,
+  the live bot was not restarted. Overnight experiment from the architecture
+  review: when a workflow aborts there was no record of what the bot saw.
+- New `core/flight_recorder.py` (in-memory rings of captured frames, inputs
+  and log lines; off by default, settings section "Flight Recorder"),
+  incident bundles in `temp/incidents/` (on a workflow step abort and from the
+  new dashboard button **Save incident**, `POST /api/incident`), and
+  `core/replay.py` + `tools/replay.py` (saved frames through a feature
+  function, taps recorded, never sent). Details: DEVELOPMENT_NOTES.md
+  "Flight recorder & replay".
+- Verified: `tests/test_replay.py` (11 tests: Grainbow fixture replay through
+  the real `floors.grainbow_mark`, seams, ring limits, bundle round trip,
+  rate limit/pruning, workflow abort hook, settings API, endpoint); full
+  Python suite 627 OK; `node --test tests/*.cjs` 30 OK; overhead
+  micro-benchmark (see notes). Unverified: a live run with the recorder on
+  (bundle sizes and abort frequency overnight), the dashboard button in a
+  browser.
+
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used
   `current_floor()`, which falls back to the deepest floor reached. After an
