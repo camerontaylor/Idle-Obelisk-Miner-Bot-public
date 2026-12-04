@@ -215,8 +215,36 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         self.assertTrue(self.feature._run_claim_cycle())
         self.feature.scroll_down.assert_not_called()          # no scroll back to the top
         self.feature.scroll_up.assert_called_once()
-        self.assertEqual(self.state.freebies_claimed_count, 1)
+        self.assertEqual(self.state.freebies_claimed_count, 13)  # one tap took the whole bank
         self.assertEqual(self.feature._check_interval(), 900)
+
+    def test_one_tap_draining_the_bank_counts_every_pack(self):
+        """Live 2026-12-05 09:00: one tap, Banked 13/13 -> 0/13."""
+        self.packs([13, 0])
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.assertEqual(self.feature.tap.call_count, 2)          # claim, close
+        self.assertEqual(self.state.freebies_claimed_count, 13)
+        self.assertEqual(self.state.freebies_diamonds_total, 13 * 28)
+        self.assertTrue(any("claimed 13 of 13 banked in 1 tap(s) (confirmed)" in c.args[0]
+                            for c in self.feature.bot_log.call_args_list))
+
+    def test_partial_drain_keeps_tapping_until_empty(self):
+        self.packs([13, 10, 0])
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.assertEqual(self.feature.tap.call_count, 3)          # two claims, close
+        self.assertEqual(self.state.freebies_claimed_count, 13)
+
+    def test_claim_taps_are_bounded(self):
+        self.packs(list(range(40, 0, -1)))                        # one pack per tap, never empty
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.assertEqual(self.feature.tap.call_count, self.feature._MAX_CLAIM_TAPS + 1)
+        self.assertEqual(self.state.freebies_claimed_count, self.feature._MAX_CLAIM_TAPS)
+
+    def test_unconfirmed_second_tap_stops_and_keeps_the_first(self):
+        self.packs([13, 5, 5])
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.assertEqual(self.state.freebies_claimed_count, 8)
+        self.feature._dump.assert_called_once()
 
     def test_full_gauge_without_a_claim_is_a_failed_visit(self):
         self.feature.shop_fill = lambda img: 1.0
@@ -279,6 +307,13 @@ class FreebieStoreFrameTests(unittest.TestCase):
         img = cv2.imread(str(ROOT / "tests/data/freebies/store_row_cut_full_13.png"))
         self.assertTrue(self.feature._label(self.feature._gray(img))["found"])
         self.assertIsNone(self.read(img))
+
+    def test_row_after_a_claim_reads_zero_of_thirteen(self):
+        """Live 2026-12-05 09:00:34, right after one tap took all 13 packs."""
+        import cv2
+        img = cv2.imread(str(ROOT / "tests/data/freebies/store_after_claim_0_13.png"))
+        self.assertEqual(self.read(img), {"banked": 0, "lit": False, "claim": (747, 592)})
+        self.assertEqual(self.feature.shop_fill(img), 0.0)
 
     def test_shop_button_gauge_reads_the_banked_share(self):
         import cv2

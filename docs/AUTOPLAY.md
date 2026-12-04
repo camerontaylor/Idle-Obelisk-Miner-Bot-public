@@ -135,7 +135,7 @@ verified or dropped.
 | Game restart recovery | After an emulator or game restart the Agreement dialog and Offline Gains dialog block everything. A watchdog could relaunch the game (`monkey -p com.checkbox.minershminer`) and dismiss both. | Coordinates in the screen map below. |
 | Chests and relics | `features/items.py` (`ITEMS_ENABLED`, off) opens item and relic chests and keeps buffs running. Needs a check on this account's layout before switching on. | Never automate Relic **Reroll** (200 gems). |
 | Event extras | Snowflake catching (falling, moving targets), Training with event coins, Refinery (Gem Bars cost gems: never). | Wiki: the Auto Catch snowflake upgrade automates catching. |
-| Gem statistics | Freebies counts 5 gems per Claim tap, but one tap claims all banked packs. | Cosmetic. |
+| Gem statistics | Freebies counted 5 gems per Claim tap, but one tap claims all banked packs. | Fixed 2026-12-05 (`fix/freebie-claim-all`): packs counted from the banked drop, 10 gems each. |
 | Contract rows beyond Base Game Speed | Rainbow Floor Multi and the World 3/4 rows (locked until those worlds) are not bought. | Add their label templates to `contracts_buy` when the account reaches World 3. |
 
 ### Deliberately not automated

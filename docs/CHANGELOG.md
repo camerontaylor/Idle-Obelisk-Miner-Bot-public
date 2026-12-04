@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Freebies: count every pack a tap takes, keep tapping while packs stay banked (branch `fix/freebie-claim-all`, not deployed)
+- Live 09:00:32 after `fix/freebie-gift`: "claimed 1 of 13 banked
+  (confirmed)". The Store frame right after (`temp/freebie_scr.png`, now
+  `tests/data/freebies/store_after_claim_0_13.png`) shows "Banked: 0/13",
+  "Full in: 42:53" and a dark Claim: the one tap took all 13 packs, so the
+  bank did drain. The log and statistics counted taps, not packs (+5 gems
+  instead of 13 packs x 10 gems; the pack now shows 10 gems, 1 item chest,
+  32% relic chest, 12% skill bit).
+- Change: each confirmed tap counts the banked drop as packs
+  (`freebies_claimed_count`, gems and gem statistics); the visit keeps
+  tapping while packs stay banked and Claim is lit (at most 20 taps, stops
+  on the first unconfirmed tap); log "claimed N of M banked in T tap(s)".
+  `FREEBIES_DIAMONDS_PER_CLAIM` default 5 -> 10 (per pack). The 900 s visit
+  interval stays: with a refill of about 3:18 per pack the 13-pack bank
+  takes about 43 min to fill, so a 15-min visit never lets it overflow.
+- Verified: 850 Python tests OK, 46 JavaScript tests pass; the 0/13 frame
+  reads banked 0, Claim dark, gauge 0%. Unverified: whether a tap ever
+  leaves packs banked (no live case seen; the loop covers it).
+
 ### Freebies: Freebie Pack row under the bottom toolbar, shop-button gauge (branch `fix/freebie-gift`, not deployed)
 - Owner report 08:50: the freebie bank is maxed and not collected; the
   bottom-right shop button is fully green (it fills green in proportion to

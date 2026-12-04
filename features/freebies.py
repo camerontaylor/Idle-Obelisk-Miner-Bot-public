@@ -7,10 +7,12 @@ The Freebie Pack refills one claim every 10 minutes and banks up to two
     2. Open the main menu and the Store tile. The bottom-right shop icon is
        not used: it sometimes turns into a promotional sale shortcut.
     3. Find the "Freebie Pack" label (scrolling to the top first, then slowly
-       down, if it is not visible) and read "Banked N/2" next to it.
+       down, if it is not visible) and read "Banked N/M" next to it.
     4. While a claim is banked and the Claim button is lit, tap Claim and
        confirm on a fresh frame (banked count lower, or Claim went dark).
-       Only confirmed claims are counted (FREEBIES_DIAMONDS_PER_CLAIM each).
+       One tap normally takes the whole bank; the feature taps again while
+       packs stay banked (at most _MAX_CLAIM_TAPS) and counts the packs from
+       the banked drop (FREEBIES_DIAMONDS_PER_CLAIM gems each).
     5. Close the menu.
 
 The bottom-right shop button doubles as a freebie gauge: it fills green from
@@ -65,7 +67,7 @@ _BANKED_REL = (551, -2, 631, 30)     # "0/2" inside "Banked: 0/2"
 _CLAIM_REL = (506, 55, 621, 125)     # Claim button sample box
 _CLAIM_TAP_REL = (563, 90)
 _CLAIM_LIT_MIN_GREEN = 0.4          # green share of the box: lit (packs banked) 0.76, dark red 0.0
-_MAX_BANKED = 2
+_MAX_CLAIM_TAPS = 20               # one tap normally takes the whole bank (13 -> 0, 2026-12-05)
 # Bottom-right shop button: a strip just inside its left edge (no icon there).
 # Rows are green up to the banked share, red above it (frames 2026-12-04/05).
 _SHOP_FILL_STRIP = (717, 1474, 732, 1552)
@@ -293,8 +295,15 @@ def _claimed(before, after):
     return before["lit"] and not after["lit"]
 
 
-def _record_claim(amount):
-    state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + 1
+def _packs_taken(before, after):
+    """Packs one confirmed tap took: the banked drop, or 1 when unreadable."""
+    if before["banked"] is not None and after["banked"] is not None:
+        return max(1, before["banked"] - after["banked"])
+    return 1
+
+
+def _record_claim(amount, packs=1):
+    state.freebies_claimed_count = getattr(state, "freebies_claimed_count", 0) + packs
     state.freebies_diamonds_total = getattr(state, "freebies_diamonds_total", 0) + amount
     state.freebies_last_claim_ts = time.time()
     # Freebie-Gems statistics (survive restarts, tracked per hourly bucket)
@@ -360,8 +369,9 @@ def _run_claim_cycle() -> bool:
     _last_visit_ok = True
     banked_at_start = pack["banked"]
     amount = int(getattr(s, "FREEBIES_DIAMONDS_PER_CLAIM", 0))
-    claimed = 0
-    for _ in range(_MAX_BANKED):
+    claimed = 0      # packs
+    taps = 0
+    for _ in range(_MAX_CLAIM_TAPS):
         if pack["banked"] == 0 or not pack["lit"]:
             if pack["banked"] and not pack["lit"]:
                 _log(f"[FREEBIES] {pack['banked']} banked but Claim is dark -> not claiming")
@@ -385,13 +395,16 @@ def _run_claim_cycle() -> bool:
             if frame is not None:
                 _dump(frame, "claim_unconfirmed")
             break
-        claimed += 1
-        _record_claim(amount)
+        packs = _packs_taken(pack, after)
+        claimed += packs
+        taps += 1
+        _record_claim(amount * packs, packs)
         pack = after
     banked = "?" if banked_at_start is None else banked_at_start
     if claimed:
         claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
-        bot_log(f"[FREEBIES] claimed {claimed} of {banked} banked (confirmed); estimated +{claimed * amount} "
+        bot_log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
+                f"estimated +{claimed * amount} "
                 f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
                 f"{state.freebies_claimed_count}x)", claimed_level)
     else:

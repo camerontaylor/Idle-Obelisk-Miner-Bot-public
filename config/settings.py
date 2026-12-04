@@ -111,7 +111,7 @@ FREEBIES_SCROLL_ATTEMPTS = 4        # slow-scroll tries after hard-scrolling up
 FREEBIES_SCROLL_TO_TOP_COUNT = 6    # fast scrolls used to reach the top
 FREEBIES_POST_OPEN_DELAY_S = 1.0    # minimum wait for the Store page (polled, at least 3 s)
 FREEBIES_TAP_JITTER_PX = 4
-FREEBIES_DIAMONDS_PER_CLAIM = 5     # gems per confirmed claim (Freebie Pack row shows 5, 2026-11-24)
+FREEBIES_DIAMONDS_PER_CLAIM = 10    # gems per claimed pack (Freebie Pack row shows 10 on 2026-12-05; 5 on 2026-11-24)
 FREEBIES_LOG_LEVEL = "TXT"
 FREEBIES_LOG_LEVEL_CLAIMED = "FULL"  # log level for "Freebie Claimed +X Diamonds" line
 

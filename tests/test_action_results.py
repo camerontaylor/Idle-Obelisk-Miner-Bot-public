@@ -85,7 +85,7 @@ class FreebieResultTests(unittest.TestCase):
         self.assertEqual(self.state.freebies_claimed_count, 2)
         self.assertEqual(self.state.freebies_diamonds_total, 56)
         self.assertEqual(self.stats.get_gem_statistics.return_value.record_claim.call_count, 2)
-        self.assertTrue(any("claimed 2 of 2 banked (confirmed)" in call.args[0]
+        self.assertTrue(any("claimed 2 of 2 banked in 2 tap(s) (confirmed)" in call.args[0]
                             for call in self.feature.bot_log.call_args_list))
 
     def test_claim_without_visible_effect_is_not_counted(self):
