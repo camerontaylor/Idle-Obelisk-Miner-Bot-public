@@ -193,6 +193,9 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
             return False
         if attempt >= spec["retries"]:
             return _expect_failed(spec, label, attempt + 1, False, wf)
+        if _expect_check(spec, baseline, wf):       # taken just after the timeout: a re-tap could undo it
+            _log_step(f"[WF] {label}: expectation met late, no retry", wf)
+            return True
         attempt += 1
         _log_step(f"[WF] tap not taken: retry {attempt}/{spec['retries']} {label} "
                   f"(expect {_describe_expect(spec)})", wf)
@@ -445,14 +448,15 @@ def _step_click_template(step: dict, wf: dict) -> bool:
         if attempt >= spec["retries"]:
             return _expect_failed(spec, label, attempt + 1, optional, wf)
         attempt += 1
-        # Re-locate on a fresh frame: the button may have moved, or the
-        # screen changed after all (then the expectation decides).
+        # Re-locate on a fresh frame (the button may have moved), then check
+        # the expectation once more right before the re-tap: a menu that
+        # opened just after the timeout must not be toggled closed again.
         img = _wf_screen(force=True)
         m = find_template(img, tpl_path, roi=roi_t, threshold=thr) if img is not None else {"found": False}
+        if _expect_check(spec, baseline, wf):
+            _log_step(f"[WF] {label}: expectation met late, no retry", wf)
+            break
         if not m.get("found"):
-            if _expect_check(spec, baseline, wf):
-                _log_step(f"[WF] {label}: expectation met late, no retry", wf)
-                break
             _log_step(f"[WF] {label}: template gone before retry {attempt}", wf)
             return _expect_failed(spec, label, attempt, optional, wf)
         cx, cy = m["cx"] + ox, m["cy"] + oy

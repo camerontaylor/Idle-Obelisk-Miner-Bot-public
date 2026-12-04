@@ -55,7 +55,12 @@ After the step's taps the engine checks fresh frames of the workflow slot
 about every 0.3 s for up to `expect_timeout_s` (default 2). Unmet, it taps
 again up to `expect_retries` times (default 1, at most 5); `click_template`
 re-locates its template on a fresh frame first (if the template is gone and
-the expectation still fails, the step fails). Each retry logs
+the expectation still fails, the step fails). Right before every re-tap
+(both step types) the expectation is checked once more; met late, there is
+no re-tap (`expectation met late, no retry`), so a menu that opened just
+after the timeout is not toggled closed. Only the built-in main-menu open
+steps use `expect`; no confirm or other destructive tap (e.g. Prestige +
+Confirm) is ever re-tapped (pinned by a test). Each retry logs
 `[WF] tap not taken: retry n/m`. Still unmet: the step fails; `optional`
 on a `click_template` turns that into a functional miss (`last_step_failed`)
 and `on_error: "continue"` applies as for any failure. Either way an

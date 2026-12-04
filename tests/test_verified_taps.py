@@ -59,12 +59,36 @@ class _Taps(unittest.TestCase):
         self.w.find_template.side_effect = find
 
 
+    def tile_on_check(self, n):
+        """The tile shows from the n-th tile check on, whatever was tapped
+        (a menu that opens just after the timeout)."""
+        checks = {"n": 0}
+
+        def find(img, path, roi=None, threshold=0.8):
+            if "main_menu" in path:
+                return {"found": True, "score": 0.99, "cx": 450, "cy": 1515}
+            checks["n"] += 1
+            shown = checks["n"] >= n
+            return {"found": shown, "score": 0.99 if shown else 0.2, "cx": 450, "cy": 1515}
+        self.w.find_template.side_effect = find
+
+
 class ClickTemplateExpectTests(_Taps):
     def test_no_extra_taps_when_the_expectation_is_met_at_once(self):
         self.tile_after(1)
         self.assertTrue(self.w._step_click_template(dict(MENU, expect=TILE), {}))
         self.assertEqual(self.w.tap.call_count, 1)
         self.assertFalse(any("tap not taken" in line for line in self.logs()))
+        self.incident.assert_not_called()
+
+    def test_late_transition_skips_the_retap(self):
+        # timeout 0.6 s = two polls, both unmet; the tile shows at the check
+        # right before the re-tap: no second tap, no incident.
+        self.tile_on_check(3)
+        self.assertTrue(self.w._step_click_template(dict(MENU, expect=TILE, expect_timeout_s=0.6), {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertTrue(any("expectation met late, no retry" in line for line in self.logs()))
+        self.assertFalse(any("tap not taken: retry" in line for line in self.logs()))
         self.incident.assert_not_called()
 
     def test_dropped_tap_is_tapped_again_after_relocating(self):
@@ -153,6 +177,14 @@ class ClickTemplateExpectTests(_Taps):
 
 
 class TapXyExpectTests(_Taps):
+    def test_late_transition_skips_the_retap(self):
+        self.tile_on_check(3)
+        step = {"type": "tap_xy", "x": 450, "y": 1515, "expect": TILE, "expect_timeout_s": 0.6}
+        self.assertTrue(self.w._step_tap_xy(step, {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertTrue(any("expectation met late, no retry" in line for line in self.logs()))
+        self.incident.assert_not_called()
+
     def test_dropped_tap_xy_is_repeated_with_its_count(self):
         self.tile_after(3)      # count=2: the first pair of taps is dropped
         step = {"type": "tap_xy", "x": 450, "y": 1515, "count": 2, "expect": TILE}
@@ -228,6 +260,25 @@ class BuiltinWorkflowTests(unittest.TestCase):
                     self.assertEqual(st["expect_retries"], 1)
                     self.assertFalse(nxt.get("optional"))
         validate_workflows(self.cw._DEFAULT_WORKFLOWS)
+
+    def test_only_main_menu_open_steps_have_expect(self):
+        """No confirm or other destructive tap is ever re-tapped: in the
+        built-in workflows only the main-menu open steps carry expect, and
+        the Prestige workflow has exactly one (open the main menu)."""
+        def walk(steps):
+            for st in steps or []:
+                yield st
+                if st.get("type") == "if":
+                    for br in st.get("branches") or []:
+                        yield from walk(br.get("steps"))
+                    yield from walk(st.get("else_steps"))
+        for slug, wf in self.cw._DEFAULT_WORKFLOWS.items():
+            for st in walk(wf.get("steps")):
+                if any(k.startswith("expect") for k in st):
+                    with self.subTest(slug=slug, note=st.get("note")):
+                        self.assertEqual(st.get("template"), "menu/main_menu_tpl")
+        prestige = [st for st in walk(self.cw._DEFAULT_WORKFLOWS["prestige"]["steps"]) if "expect" in st]
+        self.assertEqual([st["note"] for st in prestige], ["open the main menu"])
 
     def test_deep_delve_has_no_hand_written_retry_branch(self):
         steps = self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
