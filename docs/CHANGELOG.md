@@ -147,6 +147,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   CPU cost (+12 ms per check offline), and false hits on floors or events
   the set does not cover (Deepsea, Beach, event tabs with gold pickups).
 
+## 2026-12-05
+
+### Deep Delve: retry a dropped main-menu tap (02:50)
+- First diagnosis from a flight-recorder incident bundle
+  (`20261205_010408563_auto_wf_contracts_delve_step3_click_template`): the
+  main-menu tap at 01:04:07 came right after a Grainbow run, the frame 1.1 s
+  later still showed the mine with the bomb panel, so step 3 (Contracts tile)
+  failed and the run aborted. The tile step is now optional and an `if
+  last_step_failed` branch taps the main menu once more before requiring the
+  tile. Verified: workflow definitions validate, full suites. Unverified live.
+
 ## 2026-12-04
 
 ### Morning report (branch `exp/morning-report`, experiment branch, not deployed)

@@ -228,8 +228,18 @@ WORKFLOWS = {
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
             {'type': 'click_template', 'note': 'open the main menu', 'template': 'menu/main_menu_tpl',
              'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
+            # 2026-12-05 01:04 (incident bundle): the main-menu tap right after a
+            # Grainbow run was dropped and the step aborted; tap it once more.
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+             'note': 'the main menu did not open: tap it once more',
+             'branches': [{'condition': {'kind': 'last_step_failed'}, 'steps': [
+                 {'type': 'click_template', 'note': 'open the main menu (again)', 'template': 'menu/main_menu_tpl',
+                  'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 1.2},
+                 {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+             ]}]},
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
