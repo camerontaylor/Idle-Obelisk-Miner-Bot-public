@@ -138,7 +138,9 @@ class TargetFlowTest(unittest.TestCase):
                 targets._charges.update({"plenty": 1029})
             targets._charges.setdefault("transmuter", 200)
 
-        with mock.patch.object(targets, "_read_charges", side_effect=read):
+        page = {"met": [False, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
+        with mock.patch.object(targets, "_read_charges", side_effect=read), \
+                mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, lambda m: None, self.CFG)
         self.assertEqual(len(reads), 3)
         self.assertTrue(targets._armed, r)            # 1229 >= 1200 once both are read: armed
@@ -196,6 +198,21 @@ class TargetFlowTest(unittest.TestCase):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
         self.assertIn("climbing", r)
         self.assertIsNone(state.target_floor)
+
+    def test_failed_page_check_releases(self):
+        """21:48: a missed row kept the target armed; it farmed and held the floor."""
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        logs = []
+        with mock.patch.object(targets, "check_page", return_value=("row not found on the page", None, False)):
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, logs.append, self.CFG)
+        self.assertEqual(r, "row not found on the page")
+        self.assertFalse(targets.holding_prestige())
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+        self.assertIsNone(state.target_floor)
+        with mock.patch.object(targets, "check_page") as check:
+            r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, logs.append, self.CFG)
+        check.assert_not_called()
+        self.assertIn("next look in", r)
 
     def test_non_bar_cost_short_releases(self):
         cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")

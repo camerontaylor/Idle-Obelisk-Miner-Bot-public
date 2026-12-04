@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Targets: a failed page check releases the target (22:00)
+- Owner asked whether star tracking during the buff was off. It was blocked:
+  21:48:34 the Beach target's page check missed its row, which left the
+  target armed; it farmed floor 50 from 21:49:56 and star parking logged
+  "paused for a targeted upgrade" until a good check at 21:54:03 found
+  veins short and released it.
+- Now any failed page check (row not found, page did not open) releases the
+  target and waits check_every_s, like a short veins/gems cost.
+
 ### Floor tracking: contract jumps, restored floors, audit "behind", floor_confirm step
 - First audit evening (20:04-21:41, 13 panel checks): 4 of 7 exact values
   right. Two wrong ones were restored floors after a bot restart (63 ->

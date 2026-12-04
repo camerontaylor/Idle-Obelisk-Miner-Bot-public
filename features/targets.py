@@ -463,6 +463,12 @@ def tick(screen, tap, sleep, log, cfg):
         if row is None:
             if result == "row not found on the page":
                 log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")
+            # 2026-12-04 21:48: a missed row left the target armed, so it went
+            # farming and held the floor (star parking paused) until the next
+            # good check. Release and look again after check_every_s.
+            release(log, f"{name}: page check failed ({result})")
+            _armed = False
+            _blocked_until[name] = time.time() + cfg["check_every_s"]
             return result
         met = row["met"]
         blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]
