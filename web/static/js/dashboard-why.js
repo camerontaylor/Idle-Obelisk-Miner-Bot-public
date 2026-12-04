@@ -39,11 +39,21 @@ function renderWhy(data) {
     ? `<div class="why-differs">shadow differs: ${(data.differs || []).map(esc).join('; ')}</div>` : '';
   const notes = (data.notes || []).length
     ? `<div class="dim">${(data.notes || []).map(esc).join('; ')}</div>` : '';
-  const because = `<ul class="why-because">${(d.because || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul>`;
+  /* Active intents (floor holds): owner, what it claims, time left or "no expiry" */
+  const nowS = Date.now() / 1000;
+  const chips = (data.intents || []).filter(i => i.expires === null || i.expires === undefined || i.expires > nowS)
+    .map(i => {
+      const left = (i.expires === null || i.expires === undefined) ? 'no expiry' : `${_whyAge(i.expires - nowS)} left`;
+      const floor = (i.floor === null || i.floor === undefined) ? 'this floor' : `floor ${i.floor}`;
+      const owner = i.owner === d.floor_owner ? ' why-chip-owner' : '';
+      return `<span class="why-chip${owner}" title="${esc(i.why || '')}">${esc(i.owner)} · ${esc(floor)} · ${esc(left)}</span>`;
+    }).join('');
+  const intents = `<div class="why-chips">${chips || '<span class="dim">no holds: floor Auto is free</span>'}</div>`;
+  const because =`<ul class="why-because">${(d.because || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul>`;
   const rows = Object.entries(data.beliefs || {}).map(([k, b]) =>
     `<tr><td>${esc(k)}</td><td class="${b.exact ? '' : 'guess'}">${esc(_whyVal(b.value))}</td>`
     + `<td class="dim">${esc(_whyAge(b.age_s))}</td><td class="dim">${esc(b.source)}</td></tr>`).join('');
-  el.innerHTML = `<div class="why-head">${head}</div><div class="dim">${when}</div>${differs}${notes}`
+  el.innerHTML = `<div class="why-head">${head}</div>${intents}<div class="dim">${when}</div>${differs}${notes}`
     + because + `<table class="why-beliefs"><tbody>${rows}</tbody></table>`;
 }
 

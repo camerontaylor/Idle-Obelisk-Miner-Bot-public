@@ -22,14 +22,16 @@ CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 10
 def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, transmuter=None, mega=None,
          infinity=None, star=False, parked=None, target_floor=None, target_hold="", hold_until=0.0,
          drone_mode=None, rainbow=0.0, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
-         release_until=0.0, trip=False, paused=False, stale_counts=False):
+         release_until=0.0, trip=False, paused=False, stale_counts=False, slot=None, memory=None):
     """Beliefs as features.beliefs.snapshot() returns them."""
     wf = dict(wf or {})
     b = {
         "floor": Belief(floor, "detect_floor:banner" if exact else "detect_floor:look stale", NOW - 5,
                         exact and floor is not None),
         "floor_guess": Belief(floor if exact else guess, "guess", NOW - 60, exact and floor is not None),
-        "applied": Belief(applied, "floors._applied (memory)", NOW - 60),
+        "applied": (Belief(slot, "auto-fire slot (screen)", NOW - 1, True) if slot is not None
+                    else Belief(applied, "floors._applied (memory)", NOW - 60)),
+        "applied_memory": Belief(memory if slot is not None else applied, "floors._applied", None, False),
         "star_floor_active": Belief(star, "state", NOW), "parked_floor": Belief(parked, "move", NOW),
         "target_floor": Belief(target_floor, "state", NOW), "target_hold": Belief(target_hold, "state", NOW),
         "floor_hold_until": Belief(hold_until, "state", hold_until or None),
@@ -142,7 +144,7 @@ CASES = [
                                                                  "chain": None}),
     ("paused rainbow floor keeps the pause", dict(floor=40, drone_mode="grainbow", rainbow=12.0,
                                                   wf={"grainbow_fire": True}),
-     {"drone_mode": None, "floor_owner": "grainbow", "floor_guard": "on", "desired_floor": 40}),
+     {"drone_mode": None, "floor_owner": "grainbow", "floor_guard": "suspended", "desired_floor": 40}),
     # --- test_targets: farming owns the floor, star chase paused
     ("target farms", dict(floor=40, exp=500, target_floor=40, target_hold="Gild", plenty=500, transmuter=800),
      {"floor_owner": "target", "desired_floor": 40, "floor_guard": "suspended", "autofire": "transmuter"}),
@@ -217,6 +219,75 @@ class DecideTableTest(unittest.TestCase):
         self.assertEqual(later.floor_owner, "star")
         self.assertTrue(any("contract expired" in line or "intent contract expired" in line
                             for line in later.because), later.because)
+
+
+class JournalFindingsTest(unittest.TestCase):
+    """Fixes from the first live shadow journal (2026-12-05, 322 checks)."""
+
+    def test_every_owner_maps_to_its_guard(self):
+        cases = {
+            "smart_craft": dict(floor=12, trip=True),
+            "target": dict(floor=40, target_floor=40, target_hold="G"),
+            "grainbow": dict(floor=40, drone_mode="grainbow", rainbow=5.0),
+            "contract": dict(floor=10, hold_until=NOW + 30),
+            "star": dict(floor=22, star=True, parked=22),
+            "floor_auto": dict(floor=12),
+        }
+        for owner, kwargs in cases.items():
+            with self.subTest(owner):
+                d = run(make(**kwargs))
+                self.assertEqual(d.floor_owner, owner)
+                held = owner != "floor_auto"
+                self.assertEqual(d.floor_guard, "suspended" if held else "on")
+                self.assertEqual(d.desired_floor == arbiter.FREE, not held)
+        d = run(make(floor=None, exact=False, guess=30, drone_mode="rainbow", rainbow=5.0))
+        self.assertEqual((d.floor_owner, d.desired_floor, d.floor_guard), ("grainbow", arbiter.HOLD, "suspended"))
+
+    def test_restart_keeps_the_bomb_on_the_slot(self):
+        """02:40:05: after a restart (no memory) the slot showed Mega; legacy
+        switched to Infinity (more charges), the arbiter keeps Mega."""
+        d = run(make(floor=64, slot="mega", memory=None, mega=1332, infinity=1435))
+        self.assertEqual(d.autofire, "mega")
+        text = " | ".join(d.because)
+        self.assertIn("hysteresis seeded from the slot: mega is firing (memory: empty, e.g. after a restart)", text)
+        self.assertIn("no needless switch to infinity", text)
+        d = run(make(floor=64, mega=1332, infinity=1435))                  # nothing known applied
+        self.assertEqual(d.autofire, "infinity")
+
+    def test_drone_switch_settles_before_it_counts(self):
+        d = run(make(floor=20, wf={"grainbow_fire": True}))
+        self.assertEqual(d.drone_mode, "grainbow")
+        trace = {"drone": "grainbow", "drone_set_ts": NOW - 1}
+        self.assertEqual(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0], [])
+        trace["drone_set_ts"] = NOW - 10
+        self.assertEqual(len(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0]), 1)
+        del trace["drone_set_ts"]
+        self.assertEqual(len(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0]), 1)
+
+    def test_contract_vs_star_is_one_constant(self):
+        b = make(floor=10, star=True, parked=22, hold_until=NOW + 30)
+        d = run(b)
+        self.assertEqual((d.floor_owner, d.star_move), ("contract", "blocked"))
+        self.assertTrue(any("owner decision pending" in line for line in d.because))
+        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", False):
+            d = run(b)
+        self.assertEqual((d.floor_owner, d.star_move), ("star", "allowed"))
+
+    def test_journal_summary_tool(self):
+        from tools import arbiter_journal as aj
+        self.assertEqual(aj.kind_of("autofire legacy=infinity arbiter=mega"), "autofire")
+        self.assertEqual(aj.kind_of("drone state shows golden, both want rainbow"), "drone state")
+        self.assertEqual(aj.kind_of("star move legacy='moved to floor 36' arbiter=blocked (contract)"), "star move")
+        self.assertEqual(aj.kind_of("floor guard legacy=suspended (x) arbiter=on"), "floor guard")
+        recs = [{"time": "t1", "stage": "exp_autofire", "differs": ["autofire legacy=a arbiter=b"],
+                 "decision": {"because": ["x"]}},
+                {"time": "t2", "stage": "exp_autofire", "differs": []},
+                {"time": "t3", "stage": "star_floor", "differs": ["autofire legacy=c arbiter=d"]}]
+        out = aj.summarise(recs)
+        self.assertEqual((out["checks"], out["differing"]), (3, 2))
+        self.assertEqual(out["kinds"]["autofire"]["count"], 2)
+        self.assertEqual((out["kinds"]["autofire"]["first"], out["kinds"]["autofire"]["last"]), ("t1", "t3"))
+        self.assertEqual(aj.summarise(recs, stage="star_floor")["checks"], 1)
 
 
 class LegacyAgreementTest(unittest.TestCase):

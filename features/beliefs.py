@@ -101,8 +101,12 @@ def floor_beliefs(r):
     slot, slot_ts = trace.get("slot"), trace.get("slot_ts") or 0.0
     if r.slot_from_screen and slot is not None and now - slot_ts <= SLOT_FRESH_S:
         out["applied"] = Belief(slot, "auto-fire slot (screen)", slot_ts, True)
+        # What legacy's hysteresis started from in that check (None after a restart).
+        out["applied_memory"] = Belief(trace.get("applied_before"), "floors._applied before the check",
+                                       slot_ts, False)
     else:
         out["applied"] = r.memory("applied", floors._applied, "floors._applied", exact=False)
+        out["applied_memory"] = Belief(floors._applied, "floors._applied", None, False)
     if cur is not None and not stale:
         guess = Belief(cur, out["floor"].source, ts, True)
     elif _get("star_floor_active", False) and parked:

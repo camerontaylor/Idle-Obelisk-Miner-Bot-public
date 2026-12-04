@@ -694,6 +694,13 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   contract hold (legacy star step does not read `floor_hold_until`; the
   contract jump is skipped while parked, so only a fresh buff during a hold
   can trigger it: unconfirmed).
+- First live journal (2026-12-05, `exp/arbiter-2`): a Grainbow hold now
+  suspends the floor guard (every owner but floor Auto does); after a
+  restart the slot on screen seeds the hysteresis (legacy, without memory,
+  picks by charges and switches needlessly); drone-state mismatches within
+  `DRONE_SETTLE_S` (5 s) of a switch are ignored; contract vs star is
+  `CONTRACT_HOLD_BEATS_STAR` (owner decision pending). Summarise a journal
+  with `python tools/arbiter_journal.py temp/decisions.jsonl`.
 - Evaluation: run the branch for a night, then count `differs` per field in
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
   after the differences are understood should the arbiter take over one

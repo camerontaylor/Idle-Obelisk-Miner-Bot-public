@@ -37,8 +37,24 @@ from dataclasses import asdict, dataclass, field
 from features import bomb_policy as bp
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
-PRIORITY = ("target", "grainbow", "contract", "star")   # floor owners, highest first
-GUARD_SUSPENDERS = ("smart_craft", "target", "contract", "star")
+# OWNER DECISION PENDING (2026-12-05): a contract floor hold outranks a star
+# chase (the star step may not move the miner off a contract floor during
+# its hold_floor_s). The live journal shows legacy doing the opposite (star
+# moves during a hold, 6x on 2026-12-04/05). Flip this one constant when the
+# owner decides the other way.
+CONTRACT_HOLD_BEATS_STAR = True
+
+
+def priority():
+    """Floor owners, highest first (a Smart Craft trip comes before all)."""
+    return ("target", "grainbow") + (("contract", "star") if CONTRACT_HOLD_BEATS_STAR else ("star", "contract"))
+
+
+PRIORITY = priority()   # as shipped; decide() reads priority() so the constant alone flips it
+# Every owner except floor Auto holds the floor, so the floor Auto guard must
+# not switch Auto back on (it would descend away): a Grainbow-held rainbow
+# floor too (2026-12-05 journal: owner grainbow with the guard on).
+GUARD_SUSPENDERS = ("smart_craft", "target", "grainbow", "contract", "star")
 STAR_BLOCKERS = ("smart_craft", "target", "grainbow", "contract")
 GRAINBOW_HOLD_S = 120.0   # a paused rainbow floor holds the floor this long after the rainbow
                           # started (floors.GRAINBOW_MAX_S 60 s run plus the queue to start it)
@@ -143,7 +159,7 @@ def decide(beliefs, intents, now):
         d.floor_owner, d.desired_floor = "smart_craft", HOLD
         why.append("Smart Craft floor trip moves the miner")
     else:
-        for owner in PRIORITY:
+        for owner in priority():
             claim = next((i for i in live if i.owner == owner), None)
             if claim:
                 d.floor_owner = owner
@@ -160,15 +176,25 @@ def decide(beliefs, intents, now):
         suspended = True
         why.append("Pause after current: floor guard idle")
     d.floor_guard = "suspended" if suspended else "on"
-    if d.floor_owner in STAR_BLOCKERS or armed:
+    if d.floor_owner == "contract" and any(i.owner == "star" for i in live):
+        why.append("contract hold outranks the star chase (CONTRACT_HOLD_BEATS_STAR; owner decision pending)")
+    blockers = STAR_BLOCKERS if CONTRACT_HOLD_BEATS_STAR else tuple(o for o in STAR_BLOCKERS if o != "contract")
+    if d.floor_owner in blockers or armed:
         d.star_move = "blocked"
         why.append(f"star chase may not move the miner ({'target armed' if armed else d.floor_owner})")
 
     # ---- auto-fire, Chain, drone pause
     applied_b = beliefs.get("applied")
     applied = applied_b.value if applied_b else None
+    memory = _v(beliefs, "applied_memory")
     if applied_b is not None and not applied_b.exact and applied is not None:
         why.append(f"applied bomb {applied} from memory ({applied_b.source}), slot not seen")
+    elif applied_b is not None and applied_b.exact and applied != memory:
+        # Hysteresis is seeded from the screen: after a restart the memory is
+        # empty and the slot tells what is firing (2026-12-05: Mega on the
+        # slot, legacy without memory switched to Infinity for more charges).
+        why.append(f"hysteresis seeded from the slot: {applied} is firing (memory: {memory or 'empty'}"
+                   + (", e.g. after a restart" if memory is None else "") + ")")
     early = {n: _fresh(beliefs, f"bombs.{n}") for n in EARLY}
     destruct = {n: _fresh(beliefs, f"bombs.{n}") for n in DESTRUCT}
     exp_count = _fresh(beliefs, "bombs.exp")
@@ -224,7 +250,13 @@ def decide(beliefs, intents, now):
             why.append(f"hunting unknown: keep {applied}")
     if want == "destruct":
         want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
-        why.append(f"destructive bomb: {want} (charges {destruct})")
+        if want == applied and applied in DESTRUCT:
+            best = max(DESTRUCT, key=lambda n: destruct[n] if destruct[n] is not None else -1)
+            why.append(f"destructive bomb: keep {want} while >= {cfg['destruct_min']} charges"
+                       + (f", no needless switch to {best}" if best != want and destruct[best] is not None else "")
+                       + f" (charges {destruct})")
+        else:
+            why.append(f"destructive bomb: {want} (charges {destruct})")
     if not exact and not farming and want is not None and want != "off" and not _same_slot(want, applied):
         keep = applied if applied not in (None, "pulse") else None
         why.append(f"owner rule: {want} on a guessed floor refused, keep {keep or 'as is'}")
@@ -257,20 +289,27 @@ def _norm(want, applied):
     return applied if want == "early" and applied in EARLY else want
 
 
-def compare(decision, trace, blocked, applied, observed_drone=None):
+DRONE_SETTLE_S = 5.0   # after a pause-mode switch the observed mode lags (star worker frames)
+
+
+def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     """(effect differences, owner-only differences) between the arbiter and
     legacy. Only the fields legacy evaluated in this check are compared.
     `observed_drone`: the pause mode the game showed after the legacy check;
     a mode both sides want but the game does not show is a difference too
-    (the switch did not take)."""
+    (the switch did not take), except within DRONE_SETTLE_S of a switch
+    legacy made (2026-12-05 journal: "shows golden, both want rainbow" right
+    after the switch, 3x)."""
     diffs = []
+    switched = trace.get("drone_set_ts")
+    settling = switched is not None and (time.time() if now is None else now) - switched < DRONE_SETTLE_S
     if "autofire" in trace and _norm(trace["autofire"], applied) != _norm(decision.autofire, applied):
         diffs.append(f"autofire legacy={trace['autofire']} arbiter={decision.autofire}")
     for key, mine in (("chain", decision.chain), ("drone", decision.drone_mode)):
         if key in trace and trace[key] != mine:
             diffs.append(f"{key} legacy={trace[key]} arbiter={mine}")
     if trace.get("drone") is not None and trace.get("drone") == decision.drone_mode \
-            and observed_drone is not None and observed_drone != decision.drone_mode:
+            and observed_drone is not None and observed_drone != decision.drone_mode and not settling:
         diffs.append(f"drone state shows {observed_drone}, both want {decision.drone_mode}")
     if blocked is not None:
         legacy_guard = "suspended" if blocked else "on"
@@ -372,6 +411,8 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         snap = bl.snapshot(now, step, memory_from=pre, slot_from_screen=True)
         if "slot" not in trace and pre and "applied" in pre:
             snap["applied"] = pre["applied"]     # no slot read this check: what the check started from
+            if "applied_memory" in pre:
+                snap["applied_memory"] = pre["applied_memory"]
         intents = intents_from(snap, now)
         decision = decide(snap, intents, now)
         try:
@@ -379,7 +420,7 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         except Exception:
             blocked = None
         applied = _v(snap, "applied")
-        diffs, notes = compare(decision, trace, blocked, applied, _v(snap, "drone_mode"))
+        diffs, notes = compare(decision, trace, blocked, applied, _v(snap, "drone_mode"), now=now)
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}

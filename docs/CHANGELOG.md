@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Arbiter shadow: fixes from the first live journal (branch `exp/arbiter-2`, not deployed)
+- Problem: the first 322 shadow checks (2026-12-04 23:53 to 2026-12-05
+  02:41) showed four kinds of difference: floor guard x6, star move during
+  a contract hold x6, drone state x3, auto-fire x1.
+- Change (arbiter only, no legacy behaviour change): a Grainbow-held floor
+  now suspends the floor Auto guard like every other owner (only floor Auto
+  leaves it on); after a restart the hysteresis is seeded from the
+  auto-fire slot on screen and the reasons say so (journal 02:40: Mega on
+  the slot, legacy without memory switched to Infinity; the arbiter keeps
+  Mega while it has charges); a drone-state mismatch within 5 s of a
+  pause-mode switch is not a difference (`floors.last_trace["drone_set_ts"]`,
+  record only); contract hold vs star chase is one named constant,
+  `arbiter.CONTRACT_HOLD_BEATS_STAR` (contract first, owner decision
+  pending); the "Why?" card shows the active holds as chips (owner, floor,
+  time left or no expiry); new `tools/arbiter_journal.py` summarises the
+  journal by kind with first/last time and an example.
+- Verified: `tests/test_arbiter.py` (`JournalFindingsTest`), full Python
+  suite and the JavaScript tests; the tool on the live journal copy.
+- Unverified live. The star-move difference stays until the owner decides.
+
 ### Incident viewer (experiment branch, not deployed)
 - Problem: flight-recorder bundles could only be read by hand from
   `temp/incidents/`.

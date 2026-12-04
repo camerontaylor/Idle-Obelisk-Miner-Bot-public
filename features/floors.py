@@ -544,6 +544,7 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
             last_trace["drone"] = None
             log("[GRAINBOW] rainbow floor on screen -> pause mode left on for the Grainbow run")
             return
+    last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
     log(f"[GRAINBOW] drone pause mode {mode} -> {want} ({'grainbow hunting' if hunting else 'not hunting'})"
         + ("" if ok else " NOT confirmed"))

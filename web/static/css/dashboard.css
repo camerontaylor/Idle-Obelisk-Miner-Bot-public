@@ -550,3 +550,6 @@ header::after{
 #inc-log{position:relative;flex:1 1 280px;height:420px;overflow:auto;font-family:monospace;font-size:.6rem;border:1px solid var(--border);border-radius:6px;background:var(--bg);padding:4px}
 .inc-line{white-space:pre-wrap;word-break:break-word;padding:1px 3px;color:var(--text-dim)}
 .inc-line.inc-hot{background:rgba(255,200,0,.18);color:var(--text-hi)}
+.why-chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
+.why-chip{font-size:.62rem;padding:1px 7px;border-radius:10px;border:1px solid var(--border);background:var(--bg-card2);color:var(--text)}
+.why-chip-owner{border-color:#f59e0b;color:var(--text-hi)}
