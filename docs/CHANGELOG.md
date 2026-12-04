@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: five screenshots per instance (21:30)
+- Owner: collect before/after shots to see the collected resources (top
+  right panel) and whether the Transmuter applied (bars after the clear, its
+  markers on the rocks). Saved in temp/grainbow/<stamp>_<stage>.png:
+  1_detect, 2_transmuter_off (right after the Transmuter's 0.6 s, before
+  Plenty fires), 3_plenty_off, 4_after (1.5 s after the rainbow is gone),
+  5_after (4 s after). 300 files kept. 21:01:30 instance already showed one
+  charge each spent (Plenty 1394 -> 1393, Transmuter 1033 -> 1032).
+
 ### Grainbow detection: persistence instead of stillness; guards (21:05)
 - Owner: detection failed on floor 59 (animated snow) and after something
   moved it (the freebie bug). Log 20:49-20:51: floor 59 paused and rainbow

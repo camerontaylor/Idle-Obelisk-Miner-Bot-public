@@ -189,7 +189,9 @@ class GrainbowHuntTest(unittest.TestCase):
         for gone, want, n_holds in (([True], "cleared by Plenty", 0),
                                     ([False, False, False, True], "cleared by Infinity + holds", 3)):
             taps, holds, log = [], [], []
-            with mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
+            tmp = tempfile.mkdtemp()
+            with mock.patch.object(floors.s, "TEMP_DIR", Path(tmp)), \
+                    mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
                     mock.patch.object(floors, "_rainbow_gone", side_effect=gone), \
                     mock.patch.object(floors, "_bomb_count", return_value=900), \
                     mock.patch.object(floors, "current_floor", return_value=12), \
@@ -204,6 +206,9 @@ class GrainbowHuntTest(unittest.TestCase):
             self.assertEqual(taps[:7], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
             self.assertEqual(taps[7:], [AF] if n_holds else [])                  # Infinity on only if needed
             self.assertTrue(rec.call_args[0][1].startswith(f"12|{want}|"))
+            stages = sorted(p.name.split("_", 2)[2] for p in (Path(tmp) / "grainbow").glob("*.png"))
+            self.assertEqual(stages, ["1_detect.png", "2_transmuter_off.png", "3_plenty_off.png",
+                                      "4_after.png", "5_after.png"])
 
     def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
         from features import floors
@@ -226,7 +231,8 @@ class GrainbowHuntTest(unittest.TestCase):
     def test_protocol_timeout_releases_the_pause(self):
         from features import floors
         paused = self.frames("paused")[0]
-        with mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
+        with mock.patch.object(floors, "_grainbow_shot"), \
+                mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
                 mock.patch.object(floors, "_rainbow_gone", return_value=False), \
                 mock.patch.object(floors, "_bomb_count", return_value=900), \
                 mock.patch.object(floors, "current_floor", return_value=12), \

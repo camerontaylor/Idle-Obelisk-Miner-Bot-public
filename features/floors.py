@@ -411,6 +411,25 @@ def _rainbow_gone(screen):
     return True
 
 
+GRAINBOW_SHOTS_KEEP = 300   # files in temp/grainbow (5 per instance)
+
+
+def _grainbow_shot(stamp, stage, img):
+    """Save one stage of a Grainbow instance (owner 2026-12-04: the Transmuter
+    markers on the rocks, and the collected-resources panel top right after
+    the clear, show whether the marks applied). Never raises."""
+    if img is None:
+        return
+    try:
+        out = s.TEMP_DIR / "grainbow"
+        out.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(out / f"{stamp}_{stage}.png"), img)
+        for old in sorted(out.glob("2*.png"))[:-GRAINBOW_SHOTS_KEEP]:
+            old.unlink()
+    except Exception:
+        pass
+
+
 def grainbow_mark(screen, tap, sleep, log, hold=None):
     """A drone-paused (Golden) Rainbow floor, owner protocol 2026-12-04:
     Transmuter on auto-fire 0.6 s (Plenty selected meanwhile; the slot only
@@ -430,7 +449,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     if motion is None:   # rainbow in all three frames (motion is only logged: snow, lootbugs)
         return "no rainbow floor on screen"
     floor = current_floor()
+    stamp = time.strftime("%Y%m%d_%H%M%S")
     img = screen()
+    _grainbow_shot(stamp, "1_detect", img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
     if gray is None:
         return "no screenshot"
@@ -450,11 +471,13 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     tap(*AF_BUTTON)                  # Transmuter fires on the off -> on edge
     tap(*AF_BOMBS["plenty"])         # selected during the 0.6 s
     sleep(FARM_PULSE_ON_S)
-    tap(*AF_BUTTON)
+    tap(*AF_BUTTON)                  # Transmuter off
+    _grainbow_shot(stamp, "2_transmuter_off", screen())   # its markers on the rocks
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
     sleep(FARM_PULSE_ON_S)
     tap(*AF_BUTTON)                  # off
+    _grainbow_shot(stamp, "3_plenty_off", screen())
     _applied = "off"
     holds, infinity, outcome = 0, False, ""
     while True:
@@ -480,7 +503,11 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
         outcome = f"timeout, pause mode off for {GRAINBOW_RELEASE_S:.0f}s ({'done' if ok else 'NOT confirmed'})"
     secs = time.time() - started
+    sleep(1.5)                       # the collected-resources panel (top right) updates
     img = screen()
+    _grainbow_shot(stamp, "4_after", img)
+    sleep(2.5)
+    _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, motion {motion} px")
