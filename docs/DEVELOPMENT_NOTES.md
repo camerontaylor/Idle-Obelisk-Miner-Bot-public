@@ -866,10 +866,11 @@ Facts and limits worth knowing:
     unknown (one sat uncollected for at least 20 minutes on 2026-12-03).
   - Notices (2026-12-03): on, but no notice has appeared since; its
     templates come from another setup.
-  - Bomb rotation: `bomb_fire_mode_all` switches a slow/rapid mode back to
-    Fire All before the first bomb (2026-12-05); the live switch has not been
-    seen yet, and a mode icon that matches none of the three still leaves
-    `fire_all_bomb_tpl` missing and aborts the run with the panel open.
+  - Bomb rotation: `bomb_fire_mode_all` (2026-12-05) ran as a no-op in the
+    first post-deploy rotation (01:16:39; the mode was already Fire All) and
+    the rotation completed; the live click that switches slow/rapid back has
+    not been seen yet, and a mode icon that matches none of the three still
+    leaves `fire_all_bomb_tpl` missing and aborts with the panel open.
   - Tune `prestige_check.ratio` with the `[RUN] ... base PP/h` lines (0.08
     is the theoretical optimum; post-prestige overhead is about 30 s).
   - Obelisk fights are not automated: obelisk 29 has 18.5t armor, pickaxe

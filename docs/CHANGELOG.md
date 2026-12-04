@@ -34,9 +34,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   0.277 / rapid 0.333. A simulated mode button reaches Fire All from every
   mode in both cycle orders with at most two taps. 94 tests in
   `test_workflow_safety` and `test_autoplay` pass on saturn.
-- Not yet verified: the guard against the live game (the first rotation
-  after the deploy). The cycle direction of the real button is inferred
-  from the icon, not observed switching.
+- Live: deployed to saturn and restarted at 01:07. The first post-deploy
+  rotation (01:16:39-01:16:58) ran `bomb_fire_mode_all` as a no-op (the owner
+  had already restored Fire All manually at ~01:02), then five Fire All taps
+  (Battery, Gem, Cherry, Battery, D20) and completed. The click path that
+  switches slow/rapid back is covered by the simulated test only; a live
+  mode switch and the real cycle direction have not been observed.
 
 ### Stuck guard (experiment branch `exp/stuck-guard`, not deployed)
 - Problem: nothing noticed a click loop (the same button tapped with no
