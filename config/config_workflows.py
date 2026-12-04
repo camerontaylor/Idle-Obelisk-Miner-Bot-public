@@ -370,10 +370,11 @@ WORKFLOWS = {
             # "Megabomb Damage Mark - 2x > 3x", level 1/7 on 2026-12-04 (6 to buy). Costs
             # (icons pink star, grey, lavender): Twinklestone 663k/2.60m (short; floors
             # 47-48), Sandcasium 12.1m/2.47m and Clamite 23.6m/2.34m (met); the cost grows
-            # per level. Before the vein-bound Gild 3 / Beach so it arms first.
+            # per level. Before the vein-bound Gild 3 / Beach so it arms first. Checked every
+            # 2 min (bars only, they farm fast), 30 s after each purchase.
             {'type': 'target_upgrade', 'name': 'Megabomb Damage Mark', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_megabomb_damage_mark_tpl',
-             'costs': 'Twinklestone,Sandcasium,Clamite', 'purchases': 6, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': 'Twinklestone,Sandcasium,Clamite', 'purchases': 6, 'min_charges': 1700, 'check_every_s': 120},
             # Owner 2026-12-04 13:45: all the World 2 Workshop rows. "Bomb Damage +315% >
             # +350%" 9/24 (15 to buy): Lapis, Quartz, Glacialite (icons blue swirl, pink
             # capsule, blue shard; floors 43-48). "Chance for Transmuter to apply a Bomb of
@@ -382,10 +383,10 @@ WORKFLOWS = {
             # order (INFERRED; floors 51-56), 44.4m / 22.2m / 11.1m.
             {'type': 'target_upgrade', 'name': 'Workshop Bomb Damage', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_bomb_damage_tpl',
-             'costs': 'Lapis,Quartz,Glacialite', 'purchases': 15, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': 'Lapis,Quartz,Glacialite', 'purchases': 15, 'min_charges': 1700, 'check_every_s': 120},
             {'type': 'target_upgrade', 'name': 'Transmuter applies Plenty', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_transmuter_plenty_chance_tpl', 'label_dy': 20,
-             'costs': 'Thunderstone,Crabrock,Hailstone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': 'Thunderstone,Crabrock,Hailstone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 120},
             # Third gild (wiki Construct "Gilded Statue Costs", read 2026-12-03, matches
             # the game's 8960 / 595m / 1400): Virtual veins 8.96k, VR-Demonite bars
             # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:

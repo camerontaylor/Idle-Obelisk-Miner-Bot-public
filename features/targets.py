@@ -74,6 +74,7 @@ LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 _armed = False
 _farm_floor = None     # floor the bot put the miner on
 _last_check = 0.0
+RECHECK_AFTER_BUY_S = 30.0
 _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
@@ -455,6 +456,10 @@ def tick(screen, tap, sleep, log, cfg):
         if done_now and bought(name) >= cfg["purchases"]:
             release(log, f"{name} bought")
             return f"done ({name})"
+        if done_now:
+            # More levels to buy: the bars may already cover the next one
+            # (2026-12-04: Twinklestone rose 1.08m -> 17.3m in 5 min).
+            _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
         if row is None:
             if result == "row not found on the page":
                 log(f"[TARGET] {name}: row not found (maxed, hidden or the template is wrong)")

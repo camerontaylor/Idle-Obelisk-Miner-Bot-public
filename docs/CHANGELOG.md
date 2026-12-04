@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Targets: recheck 30 s after a purchase; Workshop rows every 2 min (owner 13:55)
+- Owner saw the Megabomb row affordable while the target waited. Crops:
+  13:46 Twinklestone 1.08m/3.38m (short, read right), 13:51 17.3m -> bought
+  (2/6). Bars on the farm floor rise fast, so the 5 min page check left the
+  row affordable for minutes. Now the page is looked at again 30 s after a
+  purchase when more are wanted (`RECHECK_AFTER_BUY_S`), and the three
+  World 2 Workshop targets check every 120 s.
+- Live 13:53: cherry toggle green, right toggle running, pause mode off.
+
 ### "Auto bomber consumes cherry stacks" kept off (owner 13:50)
 - Owner: the green "II" button beside the fire-mode button (about
   (525,1332)) must always be green (the auto bomber does not consume Cherry
