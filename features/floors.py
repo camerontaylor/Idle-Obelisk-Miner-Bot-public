@@ -108,6 +108,9 @@ _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
 
 
+DELVE_WORKFLOW = "contracts_delve"
+
+
 def excess():
     """(BOMB_EXCESS, BOMB_EXCESS_RANGE): the owner's "we have excess" count."""
     return int(getattr(s, "BOMB_EXCESS", 1050)), int(getattr(s, "BOMB_EXCESS_RANGE", 100))
@@ -324,10 +327,22 @@ def _early_count():
     return max(known) if known else None
 
 
+def delve_on():
+    """Owner 2026-12-04: the Contracts: Deep Delve workflow is switched on
+    (deep delves while overflowing with resource bombs)."""
+    rt = (getattr(state, "workflows", None) or {}).get(DELVE_WORKFLOW) or {}
+    return bool(rt.get("enabled", False))
+
+
 def _resource_rest(parked, resource_bombs, resource_min, saving):
     """'early' or 'off' for when the Exp Bomb is not wanted."""
     if parked or not resource_bombs:
         return "off"
+    if delve_on() and not saving.startswith("target "):
+        # Deep delve: keep a resource bomb firing while either has charges,
+        # whatever the excess count or a queued target's saving.
+        known = [v for v in _last_early.values() if v is not None]
+        return "off" if known and max(known) == 0 else "early"
     # An armed target owns the charges. A queued one (saving for ...) only
     # needs the bank (min_charges 1700 total); from the excess count on (1050
     # per bomb) the stock is past that and a capped bomb only wastes its
@@ -439,7 +454,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
-                       resource_min=resource_min, saving=saving, prefer_resources=deep_run())
+                       resource_min=resource_min, saving=saving, prefer_resources=deep_run() or delve_on())
     if farming and getattr(s, "BOMB_FARM_PULSE", False):
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
@@ -454,7 +469,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         _last_exp_count = exp_count
     if want is None:
         return "floor or Exp charges unknown"
-    if want == _applied or (want == "early" and _applied in EARLY_BOMBS and not farming):
+    empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
+    if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
+                                          and not empty):
         return "unchanged"
     opened = False
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)

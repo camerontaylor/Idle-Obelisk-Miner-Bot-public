@@ -499,6 +499,31 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
+    def test_delve_keeps_resource_bombs(self):
+        """Contracts: Deep Delve on: Plenty/Transmuter while either has charges, before Exp."""
+        from features import floors
+        floors.reset_after_prestige()
+        on = {"contracts_delve": {"enabled": True}}
+        try:
+            floors._last_early.update(plenty=300, transmuter=200)
+            self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess"), "exp")
+            with mock.patch.object(floors.state, "workflows", on, create=True):
+                self.assertTrue(floors.delve_on())
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                                                    prefer_resources=floors.delve_on()), "early")
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                                                    saving="saving for Beach", prefer_resources=True), "early")
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=0, resource_min="excess",
+                                                    saving="target Gild armed"), "off")
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=0, parked=True,
+                                                    resource_min="excess"), "off")
+                floors._last_early.update(plenty=0, transmuter=0)
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                                                    prefer_resources=True), "exp")     # both empty
+        finally:
+            floors.reset_after_prestige()
+            floors._last_early.clear()
+
     def test_slot_templates(self):
         from features import floors
         gray = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"), cv2.IMREAD_GRAYSCALE)

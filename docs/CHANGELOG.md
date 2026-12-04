@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Contracts: Deep Delve workflow (18:10)
+- Owner request: a contracts-only workflow for deep delves while the
+  resource bombs overflow. `contracts_delve` (every 90 s, off by default):
+  Menu -> Contracts -> Complete -> the current contract's floor button
+  (skipped while parked for the Auto-catch buff or farming a target,
+  `floor_free`) -> close. It buys nothing.
+- While it is on, `floors.delve_on()` makes the floor manager keep Plenty or
+  the Transmuter on auto-fire while either has charges, ahead of the Exp
+  Bomb, ignoring BOMB_EXCESS and a queued target's saving (an armed target
+  and star-floor parking still switch them off); an empty resource bomb on
+  auto-fire is swapped for the other.
+- Verified: 573 Python tests (new `test_delve_keeps_resource_bombs`),
+  `load_workflow_definitions()` accepts it. Switched on live by the owner's
+  request; first live runs: see below once logged.
+
 ### Event collection: snowflake analysis cached per frame, field crop (17:45)
 - First live run of the change above (17:38): `26 hold(s) on 22 slot(s)
   ... 23.6s, 21 slot(s) occupied on arrival ... 3 snowflake tap(s) (blue 2,
