@@ -20,6 +20,28 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 | Run state | `temp/run_tracker.json` (current prestige run: start, best level, level-ups) |
 | Workflow Auto toggles | `temp/workflow_auto.json` (dashboard per-workflow Auto, kept across restarts since 2026-12-04; without an entry a workflow starts at its `enabled_default`) |
 
+### Remote viewing (2026-12-04)
+
+- Dashboard over Tailscale: `http://<saturn tailnet address>:6001` (card
+  "Last Screenshot" shows the newest bot frame). Tailscale peers are trusted
+  like the LAN (`web/security.py`).
+- Live view and control in a browser: ws-scrcpy (NetrisTV/ws-scrcpy, clone in
+  `~/apps/ws-scrcpy`, built with mise node 24; `node-pty` rebuilt with
+  `npm rebuild node-pty`). Local patch: `server.listen(port, "127.0.0.1", ...)`
+  in `src/server/services/HttpServer.ts`, so it is not on the LAN; exposed to
+  the tailnet only by `tailscale serve --bg --http 8000 http://127.0.0.1:8000`
+  -> `http://saturn.<tailnet>.ts.net:8000/`. launchd agent
+  `~/Library/LaunchAgents/local.ws-scrcpy.plist` (log
+  `~/apps/ws-scrcpy/ws-scrcpy.log`); stop with `launchctl bootout
+  gui/$(id -u)/local.ws-scrcpy` and `tailscale serve --http=8000 off`. It
+  uses saturn's adb server (port 5037) and starts its own scrcpy server on
+  every listed device, also a phone attached by wireless debugging. Taps
+  from the viewer reach the game while the bot plays.
+- From a Linux machine: scrcpy through an SSH tunnel to saturn's adb server
+  (quaoar: `~/bin/saturn-scrcpy`). Never let a remote client run
+  `adb kill-server` or use a mismatched adb version against the tunnel: it
+  stops saturn's adb server and with it the bot.
+
 ### Restarting safely
 
 `obelisk-bot` (infra repo) since 2026-12-03:

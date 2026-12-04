@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### ws-scrcpy on saturn, tailnet only (owner 17:20)
+- ws-scrcpy (browser scrcpy) set up outside the repo, see AUTOPLAY.md
+  "Remote viewing": localhost-only bind patched in, `tailscale serve` on
+  tailnet port 8000, launchd agent. Verified: 200 from atlas over the tailnet,
+  connection refused on the LAN address. Viewer use not tried yet.
+
 ### Dashboard over Tailscale (owner 17:10)
 - `web/security.py` treated only loopback, link-local and private addresses
   as trusted; Tailscale's 100.64.0.0/10 is neither private nor global in
