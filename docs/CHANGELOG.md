@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Verified taps (experiment branch, not deployed)
+- Problem: the game sometimes drops a tap; the next step then runs on the
+  wrong screen and aborts (Deep Delve incident 01:04). Fixed so far by a
+  hand-written retry branch in `contracts_delve`.
+- Change (branch `exp/verified-taps`): optional `expect` on `click_template`
+  and `tap_xy` (a condition or `"changed"`, plus `expect_roi`,
+  `expect_timeout_s`, `expect_retries`); unmet -> re-tap (re-locating the
+  template), then the step fails and an automatic incident bundle is
+  requested. Validation and editor fields. The Deep Delve branch is replaced
+  by `expect` on its main-menu step; `craft_and_buy`, `contracts_buy` and
+  `prestige` main-menu steps get the same. Details in RELIABILITY "Verified
+  Taps" and DEVELOPMENT_NOTES "Verified taps".
+- Verified: `tests/test_verified_taps.py`, the editor case in
+  `tests/test_dashboard_workflow_conditions.cjs` and both full suites.
+  Not run in game. A saved `config/user_workflows.json` keeps its own steps
+  (the built-in changes only apply without one, or after copying them in).
+
 ### Arbiter shadow: fixes from the first live journal (branch `exp/arbiter-2`, not deployed)
 - Problem: the first 322 shadow checks (2026-12-04 23:53 to 2026-12-05
   02:41) showed four kinds of difference: floor guard x6, star move during

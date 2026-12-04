@@ -824,6 +824,52 @@ Experiment on top of `saturn-autoplay`; the live bot does not run it.
   and On Error (blank values are not saved). Tests:
   `tests/test_dashboard_workflow_conditions.cjs`.
 
+## Verified taps (branch `exp/verified-taps`, 2026-12-05, not deployed)
+
+Experiment on top of `saturn-autoplay` 337562a; the live bot does not run it.
+Behaviour and fields: [RELIABILITY.md](RELIABILITY.md) "Verified Taps".
+
+- **Why.** Incident bundle
+  `temp/incidents/20261205_010408563_auto_wf_contracts_delve_step3_click_template`
+  (saturn): the main-menu tap was sent, the game dropped it (screen unchanged
+  1.1 s later) and the Contracts tile step aborted on the mine. Commit 337562a
+  fixed it with a hand-written branch (Contracts tile optional, then
+  `if last_step_failed` -> main menu again -> tile).
+- **Built-in workflows using `expect`** (helper `_menu_open` in
+  `config/config_workflows.py`): the main-menu step expects
+  `template_visible` of the tile the very next step taps (same template and
+  ROI, threshold 0.9), timeout 2 s, one retry, `sleep_after` 0.4 (was 0.9;
+  the poll waits at least 0.3 s plus one capture first):
+  `craft_and_buy` (open the main menu -> Craft tile; back to the main menu ->
+  Upgrades tile), `contracts_buy` (-> Contracts tile), `contracts_delve`
+  (-> Contracts tile; replaces the hand-written branch, same behaviour: one
+  more main-menu tap, then the tile step is required) and `prestige` (called
+  by `auto_prestige`, -> Prestige tile). Safe because the next step is a
+  required tap of that same tile: when the tile shows, nothing changes; when
+  it does not, the run failed there before anyway.
+- **Not given `expect`:** the inactive drone/rotation workflows and
+  `level_up_early_game` (old editor-made steps, threshold 0.8, some with
+  `use_prev_screenshot`), the "close a menu left open" steps (optional by
+  design, nothing to expect), bomb panel selects (`verify_selected` already
+  re-taps), and `tap_xy`/`tap_roi` repeats such as craft_and_buy's count=20
+  Buy (no visible confirmation).
+- **Pitfalls.** `"changed"` on the full screen is weak on the mine, which
+  animates (ores, sparkles): give an `expect_roi` over what the tap opens.
+  An expectation must look at fresh frames: `use_prev_screenshot` inside it
+  is rejected by validation. A retry tap of a toggle button after a slow but
+  taken tap would undo it (whether the main-menu button closes an open menu
+  is not checked; inference). The 2 s timeout is more than twice the old
+  fixed 0.9 s wait, so this needs a menu slower than ever seen; the run then
+  fails at the tile step as it did before.
+- **Tests:** `tests/test_verified_taps.py` (dropped tap then taken,
+  retry count, failure -> incident, optional, on_error, template gone,
+  `"changed"` with ROI and without frames, cancel, tap_xy count, validation,
+  built-in steps and the Deep Delve behaviour) and the editor case in
+  `tests/test_dashboard_workflow_conditions.cjs`. Editor: Expect is a text
+  field taking `changed` or one JSON condition; invalid input blocks Save.
+- **Unverified:** nothing ran in game; the poll interval and timeout are
+  not measured against real menu animation times.
+
 ## Morning report (branch `exp/morning-report`, 2026-12-05, not deployed)
 
 Read-only summary of the last N hours from files the bot already writes:

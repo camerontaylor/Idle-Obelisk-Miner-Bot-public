@@ -177,15 +177,24 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
     count, interval = _wf_count(step)
     cnote = f" count={count} interval={interval}s" if count > 1 else ""
     _log_step(f"[WF] tap_xy ({x},{y}) jitter=+/-{j}px{hold_note}{cnote}", wf)
-    for i in range(count):
-        if i > 0:
-            _interruptible_sleep(interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
-                return False
-        if not _step_tap(i, x, y, jitter=j, hold_ms=hold_ms, name=f"tap_xy({x},{y})"):
-            _log_step("[WF] tap_xy tap failed", wf)
+    spec = _expect_spec(step)
+    baseline = _expect_baseline(spec, None)
+    label = f"tap_xy({x},{y})"
+    attempt = 0
+    while True:
+        if not _tap_sequence(label, x, y, count, interval, j, hold_ms):
+            if not _cancelled():
+                _log_step("[WF] tap_xy tap failed", wf)
             return False
-    return True
+        if spec is None or _expect_wait(spec, baseline, wf):
+            return True
+        if _cancelled():
+            return False
+        if attempt >= spec["retries"]:
+            return _expect_failed(spec, label, attempt + 1, False, wf)
+        attempt += 1
+        _log_step(f"[WF] tap not taken: retry {attempt}/{spec['retries']} {label} "
+                  f"(expect {_describe_expect(spec)})", wf)
 
 
 def _step_swipe(step: dict, wf: dict) -> bool:
@@ -248,6 +257,126 @@ def _wf_screen(force: bool = False):
     return img
 
 
+# ------------------------------------------------------------
+#  Verified taps: optional `expect` on click_template / tap_xy
+# ------------------------------------------------------------
+# A tap the game drops (screen unchanged a second later) used to send the
+# next step to the wrong screen (incident 2026-12-05 01:04, contracts_delve).
+# With `expect` the step checks after its taps that they were taken:
+#   "expect": {condition}   any registered condition kind or combinator,
+#                           e.g. {"kind":"template_visible","template":...,"roi":...}
+#   "expect": "changed"     the 18x32 screen signature (core/stuck_guard) of
+#                           `expect_roi` (blank = full screen) differs from the
+#                           frame before the tap by >= STUCK_GUARD_SAME_DIFF
+# Fresh frames (workflow slot) are polled every EXPECT_POLL_S up to
+# `expect_timeout_s` (default 2 s). Unmet: the step taps again (click_template
+# re-locates its template on a fresh frame) up to `expect_retries` times
+# (default 1), logging "[WF] tap not taken: retry". Still unmet: the step
+# fails (click_template `optional` turns that into a functional miss, i.e.
+# last_step_failed; `on_error` applies as for any failure) and an automatic
+# flight-recorder incident is requested (rate limited by the recorder).
+EXPECT_TIMEOUT_S = 2.0
+EXPECT_RETRIES = 1
+EXPECT_POLL_S = 0.3
+
+
+def _expect_spec(step: dict):
+    """The step's expectation settings, or None without `expect`."""
+    expect = step.get("expect")
+    if expect in (None, "", {}):
+        return None
+
+    def num(key, default, cast):
+        value = step.get(key)
+        try:
+            return cast(value) if value not in (None, "") else default
+        except (TypeError, ValueError):
+            return default
+    roi = step.get("expect_roi")
+    return {"expect": expect, "roi": tuple(int(v) for v in roi) if roi else None,
+            "timeout": max(0.0, num("expect_timeout_s", EXPECT_TIMEOUT_S, float)),
+            "retries": max(0, num("expect_retries", EXPECT_RETRIES, int))}
+
+
+def _describe_expect(spec) -> str:
+    if spec["expect"] == "changed":
+        return "screen changed" + (f" in {list(spec['roi'])}" if spec["roi"] else "")
+    return _describe_condition(spec["expect"])
+
+
+def _expect_baseline(spec, img):
+    """Signature of the frame before the tap, for expect "changed" only
+    (`img`, or a fresh capture when the step has no frame of its own)."""
+    if spec is None or spec["expect"] != "changed":
+        return None
+    if img is None:
+        img = _wf_screen(force=True)
+    return stuck_guard.signature(img, spec["roi"])
+
+
+def _expect_check(spec, baseline, wf) -> bool:
+    """One check of the expectation (conditions take their own fresh frames)."""
+    if spec["expect"] == "changed":
+        sig = stuck_guard.signature(_wf_screen(force=True), spec["roi"])
+        if sig is None or baseline is None:
+            return False                   # nothing to compare: never assume the tap was taken
+        diff = stuck_guard.signature_diff(baseline, sig)
+        return diff >= float(getattr(s, "STUCK_GUARD_SAME_DIFF", 12.0))
+    result, _abort = _eval_condition(spec["expect"], wf, True, "false")
+    return bool(result)
+
+
+def _expect_wait(spec, baseline, wf) -> bool:
+    """Poll until the expectation holds (True) or `timeout` passed (False)."""
+    start = time.monotonic()
+    while True:
+        _interruptible_sleep(EXPECT_POLL_S)
+        if _cancelled():
+            return False
+        if _expect_check(spec, baseline, wf):
+            return True
+        if time.monotonic() - start >= spec["timeout"]:
+            return False
+
+
+def _tap_incident(detail: str):
+    """Automatic flight-recorder bundle for a tap that was not taken (the
+    recorder's rate limits apply; never raises)."""
+    slug = getattr(state, "workflows_running", None) or "workflow"
+    try:
+        from core import flight_recorder
+        path = flight_recorder.dump_incident(f"wf_{slug}_tap_not_taken", detail, auto=True)
+        if path:
+            _log(f"[WF:{slug}] incident bundle -> {path}", None)
+    except Exception:
+        pass
+
+
+def _expect_failed(spec, label, attempts, optional, wf) -> bool:
+    global _last_click_template_missed
+    msg = (f"[WF] {label}: tap not taken after {attempts} attempt(s) "
+           f"(expect {_describe_expect(spec)} within {spec['timeout']:.1f}s)")
+    _log_step(msg + (" [optional]" if optional else " [FAIL]"), wf)
+    _tap_incident(msg)
+    if optional:
+        _last_click_template_missed = True     # last_step_failed, as for a template miss
+        return True
+    return False
+
+
+def _tap_sequence(name, x, y, count, interval, jitter, hold_ms) -> bool:
+    """A step's taps: `count` taps `interval` s apart (repeats do not count
+    for the stuck guard); False when a tap failed or the run was cancelled."""
+    for i in range(count):
+        if i > 0:
+            _interruptible_sleep(interval)
+            if _cancelled():
+                return False
+        if not _step_tap(i, x, y, jitter=jitter, hold_ms=hold_ms, name=name):
+            return False
+    return True
+
+
 def _step_click_template(step: dict, wf: dict) -> bool:
     tpl_name = step.get("template", "")
     if not tpl_name:
@@ -268,11 +397,11 @@ def _step_click_template(step: dict, wf: dict) -> bool:
     roi_t = tuple(int(v) for v in roi) if roi else None
     thr = float(step.get("threshold", 0.8))
     m = find_template(img, tpl_path, roi=roi_t, threshold=thr)
+    optional = bool(step.get("optional", False))
 
     if not m["found"]:
         global _last_click_template_missed
         _last_click_template_missed = True
-        optional = bool(step.get("optional", False))
         msg = f"[WF] click_template '{tpl_name}' NOT found (score={m['score']:.3f} thr={thr})"
         _log_step(msg + (" [optional]" if optional else " [FAIL]"), wf)
         return optional  # optional => treat as success-skip
@@ -295,14 +424,35 @@ def _step_click_template(step: dict, wf: dict) -> bool:
         f"clicks={clicks} interval={click_interval}s{hold_note}",
         wf,
     )
-    for i in range(clicks):
-        if i > 0:
-            _interruptible_sleep(click_interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
-                return False
-        if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
-            _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
+    spec = _expect_spec(step)
+    baseline = _expect_baseline(spec, img)
+    label = f"click_template '{tpl_name}'"
+    attempt = 0
+    while True:
+        if not _tap_sequence(tpl_name, cx, cy, clicks, click_interval, j, hold_ms):
+            if not _cancelled():
+                _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
             return False
+        if spec is None or _expect_wait(spec, baseline, wf):
+            break
+        if _cancelled():
+            return False
+        if attempt >= spec["retries"]:
+            return _expect_failed(spec, label, attempt + 1, optional, wf)
+        attempt += 1
+        # Re-locate on a fresh frame: the button may have moved, or the
+        # screen changed after all (then the expectation decides).
+        img = _wf_screen(force=True)
+        m = find_template(img, tpl_path, roi=roi_t, threshold=thr) if img is not None else {"found": False}
+        if not m.get("found"):
+            if _expect_check(spec, baseline, wf):
+                _log_step(f"[WF] {label}: expectation met late, no retry", wf)
+                break
+            _log_step(f"[WF] {label}: template gone before retry {attempt}", wf)
+            return _expect_failed(spec, label, attempt, optional, wf)
+        cx, cy = m["cx"] + ox, m["cy"] + oy
+        _log_step(f"[WF] tap not taken: retry {attempt}/{spec['retries']} {label} -> tap ({cx},{cy}) "
+                  f"(expect {_describe_expect(spec)})", wf)
     if step.get("verify_selected"):
         return _verify_bomb_selected(tpl_name, cx, cy, j, wf)
     if "contract_floor_btn" in tpl_name:

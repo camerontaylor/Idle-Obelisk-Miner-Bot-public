@@ -304,6 +304,11 @@ COMMON = {"type": text, "_disabled": boolean, "note": text, "sleep_after": N,
           "on_error": optional(choice("continue", "abort"))}
 REPEAT = {"count": optional(number(1, 10000, integer=True)), "count_interval_s": optional(N)}
 TAP = {"jitter": I, "hold_ms": optional(I)}
+# Verified taps (features/workflows.py _expect_*): `expect` is "changed" or a
+# condition, checked in _validate_steps (it needs the condition validator).
+EXPECT = {"expect": lambda v, p: None, "expect_roi": optional_roi,
+          "expect_timeout_s": optional(number(0, 60)),
+          "expect_retries": optional(number(0, 5, integer=True))}
 MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "offset_x": number(-100000, integer=True), "offset_y": number(-100000, integer=True),
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean, "hold_floor_s": number(0, 3600),
@@ -317,11 +322,11 @@ def _resource_min(value, path):
 
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
-    "tap_xy": {"x": I, "y": I, **TAP, **REPEAT},
+    "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
     "swipe": {"direction": choice("up", "down"), "speed": choice("slow", "mid", "fast"),
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
               "distance_px": optional(number(1, integer=True)), **REPEAT},
-    "click_template": MATCH,
+    "click_template": {**MATCH, **EXPECT},
     "click_rotating": {**MATCH, "rotations": optional(number(1, 3600, integer=True)),
                        "mask": choice("circle", "none"), "downscale": optional(number(1, integer=True)),
                        "log_mode": choice("both", "hit_only", "miss_only", "none")},
@@ -437,6 +442,28 @@ def _validate_condition(cond, path, enabled, depth=1):
             number(1, 999, integer=True)(cond.get("value"), f"{path}.value")
 
 
+def _uses_prev_screenshot(cond) -> bool:
+    if not isinstance(cond, dict):
+        return False
+    if cond.get("use_prev_screenshot"):
+        return True
+    children = cond.get("conditions") if isinstance(cond.get("conditions"), list) else []
+    return any(_uses_prev_screenshot(c) for c in children + [cond.get("condition")])
+
+
+def _validate_expect(value, path, enabled):
+    """A verified tap's expectation: "changed" or one condition. Its
+    template checks must look at fresh frames, so use_prev_screenshot is
+    rejected anywhere inside (it would compare the frame before the tap)."""
+    if value == "changed":
+        return
+    if not isinstance(value, dict):
+        _error(path, 'expected "changed" or a condition object')
+    _validate_condition(value, path, enabled)
+    if _uses_prev_screenshot(value):
+        _error(path, "use_prev_screenshot is not allowed in an expectation (it needs fresh frames)")
+
+
 def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_depth=MAX_IF_DEPTH):
     if not isinstance(steps, list):
         _error(path, "expected list of steps")
@@ -466,6 +493,8 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
                 _error(f"{sp}.target", "unknown workflow")
         if kind in ("click_template", "click_rotating") and step.get("template"):
             relative_path(step["template"], f"{sp}.template")
+        if kind in ("click_template", "tap_xy") and step.get("expect") not in (None, ""):
+            _validate_expect(step["expect"], f"{sp}.expect", not disabled)
         if kind == "rainbow_check":
             buckets = step.get("hue_buckets") or 12
             minimum = step.get("min_hue_buckets") if step.get("min_hue_buckets") not in (None, "") else 5

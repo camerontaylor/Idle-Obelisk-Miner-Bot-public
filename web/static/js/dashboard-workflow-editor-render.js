@@ -219,6 +219,9 @@ function renderField(f, val, slug, path, ro, isMeta, stepPath){
   } else if(f.type==='roi'){
     const v = Array.isArray(val)?val.join(', '):(val||'');
     h += `<input id="${id}" ${dataAttr} data-ftype="roi" value="${esc(v)}" placeholder="x1, y1, x2, y2" ${dis}>`;
+  } else if(f.type==='expect'){
+    const v = val==null ? '' : (typeof val==='string' ? val : JSON.stringify(val));
+    h += `<input id="${id}" ${dataAttr} data-ftype="expect" value="${esc(v)}" placeholder="changed or {&quot;kind&quot;:&quot;template_visible&quot;,...}" spellcheck="false" style="font-family:monospace" ${dis}>`;
   } else if(f.type==='num'){
     h += `<input id="${id}" type="number" ${dataAttr} data-ftype="num" value="${val!=null?val:''}" step="${f.step||1}" ${dis}>`;
   } else {

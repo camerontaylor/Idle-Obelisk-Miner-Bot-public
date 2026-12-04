@@ -389,6 +389,10 @@ conditions read these values.
   `@condition` registry with `all`/`any`/`not` combinators, `if` nesting up to
   `WORKFLOWS_MAX_IF_DEPTH` (default 3), a `wait_stable` step and per-step
   `max_times` / `on_error`; see DEVELOPMENT_NOTES "Workflow engine".
+  Experiment branch `exp/verified-taps` (not deployed): `click_template` and
+  `tap_xy` take `expect` (a condition or `"changed"`): a dropped tap is
+  re-tapped, then the step fails with an incident bundle; see RELIABILITY
+  "Verified Taps".
   **Trigger queue** (2026-12-03, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
   stage 1): `workflows.queue_run(slug, priority, expires_s, source)` (Founders
   after a claim) and the `trigger_workflow` step queue a run in `_triggers`.

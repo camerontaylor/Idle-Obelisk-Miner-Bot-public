@@ -78,6 +78,10 @@ const STEP_FIELDS = {
     {k:'hold_ms',          label:'Hold (ms)',         type:'num', step:50, hint:'Blank = default (~100ms). Set e.g. 5000 for 5s burst-fire / long-press.'},
     {k:'count',            label:'Count (repeats)',   type:'num', step:1, hint:'Blank/1 = single tap. Higher = repeat N times with interval.'},
     {k:'count_interval_s', label:'Count Interval (s)',type:'num', step:0.05, hint:'Sleep between repeats when Count > 1.'},
+    {k:'expect',              label:'Expect (verified tap)',          type:'expect', hint:'Optional check that the tap was taken: changed (the screen in Expect ROI changed) or one condition as JSON, e.g. {"kind":"template_visible","template":"menu/this_prestige/contracts_tpl","roi":[10,769,890,1400],"threshold":0.9}. Unmet after Expect Timeout: tap again (click_template re-finds its template) up to Expect Retries times, then the step fails and an incident bundle is saved. Blank = no check.'},
+    {k:'expect_roi',          label:'Expect ROI (changed)',           type:'roi', hint:'For Expect = changed: compare only this area (blank = full screen). Use the area the tap should change; the mine animates.'},
+    {k:'expect_timeout_s',    label:'Expect Timeout (s)',             type:'num', step:0.1, hint:'Blank = 2 s. Fresh frames are checked about every 0.3 s.'},
+    {k:'expect_retries',      label:'Expect Retries',                 type:'num', step:1, hint:'Blank = 1. Extra taps when the expectation is not met (0-5).'},
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'swipe': [
@@ -104,6 +108,10 @@ const STEP_FIELDS = {
     {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
     {k:'hold_floor_s',        label:'Hold Floor (s)',                 type:'number', hint:'After the tap: the floor Auto guard leaves floor Auto off this many seconds (contract floor jumps keep the miner on the contract floor).'},
     {k:'verify_selected',     label:'Verify Bomb Selected',           type:'bool', hint:'Bomb panel: after the tap the slot must show the gold selection frame (one more tap, then the step fails), so a following Fire All never fires the previous selection.'},
+    {k:'expect',              label:'Expect (verified tap)',          type:'expect', hint:'Optional check that the tap was taken: changed (the screen in Expect ROI changed) or one condition as JSON, e.g. {"kind":"template_visible","template":"menu/this_prestige/contracts_tpl","roi":[10,769,890,1400],"threshold":0.9}. Unmet after Expect Timeout: tap again (click_template re-finds its template) up to Expect Retries times, then the step fails and an incident bundle is saved. Blank = no check.'},
+    {k:'expect_roi',          label:'Expect ROI (changed)',           type:'roi', hint:'For Expect = changed: compare only this area (blank = full screen). Use the area the tap should change; the mine animates.'},
+    {k:'expect_timeout_s',    label:'Expect Timeout (s)',             type:'num', step:0.1, hint:'Blank = 2 s. Fresh frames are checked about every 0.3 s.'},
+    {k:'expect_retries',      label:'Expect Retries',                 type:'num', step:1, hint:'Blank = 1. Extra taps when the expectation is not met (0-5).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'click_rotating': [
@@ -465,6 +473,11 @@ function collectWorkflows(){
       else if(ft==='num' && v!=='') v = parseFloat(v);
       else if(ft==='roi') v = v.trim()==='' ? [] : v.split(',').map(s=>Number(s.trim()));
       else if(ft==='num' && v==='') v = null;
+      else if(ft==='expect'){
+        const r = _parseExpect(v);
+        if(r.error){ if(!wfeCondJsonError) wfeCondJsonError = `${slug} ${path}: ${r.error}`; return; }
+        v = r.value;
+      }
       step[fieldKey] = v;
     });
     /* If-block per-step options (on_missing_template) */
@@ -501,6 +514,18 @@ function collectWorkflows(){
   return wfeData;
 }
 
+/* Verified-tap expectation text: blank = none, changed, or one JSON condition object. */
+function _parseExpect(text){
+  const t = String(text==null?'':text).trim();
+  if(t==='') return {value:null};
+  if(t==='changed' || t==='"changed"') return {value:'changed'};
+  let v;
+  try { v = JSON.parse(t); } catch(e){ return {error:'expect: changed or a JSON condition object ('+e.message+')'}; }
+  if(!v || typeof v !== 'object' || Array.isArray(v) || typeof v.kind !== 'string')
+    return {error:'expect: changed or a JSON condition object with a kind'};
+  return {value:v};
+}
+
 /* Parse a combinator's JSON children into condObj[key]; returns an error
    message (condObj unchanged) or ''. */
 function _applyCondJson(condObj, key, text){
@@ -527,6 +552,11 @@ function _wfeStripNullSteps(data){
       /* Optional common fields: drop blanks so untouched steps keep their shape. */
       if(st.max_times === null || st.max_times === '') delete st.max_times;
       if(st.on_error === '' || st.on_error === null) delete st.on_error;
+      /* Verified taps: unset fields stay out of the saved step. */
+      if(st.expect == null || st.expect === '') delete st.expect;
+      if(st.expect_roi == null || (Array.isArray(st.expect_roi) && !st.expect_roi.length)) delete st.expect_roi;
+      if(st.expect_timeout_s == null || st.expect_timeout_s === '') delete st.expect_timeout_s;
+      if(st.expect_retries == null || st.expect_retries === '') delete st.expect_retries;
       if(st.type === 'if'){
         (st.branches||[]).forEach(br=>{ if(br && typeof br==='object') cleanList(br.steps); });
         if(Array.isArray(st.else_steps)) cleanList(st.else_steps);

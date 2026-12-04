@@ -38,6 +38,33 @@ combined failure afterward.
 Actual reward verification requires a reliable, agreed visual indicator in the
 game. No additional image search or balance measurement has been introduced.
 
+## Verified Taps (experiment, branch `exp/verified-taps`)
+
+A successful ADB tap can still be dropped by the game (2026-12-05 01:04
+incident: the main-menu tap after a Grainbow run left the screen unchanged
+1.1 s later and the Contracts step ran on the mine). `click_template` and
+`tap_xy` steps take an optional `expect`:
+
+- a condition (any registered kind or `all`/`any`/`not` combinator, e.g.
+  `template_visible` of the tile the next step taps), or
+- `"changed"`: the 18x32 grey signature (`core/stuck_guard.signature`) of
+  `expect_roi` (blank = full screen) differs from the frame before the tap
+  by at least `STUCK_GUARD_SAME_DIFF` (12) grey levels in some cell.
+
+After the step's taps the engine checks fresh frames of the workflow slot
+about every 0.3 s for up to `expect_timeout_s` (default 2). Unmet, it taps
+again up to `expect_retries` times (default 1, at most 5); `click_template`
+re-locates its template on a fresh frame first (if the template is gone and
+the expectation still fails, the step fails). Each retry logs
+`[WF] tap not taken: retry n/m`. Still unmet: the step fails; `optional`
+on a `click_template` turns that into a functional miss (`last_step_failed`)
+and `on_error: "continue"` applies as for any failure. Either way an
+automatic flight-recorder bundle `wf_<slug>_tap_not_taken` is requested
+(recorder rate limits apply). A failed capture never counts as met, and a
+cancellation during the wait stops without retry. Without `expect` nothing
+changes (no extra capture). Validation rejects anything but `"changed"` or
+a valid condition, and `use_prev_screenshot` anywhere inside it.
+
 ## JSON Saves on Windows
 
 `config/json_store.atomic_write_json` replaces the target with `os.replace`.

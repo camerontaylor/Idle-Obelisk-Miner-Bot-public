@@ -126,12 +126,20 @@ def tap_name(x, y, name=None, scope_name=None) -> str:
     return f"{scope_name or current_scope()}@{int(x) // GRID_PX * GRID_PX},{int(y) // GRID_PX * GRID_PX}"
 
 
-def signature(img):
-    """18x32 grey int16 signature of a frame (grey or BGR)."""
+def signature(img, roi=None):
+    """18x32 grey int16 signature of a frame (grey or BGR), optionally of
+    the `roi` (x1, y1, x2, y2) only; None for no frame or an empty ROI."""
     import cv2
     import numpy as np
     if img is None:
         return None
+    if roi:
+        h, w = img.shape[:2]
+        x1, y1 = max(0, int(roi[0])), max(0, int(roi[1]))
+        x2, y2 = min(w, int(roi[2])), min(h, int(roi[3]))
+        if x1 >= x2 or y1 >= y2:
+            return None
+        img = img[y1:y2, x1:x2]
     gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     return cv2.resize(gray, (SIG_W, SIG_H), interpolation=cv2.INTER_AREA).astype(np.int16)
 
@@ -140,6 +148,11 @@ def _sig_diff(a, b) -> float:
     if a is None or b is None or a.shape != b.shape:
         return float("inf")
     return float(abs(a - b).max())
+
+
+def signature_diff(a, b) -> float:
+    """Largest cell difference of two signatures (inf when not comparable)."""
+    return _sig_diff(a, b)
 
 
 Tap = collections.namedtuple("Tap", "ts name scope workflow x y counted")

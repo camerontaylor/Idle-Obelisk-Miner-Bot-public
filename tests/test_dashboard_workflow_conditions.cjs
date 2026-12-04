@@ -139,3 +139,45 @@ test('max_times and on_error render on steps and if blocks and blanks are not sa
   const ifHtml = ed.run(`renderIfStep({type:'if', branches:[{condition:{kind:'floor_free'}, steps:[]}]}, '1', 'wf')`);
   assert.match(ifHtml, /data-path="1\.on_error"/);
 });
+
+test('verified tap fields: expect renders as text, round-trips, blanks are not saved, bad JSON blocks Save', () => {
+  const TILE = {kind:'template_visible', template:'menu/this_prestige/contracts_tpl', roi:[10,769,890,1400], threshold:0.9};
+  const expect = {dataset:{path:'0.expect', ftype:'expect'}, value:'', tagName:'INPUT'};
+  const roi = {dataset:{path:'0.expect_roi', ftype:'roi'}, value:'', tagName:'INPUT'};
+  const timeout = {dataset:{path:'0.expect_timeout_s', ftype:'num'}, value:'', tagName:'INPUT'};
+  const retries = {dataset:{path:'0.expect_retries', ftype:'num'}, value:'', tagName:'INPUT'};
+  const body = {dataset:{wfkey:'wf'}, querySelectorAll(sel){
+    return sel.startsWith('input[data-path]') ? [expect, roi, timeout, retries] : [];
+  }};
+  const ed = editor([body]);
+  ed.run(`function _renderTplPicker(val, attrs){ return '<input ' + attrs + '>'; }`);   /* editor-tpl.js is not loaded */
+  ed.run(`wfeData = {wf:{steps:[{type:'click_template', template:'menu/main_menu_tpl', expect:${JSON.stringify(TILE)}}]}}`);
+  const html = ed.run(`renderStep(wfeData.wf.steps[0], '0', 'wf')`);
+  for(const k of ['expect', 'expect_roi', 'expect_timeout_s', 'expect_retries'])
+    assert.match(html, new RegExp(`data-path="0\\.${k}"`));
+  expect.value = unesc(html.match(/data-path="0\.expect" data-ftype="expect" value="([^"]*)"/)[1]);
+  let step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.deepEqual(step.expect, TILE);
+  for(const k of ['expect_roi', 'expect_timeout_s', 'expect_retries']) assert.equal(k in step, false);
+  expect.value = ' changed '; roi.value = '0, 0, 90, 90'; timeout.value = '1.5'; retries.value = '2';
+  step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.equal(step.expect, 'changed');
+  assert.deepEqual(step.expect_roi, [0, 0, 90, 90]);
+  assert.equal(step.expect_timeout_s, 1.5);
+  assert.equal(step.expect_retries, 2);
+  expect.value = ''; roi.value = ''; timeout.value = ''; retries.value = '';
+  step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.equal('expect' in step, false);
+  assert.equal('expect_roi' in step, false);
+  ed.run(`wfeData.wf.steps[0].expect = 'changed'`);
+  for(const bad of ['moved', '{"kind":', '[1]', '{"template":"x"}']){
+    expect.value = bad;
+    ed.run('collectWorkflows()');
+    assert.match(ed.run('wfeCondJsonError'), /wf 0\.expect: expect: changed or a JSON condition object/);
+    assert.equal(ed.run('wfeData.wf.steps[0].expect'), 'changed');
+  }
+  ed.run('saveWorkflows()');
+  assert.equal(ed.posts.length, 0);
+  const xy = ed.run(`renderStep({type:'tap_xy', x:1, y:2, expect:'changed'}, '1', 'wf')`);
+  assert.match(xy, /data-path="1\.expect" data-ftype="expect" value="changed"/);
+});

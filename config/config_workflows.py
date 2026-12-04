@@ -76,6 +76,17 @@ FILE_LOG_PATH = "bot.log"
 
 
 # =========== Built-in default workflows ===========
+def _menu_open(note, tile, tile_roi):
+    """Main-menu tap verified by the tile the next step taps (verified taps,
+    features/workflows.py `expect`): a dropped tap is tapped once more
+    instead of sending the tile step to the mine (2026-12-05 01:04 incident).
+    The poll (>= 0.3 s + a capture) replaces most of the old 0.9 s sleep."""
+    return {'type': 'click_template', 'note': note, 'template': 'menu/main_menu_tpl',
+            'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.4,
+            'expect': {'kind': 'template_visible', 'template': tile, 'roi': list(tile_roi), 'threshold': 0.9},
+            'expect_timeout_s': 2.0, 'expect_retries': 1}
+
+
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
     # Steps shared by these workflows: close a menu left open by an earlier
@@ -94,15 +105,13 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'open the main menu', 'template': 'menu/main_menu_tpl',
-             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
+            _menu_open('open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Craft tile', 'template': 'menu/this_prestige/craft_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'back to the main menu', 'template': 'menu/main_menu_tpl',
-             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
+            _menu_open('back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'if', 'on_missing_template': 'false',
@@ -138,8 +147,7 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'open the main menu', 'template': 'menu/main_menu_tpl',
-             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
+            _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted (10 points each); Auto Complete does not do it while the page is open',
@@ -226,20 +234,12 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'open the main menu', 'template': 'menu/main_menu_tpl',
-             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
             # 2026-12-05 01:04 (incident bundle): the main-menu tap right after a
-            # Grainbow run was dropped and the step aborted; tap it once more.
+            # Grainbow run was dropped and the step aborted; the verified tap
+            # taps it once more when the Contracts tile does not show.
+            _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
             {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
-            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'the main menu did not open: tap it once more',
-             'branches': [{'condition': {'kind': 'last_step_failed'}, 'steps': [
-                 {'type': 'click_template', 'note': 'open the main menu (again)', 'template': 'menu/main_menu_tpl',
-                  'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 1.2},
-                 {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
-             ]}]},
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
             {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
@@ -318,8 +318,7 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            {'type': 'click_template', 'note': 'open the main menu', 'template': 'menu/main_menu_tpl',
-             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.9},
+            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770]),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
              'roi': [10, 100, 890, 770], 'threshold': 0.9, 'sleep_after': 1.2},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin (a drag over the Prestige button arms it)',

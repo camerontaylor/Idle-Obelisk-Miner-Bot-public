@@ -1,0 +1,261 @@
+"""Verified taps: `expect` on click_template / tap_xy steps (dropped-tap
+retry, retry count, failure -> incident, no extra taps when met at once),
+their validation, and the main-menu steps of the built-in workflows."""
+import importlib.util
+from pathlib import Path
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from config.validation import validate_workflows
+import test_workflow_safety as safety
+
+MENU = {"type": "click_template", "template": "menu/main_menu_tpl", "roi": [350, 1470, 550, 1560],
+        "threshold": 0.85}
+TILE = {"kind": "template_visible", "template": "menu/this_prestige/contracts_tpl",
+        "roi": [10, 769, 890, 1400], "threshold": 0.9}
+
+
+def load_defaults(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent
+                                                  / "config" / "config_workflows.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def frame(value):
+    return np.full((160, 90), value, dtype=np.uint8)
+
+
+class _Taps(unittest.TestCase):
+    def setUp(self):
+        safety.WorkflowSafetyTests.setUp(self)
+        self.clock = {"t": 0.0}
+        self.w.find_template.return_value = {"found": True, "score": 0.99, "cx": 450, "cy": 1515}
+        self.w.get_screen.return_value = (frame(0), 90, 160)
+        self.incident = Mock()
+        fake_time = types.SimpleNamespace(monotonic=lambda: self.clock["t"], time=lambda: self.clock["t"])
+        for p in (patch.object(self.w, "time", fake_time),
+                  patch.object(self.w, "_interruptible_sleep", self.sleep),
+                  patch.object(self.w, "_tap_incident", self.incident)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def sleep(self, seconds):
+        self.clock["t"] += seconds
+
+    def logs(self):
+        return [str(c.args[0]) for c in self.w.bot_log.call_args_list]
+
+    def tile_after(self, menu_taps):
+        """find_template: the main-menu button always matches; the tile only
+        once the main menu was tapped `menu_taps` times."""
+        def find(img, path, roi=None, threshold=0.8):
+            shown = "main_menu" in path or self.w.tap.call_count >= menu_taps
+            return {"found": shown, "score": 0.99 if shown else 0.2, "cx": 450, "cy": 1515}
+        self.w.find_template.side_effect = find
+
+
+class ClickTemplateExpectTests(_Taps):
+    def test_no_extra_taps_when_the_expectation_is_met_at_once(self):
+        self.tile_after(1)
+        self.assertTrue(self.w._step_click_template(dict(MENU, expect=TILE), {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertFalse(any("tap not taken" in line for line in self.logs()))
+        self.incident.assert_not_called()
+
+    def test_dropped_tap_is_tapped_again_after_relocating(self):
+        self.tile_after(2)                  # the first tap is dropped
+        self.assertTrue(self.w._step_click_template(dict(MENU, expect=TILE), {}))
+        self.assertEqual(self.w.tap.call_count, 2)
+        self.assertTrue(any("[WF] tap not taken: retry 1/1" in line for line in self.logs()))
+        self.incident.assert_not_called()
+        # the timeout (2 s default) bounded the wait before the retry
+        self.assertGreaterEqual(self.clock["t"], 2.0)
+        self.assertLess(self.clock["t"], 3.0)
+
+    def test_retry_count_and_failure_requests_an_incident(self):
+        self.tile_after(99)
+        step = dict(MENU, expect=TILE, expect_retries=2, expect_timeout_s=0.5)
+        self.assertFalse(self.w._step_click_template(step, {}))
+        self.assertEqual(self.w.tap.call_count, 3)
+        self.assertEqual(sum("tap not taken: retry" in line for line in self.logs()), 2)
+        self.incident.assert_called_once()
+        self.assertIn("tap not taken after 3 attempt(s)", self.incident.call_args.args[0])
+
+    def test_zero_retries_fails_after_one_tap(self):
+        self.tile_after(99)
+        self.assertFalse(self.w._step_click_template(dict(MENU, expect=TILE, expect_retries=0), {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+
+    def test_optional_step_reports_a_functional_miss(self):
+        self.tile_after(99)
+        self.assertTrue(self.w._step_click_template(dict(MENU, expect=TILE, optional=True), {}))
+        self.assertTrue(self.w._last_click_template_missed)
+        self.incident.assert_called_once()
+
+    def test_failure_aborts_the_run_unless_on_error_continue(self):
+        self.tile_after(99)
+        after = {"type": "tap_xy", "x": 1, "y": 2}
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(MENU, expect=TILE), after]}), "error")
+        self.assertEqual(self.w.tap.call_count, 2)          # tap + retry, the tap_xy never ran
+        self.w.tap.reset_mock()
+        self.assertEqual(self.w._run_workflow(
+            "wf", {"steps": [dict(MENU, expect=TILE, on_error="continue"), after]}), "ok")
+        self.assertEqual(self.w.tap.call_count, 3)
+
+    def test_template_gone_before_the_retry(self):
+        calls = {"n": 0}
+
+        def find(img, path, roi=None, threshold=0.8):
+            calls["n"] += 1
+            found = "main_menu" in path and calls["n"] == 1
+            return {"found": found, "score": 0.5, "cx": 1, "cy": 1}
+        self.w.find_template.side_effect = find
+        self.assertFalse(self.w._step_click_template(dict(MENU, expect=TILE), {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertTrue(any("template gone before retry" in line for line in self.logs()))
+
+    def test_changed_uses_the_signature_of_the_roi(self):
+        # The tapped frame is the baseline; the screen stays the same, then
+        # changes only after the second tap.
+        before, after = frame(0), frame(0)
+        after[0:40, 0:40] = 200
+        self.w._wf_screen = Mock(side_effect=lambda force=False: after if self.w.tap.call_count >= 2 else before)
+        step = dict(MENU, expect="changed", expect_roi=[0, 0, 45, 45])
+        self.assertTrue(self.w._step_click_template(step, {}))
+        self.assertEqual(self.w.tap.call_count, 2)
+        # a change outside the ROI does not count
+        self.w.tap.reset_mock()
+        self.assertFalse(self.w._step_click_template(dict(step, expect_roi=[50, 80, 90, 160]), {}))
+        self.assertEqual(self.w.tap.call_count, 2)
+
+    def test_changed_never_assumes_success_without_frames(self):
+        self.w._wf_screen = Mock(side_effect=[frame(0)] + [None] * 50)
+        self.assertFalse(self.w._step_click_template(dict(MENU, expect="changed", expect_retries=0), {}))
+
+    def test_cancel_during_the_wait_stops_without_retry_or_incident(self):
+        self.tile_after(99)
+
+        def sleep(seconds):
+            self.clock["t"] += seconds
+            self.w._cancel_evt.set()
+        with patch.object(self.w, "_interruptible_sleep", sleep):
+            try:
+                self.assertFalse(self.w._step_click_template(dict(MENU, expect=TILE), {}))
+            finally:
+                self.w._cancel_evt.clear()
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.incident.assert_not_called()
+
+
+class TapXyExpectTests(_Taps):
+    def test_dropped_tap_xy_is_repeated_with_its_count(self):
+        self.tile_after(3)      # count=2: the first pair of taps is dropped
+        step = {"type": "tap_xy", "x": 450, "y": 1515, "count": 2, "expect": TILE}
+        self.assertTrue(self.w._step_tap_xy(step, {}))
+        self.assertEqual(self.w.tap.call_count, 4)
+        self.assertTrue(any("tap not taken: retry 1/1 tap_xy(450,1515)" in line for line in self.logs()))
+
+    def test_changed_takes_a_baseline_frame_before_the_tap(self):
+        before, after = frame(0), frame(120)
+        self.w._wf_screen = Mock(side_effect=lambda force=False: after if self.w.tap.call_count else before)
+        self.assertTrue(self.w._step_tap_xy({"type": "tap_xy", "x": 1, "y": 1, "expect": "changed"}, {}))
+        self.assertEqual(self.w.tap.call_count, 1)
+        self.assertTrue(all(c.kwargs.get("force") for c in self.w._wf_screen.call_args_list))
+
+    def test_without_expect_nothing_is_captured(self):
+        self.w._wf_screen = Mock()
+        self.assertTrue(self.w._step_tap_xy({"type": "tap_xy", "x": 1, "y": 1}, {}))
+        self.w._wf_screen.assert_not_called()
+
+
+class IncidentTests(unittest.TestCase):
+    def setUp(self):
+        safety.WorkflowSafetyTests.setUp(self)
+
+    def test_tap_incident_names_the_running_workflow(self):
+        self.w.state.workflows_running = "contracts_delve"
+        with patch("core.flight_recorder.dump_incident", return_value=None) as dump:
+            self.w._tap_incident("detail")
+        dump.assert_called_once_with("wf_contracts_delve_tap_not_taken", "detail", auto=True)
+
+
+class ExpectValidationTests(unittest.TestCase):
+    def wf(self, **fields):
+        return {"wf": {"steps": [dict(MENU, **fields)]}}
+
+    def test_accepts_changed_conditions_and_combinators(self):
+        validate_workflows(self.wf(expect="changed", expect_roi=[0, 0, 10, 10], expect_timeout_s=1.5,
+                                   expect_retries=2))
+        validate_workflows(self.wf(expect=TILE))
+        validate_workflows(self.wf(expect={"kind": "any", "conditions": [TILE, {"kind": "floor_free"}]}))
+        validate_workflows({"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2, "expect": "changed"}]}})
+
+    def test_rejects_bad_expectations(self):
+        bad = [dict(expect="moved"), dict(expect=["changed"]), dict(expect={"kind": "nope"}),
+               dict(expect=dict(TILE, use_prev_screenshot=True)),
+               dict(expect={"kind": "not", "condition": dict(TILE, use_prev_screenshot=True)}),
+               dict(expect=TILE, expect_retries=9), dict(expect=TILE, expect_timeout_s=-1)]
+        for fields in bad:
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                validate_workflows(self.wf(**fields))
+        with self.assertRaises(ValueError):    # not offered on other step types
+            validate_workflows({"wf": {"steps": [{"type": "tap_roi", "roi": [0, 0, 5, 5], "expect": "changed"}]}})
+
+
+class BuiltinWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.cw = load_defaults("verified_taps_defaults")
+
+    def menu_steps(self, slug):
+        return [st for st in self.cw._DEFAULT_WORKFLOWS[slug]["steps"]
+                if st.get("template") == "menu/main_menu_tpl"]
+
+    def test_main_menu_steps_expect_the_tile_the_next_step_taps(self):
+        for slug in ("craft_and_buy", "contracts_buy", "contracts_delve", "prestige"):
+            steps = self.cw._DEFAULT_WORKFLOWS[slug]["steps"]
+            for i, st in enumerate(steps):
+                if st.get("template") != "menu/main_menu_tpl":
+                    continue
+                with self.subTest(slug=slug, step=i):
+                    nxt = steps[i + 1]
+                    self.assertEqual(st["expect"]["template"], nxt["template"])
+                    self.assertEqual(st["expect"]["roi"], nxt["roi"])
+                    self.assertEqual(st["expect_retries"], 1)
+                    self.assertFalse(nxt.get("optional"))
+        validate_workflows(self.cw._DEFAULT_WORKFLOWS)
+
+    def test_deep_delve_has_no_hand_written_retry_branch(self):
+        steps = self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
+        self.assertEqual(len(self.menu_steps("contracts_delve")), 1)
+        self.assertFalse(any(st.get("type") == "if" and st["branches"][0]["condition"]["kind"] == "last_step_failed"
+                             for st in steps))
+
+
+class DeepDelveMenuTests(_Taps):
+    """The built-in Deep Delve main-menu step keeps the old behaviour: one
+    more main-menu tap when the Contracts tile does not show, then fail."""
+
+    def menu_step(self):
+        cw = load_defaults("verified_taps_delve")
+        return next(st for st in cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
+                    if st.get("template") == "menu/main_menu_tpl")
+
+    def test_dropped_main_menu_tap_is_repeated_once(self):
+        self.tile_after(2)
+        self.assertTrue(self.w._step_click_template(self.menu_step(), {}))
+        self.assertEqual(self.w.tap.call_count, 2)
+
+    def test_two_dropped_taps_fail_like_the_old_branch(self):
+        self.tile_after(3)
+        self.assertFalse(self.w._step_click_template(self.menu_step(), {}))
+        self.assertEqual(self.w.tap.call_count, 2)
+        self.incident.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
