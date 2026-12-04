@@ -1252,6 +1252,44 @@ class CatcherTest(unittest.TestCase):
         self.assertEqual(tally, {"purple": 1})
         self.assertTrue(140 <= taps[0][0] <= 190 and 1060 <= taps[0][1] <= 1110, taps)
 
+    def test_flake_beside_the_field_is_tapped(self):
+        # 2026-12-05 09:13 (owner): a purple flake at (840, 693), right of the
+        # field, over the darker page background. Frames 0 and 1 are frame 1
+        # with the flake moved 130 and 65 px up (its real frame 0 was split
+        # by the field outline).
+        real = cv2.imread(str(DATA / "event/flake_offfield_1.png"))
+        patch = real[655:735, 800:880].copy()
+        background = real[905:985, 800:880].copy()
+        win, now = event_collect._Window(), time.time()
+        for i, up in enumerate([130, 65, 0]):
+            img = real.copy()
+            img[655:735, 800:880] = background
+            img[655 - up:735 - up, 800:880] = patch
+            win.add(img, now - 2.0 + i)
+        taps, tally, lines = self.tap_window(win)
+        self.assertEqual(tally, {"purple": 1})
+        x, y = taps[0]
+        self.assertTrue(825 <= x <= 855 and 690 <= y <= 730, taps)
+
+    def test_no_taps_or_logs_on_player_popups(self):
+        # 09:13 and 09:18: damage numbers, enemy HP bars, "+12 Coins" and the
+        # player's own colours were logged as unknown blobs and tapped as a
+        # "rainbow" at (331, 782), on the player.
+        for prefix in ("flake_offfield", "flake_player_popups"):
+            win = self.event_window(prefix, (2.0, 1.0))
+            taps, tally, lines = self.tap_window(win)
+            self.assertNotIn("rainbow", tally, prefix)
+            self.assertEqual(lines, [], prefix)
+        img = cv2.imread(str(DATA / "event/flake_player_popups_2.png"))
+        self.assertTrue(event_collect.near_player((331, 782), event_collect.players(img)))
+
+    def test_no_aim_on_the_hud_boxes(self):
+        self.assertTrue(event_collect._no_tap(700, 1220))     # Seasonal bar arrow
+        self.assertTrue(event_collect._no_tap(300, 210))      # Player box
+        self.assertTrue(event_collect._no_tap(450, 1400))     # tab bar
+        self.assertFalse(event_collect._no_tap(840, 693))     # beside the field
+        self.assertFalse(event_collect._no_tap(60, 1300))     # below the field, left
+
     def test_corrupted_field_without_flakes_is_quiet(self):
         # 2026-12-05 08:48: ghosts, the miner and the pink ground's own
         # saturated texture (logged as hue-148 "Rainbow candidates" before).
@@ -1287,6 +1325,7 @@ class CatcherTest(unittest.TestCase):
             cv2.circle(img, (600, y), 22, (40, 190, 250), -1)               # gold
             for k, colour in enumerate([(0, 0, 255), (0, 255, 255), (0, 200, 0), (255, 80, 0)]):
                 cv2.rectangle(img, (280, y - 24 + 12 * k), (328, y - 13 + 12 * k), colour, -1)
+            cv2.rectangle(img, (298, y - 4), (310, y + 4), (255, 255, 255), -1)   # white centre
             win.add(img, time.time() - 1.0 + i * 0.5)
         self.assertTrue(event_collect.corrupted(win.ground(2)))
         taps, tally, lines = self.tap_window(win)
