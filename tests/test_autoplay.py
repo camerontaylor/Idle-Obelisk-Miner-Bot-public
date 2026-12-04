@@ -1187,9 +1187,9 @@ class CatcherTest(unittest.TestCase):
         self.assertEqual(len(falling), 1)
         self.assertEqual(rising, [])                # "+125 Coins" text floats up
 
-    def test_rainbow_candidate_is_logged_not_tapped(self):
+    def test_unknown_falling_colour_is_logged_not_tapped(self):
         from features import catcher
-        frames = self.disc_frames([500, 545, 590], colour=(200, 40, 220))   # magenta
+        frames = self.disc_frames([500, 545, 590], colour=(200, 40, 220))   # magenta, one hue
         win = event_collect._Window()
         for i, f in enumerate(frames):
             win.add(f, i * 0.5)
@@ -1199,7 +1199,7 @@ class CatcherTest(unittest.TestCase):
                 mock.patch.object(catcher, "_save_set", return_value="x"):
             self.assertEqual(event_collect._tap_flakes(win, tally), 0)
         tap.assert_not_called()
-        self.assertIn("Rainbow snowflake?", log.call_args[0][0])
+        self.assertIn("no known snowflake colour", log.call_args[0][0])
 
     def test_flake_window_analyses_each_frame_once(self):
         """Live 2026-12-04 17:38: re-analysing all three frames for every hold
@@ -1209,13 +1209,91 @@ class CatcherTest(unittest.TestCase):
         real = catcher._blob_list
         calls = []
         win = event_collect._Window()
-        with mock.patch.object(catcher, "_blob_list", side_effect=lambda img, spec: calls.append(1) or real(img, spec)), \
+        with mock.patch.object(catcher, "_blob_list",
+                               side_effect=lambda img, spec, **k: calls.append(1) or real(img, spec, **k)), \
                 mock.patch.object(event_collect, "tap", return_value=True), \
                 mock.patch.object(event_collect, "bot_log"):
             for i, f in enumerate(frames):
                 win.add(f, i * 0.5)
                 event_collect._tap_flakes(win, {})
-        self.assertEqual(len(calls), 4 * 3)      # four frames x (blue, gold, any)
+        self.assertEqual(len(calls), 4 * 3)      # four frames x (blue, gold, colourful); no purple on snow
+
+    def event_window(self, prefix, gaps):
+        win, t = event_collect._Window(), time.time() - gaps[0] - gaps[1]   # frame 2 is fresh
+        for i in range(3):
+            win.add(cv2.imread(str(DATA / f"event/{prefix}_{i}.png")), t)
+            t += gaps[min(i, 1)]
+        return win
+
+    def tap_window(self, win):
+        taps, tally = [], {}
+        with mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "bot_log") as log, \
+                mock.patch.object(event_collect.catcher, "_save_set", return_value="x"), \
+                mock.patch.object(event_collect, "_candidate_saved", 0.0):
+            event_collect._tap_flakes(win, tally)
+        return taps, tally, [c[0][0] for c in log.call_args_list]
+
+    def test_corrupted_basic_flake_is_tapped(self):
+        # 2026-12-05 07:40: the corrupted stage's basic flake (dark purple
+        # outline, lavender body, white cross) falling and swaying over the
+        # pink ground, x 397 -> 386 -> 427, y 818 -> 949 -> 1019.
+        win = self.event_window("flake_purple", (2.0, 1.0))
+        self.assertTrue(event_collect.corrupted(win.ground(2)))
+        taps, tally, lines = self.tap_window(win)
+        self.assertEqual(tally, {"purple": 1})
+        x, y = taps[0]
+        self.assertTrue(400 <= x <= 455 and 1015 <= y <= 1060, taps)
+        self.assertEqual(lines, [f"[EVENT] tapped 1 purple snowflake(s) at [{taps[0]}]"])
+
+    def test_corrupted_flake_at_the_field_edge_is_tapped(self):
+        # 2026-12-05 08:59: a purple flake over the field's left border.
+        taps, tally, _lines = self.tap_window(self.event_window("flake_purple_edge", (2.0, 1.0)))
+        self.assertEqual(tally, {"purple": 1})
+        self.assertTrue(140 <= taps[0][0] <= 190 and 1060 <= taps[0][1] <= 1110, taps)
+
+    def test_corrupted_field_without_flakes_is_quiet(self):
+        # 2026-12-05 08:48: ghosts, the miner and the pink ground's own
+        # saturated texture (logged as hue-148 "Rainbow candidates" before).
+        taps, tally, lines = self.tap_window(self.event_window("flake_none_corrupted", (1.0, 1.0)))
+        self.assertEqual((taps, tally, lines), ([], {}, []))
+
+    def test_rainbow_flake_on_snow_is_tapped(self):
+        # 2026-12-04 21:36: a rainbow-striped flake (red/yellow/green bands)
+        # falling down-right; it was only logged as a candidate then.
+        win = self.event_window("flake_rainbow", (2.0, 1.0))
+        self.assertFalse(event_collect.corrupted(win.ground(2)))
+        self.assertEqual(event_collect.flake_kind(win.frames[2], (216, 513), win.ground(2)[0])[0], "rainbow")
+        taps, tally, lines = self.tap_window(win)
+        self.assertEqual(tally, {"rainbow": 1})
+        self.assertTrue(lines[0].startswith(f"[EVENT] tapped 1 rainbow snowflake(s) at [{taps[0]}]"), lines)
+        x, y = taps[0]
+        self.assertTrue(200 <= x <= 235 and 510 <= y <= 545, taps)
+
+    def test_swaying_gold_flake_is_tapped(self):
+        # 2026-12-04 20:22: x 199 -> 191 -> 179; the constant-velocity fit
+        # alone missed it.
+        from features import catcher
+        win = self.event_window("flake_gold", (1.0, 1.0))
+        self.assertEqual(catcher.moving_targets(win.frames, catcher.GOLD_FLAKE, times=win.stamps), [])
+        _taps, tally, _lines = self.tap_window(win)
+        self.assertEqual(tally, {"gold": 1})
+
+    def test_rainbow_is_tapped_before_gold_on_pink(self):
+        pink = cv2.cvtColor(np.uint8([[[140, 107, 222]]]), cv2.COLOR_HSV2BGR)[0, 0].tolist()
+        win = event_collect._Window()
+        for i, y in enumerate([500, 560, 620]):
+            img = np.full((1600, 900, 3), pink, np.uint8)
+            cv2.circle(img, (600, y), 22, (40, 190, 250), -1)               # gold
+            for k, colour in enumerate([(0, 0, 255), (0, 255, 255), (0, 200, 0), (255, 80, 0)]):
+                cv2.rectangle(img, (280, y - 24 + 12 * k), (328, y - 13 + 12 * k), colour, -1)
+            win.add(img, time.time() - 1.0 + i * 0.5)
+        self.assertTrue(event_collect.corrupted(win.ground(2)))
+        taps, tally, lines = self.tap_window(win)
+        self.assertEqual(tally, {"rainbow": 1, "gold": 1})
+        self.assertLess(abs(taps[0][0] - 304), 10)                          # rainbow first
+        self.assertTrue(lines[0].startswith("[EVENT] tapped 1 rainbow"), lines)
+        self.assertTrue(lines[1].startswith("[EVENT] tapped 1 gold"), lines)
 
     def test_cropped_blob_list_matches_the_full_frame(self):
         from features import catcher

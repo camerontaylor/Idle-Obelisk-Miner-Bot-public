@@ -307,6 +307,36 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   and Training pages (probably while the owner had them open). The page
   check now also requires the field outline.
 
+### Event snowflakes (observed in frames 2026-12-04/05, saturn, 900 x 1600)
+All four kinds are ~60 px sprites that fall through the Fight field at
+roughly 35-130 px/s and sway sideways (074011: x 397 -> 386 -> 427 while
+y 818 -> 949 -> 1019), so a constant-velocity fit over frames 1-2 s apart
+misses many. Observed from `temp/catch_debug/eventflake_*` (now fixtures
+`tests/data/event/flake_*`); owner (2026-12-05 08:50): "Basic snowflakes
+are also a different colour now."
+- Basic, snow stage: pale cyan crystal with white, HSV hue 92-103
+  (`catcher.FLAKE`); a swaying one in 11 of the 2026-12-04/05 sets.
+- Basic, corrupted stage (from ~05:55 on 2026-12-05): a dark purple
+  diamond-shaped flake with a white cross in the centre: outline HSV
+  ~(143, 176, 84), greyish-lavender body ~(144, 76, 171). Same hue as the
+  pink ground (140, 107, 222), so only the dark outline separates it
+  (path ~(147, 69, 133)); outline blob 2400-2700 px after a 5 px dilation.
+  Seen 07:40 (074011), 08:37 (083714), 08:59 (085956, over the left border).
+  It matches the event currency icon. Before this fix every corrupted
+  visit logged "0 snowflake tap(s)".
+- Golden (snow stage, 20:22 and 01:23 on 2026-12-04/05): orange-gold burst
+  with a white centre and a small white cloud tag, HSV ~(19, 218, 251),
+  ~3000 px. A tapped one showed "+10 Snowflakes" (033216, inference from
+  the floating text). Corrupted-stage look not seen yet.
+- Rainbow (snow stage, once, 2026-12-04 21:36, `20261204_213616`): a
+  diamond striped red / yellow / green (blue stripes vanish against snow in
+  the colour mask) with a white cloud tag; shares of its bright pixels: red
+  0.29, yellow 0.43, green 0.26. Fell down-right (175,330) -> (204,452) ->
+  (216,513). It was only logged as a "Rainbow snowflake?" then, not tapped.
+- False "Rainbow candidates" before this fix: hue 60 = the green miner and
+  the "+1 Bauble" pickup text; hue 148 (from 05:55) = the pink ground's own
+  saturated texture; red/gold = walking enemies (the Pudding) on the path.
+
 ### Bombs
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
   rock set ("level"); more are wasted.
@@ -1118,10 +1148,11 @@ writes to `temp/incidents/`.
   `[EVENT] collected` lines (21 of 22 after ~7 min unvisited; 3 -> 15 in
   82 s on 19:18, ~8/min; live visits arrive at 19-21 of 22 after 150-180 s,
   so gaps above ~170 s probably overflow: proposed interval 120 s);
-  (3) the look of Golden and Rainbow snowflakes: check `[EVENT] ... Rainbow
-  snowflake?` lines and `temp/catch_debug/eventflake_*`, then narrow
-  `GOLD_FLAKE` / add a rainbow spec that taps. The first live run logged
-  one gold flake tap (17:38), not confirmed by a frame.
+  (3) snowflakes: the looks are now known (see "Event snowflakes" above);
+  still open: the golden and rainbow flakes of the corrupted stage were
+  not seen yet, and no tap of any kind has been confirmed by a "+N
+  Snowflakes" text in a frame after it; read the `[EVENT] tapped N <kind>
+  snowflake(s)` lines and `temp/catch_debug/eventrainbow_*`.
   (4) corrupted stage (2026-12-05): hold counts and durations needed per
   ore at base damage are not measured; read the `[EVENT] pass N` and
   `collected: ... N cleared, M still occupied (K after 6 holds)` lines.
