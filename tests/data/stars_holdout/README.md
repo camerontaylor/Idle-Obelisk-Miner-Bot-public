@@ -23,7 +23,11 @@ miss here turns it back into a tuning set; if you must, collect a new holdout.
   viewed, so a missed pale star can hide among the negatives. Two ambiguous
   sets (a star vanishing in frame 2, a star bursting into sparkles) were left
   out.
+- HUD strips (`*_hud_<i>.png`, full colour) are stored beside the masked
+  crops so `catcher.burst_on_mine` (the screen-change guard) runs in the
+  eval.
 - Known results of the current spec (pinned in `tests/test_star_holdout.py`):
-  recall 18/23, precision 18/20. False hits: `inc_20261205_000032_0038` (lands
-  on the sparkle trail, 76 px from the star) and `inc_20261205_005113_0077`
-  (screen changes mid-triple; a gold event object).
+  recall 18/23, precision 18/19. The one false hit is
+  `inc_20261205_000032_0038` (lands on the sparkle trail, 76 px from the
+  star). `inc_20261205_005113_0077` (screen changes mid-triple) was a second
+  false hit until the guard discarded it.

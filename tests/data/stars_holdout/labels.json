@@ -9,6 +9,7 @@
    1600
   ],
   "frozen": "never tune on this set",
+  "hud": "full-colour crop {name}_hud_{i}.png of the HUD strip (x 760-900, y 640-900), pasted back so floors.on_mine works",
   "kept": "pixels with HSV sat >= 80 and val >= 160 inside the crop; the rest is black",
   "labelled": "2026-12-05, by eye from captures newer than 20261205_021500"
  },

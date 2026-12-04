@@ -22,8 +22,9 @@ HOLDOUT = os.path.join(ROOT, "tests", "data", "stars_holdout")
 # set -> why the current spec fires wrongly there
 KNOWN_FALSE_HITS = {
     "inc_20261205_000032_0038": "hit lands on the sparkle trail, ~76 px from the star body",
-    "inc_20261205_005113_0077": "screen changes mid-triple; a gold event object moves",
 }
+# fixed by catcher.burst_on_mine (a burst must show the mine HUD in every frame)
+SCREEN_CHANGE_SETS = ("inc_20261205_005113_0077", "inc_20261205_003458_0036", "inc_20261205_003458_0103")
 RECALL_FLOOR = 0.75   # measured 18/23 = 0.78
 
 
@@ -41,6 +42,20 @@ class StarHoldoutTest(unittest.TestCase):
     def test_no_false_hits_beyond_the_known_two(self):
         fp_sets = {name for name, _ in self.result["fps"]}
         self.assertEqual(fp_sets, set(KNOWN_FALSE_HITS), "false hits changed")
+
+    def test_screen_change_negatives_have_no_false_hit(self):
+        fp_sets = {name for name, _ in self.result["fps"]}
+        for n in SCREEN_CHANGE_SETS:
+            self.assertIn(n, self.sets)
+            self.assertNotIn(n, fp_sets, n)
+            self.assertFalse(catcher.burst_on_mine(self.sets[n]["frames"]), n)
+
+    def test_observe_discards_a_burst_that_leaves_the_mine(self):
+        n = SCREEN_CHANGE_SETS[0]
+        it = iter(self.sets[n]["frames"])
+        targets, since = catcher.observe(lambda: next(it), lambda _s: None, catcher.STAR)
+        self.assertEqual(targets, [])
+        self.assertIsNotNone(since)
 
     def test_recall_floor(self):
         self.assertGreaterEqual(self.result["recall"], RECALL_FLOOR)
