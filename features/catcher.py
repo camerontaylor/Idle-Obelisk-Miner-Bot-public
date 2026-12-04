@@ -46,16 +46,13 @@ SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "clus
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180),            # event Fight field
          "fall": 30.0}                              # px/s down: rising coin text, ice-blast bubbles are not flakes
-# Golden and Rainbow snowflakes (wiki Events Guide: Golden x5+, Rainbow x25+
-# of a normal one) have no documented look. Assumed: a flake-sized sprite that
-# falls like a blue one; golden = the gold hue of stars and coin text. Gold
-# ores are static and coin text rises, so the fall test separates them.
+# Golden snowflake (wiki Events Guide: Golden x5+ of a normal one; seen
+# 2026-12-04): a ~60 px orange-gold burst, HSV ~(19, 218, 251), with a white
+# centre. Gold ores are static and coin text rises, so the fall test
+# separates them. Rainbow flakes and the corrupted stage's purple ones: see
+# features/event_collect.py.
 GOLD_FLAKE = {"hue": (15, 35), "sat": 110, "val": 200, "area": (700, 4000),
               "field": FLAKE["field"], "fall": 30.0}
-# Any bright falling flake-sized blob: logs (and saves) the ones that are
-# neither blue nor gold as Rainbow candidates; never tapped.
-FALLING_ANY = {"not_hue": (-1, -1), "sat": 120, "val": 150, "area": (700, 4000),
-               "field": FLAKE["field"], "fall": 30.0}
 # Never tap here on the mine (boxes include about 25 px margin for the aim-ahead):
 # the buff column and notices on the left, the ore counters top right, and the
 # bomb panel's cauldron icon plus its Auto / pause / tab row, which reach into

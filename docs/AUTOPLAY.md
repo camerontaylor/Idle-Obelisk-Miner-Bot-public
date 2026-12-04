@@ -412,7 +412,7 @@ the dashboard log. Healthy signs:
   `founders: not present (template score=..., colour=0.00)` otherwise.
 - `prestige_check: not due - ...` every minute, then `DUE`, `[RUN] new run
   (prestige confirmed by workflow)` and `tap_lit_buttons: N tap(s)`.
-- `[EVENT] collected: N hold(s) on M slot(s) ..., K slot(s) occupied on arrival, Ts since the last visit, ...` every 2.5 min; `[EVENT] falling non-blue/non-gold blob(s) (Rainbow snowflake?)` now and then (frames in `temp/catch_debug/eventflake_*`).
+- `[EVENT] collected: N hold(s) on M slot(s) ..., K slot(s) occupied on arrival, Ts since the last visit, ...` every 2.5 min; `[EVENT] tapped N rainbow|gold|blue|purple snowflake(s) at [...]` per kind; `[EVENT] falling blob(s) of no known snowflake colour` now and then (frames in `temp/catch_debug/eventflake_*`, tapped rainbows in `eventrainbow_*`).
 - Trigger queue (2026-12-03, `watchers-impl`): every `'bomb_spend_cherry'
   queued by a feature (normal; N in the last hour)` is followed by `trigger
   'bomb_spend_cherry' (queued by a feature, normal) ran after Ns wait (N

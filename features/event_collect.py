@@ -25,8 +25,10 @@ page closed mid-pass and blind holds landed on the mine HUD): the Fight tab
 and the field's dark outline (the other event pages share the tab bar). That frame is
 captured during the last CAPTURE_S of the previous hold, so the check costs
 no time of its own. The same frames feed a rolling three-frame window that
-looks for falling snowflakes (blue and golden; other colours are logged as
-Rainbow candidates) and taps them between holds.
+looks for falling snowflakes and taps them between holds, most valuable
+first: rainbow (multi-hue), golden, then the basic flake (blue on snow,
+dark purple with a white cross in the corrupted stage, found against the
+frame's ground colour). Falling blobs of other colours are logged.
 
 With mode "path" (off by default) one finger walks each column over the
 plain Baubles in short segments (`segments`: one column, <= 4 stops, <= 1 s
@@ -67,8 +69,21 @@ FIGHT_TAB_ROI = (20, 1415, 175, 1475)     # the obelisk page has its own Fight t
 SCREEN_SLOT = "wf_scr"
 CAPTURE_S = 0.22          # PNG screencap ~0.19 s (bot.log "elapsed", 2026-12-04)
 FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
-BLUE_HUES, GOLD_HUES = (85, 110), (12, 38)
-CANDIDATE_SAVE_S = 60.0   # at most one saved Rainbow-candidate frame set per minute
+FLAKE_FIELD = catcher.FLAKE["field"]
+FLAKE_ORDER = ("rainbow", "gold", "blue", "purple")   # tap order: most valuable first
+CORRUPT_HUES = (125, 165)  # ground hue of the corrupted stage (pink ~140; snow ~107)
+# Basic snowflake of the corrupted stage, by its dark outline (purple_mask):
+# 2391-2669 px per flake on the 2026-12-05 frames, other blobs <= 700.
+PURPLE_FLAKE = {"area": (1500, 4000)}
+# Bright non-ground blobs, classified by flake_kind (rainbow, gold, blue).
+COLOURFUL = {"area": (300, 6000)}
+# falling(): px/s down per step (flakes seen 35-130 px/s), sideways sway allowance.
+FALL_PX_S, FALL_MAX_PX_S, SWAY_PX = 8.0, 400.0, 50
+COLOUR_BOX = 30           # px half box for a blob's hue bands
+HUE_BANDS = {"red": ((0, 10), (170, 180)), "gold": ((10, 36),), "green": ((36, 85),),
+             "blue": ((85, 130),), "magenta": ((130, 170),)}
+RAINBOW_BANDS, RAINBOW_SHARE, RAINBOW_MIN_PX = 3, 0.12, 60
+CANDIDATE_SAVE_S = 60.0   # at most one saved debug frame set per minute
 _candidate_saved = 0.0
 # Path mode (measured 2026-12-04 17:45): a held finger hits on touch-down and
 # then every ~200-250 ms where it currently rests, so one gesture can walk a
@@ -156,13 +171,25 @@ class _Window:
         self.stamps = (self.stamps + [ts])[-3:]
         self._blobs = (self._blobs + [{}])[-3:]
 
-    def blobs(self, name, spec):
+    def ground(self, i):
+        """Ground colour (_ground) of frame i, computed once."""
+        cache = self._blobs[i]
+        if "ground" not in cache:
+            cache["ground"] = tuple(float(c) for c in _ground(
+                cv2.cvtColor(self.frames[i], cv2.COLOR_BGR2HSV).astype(np.int16)))
+        return cache["ground"]
+
+    def blobs(self, name, spec, mask=None):
         """The frames' blob lists for one spec, each frame analysed once
-        while it stays in the window (~0.08 s per frame and spec on saturn)."""
+        while it stays in the window (~0.08 s per frame and spec on saturn).
+        `mask(img)` may supply the colour tuple (per-frame ground colour)."""
         out = []
         for img, cache in zip(self.frames, self._blobs):
             if name not in cache:
-                cache[name] = catcher._blob_list(img, spec)
+                if mask is None:
+                    cache[name] = catcher._blob_list(img, spec)
+                else:
+                    cache[name] = catcher._blob_list(img, dict(spec, field=FLAKE_FIELD), colour=mask(img))
             out.append(cache[name])
         return out
 
@@ -226,52 +253,212 @@ def segments(stops, max_slots=SEGMENT_MAX_SLOTS, max_ms=SEGMENT_MAX_MS):
     return out
 
 
-def _rainbow_candidates(win):
-    """Falling flake-sized blobs that are neither blue nor gold: log them with
-    their hue and save the frames (rate-limited). Never tapped."""
-    global _candidate_saved
-    found = catcher.moving_targets(win.frames, catcher.FALLING_ANY, lead=0.0, times=win.stamps,
-                                   blobs=win.blobs("any", catcher.FALLING_ANY))
-    if not found:
-        return []
-    hsv = cv2.cvtColor(win.frames[2], cv2.COLOR_BGR2HSV)
-    odd = []
-    for x, y in found:
-        box = hsv[max(0, y - 12):y + 12, max(0, x - 12):x + 12]
-        bright = box[(box[..., 1] >= 120) & (box[..., 2] >= 150)]
-        if not len(bright):
+def corrupted(ground):
+    """True when the ground colour (_ground) is the corrupted stage's pink
+    (hue ~140) rather than snow (hue ~107)."""
+    return CORRUPT_HUES[0] <= ground[0] <= CORRUPT_HUES[1]
+
+
+def _hue_dist(h, ref):
+    d = np.abs(h - int(ref))
+    return np.minimum(d, 180 - d)
+
+
+def _field_hsv(img):
+    """(hsv crop of the flake field plus a 2 px margin, its top-left (ox, oy),
+    the frame's ground colour)."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.int16)
+    x1, y1, x2, y2 = FLAKE_FIELD
+    ox, oy = max(0, x1 - 2), max(0, y1 - 2)
+    crop = hsv[oy:y2 + 2, ox:x2 + 2]
+    return crop, ox, oy, _ground(hsv)
+
+
+def _in_field(mask, ox, oy):
+    x1, y1, x2, y2 = FLAKE_FIELD
+    field = np.zeros(mask.shape, bool)
+    field[y1 - oy:y2 - oy, x1 - ox:x2 - ox] = True
+    return mask & field
+
+
+def purple_mask(img):
+    """_blob_list colour tuple for the corrupted stage's basic snowflake
+    (observed 2026-12-05): a ~60 px sprite with a dark purple outline (HSV
+    ~(143, 176, 84)), a greyish-lavender body (~(144, 76, 171)) and a white
+    cross in the centre. Its outline is the only part far from the pink
+    ground (~(140, 107, 222)) but on the same hue: much darker and more
+    saturated. The path (~(147, 69, 133)) and the vines are not that dark.
+    The value limit is relative so it holds in frames whose ground is dimmed
+    by a page fade (083714_1: ground value 171, outline still 84)."""
+    crop, ox, oy, (gh, gs, gv) = _field_hsv(img)
+    h, s, v = crop[..., 0], crop[..., 1], crop[..., 2]
+    mask = (_hue_dist(h, gh) <= 25) & (v < gv * 0.55) & (s > gs + 30)
+    return _in_field(mask, ox, oy), h, ox, oy
+
+
+def colourful_mask(img):
+    """_blob_list colour tuple: bright saturated pixels whose hue is not the
+    ground's (the pink ground's own texture reaches saturation ~136 and was
+    logged as "Rainbow candidates" at hue 148 all morning, 2026-12-05)."""
+    crop, ox, oy, (gh, _gs, _gv) = _field_hsv(img)
+    h, s, v = crop[..., 0], crop[..., 1], crop[..., 2]
+    mask = (s >= 120) & (v >= 150) & (_hue_dist(h, gh) > 25)
+    return _in_field(mask, ox, oy), h, ox, oy
+
+
+def hue_bands(img_bgr, xy, ground_hue, half=COLOUR_BOX):
+    """{band: share} of the bright saturated non-ground pixels around xy
+    (bands: HUE_BANDS), and their count."""
+    x, y = xy
+    hsv = cv2.cvtColor(img_bgr[max(0, y - half):y + half, max(0, x - half):x + half],
+                       cv2.COLOR_BGR2HSV).astype(np.int16).reshape(-1, 3)
+    px = hsv[(hsv[:, 1] >= 120) & (hsv[:, 2] >= 150) & (_hue_dist(hsv[:, 0], ground_hue) > 25)]
+    if not len(px):
+        return {}, 0
+    out = {}
+    for name, ranges in HUE_BANDS.items():
+        n = sum(int(((px[:, 0] >= lo) & (px[:, 0] < hi)).sum()) for lo, hi in ranges)
+        if n:
+            out[name] = n / len(px)
+    return out, len(px)
+
+
+def flake_kind(img_bgr, xy, ground_hue):
+    """Classify a falling blob by its colours: "rainbow" when at least
+    RAINBOW_BANDS hue bands each hold RAINBOW_SHARE of its colourful pixels,
+    else "gold" / "blue" by the dominant band, else "other"."""
+    bands, n = hue_bands(img_bgr, xy, ground_hue)
+    if n < RAINBOW_MIN_PX:
+        return "other", bands
+    if sum(1 for share in bands.values() if share >= RAINBOW_SHARE) >= RAINBOW_BANDS:
+        return "rainbow", bands
+    top = max(bands, key=bands.get)
+    if bands[top] >= 0.6 and top in ("gold", "blue"):
+        return top, bands
+    return "other", bands
+
+
+def falling(blobs, times, lead):
+    """Aim points [(x, y)] for blobs falling through three frames. Unlike
+    catcher.moving_targets this does not fit a constant velocity: the frames
+    lie up to ~2 s apart since holds grew (2026-12-05) and the flakes sway
+    sideways (074011: x 397 -> 386 -> 427 while y 818 -> 949 -> 1019). Each
+    step must go down by FALL_PX_S to FALL_MAX_PX_S, sideways at most SWAY_PX
+    plus half the drop, keep the blob's area (catcher.AREA_RATIO), and the two
+    steps' fall speeds must agree within a factor of 3. A blob whose spot is
+    still occupied in another frame is static. The aim leads only downwards.
+    Returns [(aim x, aim y, frame-2 y)]."""
+    f0, f1, f2 = blobs
+    g0, g1 = max(0.05, times[1] - times[0]), max(0.05, times[2] - times[1])
+    r_lo, r_hi = catcher.AREA_RATIO
+    fx1, fy1, fx2, fy2 = FLAKE_FIELD
+
+    def static(p, frame):
+        return any((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < catcher.STATIC_PX ** 2 for q in frame)
+
+    def vstep(a, b, g):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        if not (FALL_PX_S * g <= dy <= FALL_MAX_PX_S * g and abs(dx) <= SWAY_PX + 0.5 * dy
+                and r_lo <= b[2] / max(1, a[2]) <= r_hi):
+            return None
+        return dy / g
+
+    found = []
+    for b2 in f2:
+        if static(b2, f1) or static(b2, f0):
             continue
-        hue = int(sorted(bright[:, 0])[len(bright) // 2])
-        if not (BLUE_HUES[0] <= hue <= BLUE_HUES[1] or GOLD_HUES[0] <= hue <= GOLD_HUES[1]):
-            odd.append(((x, y), hue))
+        best = None
+        for b1 in f1:
+            v1 = vstep(b1, b2, g1)
+            if v1 is None or static(b1, f0) or static(b1, f2):
+                continue
+            for b0 in f0:
+                v0 = vstep(b0, b1, g0)
+                if v0 is None or static(b0, f1) or not (1 / 3 <= v1 / v0 <= 3):
+                    continue
+                if best is None or abs(v1 - v0) < best[0]:
+                    best = (abs(v1 - v0), v1)
+        if best is None:
+            continue
+        ax = int(min(max(b2[0], fx1), fx2 - 1))
+        ay = int(min(max(b2[1] + best[1] * lead, fy1), fy2 - 1))
+        found.append((b2[2], ax, ay, int(b2[1])))
+    out = []
+    for _area, x, y, y2 in sorted(found, reverse=True):      # biggest blob of a flake wins
+        if all((x - tx) ** 2 + (y - ty) ** 2 > catcher.DEDUP_PX ** 2 for tx, ty, _y in out):
+            out.append((x, y, y2))
+    return out
+
+
+def _save_rate_limited(prefix, frames):
+    global _candidate_saved
+    if time.time() - _candidate_saved < CANDIDATE_SAVE_S:
+        return ""
+    _candidate_saved = time.time()
+    name = catcher._save_set(prefix, frames)
+    return f" -> saved temp/catch_debug/{name}_*.png" if name else ""
+
+
+def find_flakes(win, lead):
+    """[(kind, x, y)] of the falling snowflakes in a full window, in tap
+    order: rainbow (wiki: x25 a normal flake), gold (x5+), then basic
+    (blue on snow, purple in the corrupted stage).
+
+    Rainbow flakes come from the falling() chain of colourful blobs,
+    classified by flake_kind. Gold and blue use their narrow colour specs
+    with both the strict constant-velocity fit (catcher.moving_targets) and
+    the sway-tolerant chain: on the 2026-12-04/05 snow frames the chain found
+    swaying blue and golden flakes the strict fit missed, while the chain on
+    the broad colourful mask also paired walking enemies (the orange
+    Pudding) and gold ores, so "gold" from that mask is not used. Falling
+    colourful blobs of no known kind are logged (frames saved, rate-limited),
+    except mostly green ones (the miner and the "+1 Bauble" pickup text)."""
+    ground = win.ground(2)
+    times = win.stamps
+    found = {"rainbow": [], "gold": [], "blue": [], "purple": []}
+    odd = []
+    for x, y, y2 in falling(win.blobs("colourful", COLOURFUL, colourful_mask), times, lead):
+        kind, bands = flake_kind(win.frames[2], (x, y2), ground[0])   # where it was seen
+        if kind == "rainbow":
+            found[kind].append((x, y))
+        elif kind == "other" and bands.get("green", 0.0) < 0.75:
+            odd.append(((x, y), {k: round(v, 2) for k, v in bands.items()}))
+    for kind, spec in FLAKE_SPECS:
+        blobs = win.blobs(kind, spec)
+        found[kind] += catcher.moving_targets(win.frames, spec, lead=lead, times=times, blobs=blobs)
+        found[kind] += [(x, y) for x, y, _y2 in falling(blobs, times, lead)]
+    if corrupted(ground):
+        found["purple"] += [(x, y) for x, y, _y2 in
+                            falling(win.blobs("purple", PURPLE_FLAKE, purple_mask), times, lead)]
+    aims = []
+    for kind in FLAKE_ORDER:
+        for x, y in found[kind]:
+            if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay in aims):
+                aims.append((kind, x, y))
     if odd:
-        note = ""
-        if time.time() - _candidate_saved >= CANDIDATE_SAVE_S:
-            _candidate_saved = time.time()
-            name = catcher._save_set("eventflake_", win.frames)
-            note = f" -> saved temp/catch_debug/{name}_*.png" if name else ""
-        bot_log(f"[EVENT] falling non-blue/non-gold blob(s) (Rainbow snowflake?) {odd}{note}", "TXT")
-    return odd
+        note = _save_rate_limited("eventflake_", win.frames)
+        bot_log(f"[EVENT] falling blob(s) of no known snowflake colour {odd}{note}", "TXT")
+    return aims
 
 
 def _tap_flakes(win, tally):
-    """Tap the falling snowflakes seen in the window; returns the number of
-    taps and adds them to tally[kind]."""
+    """Tap the falling snowflakes seen in the window (rainbow first); returns
+    the number of taps, adds them to tally[kind] and logs one line per kind."""
     if not win.full():
         return 0
     lead = catcher.LEAD + max(0.0, time.time() - win.stamps[2])
-    aims = []
-    for kind, spec in FLAKE_SPECS:
-        for x, y in catcher.moving_targets(win.frames, spec, lead=lead, times=win.stamps,
-                                           blobs=win.blobs(kind, spec)):
-            if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay in aims):
-                aims.append((kind, x, y))
-    _rainbow_candidates(win)
+    aims = find_flakes(win, lead)
     taps = 0
+    done = {}
     for kind, x, y in aims:
         if tap(x, y, jitter=0):
             taps += 1
             tally[kind] = tally.get(kind, 0) + 1
+            done.setdefault(kind, []).append((x, y))
+    for kind in FLAKE_ORDER:
+        if kind in done:
+            note = _save_rate_limited("eventrainbow_", win.frames) if kind == "rainbow" else ""
+            bot_log(f"[EVENT] tapped {len(done[kind])} {kind} snowflake(s) at {done[kind]}{note}", "TXT")
     return taps
 
 

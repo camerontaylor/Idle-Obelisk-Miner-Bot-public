@@ -67,6 +67,38 @@ Local, unversioned changes (`config/user_workflows.json`,
   gift icon with a rising count (121 at 00:00, 176 at 08:50), which is not
   the Freebie Pack and is not handled.
 
+### Event snowflakes: purple basic flakes, rainbow taps, sway-tolerant tracking (branch `fix/event-flakes`, not deployed)
+- Problem: since the corrupted stage (~05:55) every visit logged "0
+  snowflake tap(s)": the basic flake is now dark purple (owner 08:50:
+  "Basic snowflakes are also a different colour now"), not blue. Rainbow
+  flakes were only logged, and the "Rainbow snowflake?" log fired on the
+  pink ground's own texture (hue 148), the green miner and pickup text.
+  The constant-velocity fit also missed swaying blue and golden flakes
+  over frames 1-2 s apart (holds grow to 2 s).
+- Change (`features/event_collect.py`): `find_flakes` taps in the order
+  rainbow, gold, blue, purple and logs one `[EVENT] tapped N <kind>
+  snowflake(s) at [...]` line per kind (the summary tally counts kinds as
+  before). New `falling()` chain: each of the two steps must go down 8-400
+  px/s, sway at most 50 px + half the drop, keep the area, and the two
+  fall speeds agree within 3x. Purple flakes: dark outline relative to the
+  frame's ground colour (`purple_mask`, only when the ground is the
+  corrupted pink). Rainbow: falling bright non-ground blobs with at least 3
+  hue bands of 12 % each (`flake_kind`); a tapped rainbow saves its frames
+  as `eventrainbow_*`. Gold and blue use the old specs with both the strict
+  fit and the chain. Unknown colours are still logged (not mostly green
+  ones). `catcher.FALLING_ANY` removed.
+- Verified: fixtures from saved frames `tests/data/event/flake_*`
+  (purple 07:40 and 08:59, rainbow 2026-12-04 21:36, swaying gold 20:22,
+  a corrupted field without flakes) plus a synthetic rainbow-before-gold
+  test on pink; over all 60+ saved `eventflake_*` sets the new code finds
+  swaying blue flakes in 11 sets, gold in 2, the rainbow and 2 purple ones
+  (checked by eye: 4 blue, both gold, the rainbow, both purple) and no
+  Fight-page false positive (golds on the
+  Refinery/Training-page sets are gated by the page check). Full Python
+  and JS suites. Not run in game: tap hits and rewards are unconfirmed;
+  corrupted-stage golden and rainbow flakes were not seen, so their
+  colours are assumed unchanged.
+
 ### Auto-fire: read the slot first, keep it on a guessed floor (branch `fix/legacy-guess-slot`, not deployed)
 - Problem (arbiter cutover finding, confirmed by Fable): on a guessed floor
   legacy `manage_autofire` decided from the remembered `_applied` before
