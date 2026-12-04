@@ -503,10 +503,12 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
         outcome = f"timeout, pause mode off for {GRAINBOW_RELEASE_S:.0f}s ({'done' if ok else 'NOT confirmed'})"
     secs = time.time() - started
-    sleep(1.5)                       # the collected-resources panel (top right) updates
+    # The collected-resources panel (top right: ores, bars, veins, stars) is
+    # replaced within a second on cheap floors (floor Auto races on): shoot
+    # at once and 0.7 s later (2026-12-04 21:29: +1.5 s showed floor 49).
     img = screen()
     _grainbow_shot(stamp, "4_after", img)
-    sleep(2.5)
+    sleep(0.7)
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "

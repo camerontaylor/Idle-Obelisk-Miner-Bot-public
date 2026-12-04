@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: "after" shots at once; Transmuter damage was on (21:45)
+- 21:29 instance (rainbow floor 43, paused ~10 s): frame 2 (before Plenty)
+  already showed floor 44. Owner: the game option "Make Transmuter Bomb Do
+  No Damage" was OFF, so the Transmuter's own hit cleared the cheap floor;
+  owner switched it ON at 21:40. The marks still applied: the panel showed
+  +1.52m Lapis bars and +654k Quartz bars (owner: the panel lists ores, then
+  bars, then veins, then stars, top to bottom).
+- "After" shots now at once and 0.7 s after the rainbow is gone (+1.5 s and
+  +4 s showed floors 49 and 53).
+
 ### Grainbow: five screenshots per instance (21:30)
 - Owner: collect before/after shots to see the collected resources (top
   right panel) and whether the Transmuter applied (bars after the clear, its
