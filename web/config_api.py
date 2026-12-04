@@ -129,6 +129,9 @@ def settings_get():
                 "BOMB_FARM_PULSE": s.BOMB_FARM_PULSE,
                 "BOMB_DESTRUCT_FLOOR": s.BOMB_DESTRUCT_FLOOR,
                 "BOMB_DESTRUCT_MIN": s.BOMB_DESTRUCT_MIN,
+                "BOMB_GRAINBOW_MAX_FLOOR": s.BOMB_GRAINBOW_MAX_FLOOR,
+                "BOMB_GRAINBOW_PAUSE_MODE": s.BOMB_GRAINBOW_PAUSE_MODE,
+                "BOMB_GRAINBOW_FROZEN_PX": s.BOMB_GRAINBOW_FROZEN_PX,
             },
             "star_catcher": {
                 "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,

@@ -50,6 +50,7 @@ const STEP_TYPES = [
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
+  {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
   {value:'target_upgrade',  label:'Targeted Upgrade (farm bars, then buy one row)'},
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},

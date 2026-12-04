@@ -885,6 +885,20 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_grainbow(step: dict, wf: dict) -> bool:
+    """Grainbow (features/floors.grainbow_mark): on a drone-paused Golden
+    Rainbow floor fire one Transmuter and one Plenty, finish with two centre
+    holds or release the pause. Never fails."""
+    from features import floors
+    screen, tap_, sleep = _game_io()
+    hold = lambda x, y, ms: tap(int(x), int(y), jitter=3, hold_ms=int(ms))
+    result = floors.grainbow_mark(screen, tap_, sleep, lambda m: _log_step(m, wf), hold=hold)
+    _log_step(f"[WF] grainbow: {result}", wf)
+    if str(result).startswith("marked"):
+        _note_hit(f"grainbow {result}")
+    return True
+
+
 def _step_farm_pulse(step: dict, wf: dict) -> bool:
     """Fire one Transmuter and one Plenty now (features/floors.farm_pulse,
     force): Grainbow, queued by the star worker when the drones are paused
@@ -1276,6 +1290,7 @@ _STEP_EXECUTORS = {
     "star_floor": _step_star_floor,
     "target_upgrade": _step_target_upgrade,
     "farm_pulse": _step_farm_pulse,
+    "grainbow": _step_grainbow,
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,

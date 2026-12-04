@@ -363,6 +363,98 @@ def delve_on():
     return _delve_live
 
 
+GRAINBOW_WORKFLOW = "grainbow_fire"
+GRAINBOW_HOLDS = ((450, 480), (450, 820))   # two centre holds cover the field (radius ~330 px)
+GRAINBOW_HOLD_MS = 600
+GRAINBOW_SETTLE_S = 5.0     # after Transmuter + Plenty: wait this long for the floor to clear
+GRAINBOW_FINISH_S = 10.0    # after the holds: wait this long, then release the pause mode
+GRAINBOW_RELEASE_S = 180.0  # pause mode left off this long after a forced release
+
+
+def grainbow_hunting(floor=None):
+    """Owner 2026-12-04: Grainbow hunting on cheap floors. On while the
+    Grainbow workflow is switched on and the miner is on a floor up to
+    BOMB_GRAINBOW_MAX_FLOOR (auto-fire off there: it cannot be stopped fast
+    enough when a Golden Rainbow floor appears), except for a while after a
+    forced release of the pause."""
+    rt = (getattr(state, "workflows", None) or {}).get(GRAINBOW_WORKFLOW) or {}
+    if not rt.get("enabled", False):
+        return False
+    if time.time() < getattr(state, "grainbow_release_until", 0.0):
+        return False
+    floor = current_floor() if floor is None else floor
+    return floor is not None and floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
+
+
+def _paused_rainbow_now(screen, sleep, frozen_px):
+    """Three fresh frames 0.25 s apart: (paused rainbow?, motion px)."""
+    from features import catcher
+    frames = []
+    for i in range(3):
+        if i:
+            sleep(0.25)
+        frames.append(screen())
+    return catcher.paused_rainbow(frames, frozen_px)
+
+
+def _wait_resumed(screen, sleep, frozen_px, seconds):
+    """True once the floor is no longer a paused rainbow (cleared or moving)."""
+    end = time.time() + seconds
+    while True:   # at least one look
+        paused, _motion = _paused_rainbow_now(screen, sleep, frozen_px)
+        if not paused:
+            return True
+        if time.time() >= end:
+            return False
+        sleep(0.5)
+
+
+def grainbow_mark(screen, tap, sleep, log, hold=None):
+    """A drone-paused Golden Rainbow floor (owner 2026-12-04): fire one
+    Transmuter and one Plenty (farm pulse: auto-fire on 0.6 s each, never
+    Fire All); Plenty usually clears a cheap floor. Finisher when the floor
+    is still paused: two short centre holds (they also end the pause), then
+    the pause mode is switched off for GRAINBOW_RELEASE_S. `hold(x, y, ms)`
+    sends a hold. Returns a short result."""
+    from features import drone_pause
+    frozen_px = int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150))
+    paused, motion = _paused_rainbow_now(screen, sleep, frozen_px)
+    if not paused:
+        return f"not a paused rainbow floor (motion {motion})"
+    floor = current_floor()
+    pulse = farm_pulse(screen, tap, sleep, log, floor, force=True)
+    log(f"[GRAINBOW] paused rainbow floor {floor} (motion {motion} px): {pulse}")
+    if _wait_resumed(screen, sleep, frozen_px, GRAINBOW_SETTLE_S):
+        return f"marked, cleared ({pulse})"
+    img = screen()
+    if img is None or not on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        return f"marked; mine not visible for the finisher ({pulse})"
+    for x, y in GRAINBOW_HOLDS:
+        (hold or (lambda hx, hy, ms: tap(hx, hy)))(x, y, GRAINBOW_HOLD_MS)
+        sleep(0.2)
+    log("[GRAINBOW] still paused after Plenty -> two centre holds")
+    if _wait_resumed(screen, sleep, frozen_px, GRAINBOW_FINISH_S):
+        return f"marked, finished by holds ({pulse})"
+    state.grainbow_release_until = time.time() + GRAINBOW_RELEASE_S
+    ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
+    log(f"[GRAINBOW] still paused after the holds -> pause mode off for {GRAINBOW_RELEASE_S:.0f}s "
+        f"({'done' if ok else 'NOT confirmed'})")
+    return f"marked, pause released ({pulse})"
+
+
+def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
+    """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
+    2026-12-04: never leave a pause mode on unless the bot handles it)."""
+    from features import drone_pause
+    want = str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off"
+    mode, _dist = drone_pause.classify(img)
+    if mode is None or mode == want:
+        return
+    ok = drone_pause.set_mode(screen, tap, sleep, want, log)
+    log(f"[GRAINBOW] drone pause mode {mode} -> {want} ({'grainbow hunting' if hunting else 'not hunting'})"
+        + ("" if ok else " NOT confirmed"))
+
+
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
@@ -493,6 +585,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         from features import drone_pause
         deep = floor is not None and floor >= destruct_floor()
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": "running" if deep else "paused"})
+        fresh = screen()
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, grainbow_hunting(floor), log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -525,6 +619,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             _applied = None
     if exp_count is not None:
         _last_exp_count = exp_count
+    if grainbow_hunting(floor) and not farming:
+        want = "off"   # owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow floor
     if want is None:
         return "floor or Exp charges unknown"
     if want == "destruct":
@@ -560,7 +656,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                why = (f"parked on floor {floor}" if parked else "resource bombs disabled" if not resource_bombs
+                why = (f"parked on floor {floor}" if parked else "grainbow hunting" if grainbow_hunting(floor) else "resource bombs disabled" if not resource_bombs
                        else saving or f"resource charges {_early_count()} below {resource_min}")
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"

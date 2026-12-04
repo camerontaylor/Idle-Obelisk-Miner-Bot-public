@@ -59,8 +59,9 @@ def _frame():
     return img, before
 
 
-GRAINBOW_EVERY_S = 60.0
+GRAINBOW_EVERY_S = 30.0
 _grainbow_ts = 0.0
+_frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
 
 
 def _grainbow(reason):
@@ -73,6 +74,26 @@ def _grainbow(reason):
     from features import workflows
     queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars worker: {reason}")
     _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
+
+
+def grainbow_check() -> bool:
+    """Grainbow hunting (features/floors.grainbow_hunting): a rainbow floor
+    frozen on two checks in a row is a drone-paused Golden Rainbow floor ->
+    queue the Grainbow workflow. True while the floor looks paused (the star
+    taps then wait: any tap on the mine ends the pause before the marks)."""
+    global _frozen_checks
+    try:
+        if not floors.grainbow_hunting():
+            _frozen_checks = 0
+            return False
+        paused, motion = catcher.paused_rainbow(frozen_px=int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)))
+    except Exception as exc:
+        _log(f"[GRAINBOW] check error: {type(exc).__name__}: {exc}", "FULL")
+        return False
+    _frozen_checks = _frozen_checks + 1 if paused else 0
+    if _frozen_checks >= 2:
+        _grainbow(f"rainbow floor frozen on {_frozen_checks} checks (motion {motion} px)")
+    return paused
 
 
 def check_once() -> str:
@@ -91,10 +112,11 @@ def check_once() -> str:
         catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
         catcher.log_rainbow_burst()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"],
-                          on_active=_grainbow)
+        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
+    if grainbow_check():
+        return "paused rainbow floor: no star taps (a tap ends the pause)"
     if not targets:
         return "watching"
     if _blocked():  # paused or switched off while the frames were taken

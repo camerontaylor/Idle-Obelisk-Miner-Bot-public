@@ -133,11 +133,80 @@ class GrainbowWiringTest(unittest.TestCase):
     def test_grainbow_workflow_and_step_validate(self):
         from config import config_workflows, validation
         from features import workflows
-        self.assertIn("farm_pulse", workflows._STEP_EXECUTORS)
+        self.assertIn("grainbow", workflows._STEP_EXECUTORS)
         wf = config_workflows.WORKFLOWS["grainbow_fire"]
-        self.assertEqual([st["type"] for st in wf["steps"]][-1], "farm_pulse")
+        self.assertEqual([st["type"] for st in wf["steps"]][-1], "grainbow")
+        self.assertFalse(wf["enabled_default"])
         out = validation.validate_workflows({"grainbow_fire": wf})     # raises on a bad step
-        self.assertEqual(out["grainbow_fire"]["steps"][-1]["type"], "farm_pulse")
+        self.assertEqual(out["grainbow_fire"]["steps"][-1]["type"], "grainbow")
+
+
+DATA = Path(__file__).parent / "data" / "grainbow"
+
+
+class GrainbowHuntTest(unittest.TestCase):
+    """Owner 2026-12-04: Grainbow hunting on cheap floors."""
+
+    def frames(self, kind):
+        import cv2
+        return [cv2.imread(str(DATA / f"{kind}_{i}.png")) for i in range(3)]
+
+    def test_paused_rainbow_on_saved_frames(self):
+        from features import catcher
+        self.assertEqual(catcher.paused_rainbow(self.frames("paused")), (True, 0))      # 03:00 frozen pause
+        paused, motion = catcher.paused_rainbow(self.frames("running"))                 # drones running
+        self.assertFalse(paused)
+        self.assertGreater(motion, 150)
+
+    def test_hunting_gate(self):
+        from features import floors
+        on = {"grainbow_fire": {"enabled": True}}
+        with mock.patch.object(floors.state, "workflows", on, create=True), \
+                mock.patch.object(floors.s, "BOMB_GRAINBOW_MAX_FLOOR", 30), \
+                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True):
+            self.assertTrue(floors.grainbow_hunting(30))
+            self.assertFalse(floors.grainbow_hunting(31))
+            self.assertFalse(floors.grainbow_hunting(None) if floors.current_floor() is None else False)
+            with mock.patch.object(floors.state, "grainbow_release_until", floors.time.time() + 60, create=True):
+                self.assertFalse(floors.grainbow_hunting(5))                         # just released
+        with mock.patch.object(floors.state, "workflows", {}, create=True):
+            self.assertFalse(floors.grainbow_hunting(5))
+
+    def test_mark_then_finish_then_release(self):
+        from features import floors
+        paused, running = self.frames("paused"), self.frames("running")
+        log, holds = [], []
+        for after_mark, after_holds, want in ((running, running, "marked, cleared"),
+                                              (paused, running, "marked, finished by holds"),
+                                              (paused, paused, "marked, pause released")):
+            phase = {"now": "before"}
+            frames = {"before": paused, "marked": after_mark}
+            count = {"n": 0}
+
+            def screen():
+                key = "held" if holds else phase["now"]
+                count["n"] += 1
+                return (after_holds if key == "held" else frames[key])[count["n"] % 3]
+            holds.clear()
+            def fire(*a, **k):
+                phase["now"] = "marked"
+                return "farm pulse: transmuter, plenty"
+            with mock.patch.object(floors, "farm_pulse", side_effect=fire) as pulse, \
+                    mock.patch.object(floors, "on_mine", return_value=True), \
+                    mock.patch.object(floors, "current_floor", return_value=12), \
+                    mock.patch.object(floors, "GRAINBOW_SETTLE_S", 0.01), \
+                    mock.patch.object(floors, "GRAINBOW_FINISH_S", 0.01), \
+                    mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode, \
+                    mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True):
+                out = floors.grainbow_mark(screen, lambda x, y: None, lambda s: None, log.append,
+                                           hold=lambda x, y, ms: holds.append((x, y, ms)))
+                self.assertTrue(out.startswith(want), out)
+                pulse.assert_called_once()
+                self.assertEqual(len(holds), 0 if want == "marked, cleared" else 2)
+                self.assertEqual(set_mode.called, want == "marked, pause released")
+        cyc = iter(running * 2)
+        quiet = floors.grainbow_mark(lambda: next(cyc), lambda x, y: None, lambda s: None, log.append)
+        self.assertTrue(quiet.startswith("not a paused rainbow floor"))
 
 
 if __name__ == "__main__":

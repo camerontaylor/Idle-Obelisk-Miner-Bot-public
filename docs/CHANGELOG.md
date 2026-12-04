@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow hunting on cheap floors (20:10)
+- Owner design: auto-fire cannot be stopped fast enough when a Golden
+  Rainbow floor appears (the owner's own manual play relied on a ~300 ms
+  reaction), so hunting keeps auto-fire OFF on cheap floors (up to
+  `BOMB_GRAINBOW_MAX_FLOOR`, default 30) and sets the drone pause mode to
+  `BOMB_GRAINBOW_PAUSE_MODE` (grainbow). Deeper, or with the workflow off,
+  the floor manager sets the pause mode to off (never left on unhandled).
+- Detection (cheapest viable): the Stars worker's existing 3 frames per
+  check. A rainbow floor (rainbow_burst in every frame) with at most
+  `BOMB_GRAINBOW_FROZEN_PX` (150) changed px between frames on two checks in
+  a row = drones paused. Saved sets: 51/62 paused sets (02:55-05:05) at
+  0-150 px, all 98 later sets with drones running at 443+ px. While a floor
+  looks paused the star taps wait (any mine tap ends the pause).
+- Response (`grainbow_fire`, "Grainbow: hunt on cheap floors", off by
+  default): re-check on 3 fresh frames, one Transmuter + one Plenty via the
+  farm pulse (auto-fire on 0.6 s each; the fire mode button is never
+  touched, the rotation needs Fire All), wait 5 s; still paused: two 0.6 s
+  centre holds (450,480) and (450,820), wait 10 s; still paused: pause mode
+  off for 3 min. The bomb rotation stays the carpet-bombing fallback.
+- Verified: 590 Python + 30 JS tests (detector on saved paused/running
+  frames, hunting gate, cleared / finished-by-holds / released paths). Not
+  live-verified: no Golden Rainbow floor since the build; whether the game's
+  "Make Transmuter Bomb Do No Damage" option is on was not checked.
+
 ### Auto-fire state read from the screen; deep-floor mining tests (19:20)
 - Bug: the floor manager trusted its memory of the auto-fired bomb. A test
   script killed mid-run left auto-fire off (19:06) and the bot kept

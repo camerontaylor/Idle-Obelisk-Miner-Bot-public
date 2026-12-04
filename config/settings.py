@@ -225,6 +225,15 @@ BOMB_EXCESS_CLEAR = False
 # and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
 BOMB_DESTRUCT_FLOOR = 60
 BOMB_DESTRUCT_MIN = 50
+# Grainbow hunting (owner 2026-12-04), active while the "Grainbow" workflow
+# is on: up to this floor auto-fire stays off (it cannot stop in time for a
+# Golden Rainbow floor) and the drone pause mode is set to
+# BOMB_GRAINBOW_PAUSE_MODE ("grainbow" or "rainbow"); a frozen rainbow floor
+# (at most BOMB_GRAINBOW_FROZEN_PX changed px between frames) gets one
+# Transmuter + one Plenty. Deeper, or with the workflow off: pause mode off.
+BOMB_GRAINBOW_MAX_FLOOR = 30
+BOMB_GRAINBOW_PAUSE_MODE = "grainbow"
+BOMB_GRAINBOW_FROZEN_PX = 150
 # While a target farms: True = the farm pulse (auto-fire on 0.6 s per bomb,
 # one charge each, every 50 s); False (owner 2026-12-04) = the Transmuter
 # (else Plenty) on plain auto-fire. A pulse belongs in a Grainbow workflow if

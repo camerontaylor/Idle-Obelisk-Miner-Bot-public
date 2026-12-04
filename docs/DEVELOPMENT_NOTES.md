@@ -348,6 +348,20 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   floor by hand); the bot's floor Auto guard (30 s) switches it back on unless
   a hold is active.
 
+- Deep-floor mining tests 2026-12-04 (floor 64, Ultra crit+ only / Health
+  +500%): clears per 45 s, Mega auto-fire 5 (hold 6), Founders ~1.5,
+  auto-fire off with drones 0 (hold 1), drones paused 0 (hold 1). Owner:
+  Megabomb (HP slabs) + Chain (more crit chances) solved most of the
+  slowness. A centre hold shows the pickaxe radius (faint white circle,
+  ~330 px). Saturn ~/scratch/mining_ab.
+- Owner strategy 2026-12-04: "get gud" - buy expensive upgrades where they
+  are cheap to farm; Grainbow only on cheap floors (deep Grainbow is not
+  practical: auto-fire cannot stop in time). Deferred idea (may be needed to
+  afford pickaxe upgrades): a timed mark/destroy burn over all floors that
+  catches bonus floors by accident - Transmuter on auto-fire, Mega by Fire,
+  or Basic/Founders in a timed Fire press (fires ~20 at a time; worked
+  manually, also with the gem rotation bombs in bursts to rush levels).
+
 ## Local Workflow Setup (not versioned)
 
 `config/user_workflows.json` is git-ignored (all `*.json` are) and fully
