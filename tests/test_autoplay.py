@@ -135,9 +135,125 @@ class EventSlotsTest(unittest.TestCase):
                 mock.patch.object(event_collect, "tap", return_value=True), \
                 mock.patch.object(event_collect, "CAPTURE_S", 1.0), \
                 mock.patch.object(event_collect, "_catch_flakes", return_value=0):
-            event_collect.collect(hold_ms=1, max_passes=1, log=lines.append)
+            event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lines.append)
         self.assertIn("16 slot(s) occupied on arrival", lines[-1])
         self.assertIn("16 hold(s) on 16 slot(s)", lines[-1])
+        self.assertIn("0 cleared, 16 still occupied (16 after 1 holds)", lines[-1])
+
+
+class EventCorruptedStageTest(unittest.TestCase):
+    """2026-12-05 05:56: the event's "corrupted" stage tinted the field pink
+    (every pixel saturation ~107) and reset the click damage. The snow rule
+    read all 22 slots as occupied; each visit spent 66 holds and 41 s, mostly
+    on empty ground, and logged "22 still occupied"."""
+
+    def test_corrupted_frame_occupied_slots(self):
+        img = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        self.assertEqual(set(event_collect.occupied_slots(img)),
+                         {(250, 357), (250, 677), (650, 677), (250, 837), (250, 1077)})
+
+    def test_corrupted_frame_is_the_fight_page(self):
+        img = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        self.assertTrue(event_collect.on_fight_page(img))
+        self.assertTrue(event_collect.plain_bauble(img, (250, 1077)))
+        self.assertFalse(event_collect.plain_bauble(img, (250, 677)))
+
+    def test_other_event_pages_are_not_the_fight_page(self):
+        """The Fight tab template also matched the Refinery and Training pages
+        (2026-12-05 05:36 and 05:56 visits held slots there)."""
+        for name in ("event_refinery_page.png", "event_training_page.png"):
+            img = cv2.imread(str(DATA / "event" / name))
+            self.assertFalse(event_collect.on_fight_page(img), name)
+
+    def test_hold_durations_grow_to_the_cap(self):
+        self.assertEqual([event_collect.hold_duration(n, 500, 2000) for n in range(6)],
+                         [500, 1000, 1500, 2000, 2000, 2000])
+        self.assertEqual(event_collect.hold_duration(3, 500, 100), 500)   # cap below hold_ms
+
+    def _visit(self, frames, **kw):
+        """Run collect() on a scripted frame sequence (the last frame repeats);
+        returns the (x, y, hold_ms) of every hold and the log lines."""
+        frames = list(frames)
+        holds, lines = [], []
+
+        def screen():
+            return frames.pop(0) if len(frames) > 1 else frames[0]
+
+        with mock.patch.object(event_collect, "_screen", side_effect=screen), \
+                mock.patch.object(event_collect, "tap",
+                                  side_effect=lambda x, y, **k: holds.append((x, y, k.get("hold_ms"))) or True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 10.0), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(log=lines.append, **kw)
+        return holds, lines
+
+    def test_a_slot_is_held_again_until_it_empties(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        empty = full.copy()
+        # Paint the (250, 357) ore over with ground from an empty slot.
+        empty[357 - 30:357 + 30, 250 - 28:250 + 28] = full[437 - 30:437 + 30, 250 - 28:250 + 28]
+        holds, lines = self._visit([full, full, full, empty], mode="hold", hold_ms=100,
+                                   max_hold_ms=250, max_holds=6, max_passes=1)
+        first = [h for h in holds if (h[0], h[1]) == (250, 357)]
+        self.assertEqual([ms for _x, _y, ms in first], [100, 200, 250])
+        self.assertEqual(holds[:3], first)                     # held at once, not on the next pass
+        self.assertIn("1 cleared", lines[-1])
+
+    def test_a_slot_that_never_empties_stops_at_max_holds(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        holds, lines = self._visit([full], mode="hold", hold_ms=1, max_hold_ms=1, max_holds=4, max_passes=3)
+        per_slot = {}
+        for x, y, _ms in holds:
+            per_slot[(x, y)] = per_slot.get((x, y), 0) + 1
+        self.assertEqual(per_slot, {xy: 4 for xy in event_collect.occupied_slots(full)})
+        self.assertIn("5 still occupied (5 after 4 holds)", lines[-1])
+        self.assertTrue(any(line.startswith("[EVENT] pass 1:") for line in lines))
+
+    def test_risky_slots_keep_the_base_hold(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        img = full.copy()
+        # Put the (250, 677) ore onto the HUD-row slot (250, 1157).
+        img[1157 - 30:1157 + 30, 250 - 28:250 + 28] = full[677 - 30:677 + 30, 250 - 28:250 + 28]
+        self.assertIn((250, 1157), event_collect.occupied_slots(img))
+        holds, _lines = self._visit([img], mode="path", hold_ms=100, max_hold_ms=2000, max_holds=4, max_passes=1)
+        risky = [ms for x, y, ms in holds if (x, y) == (250, 1157)]
+        self.assertEqual(risky, [100, 100, 100, 100])
+        self.assertIn(400, [ms for x, y, ms in holds if (x, y) == (250, 677)])
+
+    def test_urgent_trigger_ends_the_visit(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        holds = []
+
+        def tap(x, y, **k):
+            holds.append((x, y))
+            state.workflows_waiting_urgent = frozenset({"grainbow_fire"})   # queued during the first hold
+            return True
+
+        lines = []
+        old = state.workflows_waiting_urgent
+        self.addCleanup(setattr, state, "workflows_waiting_urgent", old)
+        state.workflows_waiting_urgent = frozenset()
+        with mock.patch.object(event_collect, "_screen", return_value=full), \
+                mock.patch.object(event_collect, "tap", side_effect=tap), \
+                mock.patch.object(event_collect, "CAPTURE_S", 10.0), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(mode="hold", hold_ms=1, max_hold_ms=1, max_holds=6, max_passes=8,
+                                  log=lines.append)
+        self.assertEqual(len(holds), 1)
+        self.assertTrue(any("urgent workflow(s) waiting ['grainbow_fire']" in line for line in lines))
+
+    def test_time_budget_ends_the_visit(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        clock = [1000.0]
+
+        def fake_time():
+            clock[0] += 5.0
+            return clock[0]
+
+        with mock.patch.object(event_collect.time, "time", side_effect=fake_time):
+            holds, _lines = self._visit([full], mode="hold", hold_ms=1, max_hold_ms=1,
+                                        max_holds=50, max_passes=50, max_seconds=60)
+        self.assertLess(len(holds), 12)
 
 
 class EventPathModeTest(unittest.TestCase):

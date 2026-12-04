@@ -286,6 +286,27 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   (arrival count of the first live run, 17:38).
 - Multi-touch (two fingers via `sendevent`) was not tested.
 
+### Event "corrupted" stage (2026-12-05 ~05:55, saturn)
+- Owner observation (07:20): the event moved to its next stage, named
+  "corrupted" (not broken); it changes the background tint and resets the
+  resource click damage, so ores need more hits.
+- Measured from frames (`temp/catch_debug/eventflake_20261205_071845_*`,
+  fixture `tests/data/event/event_fight_corrupted.png`): the field ground is
+  pink, median HSV about (140, 107, 222) against snow (107, 63, 221); the
+  slot grid, the Fight tab and the field's dark outline (x 129 and 772) are
+  unchanged. Wave and Best Wave restarted (wave 3-4, best 10 against 72/95)
+  and the currency row shows new counters (18603, 305, ...); the event
+  currency icon is a purple flake. Ores now show a small HP bar and floating
+  damage numbers ("19" per hit seen once; ore HP not measured).
+- The snow rule (value < 150 or saturation > 90) read every pink pixel as an
+  ore: from 05:56 every visit logged "66 hold(s) ... 22 still occupied" in
+  ~41 s, holding empty ground. `occupied_slots` now measures the ground per
+  frame (see CHANGELOG).
+- The Fight tab template alone also matches the other event pages (they
+  share the tab bar): visits at 05:36 and 05:56 held slots on the Refinery
+  and Training pages (probably while the owner had them open). The page
+  check now also requires the field outline.
+
 ### Bombs
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
   rock set ("level"); more are wasted.
@@ -1101,6 +1122,9 @@ writes to `temp/incidents/`.
   snowflake?` lines and `temp/catch_debug/eventflake_*`, then narrow
   `GOLD_FLAKE` / add a rainbow spec that taps. The first live run logged
   one gold flake tap (17:38), not confirmed by a frame.
+  (4) corrupted stage (2026-12-05): hold counts and durations needed per
+  ore at base damage are not measured; read the `[EVENT] pass N` and
+  `collected: ... N cleared, M still occupied (K after 6 holds)` lines.
 - Target queue status (2026-12-04 03:10). Bought: Transmuter Bomb Multi, Gild 2
   (Obsidian), Unlock Deepsea Zone Veins (00:40), Deepsea Vein Spawn Rate 2x
   (02:31). Waiting on veins:

@@ -10,13 +10,19 @@ spawn about every 10 s and, once the field is full, replace the oldest
 Gingerbread 70, Sleigh Bells 110); holding a finger on an ore keeps hitting
 it, so each occupied slot is held for `hold_ms`.
 
-A slot is occupied when enough of its box is not snow (snow is bright and
-unsaturated). Passes repeat on fresh screenshots until the field is empty,
-`max_passes` or `max_seconds` is reached, or a slot stayed occupied for
-three holds (it is then left alone for this visit).
+A slot is occupied when enough of its box differs from the field's ground
+colour, measured per frame (snow is bright and unsaturated; the event's
+"corrupted" stage, 2026-12-05, tints the ground pink). A held slot that
+still shows an ore is held again at once, each hold longer (RISKY_SLOTS
+keep `hold_ms`), up to `max_hold_ms` and `max_holds` holds per visit: the corrupted stage reset the
+click damage, so ores need many more hits. Passes repeat on fresh
+screenshots until the field is empty or `max_passes` or `max_seconds` is
+reached; a queued urgent trigger (`state.workflows_waiting_urgent`, e.g.
+grainbow_fire) ends the visit at the next action boundary.
 
 Every hold needs a frame that shows the Fight page (2026-12-04 09:43: the
-page closed mid-pass and blind holds landed on the mine HUD). That frame is
+page closed mid-pass and blind holds landed on the mine HUD): the Fight tab
+and the field's dark outline (the other event pages share the tab bar). That frame is
 captured during the last CAPTURE_S of the previous hold, so the check costs
 no time of its own. The same frames feed a rolling three-frame window that
 looks for falling snowflakes (blue and golden; other colours are logged as
@@ -38,6 +44,7 @@ import threading
 import time
 
 import cv2
+import numpy as np
 
 import config.app_state as state
 from core.file_logger import bot_log
@@ -51,6 +58,10 @@ ROW_FIRST = 357
 ROW_PITCH = 80
 ROWS = 11
 BOX_HALF_W, BOX_HALF_H = 26, 28
+LANE_Y, LANE_HALF_W = (320, 1170), 60      # ground-colour sample around each column
+HUE_TOLERANCE = 20
+FIELD_BORDER_X, FIELD_BORDER_Y = (129, 772), (310, 1180)
+FIELD_BORDER_MIN = 0.8    # Fight frames 0.91-1.0, other pages <= 0.66 (2026-12-04/05 frames)
 FIGHT_TAB_TPL = "workflows/event/event_fight_tab_tpl.png"
 FIGHT_TAB_ROI = (20, 1415, 175, 1475)     # the obelisk page has its own Fight tab at x 250
 SCREEN_SLOT = "wf_scr"
@@ -74,20 +85,52 @@ def slots():
     return [(x, ROW_FIRST + ROW_PITCH * k) for k in range(ROWS) for x in COLUMNS]
 
 
+def _ground(hsv):
+    """Median (hue, saturation, value) of the two ore lanes: the field's
+    ground colour, since ores cover well under half of a lane. Snow is about
+    (107, 63, 221); the "corrupted" stage (2026-12-05) tints it pink,
+    about (140, 107, 222)."""
+    lanes = np.concatenate([hsv[LANE_Y[0]:LANE_Y[1]:2, x - LANE_HALF_W:x + LANE_HALF_W:2].reshape(-1, 3)
+                            for x in COLUMNS])
+    return np.median(lanes, axis=0)
+
+
 def occupied_slots(img_bgr, threshold=0.3):
-    """Slots whose box is mostly not snow."""
-    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
-    not_snow = (hsv[..., 2] < 150) | (hsv[..., 1] > 90)
+    """Slots whose box is mostly not ground. A pixel is not ground when it is
+    much darker or more saturated than the field's ground colour, or
+    saturated with another hue. On snow the first two terms are the old rule (value
+    < 150 or saturation > 90); measuring the ground per frame keeps it
+    working under the corrupted stage's pink tint, where every pixel has
+    saturation ~107 and every slot read as occupied."""
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV).astype(np.int16)
+    gh, gs, gv = _ground(hsv)
+    dh = np.abs(hsv[..., 0] - int(gh))
+    dh = np.minimum(dh, 180 - dh)
+    not_ground = ((hsv[..., 2] < gv - 72) | (hsv[..., 1] > gs + 27)
+                  | ((dh > HUE_TOLERANCE) & (hsv[..., 1] > 60)))
     found = []
     for x, y in slots():
-        box = not_snow[y - BOX_HALF_H:y + BOX_HALF_H, x - BOX_HALF_W:x + BOX_HALF_W]
+        box = not_ground[y - BOX_HALF_H:y + BOX_HALF_H, x - BOX_HALF_W:x + BOX_HALF_W]
         if box.size and float(box.mean()) > threshold:
             found.append((x, y))
     return found
 
 
+def _field_visible(gray):
+    """The Fight page's field has a dark outline at x 129 and x 772 (y 305
+    to 1185). The other event pages (Refinery, Training, ...) share the tab
+    bar, so the Fight tab template alone also matched them (2026-12-05
+    05:36 and 05:56: holds landed on the Refinery and Training pages)."""
+    for x in FIELD_BORDER_X:
+        if float((gray[FIELD_BORDER_Y[0]:FIELD_BORDER_Y[1], x] < 70).mean()) < FIELD_BORDER_MIN:
+            return False
+    return True
+
+
 def on_fight_page(img_bgr):
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    if not _field_visible(gray):
+        return False
     return bool(find_template(gray, FIGHT_TAB_TPL, roi=FIGHT_TAB_ROI, threshold=0.85).get("found"))
 
 
@@ -249,12 +292,23 @@ def _catch_flakes(win=None, tally=None):
     return taps
 
 
+def hold_duration(n, hold_ms, max_hold_ms):
+    """Length of the (n+1)-th hold on one slot in a visit: hold_ms, then
+    2x, 3x, ... up to max_hold_ms. Since the corrupted stage reset the click
+    damage (2026-12-05) ores need many more hits; a longer press costs less
+    shell and screenshot overhead per hit."""
+    return int(min(max(hold_ms, max_hold_ms), hold_ms * (n + 1)))
+
+
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
-            cancelled=lambda: False, log=print, mode="hold", dwell_ms=260):
+            cancelled=lambda: False, log=print, mode="hold", dwell_ms=260,
+            max_holds=6, max_hold_ms=2000):
     """Run collection passes. Returns (ok, held): ok is False when the Fight
     page was not visible or a screenshot failed. mode "path" walks each
     column with one finger in short segments (RISKY_SLOTS still get single
-    holds); "hold" holds every occupied slot for hold_ms."""
+    holds); "hold" holds every occupied slot. A held slot that still shows
+    an ore is held again at once, each hold longer (hold_duration), until it
+    empties, it had max_holds holds this visit, or max_seconds is up."""
     global _last_visit_end
     img, ts = _frame()
     if img is None:
@@ -268,26 +322,36 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     win = _Window()
     win.add(img, ts)
     arrived = len(occupied_slots(img, threshold))
+    max_holds = max(1, int(max_holds))
     holds = {}
     tally = {}
     held = flakes = 0
     page = True       # the latest frame shows the Fight page
     p = 0
 
+    urgent_seen = []
+
     def out_of_time():
-        # Dashboard "Pause after current" also ends the visit between actions.
-        return (cancelled() or bool(getattr(state, "automation_paused", False))
+        # Dashboard "Pause after current" also ends the visit between actions,
+        # and so does a queued urgent trigger (e.g. grainbow_fire): a 60 s
+        # visit must not hold up a time-critical workflow.
+        urgent = getattr(state, "workflows_waiting_urgent", None)
+        if urgent and not urgent_seen:
+            urgent_seen.append(sorted(urgent))
+            log(f"[EVENT] urgent workflow(s) waiting {sorted(urgent)} -> ending the visit")
+        return (cancelled() or bool(getattr(state, "automation_paused", False)) or bool(urgent)
                 or time.time() - started > float(max_seconds))
 
     gestures = 0
     for p in range(max(1, int(max_passes))):
-        targets = [xy for xy in occupied_slots(img, threshold) if holds.get(xy, 0) < 3]
+        targets = [xy for xy in occupied_slots(img, threshold) if holds.get(xy, 0) < max_holds]
         if not targets:
             break
         if mode == "path":
-            # Hybrid: plain Baubles in path segments, other ores held.
+            # Hybrid: plain Baubles in path segments, other ores held. A
+            # Bauble that survived a visit (path or hold) is held from then on.
             safe = [xy for xy in targets if xy not in RISKY_SLOTS]
-            plain = [xy for xy in safe if plain_bauble(img, xy)]
+            plain = [xy for xy in safe if not holds.get(xy) and plain_bauble(img, xy)]
             actions = [("path", seg) for seg in segments([(x, y, int(dwell_ms)) for x, y in plain])]
             actions += [("hold", [(x, y, hold_ms)]) for x, y in safe if (x, y) not in plain]
             actions += [("risky", [(x, y, hold_ms)]) for x, y in targets if (x, y) in RISKY_SLOTS]
@@ -296,34 +360,51 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
         for kind, pts in actions:
             if out_of_time():
                 break
-            if kind == "risky":
-                # Slots over HUD controls: a fresh frame of their own.
-                img, ts = _frame()
+            if kind == "path":
+                # `img` is at most one action old and showed the Fight page:
+                # when the page closes, the grid lies over the mine HUD
+                # (2026-12-04 09:43: a hold on (650,1077) paused the drones).
+                ok, img, ts = _path_then_frame(pts)
+                gestures += 1
+                if ok:
+                    for x, y, _ms in pts:
+                        holds[(x, y)] = holds.get((x, y), 0) + 1
+                        held += 1
                 page = img is not None and on_fight_page(img)
                 if not page:
                     break
                 win.add(img, ts)
-            # `img` is at most one action old and showed the Fight page: when
-            # the page closes, the grid lies over the mine HUD (2026-12-04
-            # 09:43: a hold on (650,1077) paused the drones).
-            if kind == "path":
-                ok, img, ts = _path_then_frame(pts)
-                gestures += 1
-            else:
-                ok, img, ts = _hold_then_frame(pts[0][0], pts[0][1], hold_ms)
-            if ok:
-                for x, y, _ms in pts:
-                    holds[(x, y)] = holds.get((x, y), 0) + 1
+                flakes += _tap_flakes(win, tally)
+                continue
+            xy = (pts[0][0], pts[0][1])
+            while holds.get(xy, 0) < max_holds and not out_of_time():
+                if kind == "risky":
+                    # Slots over HUD controls: a fresh frame of their own.
+                    img, ts = _frame()
+                    page = img is not None and on_fight_page(img)
+                    if not page:
+                        break
+                    win.add(img, ts)
+                    if xy not in occupied_slots(img, threshold):
+                        break
+                # HUD-row slots keep the base length: a page that closes
+                # mid-hold must not leave a long press on the mine HUD.
+                ms = hold_ms if kind == "risky" else hold_duration(holds.get(xy, 0), hold_ms, max_hold_ms)
+                ok, img, ts = _hold_then_frame(xy[0], xy[1], ms)
+                if ok:
+                    holds[xy] = holds.get(xy, 0) + 1
                     held += 1
-            page = img is not None and on_fight_page(img)
+                page = img is not None and on_fight_page(img)
+                if not page:
+                    break
+                win.add(img, ts)
+                flakes += _tap_flakes(win, tally)
+                if not ok or xy not in occupied_slots(img, threshold):
+                    break
             if not page:
                 break
-            win.add(img, ts)
-            flakes += _tap_flakes(win, tally)
         if not page:
             log("[EVENT] left the Fight page during collection -> stopping")
-            break
-        if out_of_time():
             break
         # A fresh frame for the next pass: an ore broken at the end of the
         # last hold may still show in the frame taken during that hold.
@@ -334,13 +415,21 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             break
         win.add(img, ts)
         flakes += _tap_flakes(win, tally)
+        log(f"[EVENT] pass {p + 1}: {len(targets)} target(s), {held} hold(s) so far, "
+            f"{len(occupied_slots(img, threshold))} occupied, {time.time() - started:.1f}s")
+        if out_of_time():
+            break
     if page and not cancelled():
         flakes += _catch_flakes(win, tally)  # one more look before leaving the event
-    left = len(occupied_slots(img, threshold)) if img is not None else -1
+    final = occupied_slots(img, threshold) if img is not None else None
+    left = len(final) if final is not None else -1
+    cleared = len([xy for xy in holds if final is not None and xy not in final])
+    gave_up = len([xy for xy in holds if holds[xy] >= max_holds and final is not None and xy in final])
     _last_visit_end = time.time()
     kinds = ", ".join(f"{k} {n}" for k, n in sorted(tally.items()))
     how = f" ({gestures} path gesture(s))" if mode == "path" else ""
     log(f"[EVENT] collected: {held} hold(s){how} on {len(holds)} slot(s) in {p + 1} pass(es), "
         f"{time.time() - started:.1f}s, {arrived} slot(s) occupied on arrival{gap}, "
-        f"{left} still occupied, {flakes} snowflake tap(s){f' ({kinds})' if kinds else ''}")
+        f"{cleared} cleared, {left} still occupied ({gave_up} after {max_holds} holds), "
+        f"{flakes} snowflake tap(s){f' ({kinds})' if kinds else ''}")
     return True, held
