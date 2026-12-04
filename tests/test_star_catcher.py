@@ -267,7 +267,8 @@ class CatcherObserveTests(unittest.TestCase):
     def test_since_is_before_the_first_capture_and_catch_still_taps(self):
         from features import catcher
         frames = iter([np.zeros((1600, 900, 3), np.uint8)] * 6)
-        with patch.object(catcher, "moving_targets", return_value=[(300, 400)]):
+        with patch.object(catcher, "moving_targets", return_value=[(300, 400)]), \
+                patch.object(catcher, "burst_on_mine", return_value=True):   # blank frames have no HUD
             before = time.time()
             targets, since = catcher.observe(lambda: next(frames), lambda _s: None, catcher.STAR)
             self.assertEqual(targets, [(300, 400)])
