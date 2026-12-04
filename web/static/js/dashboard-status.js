@@ -84,10 +84,10 @@ function watcherLines(list){
   return '\nWatchers:'+list.map(w=>{
     const last=Number(w.last_hit_ts)||0;
     let line=`\n${w.name}${w.observe_only?' (observe only)':''}: `
-      +(last?'last hit '+fmtSec(now-last)+' ago':'no hit yet')
+      +(last?'last hit '+fmtSec(Math.round(now-last))+' ago':'no hit yet')
       +` · ${Number(w.hits_per_hour)||0}/h`;
     const errTs=Number(w.last_error_ts)||0;
-    if(w.last_error) line+=` · error ${errTs?fmtSec(now-errTs)+' ago':''}: ${w.last_error}`;
+    if(w.last_error) line+=` · error ${errTs?fmtSec(Math.round(now-errTs))+' ago':''}: ${w.last_error}`;
     return line;
   }).join('');
 }
