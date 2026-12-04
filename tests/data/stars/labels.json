@@ -1,0 +1,693 @@
+{
+ "_meta": {
+  "origin": [
+   140,
+   140
+  ],
+  "size": [
+   900,
+   1600
+  ],
+  "kept": "pixels with HSV sat >= 80 and val >= 160 inside the crop; the rest is black",
+  "labelled": "2026-12-04, by eye from the saved 900x1600 frames (temp/catch_debug on saturn)",
+  "positions": "star centres in frame 2 (full-frame px); optional = a hit there is neither TP nor FP",
+  "fixtures": "fixture_* sets reference full frames in tests/data/catcher (\"frames\")"
+ },
+ "sets": {
+  "204740": {
+   "source": "20261204_204740",
+   "dt": 0.48,
+   "stars": [
+    [
+     323,
+     946
+    ],
+    [
+     193,
+     252
+    ]
+   ],
+   "optional": [],
+   "note": "two stars, Atomic floor; floor banner in frame 2"
+  },
+  "210241": {
+   "source": "20261204_210241",
+   "dt": 0.42,
+   "stars": [
+    [
+     555,
+     254
+    ]
+   ],
+   "optional": [],
+   "note": "star top right, moving down-left"
+  },
+  "211146": {
+   "source": "20261204_211146",
+   "dt": 0.42,
+   "stars": [
+    [
+     707,
+     592
+    ]
+   ],
+   "optional": [],
+   "note": "star moving down-left, drones crossing"
+  },
+  "211317": {
+   "source": "20261204_211317",
+   "dt": 0.42,
+   "stars": [
+    [
+     214,
+     996
+    ]
+   ],
+   "optional": [],
+   "note": "star entering bottom left, moving up"
+  },
+  "211459": {
+   "source": "20261204_211459",
+   "dt": 0.42,
+   "stars": [
+    [
+     683,
+     281
+    ]
+   ],
+   "optional": [],
+   "note": "star entering top right"
+  },
+  "211605": {
+   "source": "20261204_211605",
+   "dt": 0.42,
+   "stars": [
+    [
+     569,
+     1010
+    ]
+   ],
+   "optional": [],
+   "note": "edge entry: the star is in frames 1 and 2 only (bottom), lava floor with gold ores"
+  },
+  "214518": {
+   "source": "20261204_214518",
+   "dt": 0.45,
+   "stars": [
+    [
+     525,
+     621
+    ]
+   ],
+   "optional": [],
+   "note": "space floor, star moving up-right"
+  },
+  "222053": {
+   "source": "20261204_222053",
+   "dt": 0.46,
+   "stars": [
+    [
+     408,
+     1006
+    ]
+   ],
+   "optional": [],
+   "note": "edge entry: the star is in frames 1 and 2 only (bottom), ore grid"
+  },
+  "222155": {
+   "source": "20261204_222155",
+   "dt": 0.45,
+   "stars": [
+    [
+     308,
+     737
+    ]
+   ],
+   "optional": [],
+   "note": "red-glyph star over a rainbow-floor decor"
+  },
+  "222443": {
+   "source": "20261204_222443",
+   "dt": 0.44,
+   "stars": [
+    [
+     352,
+     695
+    ],
+    [
+     272,
+     891
+    ]
+   ],
+   "optional": [],
+   "note": "two red-glyph stars on an ore grid (hue 17-18)"
+  },
+  "222718": {
+   "source": "20261204_222718",
+   "dt": 0.45,
+   "stars": [
+    [
+     208,
+     407
+    ]
+   ],
+   "optional": [],
+   "note": "red-glyph star, ore grid"
+  },
+  "223241": {
+   "source": "20261204_223241",
+   "dt": 0.47,
+   "stars": [
+    [
+     685,
+     785
+    ]
+   ],
+   "optional": [],
+   "note": "pale star over rainbow-floor decor; merges with the decor stars"
+  },
+  "223345": {
+   "source": "20261204_223345",
+   "dt": 0.44,
+   "stars": [
+    [
+     172,
+     304
+    ]
+   ],
+   "optional": [],
+   "note": "edge entry: the star is in frames 1 and 2 only (left), ore grid"
+  },
+  "231100": {
+   "source": "20261204_231100",
+   "dt": 0.42,
+   "stars": [
+    [
+     213,
+     550
+    ]
+   ],
+   "optional": [
+    [
+     780,
+     310
+    ]
+   ],
+   "note": "space floor; a second star shows only in frame 2 at the right edge (optional)"
+  },
+  "231721": {
+   "source": "20261204_231721",
+   "dt": 0.43,
+   "stars": [
+    [
+     171,
+     249
+    ]
+   ],
+   "optional": [],
+   "note": "star entering top left over rainbow-floor decor"
+  },
+  "232015": {
+   "source": "20261204_232015",
+   "dt": 0.42,
+   "stars": [
+    [
+     341,
+     1010
+    ]
+   ],
+   "optional": [],
+   "note": "edge entry: the star is in frames 1 and 2 only (bottom), space floor"
+  },
+  "232532": {
+   "source": "20261204_232532",
+   "dt": 0.41,
+   "stars": [
+    [
+     712,
+     414
+    ]
+   ],
+   "optional": [],
+   "note": "space floor, top right, moving down"
+  },
+  "232726": {
+   "source": "20261204_232726",
+   "dt": 0.44,
+   "stars": [
+    [
+     227,
+     313
+    ]
+   ],
+   "optional": [],
+   "note": "space floor, star passes a comet"
+  },
+  "super_201843": {
+   "source": "super_20261204_201843",
+   "dt": 0.43,
+   "stars": [
+    [
+     182,
+     516
+    ]
+   ],
+   "optional": [
+    [
+     535,
+     1030
+    ]
+   ],
+   "note": "Atomic floor; a second star enters at the bottom edge (optional)"
+  },
+  "rainbow_200828": {
+   "source": "rainbow_20261204_200828",
+   "dt": 0.43,
+   "stars": [
+    [
+     230,
+     1002
+    ]
+   ],
+   "optional": [],
+   "note": "rainbow shower in frame 1 only; star entering bottom left"
+  },
+  "rainbow_202127": {
+   "source": "rainbow_20261204_202127",
+   "dt": 0.43,
+   "stars": [
+    [
+     365,
+     612
+    ]
+   ],
+   "optional": [],
+   "note": "Atomic floor, star moving up"
+  },
+  "rainbow_204718": {
+   "source": "rainbow_20261204_204718",
+   "dt": 0.43,
+   "stars": [
+    [
+     187,
+     373
+    ]
+   ],
+   "optional": [],
+   "note": "Atomic floor, rainbow shower, star moving up"
+  },
+  "rainbow_211915": {
+   "source": "rainbow_20261204_211915",
+   "dt": 0.43,
+   "stars": [
+    [
+     213,
+     191
+    ],
+    [
+     559,
+     408
+    ]
+   ],
+   "optional": [],
+   "note": "lava floor (gold ores, lava pools), two stars"
+  },
+  "rainbow_223237": {
+   "source": "rainbow_20261204_223237",
+   "dt": 0.43,
+   "stars": [
+    [
+     399,
+     493
+    ]
+   ],
+   "optional": [],
+   "note": "red-glyph star over rainbow decor, ore grid"
+  },
+  "rainbow_230810": {
+   "source": "rainbow_20261204_230810",
+   "dt": 0.43,
+   "stars": [
+    [
+     324,
+     704
+    ]
+   ],
+   "optional": [],
+   "note": "space floor, rainbow decor"
+  },
+  "rainbowfloor_211615": {
+   "source": "rainbowfloor_20261204_211615",
+   "dt": 0.43,
+   "stars": [
+    [
+     714,
+     790
+    ]
+   ],
+   "optional": [],
+   "note": "lava floor, rainbow decor"
+  },
+  "rainbowfloor_222427": {
+   "source": "rainbowfloor_20261204_222427",
+   "dt": 0.43,
+   "stars": [
+    [
+     342,
+     542
+    ]
+   ],
+   "optional": [],
+   "note": "rainbow decor, Free bomb notice in frame 2"
+  },
+  "super_064513": {
+   "source": "super_20261204_064513",
+   "dt": 0.43,
+   "stars": [
+    [
+     276,
+     585
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, red-glyph star"
+  },
+  "super_064750": {
+   "source": "super_20261204_064750",
+   "dt": 0.43,
+   "stars": [
+    [
+     402,
+     387
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, red-glyph star"
+  },
+  "super_222607": {
+   "source": "super_20261204_222607",
+   "dt": 0.43,
+   "stars": [
+    [
+     414,
+     793
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, red-glyph star"
+  },
+  "super_223347": {
+   "source": "super_20261204_223347",
+   "dt": 0.43,
+   "stars": [
+    [
+     271,
+     457
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, red-glyph star"
+  },
+  "super_223846": {
+   "source": "super_20261204_223846",
+   "dt": 0.43,
+   "stars": [
+    [
+     545,
+     980
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, star at the bottom"
+  },
+  "super_224504": {
+   "source": "super_20261204_224504",
+   "dt": 0.43,
+   "stars": [
+    [
+     437,
+     576
+    ]
+   ],
+   "optional": [],
+   "note": "ore grid, rainbow shower and Free bomb notice in frame 0"
+  },
+  "rainbowfloor_222201": {
+   "source": "rainbowfloor_20261204_222201",
+   "dt": 0.43,
+   "stars": [
+    [
+     587,
+     216
+    ]
+   ],
+   "optional": [],
+   "note": "star at the top over rainbow decor; Free bomb notices"
+  },
+  "super_205909": {
+   "source": "super_20261204_205909",
+   "dt": 0.43,
+   "stars": [
+    [
+     263,
+     582
+    ]
+   ],
+   "optional": [],
+   "note": "star passing next to a Founders crate"
+  },
+  "rainbow_232926": {
+   "source": "rainbow_20261204_232926",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "floor changes every frame (Cloud 33-35), rainbow shower in frame 2"
+  },
+  "233944": {
+   "source": "20261204_233944",
+   "dt": 0.43,
+   "stars": [
+    [
+     623,
+     1008
+    ]
+   ],
+   "optional": [],
+   "note": "edge entry: the star is in frames 1 and 2 only (bottom), cloud floor; +1 Gem notice"
+  },
+  "234955": {
+   "source": "20261204_234955",
+   "dt": 0.45,
+   "stars": [
+    [
+     569,
+     914
+    ]
+   ],
+   "optional": [],
+   "note": "cloud floor: orange sand patches (hue 14-20) drift with the clouds"
+  },
+  "rainbow_234435": {
+   "source": "rainbow_20261204_234435",
+   "dt": 0.43,
+   "stars": [
+    [
+     570,
+     495
+    ]
+   ],
+   "optional": [],
+   "note": "floor change banner Atomic 39 -> 40, star at its right"
+  },
+  "215406": {
+   "source": "20261204_215406",
+   "dt": 0.46,
+   "stars": [],
+   "optional": [],
+   "note": "star in frames 0-1, frame 2 is the event tab: must not tap"
+  },
+  "223906": {
+   "source": "20261204_223906",
+   "dt": 0.45,
+   "stars": [],
+   "optional": [],
+   "note": "star tapped in frame 1; frame 2 shows only its sparkles"
+  },
+  "203807": {
+   "source": "20261204_203807",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "floor change Space -> Cloud, banner, rainbow shower"
+  },
+  "204916": {
+   "source": "20261204_204916",
+   "dt": 0.48,
+   "stars": [],
+   "optional": [],
+   "note": "ice floor with rainbow decor"
+  },
+  "205354": {
+   "source": "20261204_205354",
+   "dt": 0.46,
+   "stars": [],
+   "optional": [],
+   "note": "magma floor, lava pools"
+  },
+  "205919": {
+   "source": "20261204_205919",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "Founders crate on an ore grid"
+  },
+  "210348": {
+   "source": "20261204_210348",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "Atomic floor, rainbow decor"
+  },
+  "211919": {
+   "source": "20261204_211919",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "lava floor with gold ores"
+  },
+  "221132": {
+   "source": "20261204_221132",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "lava floor with gold ores"
+  },
+  "221408": {
+   "source": "20261204_221408",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "switch to the event tab"
+  },
+  "222343": {
+   "source": "20261204_222343",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "Lootbug panel opens"
+  },
+  "223523": {
+   "source": "20261204_223523",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "Free bomb notices scrolling"
+  },
+  "224143": {
+   "source": "20261204_224143",
+   "dt": 0.45,
+   "stars": [],
+   "optional": [],
+   "note": "floor change banners Space -> Cloud"
+  },
+  "225144": {
+   "source": "20261204_225144",
+   "dt": 0.44,
+   "stars": [],
+   "optional": [],
+   "note": "ore grid with rainbow decor"
+  },
+  "rainbowfloor_200513": {
+   "source": "rainbowfloor_20261204_200513",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "Atomic floor, rainbow shower, Founders crate"
+  },
+  "super_020501": {
+   "source": "super_20261204_020501",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "Founders crate falling, gold specks on a purple floor"
+  },
+  "super_082221": {
+   "source": "super_20261204_082221",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "loot list scrolling up (gold Auto-catch star icon)"
+  },
+  "super_110420": {
+   "source": "super_20261204_110420",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "Founders crate falling on an ice floor (gold coin on the crate)"
+  },
+  "super_120411": {
+   "source": "super_20261204_120411",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [
+    [
+     270,
+     320
+    ]
+   ],
+   "note": "pale blue super star (not gold; optional)"
+  },
+  "super_162358": {
+   "source": "super_20261204_162358",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "beach floor, rainbow shower"
+  },
+  "super_172224": {
+   "source": "super_20261204_172224",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "Founders crate falling (gold coin on the crate)"
+  },
+  "fixture_star": {
+   "frames": "../catcher/star",
+   "dt": 0.5,
+   "stars": [
+    [
+     646,
+     257
+    ]
+   ],
+   "optional": [],
+   "note": "fixture: star moving down-left"
+  },
+  "fixture_space_star": {
+   "frames": "../catcher/space_star",
+   "dt": 0.45,
+   "stars": [
+    [
+     357,
+     701
+    ]
+   ],
+   "optional": [],
+   "note": "fixture: floor 30, star crossing an orange space ring in frame 2"
+  },
+  "fixture_still": {
+   "frames": "../catcher/still",
+   "dt": 0.5,
+   "stars": [],
+   "optional": [],
+   "note": "fixture: glowing lava, nothing moves"
+  },
+  "fixture_rock_swap": {
+   "frames": "../catcher/rock_swap",
+   "dt": 0.45,
+   "stars": [],
+   "optional": [],
+   "note": "fixture: a mined rock replaced by another"
+  }
+ }
+}
