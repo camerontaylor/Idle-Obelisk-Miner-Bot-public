@@ -50,6 +50,39 @@ Local, unversioned changes (`config/user_workflows.json`,
   threshold on real stuck menus, the HUD check's behaviour under popups,
   and act-mode recovery are untested in game.
 
+### Star detector tuned on a labelled set (experiment branch, not deployed)
+- Branch `exp/star-eval` only; `saturn-autoplay` and the live bot are
+  unchanged. Problem: the star worker missed visible falling stars (an
+  audit found 14 near-miss sets with a star, none detected).
+- New labelled set `tests/data/stars/` (60 bursts from saturn's
+  `temp/catch_debug/` plus the 4 catcher fixtures; 43 stars, 24 sets
+  without one, labelled by eye) and `tools/eval_catcher.py` (precision,
+  recall, false-hit list, `--sweep` grid, `--raw` hit counts on unlabelled
+  folders).
+- `catcher.STAR` retuned (hue from 16, val 200, cluster 70, area up to 9000,
+  fit 40 px / 0.35, area ratio 0.3-3.3, speed 40-200 px/s) with new
+  options in `moving_targets`: `static_drop` (pixels set in all three
+  frames are ignored), `edge_pairs` (a star entering at the field edge,
+  seen in two frames, with direction, growth and speed guards),
+  `target_area` and `core_min` (a target needs 2500 px and 400 px of body
+  hue 24-34) and `skip_crate` (no target on a Founders crate). Score on the
+  set: recall 13/43 -> 43/43, false hits 3 -> 0 (the old spec tapped a
+  falling Founders crate twice). Holdout of 14 newer sets (all reviewed):
+  6/6 star sets, 0 false hits (old spec 3/6).
+- Star worker: when every tap of a check was skipped for other input (19%
+  of tap rounds on 2026-12-04), it waits one settle period and looks again
+  once with fresh frames (`star_catcher._retry_after_skip`); never re-uses
+  the stale aim. Rebased onto the watcher host (`e0b8587`): the watcher
+  tick (loggers, drone pause, Grainbow) still runs once per check after the
+  first observe, never in the retry; retry taps use `passive_tap` from the
+  star worker thread, which the stuck guard never records (excluded scope).
+- Verified: full unit suite; new `tests/test_star_dataset.py` pins 43/43
+  and 0 false hits and the edge/static/core guards; worker retry tests.
+  The space-star fixture aim moved about 25 px (an orange ring joins the
+  blob in frame 2; still on the sprite). Unverified: live behaviour,
+  CPU cost (+12 ms per check offline), and false hits on floors or events
+  the set does not cover (Deepsea, Beach, event tabs with gold pickups).
+
 ## 2026-12-04
 
 ### Morning report (branch `exp/morning-report`, experiment branch, not deployed)
@@ -517,7 +550,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   (click_template `hold_floor_s`, read by the floor Auto guard).
 - Verified: 575 Python + 30 JS tests; slot templates checked against the
   five live fixtures. Not yet live-verified at the time of writing.
-||||||| parent of 146dc30 (Event collect: hybrid path mode (one finger over plain Baubles), off by default)
 
 ### Contracts: Deep Delve workflow (18:10)
 - Owner request: a contracts-only workflow for deep delves while the
@@ -533,7 +565,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 573 Python tests (new `test_delve_keeps_resource_bombs`),
   `load_workflow_definitions()` accepts it. Switched on live by the owner's
   request; first live runs: see below once logged.
-||||||| parent of 41fc637 (Event collect: path mode (one finger walks each column), off by default)
 
 ### Event collection: snowflake analysis cached per frame, field crop (17:45)
 - First live run of the change above (17:38): `26 hold(s) on 22 slot(s)
@@ -587,7 +618,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   armed target blocks them; a queued one blocks only below the excess count
   (from 1050 per bomb the 1700-charge bank is already full).
 - Verified: 566 Python tests.
-||||||| parent of 8a1bbdd (Event collect: page-check frame captured during the hold, snowflakes from hold frames, golden flakes)
 
 ### ws-scrcpy on saturn, tailnet only (owner 17:20)
 - ws-scrcpy (browser scrcpy) set up outside the repo, see AUTOPLAY.md

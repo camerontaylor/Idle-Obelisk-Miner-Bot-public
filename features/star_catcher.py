@@ -12,7 +12,9 @@ tapping it does not change the UI. That lets it run while workflows run (for
 example while the bomb rotation has the bomb panel open). The taps go through
 core.tapper.passive_tap, which drops a tap when any other input was sent
 since STAR_CATCHER_SETTLE_S before the first frame (the frames may no longer
-show the screen) and never overlaps another touch. catcher.STAR_EXCLUDE keeps
+show the screen) and never overlaps another touch; when all taps of a check
+were dropped that way, it looks once more with fresh frames after one settle
+period (_retry_after_skip). catcher.STAR_EXCLUDE keeps
 the aim away from the HUD buttons that reach into the mine field.
 
 Stops checking while "Pause after current" is set or the emulator restarts.
@@ -169,6 +171,17 @@ def check_once() -> str:
     if _blocked():  # paused or switched off while the frames were taken
         return _blocked()
     settle = float(getattr(s, "STAR_CATCHER_SETTLE_S", 0.6))
+    tapped, skipped = _tap(targets, since, settle)
+    if skipped and not tapped:
+        tapped, skipped = _retry_after_skip(settle)
+    if tapped:
+        return "caught"
+    return "skipped (other input)" if skipped else "tap failed"
+
+
+def _tap(targets, since, settle):
+    """Passive taps on targets aimed from frames taken since `since`;
+    returns (tapped, skipped) and keeps the dashboard counters."""
     results = [passive_tap(x, y, since, settle_s=settle, jitter=3) for x, y in targets]
     tapped, skipped = results.count("tapped"), results.count("skipped")
     if tapped:
@@ -178,9 +191,26 @@ def check_once() -> str:
         state.star_catcher_skipped = getattr(state, "star_catcher_skipped", 0) + skipped
     _log(f"[CATCH] stars: {tapped} tap(s), {skipped} skipped (other input), "
          f"{len(results) - tapped - skipped} failed at {targets}")
-    if tapped:
-        return "caught"
-    return "skipped (other input)" if skipped else "tap failed"
+    return tapped, skipped
+
+
+def _retry_after_skip(settle):
+    """2026-12-04: about one star tap in six was skipped because a workflow
+    sent input during or just before the frames; the star is still on
+    screen for seconds. Wait one settle period and look again with three new
+    frames (never re-use the stale aim); passive_tap applies the same settle
+    rule to them. Returns (tapped, skipped); (0, 1) when it cannot look."""
+    if _stop_evt.wait(settle) or _blocked():
+        return 0, 1
+    img, before = _frame()
+    if img is None or not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        return 0, 1
+    targets, since = catcher.observe(lambda: _frame()[0], _stop_evt.wait, catcher.STAR,
+                                     exclude=catcher.STAR_EXCLUDE, first=(img, before))
+    if not targets or _blocked():
+        return 0, 1
+    _log("[CATCH] stars: retry after a skipped tap")
+    return _tap(targets, since, settle)
 
 
 def _worker():

@@ -1022,7 +1022,12 @@ class CatcherTest(unittest.TestCase):
                                          exclude=catcher.STAR_EXCLUDE)
         self.assertEqual(len(targets), 1, targets)
         x, y = targets[0]
-        self.assertTrue(330 <= x <= 390 and 640 <= y <= 700, targets)  # star near (357,705), moving up
+        # Star near (357,705) in frame 2, moving up; its sprite spans about
+        # x 305-395, y 655-750 there (about 21 px higher after the lead).
+        # Since 2026-12-05 (hue from 16) the orange ring it crosses in frame 2
+        # (hue 20, like the star's rim) joins its blob and pulls the aim
+        # about 25 px down-left, still on the sprite.
+        self.assertTrue(310 <= x <= 390 and 640 <= y <= 725, targets)
 
     def test_rock_swap_is_not_a_target(self):
         # A mined rock replaced by another changes the gold clusters between

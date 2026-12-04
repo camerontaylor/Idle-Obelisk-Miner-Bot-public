@@ -202,6 +202,50 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((self.state.star_catcher_taps, self.state.star_catcher_skipped), (1, 1))
         self.assertGreater(self.state.star_catcher_last_tap_ts, 0.0)
 
+    def test_skipped_check_looks_again_with_new_frames_once(self):
+        self.settings.STAR_CATCHER_SETTLE_S = 0.0
+        self.catcher.observe.side_effect = [([(400, 500)], 1.0), ([(410, 480)], 2.0)]
+        self.passive.side_effect = ["skipped", "tapped"]
+        self.assertEqual(self.w.check_once(), "caught")
+        self.assertEqual([c.args for c in self.passive.call_args_list], [(400, 500, 1.0), (410, 480, 2.0)])
+        self.assertEqual(self.screen.call_count, 2)   # a fresh first frame for the retry
+        self.assertEqual((self.state.star_catcher_taps, self.state.star_catcher_skipped), (1, 1))
+
+    def test_retry_runs_no_second_watcher_tick(self):
+        # The watchers (super/burst loggers, drone pause, Grainbow) run once
+        # per check, after the first observe; the retry only re-aims. Its
+        # taps go through passive_tap (never tapper.tap, so the stuck guard
+        # never sees them; its thread is an excluded scope anyway).
+        calls = []
+        self._loggers(calls)
+        self.settings.STAR_CATCHER_SETTLE_S = 0.0
+        self.catcher.observe.side_effect = [([(400, 500)], 1.0), ([(410, 480)], 2.0)]
+        self.passive.side_effect = ["skipped", "tapped"]
+        self.assertEqual(self.w.check_once(), "caught")
+        self.assertEqual(self.catcher.observe.call_count, 2)
+        self.assertEqual((calls.count("super"), calls.count("burst")), (1, 1))
+        self.assertEqual(sum(1 for c in calls if isinstance(c, tuple) and c[0] == "watch"), 1)
+        self.assertEqual(self.passive.call_count, 2)
+
+    def test_retry_skipped_again_stops_after_one_retry(self):
+        self.settings.STAR_CATCHER_SETTLE_S = 0.0
+        self.catcher.observe.side_effect = [([(400, 500)], 1.0), ([(410, 480)], 2.0)]
+        self.passive.side_effect = ["skipped", "skipped"]
+        self.assertEqual(self.w.check_once(), "skipped (other input)")
+        self.assertEqual(self.catcher.observe.call_count, 2)
+        self.assertEqual(self.state.star_catcher_skipped, 2)
+
+    def test_no_retry_once_paused(self):
+        self.settings.STAR_CATCHER_SETTLE_S = 0.0
+        self.catcher.observe.side_effect = [([(400, 500)], 1.0)]
+
+        def skipped(*_args, **_kwargs):
+            self.state.automation_paused = True   # "Pause after current" set meanwhile
+            return "skipped"
+        self.passive.side_effect = skipped
+        self.assertEqual(self.w.check_once(), "skipped (other input)")
+        self.assertEqual((self.catcher.observe.call_count, self.screen.call_count), (1, 1))
+
     def test_no_target_means_no_tap(self):
         self.assertEqual(self.w.check_once(), "watching")
         self.passive.assert_not_called()
