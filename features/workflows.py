@@ -896,8 +896,11 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
                                     resource_bombs=resource_bombs, resource_min=resource_min)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     if pre is not None:
-        from features import arbiter
-        arbiter.shadow_check(pre, params, result, lambda m: _log_step(m, wf))
+        try:  # the step never fails because of the shadow check
+            from features import arbiter
+            arbiter.shadow_check(pre, params, result, lambda m: _log_step(m, wf))
+        except Exception:
+            pass
     if str(result).startswith("switched"):
         _note_hit(f"auto-fire {result}")
     return True
