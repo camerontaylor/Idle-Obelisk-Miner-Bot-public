@@ -1,7 +1,10 @@
 # features/freebies.py - Auto-claim the Store's Freebie Pack
 """
-The Freebie Pack refills one claim every 10 minutes and banks up to two
-("Banked: N/2" in Store -> Resource Packs). Each visit:
+The Freebie Pack refills one pack every few minutes (3:16 on 2026-12-05) and
+banks up to a cap (13 on 2026-12-05; "Banked: N/M" in Store -> Resource
+Packs). Visits are triggered passively (owner rule 2026-12-05: prefer a
+main-page indicator over periodic navigation): see "When a visit runs" below.
+Each visit:
 
     1. Verify the game is running and take the action lock (worker).
     2. Open the main menu and the Store tile. The bottom-right shop icon is
@@ -19,12 +22,20 @@ The bottom-right shop button doubles as a freebie gauge: it fills green from
 the bottom in proportion to the banked packs and turns fully green (chest
 icon with a red "!") when the bank is full. Each visit reads that fill from
 its first frame; a full gauge after a visit that claimed nothing is logged as
-a failure (frame dumped) and retried after FREEBIES_CHECK_INTERVAL_S_FIRST.
+a failure (frame dumped).
 
-After a completed visit the next one is due in FREEBIES_CHECK_INTERVAL_S_SLOW
-(default 900 s, so the bank of two never overflows); after a failed visit in
-FREEBIES_CHECK_INTERVAL_S_FIRST. The worker runs in its own daemon thread and
-is gated by `state.freebies_enabled` (toggleable via WebUI).
+When a visit runs:
+  * the "freebie_gauge" watcher (features/watchers.py, hosted by the Stars
+    worker on frames it already takes, mine screen only) reads the gauge
+    every FREEBIES_GAUGE_EVERY_S and requests a visit once it reaches
+    FREEBIES_GAUGE_TRIGGER; while the gauge stays high (failed visit) it
+    asks again at most every FREEBIES_CHECK_INTERVAL_S_FIRST;
+  * a safety-net visit FREEBIES_SAFETY_INTERVAL_S after the last visit (or
+    the worker start), in case the gauge cannot be read or Stars is off;
+  * the dashboard toggle switching Freebies on.
+There are no periodic visits otherwise. FREEBIES_CHECK_INTERVAL_S_SLOW is
+no longer used. The worker runs in its own daemon thread and is gated by
+`state.freebies_enabled` (toggleable via WebUI).
 """
 import os
 import threading
@@ -49,6 +60,11 @@ _stop_evt = threading.Event()
 _wake_evt = threading.Event()   # set to make the worker run a cycle ASAP
 _activation_generation = 0
 _last_visit_ok = False          # the last visit reached the Freebie Pack row
+_visit_requested = False        # gauge watcher or toggle asked for a visit
+_next_safety_ts = 0.0           # safety-net visit due (time.time()); 0: not set yet
+_gauge_failures = 0             # unreadable gauge reads on mine frames since the last log
+_gauge_fail_log_ts = 0.0
+_GAUGE_FAIL_LOG_EVERY_S = 600.0
 _visit_fill = None              # shop-button freebie fill (0..1) seen at the start of this visit
 
 # Navigation (900 x 1600, English; templates relative to images/)
@@ -78,9 +94,8 @@ _PAGE_WAIT_S = 3.0
 
 
 def _check_interval() -> float:
-    if _last_visit_ok:
-        return float(s.FREEBIES_CHECK_INTERVAL_S_SLOW)
-    return float(s.FREEBIES_CHECK_INTERVAL_S_FIRST)
+    """Safety-net interval: the only scheduled visit (the gauge triggers the rest)."""
+    return float(getattr(s, "FREEBIES_SAFETY_INTERVAL_S", 10800.0))
 
 
 def _log(msg: str):
@@ -184,6 +199,50 @@ def shop_fill(img):
     if green + red < _SHOP_FILL_MIN_ROWS:
         return None
     return float(green) / float(green + red)
+
+
+def request_visit(reason: str) -> bool:
+    """Ask the worker for a Store visit now (lock-free; called by the watcher)."""
+    global _visit_requested
+    if not getattr(state, "freebies_enabled", False) or _stop_evt.is_set():
+        return False
+    _visit_requested = True
+    _log(f"[FREEBIES] {reason} -> Store visit requested")
+    _wake_evt.set()
+    return True
+
+
+def gauge_detect(img, _gray_img=None, now=None):
+    """Watcher detect: a hit (text) when the shop-button gauge reaches
+    FREEBIES_GAUGE_TRIGGER. Unreadable gauges are counted and logged at most
+    every 10 min (the safety-net visit covers them)."""
+    global _gauge_failures, _gauge_fail_log_ts
+    if not getattr(state, "freebies_enabled", False):
+        return None
+    now = time.time() if now is None else now
+    fill = shop_fill(img)
+    if fill is None:
+        _gauge_failures += 1
+        if now - _gauge_fail_log_ts >= _GAUGE_FAIL_LOG_EVERY_S:
+            bot_log(f"[FREEBIES] shop-button gauge unreadable on {_gauge_failures} mine frame(s) "
+                    f"since the last report (safety-net visit every "
+                    f"{_check_interval():g}s)", "TXT")
+            _gauge_failures, _gauge_fail_log_ts = 0, now
+        return None
+    trigger = float(getattr(s, "FREEBIES_GAUGE_TRIGGER", 0.75))
+    return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
+
+
+def register_watcher():
+    """Register the passive gauge watcher (idempotent; replaces by name)."""
+    from features import watchers
+    watchers.register(watchers.Watcher(
+        "freebie_gauge", gauge_detect,
+        every_s=float(getattr(s, "FREEBIES_GAUGE_EVERY_S", 30.0)),
+        needs_mine=True,
+        act=request_visit,
+        cooldown_s=float(s.FREEBIES_CHECK_INTERVAL_S_FIRST),
+        error_log="[FREEBIES] gauge watcher error"))
 
 
 def _label(gray):
@@ -412,16 +471,24 @@ def _run_claim_cycle() -> bool:
         if _visit_fill is not None and _visit_fill >= _SHOP_FILL_FULL:
             bot_log(f"[FREEBIES] shop button shows a full freebie bank ({_visit_fill:.0%}) but nothing "
                     f"was claimed (banked {banked}, Claim {'lit' if pack['lit'] else 'dark'}) "
-                    f"-> retry in {float(s.FREEBIES_CHECK_INTERVAL_S_FIRST):g}s", "FULL")
+                    f"-> the gauge watcher asks again within "
+                    f"{float(s.FREEBIES_CHECK_INTERVAL_S_FIRST):g}s", "FULL")
             _dump(img, "full_not_claimed")
             _last_visit_ok = False
     return _close_menu(generation)
 
 
+def _visit_due(now: float) -> bool:
+    return _visit_requested or now >= _next_safety_ts
+
+
 def _worker():
+    global _visit_requested, _next_safety_ts
     _log(f"[FREEBIES] worker thread started (enabled={state.freebies_enabled}, "
-         f"FIRST={s.FREEBIES_CHECK_INTERVAL_S_FIRST:g}s, "
-         f"SLOW={s.FREEBIES_CHECK_INTERVAL_S_SLOW:g}s)")
+         f"gauge trigger={float(getattr(s, 'FREEBIES_GAUGE_TRIGGER', 0.75)):.0%}, "
+         f"safety net={_check_interval():g}s)")
+    if not _next_safety_ts:
+        _next_safety_ts = time.time() + _check_interval()
     # Small initial delay so ADB + game_state get a head start (wake-able)
     _sleep_interruptible(3.0)
     while not _stop_evt.is_set():
@@ -432,6 +499,13 @@ def _worker():
                 # Use interruptible sleep so a toggle-ON wake doesn't get
                 # buffered and trigger an extra cycle after the first run.
                 _sleep_interruptible(min(5.0, interval))
+                continue
+
+            now = time.time()
+            if not _visit_due(now):
+                # Passive: sleep until the gauge watcher, a toggle or the
+                # safety net wakes the worker; no navigation meanwhile.
+                _wait_for_next_check(max(1.0, _next_safety_ts - now), "waiting for the gauge")
                 continue
 
             if not is_game_running():
@@ -452,13 +526,20 @@ def _worker():
                 with lock:
                     # A pause may have been requested while this thread waited.
                     paused = getattr(state, "automation_paused", False)
-                    if state.freebies_enabled and not paused:
+                    ran = state.freebies_enabled and not paused
+                    if ran:
+                        _visit_requested = False
                         _run_claim_cycle()
                 if paused:
                     _wait_for_next_check(min(10.0, interval), "paused")
                     continue
+                if not ran:
+                    continue
             else:
+                _visit_requested = False
                 _run_claim_cycle()
+            _wake_evt.clear()     # a request made during the visit is stale now
+            _next_safety_ts = time.time() + _check_interval()
             _wait_for_next_check(_check_interval(), "ok" if _last_visit_ok else "visit_failed")
         except Exception as e:
             _log(f"[FREEBIES] worker error: {type(e).__name__}: {e}")
@@ -490,13 +571,19 @@ def _sync_statistics(active):
 
 def start():
     """Start the background worker (idempotent)."""
-    global _thread, _thread_started, _last_visit_ok
+    global _thread, _thread_started, _last_visit_ok, _visit_requested, _next_safety_ts
     if _thread_started:
         return
     _sync_statistics(bool(getattr(state, "freebies_enabled", True)))
     _thread_started = True
     _last_visit_ok = False
+    _visit_requested = False
+    _next_safety_ts = time.time() + _check_interval()
     _stop_evt.clear()
+    try:
+        register_watcher()
+    except Exception as exc:
+        _log(f"[FREEBIES] gauge watcher registration failed: {type(exc).__name__}: {exc}")
     _thread = threading.Thread(target=_worker, daemon=True, name="freebies-worker")
     _thread.start()
 
@@ -505,7 +592,7 @@ def toggle() -> bool:
     """Flip state.freebies_enabled. Returns the new value.
     On ON-transition the worker wakes immediately and runs a cycle — no
     waiting for the configured interval first."""
-    global _activation_generation, _last_visit_ok
+    global _activation_generation, _last_visit_ok, _visit_requested
     new = not bool(getattr(state, "freebies_enabled", True))
     _sync_statistics(new)
     state.freebies_enabled = new
@@ -513,6 +600,7 @@ def toggle() -> bool:
     if new:
         _activation_generation += 1
         _last_visit_ok = False
+        _visit_requested = True
     _wake_evt.set()
     if new:
         _log(f"[FREEBIES] toggled -> ON (checking now)")

@@ -63,7 +63,19 @@ conditions read these values.
   Last Screenshot, manual acknowledgement, animated deletion, preview and a
   cache-first detection test with fresh-capture fallback. Shared action lock, bounded chains and protection
   against blind repeated taps. No OCR. Details: [Notices](NOTICES.md).
-- **Freebies:** each visit (under the shared action lock) opens the main
+- **Freebies:** visits are triggered passively (owner rule 2026-12-05:
+  prefer a main-page indicator over periodic navigation). The bottom-right
+  shop button fills green with the banked packs; the `freebie_gauge`
+  watcher (`features/watchers.py`, hosted by the Stars worker on frames it
+  already takes, mine screen only, every `FREEBIES_GAUGE_EVERY_S`) reads it
+  with `freebies.shop_fill()` and requests a visit at
+  `FREEBIES_GAUGE_TRIGGER` (default 0.75), again at most every
+  `FREEBIES_CHECK_INTERVAL_S_FIRST` while it stays high. Otherwise only a
+  safety-net visit runs `FREEBIES_SAFETY_INTERVAL_S` (default 3 h) after the
+  last visit or the worker start; unreadable gauges are logged at most every
+  10 min. `FREEBIES_CHECK_INTERVAL_S_SLOW` is unused. The rest of this
+  paragraph describes one visit (older text; tap count and scheduling
+  details above win). Each visit (under the shared action lock) opens the main
   menu and the Store tile (`workflows/menu/permanent/store_tpl.png`; Store
   ready = `freebie/store_loot_tables.png`), finds the Freebie Pack row by
   `freebie/freebie_pack_label.png` (scrolling to the top and then slowly down

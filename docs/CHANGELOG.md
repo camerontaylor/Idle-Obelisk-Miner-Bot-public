@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Freebies: passive shop-button gauge watcher instead of 15-min Store visits (branch `fix/freebie-passive`, not deployed)
+- Owner 2026-12-05: replacing the passive bottom-right indicator with a
+  15-min Store visit (`d5d420f`) was a regression; "where there is passive
+  indication on the main page we have the ideal case of a watch that
+  doesn't spam navigation". The game's claim-all is always on.
+- Change: a `freebie_gauge` watcher (`features/watchers.py`, hosted by the
+  Stars worker, mine frames only, every `FREEBIES_GAUGE_EVERY_S` 30 s) reads
+  `freebies.shop_fill()` and requests a visit at `FREEBIES_GAUGE_TRIGGER`
+  (0.75); while the gauge stays high it asks again at most every
+  `FREEBIES_CHECK_INTERVAL_S_FIRST` (300 s). The worker no longer visits at
+  startup or every 15 min; it sleeps until a request, the dashboard toggle
+  or the safety net `FREEBIES_SAFETY_INTERVAL_S` (3 h after the last visit).
+  Unreadable gauges on mine frames are counted and logged at most every
+  10 min. `FREEBIES_CHECK_INTERVAL_S_SLOW` is unused (the local 900 s value
+  no longer matters). New settings in settings/validation/overrides/API/
+  dashboard.
+- Threshold: 0.75 of the 13-pack bank is about 10 packs. One tap claims
+  them all; the remaining ~3 packs are about 10 min at the 3:16 refill seen
+  today (30 min at 10 min/pack), enough for action-lock waits. Visits drop
+  from 4/h to about one per 33 min (or per 100 min at 10 min/pack).
+- What `d5d420f` fixed and how it stays fixed: (1) the shop button can turn
+  into a sale shortcut -> the button is only read, never tapped; navigation
+  stays Main menu -> Store; (2) packs lost with 45-min visits claiming one
+  pack each -> claim-all takes the whole bank per visit and the gauge
+  triggers before the bank is full; (3) no reward check -> each claim is
+  still confirmed by the banked drop, and a full gauge after a visit that
+  claimed nothing is logged with a frame dump and re-requested.
+- Verified: 863 Python tests OK, 46 JavaScript tests pass (watcher hits at
+  0.75 and not at 0.74, real full/partial/empty gauge frames, one request
+  per cooldown, mine-only, no visit without a request, safety-net visit).
+  Unverified live: the watcher on the Stars host (needs a restart), the
+  sale-shortcut look of the button (would read as unreadable or red).
+
 ### Freebies: count every pack a tap takes, keep tapping while packs stay banked (branch `fix/freebie-claim-all`, not deployed)
 - Live 09:00:32 after `fix/freebie-gift`: "claimed 1 of 13 banked
   (confirmed)". The Store frame right after (`temp/freebie_scr.png`, now
