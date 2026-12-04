@@ -232,26 +232,28 @@ WORKFLOWS = {
         'name': 'Contracts: Deep Delve',
         'order': 7,
         'steps': [
-            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            # 2026-12-05 01:04 (incident bundle): the main-menu tap right after a
-            # Grainbow run was dropped and the step aborted; the verified tap
-            # taps it once more when the Contracts tile does not show.
-            _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
-            {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
-            {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
-             'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
-             'sleep_after': 1.0},
+            # Owner 2026-12-05: decide before any navigation. While star following
+            # owns the floor (or the resource bombs are not in excess, or a target
+            # farms) the follower does nothing, so it must not open any page.
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'only while Plenty/Transmuter are past the excess count (owner 2026-12-04), not while parked on a star floor (Auto-catch buff) or farming for a targeted upgrade',
+             'note': 'only while Plenty/Transmuter are past the excess count (owner 2026-12-04), not while parked on a star floor (Auto-catch buff) or farming for a target, and not during a contract floor hold',
              'branches': [{'condition': {'kind': 'delve_active'}, 'steps': [
-                 {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto stays off 2 min (owner 2026-12-04)',
+                 {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
+                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+                 # 2026-12-05 01:04 (incident bundle): the main-menu tap right after a
+                 # Grainbow run was dropped; the verified tap taps it once more.
+                 _menu_open('open the main menu', 'menu/this_prestige/contracts_tpl', [10, 769, 890, 1400]),
+                 {'type': 'click_template', 'note': 'Contracts tile', 'template': 'menu/this_prestige/contracts_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+                 {'type': 'click_template', 'note': 'Complete: finishes every contract whose bars are already crafted',
+                  'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
+                  'sleep_after': 1.0},
+                 {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
                   'threshold': 0.85, 'optional': True, 'sleep_after': 1.0, 'hold_floor_s': 120},
+                 {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
+                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
              ]}]},
-            {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
     },
     'event_collect': {

@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Deep Delve decides before navigating (07:30)
+- Owner 2026-12-05: the follow check goes before any navigation; when it
+  would do nothing (star following owns the floor, bombs not in excess, a
+  target farms, a contract floor hold) no page is opened. The whole step
+  list of `contracts_delve` now sits inside `if delve_active`. Side effect
+  (accepted): the Complete tap also only happens while delving.
+  Verified: definitions validate, full suites. Unverified live.
+
 ### Verified taps (experiment branch, not deployed)
 - Problem: the game sometimes drops a tap; the next step then runs on the
   wrong screen and aborts (Deep Delve incident 01:04). Fixed so far by a
