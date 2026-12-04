@@ -10,9 +10,9 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
-## 2026-12-05
+## 2026-12-04
 
-### Watcher host and ui_nav (experiment branch `exp/watchers`, not deployed)
+### Watcher host and ui_nav (branch `exp/watchers`, merged and deployed 23:35)
 - Problem: four passive checks were piggybacked inside
   `star_catcher.check_once` (super-star and rainbow-burst loggers,
   `drone_pause.watch`, `grainbow_check`), and every feature had its own
@@ -52,8 +52,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: nothing ran live. Not deployed, not merged into
   `saturn-autoplay`.
 
-## 2026-12-04
-
 ### Flight recorder and watchers merged into saturn-autoplay (23:47)
 - `exp/watchers` (f39f903) fast-forwarded and deployed after a Fable MERGE
   review; `exp/flight-recorder` (7dee0d4) merged after a Fable MERGE
@@ -73,8 +71,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   Verified: full suite. No dedicated test for (1) yet (the arbiter branch
   has `test_legacy_acts_on_a_guess`); unverified live.
 
-### Flight recorder, incident bundles and replay harness (experiment branch, not deployed)
-- Branch `exp/flight-recorder` only; not on `saturn-autoplay`, not deployed,
+### Flight recorder, incident bundles and replay harness (merged and deployed 23:47, recorder on)
+- Built on branch `exp/flight-recorder`; not on `saturn-autoplay`, not deployed,
   the live bot was not restarted. Overnight experiment from the architecture
   review: when a workflow aborts there was no record of what the bot saw.
 - New `core/flight_recorder.py` (in-memory rings of captured frames, inputs
