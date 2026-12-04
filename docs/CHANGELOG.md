@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Grainbow: a Founders crate on floor 40 is not a rainbow floor (branch `fix/grainbow-floor40`, not deployed)
+- Problem: about 120 floor-40 Grainbow runs were "cleared by Plenty" in
+  4-5 s, but two (05:05:37 and 08:44:28) timed out after 63 s with 69 holds
+  and set the pause mode off for 180 s; 08:42:23 also needed 39 s of
+  Infinity + holds. Their frames (`temp/grainbow/20261205_084243_*`,
+  `084324_*`; 05:05 via `catch_debug/rainbowfloor_20261205_050725_*`) show
+  no rainbow stars: floor 40's flower ores plus a Founders crate. The crate's
+  blue/orange parachute lifted the floor over `catcher.rainbow_burst`'s
+  thresholds (7 buckets, entropy 1.8 vs 1.2-1.4 without it), so the stars
+  worker queued runs while the crate lay there, and `_rainbow_gone` never saw
+  it gone. High field motion (36k-170k px vs 0-13k on real runs) fits: the
+  floor was not paused.
+- Change: `rainbow_burst` also needs 3000 px in the pure-green hue bucket
+  (45-60): real rainbow frames have 5600+ (400+ saved frames), floor 40
+  and crate frames 700 or less. Return shape unchanged.
+- Verified: new test `test_flower_floor_and_founders_crates_are_not_rainbow`
+  (fails without the change) with five new fixtures; the existing paused,
+  running, snow and burst fixtures still read as rainbow; 857 Python tests
+  OK, 46 JavaScript tests pass. Not verified live.
+
 ### Freebies: count every pack a tap takes, keep tapping while packs stay banked (branch `fix/freebie-claim-all`, not deployed)
 - Live 09:00:32 after `fix/freebie-gift`: "claimed 1 of 13 banked
   (confirmed)". The Store frame right after (`temp/freebie_scr.png`, now

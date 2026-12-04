@@ -414,12 +414,24 @@ def _save_set(prefix, frames):
         return ""
 
 
+RAINBOW_GREEN_BUCKET = 3     # hue 45-60 of the 12 rainbow_burst buckets
+RAINBOW_GREEN_MIN = 3000     # px; rainbow frames 5600+, floor 40 / Founders crates 700 or less
+
+
 def rainbow_burst(img, roi=BURST_ROI):
     """(found, saturated px, active hue buckets, hue entropy) with the
     Rainbow-Floor Bombs thresholds (sat 180, val 150, 40000 px, 5 of 12
     buckets with 200 px, entropy 1.5). Floor sweep 2026-12-03: no floor 1-44
     is rainbow by itself; it fires on a brief diagonal shower of rainbow
-    stars (one frame, then gone), seen on floors 16, 17 and 27."""
+    stars (one frame, then gone), seen on floors 16, 17 and 27.
+
+    Also needs RAINBOW_GREEN_MIN px in the green bucket (hue 45-60): every
+    rainbow star has a pure green stripe (5600+ px on all 400+ saved rainbow
+    frames, 2026-12-05), while floor 40's flower ores are yellow-green (hue
+    30-45) and a Founders crate's parachute is blue and orange (both 700 px
+    or less). Floor 40 alone is already near the thresholds (6 buckets,
+    entropy 1.2-1.4); a Founders crate on it read as rainbow (7 buckets,
+    entropy 1.8), so two Grainbow runs chased it for 60 s (05:05, 08:44)."""
     x1, y1, x2, y2 = roi
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     mask = (hsv[..., 1] >= 180) & (hsv[..., 2] >= 150)
@@ -430,7 +442,8 @@ def rainbow_burst(img, roi=BURST_ROI):
     if total:
         p = counts[counts > 0] / total
         entropy = float(-(p * np.log2(p)).sum())
-    return total >= 40000 and active >= 5 and entropy >= 1.5, total, active, round(entropy, 2)
+    found = total >= 40000 and active >= 5 and entropy >= 1.5 and counts[RAINBOW_GREEN_BUCKET] >= RAINBOW_GREEN_MIN
+    return bool(found), total, active, round(entropy, 2)
 
 
 def log_rainbow_burst():

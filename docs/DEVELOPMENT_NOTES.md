@@ -648,6 +648,19 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   Transmuter + Plenty mark them. The look of an ACTIVE pause is unknown:
   `drone_pause.watch` (star worker) logs `[GRAINBOW] drone pause button looks
   different` and saves `temp/catch_debug/dronepause_*.png`.
+- **Floor 40 flower ores and Founders crates are not rainbow (2026-12-05).**
+  Floor 40 (Atomic zone) shows flower-like ores (green/yellow petals, red
+  centre; owner: "those ores could be flower like") plus grey robot-head
+  ores with red faces. Alone it already sits near the `rainbow_burst`
+  thresholds (40-56k saturated px, 6 buckets, entropy 1.2-1.4). A Founders
+  crate's parachute (blue and orange stripes, hue bucket 105-120 about 4100
+  px) pushed it over (7 buckets, entropy 1.7-1.9), as did two crates on a
+  dark floor (06:01). Every saved rainbow frame (400+ in `temp/grainbow`
+  and `temp/catch_debug`) has 5600+ px in the pure-green bucket (hue 45-60,
+  the rainbow star's green stripe); floor 40 and the crate frames have 700
+  px or less (flower green is hue 30-45). `rainbow_burst` now also needs
+  3000 px there (`RAINBOW_GREEN_MIN`). Fixtures:
+  `tests/data/grainbow/floor40_*.png`, `crates_dark_floor.png`.
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.

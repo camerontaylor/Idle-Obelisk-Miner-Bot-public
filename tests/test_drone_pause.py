@@ -161,6 +161,23 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertFalse(paused)
         self.assertGreater(motion, 150)
 
+    def test_flower_floor_and_founders_crates_are_not_rainbow(self):
+        """2026-12-05 05:05 and 08:44: a Founders crate on floor 40 (flower
+        ores, robot heads) read as rainbow (7 buckets, entropy 1.8), so two
+        Grainbow runs never saw it gone and timed out after 60 s."""
+        import cv2
+        from features import catcher, floors
+        img = {n: cv2.imread(str(DATA / f"{n}.png"))
+               for n in ("floor40_crate_0", "floor40_crate_1", "floor40_plain", "floor40_rainbow", "crates_dark_floor")}
+        for name in ("floor40_crate_0", "floor40_crate_1", "floor40_plain", "crates_dark_floor"):
+            self.assertFalse(catcher.rainbow_burst(img[name])[0], name)
+        self.assertTrue(catcher.rainbow_burst(img["floor40_rainbow"])[0])     # a real rainbow set on floor 40
+        for kind in ("paused", "running", "snow"):
+            self.assertTrue(all(catcher.rainbow_burst(f)[0] for f in self.frames(kind)), kind)
+        crate = img["floor40_crate_1"]
+        self.assertEqual(catcher.paused_rainbow([crate, crate, crate]), (False, None))   # no Grainbow run
+        self.assertTrue(floors._rainbow_gone(iter([crate, crate]).__next__))           # a run ends
+
     def test_hunting_gate(self):
         from features import floors
         on = {"grainbow_fire": {"enabled": True}}
