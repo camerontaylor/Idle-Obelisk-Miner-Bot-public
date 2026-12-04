@@ -546,6 +546,17 @@ Pitfalls:
   `floors.current_floor()` / the Exp Bomb rule / targets should read it
   (owner's call). Floors 45+ have no profiles or
   reference banners until a later sweep.
+- Floor tracking accuracy (2026-12-04 evening): every Floor Select read is
+  logged as `floor_check` in `temp/metrics.csv`; run
+  `python tools/audit_floor_tracking.py --since "2026-12-05"` for the rate
+  and the misses (frames of wrong exact floors in `temp/floor_audit/`).
+  Decide on making the Exp Bomb rule / star parking / targets read the
+  tracker once a day of checks is in. New floors (45+) are collected in
+  `temp/floor_new/`; ship them with `tools/build_floor_profiles.py
+  ~/scratch/floor_samples temp/floor_new --banners` (check with `--check`
+  first; banner-labelled samples can be off by one if a banner was missed).
+  Unexplained miss: tracker 39, panel 36 at 2026-12-04 11:10 (Atomic vs
+  Cloud; the log rotated before it was traced).
 - Golden / Rainbow floor banners (2026-12-04): none seen yet (about 70
   banners, all normal), and the wiki does not describe one. Every banner is
   now compared with the sweep's banner of the same floor on its opaque parts

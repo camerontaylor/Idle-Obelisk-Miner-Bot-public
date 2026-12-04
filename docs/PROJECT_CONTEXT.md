@@ -366,7 +366,10 @@ conditions read these values.
   pair down is floor Auto's exact step, any other pair gives an approximate
   floor (stale, shown as "17?"). Conditions `floor_eq/gte/lte` are False
   while the floor is unknown or stale. `temp/floor_state.json` restores the
-  last floor (stale) after a restart. Dashboard tile "Floor"; settings
+  last floor (stale) after a restart. Every Floor Select read is also an
+  audit (`floor_check` in `temp/metrics.csv`, `tools/audit_floor_tracking.py`),
+  and floors without a shipped profile are collected in `temp/floor_new/`
+  from their banners. Dashboard tile "Floor"; settings
   section `detect_floor`; startup switch `detect_floor_enabled`. The older
   floor helpers (`floors._max_floor`, `floors.current_floor()`,
   `targets._farm_floor`) are unchanged and do not read it yet.

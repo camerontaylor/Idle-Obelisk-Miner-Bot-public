@@ -3,6 +3,7 @@ matching on real frames, and the floor_* workflow conditions."""
 from pathlib import Path
 import json
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -41,7 +42,9 @@ class Base(unittest.TestCase):
             p.start()
         self.saved = {k: getattr(state, k) for k in (
             "current_floor", "current_floor_ts", "current_floor_source", "current_floor_stale",
-            "detect_floor_profiles", "detect_floor_last_match")}
+            "detect_floor_profiles", "detect_floor_last_match", "detect_floor_checks")}
+        state.detect_floor_checks = {}
+        df._last_mine_frame = None
         state.current_floor = None
         state.current_floor_stale = False
         state.current_floor_source = ""
@@ -217,6 +220,12 @@ class LookTests(Base):
         self.assertEqual(self.look(0), "confirm")
         self.assertFalse(state.current_floor_stale)
 
+    def test_a_look_does_not_move_an_exact_floor_without_profile(self):
+        df.note(48, "banner")                        # deep floor, no profile yet
+        self.assertEqual(self.look(2), "no profile for the current floor")
+        self.assertEqual(self.look(2), "no profile for the current floor")
+        self.assertEqual((state.current_floor, state.current_floor_stale), (48, False))
+
     def test_floor_without_profile_is_never_marked_stale(self):
         df.note(30, "panel")
         self.look(5)
@@ -249,6 +258,7 @@ class BannerTests(Base):
     def test_check_banner_reads_each_new_frame_once(self):
         img = _img(DATA / "floors" / "banner_floor_17.png")
         df._last_banner_frame = 0.0
+        df._shipped = {17: [np.zeros(240, np.float32)]}   # a floor of the sweep
         with patch.object(df, "_newest_mtime", return_value=100.0), \
              patch.object(df, "get_latest_cached_screen", return_value=(img, 900, 1600, "star_scr", 0.2)) as get, \
              patch("features.metrics.record"):
@@ -296,6 +306,21 @@ class BannerGuardTests(Base):
         self.assertEqual(state.current_floor, 17)
         self.assertEqual(self.check(img, 101.0), 38)
         self.assertEqual(state.current_floor, 38)
+
+    def test_the_next_banners_confirm_a_deep_jump(self):
+        df.note(1, "prestige")
+        b17 = _img(DATA / "floors" / "banner_floor_17.png")
+        b38 = _img(DATA / "floors" / "banner_floor_38.png")
+        df.note(14, "banner")
+        state.current_floor = 14
+        with patch.object(df, "read_banner", side_effect=[17, 18]):
+            self.assertIsNone(self.check(b17, 100.0))  # 14 -> 17: doubtful
+            self.assertEqual(self.check(b17, 101.0), 18)  # 18 follows 17: taken
+        self.assertEqual(state.current_floor, 18)
+        df._banner_doubt = None
+        with patch.object(df, "read_banner", return_value=38):
+            self.assertIsNone(self.check(b38, 200.0))
+            self.assertIsNone(self.check(b38, 200.0 + df.BANNER_DOUBT_S + 1))  # too late: doubt again
 
     def test_next_floor_and_jumps_up_are_taken_at_once(self):
         df.note(16, "banner")
@@ -371,6 +396,102 @@ class ShippedProfileTests(Base):
         # but too close to the next one to count as a confident change.
         ranked = df.match(df.signature(df.crop(_img(FLOOR6))))
         self.assertEqual(df.pair_of(ranked[0][1]), df.pair_of(16))
+
+
+class AuditTests(Base):
+    """Floor Select reads score the tracker (temp/metrics.csv floor_check)."""
+    def setUp(self):
+        super().setUp()
+        self.rec = patch("features.metrics.record")
+        self.record = self.rec.start()
+
+    def tearDown(self):
+        self.rec.stop()
+        super().tearDown()
+
+    def checks(self):
+        return [c.args[1] for c in self.record.call_args_list if c.args[0] == "floor_check"]
+
+    def test_outcomes(self):
+        df.note(5, "panel")                          # nothing tracked yet
+        df.note(5, "panel")                          # agree
+        df.note(6, "banner")
+        df.note(7, "panel")                          # wrong: tracked 6 from a banner
+        state.current_floor_stale = True
+        df.note(7, "panel")                          # approx-agree
+        self.assertEqual(self.checks(), ["unknown|None|5|", "agree|5|5|panel", "wrong|6|7|banner",
+                                         "approx-agree|7|7|panel"])
+        self.assertEqual(state.detect_floor_checks, {"unknown": 1, "agree": 1, "wrong": 1, "approx-agree": 1})
+
+    def test_a_wrong_floor_keeps_the_last_mine_frame(self):
+        df._last_mine_frame = (0.0, _img(FLOOR18))
+        df.note(39, "banner")
+        df.note(36, "panel")
+        files = list((Path(self.tmp.name) / "floor_audit").glob("*_tracked39_banner_panel36.png"))
+        self.assertEqual(len(files), 1)
+
+    def test_audit_tool_report(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("audit_tool", REPO / "tools" / "audit_floor_tracking.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        csv_path = Path(self.tmp.name) / "metrics.csv"
+        csv_path.write_text("2026-12-05 01:00:00,floor_check,agree|44|44|banner\n"
+                            "2026-12-05 01:05:00,floor_check,wrong|40|41|banner\n"
+                            "2026-12-05 01:06:00,level,140\n"
+                            "2026-12-05 01:07:00,floor_check,approx-wrong|47|48|look?\n")
+        text = tool.report(tool.load(str(csv_path)))
+        self.assertIn("exact tracked floor right: 1/2 (50.0%)", text)
+        self.assertIn("tracked 40 (banner), panel 41, off by 1", text)
+        self.assertEqual(len(tool.load(str(csv_path), since="2026-12-05 01:06")), 1)
+
+
+class NewFloorTests(Base):
+    """Passive collection for floors without a shipped profile (45+)."""
+    def setUp(self):
+        super().setUp()
+        self.p = [patch.object(s, "IMG_DIR", REPO / "images"), patch("features.metrics.record")]
+        for p in self.p:
+            p.start()
+        df._banner_tpl = None
+        df._shipped = {44: [np.zeros(240, np.float32)]}
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        df._banner_tpl = None
+        super().tearDown()
+
+    def test_banner_on_a_new_floor_schedules_a_sample(self):
+        df.note(44, "banner")
+        self.assertIsNone(df._pending)               # shipped floor: no banner samples
+        df.note(49, "banner")
+        self.assertEqual(df._pending[0], 49)
+        self.assertGreaterEqual(df._pending[1] - time.time(), df.MOVE_SETTLE_S - 1)
+
+    def test_pending_sample_saves_frame_and_learns(self):
+        df.note(49, "banner")
+        df._pending = (49, 0.0, time.time() + 30)
+        with patch.object(df, "_get_frame", return_value=_img(FLOOR18)):
+            self.assertTrue(df._take_pending())
+        self.assertIn(49, df._learned)
+        self.assertEqual(len(list((Path(self.tmp.name) / "floor_new").glob("f049_*.png"))), 1)
+
+    def test_sample_is_dropped_when_the_floor_changed(self):
+        df.note(49, "banner")
+        df._pending = (49, 0.0, time.time() + 30)
+        state.current_floor = 50
+        self.assertFalse(df._take_pending())
+        self.assertNotIn(49, df._learned)
+
+    def test_first_banner_is_kept_once_and_frames_are_capped(self):
+        img = _img(DATA / "floors" / "banner_floor_17.png")
+        self.assertIsNotNone(df._save_new_floor(49, img, banner=True))
+        self.assertIsNone(df._save_new_floor(49, img, banner=True))
+        for i in range(df.NEW_FLOOR_FRAMES + 2):
+            with patch.object(df.time, "time", return_value=1000.0 + i):
+                df._save_new_floor(49, img)
+        self.assertEqual(len(list((Path(self.tmp.name) / "floor_new").glob("f049_1*.png"))), df.NEW_FLOOR_FRAMES)
 
 
 class ConditionTests(Base):

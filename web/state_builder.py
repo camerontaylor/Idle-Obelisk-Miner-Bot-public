@@ -124,6 +124,7 @@ def build_state_dict():
                 "next_check_ts": float(getattr(state, 'detect_floor_next_check_ts', 0.0)),
                 "next_check_remaining": max(0, int(getattr(state, 'detect_floor_next_check_ts', 0.0) - now)),
                 "last_match": getattr(state, 'detect_floor_last_match', ""),
+                "checks": dict(getattr(state, 'detect_floor_checks', None) or {}),
                 "last_error": getattr(state, 'detect_floor_last_error', ""),
             },
             "automation_paused": bool(getattr(state, 'automation_paused', False)),

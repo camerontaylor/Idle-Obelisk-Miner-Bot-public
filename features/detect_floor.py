@@ -75,10 +75,13 @@ BANNER_SPLIT = (340, 412, 560, 452)   # the opaque ore-split row
 BANNER_FILL = (41, 40, 52)      # BGR of the opaque "Floor NN" box fill
 BANNER_FILL_TOL = 4.0           # opaque banners: within 1 (229 live, 44 sweep); fading: 7.8, 14.7
 BANNER_JUMP = 2                 # a banner this far below the known floor needs a second frame
-BANNER_UNUSUAL_DIFF = 8.0
-BANNER_SPLIT_COVERED = 0.3      # near-black share of the split row: normal <= 0.22, notification strip 0.35-0.50       # same floor: <= 2.5 (sweep vs live); see banner_diff()
+BANNER_UNUSUAL_DIFF = 8.0       # same floor: <= 2.5 (sweep vs live); see banner_diff()
+BANNER_SPLIT_COVERED = 0.3      # near-black share of the split row: normal <= 0.22, notification strip 0.35-0.50
 BANNER_KEEP = 300               # banner crops kept in temp/floor_banners/
 LEARN_SOURCES = ("panel", "move")  # exact and still for seconds (a floor tap switches Auto off)
+BANNER_DOUBT_S = 30.0           # a doubtful deep banner waits this long for a confirming one
+NEW_FLOOR_FRAMES = 3            # full mine frames kept per floor without a shipped profile
+AUDIT_KEEP = 100                # frames kept in temp/floor_audit/ (panel reads that disagreed)
 
 _thread = None
 _thread_started = False
@@ -97,6 +100,7 @@ _banner_refs = None        # floor -> (box, split) half-size crops from images/f
 _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
+_last_mine_frame = None    # last mine frame a look or banner check saw (for audit saves)
 
 
 def _log(msg, level=None):
@@ -323,6 +327,44 @@ def _publish(floor, source, stale=False, ts=None):
             pass
 
 
+def _audit(panel, tracked, stale, tracked_source):
+    """Score the tracker against a Floor Select read (exact, independent):
+    agree / wrong, or approx-* when the tracked value was already marked
+    stale or approximate. Logged, kept in temp/metrics.csv (key floor_check,
+    value "outcome|tracked|panel|source") and counted in
+    state.detect_floor_checks; a wrong exact value also saves the last mine
+    frame the tracker saw to temp/floor_audit/."""
+    if tracked is None:
+        outcome = "unknown"
+    elif tracked == panel:
+        outcome = "approx-agree" if stale else "agree"
+    else:
+        outcome = "approx-wrong" if stale else "wrong"
+    counts = dict(getattr(state, "detect_floor_checks", None) or {})
+    counts[outcome] = counts.get(outcome, 0) + 1
+    state.detect_floor_checks = counts
+    try:
+        from features import metrics
+        metrics.record("floor_check", f"{outcome}|{tracked}|{panel}|{tracked_source}", log=False)
+    except Exception:
+        pass
+    level = "TXT" if outcome == "wrong" else "FULL"
+    _log(f"[FLOOR] panel check: {outcome} (tracked {tracked} from {tracked_source or '-'}, panel {panel})", level)
+    if outcome == "wrong" and _last_mine_frame is not None:
+        try:
+            d = os.path.join(str(s.TEMP_DIR), "floor_audit")
+            os.makedirs(d, exist_ok=True)
+            name = f"{time.strftime('%Y%m%d_%H%M%S')}_tracked{tracked}_{tracked_source or 'x'}_panel{panel}.png"
+            ok, buf = cv2.imencode(".png", _last_mine_frame[1])
+            if ok:
+                with open(os.path.join(d, name), "wb") as fh:
+                    fh.write(buf.tobytes())
+            for old in sorted(n for n in os.listdir(d) if n.endswith(".png"))[:-AUDIT_KEEP]:
+                os.remove(os.path.join(d, old))
+        except OSError:
+            pass
+
+
 def note(floor, source="event", img=None):
     """An exact floor: a banner read, a Floor Select read, a floor tap or a
     prestige. For "panel" and "move" a mine frame is learned as a sample of
@@ -338,15 +380,20 @@ def note(floor, source="event", img=None):
         return
     prev = getattr(state, "current_floor", None)
     was_stale = getattr(state, "current_floor_stale", False)
+    if source == "panel":
+        _audit(floor, prev, was_stale, getattr(state, "current_floor_source", ""))
     _publish(floor, source)
     _candidate, _misses = None, 0
     if prev != floor or was_stale:
         _log(f"[FLOOR] floor {floor} ({source}; was {prev}{'?' if was_stale and prev is not None else ''})")
     if _pending is not None and _pending[0] != floor:
         _pending = None
-    if source not in LEARN_SOURCES or not getattr(s, "DETECT_FLOOR_LEARN", True):
+    new_floor = source == "banner" and floor not in _shipped
+    if (source not in LEARN_SOURCES and not new_floor) or not getattr(s, "DETECT_FLOOR_LEARN", True):
         # A banner shows while floor Auto may still be descending, and floor
-        # 1 is left within seconds after a prestige: no samples from those.
+        # 1 is left within seconds after a prestige: no samples from those,
+        # except on floors without a shipped profile (deep floors take
+        # minutes; _take_pending drops the sample if the floor changes).
         return
     try:
         if img is not None and _on_mine(img) and not banner_visible(img):
@@ -356,7 +403,7 @@ def note(floor, source="event", img=None):
     except Exception as e:
         _log(f"[FLOOR] sample failed: {type(e).__name__}: {e}")
     now = time.time()
-    settle = MOVE_SETTLE_S if source == "move" else 0.0
+    settle = MOVE_SETTLE_S if source in ("move", "banner") else 0.0
     _pending = (floor, now + settle, now + PENDING_EXPIRE_S)
     _wake_evt.set()
 
@@ -552,13 +599,16 @@ def _plausible(floor, frame_ts):
     """Floor Auto descends one floor at a time; the bot's own floor taps are
     noted before their banner, and contract jumps go up. A banner more than
     BANNER_JUMP floors below a known floor is taken only when a second frame
-    shows the same number."""
+    shows the same number or the next floors follow it."""
     global _banner_doubt
     current = getattr(state, "current_floor", None)
     if current is None or getattr(state, "current_floor_stale", False) or floor <= current + BANNER_JUMP:
         _banner_doubt = None
         return True
-    if _banner_doubt and _banner_doubt[0] == floor and frame_ts > _banner_doubt[1]:
+    if _banner_doubt and frame_ts > _banner_doubt[1] and frame_ts - _banner_doubt[1] <= BANNER_DOUBT_S \
+            and _banner_doubt[0] <= floor <= _banner_doubt[0] + BANNER_JUMP:
+        # The same number on a later frame, or the next floors (the fast
+        # climb after a prestige: banner 5 on floor 1, then 6) confirm it.
         _banner_doubt = None
         return True
     _banner_doubt = (floor, frame_ts)
@@ -569,7 +619,7 @@ def _plausible(floor, frame_ts):
 def _check_banner():
     """Read the newest cached frame (never capture) when a slot file changed
     since the last check. Returns the floor read or None."""
-    global _last_banner_frame
+    global _last_banner_frame, _last_mine_frame
     slots = _accept_slots()
     newest = _newest_mtime(slots)
     if newest <= _last_banner_frame:
@@ -579,12 +629,16 @@ def _check_banner():
     if img is None:
         return None
     floor = read_banner(img)
+    if floor is None and img.ndim == 3 and _on_mine(img):
+        _last_mine_frame = (time.time(), img)
     if floor is not None and not _plausible(floor, newest):
         return None
     if floor is not None:
         note(floor, "banner")
         try:
             _collect_banner(img, floor)
+            if floor not in _shipped:
+                _save_new_floor(floor, img, banner=True)
         except Exception as e:
             _log(f"[FLOOR] banner collect failed: {type(e).__name__}: {e}")
     return floor
@@ -655,6 +709,13 @@ def _look(img_bgr):
             _log(f"[FLOOR] floor {current} confirmed by a look ({info})")
         _publish(current, source or "look", stale=approx)
         return "confirm"
+    if action == "change" and current is not None and not getattr(state, "current_floor_stale", False) \
+            and not _profiles.get(current):
+        # An exact floor without a profile (deep floors before samples
+        # exist) would look like the nearest known zone: 48 matched Space
+        # 29-30 at 0.17 (2026-12-04 13:51). Banners and panel reads move it.
+        _candidate = None
+        return "no profile for the current floor"
     if action == "change":
         step = current is not None and floor == current + 1
         # Counted per ore pair: the closer floor inside a pair flips between looks.
@@ -703,10 +764,40 @@ def _take_pending():
     if img is None or img.ndim != 3 or not _on_mine(img) or banner_visible(img):
         return False       # a menu or the banner is up; try again until it expires
     learn(floor, img, getattr(state, "current_floor_source", "") or "event")
+    if floor not in _shipped:
+        _save_new_floor(floor, img)
     if _pending == pending:
         _pending = None
     _log(f"[FLOOR] learned a sample of floor {floor} ({len(_profiles.get(floor, []))} profile(s))", "FULL")
     return True
+
+
+def _save_new_floor(floor, img, banner=False):
+    """Passive collection for floors without a shipped profile: the first
+    banner (fNNN_banner.png) and up to NEW_FLOOR_FRAMES full mine frames
+    (fNNN_<unix time>.png) in temp/floor_new/, named the way
+    tools/build_floor_profiles.py reads a sweep directory."""
+    try:
+        d = os.path.join(str(s.TEMP_DIR), "floor_new")
+        os.makedirs(d, exist_ok=True)
+        if banner:
+            path = os.path.join(d, f"f{int(floor):03d}_banner.png")
+            if os.path.exists(path):
+                return None
+        else:
+            mine = [n for n in os.listdir(d) if n.startswith(f"f{int(floor):03d}_") and "banner" not in n]
+            if len(mine) >= NEW_FLOOR_FRAMES:
+                return None
+            path = os.path.join(d, f"f{int(floor):03d}_{int(time.time())}.png")
+        ok, buf = cv2.imencode(".png", img)
+        if ok:
+            with open(path, "wb") as fh:
+                fh.write(buf.tobytes())
+            _log(f"[FLOOR] new floor {floor}: saved {os.path.basename(path)} (temp/floor_new/)", "FULL")
+            return path
+    except OSError as e:
+        _log(f"[FLOOR] new floor sample failed: {e}")
+    return None
 
 
 def run_look():
@@ -723,6 +814,8 @@ def run_look():
         return "banner"
     if not _on_mine(img):
         return "not on the mine"
+    global _last_mine_frame
+    _last_mine_frame = (time.time(), img)
     state.detect_floor_last_error = ""
     return _look(img)
 

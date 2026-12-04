@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Floor tracking: accuracy audit, new-floor collection, two fixes
+- Owner (evening): before relying on the tracked floor, can we tell
+  whether it has been right? A log audit 08:13-17:55 (1250 floor changes,
+  1135 from banners) found 10 exact values a Floor Select read corrected:
+  5 missed banners (one or two floors behind), 1 odd/even look, 1 deep-jump
+  guard stall after a prestige (banner 5 on floor 1 waited), 1 look that
+  matched unprofiled floor 48 to Space 29-30, 1 confirmed guard wait, and
+  1 unexplained 39 -> 36 (log rotated before it could be traced). Panel
+  reads that agreed were not logged, so no rate could be computed.
+- Change: every Floor Select read now scores the tracker (agree / wrong /
+  approx-*; `[FLOOR] panel check: ...`; metric `floor_check` in
+  `temp/metrics.csv`; tally on the Floor tile). A wrong exact floor saves
+  the last mine frame to `temp/floor_audit/`. `tools/audit_floor_tracking.py
+  [--since ...]` prints the rate and the misses. Fixes: a doubtful deep
+  banner is also confirmed by the next floors (17 then 18), within 30 s;
+  a look no longer moves an exact floor that has no profile.
+- Passive collection: on floors without a shipped profile (45+), a banner
+  now schedules a sample 4 s later (dropped if the floor changes), learned
+  into the profiles and kept as a full frame in `temp/floor_new/` (3 per
+  floor) together with the floor's first banner. `tools/build_floor_profiles.py
+  ~/scratch/floor_samples temp/floor_new --banners` ships them.
+- Verified: 39 tests in `tests/test_detect_floor.py`, related suites, 30 JS
+  tests; shadow run 20:00-20:02 against the live cache (no errors, matched
+  the live 39 -> 41 move). Unverified: the audit rate over a day.
+
 ### Grainbow hunting on cheap floors (20:10)
 - Owner design: auto-fire cannot be stopped fast enough when a Golden
   Rainbow floor appears (the owner's own manual play relied on a ~300 ms

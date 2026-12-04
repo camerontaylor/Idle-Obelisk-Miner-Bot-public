@@ -1,8 +1,12 @@
 """Build images/floors/profiles.npz from a labelled floor sweep.
 
 Usage:
-    python tools/build_floor_profiles.py SWEEP_DIR [--out images/floors/profiles.npz]
-    python tools/build_floor_profiles.py SWEEP_DIR --check
+    python tools/build_floor_profiles.py SWEEP_DIR [SWEEP_DIR ...] [--banners] [--out images/floors/profiles.npz]
+    python tools/build_floor_profiles.py SWEEP_DIR [SWEEP_DIR ...] --check
+
+Floors 45+ are collected passively by the bot in temp/floor_new/ (same
+naming: fNNN_<unix time>.png and fNNN_banner.png); pass that directory after
+the 2026-12-03 sweep to ship them.
 
 SWEEP_DIR holds full 900x1600 mine frames named fNN_K.png (NN = floor,
 K = sample number), e.g. the 2026-12-03 sweep: three frames per floor 1-44,
@@ -34,9 +38,9 @@ from features import detect_floor as df  # noqa: E402
 NAME = re.compile(r"^f(\d{2,3})_(\d+)\.png$")
 
 
-def load(sweep_dir):
+def load(sweep_dirs):
     sigs, skipped = {}, []
-    for name in sorted(os.listdir(sweep_dir)):
+    for sweep_dir, name in ((d, n) for d in sweep_dirs for n in sorted(os.listdir(d))):
         m = NAME.match(name)
         if not m:
             continue
@@ -82,14 +86,14 @@ def check(sigs):
           f"confident pair decisions {conf} ({conf_wrong} wrong)")
 
 
-def write_banners(sweep_dir, out):
+def write_banners(sweep_dirs, out):
     floors, box, split = [], [], []
-    for name in sorted(os.listdir(sweep_dir)):
+    for sweep_dir, name in ((d, n) for d in sweep_dirs for n in sorted(os.listdir(d))):
         m = re.match(r"^f(\d{2,3})_banner\.png$", name)
         img = cv2.imread(os.path.join(sweep_dir, name)) if m else None
         if img is None:
             continue
-        if df.read_banner(img) != int(m.group(1)):
+        if int(m.group(1)) in floors or df.read_banner(img) != int(m.group(1)):
             print(f"skipped {name}: no readable banner")
             continue
         b, sp = df._banner_parts(img, df._banner_word(img)[1])
@@ -103,7 +107,7 @@ def write_banners(sweep_dir, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("sweep_dir")
+    ap.add_argument("sweep_dir", nargs="+", help="sweep directories, e.g. ~/scratch/floor_samples temp/floor_new")
     ap.add_argument("--out", default=os.path.join("images", "floors", "profiles.npz"))
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--banners", action="store_true")

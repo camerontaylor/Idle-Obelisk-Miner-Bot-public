@@ -148,7 +148,9 @@ function updateStatus(d) {
   if(flVal && document.getElementById('s-floor-next')){
     const age = (typeof df.last_age === 'number') ? df.last_age : null;
     const how = df.source ? `${df.source}${age!=null?', '+fmtSec(age)+' ago':''}` : '';
-    const profiles = `${df.profiles||0} floor profile(s)`;
+    const ck = df.checks||{};
+    const exact = (ck.agree||0)+(ck.wrong||0);
+    const profiles = `${df.profiles||0} floor profile(s)`+(exact?`; panel checks ${ck.agree||0}/${exact} right`:'');
     if(!df.enabled){
       setStatusMarkup(flVal, `<span style="color:var(--text-dim)">disabled</span>`);
       updateScanCountdown('s-floor-next',df);
