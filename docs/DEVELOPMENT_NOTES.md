@@ -490,6 +490,50 @@ Pitfalls:
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.
 
+### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05, not deployed)
+- **Watcher host** (`features/watchers.py`). The Stars worker calls
+  `watchers.tick(img, gray, on_mine=...)` once per check: once after
+  `catcher.observe` on the mine, and once with `on_mine=False` otherwise.
+  Registered by `star_catcher.register_watchers()`, in this order:
+  `super_star_log`, `rainbow_burst_log`, `drone_pause` (a hit is a mode
+  change), `grainbow` (act: `_grainbow`, which keeps its own 5 s rate limit
+  and log line). These detectors read `catcher._last` (the three observed
+  frames), so they must run after `observe`, and `grainbow` must run after
+  `drone_pause` (it reads `drone_pause._last_mode`).
+- To add a watcher: `watchers.register(Watcher("name", detect,
+  observe_only=True, ...))` and let it run in observe-only mode until its
+  `[WATCH] name: hit (observe only)` lines match what the log shows. Then
+  give it `act` (lock-free only, for example `core.tapper.passive_tap`) or
+  `trigger` (a workflow that re-checks under the lock). `every_s` counts in
+  host ticks (2 s by default), so a smaller value means every tick.
+- **Pitfall in tests**: `tests/test_star_catcher.py` stubs the `features`
+  package with a SimpleNamespace. A new `from features import x` in
+  `star_catcher.py` needs `x` in those stubs. The test loads the real
+  `features/watchers.py` under the stubs.
+- **Screen identification** (`features/ui_nav.py`), template scores on every
+  full-size fixture in `tests/data` (2026-12-05):
+  - `close_menu_tpl` in (405,1471,658,1546): 1.00 on every menu page
+    (Contracts, Workshop, Construct, Store, Chests, Relics, Skill Tree,
+    Upgrades, the Event Fight page and the main menu), 0.27 on the mine,
+    0.27 on the floor panel and 0.56 on the bank popup overlay.
+  - The floor-up arrow (`HUD_UP`): 0.88-1.00 on the mine, 0.54 at most
+    elsewhere.
+  - The main-menu button (`main_menu_tpl`) shows 0.94 on almost every
+    screen, so it does not identify any page.
+  - The Construct tile identifies the main menu (1.00; 0.45 at most
+    elsewhere).
+  - The floor panel has no X; `PANEL_TITLE` identifies it and
+    `PANEL_CLOSE` closes it.
+  - The bank popup overlay matches nothing and is "unknown", so it is never
+    tapped.
+- Replay method for refactors of the Stars worker: load the old
+  `star_catcher.py` (`git show`) and the new one. Feed both the saved
+  `*_0/1/2.png` sets through `check_once`, with `get_screen` patched to
+  return the frames and `time.time`/`time.strftime` on a fake clock.
+  Stub `features.workflows.queue_run`, `passive_tap` and `bot_log` so they
+  record their calls, then diff the two outputs (see CHANGELOG
+  2026-12-05).
+
 ## Open Items
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold

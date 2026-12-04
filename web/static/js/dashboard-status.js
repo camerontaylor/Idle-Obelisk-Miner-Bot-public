@@ -77,6 +77,21 @@ function setStatusMarkup(element, html){
   statusMarkup.set(element,html);
 }
 
+/* Watchers hosted by the Stars worker (features/watchers.py): one tooltip line each (plain text) */
+function watcherLines(list){
+  if(!Array.isArray(list)||!list.length)return '';
+  const now=Date.now()/1000;
+  return '\nWatchers:'+list.map(w=>{
+    const last=Number(w.last_hit_ts)||0;
+    let line=`\n${w.name}${w.observe_only?' (observe only)':''}: `
+      +(last?'last hit '+fmtSec(now-last)+' ago':'no hit yet')
+      +` · ${Number(w.hits_per_hour)||0}/h`;
+    const errTs=Number(w.last_error_ts)||0;
+    if(w.last_error) line+=` · error ${errTs?fmtSec(now-errTs)+' ago':''}: ${w.last_error}`;
+    return line;
+  }).join('');
+}
+
 function updateStatus(d) {
   const reloadEl = document.getElementById('workflow-reload-status');
   if(reloadEl){
@@ -195,7 +210,8 @@ function updateStatus(d) {
     stNext.textContent = st.enabled ? `every ${Number(st.interval_s)||0} s \u00B7 ${caught}` : '';
     const tile = document.getElementById('s-stars');
     if(tile) tile.title = (st.status ? 'Last check: '+st.status : 'No check yet')
-      + `\nTaps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`;
+      + `\nTaps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`
+      + watcherLines(st.watchers);
   }
 
   /* Independent Founders tile */

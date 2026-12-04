@@ -96,11 +96,14 @@ class WorkerTests(unittest.TestCase):
             "core.file_logger": types.SimpleNamespace(bot_log=Mock()),
             "core.screen_cache": types.SimpleNamespace(get_screen=self.screen),
             "core.tapper": types.SimpleNamespace(passive_tap=self.passive),
-            "features": types.SimpleNamespace(catcher=self.catcher, floors=self.floors,
-                                              drone_pause=self.drone_pause),
             "features.catcher": self.catcher, "features.floors": self.floors,
             "features.drone_pause": self.drone_pause,
         }
+        with patch.dict(sys.modules, stubs):   # the real watcher host, with the stubbed state and log
+            self.watchers = load_module("watchers_under_test", "features/watchers.py")
+        stubs["features"] = types.SimpleNamespace(catcher=self.catcher, floors=self.floors,
+                                                  drone_pause=self.drone_pause, watchers=self.watchers)
+        stubs["features.watchers"] = self.watchers
         spec = importlib.util.spec_from_file_location("star_catcher_under_test", ROOT / "features/star_catcher.py")
         module = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, stubs):
@@ -108,7 +111,65 @@ class WorkerTests(unittest.TestCase):
         module.state, module.s = self.state, self.settings
         module.get_screen, module.passive_tap = self.screen, self.passive
         module.catcher, module.floors = self.catcher, self.floors
+        module.drone_pause, module.watchers = self.drone_pause, self.watchers
+        self.log = Mock()
+        module._log = self.log
+        self.watchers.state, self.watchers.bot_log = self.state, self.log
         self.w = module
+
+    def _loggers(self, calls):
+        """Give the stubs the piggybacked checks, recording their order."""
+        self.catcher.log_super_candidates = Mock(side_effect=lambda **_k: calls.append("super") or [])
+        self.catcher.log_rainbow_burst = Mock(side_effect=lambda: calls.append("burst") or False)
+        self.drone_pause._last_mode = "off"
+        self.drone_pause.watch = Mock(side_effect=lambda img, panel: calls.append(("watch", img)) or "off")
+
+    def test_piggybacked_checks_run_as_watchers_after_the_frames_in_order(self):
+        calls = []
+        self._loggers(calls)
+        self.catcher.observe.side_effect = lambda *_a, **_k: calls.append("observe") or ([], None)
+        self.assertEqual(self.w.check_once(), "watching")
+        frame = self.screen.return_value[0]
+        self.assertEqual(calls[0:3], ["observe", "super", "burst"])
+        self.assertEqual(calls[3][0], "watch")
+        self.assertIs(calls[3][1], frame)                       # the shared (first) frame
+        self.assertEqual(self.catcher.log_super_candidates.call_args.kwargs, {"exclude": []})
+        names = [w["name"] for w in self.state.watcher_status]
+        self.assertEqual(names, ["super_star_log", "rainbow_burst_log", "drone_pause", "grainbow"])
+        self.w.check_once()
+        self.assertEqual(self.catcher.log_rainbow_burst.call_count, 2)   # every check, as before
+
+    def test_not_on_the_mine_runs_no_watcher(self):
+        calls = []
+        self._loggers(calls)
+        self.floors.on_mine.return_value = False
+        self.assertEqual(self.w.check_once(), "not on the mine")
+        self.assertEqual(calls, [])
+
+    def test_a_failing_logger_keeps_the_catcher_and_logs_the_old_text(self):
+        calls = []
+        self._loggers(calls)
+        self.catcher.log_super_candidates.side_effect = RuntimeError("boom")
+        self.catcher.observe.return_value = ([(400, 500)], 1.0)
+        self.assertEqual(self.w.check_once(), "caught")
+        self.log.assert_any_call("[STARS] super-star logger error: RuntimeError: boom", "FULL")
+        status = {w["name"]: w for w in self.state.watcher_status}
+        self.assertEqual(status["super_star_log"]["last_error"], "RuntimeError: boom")
+
+    def test_grainbow_hit_queues_through_the_watcher_and_sets_the_status(self):
+        calls = []
+        self._loggers(calls)
+        self.drone_pause._last_mode = "grainbow"
+        self.drone_pause.watch.side_effect = lambda img, panel: "grainbow"
+        self.catcher.paused_rainbow = Mock(return_value=(True, 12))
+        self.catcher.rainbow_lasting = Mock(return_value=3.0)
+        queued = []
+        with patch.object(self.w, "_grainbow", side_effect=queued.append):
+            self.assertEqual(self.w.check_once(), "rainbow floor: Grainbow queued")
+        self.assertEqual(queued, ["rainbow floor frozen (motion 12 px), pause mode grainbow"])
+        with patch.object(self.w, "_grainbow", side_effect=queued.append):
+            self.assertTrue(self.w.grainbow_check())             # the old entry point still works
+        self.assertEqual(len(queued), 2)
 
     def test_off_paused_restarting_or_no_game_take_no_frame(self):
         for attr, value, expected in (("star_catcher_enabled", False, "off"),

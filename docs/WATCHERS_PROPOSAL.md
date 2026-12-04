@@ -7,6 +7,12 @@ Stars worker, which went ahead as a worker (see "Decisions already taken"),
 and stages 1 and 2 on branch `watchers-impl` (2026-12-03, tested offline, not
 yet live; see "Staging"). Stage 3 is not built; its gate is not met.
 
+**Experiment 2026-12-05 (branch `exp/watchers`, not deployed):** a code-only
+watcher host, in the shape described in "Built shape (experiment)" below. It
+hosts only the four checks that were already piggybacked on the Stars
+worker. The configuration-driven stage 3 (a `watchers` section, a condition
+whitelist and an editor) is still not built.
+
 ## Summary
 
 Separate **detection** (a trigger) from **action** (a workflow), the way
@@ -373,6 +379,51 @@ Alternatives considered:
 
 Not in scope: preempting a running workflow, passing data with a trigger,
 and a shared frame bus for all workers.
+
+## Built shape (experiment, `exp/watchers`, 2026-12-05)
+
+This is smaller than stage 3. It is a code registry: there is no
+configuration section and no thread of its own.
+
+- `features/watchers.py` holds `Watcher(name, detect, every_s, needs_mine,
+  act, trigger, priority, expires_s, cooldown_s, observe_only, error_log)`
+  and `tick(frame, gray, now, on_mine)`. `detect(frame, gray, now)` returns
+  a hit or None. Every tick shares one frame, and `on_mine` is computed at
+  most once, only when a due watcher needs it. A hit is handled in one of
+  three ways:
+  - `observe_only`: it is logged as `[WATCH] <name>: hit (observe only)`
+    and counted;
+  - `act`: it is passed to a lock-free callable;
+  - `trigger`: `workflows.queue_run(trigger, priority, expires_s,
+    source="watcher <name>")` runs at most once per `cooldown_s`, and the
+    workflow re-checks under the lock.
+  A detector that raises is logged and recorded; the others still run.
+  None of this takes the action lock.
+- Host: the Stars worker (`features/star_catcher.py`, every
+  `STAR_CATCHER_INTERVAL_S`). Its first frame is the tick frame. On the
+  mine, the tick runs after `catcher.observe`, because the migrated
+  detectors read the observed frames.
+- Migrated as pure refactors, in their old order:
+  - `catcher.log_super_candidates`;
+  - `catcher.log_rainbow_burst`;
+  - `drone_pause.watch`;
+  - `grainbow_check`, split into `grainbow_detect` plus its act
+    `_grainbow`.
+
+  A replay of 266 saved frame sets through the old and the new worker gave
+  identical output (CHANGELOG 2026-12-05). Floor Auto and Lootbug were not
+  touched.
+- Dashboard: per watcher runs, last hit, hits per hour and last error go to
+  `state.watcher_status`, then `/api/state` `star_catcher.watchers`, then the
+  Stars tile tooltip.
+- `features/ui_nav.py` is a companion piece. `where(img)` names the screen
+  (mine, floor panel, main menu, menu page or unknown).
+  `back_to_mine(...)` closes pages one tap at a time, re-checks after each
+  tap, and does not tap on an unknown screen. A triggered workflow can
+  start from a known state with it. Proof user: `targets._close_page`.
+- Next, if the experiment holds: add new passive checks as `observe_only`
+  watchers on this host instead of new workers. Move Founders or Notices
+  detection only on the owner's request (see Ports).
 
 ## Decisions already taken
 

@@ -147,3 +147,15 @@ test('watch workflows show a schedule in the Watchers section, not a countdown',
   context.updateWorkflows({workflows_master_enabled:false,workflows:list});
   assert.equal(elements.get('card-watch').style.display,'none');
 });
+
+test('stars tile tooltip lists each watcher with last hit, hits per hour and last error',()=>{
+  const h=harness(),now=Date.now()/1000;
+  h.status({star_catcher:{enabled:true,taps:3,skipped:1,status:'watching',interval_s:2,watchers:[
+    {name:'grainbow',last_hit_ts:now-30,hits_per_hour:4,last_error:''},
+    {name:'drone_pause',last_hit_ts:0,hits_per_hour:0,last_error:'KeyError: x',last_error_ts:now-5,observe_only:true}]}});
+  const title=h.elements.get('s-stars').title;
+  assert.match(title,/Watchers:\ngrainbow: last hit 30s ago · 4\/h/);
+  assert.match(title,/drone_pause \(observe only\): no hit yet · 0\/h · error 5s ago: KeyError: x/);
+  h.status({star_catcher:{enabled:true,status:'watching'}});
+  assert.ok(!h.elements.get('s-stars').title.includes('Watchers'));
+});

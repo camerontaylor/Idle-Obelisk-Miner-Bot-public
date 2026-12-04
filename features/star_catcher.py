@@ -27,7 +27,7 @@ import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.tapper import passive_tap
-from features import catcher, drone_pause, floors
+from features import catcher, drone_pause, floors, watchers
 
 _SLOT = "star_scr"
 _thread = None
@@ -76,32 +76,72 @@ def _grainbow(reason):
     _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
 
 
-def grainbow_check() -> bool:
+def grainbow_detect(_img=None, _gray=None, _now=None):
     """Owner 2026-12-04: react to the pause, not to the floor. While a drone
-    pause mode is set, a check whose frames are all rainbow queues the
-    Grainbow run at once (destroying the ores of a paused floor is never
-    unwanted; the run re-checks on fresh frames). True while such a rainbow
-    shows (the star taps then wait: any tap on the mine ends the pause
-    before the marks)."""
+    pause mode is set, a check whose frames are all rainbow is a hit (the
+    reason text); None otherwise. Detection only: the watcher's act queues
+    the Grainbow run (destroying the ores of a paused floor is never
+    unwanted; the run re-checks on fresh frames). Raises on a read error."""
     global _frozen_checks
-    try:
-        if drone_pause._last_mode in (None, "off"):
-            _frozen_checks = 0
-            return False
-        frozen, motion = catcher.paused_rainbow(frozen_px=int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)))
-        lasting = catcher.rainbow_lasting()
-    except Exception as exc:
-        _log(f"[GRAINBOW] check error: {type(exc).__name__}: {exc}", "FULL")
-        return False
+    if drone_pause._last_mode in (None, "off"):
+        _frozen_checks = 0
+        return None
+    frozen, motion = catcher.paused_rainbow(frozen_px=int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)))
+    lasting = catcher.rainbow_lasting()
     if motion is None:   # no rainbow in the last frames
         _frozen_checks = 0
-        return False
+        return None
     # Owner 2026-12-04 22:25: with a pause mode set, a rainbow in every frame
     # of a check is reason enough - act at once (was: frozen, or 4 s).
     _frozen_checks += 1
     why = f"frozen (motion {motion} px)" if frozen else f"rainbow, motion {motion} px, {lasting:.0f}s"
-    _grainbow(f"rainbow floor {why}, pause mode {drone_pause._last_mode}")
+    return f"rainbow floor {why}, pause mode {drone_pause._last_mode}"
+
+
+def grainbow_check() -> bool:
+    """grainbow_detect plus the Grainbow queue in one call. True while such a
+    rainbow shows (the star taps then wait: any tap on the mine ends the
+    pause before the marks)."""
+    try:
+        reason = grainbow_detect()
+    except Exception as exc:
+        _log(f"[GRAINBOW] check error: {type(exc).__name__}: {exc}", "FULL")
+        return False
+    if reason is None:
+        return False
+    _grainbow(reason)
     return True
+
+
+def _drone_pause_detect(img, gray, _now):
+    """drone_pause.watch on the tick frame; a hit is a mode change."""
+    before = drone_pause._last_mode
+    mode = drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
+    return f"mode {mode}" if mode is not None and mode != before else None
+
+
+# The checks that used to be piggybacked on check_once, now watchers on the
+# same frame and in the same order: the three super-star/rainbow/drone-pause
+# loggers (one error text, as before), then the Grainbow check.
+_LOGGER_ERROR = "[STARS] super-star logger error"
+_watchers_registered = False
+
+
+def register_watchers():
+    """Register this worker's watchers (idempotent)."""
+    global _watchers_registered
+    if _watchers_registered:
+        return
+    _watchers_registered = True
+    W = watchers.Watcher
+    watchers.register(W("super_star_log", lambda _i, _g, _n: catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE),
+                        error_log=_LOGGER_ERROR))
+    watchers.register(W("rainbow_burst_log", lambda _i, _g, _n: catcher.log_rainbow_burst(),
+                        error_log=_LOGGER_ERROR))
+    watchers.register(W("drone_pause", _drone_pause_detect, error_log=_LOGGER_ERROR))
+    # Act: _grainbow rate-limits to GRAINBOW_EVERY_S and logs the queue result.
+    watchers.register(W("grainbow", grainbow_detect, act=lambda reason: _grainbow(reason),
+                        error_log="[GRAINBOW] check error"))
 
 
 def check_once() -> str:
@@ -112,20 +152,18 @@ def check_once() -> str:
     img, before = _frame()
     if img is None:
         return "no screenshot"
-    if not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+    register_watchers()
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not floors.on_mine(gray):
+        watchers.tick(img, gray, on_mine=False)
         return "not on the mine"
     targets, since = catcher.observe(lambda: _frame()[0], _stop_evt.wait, catcher.STAR,
                                      exclude=catcher.STAR_EXCLUDE, first=(img, before))
-    try:
-        catcher.log_super_candidates(exclude=catcher.STAR_EXCLUDE)
-        catcher.log_rainbow_burst()
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
-    except Exception as exc:  # a logger must never stop the gold catcher
-        _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
-    # Owner 2026-12-04 22:40: star taps go out on rainbow floors too; they
-    # do not disturb the Grainbow run.
-    rainbow = grainbow_check()
+    # The watchers read the observed frames (catcher._last) and this first
+    # frame. Owner 2026-12-04 22:40: star taps go out on rainbow floors too;
+    # they do not disturb the Grainbow run.
+    hits = watchers.tick(img, gray, on_mine=True)
+    rainbow = bool(hits.get("grainbow"))
     if not targets:
         return "rainbow floor: Grainbow queued" if rainbow else "watching"
     if _blocked():  # paused or switched off while the frames were taken

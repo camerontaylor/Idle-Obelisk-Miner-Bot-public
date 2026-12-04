@@ -112,6 +112,7 @@ star_catcher_skipped = 0             # taps dropped because other input may have
 star_catcher_last_tap_ts = 0.0
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 star_catcher_last_check_ts = 0.0
+watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
 smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip
 
 # ========= Notices feature =========

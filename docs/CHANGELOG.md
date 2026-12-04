@@ -10,6 +10,48 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-05
+
+### Watcher host and ui_nav (experiment branch `exp/watchers`, not deployed)
+- Problem: four passive checks were piggybacked inside
+  `star_catcher.check_once` (super-star and rainbow-burst loggers,
+  `drone_pause.watch`, `grainbow_check`), and every feature had its own
+  "close the menu" helper.
+- `features/watchers.py`: a registry of `Watcher(name, detect, every_s,
+  needs_mine, act, trigger, priority, expires_s, cooldown_s, observe_only)`
+  and `tick(frame, gray, on_mine)`, which runs the due detectors on one
+  shared frame (`on_mine` worked out once). A hit goes to a lock-free
+  `act`, to `workflows.queue_run` (with cooldown) or, in `observe_only`,
+  only to the log. The Stars worker stays the host thread: its first frame
+  is the tick frame. The four checks were moved into watchers as a pure
+  refactor (same order, same log text); `grainbow_check()` is kept as
+  `grainbow_detect()` plus `_grainbow()`. Per watcher status (runs, last
+  hit, hits/hour, last error) goes to `state.watcher_status`, then to
+  `/api/state` `star_catcher.watchers`, then to the Stars tile tooltip.
+- `features/ui_nav.py`: `where(img)` (mine, floor_panel, main_menu,
+  menu_page, unknown) from existing templates, and `back_to_mine()`, which
+  re-checks after every tap and never taps on an unknown screen.
+  `targets._close_page` now uses it (`max_steps=1`).
+- Verified: full Python suite (634 tests) and every `node --test` file;
+  new `tests/test_watchers.py`, `tests/test_ui_nav.py` (fixture frames
+  from `tests/data`), plus watcher cases in `test_star_catcher.py` and
+  `test_dashboard_status.cjs`. Behaviour equivalence was checked with a
+  replay. 266 saved three-frame sets (saturn `temp/catch_debug` rainbow,
+  rainbowfloor, super and near-miss sets, plus `tests/data/grainbow` and
+  `tests/data/catcher`) went through the old and the new `check_once`,
+  each once with the recorded drone mode and once preset to "grainbow",
+  with a fake clock. The 532 checks gave identical statuses, log lines,
+  passive taps and `queue_run` calls (diff empty).
+- Deliberate differences, all on error or edge paths: an exception in one
+  logger no longer skips the loggers after it in the same check. An
+  exception in `_grainbow` is now logged as `[GRAINBOW] check error`
+  instead of ending the check with `error: ...`. `targets._close_page`
+  takes one more screenshot to verify the close. It also closes a floor
+  panel that was left open, and logs `[NAV] back to mine: stopped on ...`
+  when the mine does not show afterwards.
+- Unverified: nothing ran live. Not deployed, not merged into
+  `saturn-autoplay`.
+
 ## 2026-12-04
 
 ### Two guess/rainbow bugs found by the shadow arbiter (00:15)

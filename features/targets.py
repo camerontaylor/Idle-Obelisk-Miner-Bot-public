@@ -33,7 +33,7 @@ import cv2
 import numpy as np
 
 import config.app_state as state
-from features import floors, ore_map
+from features import floors, ore_map, ui_nav
 
 _ROOT = Path(__file__).resolve().parents[1]
 _PROGRESS = _ROOT / "temp" / "targets.json"
@@ -307,12 +307,9 @@ def _save_crop(name, img, cy, page):
 
 
 def _close_page(screen, tap, sleep):
-    img = screen()
-    if img is not None:
-        m = floors._found(_gray(img), CLOSE_TPL, CLOSE_ROI, 0.9)
-        if m["found"]:
-            tap(m["cx"], m["cy"])
-            sleep(0.8)
+    """One close tap on a menu page (the shared X), then a re-check; never a
+    tap on a screen ui_nav does not know."""
+    ui_nav.back_to_mine(screen, tap, sleep, max_steps=1)
 
 
 def _open_page(screen, tap, sleep, page):

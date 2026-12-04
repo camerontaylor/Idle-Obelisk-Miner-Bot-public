@@ -621,7 +621,16 @@ rationale is not documented:
   workflows; a tap is dropped when other input was sent since
   `STAR_CATCHER_SETTLE_S` before the first frame. Stops while paused, during an
   emulator restart and when the game is not running. The tile shows the
-  schedule and the last catch instead of a countdown.
+  schedule and the last catch instead of a countdown. It is also the host of
+  the watchers (`features/watchers.py`, experiment branch `exp/watchers`):
+  passive detectors that run lock-free on its frame each check, in this
+  order: super-star logger, rainbow-burst logger, drone pause mode, Grainbow
+  check. The tile tooltip lists each watcher's last hit, hits per hour and
+  last error.
+- Screen navigation (`features/ui_nav.py`, experiment branch `exp/watchers`):
+  `where(img)` names the screen (mine, floor_panel, main_menu, menu_page or
+  unknown); `back_to_mine` closes pages, re-checks after each tap and never
+  taps on an unknown screen. It is used by `targets._close_page`.
 - Input gate (`core/tapper.py`): every `adb shell input` command goes through
   `send_input`, which serialises single commands (a tap never lands inside a
   hold or swipe) and records the last active input; `passive_tap` is the only

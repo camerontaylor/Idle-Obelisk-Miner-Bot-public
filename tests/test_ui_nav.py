@@ -1,0 +1,97 @@
+"""ui_nav: where() names the fixture screens; back_to_mine closes pages,
+re-checks after each tap and never taps an unknown screen; targets'
+close helper keeps its one-tap behaviour."""
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+import cv2
+
+from features import targets, ui_nav
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+def frame(name):
+    img = cv2.imread(str(DATA / name))
+    assert img is not None, name
+    return img
+
+
+class WhereTests(unittest.TestCase):
+    def test_fixture_pages(self):
+        cases = {
+            "mine": ["floors/mine_deepest_floor.png", "catcher/star_0.png", "grainbow/paused_0.png",
+                     "event/mine_with_event_button.png", "items/bag.png", "founders/founders_crate_cave.png"],
+            "floor_panel": ["floors/floor_panel_world1_floors_1_17.png", "floors/floor_panel_world2_locked.png",
+                            "targets/floor_panel_on_29.png"],
+            "main_menu": ["targets/main_menu.png"],
+            "menu_page": ["targets/workshop_page.png", "targets/construct_research.png",
+                          "contracts/contracts_w2_lit.png", "freebies/store_freebie_pack.png",
+                          "items/chests_page.png", "skill_tree/tree_top.png", "event/event_fight_16_ores.png",
+                          "lootbug/bank_counter_on_upgrades_page.png"],
+            "unknown": ["lootbug/bank_popup_overlay.png"],
+        }
+        for page, names in cases.items():
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertEqual(ui_nav.where(frame(name)), page)
+        self.assertEqual(ui_nav.where(None), "no screenshot")
+
+    def test_close_points(self):
+        _page, point = ui_nav.locate(frame("targets/workshop_page.png"))
+        self.assertLess(abs(point[0] - 550) + abs(point[1] - 1512), 30)   # the shared X
+        self.assertEqual(ui_nav.locate(frame("floors/floor_panel_world1_floors_1_17.png"))[1],
+                         ui_nav.floors.PANEL_CLOSE)
+
+
+class BackToMineTests(unittest.TestCase):
+    def run_nav(self, screens, max_steps=4):
+        shots = iter(screens)
+        tap, log = Mock(), Mock()
+        page = ui_nav.back_to_mine(lambda: next(shots), tap, lambda _s: None, log, max_steps=max_steps)
+        return page, tap, log
+
+    def test_closes_a_page_and_verifies(self):
+        page, tap, log = self.run_nav([frame("targets/workshop_page.png"), frame("floors/mine_deepest_floor.png")])
+        self.assertEqual(page, "mine")
+        self.assertEqual(tap.call_count, 1)
+        log.assert_not_called()
+
+    def test_page_over_menu_takes_two_taps(self):
+        page, tap, _log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png"),
+                                        frame("floors/mine_deepest_floor.png")])
+        self.assertEqual((page, tap.call_count), ("mine", 2))
+
+    def test_unknown_screen_is_never_tapped(self):
+        page, tap, log = self.run_nav([frame("lootbug/bank_popup_overlay.png")])
+        self.assertEqual(page, "unknown")
+        tap.assert_not_called()
+        self.assertIn("not tapping blindly", log.call_args.args[0])
+
+    def test_stops_after_max_steps(self):
+        page, tap, log = self.run_nav([frame("targets/workshop_page.png")] * 5, max_steps=2)
+        self.assertEqual((page, tap.call_count), ("menu_page", 2))
+        self.assertIn("out of steps", log.call_args.args[0])
+
+    def test_on_the_mine_nothing_happens(self):
+        page, tap, _log = self.run_nav([frame("floors/mine_deepest_floor.png")])
+        self.assertEqual(page, "mine")
+        tap.assert_not_called()
+
+
+class TargetsCloseTests(unittest.TestCase):
+    def test_close_page_taps_the_x_once_and_nothing_on_the_mine_or_a_popup(self):
+        for first, taps in (("targets/workshop_page.png", 1), ("targets/main_menu.png", 1),
+                            ("floors/mine_deepest_floor.png", 0), ("lootbug/bank_popup_overlay.png", 0)):
+            with self.subTest(first=first):
+                shots = iter([frame(first), frame("targets/main_menu.png")])
+                tap, sleep = Mock(), Mock()
+                targets._close_page(lambda: next(shots), tap, sleep)
+                self.assertEqual(tap.call_count, taps)
+                if taps:
+                    sleep.assert_called_once_with(0.8)
+
+
+if __name__ == "__main__":
+    unittest.main()

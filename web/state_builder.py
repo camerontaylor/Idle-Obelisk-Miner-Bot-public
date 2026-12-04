@@ -146,6 +146,7 @@ def build_state_dict():
                 "last_tap_ts": getattr(state, "star_catcher_last_tap_ts", 0.0),
                 "status": getattr(state, "star_catcher_status", ""),
                 "interval_s": float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0)),
+                "watchers": list(getattr(state, "watcher_status", None) or []),
             },
             "founders": {
                 "enabled": state.founders_enabled,
