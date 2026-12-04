@@ -9,11 +9,19 @@ def _get_client_ip() -> str:
     return (request.remote_addr or "").strip()
 
 
+# Tailscale addresses (owner 2026-12-04: the dashboard from the phone over
+# the tailnet). Python counts 100.64.0.0/10 (CGNAT) as neither private nor
+# global, so it is listed explicitly; only tailnet members get these.
+TAILNET_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+
+
 def _is_private_or_local_ip(ip_str: str) -> bool:
     try:
         ip = ipaddress.ip_address(ip_str)
         if getattr(ip, "ipv4_mapped", None) is not None:
             ip = ip.ipv4_mapped
+        if any(ip in net for net in TAILNET_NETS if net.version == ip.version):
+            return True
         return bool(ip.is_loopback or ip.is_link_local or ip.is_private) and not (ip.is_unspecified or ip.is_multicast)
     except ValueError:
         return False

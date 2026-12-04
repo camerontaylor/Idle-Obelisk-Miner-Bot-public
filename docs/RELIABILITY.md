@@ -115,7 +115,10 @@ as origins is not required. Existing Windows Firewall rules were not changed.
 HTTP and Socket.IO validate the origin's scheme, host and port. Other private
 origins, different ports and `Origin: null` are rejected. Engine.IO uses the
 same validation for polling and WebSocket upgrades instead of wildcard CORS.
-Direct LAN clients are checked using their actual peer IP; `X-Forwarded-For`,
+Direct LAN clients are checked using their actual peer IP; Tailscale peers
+(100.64.0.0/10, fd7a:115c:a1e0::/48; since 2026-12-04, owner request) count
+as trusted like the LAN, so the dashboard opens at
+`http://<saturn tailnet address>:6001` from any tailnet device; `X-Forwarded-For`,
 `X-Forwarded-Host` and `X-Forwarded-Proto` do not grant exceptions. A reverse
 proxy requires a separate, explicitly configured integration.
 

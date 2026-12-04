@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Dashboard over Tailscale (owner 17:10)
+- `web/security.py` treated only loopback, link-local and private addresses
+  as trusted; Tailscale's 100.64.0.0/10 is neither private nor global in
+  Python, so the owner's phone (mercury, tailnet) would get 403 away from
+  home. Tailscale ranges are now trusted like the LAN (origin checks
+  unchanged). Verified: security tests (100.85.x / 100.104.x / fd7a:... allowed,
+  100.128.0.1 and 100.63.255.255 refused), 566 Python tests.
+
 ### Rotation Battery -> Gem -> Cherry -> Battery -> D20; capped Plenty used while farming (owner 14:10)
 - Owner: with 100+ Cherry charges the free bombs went to the Gem bomb. Each
   fired Cherry makes the next bomb free, so `bomb_gem_chain` now fires

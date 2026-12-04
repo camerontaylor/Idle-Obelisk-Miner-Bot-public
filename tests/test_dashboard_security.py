@@ -71,6 +71,10 @@ class AccessPolicyTests(unittest.TestCase):
         self.assertFalse(callback("http://evil.example", environ))
         for ip in ("0.0.0.0", "::", "224.0.0.1", "ff02::1", "8.8.8.8", "invalid"):
             self.assertFalse(security._is_private_or_local_ip(ip))
+        for ip in ("100.85.200.18", "100.104.76.127", "fd7a:115c:a1e0::1"):    # Tailscale
+            self.assertTrue(security._is_private_or_local_ip(ip))
+        for ip in ("100.128.0.1", "100.63.255.255"):                           # outside 100.64/10
+            self.assertFalse(security._is_private_or_local_ip(ip))
 
 
 class SocketIntegrationTests(unittest.TestCase):
