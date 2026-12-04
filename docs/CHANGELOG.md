@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: 5 s between runs (22:05)
+- Owner 22:00 "stuck" on floor 27: not stuck - the contract hold kept the
+  miner on floor 27 and each new rock set came up rainbow and paused again;
+  every run cleared its set (frames show the collection), but the 30 s
+  minimum between runs left each new set waiting. Now 5 s (about one run).
+
 ### Targets: a failed page check releases the target (22:00)
 - Owner asked whether star tracking during the buff was off. It was blocked:
   21:48:34 the Beach target's page check missed its row, which left the

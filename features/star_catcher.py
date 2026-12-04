@@ -59,7 +59,7 @@ def _frame():
     return img, before
 
 
-GRAINBOW_EVERY_S = 30.0
+GRAINBOW_EVERY_S = 5.0    # a rainbow floor can respawn rainbow sets (22:00 floor 27): about one run apart
 GRAINBOW_RAINBOW_S = 4.0   # a rainbow this long with a pause mode set = paused
 _grainbow_ts = 0.0
 _frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
