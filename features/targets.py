@@ -249,14 +249,16 @@ def buy_armed(img_bgr, cx, cy):
     return r >= 180 and g >= 100 and r > g + 50 and r > b + 100
 
 
-def read_row(img_bgr, tpl, page):
+def read_row(img_bgr, tpl, page, label_dy=0):
     """Find the target row on an open page: {'cy', 'met': [...], 'lit',
-    'buy': (x, y)} or None when the label is not shown."""
+    'buy': (x, y)} or None when the label is not shown. `label_dy` moves the
+    anchor from the template to where a one-line label would be (a two-line
+    Workshop label: template on its first line, +20)."""
     m = floors._found(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY), tpl, ROW_ROI, 0.85)
     if not m["found"]:
         return None
     lay = LAYOUTS[page]
-    cy = int(m["cy"])
+    cy = int(m["cy"]) + int(label_dy)
     met = [cost_met(img_bgr, (x1, cy + y1, x2, cy + y2)) for x1, y1, x2, y2 in lay["costs"]]
     bx, bdy = lay["buy"]
     return {"cy": cy, "met": met, "lit": buy_lit(img_bgr, bx, cy + bdy), "buy": (bx, cy + bdy)}
@@ -324,7 +326,7 @@ def check_page(screen, tap, sleep, log, cfg):
     if img is None:
         return "page did not open", None, False
     try:
-        row = read_row(img, tpl, page)
+        row = read_row(img, tpl, page, cfg.get("label_dy", 0))
         if row is None:
             return "row not found on the page", None, False
         _save_crop(name, img, row["cy"], page)
@@ -346,7 +348,7 @@ def check_page(screen, tap, sleep, log, cfg):
             after_img = screen()
         if after_img is None:
             return "no screenshot after Buy", row, False
-        after = read_row(after_img, tpl, page)
+        after = read_row(after_img, tpl, page, cfg.get("label_dy", 0))
         if after is None and not lay.get("gone_ok", True):
             _save_crop(name + "_after_buy", after_img, 800, page)
             return "Buy tapped, page covered (dialog?)", row, False

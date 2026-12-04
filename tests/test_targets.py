@@ -411,13 +411,32 @@ class FarmPulseTest(unittest.TestCase):
             with mock.patch.object(floors, "farm_pulse", return_value="farm pulse: transmuter, plenty") as pulse, \
                     mock.patch.object(floors, "_found", side_effect=self._found), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]), \
-                    mock.patch.object(floors, "_world1_done", True):
+                    mock.patch.object(floors, "_world1_done", True), \
+                    mock.patch.object(floors.s, "BOMB_FARM_PULSE", True, create=True):
                 frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
                 out = floors.manage_autofire(lambda: frame, self._tap, lambda _s: None, lambda _m: None)
             self.assertEqual(out, "farm pulse: transmuter, plenty")
             pulse.assert_called_once()
         finally:
             state.target_floor = None
+
+    def test_without_the_pulse_farming_puts_the_transmuter_on_auto_fire(self):
+        """Owner 2026-12-04: farm pulse off; plain auto-fire of the Transmuter."""
+        state.target_floor = 48
+        floors._applied = None
+        try:
+            with mock.patch.object(floors, "farm_pulse") as pulse, \
+                    mock.patch.object(floors, "_found", side_effect=self._found), \
+                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]), \
+                    mock.patch.object(floors, "_world1_done", True), \
+                    mock.patch.object(floors.s, "BOMB_FARM_PULSE", False, create=True):
+                frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
+                floors.manage_autofire(lambda: frame, self._tap, lambda _s: None, lambda _m: None)
+            pulse.assert_not_called()
+            self.assertIn(floors.AF_BOMBS["transmuter"], self.taps)
+        finally:
+            state.target_floor = None
+            floors._applied = None
 
 
 class CropPruneTest(unittest.TestCase):
@@ -451,7 +470,7 @@ class SavingTest(unittest.TestCase):
                 self.assertEqual(targets.saving(), "")
                 st.workflows = {"target_upgrade": {"enabled": True}}
                 self.assertIn("saving for", targets.saving())
-            names = {s_["name"]: 9 for s_ in targets_steps()}
+            names = {s_["name"]: 99 for s_ in targets_steps()}
             with mock.patch.object(targets, "armed_name", return_value=""), \
                     mock.patch.object(targets, "_load", return_value=names):
                 self.assertEqual(targets.saving(), "")                      # everything bought
@@ -492,3 +511,13 @@ class MegabombRowTest(unittest.TestCase):
         self.assertEqual(row["cy"], 680)
         self.assertEqual(row["met"], [False, True, True])      # Twinklestone short, Sandcasium + Clamite met
         self.assertFalse(row["lit"])
+
+    def test_other_world2_workshop_rows(self):
+        import cv2
+        from pathlib import Path
+        from features import targets
+        img = cv2.imread(str(Path(__file__).parent / "data/targets/workshop_world2_megabomb_1_7.png"))
+        row = targets.read_row(img, "workflows/targets/workshop_bomb_damage_tpl.png", "workshop")
+        self.assertEqual((row["cy"], row["met"], row["buy"]), (488, [False, True, True], (770, 530)))
+        row = targets.read_row(img, "workflows/targets/workshop_transmuter_plenty_chance_tpl.png", "workshop", 20)
+        self.assertEqual((row["met"], row["buy"]), ([False, False, False], (770, 914)))   # two-line label

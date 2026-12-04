@@ -405,7 +405,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
-    if panel and resource_min is not None:
+    if panel and (resource_min is not None or getattr(state, "target_floor", None)):
         for name in EARLY_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -419,15 +419,21 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
                        resource_min=resource_min, saving=saving, prefer_resources=deep_run())
-    if farming:
+    if farming and getattr(s, "BOMB_FARM_PULSE", False):
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
         return farm_pulse(screen, tap, sleep, log, farming)
+    if farming:
+        # Owner 2026-12-04: no pulse; the Transmuter (bars; else Plenty) on
+        # plain auto-fire, whatever the excess count or the target's saving.
+        want = "plenty" if _last_early.get("transmuter") == 0 else "transmuter"
+        if _applied == "pulse":
+            _applied = None
     if exp_count is not None:
         _last_exp_count = exp_count
     if want is None:
         return "floor or Exp charges unknown"
-    if want == _applied or (want == "early" and _applied in EARLY_BOMBS):
+    if want == _applied or (want == "early" and _applied in EARLY_BOMBS and not farming):
         return "unchanged"
     opened = False
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)

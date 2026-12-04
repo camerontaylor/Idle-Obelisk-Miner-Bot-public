@@ -374,6 +374,18 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Megabomb Damage Mark', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_megabomb_damage_mark_tpl',
              'costs': 'Twinklestone,Sandcasium,Clamite', 'purchases': 6, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-04 13:45: all the World 2 Workshop rows. "Bomb Damage +315% >
+            # +350%" 9/24 (15 to buy): Lapis, Quartz, Glacialite (icons blue swirl, pink
+            # capsule, blue shard; floors 43-48). "Chance for Transmuter to apply a Bomb of
+            # Plenty effect +25%" 0/1, two-line label (template on line 1, label_dy 20):
+            # icons yellow-black, red, white = Thunderstone, Crabrock, Hailstone by the ore
+            # order (INFERRED; floors 51-56), 44.4m / 22.2m / 11.1m.
+            {'type': 'target_upgrade', 'name': 'Workshop Bomb Damage', 'page': 'workshop',
+             'row_template': 'workflows/targets/workshop_bomb_damage_tpl',
+             'costs': 'Lapis,Quartz,Glacialite', 'purchases': 15, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Transmuter applies Plenty', 'page': 'workshop',
+             'row_template': 'workflows/targets/workshop_transmuter_plenty_chance_tpl', 'label_dy': 20,
+             'costs': 'Thunderstone,Crabrock,Hailstone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Third gild (wiki Construct "Gilded Statue Costs", read 2026-12-03, matches
             # the game's 8960 / 595m / 1400): Virtual veins 8.96k, VR-Demonite bars
             # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:

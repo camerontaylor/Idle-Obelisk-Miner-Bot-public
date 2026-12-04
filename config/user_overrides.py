@@ -259,7 +259,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
             settings_globals[key] = value
 
     for key, value in overrides.get("bombs", {}).items():
-        if key.startswith("BOMB_EXCESS"):
+        if key.startswith("BOMB_"):
             settings_globals[key] = value
 
     for key, value in overrides.get("star_catcher", {}).items():

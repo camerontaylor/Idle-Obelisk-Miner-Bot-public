@@ -916,6 +916,7 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         "purchases": _num("purchases", 1),
         "min_charges": _num("min_charges", 1700),
         "check_every_s": _num("check_every_s", 300.0, float),
+        "label_dy": _num("label_dy", 0),
     }
     if cfg["page"] not in targets.LAYOUTS or not tpl:
         _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)

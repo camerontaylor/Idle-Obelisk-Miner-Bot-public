@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### All World 2 Workshop rows as targets; farm pulse off (owner 13:45)
+- Targets "Workshop Bomb Damage" (9/24, 15 purchases; Lapis, Quartz,
+  Glacialite) and "Transmuter applies Plenty" (0/1; Thunderstone, Crabrock,
+  Hailstone INFERRED from the ore order) after the Megabomb row. The latter's
+  label wraps onto two lines: new step field `label_dy` (validation, WebUI)
+  moves the row anchor (+20). Both rows read right on the 10:58 Workshop frame.
+- Owner watched a farm pulse (select Transmuter, Auto on/off, Plenty on/off):
+  disable it; a pulse belongs in a Grainbow workflow if anywhere, and should
+  then use the single Fire button (the fire-mode button at about (658,1328)
+  cycles Fire All / rapid / slow; the rotation needs Fire All). New setting
+  `BOMB_FARM_PULSE` (default off): while a target farms, the Transmuter (else
+  Plenty) goes on plain auto-fire regardless of the excess count or saving.
+  A 100 s counter watch around the 13:41:37 pulse showed no clear -1 on the
+  Transmuter (counts rise about 1 per 5 s; reads are noisy), so the pulse
+  was not proven to fire anyway.
+- Verified: 564 Python tests (pulse on/off, row reads), 30 JS tests.
+
 ### Deep runs: resource bombs before Exp; rotation excess clearing off; Megabomb target (owner 11:00)
 - `floors.deep_run()` (auto_prestige switched off and World 1 cleared this
   run): Plenty / Transmuter take the auto-fire slot before the Exp Bomb

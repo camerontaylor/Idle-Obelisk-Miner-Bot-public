@@ -8,6 +8,7 @@ const FIELD_HINTS={
   'NOTICES_ENABLED':'auto-start Notices on bot launch; saved images remain available while off',
   'STAR_CATCHER_ENABLED':'auto-start the Stars worker on bot launch (taps moving zodiac stars on the mine)',
   'BOMB_EXCESS':'"we have excess" charge count: the bomb rotation fires Basic/Infinity/Chain above it, Plenty/Transmuter go on auto-fire for contracts from it, the Exp Bomb fires on any floor from it',
+  'BOMB_FARM_PULSE':'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s (auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire',
   'BOMB_EXCESS_CLEAR':'on: the bomb rotation also Fire-Alls Basic, Mega, Infinity and Chain when above the excess count; off (default): they are left to the drones (damage spread over deep floors)',
   'BOMB_EXCESS_RANGE':'auto-fire (Plenty/Transmuter, Exp on any floor) stays on until the stock is this far below the excess count',
   'STAR_CATCHER_INTERVAL_S':'seconds between star checks (0.5-600); a check takes one frame, and two more about 0.25 s apart only when the mine is shown',
