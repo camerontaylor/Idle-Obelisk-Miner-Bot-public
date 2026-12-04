@@ -167,6 +167,38 @@ class WorkflowSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_workflows({"wf": {"steps": [{"type": "defer", "seconds": 0}]}})
 
+    def test_bomb_fire_mode_guard_reaches_fire_all_from_any_mode(self):
+        """Live 2026-12-05: the mode button sat on slow, Fire All missed and the rotation aborted."""
+        from config import config_workflows as cw
+        self.w.get_screen.return_value = (object(), 900, 1600)
+        self.w._interruptible_sleep = Mock()
+        icons = {"slow_mode_tpl.png": "slow", "rapid_mode_tpl.png": "rapid",
+                 "fireall_mode_tpl.png": "fireall"}
+        for order in ({"slow": "rapid", "rapid": "fireall", "fireall": "slow"},
+                      {"slow": "fireall", "fireall": "rapid", "rapid": "slow"}):
+            for start in ("slow", "rapid", "fireall"):
+                with self.subTest(start=start, order=str(order)):
+                    mode = [start]
+                    taps = []
+
+                    def find(_img, path, roi=None, threshold=0.8):
+                        name = path.rsplit("/", 1)[-1]
+                        return {"found": icons[name] == mode[0], "score": 1.0,
+                                "cx": 658, "cy": 1328, "angle": 0.0, "rotations_tried": 0}
+
+                    def tap(x, y, **kwargs):
+                        taps.append((x, y))
+                        mode[0] = order[mode[0]]
+                        return True
+
+                    self.w.find_template.side_effect = find
+                    self.w.tap.side_effect = tap
+                    self.w.tap.reset_mock()
+                    steps = cw.WORKFLOWS["bomb_fire_mode_all"]["steps"]
+                    self.assertEqual(self.w._run_workflow("bomb_fire_mode_all", {"steps": steps}), "ok")
+                    self.assertEqual(mode[0], "fireall")
+                    self.assertLessEqual(len(taps), 2)
+
     def test_read_number_stores_and_checks_increase_within_one_run(self):
         import numpy as np
         self.w.get_screen.return_value = (np.zeros((20, 20), np.uint8), 20, 20)

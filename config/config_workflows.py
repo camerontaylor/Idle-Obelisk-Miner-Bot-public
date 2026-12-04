@@ -509,6 +509,8 @@ WORKFLOWS = {
         'steps': [
             {'type': 'read_metrics', 'note': 'charge counts before firing (metrics)', 'kind': 'bombs'},
             {'type': 'read_metrics', 'note': 'gems before the bombs', 'kind': 'gems', 'label': 'before_bombs'},
+            {'type': 'call_workflow', 'note': 'the rotation needs Fire All mode (the button cycles Fire All / rapid / slow)',
+             'target': 'bomb_fire_mode_all'},
             # One pass (owner 2026-12-03): Cherry makes the next bombs free and
             # Battery refills; the refills left over are spent by the next run
             # (no capacity pressure). Until then three passes and a Battery first.
@@ -589,6 +591,8 @@ WORKFLOWS = {
                                {'type': 'click_template', 'note': 'open the bomb panel (cauldron)',
                                 'template': 'bomb_interface/bombinterface_closed_tpl', 'roi': [740, 1206, 893, 1469],
                                 'threshold': 0.85, 'sleep_after': 1.0},
+                               {'type': 'call_workflow', 'note': 'the rotation needs Fire All mode',
+                                'target': 'bomb_fire_mode_all'},
                                {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
                                 'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                                {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
@@ -599,6 +603,8 @@ WORKFLOWS = {
                                 'threshold': 0.85, 'optional': True, 'sleep_after': 0.3},
                            ]}],
              'else_steps': [
+                 {'type': 'call_workflow', 'note': 'the rotation needs Fire All mode',
+                  'target': 'bomb_fire_mode_all'},
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
@@ -647,6 +653,49 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+        ],
+    },
+    'bomb_fire_mode_all': {
+        'description': 'Helper: the rotation needs the bomb panel in Fire All mode. The mode button at about (658,1328) cycles Fire All / rapid / slow and can be left elsewhere by a manual session or a game restart, which makes fire_all_bomb_tpl miss and aborts the rotation. Clicks a visible slow or rapid mode icon, twice at most; a no-op in Fire All. The two rounds end in Fire All for either cycle direction.',
+        'enabled_default': False,
+        'inactive': True,
+        'interval_s': 600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Bomb-Rotation: ensure Fire All',
+        'order': 15,
+        'steps': [
+            # The mode icon shows the current mode: mushroom = Fire All,
+            # turtle = slow, rabbit = rapid. A click cycles to the next mode.
+            # The slow, rapid, slow, rapid order reaches Fire All from any
+            # starting mode whichever way the cycle turns, and stops clicking
+            # once the icon no longer matches.
+            {'type': 'if', 'note': 'not Fire All: click the mode button once (round 1)',
+             'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/mode/slow_mode_tpl',
+                                         'roi': [590, 1290, 740, 1370], 'threshold': 0.8},
+                           'steps': [{'type': 'click_template', 'note': 'switch the fire mode',
+                                      'template': 'bomb_interface/mode/slow_mode_tpl', 'roi': [590, 1290, 740, 1370],
+                                      'threshold': 0.8, 'optional': True, 'sleep_after': 0.6}]}]},
+            {'type': 'if', 'note': 'not Fire All: click the mode button once (round 1)',
+             'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/mode/rapid_mode_tpl',
+                                         'roi': [590, 1290, 740, 1370], 'threshold': 0.8},
+                           'steps': [{'type': 'click_template', 'note': 'switch the fire mode',
+                                      'template': 'bomb_interface/mode/rapid_mode_tpl', 'roi': [590, 1290, 740, 1370],
+                                      'threshold': 0.8, 'optional': True, 'sleep_after': 0.6}]}]},
+            {'type': 'if', 'note': 'not Fire All: click the mode button once (round 2)',
+             'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/mode/slow_mode_tpl',
+                                         'roi': [590, 1290, 740, 1370], 'threshold': 0.8},
+                           'steps': [{'type': 'click_template', 'note': 'switch the fire mode',
+                                      'template': 'bomb_interface/mode/slow_mode_tpl', 'roi': [590, 1290, 740, 1370],
+                                      'threshold': 0.8, 'optional': True, 'sleep_after': 0.6}]}]},
+            {'type': 'if', 'note': 'not Fire All: click the mode button once (round 2)',
+             'branches': [{'condition': {'kind': 'template_visible', 'template': 'bomb_interface/mode/rapid_mode_tpl',
+                                         'roi': [590, 1290, 740, 1370], 'threshold': 0.8},
+                           'steps': [{'type': 'click_template', 'note': 'switch the fire mode',
+                                      'template': 'bomb_interface/mode/rapid_mode_tpl', 'roi': [590, 1290, 740, 1370],
+                                      'threshold': 0.8, 'optional': True, 'sleep_after': 0.6}]}]},
         ],
     },
     'buy_drone_points': {

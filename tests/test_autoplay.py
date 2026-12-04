@@ -327,6 +327,46 @@ class DroneRightToggleTest(unittest.TestCase):
         self.assertEqual(taps, [(525, 1332), (525, 1332)])
 
 
+class BombFireModeTest(unittest.TestCase):
+    MODE_ROI = [590, 1290, 740, 1370]
+
+    def _visible(self, frame, name):
+        with mock.patch.object(workflows, "get_screen", return_value=(frame, 900, 1600)), \
+                mock.patch.object(workflows, "_log_step"):
+            ok, _ = workflows._eval_condition(
+                {"kind": "template_visible", "template": f"bomb_interface/mode/{name}",
+                 "roi": self.MODE_ROI, "threshold": 0.8}, {}, False, "false")
+        return ok
+
+    def test_fire_mode_icons_are_told_apart(self):
+        """2026-12-05: the mode button was left on slow, so Fire All missed and the rotation aborted."""
+        slow = cv2.imread(str(DATA / "metrics/bomb_panel_fire_slow.png"), cv2.IMREAD_GRAYSCALE)
+        all_mode = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"), cv2.IMREAD_GRAYSCALE)
+        self.assertTrue(self._visible(slow, "slow_mode_tpl"))
+        self.assertFalse(self._visible(slow, "rapid_mode_tpl"))
+        self.assertFalse(self._visible(slow, "fireall_mode_tpl"))
+        self.assertTrue(self._visible(all_mode, "fireall_mode_tpl"))
+        self.assertFalse(self._visible(all_mode, "slow_mode_tpl"))
+        self.assertFalse(self._visible(all_mode, "rapid_mode_tpl"))
+
+    def test_guard_runs_before_the_rotation_fires(self):
+        from config import config_workflows as cw
+        guard = cw.WORKFLOWS["bomb_fire_mode_all"]
+        self.assertEqual(len(guard["steps"]), 4)
+        for step in guard["steps"]:
+            self.assertEqual(step["type"], "if")
+            cond = step["branches"][0]["condition"]
+            self.assertEqual(cond["roi"], self.MODE_ROI)
+            self.assertIn(cond["template"], ("bomb_interface/mode/slow_mode_tpl",
+                                             "bomb_interface/mode/rapid_mode_tpl"))
+        targets = [s.get("target") for s in cw.WORKFLOWS["bomb_rotation_fire"]["steps"]]
+        self.assertIn("bomb_fire_mode_all", targets)
+        cherry = cw.WORKFLOWS["bomb_spend_cherry"]["steps"]
+        nested = cherry[1]["branches"][0]["steps"]
+        self.assertIn("bomb_fire_mode_all", [s.get("target") for s in nested])
+        self.assertIn("bomb_fire_mode_all", [s.get("target") for s in cherry[1]["else_steps"]])
+
+
 class LitButtonsTest(unittest.TestCase):
     def test_only_the_affordable_artifact_upgrade_is_lit(self):
         img = cv2.imread(str(DATA / "prestige/prestige_artifacts_one_lit.png"))
