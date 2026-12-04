@@ -64,6 +64,7 @@ These instructions apply to the entire project and our ongoing collaboration.
 
 After every completed task, before reporting back, keep the agent documentation current so the next session can continue without the conversation:
 
+- [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the overnight improvement session (what is live, decisions pending).
 - [docs/CHANGELOG.md](docs/CHANGELOG.md): add a dated entry (problem, change, commit, how it was verified, what is still unverified). Record local `config/user_*.json` changes in its table, because git ignores them.
 - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): add game facts learned in game, pitfalls, the local workflow table, and open items; remove items that are resolved.
 - Wiki and research: add every wiki page or external source used to the wiki table in the development notes, with what it was used for and the date read. Mark user observations and unverified inferences as such.
