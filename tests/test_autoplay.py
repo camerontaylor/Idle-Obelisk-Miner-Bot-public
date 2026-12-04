@@ -440,6 +440,9 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700,
                                                 saving="target X armed"), "off")
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700,
+                                                saving="saving for Gild"), "early")  # queued: bank is full
+            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, saving="saving for Gild"), "off")
             floors._applied = "plenty"
             floors._last_early["plenty"] = 640                                       # hysteresis
             self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")

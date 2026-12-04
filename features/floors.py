@@ -326,7 +326,13 @@ def _early_count():
 
 def _resource_rest(parked, resource_bombs, resource_min, saving):
     """'early' or 'off' for when the Exp Bomb is not wanted."""
-    if parked or not resource_bombs or saving:
+    if parked or not resource_bombs:
+        return "off"
+    # An armed target owns the charges. A queued one (saving for ...) only
+    # needs the bank (min_charges 1700 total); from the excess count on (1050
+    # per bomb) the stock is past that and a capped bomb only wastes its
+    # recharge (owner 2026-12-04 17:30), so the threshold rule below decides.
+    if saving and (resource_min is None or saving.startswith("target ")):
         return "off"
     if resource_min is None:
         return "early"

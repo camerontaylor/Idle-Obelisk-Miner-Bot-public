@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Capped resource bombs fire while targets only wait for veins (owner 17:30)
+- With only vein-bound targets left (Gild 3, Beach), `targets.saving()` said
+  "saving for ..." and kept Plenty / Transmuter off at the cap. Now only an
+  armed target blocks them; a queued one blocks only below the excess count
+  (from 1050 per bomb the 1700-charge bank is already full).
+- Verified: 566 Python tests.
+
 ### ws-scrcpy on saturn, tailnet only (owner 17:20)
 - ws-scrcpy (browser scrcpy) set up outside the repo, see AUTOPLAY.md
   "Remote viewing": localhost-only bind patched in, `tailscale serve` on
