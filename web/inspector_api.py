@@ -19,6 +19,7 @@ inspector_bp = Blueprint("inspector_api", __name__)
 
 TEMPLATE_SUFFIXES = (".png", ".jpg", ".bmp")
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 MAX_PIXELS = 4000 * 4000
 MAX_TEMPLATES = 5000
 _ROI_RE = re.compile(r"^\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*$")
@@ -105,8 +106,13 @@ def inspector_templates():
 @inspector_bp.post("/api/inspector/run")
 def inspector_run():
     """Multipart form: template, roi?, threshold?, source=cache|upload, file? (PNG)."""
+    length = request.content_length
+    if length is None or length > MAX_REQUEST_BYTES:
+        # Reject before touching request.form/files: Werkzeug would spool the whole body first.
+        return jsonify({"ok": False, "error": "request too large or missing Content-Length"}), 413
     try:
         from core import vision
+        from config import app_state
         template = resolve_template(request.form.get("template", ""))
         roi = parse_roi(request.form.get("roi"))
         threshold = parse_threshold(request.form.get("threshold"))
@@ -118,6 +124,8 @@ def inspector_run():
             data = upload.stream.read(MAX_UPLOAD_BYTES + 1)
             filename = "upload"
         elif source == "cache":
+            if not getattr(app_state, "screenshot_visible", True):
+                return jsonify({"ok": False, "error": "screenshot viewer is hidden (startup_defaults.screenshot_visible)"}), 403
             from config import settings as s
             from core.screen_cache import latest_cached_png
             allowed = getattr(s, "SCREENSHOT_VIEWER_FILES", ["game_scr.png", "freebie_scr.png"])

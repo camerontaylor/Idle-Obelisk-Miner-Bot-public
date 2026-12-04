@@ -31,12 +31,21 @@ class Setting:
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart
+    attr: str = ""                # name in config.settings when it differs from `key`
+                                  # (e.g. JSON "screenshot_visible" -> SCREENSHOT_VISIBLE_DEFAULT)
+
+    @property
+    def name(self):
+        """Attribute name in the settings module."""
+        return self.attr or self.key
 
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"{self.key}: unknown kind {self.kind!r}")
         if self.kind == "choice" and (not self.choices or self.default not in self.choices):
             raise ValueError(f"{self.key}: choice default must be one of choices")
+        if self.kind in ("int", "float") and (self.min is None):
+            raise ValueError(f"{self.key}: numeric settings need an explicit min (use 0 for non-negative)")
         if self.kind == "bool" and not isinstance(self.default, bool):
             raise ValueError(f"{self.key}: bool default must be a bool")
         if self.kind == "int" and (isinstance(self.default, bool) or not isinstance(self.default, int)):
@@ -59,11 +68,40 @@ SECTIONS = (
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
 )
 
+# Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
+# config.validation.validate_settings calls it with the section's validated dict after the
+# per-key rules pass, and the callable raises ValueError (use validation._error) on a
+# violation. Empty today: no migrated section needs one (scroll's padding check is still
+# hand-written in validate_settings). Example: CROSS_CHECKS["scroll"] = check_scroll.
+CROSS_CHECKS = {}
+
 
 def _b(key, default, kind, hint, **kw):
     return Setting(key, "bombs", default, kind, hint=hint, **kw)
 
 
+# Owner rationale (moved here from config/settings.py when the section was migrated):
+# - BOMB_EXCESS / BOMB_EXCESS_RANGE (owner 2026-12-04): one "we have excess" charge
+#   count for every rule that spends a stock down: the bomb rotation fires
+#   Basic/Infinity/Chain above it (bomb_count_gt without a value), Plenty/Transmuter go
+#   on auto-fire for contracts from it (exp_autofire resource_min "excess"), the Exp
+#   Bomb fires on any floor from it (tier "excess:1"). Auto-fire stays on until
+#   BOMB_EXCESS - RANGE.
+# - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): the rotation's extra Fire All of
+#   Basic / Mega / Infinity / Chain above BOMB_EXCESS. Off because on deep clears their
+#   damage matters more spread out than dumped at once.
+# - BOMB_DESTRUCT_FLOOR / BOMB_DESTRUCT_MIN (owner 2026-12-04): from this floor resource
+#   bombs are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
+#   and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
+# - BOMB_GRAINBOW_* (owner 2026-12-04), active while the "Grainbow" workflow is on: up
+#   to MAX_FLOOR auto-fire stays off (it cannot stop in time for a Golden Rainbow floor)
+#   and the drone pause mode is set to PAUSE_MODE; a frozen rainbow floor (at most
+#   FROZEN_PX changed px between frames) gets one Transmuter + one Plenty. Deeper, or
+#   with the workflow off: pause mode off.
+# - BOMB_FARM_PULSE (owner 2026-12-04: off): while a target farms, True = the farm pulse
+#   (auto-fire on 0.6 s per bomb, one charge each, every 50 s); False = the Transmuter
+#   (else Plenty) on plain auto-fire. A pulse belongs in a Grainbow workflow if anywhere,
+#   and should then use the single Fire button.
 # Order is the dashboard order and the API key order (same as the old hand-written dicts).
 SETTINGS = (
     _b("BOMB_EXCESS", 1050, "int",
@@ -128,21 +166,21 @@ def install_defaults(namespace, section=None):
     """Define each registered default in `namespace` (config.settings globals)."""
     for setting in SETTINGS:
         if section is None or setting.section == section:
-            namespace[setting.key] = setting.default
+            namespace[setting.name] = setting.default
 
 
 def apply_overrides(overrides, namespace):
     """Copy validated override values of registered sections into `namespace`."""
     for name in section_names():
-        keys = {s.key for s in for_section(name)}
+        attrs = {s.key: s.name for s in for_section(name)}
         for key, value in overrides.get(name, {}).items():
-            if key in keys:
-                namespace[key] = value
+            if key in attrs:
+                namespace[attrs[key]] = value
 
 
 def api_defaults(settings_module):
     """{section: {key: current value}} read from the settings module."""
-    return {name: {s.key: getattr(settings_module, s.key) for s in for_section(name)}
+    return {name: {s.key: getattr(settings_module, s.name) for s in for_section(name)}
             for name in section_names()}
 
 

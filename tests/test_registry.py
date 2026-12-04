@@ -107,9 +107,50 @@ class RegistryShape(unittest.TestCase):
     def golden_keys():
         return json.loads(GOLDEN.read_text())["api_defaults"]["keys"]
 
+    def test_numeric_min_is_explicit_and_negative_allowed(self):
+        from config import registry
+        from config.validation import rule_for
+        with self.assertRaises(ValueError):
+            registry.Setting("X_B", "x", 1, "int")
+        rule = rule_for(registry.Setting("X_C", "x", -1, "int", min=-5, max=5))
+        rule(-5, "p")
+        with self.assertRaises(ValueError):
+            rule(-6, "p")
+
+    def test_attr_alias_maps_key_to_settings_name(self):
+        from config import registry
+        row = registry.Setting("json_key", "bombs", 3, "int", min=0, attr="SETTINGS_NAME")
+        self.assertEqual(row.name, "SETTINGS_NAME")
+        old = registry.SETTINGS
+        registry.SETTINGS = old + (row,)
+        try:
+            ns = {}
+            registry.install_defaults(ns, "bombs")
+            self.assertEqual(ns["SETTINGS_NAME"], 3)
+            registry.apply_overrides({"bombs": {"json_key": 9}}, ns)
+            self.assertEqual(ns["SETTINGS_NAME"], 9)
+            self.assertNotIn("json_key", ns)
+        finally:
+            registry.SETTINGS = old
+
+    def test_cross_check_hook_runs_after_key_rules(self):
+        from config import registry
+        from config.validation import validate_settings
+
+        def check(values, path):
+            if values.get("BOMB_EXCESS_RANGE", 0) > values.get("BOMB_EXCESS", 10**9):
+                raise ValueError(path + ": range above excess")
+        registry.CROSS_CHECKS["bombs"] = check
+        try:
+            with self.assertRaises(ValueError):
+                validate_settings({"bombs": {"BOMB_EXCESS": 5, "BOMB_EXCESS_RANGE": 9}})
+            validate_settings({"bombs": {"BOMB_EXCESS": 50, "BOMB_EXCESS_RANGE": 9}})
+        finally:
+            registry.CROSS_CHECKS.clear()
+
     def test_duplicate_keys_are_rejected(self):
         from config import registry
-        one = registry.Setting("X_A", "x", 1, "int")
+        one = registry.Setting("X_A", "x", 1, "int", min=0)
         with self.assertRaises(ValueError):
             registry.check_unique([one, one])
 

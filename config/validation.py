@@ -155,8 +155,7 @@ def rule_for(setting):
         return boolean
     if setting.kind == "choice":
         return choice(*setting.choices)
-    low = 0 if setting.min is None else setting.min
-    return number(low, setting.max, integer=setting.kind == "int")
+    return number(setting.min, setting.max, integer=setting.kind == "int")
 
 
 def registry_rules(section):
@@ -298,6 +297,8 @@ def validate_settings(data):
         if section not in SETTINGS:
             _error(f"settings.{section}", "unknown section")
         fields(values, SETTINGS[section], f"settings.{section}")
+        if section in registry.CROSS_CHECKS:
+            registry.CROSS_CHECKS[section](values, f"settings.{section}")
     scroll = data.get("scroll", {})
     if "SCROLL_DEFAULT_AREA" in scroll and "SCROLL_EDGE_PADDING_PX" in scroll:
         x1, y1, x2, y2 = scroll["SCROLL_DEFAULT_AREA"]

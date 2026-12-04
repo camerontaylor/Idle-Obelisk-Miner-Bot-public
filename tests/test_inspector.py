@@ -185,6 +185,26 @@ class InspectorEndpoints(unittest.TestCase):
                                       environ_overrides=self.local)
         self.assertEqual(originless.status_code, 403)
 
+    def test_oversized_or_unsized_request_rejected_before_parsing(self):
+        with mock.patch.object(self.api, "MAX_REQUEST_BYTES", 200), \
+                mock.patch("werkzeug.formparser.FormDataParser.parse") as parse:
+            self.assertEqual(self.upload().status_code, 413)
+            parse.assert_not_called()
+        no_length = self.client.post("/api/inspector/run", data=b"x", headers={"Origin": "http://localhost"},
+                                     environ_overrides={**self.local, "CONTENT_LENGTH": None},
+                                     content_type="multipart/form-data; boundary=x")
+        self.assertEqual(no_length.status_code, 413)
+
+    def test_cache_source_respects_screenshot_visible(self):
+        from config import app_state
+        with mock.patch.object(app_state, "screenshot_visible", False), \
+                mock.patch("core.screen_cache.latest_cached_png",
+                           return_value=(png_bytes(self.scene), "game_scr.png")) as cached:
+            self.assertEqual(self.post({"template": "sub/tpl.png", "source": "cache"}).status_code, 403)
+            cached.assert_not_called()
+            # an uploaded image is the user's own data and stays available
+            self.assertEqual(self.upload().status_code, 200)
+
     def test_app_registers_inspector_routes(self):
         text = (ROOT / "web" / "app.py").read_text()
         self.assertIn("app.register_blueprint(inspector_bp)", text)

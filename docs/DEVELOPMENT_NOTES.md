@@ -454,6 +454,15 @@ Today only the `bombs` section (`BOMB_*`) is migrated.
    and override application for all BOMB keys. Regenerate it only for a
    deliberate behavior change: `python -B tests/test_registry.py --write-golden`.
 
+Row options for the next sections: numeric kinds need an explicit `min`
+(0 for non-negative, a negative number to allow negatives; there is no silent
+default); `attr="SETTINGS_NAME"` maps a JSON key to a differently named
+`config.settings` attribute (for example `screenshot_visible` ->
+`SCREENSHOT_VISIBLE_DEFAULT`); `registry.CROSS_CHECKS[section] = fn(values, path)`
+is the per-section cross-field hook, run by `validate_settings` after the
+per-key rules and raising `ValueError`. Keep the owner rationale for each
+setting as a comment next to its registry row, not only in the hint.
+
 Migrating another section (for example `floor_manager`):
 1. Capture a golden file from the current code first (copy the capture
    functions in `tests/test_registry.py` for the new keys).
@@ -489,6 +498,10 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 - No device access: the image is the newest cached slot
   (`core.screen_cache.latest_cached_png`, same as `/api/screenshot`) or an
   uploaded PNG (PNG signature, at most 8 MB and 16 MP, decoded server side).
+  The request is rejected with 413 on `Content-Length` (missing or above
+  9 MB) before the form is parsed, so Werkzeug never spools an oversized body.
+  `source=cache` returns 403 while the dashboard's `screenshot_visible` is off;
+  uploads stay available.
   It never calls adb or captures. Template paths must be relative, inside
   `images/` after symlink resolution, and end in .png/.jpg/.bmp.
 - Matching is grayscale TM_CCOEFF_NORMED like `find_template`, so the score
