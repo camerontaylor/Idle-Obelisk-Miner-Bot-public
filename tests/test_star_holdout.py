@@ -1,0 +1,50 @@
+"""Frozen star-detector holdout (tests/data/stars_holdout, never tune on it).
+
+The goal is precision 1.0 (no false taps). The current spec does not reach
+it: two false hits are known and pinned here so a change that adds a third,
+or fixes one, shows up. Recall is pinned at a floor just under the measured
+18/23.
+"""
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for p in (ROOT, os.path.join(ROOT, "tools")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import eval_catcher  # noqa: E402
+from features import catcher  # noqa: E402
+
+HOLDOUT = os.path.join(ROOT, "tests", "data", "stars_holdout")
+
+# set -> why the current spec fires wrongly there
+KNOWN_FALSE_HITS = {
+    "inc_20261205_000032_0038": "hit lands on the sparkle trail, ~76 px from the star body",
+    "inc_20261205_005113_0077": "screen changes mid-triple; a gold event object moves",
+}
+RECALL_FLOOR = 0.75   # measured 18/23 = 0.78
+
+
+class StarHoldoutTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sets = eval_catcher.load(HOLDOUT)
+        cls.result = eval_catcher.evaluate(cls.sets, catcher.STAR)
+
+    def test_holdout_shape(self):
+        stars = sum(len(s["stars"]) for s in self.sets.values())
+        negatives = sum(1 for s in self.sets.values() if not s["stars"])
+        self.assertEqual((len(self.sets), stars, negatives), (77, 23, 55))
+
+    def test_no_false_hits_beyond_the_known_two(self):
+        fp_sets = {name for name, _ in self.result["fps"]}
+        self.assertEqual(fp_sets, set(KNOWN_FALSE_HITS), "false hits changed")
+
+    def test_recall_floor(self):
+        self.assertGreaterEqual(self.result["recall"], RECALL_FLOOR)
+
+
+if __name__ == "__main__":
+    unittest.main()
