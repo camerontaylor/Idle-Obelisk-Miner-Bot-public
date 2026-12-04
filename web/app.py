@@ -132,6 +132,28 @@ def api_restart():
     return jsonify({"ok": True, "msg": "Restarting..."})
 
 
+@app.route("/api/incident", methods=["POST"])
+def api_incident():
+    """Save an incident bundle (core/flight_recorder.py) to temp/incidents/.
+    Body: {"reason": optional short text}. Origin/LAN checks run in
+    _before_request like every /api/ route."""
+    from core import flight_recorder
+    body = request.get_json(silent=True) or {}
+    reason = str(body.get("reason") or "manual")[:60] if isinstance(body, dict) else "manual"
+    try:
+        path = flight_recorder.dump_incident(reason, "dashboard Save incident")
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    push_log(f"[INCIDENT] saving {os.path.basename(path)} (recorder "
+             f"{'on' if flight_recorder.enabled() else 'off: state and log only'})")
+    try:
+        shown = os.path.relpath(path, str(BASE_DIR))
+    except ValueError:      # another drive on Windows
+        shown = path
+    return jsonify({"ok": True, "path": shown,
+                    "recorder": flight_recorder.stats()})
+
+
 @app.route("/api/screenshot")
 def api_screenshot():
     """Serve the newest allowed screenshot from ./temp/."""

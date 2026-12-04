@@ -16,6 +16,7 @@
     <img src="/static/images/header-web.png" alt="IOM-Bot:WebUI" class="header-logo">
   </a>
   <div style="display:flex;align-items:center;gap:8px">
+    <button class="conn-badge" id="btn-incident" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/" style="cursor:pointer;color:var(--yellow)">Save incident</button>
     <button class="conn-badge" id="btn-restart" onclick="restartBot()" title="Restart Bot Process" style="cursor:pointer;color:var(--green)">Restart</button>
     <div class="conn-badge"><div class="conn-dot" id="conn-dot"></div><span id="conn-text">connecting&#x2026;</span></div>
   </div>

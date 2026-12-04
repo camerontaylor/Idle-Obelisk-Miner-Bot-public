@@ -52,6 +52,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: nothing ran live. Not deployed, not merged into
   `saturn-autoplay`.
 
+## 2026-12-05
+
+### Flight recorder and watchers merged into saturn-autoplay (01:00)
+- `exp/watchers` (f39f903) fast-forwarded and deployed after a Fable MERGE
+  review; `exp/flight-recorder` (7dee0d4) merged after a Fable MERGE
+  re-review and deployed with `FLIGHT_RECORDER_ENABLED` switched on in the
+  local settings (see the entries below for both designs).
+
 ## 2026-12-04
 
 ### Two guess/rainbow bugs found by the shadow arbiter (00:15)
@@ -66,6 +74,32 @@ Local, unversioned changes (`config/user_workflows.json`,
      and the Stars worker sees a rainbow (same test as the lootbug).
   Verified: full suite. No dedicated test for (1) yet (the arbiter branch
   has `test_legacy_acts_on_a_guess`); unverified live.
+
+### Flight recorder, incident bundles and replay harness (experiment branch, not deployed)
+- Branch `exp/flight-recorder` only; not on `saturn-autoplay`, not deployed,
+  the live bot was not restarted. Overnight experiment from the architecture
+  review: when a workflow aborts there was no record of what the bot saw.
+- New `core/flight_recorder.py` (in-memory rings of captured frames, inputs
+  and log lines; off by default, settings section "Flight Recorder"),
+  incident bundles in `temp/incidents/` (on a workflow step abort and from the
+  new dashboard button **Save incident**, `POST /api/incident`), and
+  `core/replay.py` + `tools/replay.py` (saved frames through a feature
+  function, taps recorded, never sent). Details: DEVELOPMENT_NOTES.md
+  "Flight recorder & replay".
+- Verified: `tests/test_replay.py` (11 tests: Grainbow fixture replay through
+  the real `floors.grainbow_mark`, seams, ring limits, bundle round trip,
+  rate limit/pruning, workflow abort hook, settings API, endpoint); full
+  Python suite 627 OK; `node --test tests/*.cjs` 30 OK; overhead
+  micro-benchmark (see notes). Unverified: a live run with the recorder on
+  (bundle sizes and abort frequency overnight), the dashboard button in a
+  browser.
+- Review fixes (ITERATE): ring snapshots taken under the recorder lock;
+  automatic bundles limited per workflow step (10 min) with their own
+  quota; replay refuses to run in a bot process; `features/targets.py`
+  files resolved under `settings.TEMP_DIR` (same live path); virtual
+  `time.time` with timed bundle frames and `--slot` required for multi-slot
+  bundles; startup and first-full-ring coverage log lines. Verified: 16
+  tests in `tests/test_replay.py`, full suite 632 OK.
 
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used

@@ -29,11 +29,20 @@ import random
 import threading
 import time
 
+from core import flight_recorder
 from core.adb_helper import adb
 import config.settings as s
 
 _input_lock = threading.Lock()
 _last_active_input_ts = 0.0   # end of the last input that may have changed the UI
+# Replay seam (core/replay.py): while set, inputs go to sink(kind, args) and
+# never reach ADB.
+_input_sink = None
+
+
+def set_input_sink(sink):
+    global _input_sink
+    _input_sink = sink
 
 
 def last_active_input_ts() -> float:
@@ -46,10 +55,16 @@ def send_input(*args) -> None:
     The command counts as active input: it may change what is on screen."""
     global _last_active_input_ts
     with _input_lock:
+        result = "failed"
         try:
-            adb("shell", "input", *[str(a) for a in args])
+            if _input_sink is not None:
+                _input_sink("input", args)
+            else:
+                adb("shell", "input", *[str(a) for a in args])
+            result = "sent"
         finally:
             _last_active_input_ts = time.time()
+            flight_recorder.note_input("input", args, result)
 
 
 def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
@@ -96,10 +111,16 @@ def path(points, jitter: int = 4) -> bool:
         cmds.append(f"sleep {ms / 1000:.3f}")
     cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
     with _input_lock:
+        if _input_sink is not None:
+            _input_sink("path", pts)
+            _last_active_input_ts = time.time()
+            return True
         try:
             adb("shell", "; ".join(cmds))
+            flight_recorder.note_input("path", pts, "sent")
             return True
         except Exception:
+            flight_recorder.note_input("path", pts, "failed")
             try:
                 adb("shell", "input", "motionevent", "UP", str(pts[-1][0]), str(pts[-1][1]))
             except Exception:
@@ -118,9 +139,15 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
     args = _tap_args(x, y, jitter, None)
     with _input_lock:
         if _last_active_input_ts > float(since_ts) - float(settle_s):
+            flight_recorder.note_input("passive_tap", args, "skipped")
             return "skipped"
+        if _input_sink is not None:
+            _input_sink("passive_tap", args[1:3])
+            return "tapped"
         try:
             adb("shell", "input", *[str(a) for a in args])
         except Exception:
+            flight_recorder.note_input("passive_tap", args, "failed")
             return "failed"
+    flight_recorder.note_input("passive_tap", args, "tapped")
     return "tapped"

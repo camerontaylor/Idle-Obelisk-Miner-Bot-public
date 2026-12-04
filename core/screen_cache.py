@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 import config.settings as s
+from core import flight_recorder
 from core.adb_helper import adb, get_active_device
 from core.file_logger import bot_log
 
@@ -27,6 +28,22 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # Windows file timestamps and Python's wall clock can differ slightly in
 # precision/rounding. Do not treat a newly published frame as future-dated.
 _FUTURE_MTIME_TOLERANCE_S = 0.05
+
+
+# Replay seam (core/replay.py): while set, captures and cache reads return
+# frames from this source and never touch ADB or temp/.
+_frame_source = None
+
+
+def set_frame_source(source):
+    global _frame_source
+    _frame_source = source
+
+
+def _replay_frame(color, advance=True):
+    img = _frame_source.next(color) if advance else _frame_source.current(color)
+    h, w = img.shape[:2]
+    return img, w, h
 
 
 def _log(message):
@@ -100,6 +117,8 @@ def _read_cached(slot, max_age, color=False):
 
 def get_cached_screen(slot: str, max_age: float = 5.0, color: bool = False):
     """Only read a fresh, valid local frame. Never capture or return stale data."""
+    if _frame_source is not None:
+        return _replay_frame(color, advance=False)
     img, w, h, _ = _read_cached(slot, max_age, color)
     return img, w, h
 
@@ -119,6 +138,9 @@ def _newest_slots(slots):
 
 def get_latest_cached_screen(slots, max_age: float, color: bool = False):
     """Return (image, width, height, slot, age), skipping broken/stale slots."""
+    if _frame_source is not None:
+        img, w, h = _replay_frame(color, advance=False)
+        return img, w, h, "replay", 0.0
     for slot in _newest_slots(slots):
         img, w, h, age = _read_cached(slot, max_age, color)
         if img is not None:
@@ -175,6 +197,8 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
     """
     global _exec_out_disabled
     _validate_slot(slot)
+    if _frame_source is not None:
+        return _replay_frame(color)
     path = os.path.abspath(local_path)
     attempts = max(1, min(5, int(getattr(s, "SCREENSHOT_CAPTURE_ATTEMPTS", 2))))
     delay = float(getattr(s, "SCREENSHOT_RETRY_DELAY_S", 0.2))
@@ -226,6 +250,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 os.utime(staging, None)
                 os.replace(staging, path)
                 h, w = img.shape[:2]
+                flight_recorder.note_frame(slot, data, w, h)
                 _log(f"{context} phase=complete size={w}x{h} bytes={len(data)} "
                      f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
             except Exception as exc:
@@ -265,6 +290,9 @@ def get_screen(slot: str, max_age: float = 5.0, force: bool = False, color: bool
 
     Failure returns (None, 0, 0), preserving the previous file for diagnostics.
     """
+    if _frame_source is not None:
+        _validate_slot(slot)
+        return _replay_frame(color)
     path = screen_path(slot)
     with _path_lock(path):
         if not force:

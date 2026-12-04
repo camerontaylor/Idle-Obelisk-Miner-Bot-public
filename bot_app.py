@@ -92,6 +92,8 @@ def run():
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")
     bot_log(f"[STARTUP] Star catcher armed (enabled={state.star_catcher_enabled})")
     bot_log(f"[STARTUP] Workflows feature armed (master={state.workflows_master_enabled})")
+    from core import flight_recorder
+    flight_recorder.log_startup()
 
     # Main loop: central game-running watchdog + command dispatch.
     # Features consume state.game_running via their own is_game_running() checks.

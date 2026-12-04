@@ -33,11 +33,22 @@ import cv2
 import numpy as np
 
 import config.app_state as state
+import config.settings as s
 from features import floors, ore_map, ui_nav
 
-_ROOT = Path(__file__).resolve().parents[1]
-_PROGRESS = _ROOT / "temp" / "targets.json"
-_CROPS = _ROOT / "temp" / "targets"
+# None: under settings.TEMP_DIR (temp/targets.json, temp/targets/ live; a
+# scratch directory during a replay). Tests set explicit paths.
+_PROGRESS = None
+_CROPS = None
+
+
+def _progress_path():
+    return _PROGRESS if _PROGRESS is not None else Path(s.TEMP_DIR) / "targets.json"
+
+
+def _crops_dir():
+    return _CROPS if _CROPS is not None else Path(s.TEMP_DIR) / "targets"
+
 _CROPS_KEEP = 30
 
 CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
@@ -165,24 +176,25 @@ def holding_prestige():
 
 def bought(name):
     try:
-        return int(json.loads(_PROGRESS.read_text()).get(name, 0))
+        return int(json.loads(_progress_path().read_text()).get(name, 0))
     except (OSError, ValueError, AttributeError):
         return 0
 
 
 def _load():
     try:
-        data = json.loads(_PROGRESS.read_text())
+        data = json.loads(_progress_path().read_text())
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
 def _save(data):
-    _PROGRESS.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _PROGRESS.with_suffix(".tmp")
+    path = _progress_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1))
-    os.replace(tmp, _PROGRESS)
+    os.replace(tmp, path)
 
 
 def _add_bought(name):
@@ -293,13 +305,14 @@ def _gray(img):
 def _save_crop(name, img, cy, page):
     try:
         x1, y1, x2, y2 = LAYOUTS[page]["crop"]
-        _CROPS.mkdir(parents=True, exist_ok=True)
+        crops = _crops_dir()
+        crops.mkdir(parents=True, exist_ok=True)
         slug = "".join(c if c.isalnum() else "_" for c in name)[:40]
-        cv2.imwrite(str(_CROPS / f"{slug}_{time.strftime('%Y%m%d_%H%M%S')}.png"),
+        cv2.imwrite(str(crops / f"{slug}_{time.strftime('%Y%m%d_%H%M%S')}.png"),
                     img[max(0, cy + y1):cy + y2, x1:x2])
         # Oldest first by time: sorting by name deleted every "Gild_..." crop
         # before any "Transmuter_..." or "Unlock_..." one (2026-12-04).
-        files = sorted(_CROPS.glob("*.png"), key=lambda f: f.stat().st_mtime)
+        files = sorted(crops.glob("*.png"), key=lambda f: f.stat().st_mtime)
         for old in files[:-_CROPS_KEEP]:
             old.unlink()
     except Exception:

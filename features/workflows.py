@@ -1531,6 +1531,19 @@ def _describe_condition(cond: dict) -> str:
 #  Workflow execution
 # ============================================================
 
+def _incident(slug, idx, stype, detail):
+    """Flight recorder bundle for a workflow abort (core/flight_recorder.py;
+    only with the recorder and FLIGHT_RECORDER_AUTO_DUMP on, rate limited).
+    Never raises and never blocks: the files are written by a thread."""
+    try:
+        from core import flight_recorder
+        path = flight_recorder.dump_incident(f"wf_{slug}_step{idx}_{stype}", detail, auto=True)
+        if path:
+            _log(f"[WF:{slug}] incident bundle -> {path}", None)
+    except Exception:
+        pass
+
+
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
     """Execute a list of steps. Handles the 'if' block-step inline.
     last_ok_ref is a single-element list used as a mutable reference to the
@@ -1602,6 +1615,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             ok = executor(step, wf)
         except Exception as exc:
             _log_step(f"[WF:{slug}] step {idx} ({stype}) failed: {type(exc).__name__}: {exc}", wf)
+            _incident(slug, idx, stype, f"exception {type(exc).__name__}: {exc}")
             return "error"
         if _cancel_evt.is_set() or _stop_evt.is_set():
             return "cancelled"
@@ -1613,6 +1627,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
 
         if not ok:
             _log_step(f"[WF:{slug}] step {idx} ({stype}) reported failure -> abort", wf)
+            _incident(slug, idx, stype, "step reported failure -> abort")
             return "error"
 
         sleep_after = float(step.get("sleep_after", 0.0))
