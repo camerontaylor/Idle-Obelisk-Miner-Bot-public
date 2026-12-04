@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Two guess/rainbow bugs found by the shadow arbiter (00:15)
+- The shadow arbiter port (experiment branch exp/arbiter) disagreed with
+  legacy in two places, both against owner rules:
+  1. The Exp Bomb tiers still used a guessed floor below 60 (parked star
+     floor or deepest reached): after an unseen contract jump it could start
+     Exp on a shallow floor. Now any unread floor counts as unknown in
+     manage_autofire (the applied bomb is kept until the banner/panel read).
+  2. The star_floor step could move the miner off a drone-paused rainbow
+     floor before its Grainbow run. It now skips while a pause mode is set
+     and the Stars worker sees a rainbow (same test as the lootbug).
+  Verified: full suite. No dedicated test for (1) yet (the arbiter branch
+  has `test_legacy_acts_on_a_guess`); unverified live.
+
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used
   `current_floor()`, which falls back to the deepest floor reached. After an

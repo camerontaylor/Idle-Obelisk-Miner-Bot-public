@@ -686,11 +686,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         exact = detect_floor.known_floor()
     except Exception:
         exact = None
-    if not exact and floor is not None and floor >= destruct_floor():
-        # Owner rule: only safer actions on a guessed floor. A guess of 60+
-        # (the deepest floor reached, after an unseen contract jump up) must
-        # not switch to destructive bombs or run Chain on a shallow floor:
-        # keep what is applied until the floor is read.
+    if not exact:
+        # Owner rule: only safer actions on a guessed floor. The guess (parked
+        # star floor or the deepest floor reached) is wrong after an unseen
+        # contract jump: it must not start the Exp Bomb (tiers), destructive
+        # bombs or Chain on a shallow floor. Keep what is applied until the
+        # floor is read (found by the shadow arbiter, 2026-12-05).
         floor = None
     if panel:
         from features import drone_pause

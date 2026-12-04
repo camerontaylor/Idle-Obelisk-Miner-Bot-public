@@ -1033,6 +1033,14 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
     except (TypeError, ValueError):
         min_sign = floors.MIN_SIGN_FLOOR
+    try:  # a drone-paused rainbow floor waits for its Grainbow run (found by the shadow arbiter)
+        from features import catcher, drone_pause
+        paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
+    except Exception:
+        paused_rainbow = False
+    if paused_rainbow:
+        _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
+        return True
     prefer = floors.parse_range(step.get("prefer_floors"))
     try:  # a target short of veins prefers its vein zone (owner 2026-12-04 23:10)
         from features import targets
