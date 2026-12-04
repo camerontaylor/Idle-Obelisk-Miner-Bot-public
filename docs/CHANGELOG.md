@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Auto-fire state read from the screen; deep-floor mining tests (19:20)
+- Bug: the floor manager trusted its memory of the auto-fired bomb. A test
+  script killed mid-run left auto-fire off (19:06) and the bot kept
+  reporting Mega "unchanged". Now, whenever the bomb panel is visible, it
+  reads Stop/Auto and the slot icon (`slot_bomb`); a different known bomb or
+  auto-fire off drops the memory so the wanted bomb is applied again (an
+  unsure slot read is left alone). Test: founders-on frame while Mega is
+  remembered -> re-applied.
+- Owner-requested mining tests on floor 64 (Ultra crit+ only / Health +500%,
+  Chain running), clears per 45 s, two reps: Mega auto-fire 5+5, with a
+  centre hold 6+6; Founders 2+1 / hold 0+1; auto-fire off, drones running
+  0+0 / hold 1+1; drones paused + auto-fire off 0+0 / hold 1+1. A centre
+  hold at (450,650) shows the pickaxe radius (most of the field). Frames on
+  saturn ~/scratch/mining_ab. Shallow (Grainbow-hunting) floors not measured.
+
 ### Event collection every 120 s (19:00)
 - Hybrid path mode live test (event agent): 16 slots in 11.5 s, 0.72 s/slot
   vs ~0.78 hold mode. It measured ~8 spawns/min (3 -> 15 ores in 82 s);

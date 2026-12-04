@@ -529,6 +529,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         return "floor or Exp charges unknown"
     if want == "destruct":
         want = pick_destruct()
+    if panel and _applied not in (None, "pulse"):
+        # Trust the screen, not the memory: auto-fire switched off or to another
+        # bomb by hand (or a test) left _applied claiming Mega (2026-12-04 19:06).
+        on = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
+        seen = slot_bomb(gray) if on else "off"
+        if seen is not None and seen != _applied:   # None: slot icon unsure (animation), leave it
+            log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> re-applying")
+            _applied = None
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):

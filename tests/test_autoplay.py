@@ -680,6 +680,30 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.slot_bomb(gray), want, fixture)   # Exp scores 0.78 on Mega: best wins
             self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
 
+    def test_autofire_state_is_read_from_the_screen(self):
+        """Auto-fire switched to another bomb by hand: the remembered bomb is dropped and re-applied."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._applied = "mega"
+        floors._world1_done = True   # no floor panel read
+        logs = []
+        try:
+            with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch.object(floors, "wanted_bomb", return_value="destruct"), \
+                    mock.patch.object(floors, "pick_destruct", return_value="mega"), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                taps = []
+                floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
+                                       logs.append)
+            self.assertTrue(any("shows founders, expected mega" in m for m in logs), logs)
+            self.assertIn(floors.AF_BOMBS["mega"], taps)
+        finally:
+            floors.reset_after_prestige()
+
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
         from features import floors
