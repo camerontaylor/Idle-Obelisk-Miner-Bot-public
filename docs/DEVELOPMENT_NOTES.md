@@ -166,6 +166,10 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   13/13 -> 0/13, `tests/data/freebies/store_after_claim_0_13.png`). The pack
   now gives 10 gems, 1 item chest, 32% relic chest and 12% skill bit; the
   refill timer showed 3:16 per pack and "Full in: 42:53" for 13.
+- Owner rule (2026-12-05): prefer passive main-page indicators over
+  periodic navigation; a watcher on frames the bot already takes is the
+  ideal case. Freebies now follows the shop-button gauge
+  (`fix/freebie-passive`); apply the same rule to other features.
 - Open: the left HUD column (about (50,440)) shows a faded wrapped-gift icon
   with a count (121 on 2026-12-05 00:00, 176 at 08:50). It is not the
   Freebie Pack; what it is (December event gifts?) and what a tap does are

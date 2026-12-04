@@ -178,6 +178,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     freebies = overrides.get("freebies", {})
     _freebies_keys = (
         "FREEBIES_CHECK_INTERVAL_S_FIRST", "FREEBIES_CHECK_INTERVAL_S_SLOW",
+        "FREEBIES_GAUGE_TRIGGER", "FREEBIES_GAUGE_EVERY_S", "FREEBIES_SAFETY_INTERVAL_S",
         "FREEBIES_DETECT_ROI",
         "FREEBIES_CLAIM_ROI",
         "FREEBIES_MATCH_THRESHOLD",

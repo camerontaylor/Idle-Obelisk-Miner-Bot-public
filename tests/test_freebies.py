@@ -23,6 +23,7 @@ class FreebieScheduleTests(unittest.TestCase):
         self.state.freebies_next_check_ts = 0
         self.state.ingame_action_lock = threading.Lock()
         self.feature.is_game_running.return_value = True
+        self.feature._visit_requested = True       # these tests start with a requested visit
 
     def packs(self, banked):
         action_results.FreebieResultTests.packs(self, banked)
@@ -72,7 +73,7 @@ class FreebieScheduleTests(unittest.TestCase):
         self.feature.find_template.side_effect = [miss, self.hit, miss]   # store?, menu ready, tile
         self.assertFalse(self.feature._run_claim_cycle())
         self.feature.tap.assert_not_called()
-        self.assertEqual(self.feature._check_interval(), 300)
+        self.assertFalse(self.feature._last_visit_ok)
 
     def test_disabled_statistics_does_not_track_enabled_freebies(self):
         self.state.gem_statistics_enabled = False
@@ -96,48 +97,75 @@ class FreebieScheduleTests(unittest.TestCase):
     def messages(self):
         return [call.args[0] for call in self.feature.bot_log.call_args_list]
 
-    def test_completed_visit_schedules_slow_and_failed_visit_first(self):
-        self.assertEqual(self.feature._check_interval(), 300)
-        self.assertEqual(self.run_checks(), [3, 900])
-        self.assertEqual(self.state.freebies_next_check_ts, 1000)
+    def test_requested_visit_then_only_the_safety_net_is_scheduled(self):
+        self.assertEqual(self.run_checks(), [3, 10800])
+        self.assertEqual(self.state.freebies_next_check_ts, 10900)
         self.assertEqual(self.state.freebies_claimed_count, 2)
+        self.assertFalse(self.feature._visit_requested)
         self.assertFalse(self.state.ingame_action_lock.locked())
-        self.assertIn("[FREEBIES] worker thread started (enabled=True, FIRST=300s, SLOW=900s)", self.messages())
-        self.assertIn("[FREEBIES] next check in 900s (reason=ok)", self.messages())
+        self.assertIn("[FREEBIES] worker thread started (enabled=True, gauge trigger=75%, safety net=10800s)",
+                      self.messages())
+        self.assertIn("[FREEBIES] next check in 10800s (reason=ok)", self.messages())
         self.feature._stop_evt.clear()
+        self.feature._visit_requested = True
         self.feature.find_template.return_value = {"found": False, "score": .1}   # no Store, no menu
-        self.assertEqual(self.run_checks(), [3, 300])
-        self.assertIn("[FREEBIES] next check in 300s (reason=visit_failed)", self.messages())
+        self.assertEqual(self.run_checks(), [3, 10800])     # retries come from the gauge watcher
+        self.assertIn("[FREEBIES] next check in 10800s (reason=visit_failed)", self.messages())
+
+    def test_no_periodic_visits_without_a_request(self):
+        """Owner 2026-12-05: no Store navigation unless the gauge, a toggle or the safety net asks."""
+        self.feature._visit_requested = False
+        self.feature._next_safety_ts = 0
+        clock = [100.0]
+        self.feature.time.time = lambda: clock[0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+            if len(sleeps) == 3:
+                self.feature._stop_evt.set()
+
+        with patch.object(self.feature, "_sleep_interruptible", side_effect=sleep):
+            self.feature._worker()
+        # start delay, wait for the gauge until the safety net, the safety-net visit, next wait
+        self.assertEqual(sleeps, [3, 10797, 10800])
+        self.assertEqual(self.feature.tap.call_count, 3)      # only the safety-net visit: 2 claims, close
+        self.assertIn("[FREEBIES] next check in 10797s (reason=waiting for the gauge)", self.messages())
 
     def test_missing_screenshot_is_a_failed_visit(self):
         self.feature._last_visit_ok = True
         self.feature.get_screen.return_value = (None, 0, 0)
         self.assertFalse(self.feature._run_claim_cycle())
-        self.assertEqual(self.feature._check_interval(), 300)
+        self.assertFalse(self.feature._last_visit_ok)
         self.feature.tap.assert_not_called()
 
     def test_toggle_resets_phase_countdown_and_wakes_worker(self):
         self.feature._run_claim_cycle()
-        self.assertEqual(self.feature._check_interval(), 900)
+        self.assertTrue(self.feature._last_visit_ok)
         self.state.freebies_next_check_ts = 1000
         self.assertFalse(self.feature.toggle())
         self.assertEqual(self.state.freebies_next_check_ts, 0)
         self.feature._wake_evt.clear()
         self.assertTrue(self.feature.toggle())
         self.assertTrue(self.feature._wake_evt.is_set())
-        self.assertEqual(self.feature._check_interval(), 300)
+        self.assertTrue(self.feature._visit_requested)
         self.stats.get_gem_statistics.return_value.set_active.assert_called_with(True)
         self.assertIn("[FREEBIES] toggled -> ON (checking now)", self.messages())
         self.assertIn("[FREEBIES] toggled -> OFF", self.messages())
 
     def test_start_resets_phase_once_and_keeps_statistics_hook(self):
         self.feature._last_visit_ok = True
-        with patch.object(self.feature.threading, "Thread") as thread:
+        with patch.object(self.feature.threading, "Thread") as thread, \
+             patch.object(self.feature, "register_watcher") as register:
             self.feature.start()
             self.feature.start()
         thread.assert_called_once()
         thread.return_value.start.assert_called_once()
-        self.assertEqual(self.feature._check_interval(), 300)
+        register.assert_called_once()
+        self.assertFalse(self.feature._last_visit_ok)
+        self.assertFalse(self.feature._visit_requested)     # no visit at startup: the gauge decides
+        self.assertEqual(self.feature._next_safety_ts, 100 + 10800)
         self.stats.get_gem_statistics.return_value.set_active.assert_called_once_with(True)
 
     def test_game_absent_retries_remain_short(self):
@@ -172,7 +200,7 @@ class FreebieScheduleTests(unittest.TestCase):
                 return False
 
         self.state.ingame_action_lock = BusyLock()
-        self.assertEqual(self.run_checks(), [3, 300])
+        self.assertEqual(self.run_checks(), [3, 5])        # disabled while waiting: no visit
         self.assertIn("[FREEBIES] another feature is busy -> waiting for action lock", self.messages())
         self.feature.get_screen.assert_not_called()
         self.assertEqual(self.state.freebies_next_check_ts, 0)
@@ -216,7 +244,7 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         self.feature.scroll_down.assert_not_called()          # no scroll back to the top
         self.feature.scroll_up.assert_called_once()
         self.assertEqual(self.state.freebies_claimed_count, 13)  # one tap took the whole bank
-        self.assertEqual(self.feature._check_interval(), 900)
+        self.assertTrue(self.feature._last_visit_ok)
 
     def test_one_tap_draining_the_bank_counts_every_pack(self):
         """Live 2026-12-05 09:00: one tap, Banked 13/13 -> 0/13."""
@@ -251,7 +279,7 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         self.packs([0], lit=False)
         self.assertTrue(self.feature._run_claim_cycle())       # menu closed
         self.feature._dump.assert_called_once()
-        self.assertEqual(self.feature._check_interval(), 300)
+        self.assertFalse(self.feature._last_visit_ok)
         self.assertTrue(any("full freebie bank" in c.args[0] for c in self.feature.bot_log.call_args_list))
 
     def test_partial_gauge_without_a_claim_is_a_normal_visit(self):
@@ -259,7 +287,104 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         self.packs([0], lit=False)
         self.assertTrue(self.feature._run_claim_cycle())
         self.feature._dump.assert_not_called()
-        self.assertEqual(self.feature._check_interval(), 900)
+        self.assertTrue(self.feature._last_visit_ok)
+
+
+class FreebieGaugeWatcherTests(unittest.TestCase):
+    """Passive trigger: the shop-button gauge on the Stars worker's mine frames."""
+    def setUp(self):
+        import cv2
+        import types as _types
+        from unittest.mock import Mock
+        action_results.FreebieResultTests.setUp(self)
+        self.state.freebies_enabled = True
+        self.feature._visit_requested = False
+        self.feature._wake_evt.clear()
+        self.feature._stop_evt.clear()
+        self.feature._gauge_failures = 0
+        self.feature._gauge_fail_log_ts = 0.0
+        self.frame = lambda name: cv2.imread(str(ROOT / f"tests/data/freebies/{name}.png"))
+        self.w = load_module("watchers_freebie_under_test", "features/watchers.py")
+        self.w.state, self.w.bot_log = _types.SimpleNamespace(), Mock()
+        import features
+        patcher = patch.dict(sys.modules, {"features.watchers": self.w})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        attr = patch.object(features, "watchers", self.w, create=True)
+        attr.start()
+        self.addCleanup(attr.stop)
+
+    def packs(self, banked, lit=None):
+        action_results.FreebieResultTests.packs(self, banked, lit)
+
+    def test_real_frames_full_gauge_hits_partial_does_not(self):
+        self.assertIn("100%", self.feature.gauge_detect(self.frame("mine_gauge_full"), None, 0))
+        self.assertIsNone(self.feature.gauge_detect(self.frame("mine_gauge_partial"), None, 0))
+        self.assertIsNone(self.feature.gauge_detect(self.frame("mine_gauge_empty"), None, 0))
+
+    def test_triggers_at_the_threshold_not_below(self):
+        for fill, hit in ((0.74, False), (0.75, True), (1.0, True)):
+            with self.subTest(fill=fill):
+                self.feature.shop_fill = lambda img, f=fill: f
+                self.assertEqual(bool(self.feature.gauge_detect(object(), None, 0)), hit)
+
+    def test_full_gauge_logs_an_error_once_per_episode_and_counts_it(self):
+        self.state.freebies_gauge_full_count = 0
+        self.feature._gauge_full_episode = False
+
+        def errors():
+            return [c.args for c in self.feature.bot_log.call_args_list if "ERROR gauge full" in c.args[0]]
+        for fill in (0.97, 0.98, 1.0, 1.0):           # one episode
+            self.feature.shop_fill = lambda img, f=fill: f
+            self.assertTrue(self.feature.gauge_detect(object(), None, 0))
+        self.assertEqual(len(errors()), 1)
+        self.assertEqual(errors()[0][1], "FULL")
+        self.assertIn("possible overflow", errors()[0][0])
+        self.assertEqual(self.state.freebies_gauge_full_count, 1)
+        for fill in (0.2, 1.0):                       # drops after a claim, fills again: new episode
+            self.feature.shop_fill = lambda img, f=fill: f
+            self.feature.gauge_detect(object(), None, 0)
+        self.assertEqual(len(errors()), 2)
+        self.assertEqual(self.state.freebies_gauge_full_count, 2)
+        self.feature._gauge_full_episode = False
+        self.feature.shop_fill = lambda img: None     # unreadable does not end or start an episode
+        self.feature.gauge_detect(object(), None, 0)
+        self.assertEqual(self.state.freebies_gauge_full_count, 2)
+
+    def test_disabled_freebies_never_hit(self):
+        self.state.freebies_enabled = False
+        self.assertIsNone(self.feature.gauge_detect(self.frame("mine_gauge_full"), None, 0))
+
+    def test_unreadable_gauge_is_counted_and_logged_rate_limited(self):
+        for now in (1000.0, 1010.0, 1020.0):
+            self.assertIsNone(self.feature.gauge_detect(object(), None, now))
+        self.assertIsNone(self.feature.gauge_detect(object(), None, 1700.0))
+        logs = [c.args[0] for c in self.feature.bot_log.call_args_list if "gauge unreadable" in c.args[0]]
+        self.assertEqual(len(logs), 2)
+        self.assertIn("on 1 mine frame(s)", logs[0])
+        self.assertIn("on 3 mine frame(s)", logs[1])
+
+    def test_watcher_requests_a_visit_once_per_cooldown_and_only_on_the_mine(self):
+        self.feature.register_watcher()
+        watcher = self.w.get("freebie_gauge")
+        self.assertEqual((watcher.every_s, watcher.cooldown_s, watcher.needs_mine), (30, 300, True))
+        full = self.frame("mine_gauge_full")
+        self.w.tick(full, None, now=1000.0, on_mine=False)
+        self.assertFalse(self.feature._visit_requested)
+        self.w.tick(full, None, now=1000.0, on_mine=True)
+        self.assertTrue(self.feature._visit_requested)
+        self.assertTrue(self.feature._wake_evt.is_set())
+        self.feature._visit_requested = False
+        self.w.tick(full, None, now=1030.0, on_mine=True)     # hit again, inside the cooldown
+        self.assertFalse(self.feature._visit_requested)
+        self.w.tick(full, None, now=1300.0, on_mine=True)     # gauge still full after 300 s: ask again
+        self.assertTrue(self.feature._visit_requested)
+
+    def test_partial_gauge_never_requests(self):
+        self.feature.register_watcher()
+        for now in (1000.0, 1030.0, 1400.0):
+            self.w.tick(self.frame("mine_gauge_partial"), None, now=now, on_mine=True)
+        self.assertFalse(self.feature._visit_requested)
 
 
 class FreebieStoreFrameTests(unittest.TestCase):
