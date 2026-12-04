@@ -29,6 +29,7 @@ import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.scroll import scroll
+from core import stuck_guard
 from core.tapper import tap
 from core.vision import find_template
 
@@ -69,6 +70,7 @@ def _fresh():
 
 def _tap(x, y, what):
     _log(f"[SKILL_TREE] tap {what} at ({int(x)},{int(y)})")
+    stuck_guard.name_next(f"skill_tree:{what}")
     if not tap(int(x), int(y), jitter=2):
         raise Abort(f"tap failed: {what}")
 

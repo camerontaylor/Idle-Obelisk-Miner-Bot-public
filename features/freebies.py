@@ -28,6 +28,7 @@ import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.vision import find_template
+from core import stuck_guard
 from core.tapper import tap
 from core.scroll import scroll_up, scroll_down
 from core.game_state import is_game_running
@@ -92,6 +93,7 @@ def _find(img, template, roi, threshold=None):
 def _click_with_log(cx: int, cy: int, what: str):
     j = int(getattr(s, "FREEBIES_TAP_JITTER_PX", 4))
     _log(f"[FREEBIES] tap {what} at ({cx},{cy}) jitter=+/-{j}px")
+    stuck_guard.name_next(f"freebies:{what}")
     ok = tap(cx, cy, jitter=j)
     if not ok:
         _log(f"[FREEBIES] tap failed: {what} at ({cx},{cy})")

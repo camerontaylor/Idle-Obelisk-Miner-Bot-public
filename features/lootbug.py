@@ -43,6 +43,7 @@ from config.settings import BASE_DIR
 from core.file_logger import bot_log
 from core.screen_cache import get_screen, get_cached_screen
 from core.vision import find_template
+from core import stuck_guard
 from core.tapper import tap
 from core.game_state import is_game_running
 
@@ -118,6 +119,7 @@ def _click(cx: int, cy: int, what: str):
     j = int(getattr(s, "LOOTBUG_TAP_JITTER_PX", 4))
     _log(f"[LOOTBUG] tap {what} at ({cx},{cy}) jitter=+/-{j}px",
          "LOOTBUG_LOG_LEVEL_CLICK")
+    stuck_guard.name_next(f"lootbug:{what}")
     ok = tap(cx, cy, jitter=j)
     if not ok:
         _log(f"[LOOTBUG] tap failed: {what} at ({cx},{cy})", "LOOTBUG_LOG_LEVEL_CLICK")

@@ -29,7 +29,7 @@ import random
 import threading
 import time
 
-from core import flight_recorder
+from core import flight_recorder, stuck_guard
 from core.adb_helper import adb
 import config.settings as s
 
@@ -85,13 +85,18 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     return ("tap", tx, ty)
 
 
-def tap(x: int, y: int, jitter: int = None, hold_ms: int = None) -> bool:
-    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms."""
+def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = None) -> bool:
+    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms.
+
+    `name` (template, button or feature label) identifies the target for the
+    stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
+    position there."""
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms))
-        return True
     except Exception:
         return False
+    stuck_guard.note_tap(x, y, name)
+    return True
 
 
 def path(points, jitter: int = 4) -> bool:

@@ -10,6 +10,46 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-05
+
+### Stuck guard (experiment branch `exp/stuck-guard`, not deployed)
+- Problem: nothing noticed a click loop (the same button tapped with no
+  effect) or a bot that sat off the mine for minutes; such runs only
+  showed up later in the log.
+- `core/stuck_guard.py` after AzurLaneAutoScript's click record and stuck
+  timer: `same_target`, `click_loop` (12 of the last 15 taps, or 6+6),
+  `step_loop`, `step_abort_loop` and `no_progress` (see RELIABILITY.md
+  "Stuck Guard"). `core.tapper.tap(name=...)`; workflow click/tap steps,
+  buy_rows, the feature tap helpers (founders, freebies, lootbug, items,
+  smart_craft, skill_tree) and floors buttons are named. Frame signatures
+  come from `screen_cache.capture_screen`. Explicit exclusions for star
+  taps, Grainbow, event collection, farm pulses, hold-and-wiggle and a
+  step's own repeats. Settings section **Stuck Guard**, mode `observe`
+  (log + incident bundle once per reason per 10 min); `act` aborts the
+  running workflow and runs `ui_nav.back_to_mine`. `tools/stuck_replay.py`
+  replays a bot.log through the detectors.
+- Live log replay (saturn bot.log.3..bot.log, 2026-12-04 14:05 to
+  12-05 00:07, about 10 h; the rotation keeps no more): 0 responses with
+  the defaults. 3,104 counted taps; 5,518 excluded (event 4,733, step
+  repeats 629, stars 129, Grainbow 27). Margins: the busiest click history
+  held 5 of 15 for one name (fire_all_bomb) and 5+2 for two (12 and 6+6
+  needed); before completed runs cleared the history, close_menu+main_menu
+  reached 5+5. One unverified `same_target` candidate (fire_all_bomb 6
+  times in 60 s; frames unknown). bomb_gem_chain step 2 aborted 3 times in
+  10 h (fires at `STEP_FAILS` 2). Mine evidence never paused for more than
+  64 s. Lower thresholds tried: `REPEAT_TAPS` 4 + `LOOP_TAPS` 8 gave 122
+  unverified candidates and no loop; `NO_PROGRESS_MIN` 1 gave nothing.
+- Verified: full Python suite (689 tests) and every `node --test` file;
+  new `tests/test_stuck_guard.py` (synthetic tap/frame/step sequences,
+  every exclusion, tapper naming, observe/act responses, workflow abort and
+  recovery, monitor recovery, settings, log replay parser). Mine frame
+  signatures measured on 600 consecutive `temp/catch_debug` pairs: max cell
+  diff median 52, 5th percentile 3, so a single quiet mine pair can look
+  static; same_target therefore needs every frame of the window below 12.
+- Unverified: not run against the live game. The "screen unchanged"
+  threshold on real stuck menus, the HUD check's behaviour under popups,
+  and act-mode recovery are untested in game.
+
 ## 2026-12-04
 
 ### Morning report (branch `exp/morning-report`, experiment branch, not deployed)

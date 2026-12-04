@@ -52,6 +52,7 @@ from core.file_logger import bot_log
 from core.game_state import is_game_running
 from core.image_io import read_image
 from core.screen_cache import get_cached_screen, get_screen
+from core import stuck_guard
 from core.tapper import tap
 from core.vision import find_template
 
@@ -244,6 +245,7 @@ def _find(gray, template, roi, threshold=0.85):
 
 def _tap(x, y, what):
     bot_log(f"[ITEMS] tap {what} at ({int(x)},{int(y)})", "TXT")
+    stuck_guard.name_next(f"items:{what}")
     if not tap(int(x), int(y), jitter=3):
         raise _Abort(f"tap failed: {what}")
 

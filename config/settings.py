@@ -384,6 +384,22 @@ FLIGHT_RECORDER_MAX_MB = 24.0            # ... and at most this much PNG data
 FLIGHT_RECORDER_AUTO_DUMP = True         # write a bundle when a workflow step aborts the workflow
 FLIGHT_RECORDER_INCIDENTS_KEEP = 20      # oldest bundles beyond this are deleted
 
+# ========= Stuck guard (core/stuck_guard.py, experiment) =========
+# Click-loop and stuck detection after AzurLaneAutoScript. "observe" logs
+# [STUCK] and writes an incident bundle once per reason per 10 min; "act"
+# also aborts the running workflow and returns to the mine
+# (features/ui_nav.back_to_mine, never blind taps); "off" disables it.
+STUCK_GUARD_MODE = "observe"
+STUCK_GUARD_REPEAT_TAPS = 6              # same named target tapped this often ...
+STUCK_GUARD_REPEAT_WINDOW_S = 60.0       # ... within this window ...
+STUCK_GUARD_SAME_DIFF = 12.0             # ... while no 18x32 signature cell changed by this much (0-255)
+STUCK_GUARD_LOOP_TAPS = 12               # ALAS: of the last 15 counted taps, one name this often (or two names half of it each)
+STUCK_GUARD_LOOP_WINDOW_S = 180.0        # ... counting only taps this recent
+STUCK_GUARD_STEP_REPEATS = 30            # one workflow step entered this often within 60 s
+STUCK_GUARD_STEP_FAILS = 3               # one step aborting its workflow this often ...
+STUCK_GUARD_STEP_WINDOW_S = 900.0        # ... within this window
+STUCK_GUARD_NO_PROGRESS_MIN = 5.0        # automation on and no mine HUD (or worked menu) for this long
+
 # ========= Notices feature =========
 from config.notice_defaults import NOTICE_DEFAULTS
 globals().update(NOTICE_DEFAULTS)

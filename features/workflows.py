@@ -38,6 +38,7 @@ from core.screen_cache import get_screen
 from core.vision import find_template
 from core.rotation_cache import find_template_rotating
 from core.tapper import tap
+from core import stuck_guard
 from core.scroll import scroll
 from core.game_state import is_game_running
 
@@ -130,6 +131,16 @@ def _wf_count(step: dict) -> tuple:
     return count, interval
 
 
+def _step_tap(i, x, y, **kwargs) -> bool:
+    """Tap number `i` of a step's declared count/clicks. Only the first one
+    counts for the stuck guard: the repeats are the step's design (scope
+    "step_repeat", core/stuck_guard.EXCLUDED_SCOPES)."""
+    if i == 0:
+        return tap(x, y, **kwargs)
+    with stuck_guard.scope("step_repeat"):
+        return tap(x, y, **kwargs)
+
+
 def _step_tap_roi(step: dict, wf: dict) -> bool:
     roi = step.get("roi") or [0, 0, 0, 0]
     x1, y1, x2, y2 = int(roi[0]), int(roi[1]), int(roi[2]), int(roi[3])
@@ -147,7 +158,7 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
         cx = random.randint(x1, x2)
         cy = random.randint(y1, y2)
         _log_step(f"[WF] tap_roi roi=({x1},{y1},{x2},{y2}) -> ({cx},{cy}) jitter=+/-{j}px{cnote if i == 0 else ''}", wf)
-        if not tap(cx, cy, jitter=j):
+        if not _step_tap(i, cx, cy, jitter=j, name=f"tap_roi({x1},{y1},{x2},{y2})"):
             _log_step("[WF] tap_roi tap failed", wf)
             return False
     return True
@@ -168,7 +179,7 @@ def _step_tap_xy(step: dict, wf: dict) -> bool:
             _interruptible_sleep(interval)
             if _cancel_evt.is_set() or _stop_evt.is_set():
                 return False
-        if not tap(x, y, jitter=j, hold_ms=hold_ms):
+        if not _step_tap(i, x, y, jitter=j, hold_ms=hold_ms, name=f"tap_xy({x},{y})"):
             _log_step("[WF] tap_xy tap failed", wf)
             return False
     return True
@@ -286,7 +297,7 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             _interruptible_sleep(click_interval)
             if _cancel_evt.is_set() or _stop_evt.is_set():
                 return False
-        if not tap(cx, cy, jitter=j, hold_ms=hold_ms):
+        if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
             _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
             return False
     if step.get("verify_selected"):
@@ -413,7 +424,7 @@ def _step_click_rotating(step: dict, wf: dict) -> bool:
             _interruptible_sleep(click_interval)
             if _cancel_evt.is_set() or _stop_evt.is_set():
                 return False
-        if not tap(cx, cy, jitter=j, hold_ms=hold_ms):
+        if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
             _log_step(f"[WF] click_rotating '{tpl_name}' tap failed", wf)
             return False
     return True
@@ -1328,7 +1339,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             if state_ == "lit" and row_taps < max_taps:
                 _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
                 x, y = _lit_buttons(img, (bx1, cy - 60, bx2, cy + 60), min_red)[0]
-                if tap(x, y, jitter=4):
+                if tap(x, y, jitter=4, name=f"buy_rows:{name}"):
                     taps += 1
                 row_taps += 1
                 _interruptible_sleep(wait_s)
@@ -1564,6 +1575,17 @@ def _incident(slug, idx, stype, detail):
         pass
 
 
+def _stuck_abort(slug, wf, idx, reason):
+    """Stuck guard act mode (core/stuck_guard.py): abort before step `idx`
+    and close what is open until the mine shows (never blind taps)."""
+    _log(f"[WF:{slug}] stuck guard: {reason} -> abort before step {idx}, back to the mine", wf)
+    try:
+        screen, tap_, sleep = _game_io()
+        stuck_guard.recover(screen, tap_, sleep, log=lambda m: _log_step(m, wf))
+    except Exception as exc:
+        _log(f"[WF:{slug}] stuck guard recovery failed: {type(exc).__name__}: {exc}", wf)
+
+
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
     """Execute a list of steps. Handles the 'if' block-step inline.
     last_ok_ref is a single-element list used as a mutable reference to the
@@ -1629,14 +1651,23 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             _log_step(f"[WF:{slug}] unknown step type '{stype}' -> skip", wf)
             continue
 
+        stuck_reason = stuck_guard.take_abort(slug)
+        if stuck_reason:
+            _stuck_abort(slug, wf, idx, stuck_reason)
+            return "error"
         global _last_click_template_missed
         _last_click_template_missed = False
+        step_key = f"{depth}.{idx}"
+        stuck_guard.note_step(slug, step_key, stype)
         try:
-            ok = executor(step, wf)
+            with stuck_guard.scope(stype):
+                ok = executor(step, wf)
         except Exception as exc:
+            stuck_guard.note_step_end(slug, step_key, stype, False)
             _log_step(f"[WF:{slug}] step {idx} ({stype}) failed: {type(exc).__name__}: {exc}", wf)
             _incident(slug, idx, stype, f"exception {type(exc).__name__}: {exc}")
             return "error"
+        stuck_guard.note_step_end(slug, step_key, stype, bool(ok))
         if _cancel_evt.is_set() or _stop_evt.is_set():
             return "cancelled"
 
@@ -1699,6 +1730,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
         result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "ok":
             _log(f"[WF:{slug}] completed", wf)
+            stuck_guard.workflow_done(slug)
         return result
     finally:
         with state.workflows_lock:

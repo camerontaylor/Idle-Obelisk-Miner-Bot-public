@@ -16,6 +16,7 @@ import config.settings as s
 from core.file_logger import bot_log
 from core.screen_cache import get_screen, get_cached_screen
 from core.vision import find_template
+from core import stuck_guard
 from core.tapper import tap
 from core.game_state import is_game_running
 
@@ -56,6 +57,7 @@ def _click(cx: int, cy: int, what: str):
     j = int(getattr(s, "FOUNDERS_TAP_JITTER_PX", 4))
     _log(f"[FOUNDERS] tap {what} at ({cx},{cy}) jitter=+/-{j}px",
          "FOUNDERS_LOG_LEVEL_CLICK")
+    stuck_guard.name_next(f"founders:{what}")
     ok = tap(cx, cy, jitter=j)
     if not ok:
         _log(f"[FOUNDERS] tap failed: {what} at ({cx},{cy})", "FOUNDERS_LOG_LEVEL_CLICK")

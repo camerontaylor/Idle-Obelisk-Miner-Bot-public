@@ -42,6 +42,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from core import stuck_guard
 from core.file_logger import bot_log
 from core.vision import find_template
 from features import bomb_policy as bp
@@ -393,6 +394,13 @@ def _paused_rainbow_now(screen, sleep, frozen_px):
 
 GRAINBOW_MAX_S = 60.0       # destruction loop limit, then the pause mode goes off
 AF_BUTTON = (120, 1073)     # auto-fire Auto / Stop (same spot)
+
+# Names for the stuck guard (core/stuck_guard.py): these helpers tap fixed
+# points positionally through a caller's tap(x, y).
+stuck_guard.register_points({PANEL_BUTTON: "floors:panel_button", PANEL_CLOSE: "floors:panel_close",
+                             WORLD1_TAB: "floors:world1_tab", WORLD2_TAB: "floors:world2_tab",
+                             AF_BUTTON: "floors:autofire_button",
+                             **{xy: f"floors:select_{name}" for name, xy in AF_BOMBS.items()}})
 
 
 def _rainbow_gone(screen):
@@ -791,7 +799,13 @@ def farm_pulse(screen, tap, sleep, log, farming, force=False):
     auto-fire on for FARM_PULSE_ON_S each (the slot follows the selected
     bomb while auto-fire is off). `force` fires now (Grainbow: a paused
     Golden Rainbow floor); `farming` is only used in the log. Returns a
-    short result."""
+    short result. Its repeated auto-fire toggles are excluded from the
+    stuck guard's counts (scope "farm_pulse")."""
+    with stuck_guard.scope("farm_pulse"):
+        return _farm_pulse(screen, tap, sleep, log, farming, force)
+
+
+def _farm_pulse(screen, tap, sleep, log, farming, force):
     global _applied, _last_pulse
     img = screen()
     if img is None:

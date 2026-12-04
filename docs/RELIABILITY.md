@@ -104,6 +104,56 @@ dashboard exposes `pending`, `applied` or `error`, including an error message;
 logs distinguish the request from completion. **General settings still require
 a process restart.**
 
+## Stuck Guard (experiment, branch `exp/stuck-guard`)
+
+`core/stuck_guard.py` adapts AzurLaneAutoScript's click record and stuck
+timer (`module/device/device.py`: 12 clicks on one button or 6 each on two
+of the last 15 raise `GameTooManyClickError`; a timer on awaited buttons
+raises `GameStuckError`). Settings section **Stuck Guard**
+(`STUCK_GUARD_*`, restart required), mode `observe` by default.
+
+Inputs, all without ADB: `core.tapper.tap` reports each sent tap with a
+name (a workflow template or `tap_xy(x,y)`/`buy_rows:<row>`, a feature label
+such as `lootbug:<what>` set with `stuck_guard.name_next`, a registered
+`features/floors.py` button, else `<scope>@x,y` on a 60 px grid). The scope
+is the workflow step type (`with stuck_guard.scope(stype)` around each step)
+or the worker thread name. `screen_cache.capture_screen` hands every decoded
+capture; only an 18x32 grey signature is kept. Workflows report each step,
+each step failure and each completed run.
+
+| Rule | Default | Fires when |
+| --- | --- | --- |
+| `same_target` | 6 taps / 60 s, cell diff < 12 | one name tapped that often while every frame after the first tap differs from the last frame before it by less than 12 grey levels in every signature cell. Without such frames the rule does not fire. |
+| `click_loop` | 12 / last 15 taps, 180 s | ALAS's rule: one name 12 times, or two names 6 each. A workflow that completes removes its taps from the history (ALAS clears its record once a page is reached). |
+| `step_loop` | 30 entries / 60 s | one workflow step (slug, depth, index, type) entered that often. |
+| `step_abort_loop` | 3 aborts / 15 min | one workflow step aborted its workflow that often. |
+| `no_progress` | 5 min | Auto WF on, not paused, game running, and the monitor (every 15 s, newest cached frame, `ui_nav.where`) saw neither the mine HUD nor a known menu while the action lock was held. |
+
+Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
+the star catcher's passive taps, `catch_moving`, Grainbow holds and auto-fire
+toggles (`grainbow`), event collection holds and paths (`event_collect`),
+`floors.farm_pulse` (also inside `exp_autofire`/`target_upgrade`),
+`hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
+(`step_repeat`, e.g. craft_and_buy's `tap_xy` count=20) and the guard's own
+recovery taps.
+
+Response, once per reason per 10 min and only in a running bot: a
+`[STUCK] <reason>: <detail>` line and a flight recorder incident bundle
+(`stuck_<reason>`; an automatic bundle with the recorder on, otherwise a
+state + log-tail bundle). Mode `act` also asks the running workflow to stop
+at its next step boundary: it returns "error" after `ui_nav.back_to_mine`,
+which re-checks the screen after each tap and never taps an unknown screen.
+A `no_progress` with no workflow running is recovered by the monitor under
+the action lock (it checks "Pause after current" first and skips when the
+lock is busy). Click loops from feature workers outside workflows are only
+logged.
+
+`tools/stuck_replay.py bot.log.3 bot.log.2 bot.log.1 bot.log` replays a
+log through the same detectors (read-only). A log has no frames, so
+`same_target` is listed as unverified candidates; unlogged taps (floors,
+targets, ui_nav) are missing; `no_progress` uses level scans, floor banners
+and star catches as mine evidence. Tests: `tests/test_stuck_guard.py`.
+
 ## Access from Multiple Devices on the Home Network
 
 The server continues to bind to `0.0.0.0:6001`. Phones, tablets and other

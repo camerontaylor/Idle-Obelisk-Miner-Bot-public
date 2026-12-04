@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 import config.settings as s
-from core import flight_recorder
+from core import flight_recorder, stuck_guard
 from core.adb_helper import adb, get_active_device
 from core.file_logger import bot_log
 
@@ -251,6 +251,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 os.replace(staging, path)
                 h, w = img.shape[:2]
                 flight_recorder.note_frame(slot, data, w, h)
+                stuck_guard.note_frame(img)
                 _log(f"{context} phase=complete size={w}x{h} bytes={len(data)} "
                      f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
             except Exception as exc:

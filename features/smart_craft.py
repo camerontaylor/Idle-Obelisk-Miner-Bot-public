@@ -49,6 +49,7 @@ from core.game_state import is_game_running
 from core.image_io import read_image
 from core.screen_cache import get_screen
 from core.scroll import scroll
+from core import stuck_guard
 from core.tapper import tap
 from core.vision import find_template
 
@@ -366,6 +367,7 @@ def _button(gray, template, roi):
 
 def _tap(x, y, what):
     bot_log(f"[SMART_CRAFT] tap {what} at ({int(x)},{int(y)})", "TXT")  # file only: reconstructable taps
+    stuck_guard.name_next(f"smart_craft:{what}")
     if not tap(int(x), int(y), jitter=int(getattr(s, "SMART_CRAFT_TAP_JITTER_PX", 3))):
         raise _Abort(f"tap failed: {what}")
 
