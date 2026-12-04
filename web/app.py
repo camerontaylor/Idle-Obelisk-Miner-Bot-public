@@ -112,7 +112,7 @@ def api_report():
     try:
         from features import report
         hours = request.args.get("hours", default=report.DEFAULT_HOURS, type=float)
-        return jsonify(report.build_report(hours))
+        return jsonify(report.cached_report(hours))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

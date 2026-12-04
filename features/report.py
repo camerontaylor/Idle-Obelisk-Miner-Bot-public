@@ -18,6 +18,7 @@ import csv
 import json
 import os
 import re
+import threading
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -583,3 +584,32 @@ def render_markdown(rep):
     o += [f"- Restarts: {rs['count']}" + (" at " + ", ".join(rs["at"][-4:]) if rs["count"] else "")
           + f"; pauses {rs['pauses'].get('paused', 0)}, resumes {rs['pauses'].get('resumed', 0)}"]
     return "\n".join(o) + "\n"
+
+
+# ------------------------------------------------------------ cached entry point
+
+CACHE_TTL_S = 60.0
+_cache = {}                 # hours -> (built_at, report)
+_cache_lock = threading.Lock()
+
+
+def cached_report(hours=DEFAULT_HOURS, ttl=CACHE_TTL_S, **kwargs):
+    """build_report with a per-`hours` cache for the dashboard. The lock is
+    held while building, so concurrent requests share one parse of the logs
+    instead of each competing with the star catcher for the GIL."""
+    try:
+        key = round(min(max(float(hours), 0.05), MAX_HOURS), 2)
+    except (TypeError, ValueError):
+        key = DEFAULT_HOURS
+    if key != key:
+        key = DEFAULT_HOURS
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < ttl and not kwargs:
+            return hit[1]
+        rep = build_report(key, **kwargs)
+        if not kwargs:
+            if len(_cache) > 16:
+                _cache.clear()
+            _cache[key] = (time.monotonic(), rep)
+        return rep

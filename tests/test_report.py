@@ -130,6 +130,33 @@ class ReportTest(unittest.TestCase):
             self.assertIn(head, md)
         json.dumps(r)
 
+    def test_cached_report_ttl_and_concurrency(self):
+        import threading
+        from unittest import mock
+        report._cache.clear()
+        calls = []
+
+        def fake(hours, **kw):
+            calls.append(hours)
+            import time as _t
+            _t.sleep(0.05)
+            return {"hours": hours}
+
+        with mock.patch.object(report, "build_report", fake):
+            out = []
+            threads = [threading.Thread(target=lambda: out.append(report.cached_report(6))) for _ in range(5)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(len(calls), 1)               # one build shared by all requests
+            self.assertEqual(len(out), 5)
+            report.cached_report(8)                        # another hours value builds separately
+            self.assertEqual(len(calls), 2)
+            report.cached_report(6, ttl=0)                 # expired entry rebuilds
+            self.assertEqual(len(calls), 3)
+        report._cache.clear()
+
     def test_cli_reads_base_dir(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
         try:
