@@ -283,13 +283,10 @@ class GrainbowHuntTest(unittest.TestCase):
                     mock.patch.object(catcher, "rainbow_lasting", return_value=30.0):
                 self.assertFalse(star_catcher.grainbow_check())
             with mock.patch.object(star_catcher.drone_pause, "_last_mode", "rainbow"):
-                with mock.patch.object(catcher, "rainbow_lasting", return_value=1.0):
-                    self.assertTrue(star_catcher.grainbow_check())      # star taps wait
-                    self.assertEqual(queued, [])
-                with mock.patch.object(catcher, "rainbow_lasting", return_value=5.0):
-                    self.assertTrue(star_catcher.grainbow_check())
+                with mock.patch.object(catcher, "rainbow_lasting", return_value=0.0):
+                    self.assertTrue(star_catcher.grainbow_check())      # first check: act at once
         self.assertEqual(len(queued), 1)
-        self.assertIn("rainbow for 5s", queued[0])
+        self.assertIn("rainbow, motion", queued[0])
         with mock.patch.object(catcher, "_last", (self.frames("paused"), [0, 0, 0])), \
                 mock.patch.object(star_catcher.drone_pause, "_last_mode", "grainbow"), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.5), \

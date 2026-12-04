@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: act on the first rainbow check (22:25)
+- Owner: if a lasting rainbow can be detected, a rainbow can; with the pause
+  mode set, act at once. The Stars worker now queues the run on the first
+  check (every 2 s, 3 frames) whose frames are all rainbow while a pause
+  mode is set (was: frozen, or rainbow for 4 s). Reaction about 2-3 s.
+
 ### Star chasing, Virtual zone first (22:15)
 - Owner: switch to star chasing; star priority Virtual zone first (its veins
   feed Gild 3), otherwise the highest. floor_manager star_floor: mode

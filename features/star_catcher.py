@@ -60,7 +60,6 @@ def _frame():
 
 
 GRAINBOW_EVERY_S = 5.0    # a rainbow floor can respawn rainbow sets (22:00 floor 27): about one run apart
-GRAINBOW_RAINBOW_S = 4.0   # a rainbow this long with a pause mode set = paused
 _grainbow_ts = 0.0
 _frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
 
@@ -79,11 +78,11 @@ def _grainbow(reason):
 
 def grainbow_check() -> bool:
     """Owner 2026-12-04: react to the pause, not to the floor. While a drone
-    pause mode is set, a rainbow floor that is frozen, or that simply stays
-    GRAINBOW_RAINBOW_S (snow, lootbugs, moving backgrounds keep a paused
-    floor moving), queues the Grainbow run; destroying the ores of a paused
-    floor is never unwanted. True while such a rainbow shows (the star taps
-    then wait: any tap on the mine ends the pause before the marks)."""
+    pause mode is set, a check whose frames are all rainbow queues the
+    Grainbow run at once (destroying the ores of a paused floor is never
+    unwanted; the run re-checks on fresh frames). True while such a rainbow
+    shows (the star taps then wait: any tap on the mine ends the pause
+    before the marks)."""
     global _frozen_checks
     try:
         if drone_pause._last_mode in (None, "off"):
@@ -97,10 +96,11 @@ def grainbow_check() -> bool:
     if motion is None:   # no rainbow in the last frames
         _frozen_checks = 0
         return False
-    if frozen or lasting >= GRAINBOW_RAINBOW_S:
-        _frozen_checks += 1
-        why = f"frozen (motion {motion} px)" if frozen else f"rainbow for {lasting:.0f}s (motion {motion} px)"
-        _grainbow(f"rainbow floor {why}, pause mode {drone_pause._last_mode}")
+    # Owner 2026-12-04 22:25: with a pause mode set, a rainbow in every frame
+    # of a check is reason enough - act at once (was: frozen, or 4 s).
+    _frozen_checks += 1
+    why = f"frozen (motion {motion} px)" if frozen else f"rainbow, motion {motion} px, {lasting:.0f}s"
+    _grainbow(f"rainbow floor {why}, pause mode {drone_pause._last_mode}")
     return True
 
 
