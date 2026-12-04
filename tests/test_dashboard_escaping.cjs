@@ -56,3 +56,39 @@ test('settings strings cannot introduce attributes and roundtrip literal quotes'
   assert.equal(decode(html.match(/ value="([^"]*)"/)[1]),ctx.value);
   assert.doesNotMatch(html,/" autofocus/);
 });
+
+test('registry sections render from the schema: select, unit, hint and note',()=>{
+  const ctx=context();
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/,''),ctx);
+  ctx.schema={bombs:{label:'Bomb Stock',note:'<b>note</b>',fields:[
+    {key:'BOMB_EXCESS',kind:'int',min:1,max:100000,hint:'charge "count"',unit:'ch'},
+    {key:'BOMB_FLAG',kind:'bool',hint:'flag'},
+    {key:'BOMB_MODE',kind:'choice',choices:['a','b'],hint:'mode'}]}};
+  vm.runInContext('settingsSchema=schema;renderSettings({bombs:{BOMB_EXCESS:5,BOMB_FLAG:false,BOMB_MODE:"b"}})',ctx);
+  const html=ctx.container.innerHTML;
+  assert.match(html,/Bomb Stock/);
+  assert.match(html,/<b>note<\/b>/);
+  assert.match(html,/<select class="cfg-val" id="cfg-bombs-BOMB_MODE"[^>]*data-key="BOMB_MODE"><option value="a">a<\/option><option value="b" selected>b<\/option>/);
+  assert.match(html,/\[1\.\.100000\]/);
+  assert.match(html,/charge &quot;count&quot;/);
+  assert.match(html,/<span class="cfg-unit">ch<\/span>/);
+});
+
+test('inspector summary describes found, below-threshold and failed runs',()=>{
+  const ctx=context();
+  ctx.document.getElementById=()=>null;
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-inspector.js'),'utf8');
+  vm.runInContext(source,ctx);
+  const detail={found:true,score:0.91234,threshold:0.8,roi:[0,0,9,9],
+    best:{x:1,y:2,w:3,h:4,cx:2,cy:4},second:{score:0.5,x:7,y:8}};
+  ctx.body={source:'game_scr.png',detail};
+  const text=vm.runInContext('inspectorSummary(body)',ctx);
+  assert.match(text,/FOUND - score 0\.9123/);
+  assert.match(text,/centre 2,4/);
+  assert.match(text,/2nd 0\.5000 at 7,8/);
+  ctx.body={source:'x',detail:{reason:'roi_too_small'}};
+  assert.match(vm.runInContext('inspectorSummary(body)',ctx),/roi too small/);
+  ctx.body={source:'x',detail:{...detail,found:false}};
+  assert.match(vm.runInContext('inspectorSummary(body)',ctx),/below threshold/);
+});

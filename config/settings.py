@@ -209,36 +209,12 @@ STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three fra
 STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent input this soon before the frames
 
 # --- Bomb stock (owner 2026-12-04) ------------------------------------------------
-# One "we have excess" charge count for every rule that spends a stock down:
-# the bomb rotation fires Basic/Infinity/Chain above it (bomb_count_gt without
-# a value), Plenty/Transmuter go on auto-fire for contracts from it
-# (exp_autofire resource_min "excess"), and the Exp Bomb fires on any floor
-# from it (tier "excess:1"). Auto-fire stays on until BOMB_EXCESS - RANGE.
-BOMB_EXCESS = 1050
-BOMB_EXCESS_RANGE = 100
-# The rotation's extra Fire All of Basic / Mega / Infinity / Chain above
-# BOMB_EXCESS (owner 2026-12-04: off, on deep clears their damage matters more
-# spread out than dumped at once).
-BOMB_EXCESS_CLEAR = False
-# Destructive auto-fire (owner 2026-12-04): from this floor resource bombs
-# are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
-# and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
-BOMB_DESTRUCT_FLOOR = 60
-BOMB_DESTRUCT_MIN = 50
-# Grainbow hunting (owner 2026-12-04), active while the "Grainbow" workflow
-# is on: up to this floor auto-fire stays off (it cannot stop in time for a
-# Golden Rainbow floor) and the drone pause mode is set to
-# BOMB_GRAINBOW_PAUSE_MODE ("grainbow" or "rainbow"); a frozen rainbow floor
-# (at most BOMB_GRAINBOW_FROZEN_PX changed px between frames) gets one
-# Transmuter + one Plenty. Deeper, or with the workflow off: pause mode off.
-BOMB_GRAINBOW_MAX_FLOOR = 30
-BOMB_GRAINBOW_PAUSE_MODE = "grainbow"
-BOMB_GRAINBOW_FROZEN_PX = 150
-# While a target farms: True = the farm pulse (auto-fire on 0.6 s per bomb,
-# one charge each, every 50 s); False (owner 2026-12-04) = the Transmuter
-# (else Plenty) on plain auto-fire. A pulse belongs in a Grainbow workflow if
-# anywhere, and should then use the single Fire button.
-BOMB_FARM_PULSE = False
+# BOMB_* are declared in config/registry.py (default, limits, hint) and defined
+# here from it: BOMB_EXCESS, BOMB_EXCESS_RANGE, BOMB_EXCESS_CLEAR, BOMB_FARM_PULSE,
+# BOMB_DESTRUCT_FLOOR, BOMB_DESTRUCT_MIN, BOMB_GRAINBOW_MAX_FLOOR,
+# BOMB_GRAINBOW_PAUSE_MODE, BOMB_GRAINBOW_FROZEN_PX.
+from config import registry as _registry
+_registry.install_defaults(globals(), "bombs")
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps

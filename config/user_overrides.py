@@ -2,6 +2,7 @@
 import warnings
 from pathlib import Path
 
+from config import registry
 from config.validation import validate_settings
 from config.json_store import read_json
 
@@ -258,9 +259,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if key.startswith("ITEMS_"):
             settings_globals[key] = value
 
-    for key, value in overrides.get("bombs", {}).items():
-        if key.startswith("BOMB_"):
-            settings_globals[key] = value
+    registry.apply_overrides(overrides, settings_globals)  # migrated sections (bombs)
 
     for key, value in overrides.get("star_catcher", {}).items():
         if key.startswith("STAR_CATCHER_"):

@@ -8,6 +8,8 @@ import copy
 import re
 from pathlib import PurePosixPath
 
+from config import registry
+
 
 def _error(path, message):
     raise ValueError(f"{path}: {message}")
@@ -147,6 +149,20 @@ def _schema(**groups):
     return result
 
 
+def rule_for(setting):
+    """Validation rule for one registry Setting (same checkers as the hand-written rules)."""
+    if setting.kind == "bool":
+        return boolean
+    if setting.kind == "choice":
+        return choice(*setting.choices)
+    low = 0 if setting.min is None else setting.min
+    return number(low, setting.max, integer=setting.kind == "int")
+
+
+def registry_rules(section):
+    return {s.key: rule_for(s) for s in registry.for_section(section)}
+
+
 SETTINGS = {
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
@@ -183,14 +199,7 @@ SETTINGS = {
         roi="FOUNDERS_DETECT_ROI", relative_path="FOUNDERS_TEMPLATE", UNIT="FOUNDERS_MATCH_THRESHOLD",
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
-    "bombs": {"BOMB_EXCESS": number(1, 100000, integer=True),
-              "BOMB_EXCESS_RANGE": number(0, 100000, integer=True),
-              "BOMB_EXCESS_CLEAR": boolean, "BOMB_FARM_PULSE": boolean,
-              "BOMB_DESTRUCT_FLOOR": number(1, 100000, integer=True),
-              "BOMB_DESTRUCT_MIN": number(0, 100000, integer=True),
-              "BOMB_GRAINBOW_MAX_FLOOR": number(1, 100000, integer=True),
-              "BOMB_GRAINBOW_PAUSE_MODE": choice("grainbow", "rainbow", "golden"),
-              "BOMB_GRAINBOW_FROZEN_PX": number(0, 1000000, integer=True)},
+    "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,

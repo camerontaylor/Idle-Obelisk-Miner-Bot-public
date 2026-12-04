@@ -429,6 +429,74 @@ Pitfalls:
 - Offline scripts that call Smart Craft readers with the real settings must disable `_debug_dump` (`sc._debug_dump = lambda *a, **k: None`); otherwise they write into `temp/smart_craft_debug/` and rotate the real dumps out (happened 2026-11-24 13:13).
 - Workflow matching is grayscale; a step cannot tell a green toggle from a red one (a 1x/5x button matched both states at 0.95+).
 
+## Adding a setting
+
+Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
+`config/registry.py` need one row per setting; everything else is generated.
+Today only the `bombs` section (`BOMB_*`) is migrated.
+
+1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
+   to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
+   `choice`). A new section also needs a `Section(name, label, note)` in
+   `SECTIONS`. Order in the tuple is the dashboard and API key order.
+2. Nothing else. Generated from that row:
+   - the default in `config.settings` (`registry.install_defaults`),
+   - the rule in `config.validation.SETTINGS[section]` (`registry_rules`),
+   - override application in `config.user_overrides` (`registry.apply_overrides`),
+   - `/api/config/settings` defaults (`web.config_api.settings_defaults`),
+   - `GET /api/config/schema` and the dashboard form
+     (`dashboard-settings.js`: label, note, hint, unit, select for choices).
+3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
+   validation and API dicts for a migrated section.
+4. Check with `tests/test_registry.py`. Its golden file
+   `tests/golden/bombs_section.json` was captured from the hand-written code
+   before the migration and proves identical validation messages, API defaults
+   and override application for all BOMB keys. Regenerate it only for a
+   deliberate behavior change: `python -B tests/test_registry.py --write-golden`.
+
+Migrating another section (for example `floor_manager`):
+1. Capture a golden file from the current code first (copy the capture
+   functions in `tests/test_registry.py` for the new keys).
+2. Move the rows into `registry.SETTINGS` with the same order, bounds and
+   hints (hints currently in `FIELD_HINTS`), add the `Section`.
+3. In `config/settings.py` replace the assignments with
+   `_registry.install_defaults(globals(), "<section>")`; in
+   `config/validation.py` replace the dict with `registry_rules("<section>")`;
+   in `web/config_api.py` leave a `"<section>": {}` placeholder at the old
+   position (keeps key order) because `api_defaults` fills it.
+4. Remove the section's hints, unit, note and label branch from
+   `dashboard-settings.js`; the schema supplies them. Compare against the golden.
+Not yet migrated: every section except `bombs` (tapping, adb, timing, floor
+manager, lootbug, founders, screenshot viewer and the rest in
+`config/validation.py`). Rules the registry cannot express (cross-field checks,
+lists, nested dicts, free-form strings) stay hand-written next to the registry
+rules; a `kind` can be added to `registry.KINDS` and `validation.rule_for`.
+
+## Inspector
+
+Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
+"Recognition Inspector" explains why a template does or does not match.
+- Core: `core.vision.find_template_detail(img_gray, template, roi, threshold)`
+  returns score, best box, the second-best candidate (best match footprint
+  masked out, then the next peak), the ROI actually searched (clamped), image
+  and template size and a failure `reason`. `annotate_detail` draws ROI (blue),
+  best (green found, red below threshold) and second (yellow).
+- API (`web/inspector_api.py`, all under `/api/` so the origin/LAN policy applies):
+  `GET /api/inspector/templates` lists images under `images/`;
+  `POST /api/inspector/run` (multipart: `template`, `roi` as `x1,y1,x2,y2`,
+  `threshold`, `source=cache|upload`, `file`) returns `detail` plus the
+  annotated PNG as a data URL.
+- No device access: the image is the newest cached slot
+  (`core.screen_cache.latest_cached_png`, same as `/api/screenshot`) or an
+  uploaded PNG (PNG signature, at most 8 MB and 16 MP, decoded server side).
+  It never calls adb or captures. Template paths must be relative, inside
+  `images/` after symlink resolution, and end in .png/.jpg/.bmp.
+- Matching is grayscale TM_CCOEFF_NORMED like `find_template`, so the score
+  equals what a workflow step would see for the same frame and ROI. Use a
+  large gap between best and second score as a sign of a robust threshold.
+- Tests: `tests/test_inspector.py`, inspector summary test in
+  `tests/test_dashboard_escaping.cjs`.
+
 ## Verification Methods
 
 - Unit tests: `.venv/Scripts/python.exe -B -m unittest discover -s tests -v`

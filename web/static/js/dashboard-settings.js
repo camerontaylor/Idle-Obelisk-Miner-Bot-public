@@ -3,19 +3,13 @@
    ============================================================ */
 
 let settingsData={};
+/* Sections declared in config/registry.py arrive from /api/config/schema:
+   {section:{label,note,fields:[{key,kind,min,max,choices,hint,unit,default}]}} */
+let settingsSchema={};
 
 const FIELD_HINTS={
   'NOTICES_ENABLED':'auto-start Notices on bot launch; saved images remain available while off',
   'STAR_CATCHER_ENABLED':'auto-start the Stars worker on bot launch (taps moving zodiac stars on the mine)',
-  'BOMB_EXCESS':'"we have excess" charge count: the bomb rotation fires Basic/Infinity/Chain above it, Plenty/Transmuter go on auto-fire for contracts from it, the Exp Bomb fires on any floor from it',
-  'BOMB_FARM_PULSE':'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s (auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire',
-  'BOMB_DESTRUCT_FLOOR':'from this floor the floor manager puts Mega or Infinity (more charges) on auto-fire instead of the Exp Bomb or Plenty/Transmuter',
-  'BOMB_DESTRUCT_MIN':'Mega/Infinity count as empty below this many charges; when both are, the Founders bomb goes on auto-fire (back to Mega/Infinity from 3x this)',
-  'BOMB_GRAINBOW_MAX_FLOOR':'Grainbow hunting (workflow "Grainbow" on): up to this floor auto-fire stays off and the drone pause mode is on, so Golden Rainbow floors wait for one Transmuter + one Plenty',
-  'BOMB_GRAINBOW_PAUSE_MODE':'drone pause mode while hunting: grainbow (Golden Rainbow floors), rainbow (every Rainbow floor) or golden',
-  'BOMB_GRAINBOW_FROZEN_PX':'a rainbow floor counts as paused when at most this many pixels change between frames (paused: 0-150, drones running: 443+)',
-  'BOMB_EXCESS_CLEAR':'on: the bomb rotation also Fire-Alls Basic, Mega, Infinity and Chain when above the excess count; off (default): they are left to the drones (damage spread over deep floors)',
-  'BOMB_EXCESS_RANGE':'auto-fire (Plenty/Transmuter, Exp on any floor) stays on until the stock is this far below the excess count',
   'STUCK_GUARD_MODE':'off | observe (log [STUCK] + incident bundle, default) | act (also abort the running workflow and return to the mine, never blind taps)',
   'STUCK_GUARD_REPEAT_TAPS':'same named target tapped this many times (2-100) within the window while the screen did not change',
   'STUCK_GUARD_REPEAT_WINDOW_S':'window of the same-target rule (5-3600 s)',
@@ -267,7 +261,6 @@ const FIELD_UNITS={
 
 /* Descriptions shown below certain sections */
 const SECTION_NOTES={
-  'bombs':'<b>Bomb Stock</b>: one "we have excess" charge count used by the bomb rotation (bomb_count_gt without a value), the Plenty/Transmuter contract auto-fire (resource_min "excess") and the Exp Bomb tier "excess:1"; auto-fire stops at excess minus the range. Settings require a bot restart.',
   'star_catcher':'<b>Stars</b>: a background worker that taps moving zodiac stars on the mine. It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before its frames, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
   'stuck_guard':'<b>Stuck Guard</b> (experiment, after AzurLaneAutoScript): watches named taps, frame signatures, workflow steps and the mine HUD for click loops and stuck screens. Repeated taps of star catching, Grainbow, event collection, farm pulses and hold-and-wiggle are never counted. <b>observe</b> logs <code>[STUCK]</code> and writes an incident bundle once per reason per 10 min; <b>act</b> also aborts the running workflow at its next step and closes pages until the mine shows. Settings require a bot restart.',
   'flight_recorder':'<b>Flight Recorder</b> (experiment): keeps the last captured frames (as captured, no re-encoding), every input sent and the log lines with the calling feature/workflow in memory. <b>Save incident</b> in the header (or a workflow step that aborts its workflow, with AUTO_DUMP) writes them with a state snapshot to <code>temp/incidents/&lt;time&gt;_&lt;reason&gt;/</code>; <code>tools/replay.py</code> replays such frames through a feature function with taps recorded, not sent. Settings require a bot restart.',
@@ -288,19 +281,50 @@ const SECTION_NOTES={
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 
-function loadSettings(){fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data)}).catch(()=>{})}
+function loadSettings(){
+  fetch('/api/config/schema').then(r=>r.ok?r.json():{}).catch(()=>({})).then(schema=>{
+    settingsSchema=schema&&typeof schema==='object'?schema:{};
+    return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data)});
+  }).catch(()=>{});
+}
+
+function schemaField(section,key){
+  const s=settingsSchema[section];
+  return s&&s.fields?s.fields.find(f=>f.key===key):undefined;
+}
+
+function schemaRow(section,field,val){
+  const id=`cfg-${section}-${field.key}`;
+  const key=field.key,hint=esc(field.hint||key);
+  const meta=`data-section="${esc(section)}" data-key="${esc(key)}"`;
+  const label=`<span class="cfg-key" title="${hint}">${esc(key)}</span>`;
+  if(field.kind==='bool'){
+    return `<div class="cfg-row">${label}<input class="cfg-val bool" id="${id}" title="${hint}" type="text" value="${esc(val)}" readonly onclick="toggleBool(this)" ${meta}><span class="cfg-unit"></span></div>`;
+  }
+  if(field.kind==='choice'){
+    const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
+    return `<div class="cfg-row">${label}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  }
+  const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
+  return `<div class="cfg-row"><span class="cfg-key" title="${hint}">${esc(key)} <span style="color:var(--text-dim);font-size:.55rem">(${esc(field.hint||'')}${esc(range)})</span></span><input class="cfg-val" id="${id}" type="text" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+}
 
 function renderSettings(data){
   const c=document.getElementById('cfg-container');
   let h='';
   for(const[section,vals]of Object.entries(data)){
     if(typeof vals!=='object'||vals===null)continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='bombs' ? 'Bomb Stock' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
-    h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${sectionLabel}</div><div class="cfg-fields">`;
-    if(SECTION_NOTES[section]){
-      h+=`<div style="font-size:.58rem;color:var(--text-dim);padding:4px 0 6px;line-height:1.4">${SECTION_NOTES[section]}</div>`;
+    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const sch=settingsSchema[section];
+    const label=sch?esc(sch.label):sectionLabel;
+    h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}</div><div class="cfg-fields">`;
+    const note=sch?sch.note:SECTION_NOTES[section];
+    if(note){
+      h+=`<div style="font-size:.58rem;color:var(--text-dim);padding:4px 0 6px;line-height:1.4">${note}</div>`;
     }
     for(const[key,val]of Object.entries(vals)){
+      const field=schemaField(section,key);
+      if(field){h+=schemaRow(section,field,val);continue}
       const id=`cfg-${section}-${key}`;
       const unit=FIELD_UNITS[key]||'';
 

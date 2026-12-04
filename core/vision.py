@@ -71,3 +71,92 @@ def find_template(img_gray, template_path: str, roi=None, threshold: float = 0.8
     result["cx"], result["cy"] = x + tw // 2, y + th // 2
     result["found"] = max_val >= threshold
     return result
+
+
+def _box(x, y, w, h, score):
+    return {"x": int(x), "y": int(y), "w": int(w), "h": int(h),
+            "cx": int(x + w // 2), "cy": int(y + h // 2), "score": float(score)}
+
+
+def find_template_detail(img_gray, template_path: str, roi=None, threshold: float = 0.8):
+    """Like find_template, but explains the match (recognition inspector).
+
+    Returns dict:
+        {"found": bool, "score": float, "threshold": float,
+         "best": {x, y, w, h, cx, cy, score} | None,
+         "second": {...} | None,   # best candidate outside the best match's footprint
+         "roi": [x1, y1, x2, y2] | None,  # area actually searched (clamped to the image)
+         "image_size": [w, h] | None, "template_size": [w, h] | None,
+         "reason": None | "no_image" | "template_missing" | "roi_too_small" | "image_too_small"}
+    No device access: it only reads `img_gray` and the template file.
+    """
+    out = {"found": False, "score": 0.0, "threshold": float(threshold), "best": None,
+           "second": None, "roi": None, "image_size": None, "template_size": None,
+           "reason": None}
+    if img_gray is None:
+        out["reason"] = "no_image"
+        return out
+    ih, iw = img_gray.shape[:2]
+    out["image_size"] = [iw, ih]
+    tpl = _load_template_gray(template_path)
+    if tpl is None:
+        out["reason"] = "template_missing"
+        return out
+    th, tw = tpl.shape[:2]
+    out["template_size"] = [tw, th]
+    if roi is not None:
+        search, (ox, oy) = _crop_roi(img_gray, roi)
+        if search is None:
+            out["reason"] = "roi_too_small"
+            return out
+    else:
+        search, (ox, oy) = img_gray, (0, 0)
+    sh, sw = search.shape[:2]
+    out["roi"] = [ox, oy, ox + sw, oy + sh]
+    if sh < th or sw < tw:
+        out["reason"] = "roi_too_small" if roi is not None else "image_too_small"
+        return out
+
+    res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
+    _, max_val, _, max_loc = cv2.minMaxLoc(res)
+    best = _box(max_loc[0] + ox, max_loc[1] + oy, tw, th, max_val)
+    out["best"], out["score"] = best, best["score"]
+    out["found"] = bool(max_val >= threshold)
+
+    # Second candidate: blank every position whose window overlaps the best one, search again.
+    masked = res.copy()
+    bx, by = max_loc
+    masked[max(0, by - th + 1):by + th, max(0, bx - tw + 1):bx + tw] = -2.0
+    _, second_val, _, second_loc = cv2.minMaxLoc(masked)
+    if second_val > -2.0:
+        out["second"] = _box(second_loc[0] + ox, second_loc[1] + oy, tw, th, second_val)
+    return out
+
+
+def annotate_detail(img_bgr, detail):
+    """Copy of `img_bgr` with the ROI (blue), best match (green found / red below
+    threshold) and second candidate (yellow) drawn and labelled with their scores."""
+    out = img_bgr.copy()
+    font = cv2.FONT_HERSHEY_SIMPLEX
+
+    def label(text, x, y, color):
+        y = y - 6 if y > 18 else y + 18
+        cv2.putText(out, text, (x, y), font, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(out, text, (x, y), font, 0.6, color, 1, cv2.LINE_AA)
+
+    if detail.get("roi"):
+        x1, y1, x2, y2 = detail["roi"]
+        cv2.rectangle(out, (x1, y1), (x2 - 1, y2 - 1), (255, 128, 0), 2)
+    second = detail.get("second")
+    if second:
+        cv2.rectangle(out, (second["x"], second["y"]),
+                      (second["x"] + second["w"], second["y"] + second["h"]), (0, 215, 255), 2)
+        label(f"2nd {second['score']:.3f}", second["x"], second["y"], (0, 215, 255))
+    best = detail.get("best")
+    if best:
+        color = (0, 200, 0) if detail.get("found") else (0, 0, 255)
+        cv2.rectangle(out, (best["x"], best["y"]),
+                      (best["x"] + best["w"], best["y"] + best["h"]), color, 2)
+        label(f"{best['score']:.3f} {'>=' if detail.get('found') else '<'} {detail['threshold']:.2f}",
+              best["x"], best["y"], color)
+    return out

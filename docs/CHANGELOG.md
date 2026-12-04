@@ -332,6 +332,24 @@ Local, unversioned changes (`config/user_workflows.json`,
   compared too; a difference is logged when it changes (the journal counts
   repeats); the dashboard read changes no memory.
 - Unverified: never run live; the disagreement rate on saturn is unknown.
+### Dev ergonomics: settings registry and recognition inspector (experiment branch, not deployed)
+- Branch `exp/dev-ergonomics` on the fork; not merged into `saturn-autoplay`,
+  not deployed, bot not restarted, no adb used.
+- Problem: a setting needed edits in five places (settings, validation, API
+  defaults, JS hints, overrides), and nobody could see why a template missed.
+- Change A: `config/registry.py` declares the BOMB_* settings once; defaults,
+  validation rules, override application, API defaults, the new
+  `GET /api/config/schema` and the dashboard Bomb Stock section (label, note,
+  hint, unit, select for the pause mode) are generated from it. Other sections
+  stay on the old path; migration steps are in DEVELOPMENT_NOTES ("Adding a setting").
+- Change B: `core.vision.find_template_detail`, `web/inspector_api.py` and the
+  "Recognition Inspector" dashboard card run a template against the cached
+  screenshot or an uploaded PNG and show score, box, second candidate and ROI.
+  It never captures a frame.
+- Verified: `tests/test_registry.py` golden test (output captured from the old
+  code), `tests/test_inspector.py`, node tests; full Python and node suites
+  green. Unverified: the new dashboard card and Bomb Stock form in a real
+  browser against the live bot.
 
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used

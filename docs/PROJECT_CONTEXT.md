@@ -38,6 +38,8 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
 | `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
+| `config/registry.py` | Declarative settings registry (experiment, `bombs` section only): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. |
+| `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without an apparent frontend build step. The workflow editor comprises six scripts loaded together. |
 
 **Data flow:** Browser -> HTTP/Socket.IO command -> `command_queue` ->

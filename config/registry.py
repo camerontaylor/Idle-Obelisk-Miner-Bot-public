@@ -1,0 +1,165 @@
+"""Declarative settings registry (experiment): one row per setting.
+
+A migrated section is declared here once and everything else is generated:
+
+* the module-level default in ``config.settings`` (``install_defaults``),
+* the validation rule in ``config.validation.SETTINGS`` (``validation.rule_for``),
+* the override application in ``config.user_overrides`` (``apply_overrides``),
+* the ``/api/config/settings`` defaults (``web.config_api.settings_defaults``),
+* ``/api/config/schema`` (``schema``) and with it the dashboard form
+  (``web/static/js/dashboard-settings.js``: label, note, hint, unit, select).
+
+This module is pure data: it imports nothing from the project, so settings,
+validation, the API and the tests can all import it without cycles or side
+effects. Sections not listed here still use the hand-written path; see
+"Adding a setting" in docs/DEVELOPMENT_NOTES.md.
+"""
+from dataclasses import dataclass
+
+KINDS = ("int", "float", "bool", "choice")
+
+
+@dataclass(frozen=True)
+class Setting:
+    key: str                      # name in config.settings and in user_settings.json
+    section: str                  # user_settings.json section (and dashboard card)
+    default: object
+    kind: str                     # int | float | bool | choice
+    min: float | None = None      # inclusive lower bound (int/float)
+    max: float | None = None      # inclusive upper bound (int/float)
+    choices: tuple = ()           # allowed strings (choice)
+    hint: str = ""                # dashboard tooltip / help text
+    unit: str = ""                # dashboard unit suffix
+    restart_required: bool = True  # general settings need a process restart
+
+    def __post_init__(self):
+        if self.kind not in KINDS:
+            raise ValueError(f"{self.key}: unknown kind {self.kind!r}")
+        if self.kind == "choice" and (not self.choices or self.default not in self.choices):
+            raise ValueError(f"{self.key}: choice default must be one of choices")
+        if self.kind == "bool" and not isinstance(self.default, bool):
+            raise ValueError(f"{self.key}: bool default must be a bool")
+        if self.kind == "int" and (isinstance(self.default, bool) or not isinstance(self.default, int)):
+            raise ValueError(f"{self.key}: int default must be an int")
+
+
+@dataclass(frozen=True)
+class Section:
+    name: str
+    label: str
+    note: str = ""                # HTML shown under the section title
+
+
+_BOMB_NOTE = ('<b>Bomb Stock</b>: one "we have excess" charge count used by the bomb rotation '
+              '(bomb_count_gt without a value), the Plenty/Transmuter contract auto-fire '
+              '(resource_min "excess") and the Exp Bomb tier "excess:1"; auto-fire stops at '
+              'excess minus the range. Settings require a bot restart.')
+
+SECTIONS = (
+    Section("bombs", "Bomb Stock", _BOMB_NOTE),
+)
+
+
+def _b(key, default, kind, hint, **kw):
+    return Setting(key, "bombs", default, kind, hint=hint, **kw)
+
+
+# Order is the dashboard order and the API key order (same as the old hand-written dicts).
+SETTINGS = (
+    _b("BOMB_EXCESS", 1050, "int",
+       '"we have excess" charge count: the bomb rotation fires Basic/Infinity/Chain above it, '
+       'Plenty/Transmuter go on auto-fire for contracts from it, the Exp Bomb fires on any floor from it',
+       min=1, max=100000),
+    _b("BOMB_EXCESS_RANGE", 100, "int",
+       'auto-fire (Plenty/Transmuter, Exp on any floor) stays on until the stock is this far below the excess count',
+       min=0, max=100000),
+    _b("BOMB_EXCESS_CLEAR", False, "bool",
+       'on: the bomb rotation also Fire-Alls Basic, Mega, Infinity and Chain when above the excess count; '
+       'off (default): they are left to the drones (damage spread over deep floors)'),
+    _b("BOMB_FARM_PULSE", False, "bool",
+       'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s '
+       '(auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire'),
+    _b("BOMB_DESTRUCT_FLOOR", 60, "int",
+       'from this floor the floor manager puts Mega or Infinity (more charges) on auto-fire instead of '
+       'the Exp Bomb or Plenty/Transmuter',
+       min=1, max=100000),
+    _b("BOMB_DESTRUCT_MIN", 50, "int",
+       'Mega/Infinity count as empty below this many charges; when both are, the Founders bomb goes on '
+       'auto-fire (back to Mega/Infinity from 3x this)',
+       min=0, max=100000),
+    _b("BOMB_GRAINBOW_MAX_FLOOR", 30, "int",
+       'Grainbow hunting (workflow "Grainbow" on): up to this floor auto-fire stays off and the drone '
+       'pause mode is on, so Golden Rainbow floors wait for one Transmuter + one Plenty',
+       min=1, max=100000),
+    _b("BOMB_GRAINBOW_PAUSE_MODE", "grainbow", "choice",
+       'drone pause mode while hunting: grainbow (Golden Rainbow floors), rainbow (every Rainbow floor) or golden',
+       choices=("grainbow", "rainbow", "golden")),
+    _b("BOMB_GRAINBOW_FROZEN_PX", 150, "int",
+       'a rainbow floor counts as paused when at most this many pixels change between frames '
+       '(paused: 0-150, drones running: 443+)',
+       min=0, max=1000000),
+)
+
+
+def check_unique(settings=SETTINGS):
+    seen = set()
+    for setting in settings:
+        if setting.key in seen:
+            raise ValueError(f"duplicate setting {setting.key}")
+        seen.add(setting.key)
+    sections = {section.name for section in SECTIONS}
+    for setting in settings:
+        if setting.section not in sections:
+            raise ValueError(f"{setting.key}: section {setting.section!r} not declared in SECTIONS")
+
+
+check_unique()
+
+
+def section_names():
+    return [section.name for section in SECTIONS]
+
+
+def for_section(name):
+    return [s for s in SETTINGS if s.section == name]
+
+
+def install_defaults(namespace, section=None):
+    """Define each registered default in `namespace` (config.settings globals)."""
+    for setting in SETTINGS:
+        if section is None or setting.section == section:
+            namespace[setting.key] = setting.default
+
+
+def apply_overrides(overrides, namespace):
+    """Copy validated override values of registered sections into `namespace`."""
+    for name in section_names():
+        keys = {s.key for s in for_section(name)}
+        for key, value in overrides.get(name, {}).items():
+            if key in keys:
+                namespace[key] = value
+
+
+def api_defaults(settings_module):
+    """{section: {key: current value}} read from the settings module."""
+    return {name: {s.key: getattr(settings_module, s.key) for s in for_section(name)}
+            for name in section_names()}
+
+
+def schema():
+    """JSON-serialisable description for /api/config/schema and the dashboard form."""
+    out = {}
+    for section in SECTIONS:
+        fields = []
+        for s in for_section(section.name):
+            field = {"key": s.key, "kind": s.kind, "default": s.default, "hint": s.hint,
+                     "unit": s.unit, "restart_required": s.restart_required}
+            if s.kind in ("int", "float"):
+                field["min"], field["max"] = s.min, s.max
+            if s.kind == "choice":
+                field["choices"] = list(s.choices)
+            fields.append(field)
+        out[section.name] = {"label": section.label, "note": section.note,
+                             "restart_required": any(f["restart_required"] for f in fields),
+                             "fields": fields}
+    return out
