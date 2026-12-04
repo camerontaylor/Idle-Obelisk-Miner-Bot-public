@@ -51,6 +51,7 @@ test('combinator conditions render as JSON and round-trip unchanged through coll
   const html = ed.run(`renderConditionEditor(wfeData.wf.steps[0].branches[0].condition, '0.branches.0.condition')`);
   assert.match(html, /<textarea data-cond-json="conditions"/);
   assert.match(html, /data-prev-kind="all"/);
+  assert.match(html, /list stateful kinds \(delve_on\) first/);
   assert.match(html, /<option value="all"\s+selected>/);
   area.value = unesc(html.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)[1]);
   const out = JSON.parse(ed.run('JSON.stringify(collectWorkflows())'));
@@ -125,6 +126,7 @@ test('max_times and on_error render on steps and if blocks and blanks are not sa
   const html = ed.run(`renderStep(wfeData.wf.steps[0], '0', 'wf')`);
   assert.match(html, /data-path="0\.max_times"/);
   assert.match(html, /data-path="0\.on_error"/);
+  assert.match(html, /guard later fixed-coordinate taps with a template condition/);
   assert.match(html, /data-path="0\.stable_s"/);
   assert.match(html, /Wait Until Stable/);
   let step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));

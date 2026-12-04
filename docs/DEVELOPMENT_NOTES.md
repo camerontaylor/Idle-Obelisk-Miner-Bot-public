@@ -725,8 +725,14 @@ Experiment on top of `saturn-autoplay`; the live bot does not run it.
   `all[delve_on, floor_free]` and `floor_free` equals
   `not(any[star_floor_active, target_farming])`; the tests check every input
   combination and that `delve_on` (which keeps a hysteresis) is called as
-  often as before. The old kinds stay for saved workflows. Put a stateful
-  kind first in `all`/`any` when it must be evaluated on every check.
+  often as before. The old kinds stay for saved workflows.
+- **Stateful kinds go first in `all`/`any`.** Children stop early, so a
+  kind listed after the deciding child is not evaluated at all. `delve_on`
+  updates its hysteresis on every evaluation (features/floors.py
+  `_delve_live`); listed second, behind a false child of `all` (or a true
+  child of `any`), it would skip updates and switch late. List `delve_on`
+  (and any future kind that keeps state) first. The editor's JSON hint says
+  the same.
 - **Nested `if`.** Up to `WORKFLOWS_MAX_IF_DEPTH` levels (settings section
   `workflows`, 1-6, default 3, WebUI Settings; restart). A deeper `if` is
   rejected on save/load and skipped with a log line at runtime. Nesting adds
@@ -742,6 +748,12 @@ Experiment on top of `saturn-autoplay`; the live bot does not run it.
   game: thresholds for animated screens (sparkles, moving ores on the mine)
   are not measured, so use an ROI over the menu being waited for.
 - **`max_times` and `on_error` on every step** (including `if` blocks).
+  Before using `on_error: "continue"` on a step that opens a page (tap
+  a HUD button, click_template), guard the later fixed-coordinate taps with a
+  template condition (an `if template_visible` on the expected page, or
+  `if last_step_ok`): after a failed open the screen is not the expected one
+  and blind taps land on whatever is shown. The editor's On Error hint says
+  the same.
   `max_times` caps executions per top-level run, keyed on the step object;
   the engine has no loops, so this only matters when the same helper is
   called repeatedly with `call_workflow`. A capped step is skipped, not
@@ -751,6 +763,15 @@ Experiment on top of `saturn-autoplay`; the live bot does not run it.
   stuck guard abort and an `on_missing_template: "fail_wf"` miss still end
   the whole top-level run, also from inside a `continue` block or a helper
   called by a `continue` step (`_run_abort`, reset per top-level run).
+- **Rollback trap.** Validation runs on every load of
+  `config/user_workflows.json`. Lowering `WORKFLOWS_MAX_IF_DEPTH` below the
+  depth a saved workflow uses, or going back to code without this engine
+  (e.g. `saturn-autoplay` before the merge) after saving `all`/`any`/`not`,
+  `delve_on`, `wait_stable`, `max_times`, `on_error` or a nested `if`, makes
+  the file fail validation: the bot then warns and falls back to the built-in
+  workflows, and the WebUI refuses to save. Back up `user_workflows.json`
+  before such a change (and before a rollback, restore the backup made
+  before the new features were used).
 - **Editor.** Condition kinds All/Any/Not edit their children as JSON (the
   combinator's `conditions` list or `condition` object); invalid JSON keeps
   the saved value and blocks Save with a toast. Switching the kind wraps the

@@ -322,7 +322,7 @@ const CONDITION_COMBINATORS = ['all','any','not'];
 /* Fields every step (including if blocks) may carry. */
 const STEP_COMMON_FIELDS = [
   {k:'max_times', label:'Max Times / Run', type:'num', step:1, hint:'Run this step at most N times per top-level run (counts repeated Call Workflow of the same helper). Blank = no limit. A capped step is skipped, not failed.'},
-  {k:'on_error',  label:'On Error',        type:'select', options:['','continue','abort'], blankLabel:'(abort)', hint:'continue: a failure of this step (or of a step inside this If block) is logged and the workflow goes on; Last step FAILED becomes true. abort (default): the workflow stops.'},
+  {k:'on_error',  label:'On Error',        type:'select', options:['','continue','abort'], blankLabel:'(abort)', hint:'continue: a failure of this step (or of a step inside this If block) is logged and the workflow goes on; Last step FAILED becomes true. abort (default): the workflow stops. With continue on a step that opens a page, guard later fixed-coordinate taps with a template condition (If template visible / Last step OK): after a failed open the wrong screen is shown and blind taps hit whatever is there.'},
 ];
 
 /* ============ LOAD ============ */
