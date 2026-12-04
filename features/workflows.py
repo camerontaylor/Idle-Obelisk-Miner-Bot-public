@@ -1034,7 +1034,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     except (TypeError, ValueError):
         min_sign = floors.MIN_SIGN_FLOOR
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
-                                      min_sign_floor=min_sign)
+                                      min_sign_floor=min_sign,
+                                      prefer=floors.parse_range(step.get("prefer_floors")))
     _log_step(f"[WF] star_floor: {result}", wf)
     if str(result).startswith("moved to floor"):
         _note_hit(f"star floor: {result}")

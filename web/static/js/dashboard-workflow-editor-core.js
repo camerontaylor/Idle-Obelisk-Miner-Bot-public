@@ -207,6 +207,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'star_floor': [
+    {k:'prefer_floors',       label:'Preferred Star Floors',          type:'text', hint:'e.g. 19-24 (the Virtual zone): a star floor in this range is chosen first, else the deepest.'},
     {k:'min_sign_floor',      label:'Min Star Floor (climb)',         type:'num', step:1, hint:'after_world1 mode: during the climb, park only on a star floor at least this deep (until the buff ends).'},
     {k:'mode',                label:'Mode',                           type:'select', options:['immediate','after_world1','buff_only'], hint:'immediate: move to the deepest World 1 sign floor as soon as Auto-catch shows. buff_only: the whole run, park on the deepest World 1 sign floor at least Min Star Floor only while Auto-catch runs; otherwise floor Auto and contract jumps move freely. after_world1: let floor Auto clear World 1 (floor 42) first, then park on the deepest World 1 sign floor for the rest of the run, with the Exp Bomb on auto-fire there.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},

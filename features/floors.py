@@ -941,9 +941,29 @@ def _mark_world1_done(log):
     log(f"[FLOORS] World 1 floor 42 reached ({minutes} min after the prestige) -> following star floors")
 
 
-def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
+def parse_range(text):
+    """"19-24" -> (19, 24); blank or bad -> None."""
+    try:
+        a, b = (int(x) for x in str(text).split("-", 1))
+        return (min(a, b), max(a, b))
+    except (TypeError, ValueError):
+        return None
+
+
+def pick_sign(usable, prefer=None):
+    """The star floor to park on: the deepest one inside `prefer` (owner
+    2026-12-04: the Virtual zone 19-24 first, for its veins), else the
+    deepest."""
+    if prefer:
+        inside = [f for f in usable if prefer[0] <= f <= prefer[1]]
+        if inside:
+            return inside[-1]
+    return usable[-1]
+
+
+def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
     """Open the floor panel, World 1 tab, tap the deepest sign floor >=
-    min_floor. Returns (result, target or None)."""
+    min_floor (inside `prefer` first). Returns (result, target or None)."""
     global _parked_floor, _sign_looked
     _sign_looked = time.time()
     opened = _open_panel(screen, tap, sleep)
@@ -959,7 +979,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return f"no star floor >= {min_floor} reached yet (signs on {floors})", None
-    target = usable[-1]
+    target = pick_sign(usable, prefer)
     if target == _parked_floor and getattr(state, "star_floor_active", False):
         tap(*PANEL_CLOSE)
         sleep(0.5)
@@ -972,7 +992,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason):
     return f"moved to floor {target}", target
 
 
-def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=MIN_SIGN_FLOOR):
+def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=MIN_SIGN_FLOOR, prefer=None):
     """One check; returns a short result.
 
     Mode "after_world1" (owner, 2026-12-03):
@@ -1009,7 +1029,8 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         due = time.time() - _sign_looked >= SIGN_RECHECK_S
         if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
             return "following star floors: on a star floor"
-        result, target = _move_to_deepest_sign(screen, tap, sleep, log, 1, "World 1 done, following stars")
+        result, target = _move_to_deepest_sign(screen, tap, sleep, log, 1, "World 1 done, following stars",
+                                               prefer=prefer)
         if target is not None:
             state.star_floor_active = True
             _parked_final = True
@@ -1039,7 +1060,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         if _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
             return f"Auto-catch running; no star floor >= {min_sign_floor} reached yet"
     result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor if climbing else 1,
-                                           "Auto-catch active" + (" (climb)" if climbing else ""))
+                                           "Auto-catch active" + (" (climb)" if climbing else ""), prefer=prefer)
     if target is None:
         if climbing:
             _sign_checked_floor = _max_floor

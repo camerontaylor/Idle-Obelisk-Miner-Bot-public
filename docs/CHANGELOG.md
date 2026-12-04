@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Star chasing, Virtual zone first (22:15)
+- Owner: switch to star chasing; star priority Virtual zone first (its veins
+  feed Gild 3), otherwise the highest. floor_manager star_floor: mode
+  after_world1 (World 1 is cleared: follow the World 1 star floors for the
+  rest of the run, buff or not), new option `prefer_floors` "19-24"
+  (`floors.pick_sign`: deepest star floor inside the range, else the
+  deepest). Grainbow hunting and its reaction run unchanged; only the floor
+  preference changed. While parked, contract jumps wait (floor hold).
+
 ### Grainbow: 5 s between runs (22:05)
 - Owner 22:00 "stuck" on floor 27: not stuck - the contract hold kept the
   miner on floor 27 and each new rock set came up rainbow and paused again;

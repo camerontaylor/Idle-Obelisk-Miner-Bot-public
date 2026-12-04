@@ -704,6 +704,16 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
+    def test_star_floor_preference(self):
+        """Owner 2026-12-04: star chasing picks the Virtual zone (19-24) first, else the deepest."""
+        from features import floors
+        self.assertEqual(floors.parse_range("19-24"), (19, 24))
+        self.assertIsNone(floors.parse_range(""))
+        self.assertEqual(floors.pick_sign([6, 8, 22, 30, 40], (19, 24)), 22)
+        self.assertEqual(floors.pick_sign([6, 20, 24, 40], (19, 24)), 24)
+        self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], (19, 24)), 40)
+        self.assertEqual(floors.pick_sign([6, 22, 40]), 40)
+
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
         from features import floors

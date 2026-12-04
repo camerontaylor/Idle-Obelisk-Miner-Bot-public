@@ -52,7 +52,8 @@ class WatchDisplayTests(unittest.TestCase):
     def test_check_steps_report_hits(self):
         floors = types.SimpleNamespace(manage_star_floor=Mock(return_value="moved to floor 19"),
                                        manage_autofire=Mock(return_value="switched to exp"),
-                                       MIN_SIGN_FLOOR=1, EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock())
+                                       MIN_SIGN_FLOOR=1, EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
+                                       parse_range=Mock(return_value=None))
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         with patch.object(features, "floors", floors, create=True):
             rt = self.run_due("floor_manager", {"display": "watch", "steps": [{"type": "star_floor"}]})
