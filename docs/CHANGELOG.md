@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow hunting switched on; floor clear speeds (20:45)
+- Measured 20:38 (bot paused, auto-fire off, Chain running, drones
+  running, pause mode off), time per floor from the banners: 21-31 0.2-0.8
+  s, 46-54 0.4-0.9 s, 55-60 ~1.4 s average, 61 5.1 s, 62 6.4 s, 63 37.9 s
+  (64 deepest). Owner: "cheap" = cleared within 3 ticks (minimum respawn
+  times); up to 60 is near instant. Frames: saturn ~/scratch/mining_ab/run3_*.
+- Local config (`config/user_settings.json`, backup in ~/scratch):
+  `bombs.BOMB_GRAINBOW_MAX_FLOOR` 60, `bombs.BOMB_GRAINBOW_PAUSE_MODE`
+  "rainbow" (plain Rainbow floors too, for faster feedback). Workflow
+  `grainbow_fire` switched on (persists in temp/workflow_auto.json).
+
 ### Grainbow response = owner protocol; Chain on while hunting; instances logged (20:40)
 - Owner protocol replaces the wait-and-see finisher: auto-fire off ->
   Transmuter on 0.6 s (Plenty selected meanwhile; the slot follows the
