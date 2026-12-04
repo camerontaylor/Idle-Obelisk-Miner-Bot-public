@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Event collection every 120 s (19:00)
+- Hybrid path mode live test (event agent): 16 slots in 11.5 s, 0.72 s/slot
+  vs ~0.78 hold mode. It measured ~8 spawns/min (3 -> 15 ores in 82 s);
+  visits 150-180 s apart arrived at 19-21 of 22 slots, so longer gaps may
+  overflow. `event_collect` interval 150 -> 120 s.
+
 ### Event collection: hybrid path mode on by default (live test 19:20)
 - Live test of the hybrid (paused bot, Fight page only, scratch copy of
   71fdfbb): `18 hold(s) (2 path gesture(s)) on 16 slot(s) in 3 pass(es),

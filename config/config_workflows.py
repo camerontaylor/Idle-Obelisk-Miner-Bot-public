@@ -245,7 +245,7 @@ WORKFLOWS = {
         'description': 'Open the seasonal event, tap every ore on its Fight page, return to the mine (skips itself when no event button is shown)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 150,
+        'interval_s': 120,  # ~8 ores/min spawn, 22-slot cap (2026-12-04)
         'interval_variance_pct': None,
         'log_level': None,
         'log_level_busy': None,
