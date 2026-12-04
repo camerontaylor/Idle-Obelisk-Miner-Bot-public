@@ -316,6 +316,15 @@ def _off_crate(img, found):
     return [f for f in found if not (abs(f[1] - cx) <= half and cy - above <= f[2] <= cy + below)]
 
 
+def burst_on_mine(frames):
+    """True when every frame of the burst shows the mine HUD. A burst that
+    crosses a screen change (mine -> event Fight screen, menu, popup) makes
+    everything "move"; 2026-12-05 00:51 a gold event object on the Fight
+    screen was a false hit. Such a burst must never be tapped."""
+    from features import floors
+    return all(floors.on_mine(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)) for f in frames)
+
+
 def observe(screen, sleep, spec, exclude=(), first=None):
     """Take three frames DT apart and return (targets, since_ts): aim points of
     steadily moving targets, and the time just before the first capture
@@ -343,6 +352,9 @@ def observe(screen, sleep, spec, exclude=(), first=None):
     # Aim ahead by the capture/tap latency plus the time since the last frame.
     lead = LEAD + max(0.0, time.time() - stamps[2])
     _remember(frames, stamps)
+    if not burst_on_mine(frames):
+        bot_log("[CATCH] burst discarded: not every frame shows the mine screen", "TXT")
+        return [], since
     targets = moving_targets(frames, spec, dt=dt, lead=lead, exclude=exclude, times=stamps)
     if not targets:
         _save_near_miss(frames, spec, dt)

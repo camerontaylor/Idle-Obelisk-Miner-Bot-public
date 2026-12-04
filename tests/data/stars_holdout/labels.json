@@ -1,0 +1,671 @@
+{
+ "_meta": {
+  "origin": [
+   140,
+   140
+  ],
+  "size": [
+   900,
+   1600
+  ],
+  "frozen": "never tune on this set",
+  "hud": "full-colour crop {name}_hud_{i}.png of the HUD strip (x 760-900, y 640-900), pasted back so floors.on_mine works",
+  "kept": "pixels with HSV sat >= 80 and val >= 160 inside the crop; the rest is black",
+  "labelled": "2026-12-05, by eye from captures newer than 20261205_021500"
+ },
+ "sets": {
+  "20261205_023739": {
+   "source": "20261205_023739",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_024128": {
+   "source": "20261205_024128",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_024806": {
+   "source": "20261205_024806",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_025223": {
+   "source": "20261205_025223",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_025656": {
+   "source": "20261205_025656",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_025756": {
+   "source": "20261205_025756",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_030529": {
+   "source": "20261205_030529",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_031347": {
+   "source": "20261205_031347",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_031722": {
+   "source": "20261205_031722",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_032302": {
+   "source": "20261205_032302",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_033100": {
+   "source": "20261205_033100",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_033824": {
+   "source": "20261205_033824",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_034500": {
+   "source": "20261205_034500",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_034702": {
+   "source": "20261205_034702",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_035559": {
+   "source": "20261205_035559",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_035703": {
+   "source": "20261205_035703",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_040041": {
+   "source": "20261205_040041",
+   "dt": 0.46,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "20261205_040649": {
+   "source": "20261205_040649",
+   "dt": 0.42,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "eventflake_20261205_033216": {
+   "source": "eventflake_20261205_033216",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "eventflake_20261205_034530": {
+   "source": "eventflake_20261205_034530",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "eventflake_20261205_035027": {
+   "source": "eventflake_20261205_035027",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "eventflake_20261205_035527": {
+   "source": "eventflake_20261205_035527",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "eventflake_20261205_040812": {
+   "source": "eventflake_20261205_040812",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0002": {
+   "source": "inc_20261205_000032_0002",
+   "dt": 0.436,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0005": {
+   "source": "inc_20261205_000032_0005",
+   "dt": 0.446,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0008": {
+   "source": "inc_20261205_000032_0008",
+   "dt": 0.475,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0016": {
+   "source": "inc_20261205_000032_0016",
+   "dt": 0.453,
+   "stars": [
+    [
+     551,
+     296
+    ]
+   ],
+   "optional": [],
+   "note": "pale star on the Cloud floor"
+  },
+  "inc_20261205_000032_0029": {
+   "source": "inc_20261205_000032_0029",
+   "dt": 0.429,
+   "stars": [
+    [
+     663,
+     407
+    ]
+   ],
+   "optional": [],
+   "note": "pale star on the Cloud floor"
+  },
+  "inc_20261205_000032_0032": {
+   "source": "inc_20261205_000032_0032",
+   "dt": 0.44,
+   "stars": [
+    [
+     539,
+     597
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_000032_0035": {
+   "source": "inc_20261205_000032_0035",
+   "dt": 0.468,
+   "stars": [
+    [
+     416,
+     782
+    ]
+   ],
+   "optional": [],
+   "note": "pale star on the Cloud floor"
+  },
+  "inc_20261205_000032_0038": {
+   "source": "inc_20261205_000032_0038",
+   "dt": 0.441,
+   "stars": [
+    [
+     317,
+     940
+    ]
+   ],
+   "optional": [],
+   "note": "Cloud floor: the detector hit lands on the sparkle trail, not the star body"
+  },
+  "inc_20261205_000032_0053": {
+   "source": "inc_20261205_000032_0053",
+   "dt": 0.438,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0074": {
+   "source": "inc_20261205_000032_0074",
+   "dt": 0.462,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0077": {
+   "source": "inc_20261205_000032_0077",
+   "dt": 0.491,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0080": {
+   "source": "inc_20261205_000032_0080",
+   "dt": 0.51,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0083": {
+   "source": "inc_20261205_000032_0083",
+   "dt": 0.475,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_000032_0139": {
+   "source": "inc_20261205_000032_0139",
+   "dt": 0.452,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_002324_0014": {
+   "source": "inc_20261205_002324_0014",
+   "dt": 0.426,
+   "stars": [
+    [
+     445,
+     998
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_002324_0020": {
+   "source": "inc_20261205_002324_0020",
+   "dt": 0.411,
+   "stars": [
+    [
+     322,
+     848
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_002324_0026": {
+   "source": "inc_20261205_002324_0026",
+   "dt": 0.418,
+   "stars": [
+    [
+     194,
+     692
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_002324_0033": {
+   "source": "inc_20261205_002324_0033",
+   "dt": 0.409,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_002324_0117": {
+   "source": "inc_20261205_002324_0117",
+   "dt": 0.418,
+   "stars": [
+    [
+     403,
+     908
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_002324_0122": {
+   "source": "inc_20261205_002324_0122",
+   "dt": 0.42,
+   "stars": [
+    [
+     514,
+     740
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_002324_0135": {
+   "source": "inc_20261205_002324_0135",
+   "dt": 0.412,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003227_0099": {
+   "source": "inc_20261205_003227_0099",
+   "dt": 0.425,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003227_0116": {
+   "source": "inc_20261205_003227_0116",
+   "dt": 0.442,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003227_0165": {
+   "source": "inc_20261205_003227_0165",
+   "dt": 0.423,
+   "stars": [
+    [
+     291,
+     962
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_003458_0006": {
+   "source": "inc_20261205_003458_0006",
+   "dt": 0.442,
+   "stars": [
+    [
+     554,
+     877
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_003458_0010": {
+   "source": "inc_20261205_003458_0010",
+   "dt": 0.435,
+   "stars": [
+    [
+     223,
+     560
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "inc_20261205_003458_0036": {
+   "source": "inc_20261205_003458_0036",
+   "dt": 0.425,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003458_0103": {
+   "source": "inc_20261205_003458_0103",
+   "dt": 0.436,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003458_0122": {
+   "source": "inc_20261205_003458_0122",
+   "dt": 0.434,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003458_0125": {
+   "source": "inc_20261205_003458_0125",
+   "dt": 0.426,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003458_0131": {
+   "source": "inc_20261205_003458_0131",
+   "dt": 0.433,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_003458_0134": {
+   "source": "inc_20261205_003458_0134",
+   "dt": 0.455,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_004144_0113": {
+   "source": "inc_20261205_004144_0113",
+   "dt": 0.418,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_005113_0036": {
+   "source": "inc_20261205_005113_0036",
+   "dt": 0.417,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "inc_20261205_005113_0077": {
+   "source": "inc_20261205_005113_0077",
+   "dt": 0.433,
+   "stars": [],
+   "optional": [],
+   "note": "screen changes mid-triple (mine -> event Fight screen); a gold event object moves"
+  },
+  "rainbow_20261205_021635": {
+   "source": "rainbow_20261205_021635",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "rainbow_20261205_022345": {
+   "source": "rainbow_20261205_022345",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "rainbow_20261205_023548": {
+   "source": "rainbow_20261205_023548",
+   "dt": 0.43,
+   "stars": [
+    [
+     680,
+     200
+    ]
+   ],
+   "optional": [],
+   "note": "star entering at the top right edge, frame 2 only partly in view"
+  },
+  "rainbow_20261205_023807": {
+   "source": "rainbow_20261205_023807",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "rainbow_20261205_025329": {
+   "source": "rainbow_20261205_025329",
+   "dt": 0.43,
+   "stars": [
+    [
+     412,
+     814
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "rainbow_20261205_032340": {
+   "source": "rainbow_20261205_032340",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "rainbow_20261205_034548": {
+   "source": "rainbow_20261205_034548",
+   "dt": 0.43,
+   "stars": [
+    [
+     406,
+     955
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "rainbow_20261205_035846": {
+   "source": "rainbow_20261205_035846",
+   "dt": 0.43,
+   "stars": [
+    [
+     256,
+     929
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_021729": {
+   "source": "super_20261205_021729",
+   "dt": 0.43,
+   "stars": [
+    [
+     626,
+     366
+    ],
+    [
+     676,
+     507
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_022206": {
+   "source": "super_20261205_022206",
+   "dt": 0.43,
+   "stars": [
+    [
+     744,
+     580
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_022456": {
+   "source": "super_20261205_022456",
+   "dt": 0.43,
+   "stars": [
+    [
+     700,
+     410
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_023809": {
+   "source": "super_20261205_023809",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "super_20261205_030743": {
+   "source": "super_20261205_030743",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "super_20261205_031219": {
+   "source": "super_20261205_031219",
+   "dt": 0.43,
+   "stars": [
+    [
+     455,
+     948
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_032047": {
+   "source": "super_20261205_032047",
+   "dt": 0.41,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "super_20261205_032834": {
+   "source": "super_20261205_032834",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "super_20261205_034512": {
+   "source": "super_20261205_034512",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  },
+  "super_20261205_040339": {
+   "source": "super_20261205_040339",
+   "dt": 0.43,
+   "stars": [
+    [
+     666,
+     819
+    ]
+   ],
+   "optional": [],
+   "note": "star"
+  },
+  "super_20261205_040717": {
+   "source": "super_20261205_040717",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "negative: no star"
+  }
+ }
+}

@@ -74,7 +74,13 @@ def load(data=DATA):
                 continue
             crop = cv2.imread(os.path.join(data, f"{name}_{i}.png"))
             full = np.zeros((h, w, 3), np.uint8)
-            full[oy:oy + crop.shape[0], ox:ox + crop.shape[1]] = crop
+            hud = os.path.join(data, f"{name}_hud_{i}.png")
+            if os.path.exists(hud):   # HUD strip kept in colour: lets the screen guard run
+                strip = cv2.imread(hud)
+                full[640:640 + strip.shape[0], 760:760 + strip.shape[1]] = strip
+                lab = dict(lab, guard=True)
+            view = full[oy:oy + crop.shape[0], ox:ox + crop.shape[1]]
+            view[crop.any(axis=2)] = crop[crop.any(axis=2)]
             frames.append(full)
         dt = float(lab.get("dt") or 0.43)
         sets[name] = dict(lab, frames=frames, times=[0.0, dt, 2 * dt])
@@ -109,6 +115,8 @@ def _blobs(s, spec):
 
 
 def detect(s, spec):
+    if s.get("guard") and not catcher.burst_on_mine(s["frames"]):
+        return []
     return catcher.moving_targets(s["frames"], spec, lead=0.0, exclude=catcher.STAR_EXCLUDE, times=s["times"],
                                   blobs=_blobs(s, spec))
 
