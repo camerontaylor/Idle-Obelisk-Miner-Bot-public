@@ -28,7 +28,10 @@ no time of its own. The same frames feed a rolling three-frame window that
 looks for falling snowflakes and taps them between holds, most valuable
 first: rainbow (multi-hue), golden, then the basic flake (blue on snow,
 dark purple with a white cross in the corrupted stage, found against the
-frame's ground colour). Falling blobs of other colours are logged.
+frame's ground colour). Flakes also fall beside the field (2026-12-05
+09:13), so the search covers the page between the top resource bar and
+the tab bar (FLAKE_AREA) minus its HUD boxes (NO_TAP), each region against
+its own ground colour. Falling blobs of other colours are logged.
 
 With mode "path" (off by default) one finger walks each column over the
 plain Baubles in short segments (`segments`: one column, <= 4 stops, <= 1 s
@@ -70,11 +73,30 @@ SCREEN_SLOT = "wf_scr"
 CAPTURE_S = 0.22          # PNG screencap ~0.19 s (bot.log "elapsed", 2026-12-04)
 FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
 FLAKE_FIELD = catcher.FLAKE["field"]
+# Flakes fall across the whole page width (owner 2026-12-05, frame
+# eventflake_20261205_091332_1: a purple flake at (838, 695), right of the
+# field). Search between the top resource bar (y < 165) and the tab bar
+# (y >= 1362), but never in (or tap on) the Player / enemy boxes and the
+# Wave line above the field, or the "Seasonal (Christmas)" bar below it
+# (its arrow opens a menu). Measured on 900 x 1600 frames, 2026-12-05.
+FLAKE_AREA = (0, 165, 900, 1350)
+FIELD_RECT = (126, 296, 774, 1186)       # inside: field ground; outside: page background
+FIELD_EDGES = ((125, 296, 135, 1186), (766, 296, 776, 1186),   # dark field outline,
+               (126, 296, 774, 308), (126, 1176, 774, 1186))   # never part of a flake
+NO_TAP = ((120, 160, 780, 306), (120, 1182, 780, 1264))
+NO_TAP_MARGIN = 20
+OFF_LANES = ((5, 120), (780, 895))       # page background beside the field
+# The player's green HP bar (bright green, 18-21 px high, filled) marks the
+# player; damage numbers, "+N Coins" and its own colours around it made
+# false rainbows (09:10 and 09:18 taps on the player, 2026-12-05).
+PLAYER_RADIUS = 110
+WHITE_CORE_MIN = 40        # white px within 22 px of a flake's centre (seen 147-494)
 FLAKE_ORDER = ("rainbow", "gold", "blue", "purple")   # tap order: most valuable first
 CORRUPT_HUES = (125, 165)  # ground hue of the corrupted stage (pink ~140; snow ~107)
-# Basic snowflake of the corrupted stage, by its dark outline (purple_mask):
-# 2391-2669 px per flake on the 2026-12-05 frames, other blobs <= 700.
-PURPLE_FLAKE = {"area": (1500, 4000)}
+# Basic snowflake of the corrupted stage (purple_mask): 2391-2669 px per
+# flake in the field (outline only), ~4000 beside it (outline, body and
+# cross); other moving blobs <= 900 on the 2026-12-05 frames.
+PURPLE_FLAKE = {"area": (1200, 5500)}
 # Bright non-ground blobs, classified by flake_kind (rainbow, gold, blue).
 COLOURFUL = {"area": (300, 6000)}
 # falling(): px/s down per step (flakes seen 35-130 px/s), sideways sway allowance.
@@ -179,6 +201,14 @@ class _Window:
                 cv2.cvtColor(self.frames[i], cv2.COLOR_BGR2HSV).astype(np.int16)))
         return cache["ground"]
 
+    def off_ground(self, i):
+        """Page background colour beside the field (_off_ground) of frame i."""
+        cache = self._blobs[i]
+        if "off_ground" not in cache:
+            cache["off_ground"] = tuple(float(c) for c in _off_ground(
+                cv2.cvtColor(self.frames[i], cv2.COLOR_BGR2HSV).astype(np.int16)))
+        return cache["off_ground"]
+
     def blobs(self, name, spec, mask=None):
         """The frames' blob lists for one spec, each frame analysed once
         while it stays in the window (~0.08 s per frame and spec on saturn).
@@ -186,10 +216,9 @@ class _Window:
         out = []
         for img, cache in zip(self.frames, self._blobs):
             if name not in cache:
-                if mask is None:
-                    cache[name] = catcher._blob_list(img, spec)
-                else:
-                    cache[name] = catcher._blob_list(img, dict(spec, field=FLAKE_FIELD), colour=mask(img))
+                wide = dict(spec, field=FLAKE_AREA)
+                found = catcher._blob_list(img, wide, colour=mask(img) if mask else None)
+                cache[name] = [b for b in found if not _no_tap(b[0], b[1], 0)]
             out.append(cache[name])
         return out
 
@@ -264,21 +293,73 @@ def _hue_dist(h, ref):
     return np.minimum(d, 180 - d)
 
 
-def _field_hsv(img):
-    """(hsv crop of the flake field plus a 2 px margin, its top-left (ox, oy),
-    the frame's ground colour)."""
+def _no_tap(x, y, margin=NO_TAP_MARGIN):
+    """True inside a NO_TAP box (plus margin) or outside FLAKE_AREA."""
+    ax1, ay1, ax2, ay2 = FLAKE_AREA
+    if not (ax1 <= x < ax2 and ay1 <= y < ay2):
+        return True
+    return any(x1 - margin <= x <= x2 + margin and y1 - margin <= y <= y2 + margin
+               for x1, y1, x2, y2 in NO_TAP)
+
+
+def _off_ground(hsv):
+    """Median (hue, saturation, value) of the page background beside the
+    field: about (128, 145, 163) in the corrupted stage (2026-12-05)."""
+    y1, y2 = FIELD_RECT[1] + 24, FIELD_RECT[3] - 16
+    lanes = np.concatenate([hsv[y1:y2:2, x1:x2:2].reshape(-1, 3) for x1, x2 in OFF_LANES])
+    return np.median(lanes, axis=0)
+
+
+def _area_hsv(img):
+    """(hsv crop of FLAKE_AREA plus a 2 px margin, its top-left (ox, oy),
+    in-field bool map, field ground, off-field ground)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.int16)
-    x1, y1, x2, y2 = FLAKE_FIELD
+    x1, y1, x2, y2 = FLAKE_AREA
     ox, oy = max(0, x1 - 2), max(0, y1 - 2)
     crop = hsv[oy:y2 + 2, ox:x2 + 2]
-    return crop, ox, oy, _ground(hsv)
+    inside = np.zeros(crop.shape[:2], bool)
+    fx1, fy1, fx2, fy2 = FIELD_RECT
+    inside[fy1 - oy:fy2 - oy, fx1 - ox:fx2 - ox] = True
+    return crop, ox, oy, inside, _ground(hsv), _off_ground(hsv)
 
 
-def _in_field(mask, ox, oy):
-    x1, y1, x2, y2 = FLAKE_FIELD
-    field = np.zeros(mask.shape, bool)
-    field[y1 - oy:y2 - oy, x1 - ox:x2 - ox] = True
-    return mask & field
+def _searchable(mask, ox, oy):
+    """mask inside FLAKE_AREA, without NO_TAP boxes and the field outline."""
+    keep = np.zeros(mask.shape, bool)
+    x1, y1, x2, y2 = FLAKE_AREA
+    keep[y1 - oy:y2 - oy, x1 - ox:x2 - ox] = True
+    for bx1, by1, bx2, by2 in NO_TAP + FIELD_EDGES:
+        keep[max(0, by1 - oy):max(0, by2 - oy), max(0, bx1 - ox):max(0, bx2 - ox)] = False
+    return mask & keep
+
+
+def players(img_bgr):
+    """[(x, y)] centres of the player sprite(s), from the green HP bar under
+    it: a filled bright-green bar 15-23 px high (green "+1 Bauble" text is
+    taller and sparse; the Player box above the field is ignored)."""
+    x1, y1, x2, y2 = FIELD_RECT
+    hsv = cv2.cvtColor(img_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    m = ((hsv[..., 0] >= 50) & (hsv[..., 0] <= 70) & (hsv[..., 1] > 200) & (hsv[..., 2] > 200)).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((1, 11), np.uint8))
+    n, _l, st, _c = cv2.connectedComponentsWithStats(m, 8)
+    out = []
+    for i in range(1, n):
+        bx, by, bw, bh, area = (int(v) for v in st[i])
+        if 15 <= bh <= 23 and bw >= 20 and area >= 0.85 * bw * bh:
+            out.append((x1 + bx + 34, y1 + by - 45))   # bar starts at the sprite's left
+    return out
+
+
+def near_player(xy, people):
+    return any((xy[0] - px) ** 2 + (xy[1] - py) ** 2 <= PLAYER_RADIUS ** 2 for px, py in people)
+
+
+def white_core(img_bgr, xy, half=22):
+    """White pixels (saturation < 50, value > 215) within `half` px of xy:
+    every flake kind has a white centre or tag (147-494 seen)."""
+    x, y = xy
+    hsv = cv2.cvtColor(img_bgr[max(0, y - half):y + half, max(0, x - half):x + half], cv2.COLOR_BGR2HSV)
+    return int(((hsv[..., 1] < 50) & (hsv[..., 2] > 215)).sum())
 
 
 def purple_mask(img):
@@ -289,21 +370,33 @@ def purple_mask(img):
     ground (~(140, 107, 222)) but on the same hue: much darker and more
     saturated. The path (~(147, 69, 133)) and the vines are not that dark.
     The value limit is relative so it holds in frames whose ground is dimmed
-    by a page fade (083714_1: ground value 171, outline still 84)."""
-    crop, ox, oy, (gh, gs, gv) = _field_hsv(img)
+    by a page fade (083714_1: ground value 171, outline still 84).
+
+    Beside the field the page background is darker and more saturated,
+    ~(128, 145, 163), with cliff shadows ~(126, 189, 101): there the flake's
+    outline is barely darker, so its pale body and white cross (saturation
+    under 0.6 x the background's) mark it, plus the outline below 0.6 x the
+    background's value."""
+    crop, ox, oy, inside, field, off = _area_hsv(img)
     h, s, v = crop[..., 0], crop[..., 1], crop[..., 2]
-    mask = (_hue_dist(h, gh) <= 25) & (v < gv * 0.55) & (s > gs + 30)
-    return _in_field(mask, ox, oy), h, ox, oy
+    gh, gs, gv = field
+    in_mask = (_hue_dist(h, gh) <= 25) & (v < gv * 0.55) & (s > gs + 30)
+    oh, os_, ov = off
+    out_mask = (((_hue_dist(h, oh) <= 25) & (v < ov * 0.6) & (s > os_))
+                | ((s < os_ * 0.6) & (v > ov * 0.65)))
+    mask = np.where(inside, in_mask, out_mask)
+    return _searchable(mask, ox, oy), h, ox, oy
 
 
 def colourful_mask(img):
     """_blob_list colour tuple: bright saturated pixels whose hue is not the
     ground's (the pink ground's own texture reaches saturation ~136 and was
     logged as "Rainbow candidates" at hue 148 all morning, 2026-12-05)."""
-    crop, ox, oy, (gh, _gs, _gv) = _field_hsv(img)
+    crop, ox, oy, inside, field, off = _area_hsv(img)
     h, s, v = crop[..., 0], crop[..., 1], crop[..., 2]
-    mask = (s >= 120) & (v >= 150) & (_hue_dist(h, gh) > 25)
-    return _in_field(mask, ox, oy), h, ox, oy
+    gh = np.where(inside, int(field[0]), int(off[0]))
+    mask = (s >= 120) & (v >= 150) & (np.minimum(np.abs(h - gh), 180 - np.abs(h - gh)) > 25)
+    return _searchable(mask, ox, oy), h, ox, oy
 
 
 def hue_bands(img_bgr, xy, ground_hue, half=COLOUR_BOX):
@@ -351,7 +444,7 @@ def falling(blobs, times, lead):
     f0, f1, f2 = blobs
     g0, g1 = max(0.05, times[1] - times[0]), max(0.05, times[2] - times[1])
     r_lo, r_hi = catcher.AREA_RATIO
-    fx1, fy1, fx2, fy2 = FLAKE_FIELD
+    fx1, fy1, fx2, fy2 = FLAKE_AREA
 
     def static(p, frame):
         return any((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < catcher.STATIC_PX ** 2 for q in frame)
@@ -412,20 +505,32 @@ def find_flakes(win, lead):
     the broad colourful mask also paired walking enemies (the orange
     Pudding) and gold ores, so "gold" from that mask is not used. Falling
     colourful blobs of no known kind are logged (frames saved, rate-limited),
-    except mostly green ones (the miner and the "+1 Bauble" pickup text)."""
+    except mostly green ones (the miner and the "+1 Bauble" pickup text).
+
+    A rainbow or a logged unknown blob needs a white core (every flake has
+    one) and must not lie near the player: its HP bar, damage numbers and
+    "+N Coins" popup made false rainbows (2026-12-05 09:10, 09:18). Mostly
+    red blobs (enemy HP bars, damage numbers) are not logged either. Aims
+    in or near a NO_TAP box are dropped."""
     ground = win.ground(2)
     times = win.stamps
     found = {"rainbow": [], "gold": [], "blue": [], "purple": []}
     odd = []
+    people = players(win.frames[2])
     for x, y, y2 in falling(win.blobs("colourful", COLOURFUL, colourful_mask), times, lead):
-        kind, bands = flake_kind(win.frames[2], (x, y2), ground[0])   # where it was seen
+        seen = (x, y2)                                   # where it was seen
+        if near_player(seen, people) or white_core(win.frames[2], seen) < WHITE_CORE_MIN:
+            continue
+        kind, bands = flake_kind(win.frames[2], seen, ground[0] if FIELD_RECT[0] <= x < FIELD_RECT[2]
+                                 and FIELD_RECT[1] <= y2 < FIELD_RECT[3] else win.off_ground(2)[0])
         if kind == "rainbow":
             found[kind].append((x, y))
-        elif kind == "other" and bands.get("green", 0.0) < 0.75:
+        elif kind == "other" and bands.get("green", 0.0) < 0.75 and bands.get("red", 0.0) < 0.75:
             odd.append(((x, y), {k: round(v, 2) for k, v in bands.items()}))
     for kind, spec in FLAKE_SPECS:
+        wide = dict(spec, field=FLAKE_AREA)
         blobs = win.blobs(kind, spec)
-        found[kind] += catcher.moving_targets(win.frames, spec, lead=lead, times=times, blobs=blobs)
+        found[kind] += catcher.moving_targets(win.frames, wide, lead=lead, times=times, blobs=blobs)
         found[kind] += [(x, y) for x, y, _y2 in falling(blobs, times, lead)]
     if corrupted(ground):
         found["purple"] += [(x, y) for x, y, _y2 in
@@ -433,6 +538,8 @@ def find_flakes(win, lead):
     aims = []
     for kind in FLAKE_ORDER:
         for x, y in found[kind]:
+            if _no_tap(x, y):
+                continue
             if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay in aims):
                 aims.append((kind, x, y))
     if odd:

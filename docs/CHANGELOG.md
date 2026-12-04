@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Event snowflakes beside the field, no rainbow taps on the player (branch `fix/event-flakes-wide`, not deployed)
+- Problem (owner 09:13): flakes also fall outside the Fight field
+  (`eventflake_20261205_091332_1`: purple flake at (840, 693)), but the
+  search only covered the field. Live after `fix/event-flakes`, two
+  "rainbow" taps (09:10:41, 09:18:48) hit the player: its HP bar, damage
+  numbers and "+N Coins" popup formed three hue bands; enemy HP bars were
+  logged as unknown falling blobs.
+- Change (`features/event_collect.py`): flakes are searched in
+  `FLAKE_AREA` (0, 165)-(900, 1350) minus `NO_TAP` (Player/enemy boxes and
+  Wave line, Seasonal bar, plus a 20 px margin for aims) and the field
+  outline. Each pixel is compared with its own region's ground: the field
+  lanes inside, the page background beside the field (`_off_ground`)
+  outside, where the purple flake is found by its pale body / white cross
+  or its outline. Rainbows and logged unknown blobs need a white core and
+  must be over 110 px from the player (found by its green HP bar);
+  mostly-red blobs are not logged.
+- Verified: new fixtures `tests/data/event/flake_offfield_*` (the 09:13
+  set; the tap test moves its flake to build the window, tap at ~(840,
+  710)) and `flake_player_popups_*` (the 09:18 false rainbow: no taps, no
+  logs), the earlier flake fixtures unchanged; full Python and JS suites.
+  Flake analysis per frame grew by roughly 2x (wider area, ~0.1 s on the
+  Mac). Not run in game; whether a tap beside the field collects the flake
+  is not confirmed.
+
 ### Freebies: count every pack a tap takes, keep tapping while packs stay banked (branch `fix/freebie-claim-all`, not deployed)
 - Live 09:00:32 after `fix/freebie-gift`: "claimed 1 of 13 banked
   (confirmed)". The Store frame right after (`temp/freebie_scr.png`, now

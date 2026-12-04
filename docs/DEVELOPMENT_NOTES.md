@@ -354,6 +354,22 @@ are also a different colour now."
 - False "Rainbow candidates" before this fix: hue 60 = the green miner and
   the "+1 Bauble" pickup text; hue 148 (from 05:55) = the pink ground's own
   saturated texture; red/gold = walking enemies (the Pudding) on the path.
+- Flakes also fall beside the field (owner 2026-12-05 09:13; frame
+  `eventflake_20261205_091332_1`: purple flake at (840, 693), right of the
+  field, having crossed its outline). Page layout on the Fight page
+  (corrupted stage, 900 x 1600): top resource bar y < 165; Player / enemy
+  boxes x 130-770, y 170-255 and the Wave line y 270-300; field outline
+  x 126-774, y 296-1186; "Seasonal (Christmas)" bar x 130-770, y 1190-1255
+  (its arrow opens a menu); tab bar from y ~1362. The page background
+  beside the field is HSV ~(128, 145, 163) with cliff shadows
+  ~(126, 189, 101); the flake there shows its pale body (saturation ~76)
+  and white cross, which the background never has.
+- False rainbow taps on the player (live 09:10:41 at (334, 569) and
+  09:18:48 at (331, 782), `eventrainbow_20261205_091848_*`): its green HP
+  bar, red damage numbers and the gold "+N Coins" popup together made three
+  hue bands. Enemy HP bars and damage numbers (red) chained across waves as
+  "falling" unknown blobs (09:10-09:24 logs). The map layout changes between
+  waves, so decor (vines) can also appear to "fall".
 
 ### Bombs
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
