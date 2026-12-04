@@ -79,6 +79,36 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None) -> bool:
         return False
 
 
+def path(points, jitter: int = 4) -> bool:
+    """One finger pressed at points[0], moved to each following point and
+    lifted at the last: points are (x, y, dwell_ms), the finger rests
+    dwell_ms on each. MOVE jumps (nothing in between is touched). Sent as one
+    `adb shell` script under the input gate. If the script fails, an UP is
+    sent so no finger stays down. Returns False on an ADB error."""
+    global _last_active_input_ts
+    if not points:
+        return True
+    pts = [(int(x) + random.randint(-jitter, jitter), int(y) + random.randint(-jitter, jitter),
+            max(0, int(ms))) for x, y, ms in points]
+    cmds = []
+    for i, (x, y, ms) in enumerate(pts):
+        cmds.append(f"input motionevent {'DOWN' if i == 0 else 'MOVE'} {x} {y}")
+        cmds.append(f"sleep {ms / 1000:.3f}")
+    cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
+    with _input_lock:
+        try:
+            adb("shell", "; ".join(cmds))
+            return True
+        except Exception:
+            try:
+                adb("shell", "input", "motionevent", "UP", str(pts[-1][0]), str(pts[-1][1]))
+            except Exception:
+                pass
+            return False
+        finally:
+            _last_active_input_ts = time.time()
+
+
 def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: int = 3) -> str:
     """Tap only if no active input was sent since `since_ts - settle_s`.
 

@@ -140,6 +140,127 @@ class EventSlotsTest(unittest.TestCase):
         self.assertIn("16 hold(s) on 16 slot(s)", lines[-1])
 
 
+class EventPathModeTest(unittest.TestCase):
+    """Path mode (owner/automator 2026-12-04): short one-column segments,
+    HUD-row slots never in a path, a Fight-page frame before every action,
+    the finger always lifted."""
+
+    def test_segments_skip_risky_slots_and_stay_short(self):
+        stops = [(x, y, 260) for x, y in event_collect.slots()]
+        segs = event_collect.segments(stops)
+        flat = [(x, y) for seg in segs for x, y, _ms in seg]
+        self.assertFalse(set(flat) & event_collect.RISKY_SLOTS)
+        self.assertEqual(len(flat), 22 - len(event_collect.RISKY_SLOTS))
+        for seg in segs:
+            self.assertLessEqual(len(seg), event_collect.SEGMENT_MAX_SLOTS)
+            self.assertLessEqual(sum(ms for _x, _y, ms in seg), event_collect.SEGMENT_MAX_MS)
+            self.assertEqual(len({x for x, _y, _ms in seg}), 1)            # one column
+            ys = [y for _x, y, _ms in seg]
+            self.assertEqual(ys, sorted(ys))                              # top to bottom
+
+    def test_long_stop_gets_its_own_segment(self):
+        segs = event_collect.segments([(250, 357, 260), (250, 437, 1500), (250, 517, 260)])
+        self.assertEqual([len(s) for s in segs], [1, 1, 1])
+
+    def test_plain_bauble_by_colour(self):
+        img = cv2.imread(str(DATA / "event/event_fight_golden_ores.png"))
+        for blue in [(250, 597), (250, 677), (650, 1157)]:
+            self.assertTrue(event_collect.plain_bauble(img, blue), blue)
+        for gold in [(650, 357), (250, 517), (250, 917)]:                # golden ores
+            self.assertFalse(event_collect.plain_bauble(img, gold), gold)
+
+    def test_hybrid_paths_only_plain_baubles(self):
+        img = cv2.imread(str(DATA / "event/event_fight_golden_ores.png"))
+        seen = []
+        with mock.patch.object(event_collect, "_screen", return_value=img), \
+                mock.patch.object(event_collect, "tap_path", side_effect=lambda pts: seen.append(("path", pts)) or True), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: seen.append(("hold", (x, y))) or True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 0.0), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(mode="path", dwell_ms=50, hold_ms=1, max_passes=1, log=lambda m: None)
+        in_paths = {(x, y) for k, pts in seen if k == "path" for x, y, _ms in pts}
+        held = {xy for k, xy in seen if k == "hold"}
+        self.assertTrue(in_paths)
+        self.assertTrue(all(event_collect.plain_bauble(img, xy) for xy in in_paths))
+        for gold in [(650, 357), (250, 517), (250, 917)]:
+            self.assertIn(gold, held)
+            self.assertNotIn(gold, in_paths)
+        self.assertFalse(in_paths & event_collect.RISKY_SLOTS)
+
+    def test_path_sends_up_when_the_script_fails(self):
+        from core import tapper
+        calls = []
+
+        def adb(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise RuntimeError("adb died mid-gesture")
+
+        with mock.patch.object(tapper, "adb", side_effect=adb):
+            self.assertFalse(tapper.path([(250, 357, 260), (250, 437, 260)], jitter=0))
+        script = calls[0][1]
+        self.assertTrue(script.startswith("input motionevent DOWN 250 357"))
+        self.assertTrue(script.endswith("input motionevent UP 250 437"))
+        self.assertEqual(calls[1], ("shell", "input", "motionevent", "UP", "250", "437"))
+
+    def run_path(self, frames, paused_after=None):
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        mine = cv2.imread(str(DATA / "event/mine_with_event_button.png"))
+        seen = []
+
+        def screen():
+            img = frames.pop(0) if frames else event
+            seen.append(("frame", "event" if event_collect.on_fight_page(img) else "mine"))
+            return img
+
+        def path(points):
+            seen.append(("path", [(x, y) for x, y, _ms in points]))
+            if paused_after and sum(1 for k, _ in seen if k == "path") >= paused_after:
+                state.automation_paused = True
+            return True
+
+        try:
+            with mock.patch.object(event_collect, "_screen", side_effect=screen), \
+                    mock.patch.object(event_collect, "tap_path", side_effect=path), \
+                    mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: seen.append(("hold", (x, y))) or True), \
+                    mock.patch.object(event_collect, "CAPTURE_S", 0.0), \
+                    mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+                # CAPTURE_S 0: each mocked action is logged before its frame.
+                event_collect.collect(mode="path", dwell_ms=50, hold_ms=1, max_passes=1, log=lambda m: None)
+        finally:
+            state.automation_paused = False
+        return seen, event, mine
+
+    def test_path_mode_holds_risky_slots_singly_after_a_fresh_frame(self):
+        seen, _e, _m = self.run_path([])
+        paths = [pts for k, pts in seen if k == "path"]
+        self.assertTrue(paths)
+        for pts in paths:
+            self.assertFalse(set(pts) & event_collect.RISKY_SLOTS)
+        risky = 0
+        for i, (k, v) in enumerate(seen):
+            if k == "hold" and v in event_collect.RISKY_SLOTS:
+                risky += 1
+                # the previous action's frame, then a fresh frame of its own
+                self.assertEqual(seen[i - 2:i], [("frame", "event"), ("frame", "event")])
+        self.assertTrue(risky)
+
+    def test_no_gesture_after_a_non_fight_frame(self):
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        mine = cv2.imread(str(DATA / "event/mine_with_event_button.png"))
+        seen, _e, _m = self.run_path([event, event, mine])
+        acts = [k for k, _ in seen]
+        self.assertEqual(acts.count("path"), 2)
+        after_mine = [k for k, _v in seen[seen.index(("frame", "mine")):]]
+        self.assertNotIn("path", after_mine)
+        self.assertNotIn("hold", acts)
+
+    def test_pause_stops_between_segments(self):
+        seen, _e, _m = self.run_path([], paused_after=1)
+        self.assertEqual(sum(1 for k, _ in seen if k == "path"), 1)
+        self.assertNotIn("hold", [k for k, _ in seen])
+
+
 class ExcessClearSettingTest(unittest.TestCase):
     def test_rotation_excess_clearing_follows_the_setting(self):
         cond = {"kind": "bomb_count_gt", "bomb": "mega"}

@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Event collection: hybrid path mode, off by default (automator approval 17:50, live test 18:30)
+- Live after the cache fix (deployed 17:42): `21 hold(s) on 20 slot(s) in
+  3 pass(es), 14.4s, 19 slot(s) occupied on arrival` (21-24 s before).
+  Star worker unchanged after the `_blob_list` crop (near-miss and
+  super-candidate lines as before).
+- New `event_collect` step option `mode: "path"` (default "hold"). One
+  finger walks each column over the plain (blue) Baubles in segments of at
+  most 4 stops and 1 s of dwell (`segments`), resting `dwell_ms` (260) on
+  each; every other ore (`plain_bauble` false: golden, brown, Cookies,
+  Bells) gets a classic `hold_ms` hold. `core.tapper.path` sends one
+  `input motionevent DOWN/MOVE/UP` script under the input gate and sends an
+  UP if the script fails. Safety (automator's rules): the slots
+  (250|650, 1077) and (250|650, 1157), over mine HUD controls when the page
+  closes, are never in a path and get single holds after their own fresh
+  page check; every action starts only after a Fight-page frame captured
+  during the end of the previous one; the series stops at the first failed
+  check, on cancel, and (both modes) when "Pause after current" is set.
+  WebUI editor fields Mode / Dwell per Ore; validation `mode` hold|path,
+  `dwell_ms` 50-1000.
+- Live test 18:30 of the first version (heavy ores as 780 ms one-ore
+  gestures, paused bot, Fight page only): `23 hold(s) (18 path gesture(s))
+  on 21 slot(s) in 4 pass(es), 21.7s, 19 occupied on arrival, 0 still
+  occupied`; all gestures ended cleanly, but 14 of 19 ores were heavy
+  (golden Baubles, Gingerbread, Milk & Cookies), so it was slower than
+  holds. Hence the hybrid; not pushed and not on by default until a live
+  test of the hybrid.
+- Verified: 581 Python tests (segments skip risky slots, one column, <= 4
+  stops / 1 s; long stop alone; plain-Bauble colour test on a live frame
+  `tests/data/event/event_fight_golden_ores.png`; hybrid paths only plain
+  Baubles and holds golden ores; UP after a failed script; risky slots held
+  singly after a fresh frame; no gesture after a non-Fight frame; pause
+  stops between segments), 30 JS tests.
+
 ### Destructive bombs from floor 60, Chain pause by depth, Deep Delve threshold + floor hold (18:50)
 - Owner: from about floor 60 resource bombs are slow and wasteful. From
   `BOMB_DESTRUCT_FLOOR` (60) the floor manager puts Mega or Infinity
@@ -37,6 +70,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   (click_template `hold_floor_s`, read by the floor Auto guard).
 - Verified: 575 Python + 30 JS tests; slot templates checked against the
   five live fixtures. Not yet live-verified at the time of writing.
+||||||| parent of 146dc30 (Event collect: hybrid path mode (one finger over plain Baubles), off by default)
 
 ### Contracts: Deep Delve workflow (18:10)
 - Owner request: a contracts-only workflow for deep delves while the
@@ -52,6 +86,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: 573 Python tests (new `test_delve_keeps_resource_bombs`),
   `load_workflow_definitions()` accepts it. Switched on live by the owner's
   request; first live runs: see below once logged.
+||||||| parent of 41fc637 (Event collect: path mode (one finger walks each column), off by default)
 
 ### Event collection: snowflake analysis cached per frame, field crop (17:45)
 - First live run of the change above (17:38): `26 hold(s) on 22 slot(s)

@@ -479,18 +479,20 @@ Pitfalls:
 ## Open Items
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold
-  and drag facts are measured (see "Event ores" above). Next, not built:
-  collect a column with one motionevent path (dwell ~260 ms per plain
-  Bauble, one tick more per extra hit for Gingerbread/Bells/golden ores,
-  classified by colour), about 0.3 s per Bauble instead of ~0.55 s. Safety
-  must be redesigned for it: a gesture lasts seconds and the page check
-  only happens before it, so keep (650,1077) and row 1157 out of paths
-  (hold them singly) and split paths into short segments with a page check
-  between. Still open: (1) multi-touch via `sendevent` (shell is in the
+  and drag facts are measured (see "Event ores" above). Path mode is built
+  as a hybrid (step option `mode: "path"`, off by default): paths over plain
+  Baubles only, other ores held. Its first version lost live (18:30: 21.7 s
+  on a field of 14/19 heavy ores, see CHANGELOG); the field drifts toward
+  golden/heavy ores, so the gain depends on how many plain Baubles are left.
+  Next: one paused live test of the hybrid (window via the automator), then
+  decide the default in `config/config_workflows.py` (the live checkout has
+  no `config/user_workflows.json`; do not create one). Safety rules are in
+  the module docstring and CHANGELOG: keep the HUD-row slots out of paths and
+  the segments short. Still open: (1) multi-touch via `sendevent` (shell is in the
   `input` group, 11 MT slots); (2) the field cap and spawn rate: read
   "N slot(s) occupied on arrival" against "Ns since the last visit" in the
-  `[EVENT] collected` lines (first live run: 21 of 22 after ~7 min, so a
-  150 s interval keeps it from overflowing only if spawns stay near 6/min);
+  `[EVENT] collected` lines (21 of 22 after ~7 min unvisited; 15 after
+  150 s on 17:41, i.e. ~6/min: the 150 s interval keeps the field below 22);
   (3) the look of Golden and Rainbow snowflakes: check `[EVENT] ... Rainbow
   snowflake?` lines and `temp/catch_debug/eventflake_*`, then narrow
   `GOLD_FLAKE` / add a rainbow spec that taps. The first live run logged

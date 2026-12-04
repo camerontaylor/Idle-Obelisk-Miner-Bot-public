@@ -22,6 +22,14 @@ no time of its own. The same frames feed a rolling three-frame window that
 looks for falling snowflakes (blue and golden; other colours are logged as
 Rainbow candidates) and taps them between holds.
 
+With mode "path" (off by default) one finger walks each column over the
+plain Baubles in short segments (`segments`: one column, <= 4 stops, <= 1 s
+of dwell), resting `dwell_ms` on each; other ores (`plain_bauble` false, by
+colour) get a classic `hold_ms` hold. RISKY_SLOTS (over mine HUD controls when the page
+closes) are never in a path; each gets a single hold after its own fresh
+page check. Every segment starts only after a frame that showed the Fight
+page, captured during the end of the previous action.
+
 The step only works on the event's Fight page; the workflow opens it.
 Another event (every other month) can use another grid or background; check
 `occupied_slots` on a screenshot of it before relying on this step.
@@ -31,9 +39,10 @@ import time
 
 import cv2
 
+import config.app_state as state
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
-from core.tapper import tap
+from core.tapper import path as tap_path, tap
 from core.vision import find_template
 from features import catcher
 
@@ -50,6 +59,14 @@ FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
 BLUE_HUES, GOLD_HUES = (85, 110), (12, 38)
 CANDIDATE_SAVE_S = 60.0   # at most one saved Rainbow-candidate frame set per minute
 _candidate_saved = 0.0
+# Path mode (measured 2026-12-04 17:45): a held finger hits on touch-down and
+# then every ~200-250 ms where it currently rests, so one gesture can walk a
+# column. These slots lie on mine HUD controls when the page closes (drone
+# toggle (650,1077), bomb panel rows 1077/1157 with the panel open): never in
+# a path, always a single hold after its own fresh page check.
+RISKY_SLOTS = frozenset({(250, 1077), (650, 1077), (250, 1157), (650, 1157)})
+SEGMENT_MAX_SLOTS = 4
+SEGMENT_MAX_MS = 1000     # dwell per gesture; with shell overhead ~1.2 s
 _last_visit_end = None    # time the previous collect() finished
 
 
@@ -110,17 +127,60 @@ class _Window:
         return len(self.frames) == 3
 
 
-def _hold_then_frame(x, y, hold_ms):
-    """Hold (x, y) for hold_ms and capture a frame during the end of the
-    hold. Returns (tapped, image, capture end time)."""
+def _act_then_frame(act, duration_s):
+    """Run act() (one touch input, about duration_s long) and capture a frame
+    during its end. Returns (act result, image, capture end time)."""
     done = {}
-    worker = threading.Thread(
-        target=lambda: done.__setitem__("ok", tap(x, y, jitter=6, hold_ms=int(hold_ms))), daemon=True)
+    worker = threading.Thread(target=lambda: done.__setitem__("ok", act()), daemon=True)
     worker.start()
-    time.sleep(max(0.0, hold_ms / 1000.0 - CAPTURE_S))
+    time.sleep(max(0.0, duration_s - CAPTURE_S))
     img, ts = _frame()
     worker.join()
     return bool(done.get("ok")), img, ts
+
+
+def _hold_then_frame(x, y, hold_ms):
+    """Hold (x, y) for hold_ms and capture a frame during the end of the
+    hold. Returns (tapped, image, capture end time)."""
+    return _act_then_frame(lambda: tap(x, y, jitter=6, hold_ms=int(hold_ms)), hold_ms / 1000.0)
+
+
+def _path_then_frame(points):
+    """Walk one path segment [(x, y, dwell_ms)] and capture a frame during
+    its end (duration estimated on the long side: shell overhead ~30 ms per
+    stop plus the ADB round trip)."""
+    duration = sum(ms for _x, _y, ms in points) / 1000.0 + 0.03 * len(points) + 0.08
+    return _act_then_frame(lambda: tap_path(points), duration)
+
+
+def plain_bauble(img_bgr, slot):
+    """True for a plain (blue) Bauble, which breaks with one hit. Anything
+    else (Cookies, Gingerbread, Bells, golden ores: 2-3 hits measured) is
+    held classically in path mode: a 780 ms one-ore gesture was slower than
+    a 500 ms hold (live 2026-12-04 18:30, 14 of 19 ores heavy, 21.7 s)."""
+    x, y = slot
+    box = cv2.cvtColor(img_bgr[y - 22:y + 22, x - 22:x + 22], cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    box = box[(box[:, 1] > 120) & (box[:, 2] > 120)]
+    blue = int(((box[:, 0] >= 95) & (box[:, 0] <= 125)).sum())
+    return blue > 300 and len(box) - blue < 100
+
+
+def segments(stops, max_slots=SEGMENT_MAX_SLOTS, max_ms=SEGMENT_MAX_MS):
+    """Split [(x, y, dwell_ms)] into path segments: one column each, top to
+    bottom, at most max_slots stops and max_ms of dwell (a single longer
+    stop gets a segment of its own). RISKY_SLOTS are left out."""
+    out = []
+    for col in COLUMNS:
+        cur, total = [], 0
+        for x, y, ms in sorted(p for p in stops if p[0] == col and (p[0], p[1]) not in RISKY_SLOTS):
+            if cur and (len(cur) >= max_slots or total + ms > max_ms):
+                out.append(cur)
+                cur, total = [], 0
+            cur.append((x, y, ms))
+            total += ms
+        if cur:
+            out.append(cur)
+    return out
 
 
 def _rainbow_candidates(win):
@@ -190,9 +250,11 @@ def _catch_flakes(win=None, tally=None):
 
 
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
-            cancelled=lambda: False, log=print):
+            cancelled=lambda: False, log=print, mode="hold", dwell_ms=260):
     """Run collection passes. Returns (ok, held): ok is False when the Fight
-    page was not visible or a screenshot failed."""
+    page was not visible or a screenshot failed. mode "path" walks each
+    column with one finger in short segments (RISKY_SLOTS still get single
+    holds); "hold" holds every occupied slot for hold_ms."""
     global _last_visit_end
     img, ts = _frame()
     if img is None:
@@ -213,22 +275,46 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     p = 0
 
     def out_of_time():
-        return cancelled() or time.time() - started > float(max_seconds)
+        # Dashboard "Pause after current" also ends the visit between actions.
+        return (cancelled() or bool(getattr(state, "automation_paused", False))
+                or time.time() - started > float(max_seconds))
 
+    gestures = 0
     for p in range(max(1, int(max_passes))):
         targets = [xy for xy in occupied_slots(img, threshold) if holds.get(xy, 0) < 3]
         if not targets:
             break
-        for x, y in targets:
+        if mode == "path":
+            # Hybrid: plain Baubles in path segments, other ores held.
+            safe = [xy for xy in targets if xy not in RISKY_SLOTS]
+            plain = [xy for xy in safe if plain_bauble(img, xy)]
+            actions = [("path", seg) for seg in segments([(x, y, int(dwell_ms)) for x, y in plain])]
+            actions += [("hold", [(x, y, hold_ms)]) for x, y in safe if (x, y) not in plain]
+            actions += [("risky", [(x, y, hold_ms)]) for x, y in targets if (x, y) in RISKY_SLOTS]
+        else:
+            actions = [("hold", [(x, y, hold_ms)]) for x, y in targets]
+        for kind, pts in actions:
             if out_of_time():
                 break
-            # `img` is at most one hold old and showed the Fight page: when
+            if kind == "risky":
+                # Slots over HUD controls: a fresh frame of their own.
+                img, ts = _frame()
+                page = img is not None and on_fight_page(img)
+                if not page:
+                    break
+                win.add(img, ts)
+            # `img` is at most one action old and showed the Fight page: when
             # the page closes, the grid lies over the mine HUD (2026-12-04
             # 09:43: a hold on (650,1077) paused the drones).
-            ok, img, ts = _hold_then_frame(x, y, hold_ms)
+            if kind == "path":
+                ok, img, ts = _path_then_frame(pts)
+                gestures += 1
+            else:
+                ok, img, ts = _hold_then_frame(pts[0][0], pts[0][1], hold_ms)
             if ok:
-                holds[(x, y)] = holds.get((x, y), 0) + 1
-                held += 1
+                for x, y, _ms in pts:
+                    holds[(x, y)] = holds.get((x, y), 0) + 1
+                    held += 1
             page = img is not None and on_fight_page(img)
             if not page:
                 break
@@ -253,7 +339,8 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     left = len(occupied_slots(img, threshold)) if img is not None else -1
     _last_visit_end = time.time()
     kinds = ", ".join(f"{k} {n}" for k, n in sorted(tally.items()))
-    log(f"[EVENT] collected: {held} hold(s) on {len(holds)} slot(s) in {p + 1} pass(es), "
+    how = f" ({gestures} path gesture(s))" if mode == "path" else ""
+    log(f"[EVENT] collected: {held} hold(s){how} on {len(holds)} slot(s) in {p + 1} pass(es), "
         f"{time.time() - started:.1f}s, {arrived} slot(s) occupied on arrival{gap}, "
         f"{left} still occupied, {flakes} snowflake tap(s){f' ({kinds})' if kinds else ''}")
     return True, held

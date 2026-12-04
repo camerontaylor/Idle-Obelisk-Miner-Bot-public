@@ -134,7 +134,9 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'event_collect': [
-    {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'Press duration on each occupied slot; holding keeps hitting the ore (a bag breaks in about 0.5 s).'},
+    {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'Press duration on each occupied slot (hold mode, and the HUD-row slots in path mode); a held finger hits on touch-down and about every 200-250 ms.'},
+    {k:'mode',                label:'Mode',                           type:'select', options:['hold','path'], hint:'hold: press each occupied slot for Hold per Ore. path: one finger walks each column over the plain (blue) Baubles in short segments (max 4), resting Dwell per Ore on each; other ores and the slots over HUD controls (rows 1077/1157) get single holds.'},
+    {k:'dwell_ms',            label:'Dwell per Ore (ms, path)',       type:'num', step:10, hint:'Path mode: rest per plain Bauble. A held finger hits about every 200-250 ms; 260 broke 4/4 in a live test.'},
     {k:'max_passes',          label:'Max Passes',                     type:'num', step:1, hint:'Fresh-screenshot passes over the occupied slots.'},
     {k:'max_seconds',         label:'Max Seconds',                    type:'num', step:5},
     {k:'threshold',           label:'Occupied Threshold',             type:'num', step:0.05, hint:'Share of a slot box that is not snow (occupied 0.49-0.64, empty below 0.1).'},
