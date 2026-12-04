@@ -69,6 +69,46 @@ class ReplayHarnessTests(unittest.TestCase):
             self.assertEqual(rp.taps, [(100, 200), (300, 400)])
             self.assertEqual([e["kind"] for e in rp.inputs], ["input", "passive_tap", "path"])
 
+    def test_virtual_clock_and_timed_bundle_frames(self):
+        """time.time() is the virtual clock; timed frames skip what was
+        captured while the feature slept, or move the clock to the next frame."""
+        imgs = [cv2.imread(str(DATA / "grainbow" / f"paused_{i}.png")) for i in range(3)] * 2
+        src = replay.FrameSource(imgs, times=[100.0, 100.5, 101.0, 101.5, 102.0, 109.0])
+        seen = []
+
+        def feature(screen, tap, sleep, log):
+            screen()
+            seen.append(time.time())        # 100.0: the first frame's capture time
+            sleep(1.2)                      # 101.2: 100.5 and 101.0 are due -> 101.0, 100.5 skipped
+            screen()
+            seen.append(time.time())
+            screen()                        # 101.5 not due yet -> clock moves to it
+            seen.append(time.time())
+            return "done"
+        out = replay.run(feature, src)
+        self.assertEqual(out["result"], "done")
+        self.assertEqual(seen, [100.0, 101.2, 101.5])
+        self.assertEqual(out["frames_skipped"], 1)
+        self.assertAlmostEqual(out["virtual_s"], 1.5)
+        self.assertNotEqual(time.time(), 101.5)           # real clock restored
+
+    def test_refuses_in_a_bot_process(self):
+        import config.app_state as state
+        with mock.patch.object(state, "cfg", object()):
+            with self.assertRaises(RuntimeError):
+                replay.Replay([]).__enter__()
+        self.assertIsNone(screen_cache._frame_source)
+        with replay.Replay([]):                            # lock released again
+            pass
+
+    def test_targets_files_follow_the_scratch_temp_dir(self):
+        from features import targets
+        self.assertEqual(targets._progress_path(), ROOT / "temp" / "targets.json")   # live path unchanged
+        with replay.Replay([]) as rp:
+            targets._add_bought("X")
+            self.assertTrue(Path(rp._scratch, "targets.json").is_file())
+        self.assertEqual(targets._crops_dir(), ROOT / "temp" / "targets")
+
     def test_exhausted_frames_end_the_run(self):
         img = cv2.imread(str(DATA / "grainbow" / "paused_0.png"))
 
@@ -139,17 +179,54 @@ class FlightRecorderTests(unittest.TestCase):
         self.assertIn("something happened", logs)
         self.assertIn("test_replay.py", logs)                       # the calling code is named
         self.assertIn("game_running", json.loads(Path(path, "state.json").read_text()))
+        with self.assertRaises(ValueError):                         # two slots: one must be chosen
+            replay.FrameSource.from_path(path)
         src = replay.FrameSource.from_path(path, slot="star_scr")
         self.assertEqual(len(src), 1)
         self.assertEqual(src.next().shape[:2], (1600, 900))
 
     def test_auto_dump_rate_limited_and_pruned(self):
-        self.assertIsNotNone(flight_recorder.dump_incident("a", auto=True, wait=True))
-        self.assertIsNone(flight_recorder.dump_incident("b", auto=True))
-        for i in range(3):
-            flight_recorder.dump_incident(f"m{i}", wait=True)
-            time.sleep(0.002)
-        self.assertEqual(len(os.listdir(flight_recorder.incidents_dir())), 2)
+        self.assertTrue(os.path.basename(flight_recorder.dump_incident("a", auto=True, wait=True)).endswith("_auto_a"))
+        self.assertIsNone(flight_recorder.dump_incident("b", auto=True))          # global gap
+        with mock.patch.object(flight_recorder, "AUTO_DUMP_GAP_S", 0):
+            self.assertIsNone(flight_recorder.dump_incident("a", auto=True))      # same reason: own gap
+            for i in range(4):
+                time.sleep(0.002)
+                self.assertIsNotNone(flight_recorder.dump_incident(f"wf{i}", auto=True, wait=True))
+        time.sleep(0.002)
+        flight_recorder.dump_incident("manual", wait=True)
+        time.sleep(0.002)
+        flight_recorder.dump_incident("auto_spoof", wait=True)                     # manual quota
+        names = sorted(os.listdir(flight_recorder.incidents_dir()))
+        auto = [n for n in names if "_auto_" in n]
+        self.assertEqual([n.rsplit("_", 1)[1] for n in auto], ["wf2", "wf3"])   # KEEP=2 per quota
+        self.assertEqual(len(names) - len(auto), 2)                               # manual ones survive
+
+    def test_snapshot_while_other_threads_append(self):
+        import threading
+        stop = threading.Event()
+
+        def spam():
+            while not stop.is_set():
+                flight_recorder.note_log("x")
+                flight_recorder.note_input("input", ("tap", 1, 2))
+        workers = [threading.Thread(target=spam) for _ in range(2)]
+        for w in workers:
+            w.start()
+        try:
+            for i in range(3):
+                flight_recorder.dump_incident(f"race{i}", wait=True)
+        finally:
+            stop.set()
+            for w in workers:
+                w.join()
+
+    def test_coverage_logged_once_when_the_ring_first_drops(self):
+        with mock.patch.object(flight_recorder, "_bot_log") as log:
+            for _ in range(5):
+                flight_recorder.note_frame("wf_scr", self.png())
+        log.assert_called_once()
+        self.assertIn("frames limit", log.call_args.args[0])
 
     def test_workflow_abort_dumps_a_bundle(self):
         from features import workflows

@@ -515,9 +515,13 @@ ok-script (frame-source testing); written from scratch.
   fields) and `manifest.json` (reason, context, frame list with slot/thread/time).
   The rings are copied under a short lock and written by a thread (~0.5 s
   for a full 120-frame bundle), then the oldest bundles beyond
-  `FLIGHT_RECORDER_INCIDENTS_KEEP` (20) are deleted. Triggers: a workflow step
+  `FLIGHT_RECORDER_INCIDENTS_KEEP` (20) are deleted, counted separately for
+  automatic and manual bundles (a recurring abort never evicts a manual one).
+  Startup logs the limits (`[RECORDER] on: ...`); the first time the ring drops
+  a frame it logs which limit applied and how many seconds the frames cover. Triggers: a workflow step
   that reports failure or raises (`features/workflows._incident`, needs
-  `FLIGHT_RECORDER_AUTO_DUMP`, at most one per 30 s), and the dashboard header
+  `FLIGHT_RECORDER_AUTO_DUMP`, at most one per 30 s and one per workflow+step
+  per 10 min, named `<ts>_auto_<reason>`), and the dashboard header
   button **Save incident** (`POST /api/incident`, same origin/LAN checks as
   every `/api/` route). With the recorder off a manual bundle holds the state
   and the last 400 lines of `bot.log` only.
@@ -527,9 +531,15 @@ ok-script (frame-source testing); written from scratch.
   `core/screen_cache` (`get_screen`/`capture_screen` advance,
   `get_cached_screen`/`get_latest_cached_screen` return the current frame) and
   an input sink in `core/tapper`, so neither ADB nor `temp/` is touched;
-  `settings.TEMP_DIR` points at a scratch directory meanwhile. Functions taking
-  `(screen, tap, sleep, log)` get the replay's callables (sleep advances a
-  virtual clock); worker checks that capture through `core` directly
+  `settings.TEMP_DIR` points at a scratch directory meanwhile (Targets'
+  `targets.json` and crops follow it). `time.time` is replaced by a virtual
+  clock that only `sleep` and frame times move: bundle frames carry their
+  capture time, a `screen()` gets the newest frame captured by "now" (frames
+  captured while the feature slept are skipped) or the next one with the clock
+  moved to it. A bundle with several slots needs `--slot`. Replay refuses to
+  start in a process that runs the bot (`state.cfg` set or the web bot thread
+  started), because the seams are process-wide. Functions taking
+  `(screen, tap, sleep, log)` get the replay's callables; worker checks that capture through `core` directly
   (`star_catcher.check_once`) run with `--no-io` and `--state name=json`.
   When the frames run out the run stops with `exhausted: true` and the taps so
   far. Example (G=tests/data/grainbow, C=tests/data/floors/autofire_on_mega.png):
@@ -539,8 +549,9 @@ ok-script (frame-source testing); written from scratch.
   Regression test: `tests/test_replay.py` replays the `tests/data/grainbow`
   paused frames through the real `floors.grainbow_mark` and asserts the
   Transmuter/Plenty tap sequence.
-- Limits: frames are only the captures features took (no video); replay timing
-  is not real (features that read `time.time()` see real time); a replayed
+- Limits: frames are only the captures features took (no video); only
+  `time.time` is virtual (`time.monotonic` and `from time import time` are
+  not); a replayed
   feature still reads live module state (`detect_floor`, `state.workflows`),
   so set or mock what it depends on; jittered `core.tapper` taps are not
   deterministic (use the replay's own `tap`).

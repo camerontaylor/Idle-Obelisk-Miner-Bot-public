@@ -40,7 +40,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("function", help="dotted path, e.g. features.floors.grainbow_mark")
     ap.add_argument("frames", nargs="+", help="incident bundle, directory of PNGs, or PNG files (in order)")
-    ap.add_argument("--slot", help="only frames of this capture slot (bundle) / name part (directory)")
+    ap.add_argument("--slot", help="only frames of this capture slot (required for a bundle with several "
+                                   "slots) / name part (directory)")
     ap.add_argument("--loop-last", action="store_true", help="repeat the last frame instead of stopping")
     ap.add_argument("--no-io", action="store_true", help="call without (screen, tap, sleep, log)")
     ap.add_argument("--hold", action="store_true", help="also pass hold=(x, y, ms)")
@@ -52,7 +53,10 @@ def main(argv=None):
     import config.app_state as state
 
     if len(args.frames) == 1:
-        source = replay.FrameSource.from_path(args.frames[0], slot=args.slot, loop_last=args.loop_last)
+        try:
+            source = replay.FrameSource.from_path(args.frames[0], slot=args.slot, loop_last=args.loop_last)
+        except ValueError as exc:      # several slots in a bundle: --slot is required
+            ap.error(str(exc))
     else:
         source = replay.FrameSource(args.frames, loop_last=args.loop_last)
     if not len(source):

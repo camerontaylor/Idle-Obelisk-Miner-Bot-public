@@ -32,7 +32,11 @@ _frame_bytes = 0
 _inputs = collections.deque(maxlen=4000)
 _logs = collections.deque(maxlen=6000)
 _last_auto_dump = 0.0
+_last_auto_by_reason = {}              # reason -> time of its last automatic bundle
 AUTO_DUMP_GAP_S = 30.0                 # at most one automatic bundle per this many seconds
+AUTO_DUMP_REASON_GAP_S = 600.0         # ... and per reason (workflow + step) per this many
+_AUTO_TAG = "auto_"                    # automatic bundles: <ts>_auto_<reason>, own quota
+_coverage_logged = False
 _REASON_RE = re.compile(r"[^A-Za-z0-9_-]+")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -88,15 +92,25 @@ def _context() -> dict:
     return ctx
 
 
-def _trim(now: float) -> None:
-    """Drop frames beyond the age, count and byte limits. Caller holds _lock."""
+def _trim(now: float):
+    """Drop frames beyond the age, count and byte limits. Caller holds _lock.
+    Returns the limit that dropped a frame (None when nothing was dropped)."""
     global _frame_bytes
     oldest = now - _window_s()
     max_frames = max(1, int(getattr(s, "FLIGHT_RECORDER_MAX_FRAMES", 120)))
     max_bytes = float(getattr(s, "FLIGHT_RECORDER_MAX_MB", 24.0)) * 1024 * 1024
-    while _frames and (_frames[0][0] < oldest or len(_frames) > max_frames
-                       or (_frame_bytes > max_bytes and len(_frames) > 1)):
+    limit = None
+    while _frames:
+        if _frames[0][0] < oldest:
+            limit = limit or "seconds"
+        elif len(_frames) > max_frames:
+            limit = limit or "frames"
+        elif _frame_bytes > max_bytes and len(_frames) > 1:
+            limit = limit or "MB"
+        else:
+            break
         _frame_bytes -= len(_frames.popleft()[5])
+    return limit
 
 
 def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0) -> None:
@@ -105,10 +119,38 @@ def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0) -> None:
         return
     global _frame_bytes
     now = time.time()
+    global _coverage_logged
     with _lock:
         _frames.append((now, slot, threading.current_thread().name, int(w), int(h), data))
         _frame_bytes += len(data)
-        _trim(now)
+        limit = _trim(now)
+        first_full = limit is not None and not _coverage_logged
+        if first_full:
+            _coverage_logged = True
+            covered = now - _frames[0][0]
+            msg = (f"[RECORDER] ring full ({limit} limit): {len(_frames)} frames, "
+                   f"{_frame_bytes / 1048576:.1f}/{float(getattr(s, 'FLIGHT_RECORDER_MAX_MB', 24.0)):.0f} MB "
+                   f"cover {covered:.0f}s of the {_window_s():.0f}s window")
+    if first_full:      # logged outside the lock: bot_log records into this module
+        _bot_log(msg)
+
+
+def _bot_log(msg, level="TXT"):
+    try:
+        from core.file_logger import bot_log
+        bot_log(msg, level)
+    except Exception:
+        pass
+
+
+def log_startup() -> None:
+    """One startup line with the limits (bot_app); the actual coverage is
+    logged once when the ring first drops a frame."""
+    if enabled():
+        _bot_log(f"[RECORDER] on: keeps {_window_s():.0f}s, at most "
+                 f"{int(getattr(s, 'FLIGHT_RECORDER_MAX_FRAMES', 120))} frames / "
+                 f"{float(getattr(s, 'FLIGHT_RECORDER_MAX_MB', 24.0)):.0f} MB; auto bundles "
+                 f"{'on' if getattr(s, 'FLIGHT_RECORDER_AUTO_DUMP', True) else 'off'}", "FULL")
 
 
 def note_input(kind: str, args, result: str = "sent") -> None:
@@ -116,7 +158,8 @@ def note_input(kind: str, args, result: str = "sent") -> None:
         return
     entry = {"ts": time.time(), "kind": kind, "args": [str(a) for a in args], "result": result}
     entry.update(_context())
-    _inputs.append(entry)       # deque.append is atomic
+    with _lock:                 # dump_incident copies under the same lock
+        _inputs.append(entry)
 
 
 def note_log(msg: str, level: str = "FULL") -> None:
@@ -124,7 +167,8 @@ def note_log(msg: str, level: str = "FULL") -> None:
         return
     entry = {"ts": time.time(), "level": level, "msg": str(msg)}
     entry.update(_context())
-    _logs.append(entry)
+    with _lock:
+        _logs.append(entry)
 
 
 def stats() -> dict:
@@ -135,11 +179,14 @@ def stats() -> dict:
 
 def clear() -> None:
     global _frame_bytes
+    global _coverage_logged
     with _lock:
         _frames.clear()
         _frame_bytes = 0
-    _inputs.clear()
-    _logs.clear()
+        _inputs.clear()
+        _logs.clear()
+        _last_auto_by_reason.clear()
+        _coverage_logged = False
 
 
 def _state_snapshot() -> dict:
@@ -179,14 +226,23 @@ def incidents_dir():
     return os.path.join(str(s.TEMP_DIR), "incidents")
 
 
+def _is_auto(dirname: str) -> bool:
+    parts = dirname.split("_", 3)          # date, time, "auto", reason
+    return len(parts) > 2 and parts[2] + "_" == _AUTO_TAG
+
+
 def _prune(root: str) -> None:
+    """Keep FLIGHT_RECORDER_INCIDENTS_KEEP automatic and as many manual
+    bundles: recurring automatic ones never evict a manual one."""
     keep = max(1, int(getattr(s, "FLIGHT_RECORDER_INCIDENTS_KEEP", 20)))
     try:
-        dirs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d[:1].isdigit())
+        dirs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d[:1].isdigit()
+                      and not d.endswith(".part"))
     except OSError:
         return
-    for old in dirs[:-keep]:
-        shutil.rmtree(os.path.join(root, old), ignore_errors=True)
+    for auto in (True, False):
+        for old in [d for d in dirs if _is_auto(d) == auto][:-keep]:
+            shutil.rmtree(os.path.join(root, old), ignore_errors=True)
 
 
 def _write_bundle(path, manifest, frames, inputs, logs, state_snap) -> None:
@@ -223,7 +279,8 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
     """Write an incident bundle; returns its path, or None when skipped.
 
     `auto` bundles (workflow aborts) need the recorder on and
-    FLIGHT_RECORDER_AUTO_DUMP, and come at most every AUTO_DUMP_GAP_S. A
+    FLIGHT_RECORDER_AUTO_DUMP, and come at most every AUTO_DUMP_GAP_S and
+    per reason every AUTO_DUMP_REASON_GAP_S; they have their own quota. A
     manual bundle is always written; with the recorder off it holds the
     state snapshot and the end of bot.log only."""
     global _last_auto_dump
@@ -232,16 +289,24 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
         if not enabled() or not getattr(s, "FLIGHT_RECORDER_AUTO_DUMP", True):
             return None
         with _lock:
-            if now - _last_auto_dump < AUTO_DUMP_GAP_S:
+            if (now - _last_auto_dump < AUTO_DUMP_GAP_S
+                    or now - _last_auto_by_reason.get(reason, 0.0) < AUTO_DUMP_REASON_GAP_S):
                 return None
             _last_auto_dump = now
+            _last_auto_by_reason[reason] = now
     oldest = now - _window_s()
     with _lock:
         _trim(now)
         frames = list(_frames)
-    inputs = [e for e in list(_inputs) if e["ts"] >= oldest]
-    logs = [e for e in list(_logs) if e["ts"] >= oldest] if enabled() else _log_file_tail()
+        inputs = [e for e in _inputs if e["ts"] >= oldest]
+        logs = [e for e in _logs if e["ts"] >= oldest]
+    if not enabled():
+        logs = _log_file_tail()
     tag = _REASON_RE.sub("_", str(reason or "manual")).strip("_")[:60] or "manual"
+    if auto:
+        tag = _AUTO_TAG + tag
+    elif tag.startswith(_AUTO_TAG):
+        tag = "m" + tag                       # a manual reason never lands in the auto quota
     stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now)) + f"{int(now * 1000) % 1000:03d}"
     path = os.path.join(incidents_dir(), f"{stamp}_{tag}")
     manifest = {"reason": str(reason), "detail": str(detail), "auto": bool(auto), "ts": now,

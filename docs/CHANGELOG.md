@@ -30,6 +30,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   micro-benchmark (see notes). Unverified: a live run with the recorder on
   (bundle sizes and abort frequency overnight), the dashboard button in a
   browser.
+- Review fixes (ITERATE): ring snapshots taken under the recorder lock;
+  automatic bundles limited per workflow step (10 min) with their own
+  quota; replay refuses to run in a bot process; `features/targets.py`
+  files resolved under `settings.TEMP_DIR` (same live path); virtual
+  `time.time` with timed bundle frames and `--slot` required for multi-slot
+  bundles; startup and first-full-ring coverage log lines. Verified: 16
+  tests in `tests/test_replay.py`, full suite 632 OK.
 
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used
