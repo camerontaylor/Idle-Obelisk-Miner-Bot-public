@@ -21,7 +21,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   empty), so a capped Plenty wasted its recharge. `floors.farm_bomb()`:
   Plenty while it is at the excess count (from BOMB_EXCESS 1050 down to
   950), else the Transmuter.
-- Verified: 566 Python tests (FarmBombTest).
+- Verified: 566 Python tests (FarmBombTest). Live 14:08 (counts read from
+  frames): start gem 32 / cherry 367 / battery 32 / d20 130; Battery -> 0;
+  Gem -> 0; Cherry 378 fired -> 0; Battery again (2 own charges) -> gem 96,
+  cherry 94, d20 233 (about 94 Battery effects from the free bombs); D20 ->
+  gem 152, cherry 150, battery 56. Live 14:08 farming: Plenty (capped) on
+  auto-fire. The first run (14:05) stopped at the Cherry select: a menu was
+  over the panel (event_collect closed it next), not the new order.
 
 ### Targets: recheck 30 s after a purchase; Workshop rows every 2 min (owner 13:55)
 - Owner saw the Megabomb row affordable while the target waited. Crops:
