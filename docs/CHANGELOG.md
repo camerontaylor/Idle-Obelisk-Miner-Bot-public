@@ -115,6 +115,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_targets / test_drone_pause scenarios, a 21k-case parity grid against
   `floors.wanted_bomb`, helper parity, journal rotation, shadow logging);
   full Python suite and the JavaScript tests.
+- Review follow-up (same day): rebased on 0c39cd6 (legacy now agrees on
+  guessed floors); the bomb rules moved to `features/bomb_policy.py`, called
+  by both legacy and the arbiter (no behaviour change: the legacy tests
+  pass unchanged); intents without a real deadline no longer carry a fake
+  lease; stale bomb counts and an unseen auto-fire slot are guesses;
+  `desired_floor` is a floor, `hold` or `free`; the star_floor step is
+  compared too; a difference is logged when it changes (the journal counts
+  repeats); the dashboard read changes no memory.
 - Unverified: never run live; the disagreement rate on saturn is unknown.
 
 ### Destructive bombs and Chain only on a read floor (23:35)

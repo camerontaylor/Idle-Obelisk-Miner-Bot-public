@@ -602,46 +602,55 @@ ok-script (frame-source testing); written from scratch.
 ## Arbiter experiment (shadow mode, branch `exp/arbiter`, 2026-12-04)
 
 Not deployed. Goal: one explainable decision for the contested resources
-(floor, auto-fire slot, drone pause mode, Chain) instead of if-chains over
-`floors._applied` / `_parked_floor` / `_max_floor` and loose `state` flags.
+(floor, auto-fire slot, drone pause mode, Chain, star moves) instead of
+if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
+`state` flags.
 
+- `features/bomb_policy.py`: the auto-fire rules as pure functions (wanted,
+  resource_rest, farm_bomb, hunt_bomb, pick_destruct, delve_next, hunting,
+  exp_min_floor). The legacy wrappers in `features/floors.py` and the
+  arbiter call the same functions, so the two cannot drift.
 - `features/beliefs.py`: `snapshot()` reads every input into
   `Belief(value, source, ts, exact)`. `floor` is exact only when
-  `detect_floor` has it fresh; `floor_guess` is the legacy fallback (parked
-  star floor, else the deepest floor reached) and is never exact. Module
-  memory has no timestamps: its `ts` is "unchanged since" (first snapshot
-  that saw the value).
-- `features/arbiter.py`: `intents_from()` turns flags into time-boxed floor
-  claims (target farming, a drone-paused rainbow floor = Grainbow hold,
-  contract `floor_hold_until`, star parking; flags without an expiry get a
-  180 s lease that each snapshot renews). `decide()` picks the owner by
-  priority (a Smart Craft trip first, then target > Grainbow > contract >
-  star > floor Auto), then ports `manage_autofire`'s bomb, Chain and drone
-  rules. Owner rule by construction: floor-dependent rules read only an exact
-  floor, and on a guess the auto-fire may only stay or go off (target
-  farming excepted).
-- Shadow hook: `_step_exp_autofire` snapshots before the legacy step (for
-  the hysteresis memory: applied bomb, delve state) and after it (fresh bomb
-  counts), decides, and compares with `floors.last_trace` and
-  `floor_auto._blocked()`. Every check goes to `temp/decisions.jsonl`; a
-  disagreement in effect (auto-fire, Chain, drone pause, floor guard) logs
-  `[ARBITER] shadow differs: ...`; owner-only differences (for example star
-  and contract both holding) are journal `notes`.
-- Dashboard: the "Why?" card polls `GET /api/arbiter` while open: decision,
-  `because` lines, disagreements and each belief's value, age and source
-  (guesses in amber).
-- Disagreements the port shows by design: (1) legacy decides the Exp tiers
-  on a guessed floor below 60 (the deepest floor reached after a stale
-  floor read, or the parked star floor), so it can switch Plenty -> Exp on
-  floor 45 while a contract jump put the miner on a shallow floor; the
-  arbiter keeps the applied bomb (`test_legacy_acts_on_a_guess`). (2)
-  `manage_star_floor` does not consider a drone-paused rainbow floor (the
-  arbiter gives the floor to the Grainbow hold; the star step can still
-  re-pick and move away; not compared live yet). (3) The floor Auto guard
-  priority differs only in wording (legacy: star before contract).
+  `detect_floor` has it fresh; `floor_guess` (parked star floor, else the
+  deepest floor reached) is never exact. Bomb counts carry the time of the
+  last bomb-panel read (`floors._panel_read_ts`) and are a guess after 10
+  min. The applied bomb is exact only when `manage_autofire` saw the slot on
+  screen in this check (`floors.last_trace["slot"]`, before it acted);
+  otherwise it is `floors._applied`, a guess. Module memory has no
+  timestamps: its `ts` is "unchanged since". `snapshot(remember=False)`
+  (the dashboard) changes no memory.
+- `features/arbiter.py`: `intents_from()` turns flags into floor claims:
+  target farming and star parking last until their owner clears the flag
+  (no expiry); a contract hold expires at `floor_hold_until`; a Grainbow
+  hold (drones paused on a rainbow floor) 120 s after the rainbow started.
+  `decide()` picks the owner by priority (a Smart Craft trip first, then
+  target > Grainbow > contract > star > floor Auto), `desired_floor` is a
+  floor, `hold` (stay, floor not read) or `free` (Auto descends),
+  `star_move` says whether the star step may move the miner, then the bomb,
+  Chain and drone rules. Owner rule by construction: the floor-dependent
+  rules see only an exact floor, old counts count as unknown, and on a guess
+  auto-fire may only stay or go off (target farming excepted).
+- Shadow hooks: `_step_exp_autofire` (auto-fire, Chain, drone pause want
+  and the mode the game shows afterwards, floor guard via
+  `floor_auto._blocked()`) and `_step_star_floor` (its result against
+  `star_move`). Every check goes to `temp/decisions.jsonl` (5 MB, 2 kept)
+  with `differs`, `repeat` (consecutive checks with the same differences)
+  and `evaluated`; `[ARBITER] shadow differs (<step>): ...` is logged only
+  when the set of differences changes, `shadow agrees again` when it clears.
+- Dashboard: the "Why?" card polls `GET /api/arbiter` while open.
+- Findings of the port: legacy acted on a guessed floor below 60 and the
+  star step could leave a drone-paused rainbow floor; both fixed on
+  saturn-autoplay in 0c39cd6 and the arbiter now agrees
+  (`LegacyAgreementTest`). Remaining expected differences: the applied bomb
+  (arbiter: the slot on screen; legacy: its memory until it notices), bomb
+  counts older than 10 min (arbiter: unknown), and a star move during a
+  contract hold (legacy star step does not read `floor_hold_until`; the
+  contract jump is skipped while parked, so only a fresh buff during a hold
+  can trigger it: unconfirmed).
 - Evaluation: run the branch for a night, then count `differs` per field in
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
-  after the disagreements are understood should the arbiter take over one
+  after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
 
 ## Open Items

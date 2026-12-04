@@ -1,0 +1,128 @@
+# features/bomb_policy.py - the auto-fire policy as pure functions
+"""One home for the auto-fire rules, shared by the legacy code
+(features/floors.py: wanted_bomb, farm_bomb, hunt_bomb, pick_destruct,
+delve_on, grainbow_hunting, exp_min_floor call these with their module
+memory) and the arbiter experiment (features/arbiter.py decide()).
+
+Pure: every input is an argument (counts, the applied bomb, settings), no
+state, no settings module, no clock. The owner policy behind each rule is
+documented on the floors.py wrappers.
+"""
+EARLY = ("plenty", "transmuter")
+DESTRUCT = ("mega", "infinity")
+EXCESS = "excess"          # tier count / resource_min standing for BOMB_EXCESS
+EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
+EXP_START_MIN = 100       # start the Exp Bomb only from this stock (once on: down to 0)
+EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
+DESTRUCT_RESUME = 3       # back from Founders at this many times BOMB_DESTRUCT_MIN
+
+
+def exp_min_floor(count, tiers, hyst, ex, ex_range):
+    """Shallowest floor the Exp Bomb may fire on with `count` charges; `hyst`
+    (while it fires) lowers each tier, the excess tier by `ex_range`."""
+    floor = 10 ** 6
+    for c, f in tiers:
+        need = ex - (ex_range if hyst else 0) if c == EXCESS else c - hyst
+        if count >= need:
+            floor = min(floor, f)
+    return floor
+
+
+def early_count(applied, early):
+    """Charges of the resource bomb on auto-fire, else the larger stock."""
+    if applied in EARLY and early.get(applied) is not None:
+        return early[applied]
+    known = [v for v in early.values() if v is not None]
+    return max(known) if known else None
+
+
+def delve_next(enabled, live, early, ex, ex_range):
+    """Deep Delve live: switched on and the larger resource stock at `ex`
+    (down to ex - ex_range once live); unchanged while no count is known."""
+    if not enabled:
+        return False
+    known = [v for v in early.values() if v is not None]
+    if known:
+        return max(known) >= (ex - ex_range if live else ex)
+    return live
+
+
+def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range):
+    """'early' or 'off' for when the Exp Bomb is not wanted. `delve` is a
+    callable (evaluated only where the legacy code evaluated it)."""
+    if parked or not resource_bombs:
+        return "off"
+    if delve() and not saving.startswith("target "):
+        known = [v for v in early.values() if v is not None]
+        return "off" if known and max(known) == 0 else "early"
+    if saving and (resource_min is None or saving.startswith("target ")):
+        return "off"
+    if resource_min is None:
+        return "early"
+    count = early_count(applied, early)
+    if count is None:
+        return "early" if applied in EARLY else "off"
+    start = ex if resource_min == EXCESS else int(resource_min)
+    return "early" if count >= start - (ex_range if applied in EARLY else 0) else "off"
+
+
+def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_min, saving, delve,
+           prefer, parked, ex, ex_range, destruct_floor):
+    """'exp', 'early', 'destruct', 'off', or None when nothing is known."""
+    if not parked and floor is not None and floor >= destruct_floor:
+        return "destruct"
+    rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
+    if prefer and rest == "early":
+        return "early"
+    if floor is None or exp_count is None:
+        if applied is not None:
+            if applied in DESTRUCT + ("founders",):
+                return "destruct"
+            return applied if applied in ("exp", "off") else rest
+        return None
+    hyst = EXP_TIER_HYST if applied == "exp" else 0
+    enough = exp_count > 0 if applied == "exp" else exp_count >= EXP_START_MIN
+    return "exp" if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range) else rest
+
+
+def farm_bomb(early, applied, ex, ex_range):
+    """While a target farms: the Transmuter, Plenty while Plenty is in excess
+    or the Transmuter is empty."""
+    plenty, trans = early.get("plenty"), early.get("transmuter")
+    if trans == 0:
+        return "plenty"
+    if plenty is None:
+        return "plenty" if applied == "plenty" else "transmuter"
+    return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
+
+
+def hunt_bomb(early, applied, ex, ex_range):
+    """While Grainbow hunting: the Transmuter while in excess, else off."""
+    count = early.get("transmuter")
+    if count is None:
+        return "transmuter" if applied == "transmuter" else "off"
+    return "transmuter" if count >= (ex - ex_range if applied == "transmuter" else ex) else "off"
+
+
+def pick_destruct(applied, destruct, mn):
+    """Mega or Infinity (more charges, kept until below `mn`), Founders when
+    both are low, back from DESTRUCT_RESUME x `mn`."""
+    cur = destruct.get(applied)
+    if applied in DESTRUCT and (cur is None or cur >= mn):
+        return applied
+    counts = {n: destruct.get(n) for n in DESTRUCT}
+    if all(v is None for v in counts.values()):
+        return applied if applied == "founders" else "mega"
+    best = max(DESTRUCT, key=lambda n: counts[n] if counts[n] is not None else -1)
+    need = mn * DESTRUCT_RESUME if applied == "founders" else mn
+    return best if counts[best] >= need else "founders"
+
+
+def hunting(enabled, released, exact_floor, max_floor):
+    """Grainbow hunting: False when off or just released, None when the
+    floor is only a guess, else whether the floor is cheap enough."""
+    if not enabled or released:
+        return False
+    if exact_floor is None:
+        return None
+    return exact_floor <= max_floor

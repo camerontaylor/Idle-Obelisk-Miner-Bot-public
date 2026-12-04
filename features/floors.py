@@ -44,6 +44,7 @@ import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
 from core.vision import find_template
+from features import bomb_policy as bp
 
 HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
 HUD_DOWN = "workflows/hud/floor_down_arrow_tpl.png"      # only while a deeper floor exists
@@ -77,14 +78,15 @@ AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231)
             "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131)}
 AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb",
             "mega": "Megabomb", "infinity": "Infinity Bomb", "founders": "Founders Bomb"}
-EARLY_BOMBS = ("plenty", "transmuter")
-DESTRUCT_BOMBS = ("mega", "infinity")   # owner 2026-12-04: deep floors, Founders when both are empty
-DESTRUCT_RESUME = 3                     # back from Founders at this many times BOMB_DESTRUCT_MIN
-EXCESS = "excess"          # tier count / resource_min standing for settings.BOMB_EXCESS
-EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
-EXP_START_MIN = 100       # start the Exp Bomb only from this stock (once on: down to 0);
+# The policy constants live with the pure rules in features/bomb_policy.py.
+EARLY_BOMBS = bp.EARLY
+DESTRUCT_BOMBS = bp.DESTRUCT            # owner 2026-12-04: deep floors, Founders when both are empty
+DESTRUCT_RESUME = bp.DESTRUCT_RESUME    # back from Founders at this many times BOMB_DESTRUCT_MIN
+EXCESS = bp.EXCESS         # tier count / resource_min standing for settings.BOMB_EXCESS
+EXP_FLOOR_TIERS = bp.EXP_FLOOR_TIERS  # Exp charges >= c: fire from floor f
+EXP_START_MIN = bp.EXP_START_MIN  # start the Exp Bomb only from this stock (once on: down to 0);
                           # 2026-12-04 a regenerated charge or two flipped Plenty -> Exp each minute
-EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
+EXP_TIER_HYST = bp.EXP_TIER_HYST  # keep firing until the stock is this far below the tier
                           # (the excess tier: settings.BOMB_EXCESS_RANGE)
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
@@ -116,6 +118,7 @@ _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 # What the last manage_autofire() decided (features/arbiter.py shadow mode
 # compares it with the arbiter). Record only: nothing here reads it back.
 last_trace = {}
+_panel_read_ts = 0.0       # when the bomb counts were last read (record only, for beliefs)
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -317,13 +320,7 @@ def parse_tiers(text):
 def exp_min_floor(count, tiers=EXP_FLOOR_TIERS, hyst=0):
     """Shallowest floor the Exp Bomb may fire on with `count` charges; `hyst`
     (while it fires) lowers each tier, the excess tier by BOMB_EXCESS_RANGE."""
-    ex, ex_range = excess()
-    floor = 10 ** 6
-    for c, f in tiers:
-        need = ex - (ex_range if hyst else 0) if c == EXCESS else c - hyst
-        if count >= need:
-            floor = min(floor, f)
-    return floor
+    return bp.exp_min_floor(count, tiers, hyst, *excess())
 
 
 def current_floor():
@@ -344,10 +341,7 @@ def current_floor():
 
 def _early_count():
     """Charges of the resource bomb on auto-fire, else the larger stock."""
-    if _applied in EARLY_BOMBS and _last_early.get(_applied) is not None:
-        return _last_early[_applied]
-    known = [v for v in _last_early.values() if v is not None]
-    return max(known) if known else None
+    return bp.early_count(_applied, _last_early)
 
 
 def delve_on():
@@ -357,13 +351,7 @@ def delve_on():
     BOMB_EXCESS - BOMB_EXCESS_RANGE."""
     global _delve_live
     rt = (getattr(state, "workflows", None) or {}).get(DELVE_WORKFLOW) or {}
-    if not rt.get("enabled", False):
-        _delve_live = False
-        return False
-    known = [v for v in _last_early.values() if v is not None]
-    if known:
-        ex, ex_range = excess()
-        _delve_live = max(known) >= (ex - ex_range if _delve_live else ex)
+    _delve_live = bp.delve_next(rt.get("enabled", False), _delve_live, _last_early, *excess())
     return _delve_live
 
 
@@ -384,16 +372,12 @@ def grainbow_hunting(floor=None):
     floor (detect_floor.known_floor) or an explicit `floor` decides. The
     reaction to a paused rainbow floor does not use this gate."""
     rt = (getattr(state, "workflows", None) or {}).get(GRAINBOW_WORKFLOW) or {}
-    if not rt.get("enabled", False):
-        return False
-    if time.time() < getattr(state, "grainbow_release_until", 0.0):
-        return False
-    if floor is None:
+    enabled = rt.get("enabled", False)
+    released = time.time() < getattr(state, "grainbow_release_until", 0.0)
+    if enabled and not released and floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
-        if floor is None:
-            return None
-    return floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
+    return bp.hunting(enabled, released, floor, int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)))
 
 
 def _paused_rainbow_now(screen, sleep, frozen_px):
@@ -531,11 +515,7 @@ def hunt_bomb():
     """Auto-fire while Grainbow hunting: the Transmuter from BOMB_EXCESS
     charges down to BOMB_EXCESS - BOMB_EXCESS_RANGE (owner 2026-12-04), else
     off."""
-    count = _last_early.get("transmuter")
-    if count is None:
-        return "transmuter" if _applied == "transmuter" else "off"
-    ex, ex_range = excess()
-    return "transmuter" if count >= (ex - ex_range if _applied == "transmuter" else ex) else "off"
+    return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
 def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
@@ -569,42 +549,18 @@ def pick_destruct():
     """Owner 2026-12-04: Mega or Infinity, whichever has more charges; it
     stays on until it is below BOMB_DESTRUCT_MIN (no flip-flop); both below:
     the Founders bomb, back to Mega/Infinity from DESTRUCT_RESUME x the min."""
-    mn = int(getattr(s, "BOMB_DESTRUCT_MIN", 50))
-    cur = _last_destruct.get(_applied)
-    if _applied in DESTRUCT_BOMBS and (cur is None or cur >= mn):
-        return _applied
-    counts = {n: _last_destruct.get(n) for n in DESTRUCT_BOMBS}
-    if all(v is None for v in counts.values()):
-        return _applied if _applied == "founders" else "mega"
-    best = max(DESTRUCT_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
-    need = mn * DESTRUCT_RESUME if _applied == "founders" else mn
-    return best if counts[best] >= need else "founders"
+    return bp.pick_destruct(_applied, _last_destruct, int(getattr(s, "BOMB_DESTRUCT_MIN", 50)))
 
 
 def _resource_rest(parked, resource_bombs, resource_min, saving):
-    """'early' or 'off' for when the Exp Bomb is not wanted."""
-    if parked or not resource_bombs:
-        return "off"
-    if delve_on() and not saving.startswith("target "):
-        # Deep delve: keep a resource bomb firing while either has charges,
-        # whatever the excess count or a queued target's saving.
-        known = [v for v in _last_early.values() if v is not None]
-        return "off" if known and max(known) == 0 else "early"
-    # An armed target owns the charges. A queued one (saving for ...) only
-    # needs the bank (min_charges 1700 total); from the excess count on (1050
-    # per bomb) the stock is past that and a capped bomb only wastes its
-    # recharge (owner 2026-12-04 17:30), so the threshold rule below decides.
-    if saving and (resource_min is None or saving.startswith("target ")):
-        return "off"
-    if resource_min is None:
-        return "early"
-    count = _early_count()
-    if count is None:
-        return "early" if _applied in EARLY_BOMBS else "off"
-    ex, ex_range = excess()
-    start = ex if resource_min == EXCESS else int(resource_min)
-    floor_at = start - (ex_range if _applied in EARLY_BOMBS else 0)
-    return "early" if count >= floor_at else "off"
+    """'early' or 'off' for when the Exp Bomb is not wanted. Deep delve: a
+    resource bomb fires while either has charges, whatever the excess count
+    or a queued target's saving. An armed target owns the charges; a queued
+    one (saving for ...) only needs the bank (min_charges 1700 total), so
+    from the excess count on (1050 per bomb) the threshold rule decides
+    (owner 2026-12-04 17:30: a capped bomb only wastes its recharge)."""
+    return bp.resource_rest(parked, resource_bombs, resource_min, saving, delve_on, _last_early, _applied,
+                            *excess())
 
 
 def farm_bomb():
@@ -612,14 +568,7 @@ def farm_bomb():
     except Plenty while Plenty is at the excess count (owner 2026-12-04: a
     capped Plenty wastes its recharge) - from BOMB_EXCESS down to excess -
     range - or while the Transmuter is empty."""
-    ex, ex_range = excess()
-    plenty, trans = _last_early.get("plenty"), _last_early.get("transmuter")
-    if trans == 0:
-        return "plenty"
-    if plenty is None:
-        return "plenty" if _applied == "plenty" else "transmuter"
-    start = ex - (ex_range if _applied == "plenty" else 0)
-    return "plenty" if plenty >= start else "transmuter"
+    return bp.farm_bomb(_last_early, _applied, *excess())
 
 
 def deep_run():
@@ -643,21 +592,12 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     (owner 2026-12-04): fire them only from that many charges, until
     BOMB_EXCESS_RANGE below it ("excess": BOMB_EXCESS), and never while `saving` (a target is armed or
     waiting, features/targets.saving)."""
-    if not parked and floor is not None and floor >= destruct_floor():
-        return "destruct"   # owner 2026-12-04: resource bombs are slow and wasteful down here
-    rest = _resource_rest(parked, resource_bombs, resource_min, saving)
-    if prefer_resources and rest == "early":
-        return "early"
-    count = exp_count if exp_count is not None else _last_exp_count
-    if floor is None or count is None:
-        if _applied is not None:
-            if _applied in DESTRUCT_BOMBS + ("founders",):
-                return "destruct"
-            return _applied if _applied in ("exp", "off") else rest
-        return None
-    hyst = EXP_TIER_HYST if _applied == "exp" else 0
-    enough = count > 0 if _applied == "exp" else count >= EXP_START_MIN
-    return "exp" if enough and floor >= exp_min_floor(count, tiers, hyst) else rest
+    # destruct from BOMB_DESTRUCT_FLOOR: owner 2026-12-04, resource bombs are slow and wasteful down there
+    ex, ex_range = excess()
+    return bp.wanted(floor, exp_count if exp_count is not None else _last_exp_count, _applied, _last_early,
+                     tiers=tiers, resource_bombs=resource_bombs, resource_min=resource_min, saving=saving,
+                     delve=delve_on, prefer=prefer_resources, parked=parked, ex=ex, ex_range=ex_range,
+                     destruct_floor=destruct_floor())
 
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):
@@ -666,7 +606,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
     Also reads the deepest floor (floor panel) until World 1 is cleared and
     records the Exp charge count whenever the bomb panel is open."""
-    global _applied, _last_exp_count
+    global _applied, _last_exp_count, _panel_read_ts
     last_trace.clear()
     img = screen()
     if img is None:
@@ -715,6 +655,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             n = _bomb_count(img, name)
             if n is not None:
                 _last_destruct[name] = n
+        _panel_read_ts = time.time()
+        on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
+        last_trace.update(slot=(slot_bomb(gray) if on_now else "off"), slot_ts=_panel_read_ts)
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)

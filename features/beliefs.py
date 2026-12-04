@@ -11,12 +11,14 @@ these are adapters, nothing is rewired.
 
 `exact` is False for a value that is a guess: a stale or restored floor from
 features/detect_floor.py, the parked star floor or the deepest floor reached
-standing in for the current floor. The arbiter may only fall back to safer
-actions on a guess (owner rule).
+standing in for the current floor, bomb counts read more than COUNT_STALE_S
+ago, the applied bomb when the slot was not seen on screen recently. The
+arbiter may only fall back to safer actions on a guess (owner rule).
 
-`ts` is when the source last confirmed the value. Module memory carries no
-timestamp; for it `ts` is when snapshot() first saw the current value
-("unchanged since"), `source` ends in "(memory)".
+`ts` is when the source last confirmed the value. Module memory without a
+timestamp gets "unchanged since" (the first snapshot that saw the value),
+`source` ends in "(memory)". Only the shadow check updates that memory;
+snapshot(remember=False) (the dashboard) is read-only.
 """
 import time
 from dataclasses import dataclass
@@ -28,6 +30,9 @@ GRAINBOW_WORKFLOW = "grainbow_fire"
 DELVE_WORKFLOW = "contracts_delve"
 WATCHED_WORKFLOWS = (GRAINBOW_WORKFLOW, DELVE_WORKFLOW, "auto_prestige", "target_upgrade")
 BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity")
+COUNT_STALE_S = 600.0     # bomb counts older than this are a guess
+SLOT_FRESH_S = 120.0      # the auto-fire slot seen on screen this recently counts as read
+MEMORY_KEYS = ("delve_live",)   # hysteresis memory a post-check snapshot takes from the pre-check one
 
 
 @dataclass(frozen=True)
@@ -51,22 +56,29 @@ class Belief:
 _seen = {}   # key -> (value, first ts) for memory beliefs without their own timestamp
 
 
-def _memory(key, value, source, now, exact=True):
-    """A belief from module memory: ts = when this value was first seen."""
-    prev = _seen.get(key)
-    if prev is None or prev[0] != value:
-        prev = (value, now)
-        _seen[key] = prev
-    return Belief(value, f"{source} (memory)", prev[1] if value is not None else None, exact)
+class _Reader:
+    def __init__(self, now, remember):
+        self.now, self.remember = now, remember
+        self.slot_from_screen = False
+
+    def memory(self, key, value, source, exact=True):
+        """A belief from module memory: ts = when this value was first seen."""
+        prev = _seen.get(key)
+        if prev is None or prev[0] != value:
+            prev = (value, self.now)
+            if self.remember:
+                _seen[key] = prev
+        return Belief(value, f"{source} (memory)", prev[1] if value is not None else None, exact)
 
 
 def _get(name, default=None):
     return getattr(state, name, default)
 
 
-def floor_beliefs(now):
+def floor_beliefs(r):
     """floor: the miner's floor from detect_floor (exact unless stale);
     floor_guess: what legacy code falls back to when it is not exact."""
+    now = r.now
     out = {}
     cur = _get("current_floor")
     stale = bool(_get("current_floor_stale", True))
@@ -79,14 +91,18 @@ def floor_beliefs(now):
     except Exception:
         return out
     parked = floors._parked_floor
-    out["parked_floor"] = _memory("parked_floor", parked, "floors.move", now)
+    out["parked_floor"] = r.memory("parked_floor", parked, "floors.move")
     out["max_floor"] = Belief(floors._max_floor, "floor panel (memory)",
-                              floors._floor_checked or None if floors._max_floor is not None else None)
-    out["world1_done"] = _memory("world1_done", bool(floors._world1_done), "floors", now)
-    out["parked_final"] = _memory("parked_final", bool(floors._parked_final), "floors", now)
-    out["applied"] = _memory("applied", floors._applied, "floors._applied", now)
-    out["delve_live"] = _memory("delve_live", bool(floors._delve_live), "floors._delve_live", now)
-    # The legacy fallback chain of floors.current_floor(), marked as a guess.
+                              (floors._floor_checked or None) if floors._max_floor is not None else None)
+    out["world1_done"] = r.memory("world1_done", bool(floors._world1_done), "floors")
+    out["parked_final"] = r.memory("parked_final", bool(floors._parked_final), "floors")
+    out["delve_live"] = r.memory("delve_live", bool(floors._delve_live), "floors._delve_live")
+    trace = dict(floors.last_trace)
+    slot, slot_ts = trace.get("slot"), trace.get("slot_ts") or 0.0
+    if r.slot_from_screen and slot is not None and now - slot_ts <= SLOT_FRESH_S:
+        out["applied"] = Belief(slot, "auto-fire slot (screen)", slot_ts, True)
+    else:
+        out["applied"] = r.memory("applied", floors._applied, "floors._applied", exact=False)
     if cur is not None and not stale:
         guess = Belief(cur, out["floor"].source, ts, True)
     elif _get("star_floor_active", False) and parked:
@@ -97,50 +113,54 @@ def floor_beliefs(now):
     counts = {"exp": floors._last_exp_count}
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
+    read = floors._panel_read_ts or None
+    fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
-        out[f"bombs.{name}"] = _memory(f"bombs.{name}", counts[name], "bomb panel", now)
+        value = counts[name]
+        out[f"bombs.{name}"] = Belief(value, "bomb panel" + ("" if fresh else " (old read)"),
+                                      read if value is not None else None, fresh and value is not None)
     return out
 
 
-def flag_beliefs(now):
+def flag_beliefs(r):
     out = {}
     for name in ("star_floor_active", "target_hold", "target_floor", "target_saves_gems",
                  "smart_craft_trip", "automation_paused"):
         value = _get(name)
         if name == "smart_craft_trip":
             value = bool(value)
-        out[name] = _memory(name, value, f"state.{name}", now)
+        out[name] = r.memory(name, value, f"state.{name}")
     for name in ("floor_hold_until", "grainbow_release_until"):
         until = float(_get(name, 0.0) or 0.0)
         out[name] = Belief(until, f"state.{name}", until or None)
     return out
 
 
-def drone_beliefs(now):
+def drone_beliefs(r):
     out = {}
     try:
         from features import drone_pause
-        out["drone_mode"] = _memory("drone_mode", drone_pause._last_mode, "drone_pause._last_mode", now)
+        out["drone_mode"] = r.memory("drone_mode", drone_pause._last_mode, "drone_pause._last_mode")
     except Exception:
         out["drone_mode"] = Belief(None, "drone_pause unavailable", None, False)
     try:
         from features import catcher
         lasting = catcher.rainbow_lasting()
         out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (star worker frames)",
-                                          now - lasting if lasting else None)
+                                          r.now - lasting if lasting else None)
     except Exception:
         out["rainbow_lasting_s"] = Belief(0.0, "catcher unavailable", None, False)
     return out
 
 
-def workflow_beliefs(now):
+def workflow_beliefs(r):
     wfs = _get("workflows", None) or {}
     out = {}
     for name in WATCHED_WORKFLOWS:
         rt = wfs.get(name) or {}
         # auto_prestige defaults to on in floors.deep_run(); the others to off
         enabled = bool(rt.get("enabled", name == "auto_prestige"))
-        out[f"wf.{name}"] = _memory(f"wf.{name}", enabled, "state.workflows", now)
+        out[f"wf.{name}"] = r.memory(f"wf.{name}", enabled, "state.workflows")
     return out
 
 
@@ -162,7 +182,7 @@ def config_belief(step=None):
     return Belief(cfg, "settings + exp_autofire step", None)
 
 
-def saving_belief(now, resource_min):
+def saving_belief(r, resource_min):
     """targets.saving() (only consulted by legacy when resource_min is set)."""
     if resource_min is None:
         return Belief("", "not consulted (resource_min unset)", None)
@@ -171,30 +191,32 @@ def saving_belief(now, resource_min):
         value = targets.saving()
     except Exception as exc:
         return Belief("", f"targets.saving failed: {type(exc).__name__}", None, False)
-    return _memory("saving", value, "targets.saving()", now)
+    return r.memory("saving", value, "targets.saving()")
 
 
-def snapshot(now=None, step=None, memory_from=None):
+def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False):
     """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
     (tiers, resource_bombs, resource_min). `memory_from`: an earlier snapshot
-    whose hysteresis memory (applied bomb, delve state) is used instead, so a
-    snapshot taken after a legacy check can be judged on what that check saw."""
-    now = time.time() if now is None else now
+    whose MEMORY_KEYS are used instead, so a snapshot taken after a legacy
+    check can be judged on the hysteresis memory that check started from.
+    `remember` False: do not update the "unchanged since" memory.
+    `slot_from_screen`: take the applied bomb from the slot the last
+    manage_autofire saw (floors.last_trace, before it acted) when that is
+    recent; otherwise it is floors._applied, a guess."""
+    r = _Reader(time.time() if now is None else now, remember)
+    r.slot_from_screen = slot_from_screen
     out = {}
-    out.update(floor_beliefs(now))
-    out.update(flag_beliefs(now))
-    out.update(drone_beliefs(now))
-    out.update(workflow_beliefs(now))
+    out.update(floor_beliefs(r))
+    out.update(flag_beliefs(r))
+    out.update(drone_beliefs(r))
+    out.update(workflow_beliefs(r))
     out["cfg"] = config_belief(step)
-    out["saving"] = saving_belief(now, out["cfg"].value["resource_min"])
+    out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
     if memory_from:
         for key in MEMORY_KEYS:
             if key in memory_from:
                 out[key] = memory_from[key]
     return out
-
-
-MEMORY_KEYS = ("applied", "delve_live")
 
 
 def to_json(beliefs, now=None):

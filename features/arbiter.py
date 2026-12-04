@@ -2,28 +2,31 @@
 """Experiment (branch exp/arbiter, not deployed): the floor, the auto-fire
 slot, the drone pause mode and the Chain toggle are decided today by
 if-chains spread over features/floors.py (manage_autofire, manage_star_floor),
-features/floor_auto.py (_blocked) and workflow conditions. This module ports
-that policy into one pure function:
+features/floor_auto.py (_blocked) and workflow conditions. This module puts
+the decision in one pure function:
 
     decide(beliefs, intents, now) -> Decision
 
-- beliefs: features/beliefs.snapshot() (typed, with source, age and exact flag)
-- intents: time-boxed floor claims (owner, floor, expiry), from intents_from()
-- explicit floor priorities: smart_craft trip (physically moving), then
+- beliefs: features/beliefs.snapshot() (typed, with source, age, exact flag)
+- intents: floor claims (owner, floor, expiry), from intents_from()
+- explicit floor priorities: a Smart Craft trip (physically moving), then
   target farming > Grainbow hold > contract hold > star chase > floor Auto
+- the bomb rules are the shared pure functions in features/bomb_policy.py
+  (the legacy code calls the same ones)
 - every branch appends a plain-language line to Decision.because
 
-Owner rule (2026-12-04): decisions on a guessed floor may only fall back to
-safer actions. By construction: the floor-dependent rules (Exp tiers,
-destructive bombs, Grainbow hunting, Chain, drone pause) read only an exact
-floor; and at the single exit point an auto-fire change on a guessed floor
-is accepted only when it is "off" or keeps what is applied (target farming
-excepted: the target's own floor move is the evidence).
+Owner rule (2026-12-04): decisions on a guess may only fall back to safer
+actions. By construction: the floor-dependent rules (Exp tiers, destructive
+bombs, Grainbow hunting, Chain, drone pause) see only an exact floor, bomb
+counts older than beliefs.COUNT_STALE_S count as unknown, and at the single
+exit point an auto-fire change on a guessed floor is accepted only when it
+is "off" or keeps what is applied (target farming excepted: the target's own
+floor move is the evidence).
 
-SHADOW mode: shadow_check() runs after the legacy exp_autofire step, compares
-the arbiter with what legacy decided (floors.last_trace, floor_auto._blocked),
-appends every check to temp/decisions.jsonl (rotated) and logs
-"[ARBITER] shadow differs: ..." only on a disagreement. It never taps.
+SHADOW mode: shadow_check() (after the exp_autofire step) and shadow_star()
+(after the star_floor step) compare the arbiter with what legacy did, append
+every check to temp/decisions.jsonl (rotated) and log "[ARBITER] shadow
+differs: ..." when the set of differences changes. They never tap.
 """
 import json
 import os
@@ -31,31 +34,32 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 
-EARLY = ("plenty", "transmuter")
-DESTRUCT = ("mega", "infinity")
-EXCESS = "excess"
-DEFAULT_TIERS = ((0, 38), (300, 19), (EXCESS, 1))   # features/floors.EXP_FLOOR_TIERS
-EXP_START_MIN = 100
-EXP_TIER_HYST = 200
-DESTRUCT_RESUME = 3
-LEASE_S = 180.0          # flag-derived intents: renewed by every snapshot, lapse when not
+from features import bomb_policy as bp
+
+EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 PRIORITY = ("target", "grainbow", "contract", "star")   # floor owners, highest first
 GUARD_SUSPENDERS = ("smart_craft", "target", "contract", "star")
+STAR_BLOCKERS = ("smart_craft", "target", "grainbow", "contract")
+GRAINBOW_HOLD_S = 120.0   # a paused rainbow floor holds the floor this long after the rainbow
+                          # started (floors.GRAINBOW_MAX_S 60 s run plus the queue to start it)
+FREE = "free"             # desired_floor: floor Auto descends
+HOLD = "hold"             # desired_floor: stay where the miner is (floor not read)
 
 
 @dataclass(frozen=True)
 class Intent:
     owner: str            # target | grainbow | contract | star
     floor: object         # floor it holds (None: wherever the miner is)
-    expires: float        # unix time; an expired intent is ignored
+    expires: object       # unix time, or None: until the owner releases its flag
     why: str = ""
 
 
 @dataclass
 class Decision:
     floor_owner: str = "floor_auto"
-    desired_floor: object = None      # None: floor Auto descends freely
+    desired_floor: object = FREE      # a floor number, HOLD or FREE
     floor_guard: str = "on"           # "on": the floor Auto guard may switch Auto back on
+    star_move: str = "allowed"        # may the star_floor step move the miner? allowed | blocked
     autofire: object = None           # exp | plenty | transmuter | early | mega | infinity |
                                       # founders | off | pulse | None (change nothing)
     chain: object = None              # running | paused | None (leave)
@@ -75,131 +79,35 @@ def _v(beliefs, key, default=None):
     return default if b is None or b.value is None else b.value
 
 
+def _fresh(beliefs, key):
+    """The value when it is exact, else None (an old count is unknown)."""
+    b = beliefs.get(key)
+    return b.value if b is not None and b.exact else None
+
+
 def intents_from(beliefs, now):
-    """Floor claims from today's flags. Flags without their own expiry get a
-    LEASE_S lease from this snapshot (a flag nobody renews lapses)."""
+    """Floor claims from today's flags. A claim with a real deadline expires
+    there (contract hold_floor_s, the Grainbow run); the target and star
+    flags last until their owner clears them (targets.release, the star
+    step's buff/telescope checks, a prestige), so they carry no expiry."""
     out = []
-    lease = now + LEASE_S
     floor = _v(beliefs, "floor") if beliefs.get("floor") and beliefs["floor"].exact else None
     target_floor = _v(beliefs, "target_floor")
     if target_floor:
-        out.append(Intent("target", int(target_floor), lease,
+        out.append(Intent("target", int(target_floor), None,
                           f"target {_v(beliefs, 'target_hold', '?')} farms floor {target_floor}"))
     mode = _v(beliefs, "drone_mode")
-    if mode not in (None, "off") and (_v(beliefs, "rainbow_lasting_s", 0.0) or 0) > 0:
-        out.append(Intent("grainbow", floor, lease,
-                          f"drones paused ({mode}) on a rainbow floor for {_v(beliefs, 'rainbow_lasting_s')}s"))
+    lasting = _v(beliefs, "rainbow_lasting_s", 0.0) or 0.0
+    if mode not in (None, "off") and lasting > 0:
+        out.append(Intent("grainbow", floor, now - lasting + GRAINBOW_HOLD_S,
+                          f"drones paused ({mode}) on a rainbow floor for {lasting:.0f}s"))
     until = float(_v(beliefs, "floor_hold_until", 0.0) or 0.0)
     if until > now:
         out.append(Intent("contract", floor, until, f"contract floor hold, {until - now:.0f}s left"))
     if _v(beliefs, "star_floor_active", False):
-        out.append(Intent("star", _v(beliefs, "parked_floor"), lease,
+        out.append(Intent("star", _v(beliefs, "parked_floor"), None,
                           f"parked on star floor {_v(beliefs, 'parked_floor')}"))
     return out
-
-
-def exp_min_floor(count, tiers, hyst, ex, ex_range):
-    floor = 10 ** 6
-    for c, f in tiers:
-        need = ex - (ex_range if hyst else 0) if c == EXCESS else c - hyst
-        if count >= need:
-            floor = min(floor, f)
-    return floor
-
-
-def early_count(applied, early):
-    if applied in EARLY and early.get(applied) is not None:
-        return early[applied]
-    known = [v for v in early.values() if v is not None]
-    return max(known) if known else None
-
-
-def delve_next(enabled, live, early, ex, ex_range):
-    """floors.delve_on(): Deep Delve on and the larger resource stock at the
-    excess count (down to excess - range once live)."""
-    if not enabled:
-        return False
-    known = [v for v in early.values() if v is not None]
-    if known:
-        return max(known) >= (ex - ex_range if live else ex)
-    return live
-
-
-def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range):
-    if parked or not resource_bombs:
-        return "off"
-    if delve and not saving.startswith("target "):
-        known = [v for v in early.values() if v is not None]
-        return "off" if known and max(known) == 0 else "early"
-    if saving and (resource_min is None or saving.startswith("target ")):
-        return "off"
-    if resource_min is None:
-        return "early"
-    count = early_count(applied, early)
-    if count is None:
-        return "early" if applied in EARLY else "off"
-    start = ex if resource_min == EXCESS else int(resource_min)
-    return "early" if count >= start - (ex_range if applied in EARLY else 0) else "off"
-
-
-def wanted(floor, exp_count, applied, early, cfg, parked=False, saving="", delve=False, prefer=False):
-    """floors.wanted_bomb()."""
-    ex, ex_range = cfg["excess"], cfg["excess_range"]
-    tiers = cfg.get("tiers") or DEFAULT_TIERS
-    if not parked and floor is not None and floor >= cfg["destruct_floor"]:
-        return "destruct"
-    rest = resource_rest(parked, cfg.get("resource_bombs", True), cfg.get("resource_min"), saving, delve,
-                         early, applied, ex, ex_range)
-    if prefer and rest == "early":
-        return "early"
-    if floor is None or exp_count is None:
-        if applied is not None:
-            if applied in DESTRUCT + ("founders",):
-                return "destruct"
-            return applied if applied in ("exp", "off") else rest
-        return None
-    hyst = EXP_TIER_HYST if applied == "exp" else 0
-    enough = exp_count > 0 if applied == "exp" else exp_count >= EXP_START_MIN
-    return "exp" if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range) else rest
-
-
-def farm_bomb(early, applied, ex, ex_range):
-    plenty, trans = early.get("plenty"), early.get("transmuter")
-    if trans == 0:
-        return "plenty"
-    if plenty is None:
-        return "plenty" if applied == "plenty" else "transmuter"
-    return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
-
-
-def hunt_bomb(early, applied, ex, ex_range):
-    count = early.get("transmuter")
-    if count is None:
-        return "transmuter" if applied == "transmuter" else "off"
-    return "transmuter" if count >= (ex - ex_range if applied == "transmuter" else ex) else "off"
-
-
-def pick_destruct(applied, destruct, mn):
-    cur = destruct.get(applied)
-    if applied in DESTRUCT and (cur is None or cur >= mn):
-        return applied
-    counts = {n: destruct.get(n) for n in DESTRUCT}
-    if all(v is None for v in counts.values()):
-        return applied if applied == "founders" else "mega"
-    best = max(DESTRUCT, key=lambda n: counts[n] if counts[n] is not None else -1)
-    need = mn * DESTRUCT_RESUME if applied == "founders" else mn
-    return best if counts[best] >= need else "founders"
-
-
-def hunting(enabled, release_until, exact_floor, max_floor, now):
-    """floors.grainbow_hunting(): None when the floor is a guess."""
-    if not enabled:
-        return False
-    if now < release_until:
-        return False
-    if exact_floor is None:
-        return None
-    return exact_floor <= max_floor
 
 
 def _same_slot(want, applied):
@@ -232,13 +140,14 @@ def decide(beliefs, intents, now):
         live = [i for i in live if i.owner != "star"]
         why.append(f"target {armed} armed: star chase paused")
     if _v(beliefs, "smart_craft_trip", False):
-        d.floor_owner = "smart_craft"
+        d.floor_owner, d.desired_floor = "smart_craft", HOLD
         why.append("Smart Craft floor trip moves the miner")
     else:
         for owner in PRIORITY:
             claim = next((i for i in live if i.owner == owner), None)
             if claim:
-                d.floor_owner, d.desired_floor = owner, claim.floor
+                d.floor_owner = owner
+                d.desired_floor = claim.floor if claim.floor is not None else HOLD
                 why.append(f"floor owner {owner}: {claim.why}")
                 others = [i.owner for i in live if i.owner != owner]
                 if others:
@@ -251,21 +160,31 @@ def decide(beliefs, intents, now):
         suspended = True
         why.append("Pause after current: floor guard idle")
     d.floor_guard = "suspended" if suspended else "on"
+    if d.floor_owner in STAR_BLOCKERS or armed:
+        d.star_move = "blocked"
+        why.append(f"star chase may not move the miner ({'target armed' if armed else d.floor_owner})")
 
     # ---- auto-fire, Chain, drone pause
-    applied = _v(beliefs, "applied")
-    early = {n: _v(beliefs, f"bombs.{n}") for n in EARLY}
-    destruct = {n: _v(beliefs, f"bombs.{n}") for n in DESTRUCT}
-    exp_count = _v(beliefs, "bombs.exp")
+    applied_b = beliefs.get("applied")
+    applied = applied_b.value if applied_b else None
+    if applied_b is not None and not applied_b.exact and applied is not None:
+        why.append(f"applied bomb {applied} from memory ({applied_b.source}), slot not seen")
+    early = {n: _fresh(beliefs, f"bombs.{n}") for n in EARLY}
+    destruct = {n: _fresh(beliefs, f"bombs.{n}") for n in DESTRUCT}
+    exp_count = _fresh(beliefs, "bombs.exp")
+    old = [n for n in ("exp",) + EARLY + DESTRUCT
+           if beliefs.get(f"bombs.{n}") and beliefs[f"bombs.{n}"].value is not None
+           and not beliefs[f"bombs.{n}"].exact]
+    if old:
+        why.append(f"bomb counts {', '.join(old)} too old: unknown")
     ex, ex_range, df = cfg["excess"], cfg["excess_range"], cfg["destruct_floor"]
-    f = floor
-    if not exact and f is not None and f >= df:
-        why.append(f"guessed floor {f} >= {df}: treated as unknown (no destructive switch, no Chain)")
-        f = None
-    deep = (f >= df) if exact and f is not None else None
+    f = floor if exact else None
+    if not exact and floor is not None:
+        why.append(f"guessed floor {floor} treated as unknown: no Exp tier, destructive or Chain change")
+    deep = (f >= df) if f is not None else None
     grainbow_on = bool(_v(beliefs, "wf.grainbow_fire", False))
-    hunt = hunting(grainbow_on, float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0),
-                   floor if exact else None, cfg["grainbow_max_floor"], now)
+    released = now < float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0)
+    hunt = bp.hunting(grainbow_on, released, f, cfg["grainbow_max_floor"])
     if grainbow_on:
         why.append("Grainbow hunting: " + {True: f"yes (floor <= {cfg['grainbow_max_floor']})",
                                             False: "no (deeper floor or released)",
@@ -280,11 +199,13 @@ def decide(beliefs, intents, now):
     saving = (_v(beliefs, "saving", "") or "") if cfg.get("resource_min") is not None else ""
     parked = bool(_v(beliefs, "star_floor_active", False))
     farming = _v(beliefs, "target_floor")
-    delve = delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
-                       early, ex, ex_range)
+    delve = bp.delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
+                          early, ex, ex_range)
     deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", True)
-    want = wanted(f, exp_count, applied, early, cfg, parked=parked, saving=saving, delve=delve,
-                  prefer=deep_run or delve)
+    want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
+                     resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
+                     saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
+                     ex=ex, ex_range=ex_range, destruct_floor=df)
     why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
                + (", parked" if parked else "") + (f", {saving}" if saving else "")
                + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")
@@ -293,16 +214,16 @@ def decide(beliefs, intents, now):
         why.append(f"target farms floor {farming}: farm pulse")
     else:
         if farming:
-            want = farm_bomb(early, applied, ex, ex_range)
+            want = bp.farm_bomb(early, applied, ex, ex_range)
             why.append(f"target farms floor {farming}: {want} on auto-fire")
         if hunt and not farming:
-            want = hunt_bomb(early, applied, ex, ex_range)
+            want = bp.hunt_bomb(early, applied, ex, ex_range)
             why.append(f"hunting: auto-fire {want} (only the Transmuter, in excess)")
         elif hunt is None and not farming and applied in ("off", "transmuter") and grainbow_on:
             want = applied
             why.append(f"hunting unknown: keep {applied}")
     if want == "destruct":
-        want = pick_destruct(applied, destruct, cfg["destruct_min"])
+        want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
         why.append(f"destructive bomb: {want} (charges {destruct})")
     if not exact and not farming and want is not None and want != "off" and not _same_slot(want, applied):
         keep = applied if applied not in (None, "pulse") else None
@@ -319,6 +240,7 @@ JOURNAL_MAX_BYTES = 5 * 1024 * 1024
 JOURNAL_KEEP = 2
 _latest = None
 _lock = threading.Lock()
+_last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
 
 def legacy_owner(blocked):
@@ -335,15 +257,21 @@ def _norm(want, applied):
     return applied if want == "early" and applied in EARLY else want
 
 
-def compare(decision, trace, blocked, applied):
+def compare(decision, trace, blocked, applied, observed_drone=None):
     """(effect differences, owner-only differences) between the arbiter and
-    legacy. Only the fields legacy evaluated in this check are compared."""
+    legacy. Only the fields legacy evaluated in this check are compared.
+    `observed_drone`: the pause mode the game showed after the legacy check;
+    a mode both sides want but the game does not show is a difference too
+    (the switch did not take)."""
     diffs = []
     if "autofire" in trace and _norm(trace["autofire"], applied) != _norm(decision.autofire, applied):
         diffs.append(f"autofire legacy={trace['autofire']} arbiter={decision.autofire}")
     for key, mine in (("chain", decision.chain), ("drone", decision.drone_mode)):
         if key in trace and trace[key] != mine:
             diffs.append(f"{key} legacy={trace[key]} arbiter={mine}")
+    if trace.get("drone") is not None and trace.get("drone") == decision.drone_mode \
+            and observed_drone is not None and observed_drone != decision.drone_mode:
+        diffs.append(f"drone state shows {observed_drone}, both want {decision.drone_mode}")
     if blocked is not None:
         legacy_guard = "suspended" if blocked else "on"
         if legacy_guard != decision.floor_guard:
@@ -354,6 +282,19 @@ def compare(decision, trace, blocked, applied):
         if owner not in (decision.floor_owner, "paused"):
             notes.append(f"owner legacy={owner} arbiter={decision.floor_owner}")
     return diffs, notes
+
+
+STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)")
+
+
+def compare_star(decision, result):
+    """The star_floor step's result against Decision.star_move."""
+    result = str(result)
+    if result.startswith("moved to floor") and decision.star_move == "blocked":
+        return [f"star move legacy='{result}' arbiter=blocked ({decision.floor_owner} owns the floor)"]
+    if result.startswith(STAR_HELD) and decision.star_move == "allowed":
+        return [f"star move legacy held ('{result}') arbiter=allowed"]
+    return []
 
 
 def _journal_path():
@@ -385,50 +326,95 @@ def write_journal(record, path=None):
         pass
 
 
+def _kind(diff):
+    """A difference without its counts, for the repeat check."""
+    return diff.split(" (", 1)[0]
+
+
+def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log):
+    """Journal the check, remember it for the dashboard, log a changed set of
+    differences (repeats are counted in the journal, not logged)."""
+    global _latest
+    from features import beliefs as bl
+    key = tuple(_kind(x) for x in diffs)
+    prev, count = _last_diffs.get(stage, ((), 0))
+    count = count + 1 if key == prev else 1
+    _last_diffs[stage] = (key, count)
+    record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+              "stage": stage, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
+              "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
+              "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now)}
+    write_journal(record)
+    with _lock:
+        _latest = (record, snap)
+    if log and key != prev:
+        if diffs:
+            log(f"[ARBITER] shadow differs ({stage}): " + "; ".join(diffs)
+                + " | " + " / ".join(decision.because[-3:]))
+        else:
+            log(f"[ARBITER] shadow agrees again ({stage}) after {_last_diffs_prev_note(prev)}")
+    return record
+
+
+def _last_diffs_prev_note(prev):
+    return "; ".join(prev) if prev else "nothing"
+
+
 def shadow_check(pre, step=None, result="", log=None, now=None):
     """After the legacy exp_autofire step: decide on the beliefs that step saw
-    (bomb counts after its panel read, hysteresis memory from `pre`, the
-    snapshot taken before it), compare, journal. Never raises, never taps."""
-    global _latest
+    (bomb counts and the auto-fire slot it read before acting, hysteresis
+    memory from `pre`, the snapshot taken before it), compare, journal.
+    Never raises, never taps."""
     try:
         from features import beliefs as bl, floor_auto, floors
         now = time.time() if now is None else now
-        snap = bl.snapshot(now, step, memory_from=pre)
+        trace = dict(floors.last_trace)
+        snap = bl.snapshot(now, step, memory_from=pre, slot_from_screen=True)
+        if "slot" not in trace and pre and "applied" in pre:
+            snap["applied"] = pre["applied"]     # no slot read this check: what the check started from
         intents = intents_from(snap, now)
         decision = decide(snap, intents, now)
-        trace = dict(floors.last_trace)
         try:
             blocked = floor_auto._blocked()
         except Exception:
             blocked = None
         applied = _v(snap, "applied")
-        diffs, notes = compare(decision, trace, blocked, applied)
-        record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-                  "stage": "exp_autofire", "legacy_result": str(result),
-                  "legacy": {**{k: v for k, v in trace.items()}, "floor_guard": blocked},
-                  "decision": decision.to_json(), "differs": diffs, "notes": notes,
-                  "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now)}
-        write_journal(record)
-        with _lock:
-            _latest = (record, snap)
-        if diffs and log:
-            log("[ARBITER] shadow differs: " + "; ".join(diffs) + " | " + " / ".join(decision.because[-3:]))
-        return record
+        diffs, notes = compare(decision, trace, blocked, applied, _v(snap, "drone_mode"))
+        evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
+            + (["floor_guard"] if blocked is not None else [])
+        legacy = {**trace, "floor_guard": blocked}
+        return _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log)
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow check failed: {type(exc).__name__}: {exc}")
         return None
 
 
+def shadow_star(pre, result="", log=None, now=None):
+    """After the legacy star_floor step: judge its move on the beliefs the
+    step started from (`pre`), journal. Never raises, never taps."""
+    try:
+        now = time.time() if now is None else now
+        intents = intents_from(pre, now)
+        decision = decide(pre, intents, now)
+        diffs = compare_star(decision, result)
+        return _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
+                       pre, ["star_move"], log)
+    except Exception as exc:
+        if log:
+            log(f"[ARBITER] shadow star check failed: {type(exc).__name__}: {exc}")
+        return None
+
+
 def latest(now=None):
     """The last shadow record with belief ages as of now; without one a
-    fresh read-only decision (no legacy comparison)."""
+    fresh decision (no legacy comparison). Read-only: changes no memory."""
     from features import beliefs as bl
     now = time.time() if now is None else now
     with _lock:
         held = _latest
     if held is None:
-        snap = bl.snapshot(now)
+        snap = bl.snapshot(now, remember=False)
         intents = intents_from(snap, now)
         return {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
                 "stage": "live (no shadow check yet)", "legacy": {}, "differs": [], "notes": [],

@@ -1042,6 +1042,12 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
     except (TypeError, ValueError):
         min_sign = floors.MIN_SIGN_FLOOR
+    try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
+        from features import arbiter, beliefs
+        pre = beliefs.snapshot()
+        shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
+    except Exception:
+        shadow = lambda res: None  # noqa: E731
     try:  # a drone-paused rainbow floor waits for its Grainbow run (found by the shadow arbiter)
         from features import catcher, drone_pause
         paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
@@ -1049,6 +1055,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         paused_rainbow = False
     if paused_rainbow:
         _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
+        shadow("skip (drone-paused rainbow floor)")
         return True
     prefer = floors.parse_range(step.get("prefer_floors"))
     try:  # a target short of veins prefers its vein zone (owner 2026-12-04 23:10)
@@ -1063,6 +1070,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     if vein:
         result = f"{result} (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)"
     _log_step(f"[WF] star_floor: {result}", wf)
+    shadow(result)
     if str(result).startswith("moved to floor"):
         _note_hit(f"star floor: {result}")
     return True
