@@ -724,6 +724,30 @@ class CatcherTest(unittest.TestCase):
         tap.assert_not_called()
         self.assertIn("Rainbow snowflake?", log.call_args[0][0])
 
+    def test_flake_window_analyses_each_frame_once(self):
+        """Live 2026-12-04 17:38: re-analysing all three frames for every hold
+        cost 0.23 s per hold and cancelled the overlapped capture."""
+        from features import catcher
+        frames = self.disc_frames([400, 445, 490, 535])
+        real = catcher._blob_list
+        calls = []
+        win = event_collect._Window()
+        with mock.patch.object(catcher, "_blob_list", side_effect=lambda img, spec: calls.append(1) or real(img, spec)), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "bot_log"):
+            for i, f in enumerate(frames):
+                win.add(f, i * 0.5)
+                event_collect._tap_flakes(win, {})
+        self.assertEqual(len(calls), 4 * 3)      # four frames x (blue, gold, any)
+
+    def test_cropped_blob_list_matches_the_full_frame(self):
+        from features import catcher
+        img = self.frames("flake")[1]
+        x1, y1, x2, y2 = catcher.FLAKE["field"]
+        full = dict(catcher.FLAKE, field=(0, 0, img.shape[1], img.shape[0]))
+        inside = [b for b in catcher._blob_list(img, full) if x1 <= b[0] < x2 and y1 <= b[1] < y2]
+        self.assertEqual(len(catcher._blob_list(img, catcher.FLAKE)), len(inside))
+
     def test_glowing_lava_is_not_a_target(self):
         from features import catcher
         self.assertEqual(catcher.moving_targets(self.frames("still"), catcher.STAR, dt=0.5,

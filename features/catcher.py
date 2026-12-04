@@ -76,7 +76,13 @@ def _blobs(img, spec):
 
 def _blob_list(img, spec):
     """[(x, y, area, hue)] of the blobs of the spec's colour and size in its
-    field; hue is the blob's circular mean OpenCV hue (0-179)."""
+    field; hue is the blob's circular mean OpenCV hue (0-179). Works on the
+    field plus a margin of the dilation radius (same result as the whole
+    frame, about a third of the pixels)."""
+    x1, y1, x2, y2 = spec["field"]
+    ox, oy = max(0, x1 - 2), max(0, y1 - 2)
+    img = img[oy:y2 + 2, ox:x2 + 2]
+    x1, y1, x2, y2 = x1 - ox, y1 - oy, x2 - ox, y2 - oy
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
     sat = spec["sat"]
@@ -88,7 +94,6 @@ def _blob_list(img, spec):
         mask = (h < lo) | (h > hi)
     mask &= v >= spec["val"]
     mask &= (s >= sat[0]) & (s <= sat[1]) if isinstance(sat, tuple) else (s >= sat)
-    x1, y1, x2, y2 = spec["field"]
     field = np.zeros(mask.shape, bool)
     field[y1:y2, x1:x2] = True
     mask = (mask & field).astype(np.uint8)
@@ -100,7 +105,7 @@ def _blob_list(img, spec):
     sin = np.bincount(lab, weights=(np.sin(ang) * mask).ravel(), minlength=count)
     cos = np.bincount(lab, weights=(np.cos(ang) * mask).ravel(), minlength=count)
     hues = (np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0
-    parts = [(float(cents[i][0]), float(cents[i][1]), int(stats[i][4]), float(hues[i]))
+    parts = [(float(cents[i][0]) + ox, float(cents[i][1]) + oy, int(stats[i][4]), float(hues[i]))
              for i in range(1, count)]
     if spec.get("cluster"):
         parts = _cluster([p for p in parts if p[2] >= CLUSTER_MIN_AREA], spec["cluster"])
@@ -134,7 +139,7 @@ def _nearest(points, x, y):
     return (px, py), ((px - x) ** 2 + (py - y) ** 2) ** 0.5
 
 
-def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
+def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs=None):
     """Aim points [(x, y)] for blobs moving at a steady velocity through three
     frames; `times` are their capture times (default: dt apart).
 
@@ -147,8 +152,9 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None):
     A blob whose spot is still occupied one frame earlier is static (lava
     glow, blinking background dots) and skipped. A target within DEDUP_PX
     of a bigger one (the sparkle behind its star) is dropped. A spec with
-    "fall" only accepts blobs moving down at least that many px/s."""
-    f0, f1, f2 = (_blob_list(img, spec) for img in frames)
+    "fall" only accepts blobs moving down at least that many px/s. `blobs`
+    may pass the three frames' _blob_list results (cached by the caller)."""
+    f0, f1, f2 = blobs if blobs is not None else (_blob_list(img, spec) for img in frames)
     if times is None:
         g0 = g1 = float(dt)
     else:

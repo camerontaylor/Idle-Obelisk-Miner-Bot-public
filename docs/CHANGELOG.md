@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Event collection: snowflake analysis cached per frame, field crop (17:45)
+- First live run of the change above (17:38): `26 hold(s) on 22 slot(s)
+  ... 23.6s, 21 slot(s) occupied on arrival ... 3 snowflake tap(s) (blue 2,
+  gold 1)`: flakes caught, but not faster. The window re-analysed all three
+  frames with three specs for every hold: 0.23 s per hold on saturn.
+- Now each frame's blob lists are cached in the window, and
+  `catcher._blob_list` works on the spec's field plus the 2 px dilation
+  margin instead of the whole frame (2.4x faster; also used by the star
+  worker). 0.034 s per hold on saturn.
+- Verified: 572 Python tests (new: one analysis per frame and spec, crop
+  matches the full frame); the cropped and full-frame `_blob_list` agree on
+  107 frames x 5 specs (two centroids differ in the 3rd decimal).
+- In-game tests (paused bot, Fight page, owner OK via the automator): see
+  DEVELOPMENT_NOTES "Event ores: taps, holds and drags".
+
 ### Event collection: page check overlapped with the hold, snowflakes from the hold frames, golden flakes (owner 17:30)
 - Measured (saturn bot.log 16:48-17:19): `event_collect` took ~28 s every
   ~165 s (22 s in the step: ~24 holds of 500 ms, a fresh PNG screencap of

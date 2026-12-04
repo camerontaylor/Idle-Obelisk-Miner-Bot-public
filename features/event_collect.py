@@ -89,11 +89,22 @@ class _Window:
     """The latest three Fight-page frames and their capture times."""
 
     def __init__(self):
-        self.frames, self.stamps = [], []
+        self.frames, self.stamps, self._blobs = [], [], []
 
     def add(self, img, ts):
         self.frames = (self.frames + [img])[-3:]
         self.stamps = (self.stamps + [ts])[-3:]
+        self._blobs = (self._blobs + [{}])[-3:]
+
+    def blobs(self, name, spec):
+        """The frames' blob lists for one spec, each frame analysed once
+        while it stays in the window (~0.08 s per frame and spec on saturn)."""
+        out = []
+        for img, cache in zip(self.frames, self._blobs):
+            if name not in cache:
+                cache[name] = catcher._blob_list(img, spec)
+            out.append(cache[name])
+        return out
 
     def full(self):
         return len(self.frames) == 3
@@ -116,7 +127,8 @@ def _rainbow_candidates(win):
     """Falling flake-sized blobs that are neither blue nor gold: log them with
     their hue and save the frames (rate-limited). Never tapped."""
     global _candidate_saved
-    found = catcher.moving_targets(win.frames, catcher.FALLING_ANY, lead=0.0, times=win.stamps)
+    found = catcher.moving_targets(win.frames, catcher.FALLING_ANY, lead=0.0, times=win.stamps,
+                                   blobs=win.blobs("any", catcher.FALLING_ANY))
     if not found:
         return []
     hsv = cv2.cvtColor(win.frames[2], cv2.COLOR_BGR2HSV)
@@ -147,7 +159,8 @@ def _tap_flakes(win, tally):
     lead = catcher.LEAD + max(0.0, time.time() - win.stamps[2])
     aims = []
     for kind, spec in FLAKE_SPECS:
-        for x, y in catcher.moving_targets(win.frames, spec, lead=lead, times=win.stamps):
+        for x, y in catcher.moving_targets(win.frames, spec, lead=lead, times=win.stamps,
+                                           blobs=win.blobs(kind, spec)):
             if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay in aims):
                 aims.append((kind, x, y))
     _rainbow_candidates(win)

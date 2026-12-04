@@ -265,6 +265,27 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Mine HUD top right lists three ore counts (e.g. Runite-like 24123, 25023, 4512); not read by the bot.
 - Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
 
+### Event ores: taps, holds and drags (2026-12-04 17:45, saturn, paused bot, Fight page only; frames in saturn `~/scratch/obs/evtest/`)
+- A plain Bauble breaks with one 80 ms tap (`input swipe x y x y 80`).
+  A Gingerbread (wiki HP 70) needed three single taps; one 200 ms hold
+  took about 63% of its HP bar (about two hits), a second 200 ms hold broke
+  it. One 350 ms hold broke a golden Gingerbread.
+- Golden ore variants exist: a golden Bauble and golden Gingerbread with
+  sparkles (gold hue, like the gold ores the arrival frames show). A golden
+  Bauble needed two taps, so golden ores have more HP than plain ones.
+- A held finger hits on touch-down and then on a periodic tick at the
+  finger's current position, roughly every 200-250 ms (inferred from dwell
+  sweeps, small samples): one gesture `input motionevent DOWN`, then `MOVE`
+  to the next slot (the pointer jumps, slots in between are not touched)
+  and wait, finally `UP`, broke 4/4 plain Baubles at 260 ms dwell (1.20 s
+  for the gesture), 3/3 at 200 ms (about 240 ms real per stop, shell
+  overhead included), 3/5 at 160 ms and 2/3 at 120 ms.
+- A continuous `input swipe` from one slot to another hit the start slot
+  (touch-down) and the end slot only, not the slots passed over.
+- The field refilled to 21 of 22 slots in about 7 minutes without a visit
+  (arrival count of the first live run, 17:38).
+- Multi-touch (two fingers via `sendevent`) was not tested.
+
 ### Bombs
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
   rock set ("level"); more are wasted.
@@ -442,21 +463,23 @@ Pitfalls:
 
 ## Open Items
 
-- Event collection (2026-12-04, `features/event_collect.py`). Open game
-  facts, each needs an in-game test (coordinate with the automator):
-  (1) hit rate while holding vs tap damage: decides `hold_ms` per ore type
-  (a Bauble at HP 10 may break on the first touch; 500 ms may be wasted);
-  (2) whether a drag (`input motionevent DOWN/MOVE/UP`, Android 14) hits
-  each ore it passes over, which would clear a column in one gesture;
-  (3) whether two fingers hit two ores at once: the shell user is in the
-  `input` group and the emulator touchscreen has 11 MT slots, so raw
-  `sendevent` multi-touch holds are possible; (4) the field cap: read
+- Event collection (2026-12-04, `features/event_collect.py`). Tap, hold
+  and drag facts are measured (see "Event ores" above). Next, not built:
+  collect a column with one motionevent path (dwell ~260 ms per plain
+  Bauble, one tick more per extra hit for Gingerbread/Bells/golden ores,
+  classified by colour), about 0.3 s per Bauble instead of ~0.55 s. Safety
+  must be redesigned for it: a gesture lasts seconds and the page check
+  only happens before it, so keep (650,1077) and row 1157 out of paths
+  (hold them singly) and split paths into short segments with a page check
+  between. Still open: (1) multi-touch via `sendevent` (shell is in the
+  `input` group, 11 MT slots); (2) the field cap and spawn rate: read
   "N slot(s) occupied on arrival" against "Ns since the last visit" in the
-  `[EVENT] collected` lines. If arrival counts plateau below 22, ores are
-  overwritten and the interval should shrink; (5) the look of Golden and
-  Rainbow snowflakes: check `[EVENT] ... Rainbow snowflake?` lines and
-  `temp/catch_debug/eventflake_*`, then narrow `GOLD_FLAKE` / add a rainbow
-  spec that taps.
+  `[EVENT] collected` lines (first live run: 21 of 22 after ~7 min, so a
+  150 s interval keeps it from overflowing only if spawns stay near 6/min);
+  (3) the look of Golden and Rainbow snowflakes: check `[EVENT] ... Rainbow
+  snowflake?` lines and `temp/catch_debug/eventflake_*`, then narrow
+  `GOLD_FLAKE` / add a rainbow spec that taps. The first live run logged
+  one gold flake tap (17:38), not confirmed by a frame.
 - Target queue status (2026-12-04 03:10). Bought: Transmuter Bomb Multi, Gild 2
   (Obsidian), Unlock Deepsea Zone Veins (00:40), Deepsea Vein Spawn Rate 2x
   (02:31). Waiting on veins:
