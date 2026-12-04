@@ -99,6 +99,7 @@ def build_state_dict():
                 "diamonds": getattr(state, 'freebies_diamonds_total', 0),
                 "last_claim_ts": getattr(state, 'freebies_last_claim_ts', 0.0),
                 "next_check_ts": getattr(state, 'freebies_next_check_ts', 0.0),
+                "gauge_full_count": getattr(state, 'freebies_gauge_full_count', 0),
                 "next_check_remaining": max(0, int(getattr(state, 'freebies_next_check_ts', 0.0) - now)),
             },
             "detect_level": {

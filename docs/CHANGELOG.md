@@ -28,6 +28,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   10 min. `FREEBIES_CHECK_INTERVAL_S_SLOW` is unused (the local 900 s value
   no longer matters). New settings in settings/validation/overrides/API/
   dashboard.
+- Overflow alarm (owner addition): when the watcher reads the gauge at
+  >= 98%, it logs "[FREEBIES] ERROR gauge full (...): possible overflow,
+  packs may be lost - lower FREEBIES_GAUGE_TRIGGER" (level FULL: file and
+  dashboard log) once per full episode (until the gauge drops) and counts it
+  in `state.freebies_gauge_full_count` (`/api/state` freebies
+  `gauge_full_count`). It means the trigger is too high or visits fail.
 - Threshold: 0.75 of the 13-pack bank is about 10 packs. One tap claims
   them all; the remaining ~3 packs are about 10 min at the 3:16 refill seen
   today (30 min at 10 min/pack), enough for action-lock waits. Visits drop

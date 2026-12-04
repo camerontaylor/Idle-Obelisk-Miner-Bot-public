@@ -65,6 +65,8 @@ _next_safety_ts = 0.0           # safety-net visit due (time.time()); 0: not set
 _gauge_failures = 0             # unreadable gauge reads on mine frames since the last log
 _gauge_fail_log_ts = 0.0
 _GAUGE_FAIL_LOG_EVERY_S = 600.0
+_GAUGE_FULL = 0.98              # gauge at the cap: packs may be lost (trigger set too high)
+_gauge_full_episode = False     # an overflow warning was logged; reset when the gauge drops
 _visit_fill = None              # shop-button freebie fill (0..1) seen at the start of this visit
 
 # Navigation (900 x 1600, English; templates relative to images/)
@@ -216,7 +218,7 @@ def gauge_detect(img, _gray_img=None, now=None):
     """Watcher detect: a hit (text) when the shop-button gauge reaches
     FREEBIES_GAUGE_TRIGGER. Unreadable gauges are counted and logged at most
     every 10 min (the safety-net visit covers them)."""
-    global _gauge_failures, _gauge_fail_log_ts
+    global _gauge_failures, _gauge_fail_log_ts, _gauge_full_episode
     if not getattr(state, "freebies_enabled", False):
         return None
     now = time.time() if now is None else now
@@ -230,6 +232,15 @@ def gauge_detect(img, _gray_img=None, now=None):
             _gauge_failures, _gauge_fail_log_ts = 0, now
         return None
     trigger = float(getattr(s, "FREEBIES_GAUGE_TRIGGER", 0.75))
+    if fill >= _GAUGE_FULL:
+        if not _gauge_full_episode:
+            _gauge_full_episode = True
+            state.freebies_gauge_full_count = getattr(state, "freebies_gauge_full_count", 0) + 1
+            bot_log(f"[FREEBIES] ERROR gauge full ({fill:.0%}): possible overflow, packs may be lost "
+                    f"- lower FREEBIES_GAUGE_TRIGGER (now {trigger:.0%}) "
+                    f"[{state.freebies_gauge_full_count}x]", "FULL")
+    else:
+        _gauge_full_episode = False
     return f"freebie gauge {fill:.0%} >= {trigger:.0%}" if fill >= trigger else None
 
 

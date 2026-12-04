@@ -328,6 +328,29 @@ class FreebieGaugeWatcherTests(unittest.TestCase):
                 self.feature.shop_fill = lambda img, f=fill: f
                 self.assertEqual(bool(self.feature.gauge_detect(object(), None, 0)), hit)
 
+    def test_full_gauge_logs_an_error_once_per_episode_and_counts_it(self):
+        self.state.freebies_gauge_full_count = 0
+        self.feature._gauge_full_episode = False
+
+        def errors():
+            return [c.args for c in self.feature.bot_log.call_args_list if "ERROR gauge full" in c.args[0]]
+        for fill in (0.97, 0.98, 1.0, 1.0):           # one episode
+            self.feature.shop_fill = lambda img, f=fill: f
+            self.assertTrue(self.feature.gauge_detect(object(), None, 0))
+        self.assertEqual(len(errors()), 1)
+        self.assertEqual(errors()[0][1], "FULL")
+        self.assertIn("possible overflow", errors()[0][0])
+        self.assertEqual(self.state.freebies_gauge_full_count, 1)
+        for fill in (0.2, 1.0):                       # drops after a claim, fills again: new episode
+            self.feature.shop_fill = lambda img, f=fill: f
+            self.feature.gauge_detect(object(), None, 0)
+        self.assertEqual(len(errors()), 2)
+        self.assertEqual(self.state.freebies_gauge_full_count, 2)
+        self.feature._gauge_full_episode = False
+        self.feature.shop_fill = lambda img: None     # unreadable does not end or start an episode
+        self.feature.gauge_detect(object(), None, 0)
+        self.assertEqual(self.state.freebies_gauge_full_count, 2)
+
     def test_disabled_freebies_never_hit(self):
         self.state.freebies_enabled = False
         self.assertIsNone(self.feature.gauge_detect(self.frame("mine_gauge_full"), None, 0))
