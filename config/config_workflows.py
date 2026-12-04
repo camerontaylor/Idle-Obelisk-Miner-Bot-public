@@ -366,6 +366,14 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Deepsea Vein Spawn Rate 2x', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_deepsea_spawn_rate_tpl',
              'costs': '-,Glacialite,Twinklestone', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-04 11:00: next target the Megabomb upgrades. Workshop World 2 row
+            # "Megabomb Damage Mark - 2x > 3x", level 1/7 on 2026-12-04 (6 to buy). Costs
+            # (icons pink star, grey, lavender): Twinklestone 663k/2.60m (short; floors
+            # 47-48), Sandcasium 12.1m/2.47m and Clamite 23.6m/2.34m (met); the cost grows
+            # per level. Before the vein-bound Gild 3 / Beach so it arms first.
+            {'type': 'target_upgrade', 'name': 'Megabomb Damage Mark', 'page': 'workshop',
+             'row_template': 'workflows/targets/workshop_megabomb_damage_mark_tpl',
+             'costs': 'Twinklestone,Sandcasium,Clamite', 'purchases': 6, 'min_charges': 1700, 'check_every_s': 300},
             # Third gild (wiki Construct "Gilded Statue Costs", read 2026-12-03, matches
             # the game's 8960 / 595m / 1400): Virtual veins 8.96k, VR-Demonite bars
             # 595.73m (floors 21-24, 80% on 23), 1400 gems. Owner 2026-12-03 22:30:
@@ -400,7 +408,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Infinity and Chain only above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Mega, Infinity and Chain only above the excess count (settings BOMB_EXCESS) and only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,
@@ -430,7 +438,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Infinity and Chain only when above the excess count, settings BOMB_EXCESS (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Mega, Infinity and Chain only when above the excess count, settings BOMB_EXCESS, and BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -447,7 +455,7 @@ WORKFLOWS = {
             # Battery refills; the refills left over are spent by the next run
             # (no capacity pressure). Until then three passes and a Battery first.
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above the excess count (settings BOMB_EXCESS)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: only above the excess count (settings BOMB_EXCESS, BOMB_EXCESS_CLEAR)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
@@ -455,7 +463,15 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above the excess count (settings BOMB_EXCESS)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'mega: only above the excess count (settings BOMB_EXCESS, BOMB_EXCESS_CLEAR)',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'mega'}, 'steps': [
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Megabomb', 'template': 'bomb_interface/mega_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]}]},
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above the excess count (settings BOMB_EXCESS, BOMB_EXCESS_CLEAR)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
@@ -463,7 +479,7 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above the excess count (settings BOMB_EXCESS)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: only above the excess count (settings BOMB_EXCESS, BOMB_EXCESS_CLEAR)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},

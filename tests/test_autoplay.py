@@ -104,6 +104,23 @@ class EventSlotsTest(unittest.TestCase):
         self.assertEqual(len(taps), 2)
 
 
+class ExcessClearSettingTest(unittest.TestCase):
+    def test_rotation_excess_clearing_follows_the_setting(self):
+        cond = {"kind": "bomb_count_gt", "bomb": "mega"}
+        frame = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
+        with mock.patch.object(workflows, "get_screen", return_value=(frame, 900, 1600)), \
+                mock.patch.object(workflows, "_log_step"):
+            with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", False, create=True):
+                self.assertEqual(workflows._eval_condition(cond, {}, True, "false"), (False, False))
+            with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", True, create=True), \
+                    mock.patch.object(workflows.s, "BOMB_EXCESS", 1050, create=True):
+                ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic"}, {}, True, "false")
+                self.assertTrue(ok)                                     # 1327 > 1050
+                ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic", "value": 2000},
+                                                  {}, True, "false")
+                self.assertFalse(ok)
+
+
 class DroneRightToggleTest(unittest.TestCase):
     def test_paused_and_running_looks(self):
         from features import drone_pause
@@ -367,6 +384,21 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertEqual(floors.wanted_bomb(floor=40, exp_count=5), "exp")        # once on: down to 0
             self.assertEqual(floors.wanted_bomb(floor=40, exp_count=0), "early")
             floors._applied = None
+            floors._last_early.update(plenty=1100, transmuter=900)                  # deep run: resources first
+            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess"), "exp")
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                                                    prefer_resources=True), "early")
+                floors._last_early.update(plenty=800, transmuter=700)
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                                                    prefer_resources=True), "exp")    # no excess: Exp
+            floors._last_early.clear()
+            floors._world1_done = True
+            with mock.patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": False}}, create=True):
+                self.assertTrue(floors.deep_run())
+            with mock.patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
+                self.assertFalse(floors.deep_run())
+            floors._world1_done = False
             floors._max_floor = 60
             with mock.patch("features.detect_floor.known_floor", return_value=12):
                 self.assertEqual(floors.current_floor(), 12)                          # the miner's floor

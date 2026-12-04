@@ -184,7 +184,8 @@ SETTINGS = {
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": {"BOMB_EXCESS": number(1, 100000, integer=True),
-              "BOMB_EXCESS_RANGE": number(0, 100000, integer=True)},
+              "BOMB_EXCESS_RANGE": number(0, 100000, integer=True),
+              "BOMB_EXCESS_CLEAR": boolean},
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "emulator": {"EMULATOR_RESTART_ENABLED": boolean,
@@ -353,7 +354,7 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",
     "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive",
     "target_active", "target_inactive", "target_farming", "target_farming_w2", "floor_free", "bomb_count_gt"), "template": text,
-    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "infinity")),
+    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity")),
     "roi": optional_roi, "threshold": UNIT, "value": optional(number(0, 100000, integer=True)),
     "use_prev_screenshot": boolean}
 

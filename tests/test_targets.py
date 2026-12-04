@@ -480,3 +480,15 @@ class WorkflowAutoPersistTest(unittest.TestCase):
             self.assertFalse(workflows._new_runtime_entry(wf, "auto_prestige")["enabled"])
             self.assertTrue(workflows._new_runtime_entry(wf, "other")["enabled"])     # untouched default
             self.assertTrue(workflows._new_runtime_entry(wf)["enabled"])
+
+
+class MegabombRowTest(unittest.TestCase):
+    def test_megabomb_row_reads_its_costs(self):
+        import cv2
+        from pathlib import Path
+        from features import targets
+        img = cv2.imread(str(Path(__file__).parent / "data/targets/workshop_world2_megabomb_1_7.png"))
+        row = targets.read_row(img, "workflows/targets/workshop_megabomb_damage_mark_tpl.png", "workshop")
+        self.assertEqual(row["cy"], 680)
+        self.assertEqual(row["met"], [False, True, True])      # Twinklestone short, Sandcasium + Clamite met
+        self.assertFalse(row["lit"])

@@ -125,6 +125,7 @@ def settings_get():
             "bombs": {
                 "BOMB_EXCESS": s.BOMB_EXCESS,
                 "BOMB_EXCESS_RANGE": s.BOMB_EXCESS_RANGE,
+                "BOMB_EXCESS_CLEAR": s.BOMB_EXCESS_CLEAR,
             },
             "star_catcher": {
                 "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,

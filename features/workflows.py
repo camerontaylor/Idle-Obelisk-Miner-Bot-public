@@ -1099,7 +1099,8 @@ def _record_row_level(name, img, cy, row_state):
 
 # Bomb panel slots (centre of the icon) for the counts read by read_metrics.
 _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
-               "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "infinity": (591, 1231)}
+               "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "mega": (501, 1231),
+               "infinity": (591, 1231)}
 
 
 def _step_read_metrics(step: dict, wf: dict) -> bool:
@@ -1350,6 +1351,10 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         # unreadable counts as not above (the next run tries again).
         from core.digit_reader import read_int
         slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
+        if cond.get("value") in (None, "") and not getattr(s, "BOMB_EXCESS_CLEAR", False):
+            # The rotation's excess clearing, off by setting (owner 2026-12-04).
+            _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
+            return False, False
         try:  # no value: the owner's "we have excess" count (settings.BOMB_EXCESS)
             v = int(cond["value"]) if cond.get("value") not in (None, "") else int(getattr(s, "BOMB_EXCESS", 1050))
         except (TypeError, ValueError):

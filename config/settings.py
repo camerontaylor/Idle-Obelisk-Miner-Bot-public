@@ -216,6 +216,10 @@ STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent 
 # from it (tier "excess:1"). Auto-fire stays on until BOMB_EXCESS - RANGE.
 BOMB_EXCESS = 1050
 BOMB_EXCESS_RANGE = 100
+# The rotation's extra Fire All of Basic / Mega / Infinity / Chain above
+# BOMB_EXCESS (owner 2026-12-04: off, on deep clears their damage matters more
+# spread out than dumped at once).
+BOMB_EXCESS_CLEAR = False
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps

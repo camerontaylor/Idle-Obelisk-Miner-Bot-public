@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Deep runs: resource bombs before Exp; rotation excess clearing off; Megabomb target (owner 11:00)
+- `floors.deep_run()` (auto_prestige switched off and World 1 cleared this
+  run): Plenty / Transmuter take the auto-fire slot before the Exp Bomb
+  whenever they may fire (from BOMB_EXCESS, down to excess - range; never
+  while a target saves them or while parked).
+- New setting `BOMB_EXCESS_CLEAR` (Bomb Stock section, default off): the
+  rotation's extra Fire All of Basic / Mega / Infinity / Chain above
+  BOMB_EXCESS runs only when it is on (owner: on deep clears their damage
+  matters). `bomb_count_gt` without a value checks it. Megabomb added to that
+  rotation pass (slot (501,1231), mega_bomb_tpl matched 0.996, count read
+  1343) and to the condition's bomb list.
+- Target "Megabomb Damage Mark" (Workshop World 2, 1/7 -> 6 purchases;
+  Twinklestone, Sandcasium, Clamite), queued before the vein-bound Gild 3 /
+  Beach. The `target_upgrade` workflow stays switched off (the owner's deep
+  run): switching it on banks the resource bombs and moves the miner to
+  the Twinklestone floors (47-48) once 1700 Plenty + Transmuter are banked.
+- Verified: 562 Python tests (deep_run preference, excess clearing on/off,
+  Megabomb row read on the live Workshop frame), 30 JS tests.
+
 ### Stray event holds paused the drones; Exp flip-flop on a low floor (owner 10:50)
 - The right drone toggle showed "Drones Paused" from 09:42:26-09:43:33
   until 10:37 (saved catch_debug frames). Owner did not touch it, no star

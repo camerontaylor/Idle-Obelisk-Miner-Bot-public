@@ -339,8 +339,15 @@ def _resource_rest(parked, resource_bombs, resource_min, saving):
     return "early" if count >= floor_at else "off"
 
 
+def deep_run():
+    """Owner 2026-12-04: on a deep run (auto_prestige switched off, World 1
+    cleared this run) Plenty / Transmuter come before the Exp Bomb."""
+    rt = (getattr(state, "workflows", None) or {}).get("auto_prestige") or {}
+    return bool(_world1_done) and not rt.get("enabled", True)
+
+
 def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True,
-                resource_min=None, saving=""):
+                resource_min=None, saving="", prefer_resources=False):
     """'exp', 'early' (Plenty or Transmuter, decided on the bomb panel),
     'off', or None when nothing is known. Owner policy (2026-12-03, third
     version): the floor decides the XP per Exp charge, so the Exp Bomb fires
@@ -354,6 +361,8 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     BOMB_EXCESS_RANGE below it ("excess": BOMB_EXCESS), and never while `saving` (a target is armed or
     waiting, features/targets.saving)."""
     rest = _resource_rest(parked, resource_bombs, resource_min, saving)
+    if prefer_resources and rest == "early":
+        return "early"
     count = exp_count if exp_count is not None else _last_exp_count
     if floor is None or count is None:
         if _applied is not None:
@@ -409,7 +418,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
-                       resource_min=resource_min, saving=saving)
+                       resource_min=resource_min, saving=saving, prefer_resources=deep_run())
     if farming:
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
