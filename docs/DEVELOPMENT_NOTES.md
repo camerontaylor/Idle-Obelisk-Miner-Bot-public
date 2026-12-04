@@ -811,6 +811,41 @@ Facts and limits worth knowing:
 - Tests: `tests/test_report.py` with fixture excerpts in `tests/data/report/`
   (the log excerpt is `.txt` because git ignores `*.log` and `*.json`).
 
+## Incident viewer (branch `exp/incident-viewer`, 2026-12-05, not deployed)
+
+Dashboard card "Incident viewer" for the bundles `core/flight_recorder.py`
+writes to `temp/incidents/`.
+
+- API (`web/incidents_api.py`, blueprint under `/api/`, so the dashboard
+  origin/LAN policy applies): `GET /api/incidents` (newest first: name, time,
+  reason, auto flag, frame count, bytes), `/api/incidents/<name>` (manifest
+  with sanitised frame list, state, inputs, log; each file capped at 8 MB and
+  8000 rows), `/api/incidents/<name>/frames/<frame>` (PNG) and
+  `/api/incidents/<name>/zip` (streamed, stored, capped at 256 MB -> 413).
+- Confinement: bundle names must match `YYYYMMDD_HHMMSSmmm_<reason>`, frame
+  names `NNNN_HHMMSSmmm_<slot>.png`; no symlink is followed (incidents root,
+  bundle, `frames/`, frame, listing and zip members are lstat-checked) and the
+  real path must stay inside the real incidents directory. `.part`
+  (in-progress) bundles never match. The frame endpoint returns 403 and the
+  zip omits `frames/` while `state.screenshot_visible` is off. Note the
+  existing `/api/screenshot` does not check that flag server-side; the viewer
+  does.
+- UI (`dashboard-incidents.js`, pure logic in `incident-timeline.js`): bundle
+  picker, slot filter, slider over the filtered frames, Play at real speed
+  (a clock advanced by `requestAnimationFrame`, showing the newest frame at or
+  before it). Inputs from `inputs.jsonl` are drawn on a canvas over the frame
+  (swipe start, end point and line; each `path` point), red, fading over 1 s;
+  the log pane highlights lines within +-1 s of the clock and scrolls to them.
+  Coordinates are scaled from the manifest frame size (`w`,`h`) to the image.
+- Tests: `tests/test_incidents_api.py` (listing, detail, traversal, symlinks,
+  screenshot_visible, zip cap), `tests/test_dashboard_incidents.cjs` (timeline
+  logic). Fixture `tests/data/incidents/`: 6 frames of a live bundle
+  downscaled to 90x160 (manifest still says 900x1600), trimmed inputs/log;
+  force-added because git ignores `*.json`/`*.jsonl`.
+- Unverified: browser rendering and playback feel (no browser run on this
+  branch); the log pane assumes lines carry `ts` (bundles written with the
+  recorder off have none and are not highlighted).
+
 ## Open Items
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold

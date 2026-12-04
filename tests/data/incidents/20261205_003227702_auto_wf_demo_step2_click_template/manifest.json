@@ -1,0 +1,67 @@
+{
+ "reason": "wf_demo_step2_click_template",
+ "detail": "fixture",
+ "auto": true,
+ "ts": 1796391147.702921,
+ "time": "2026-12-05 00:32:27",
+ "recorder_enabled": true,
+ "window_s": 90.0,
+ "inputs": 25,
+ "log_lines": 60,
+ "context": {
+  "thread": "workflows-worker",
+  "workflow": "bomb_rotation_fire",
+  "caller": "features/workflows.py:_incident:1571"
+ },
+ "frames": [
+  {
+   "file": "frames/0000_003114857_wf_scr.png",
+   "ts": 1796391074.8570518,
+   "slot": "wf_scr",
+   "thread": "workflows-worker",
+   "w": 900,
+   "h": 1600
+  },
+  {
+   "file": "frames/0034_003129477_founders_scr.png",
+   "ts": 1796391089.477643,
+   "slot": "founders_scr",
+   "thread": "founders-worker",
+   "w": 900,
+   "h": 1600
+  },
+  {
+   "file": "frames/0068_003145680_wf_scr.png",
+   "ts": 1796391105.680727,
+   "slot": "wf_scr",
+   "thread": "workflows-worker",
+   "w": 900,
+   "h": 1600
+  },
+  {
+   "file": "frames/0101_003156631_wf_scr.png",
+   "ts": 1796391116.631849,
+   "slot": "wf_scr",
+   "thread": "workflows-worker",
+   "w": 900,
+   "h": 1600
+  },
+  {
+   "file": "frames/0135_003210416_star_scr.png",
+   "ts": 1796391130.416584,
+   "slot": "star_scr",
+   "thread": "star-catcher-worker",
+   "w": 900,
+   "h": 1600
+  },
+  {
+   "file": "frames/0169_003227700_wf_scr.png",
+   "ts": 1796391147.700545,
+   "slot": "wf_scr",
+   "thread": "workflows-worker",
+   "w": 900,
+   "h": 1600
+  }
+ ],
+ "written_ts": 1796391147.739896
+}
