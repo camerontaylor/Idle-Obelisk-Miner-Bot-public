@@ -216,6 +216,11 @@ STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent 
 from config import registry as _registry
 _registry.install_defaults(globals(), "bombs")
 
+# --- Arbiter (features/arbiter.py; experiment) --------------------------------------
+# ARBITER_AUTOFIRE ("off" | "on") is declared in config/registry.py: "on" lets the
+# auto-fire slot follow arbiter.decide(), legacy becomes the reverse shadow.
+_registry.install_defaults(globals(), "arbiter")
+
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
 ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)

@@ -1122,8 +1122,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
     resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
-    try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
-        from features import beliefs
+    try:  # arbiter experiment (features/arbiter.py): the shadow; with ARBITER_AUTOFIRE on, legacy is
+        from features import beliefs   # the shadow and manage_autofire actuates the arbiter's bomb
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
         pre = beliefs.snapshot(step=params)
     except Exception:

@@ -64,8 +64,13 @@ _BOMB_NOTE = ('<b>Bomb Stock</b>: one "we have excess" charge count used by the 
               '(resource_min "excess") and the Exp Bomb tier "excess:1"; auto-fire stops at '
               'excess minus the range. Settings require a bot restart.')
 
+_ARBITER_NOTE = ('<b>Arbiter</b> (experiment, features/arbiter.py): "on" lets the auto-fire slot follow the '
+                 'arbiter\'s decision; the legacy rules still run beside it and are journaled when they would '
+                 'differ (<code>temp/decisions.jsonl</code>). Rollback: "off". Settings require a bot restart.')
+
 SECTIONS = (
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
+    Section("arbiter", "Arbiter", _ARBITER_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -136,6 +141,14 @@ SETTINGS = (
        'a rainbow floor counts as paused when at most this many pixels change between frames '
        '(paused: 0-150, drones running: 443+)',
        min=0, max=1000000),
+    # Cutover step 2 of the arbiter plan (2026-12-05, experiment branch): off = legacy
+    # decides the auto-fire slot and the arbiter is the shadow; on = the arbiter decides
+    # and legacy is the reverse shadow. Chain, drone mode and the floor stay legacy.
+    Setting("ARBITER_AUTOFIRE", "arbiter", "off", "choice",
+            hint='off (default): the legacy rules pick the auto-fire bomb, the arbiter only shadows them; '
+                 'on: the arbiter picks it (same screen reads and taps), legacy is journaled when it would '
+                 'differ. Rollback: off',
+            choices=("off", "on")),
 )
 
 

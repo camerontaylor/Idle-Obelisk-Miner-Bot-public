@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Arbiter cutover step 2: auto-fire behind a setting (experiment branch, not deployed)
+- Problem: the advisor's cutover plan lets auto-fire follow the arbiter
+  first, behind a setting with legacy as the rollback, once the shadow
+  journal shows several hundred clean checks covering prestige, contract
+  jumps, Grainbow and target farming. Nothing measured that yet.
+- Change (branch `exp/arbiter-cutover`): setting `ARBITER_AUTOFIRE`
+  (`off` default | `on`) in a new registry section `arbiter` (validation,
+  overrides, API defaults, schema and dashboard card generated). With `on`,
+  `floors.manage_autofire` keeps its screen reads and taps but takes the
+  bomb from `arbiter.decide()`; legacy's choice is journaled
+  (`"mode": "arbiter"`) and logged as `[ARBITER] legacy would differ` when
+  it changes. An arbiter error or no choice falls back to legacy for that
+  check (logged at most every 10 min). Chain, drone mode and the floor stay
+  legacy. `tools/arbiter_journal.py --ready` prints the exit-criteria
+  checklist. Details in DEVELOPMENT_NOTES "Arbiter experiment".
+- Verified: `tests/test_arbiter_cutover.py` (equivalence of the
+  manage_autofire scenarios with `off`/`on`, divergence cases: stale
+  counts, slot after a restart, memory vs screen on a guessed floor; guard
+  rails; the checklist) and both full suites. `--ready` on the live journal
+  (04:15): 218 checks of 300, prestige not seen, contract jump / Grainbow /
+  target farming seen, 0 unexplained auto-fire differences: NOT READY.
+- Not verified: never run with `on` in game; the setting stays `off`.
+  Found: as written, `test_guessed_deep_floor_changes_nothing` lets legacy
+  re-apply Exp from memory on a guessed floor while the slot shows
+  Founders (the arbiter keeps Founders). Legacy is unchanged.
+
 ### Verified taps (experiment branch, not deployed)
 - Problem: the game sometimes drops a tap; the next step then runs on the
   wrong screen and aborts (Deep Delve incident 01:04). Fixed so far by a

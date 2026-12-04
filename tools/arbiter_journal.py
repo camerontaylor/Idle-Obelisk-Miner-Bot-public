@@ -9,6 +9,17 @@ decision's last reasons.
 
 Rotated files (decisions.jsonl.1, .2) can be passed too; they are read in
 the order given.
+
+    python tools/arbiter_journal.py --ready [journal ...] [--log bot.log ...]
+        [--min-checks 300] [--max-unexplained 0.01]
+
+prints the exit-criteria checklist for letting auto-fire follow the arbiter
+(settings ARBITER_AUTOFIRE, cutover step 2): enough exp_autofire checks; a
+prestige, a contract jump, a Grainbow run and target farming seen in the
+journal or in the bot log inside the journal's time window (default: the
+bot.log* files of the checkout holding the journal); and auto-fire
+differences without a known explanation below the rate. Exit status 0 when
+every item is met, else 1.
 """
 import argparse
 import json
@@ -65,12 +76,163 @@ def summarise(records, stage=None, examples=1):
     return {"checks": total, "differing": differing, "kinds": kinds}
 
 
+# ------------------------------------------------------------------ --ready
+
+MIN_CHECKS = 300            # "several hundred clean checks" (advisor's cutover plan)
+MAX_UNEXPLAINED = 0.01      # unexplained auto-fire differences per exp_autofire check
+EVENTS = ("prestige", "contract jump", "Grainbow", "target farming")
+# An auto-fire difference is explained when the decision's reasons name a
+# known, intended difference (docs/DEVELOPMENT_NOTES.md, arbiter section).
+EXPLANATIONS = (
+    ("hysteresis seeded from the slot", "slot on screen seeds the choice (e.g. after a restart)"),
+    ("too old: unknown", "bomb counts older than 10 min are unknown"),
+    ("slot not seen", "applied bomb from memory, slot not seen"),
+    ("owner rule:", "guessed floor: only keep or switch off"),
+)
+LOG_EVENTS = (
+    ("prestige", re.compile(r"\[WF\] mark_prestige: new run|\[RUN\] new run")),
+    ("contract jump", re.compile(r"\[WF\] floor Auto held off for|\[WF\] contract floor button: floor \d")),
+    ("Grainbow", re.compile(r"\[GRAINBOW\] floor \S+: ")),
+    ("target farming", re.compile(r"\[WF\] target_upgrade: farming")),
+)
+_LOG_LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
+
+
+def _belief(rec, key):
+    return ((rec.get("beliefs") or {}).get(key) or {}).get("value")
+
+
+def journal_events(records):
+    """{event: count} seen in the journal records (in time order)."""
+    seen = dict.fromkeys(EVENTS, 0)
+    prev_max = prev_floor = None
+    for rec in records:
+        owners = {i.get("owner") for i in rec.get("intents") or []}
+        seen["contract jump"] += "contract" in owners
+        seen["Grainbow"] += "grainbow" in owners
+        seen["target farming"] += bool(_belief(rec, "target_floor")) or "target" in owners
+        # A prestige puts the miner back on floor 1: the deepest floor reached
+        # drops to a few floors (a restart only empties it; a World 2 read can
+        # lower it, 64 -> 42 on 2026-12-05), or the read floor falls to the top.
+        mx, floor = _belief(rec, "max_floor"), _belief(rec, "floor")
+        if (prev_max is not None and mx is not None and prev_max >= 10 and mx <= 5) \
+                or (prev_floor is not None and floor is not None and prev_floor > 5 and floor <= 2):
+            seen["prestige"] += 1
+        prev_max = mx if mx is not None else prev_max
+        prev_floor = floor if floor is not None else prev_floor
+    return seen
+
+
+def log_events(paths, first, last):
+    """{event: count} in bot log lines stamped within [first, last] ("%Y-%m-%d %H:%M:%S")."""
+    seen = dict.fromkeys(EVENTS, 0)
+    for path in paths:
+        try:
+            fh = open(path, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                m = _LOG_LINE.match(line)
+                if not m or not (first <= m.group(1) <= last):
+                    continue
+                for name, rx in LOG_EVENTS:
+                    if rx.search(m.group(2)):
+                        seen[name] += 1
+    return seen
+
+
+def default_logs(journal):
+    """bot.log, bot.log.1, ... of the checkout holding temp/decisions.jsonl."""
+    base = Path(journal).resolve().parent.parent
+    return [str(p) for p in sorted(base.glob("bot.log*")) if re.fullmatch(r"bot\.log(\.\d+)?", p.name)]
+
+
+def explain(rec, diff):
+    """The known explanation of an auto-fire difference, or None."""
+    because = " | ".join((rec.get("decision") or {}).get("because") or [])
+    for needle, text in EXPLANATIONS:
+        if needle in because:
+            return text
+    # Journals written before those reasons existed: the same facts from the beliefs.
+    beliefs = rec.get("beliefs") or {}
+    applied, memory = beliefs.get("applied") or {}, beliefs.get("applied_memory") or {}
+    if applied.get("exact") and "screen" in str(applied.get("source")) and memory.get("value") != applied.get("value"):
+        return EXPLANATIONS[0][1]
+    if any(k.startswith("bombs.") and b.get("value") is not None and not b.get("exact")
+           for k, b in beliefs.items()):
+        return EXPLANATIONS[1][1]
+    return None
+
+
+def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXPLAINED):
+    """The exit criteria as a dict: items [(ok, label, detail)], ready, and the counts behind them."""
+    records = sorted(records, key=lambda r: r.get("ts") or 0)
+    checks = [r for r in records if r.get("stage") == "exp_autofire"]
+    explained, unexplained, other = {}, [], {}
+    for rec in checks + [r for r in records if r.get("stage") != "exp_autofire"]:
+        for diff in rec.get("differs") or []:
+            kind = kind_of(diff)
+            if kind != "autofire":
+                other[kind] = other.get(kind, 0) + 1
+            elif rec.get("stage") == "exp_autofire":
+                why = explain(rec, diff)
+                if why:
+                    explained[why] = explained.get(why, 0) + 1
+                else:
+                    unexplained.append((rec.get("time"), diff))
+    first = records[0].get("time") if records else None
+    last = records[-1].get("time") if records else None
+    in_journal = journal_events(records)
+    in_log = log_events(logs, first, last) if records else dict.fromkeys(EVENTS, 0)
+    items = [(len(checks) >= min_checks, "checks", f"{len(checks)} exp_autofire checks (need >= {min_checks})")]
+    for name in EVENTS:
+        items.append((in_journal[name] + in_log[name] > 0, name,
+                      f"journal {in_journal[name]}, log {in_log[name]}"))
+    rate = len(unexplained) / len(checks) if checks else 1.0
+    items.append((bool(checks) and rate <= max_unexplained, "unexplained auto-fire differences",
+                  f"{len(unexplained)}/{len(checks)} = {rate:.2%} (max {max_unexplained:.2%})"))
+    modes = {}
+    for rec in checks:
+        modes[rec.get("mode", "shadow")] = modes.get(rec.get("mode", "shadow"), 0) + 1
+    return {"items": items, "ready": all(ok for ok, _, _ in items), "first": first, "last": last,
+            "records": len(records), "explained": explained, "unexplained": unexplained, "other": other,
+            "modes": modes, "logs": list(logs)}
+
+
+def print_readiness(out):
+    print(f"Arbiter auto-fire cutover readiness: {out['records']} journal records, "
+          f"{out['first'] or '-'} .. {out['last'] or '-'}")
+    if out["modes"]:
+        print("  modes: " + ", ".join(f"{k} {v}" for k, v in sorted(out["modes"].items())))
+    print(f"  log files: {len(out['logs'])}")
+    for ok, label, detail in out["items"]:
+        print(f"[{'x' if ok else ' '}] {label}: {detail}")
+    for why, n in sorted(out["explained"].items(), key=lambda kv: -kv[1]):
+        print(f"      explained: {why}: {n}")
+    for when, diff in out["unexplained"][:5]:
+        print(f"      unexplained: {when} {diff}")
+    if out["other"]:
+        print("    not gating (later cutover steps): "
+              + ", ".join(f"{k} {v}" for k, v in sorted(out["other"].items(), key=lambda kv: -kv[1])))
+    print("READY" if out["ready"] else "NOT READY")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("paths", nargs="*", default=[str(DEFAULT)])
     ap.add_argument("--examples", type=int, default=1)
     ap.add_argument("--stage", default=None, help="exp_autofire or star_floor")
+    ap.add_argument("--ready", action="store_true", help="print the cutover exit-criteria checklist")
+    ap.add_argument("--log", action="append", default=None, help="bot log file(s) for --ready")
+    ap.add_argument("--min-checks", type=int, default=MIN_CHECKS)
+    ap.add_argument("--max-unexplained", type=float, default=MAX_UNEXPLAINED)
     args = ap.parse_args(argv)
+    if args.ready:
+        logs = args.log if args.log is not None else default_logs(args.paths[0])
+        out = readiness(read(args.paths), logs, args.min_checks, args.max_unexplained)
+        print_readiness(out)
+        return 0 if out["ready"] else 1
     out = summarise(read(args.paths), args.stage, args.examples)
     print(f"{out['checks']} checks, {out['differing']} with a difference")
     for kind, e in sorted(out["kinds"].items(), key=lambda kv: -kv[1]["count"]):
