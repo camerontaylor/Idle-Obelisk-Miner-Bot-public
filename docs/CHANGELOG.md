@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Bomb rotation: ensure Fire All mode before firing (live fix, commit `d56b841`)
+- Problem: from 23:03 on 2026-12-04 every rotation aborted at
+  `bomb_gem_chain` step 2 (`fire_all_bomb_tpl` score 0.508) and the owner
+  had to fire the bombs manually. The mode button (~(658,1328)) was on
+  **Fire Slow**: the Fire button read "Fire Slow" (`slow_mode_tpl` 1.000),
+  so Fire All never matched. Founders' `bomb_spend_cherry` failed the same
+  way. This was the documented open item "if the bomb panel is ever switched
+  to single Fire mode ... the mode buttons were not explored".
+- Change: helper workflow `bomb_fire_mode_all` reads the mode icon
+  (mushroom = Fire All, turtle = slow, rabbit = rapid) and clicks a visible
+  slow or rapid icon. Four top-level `if` steps in the order slow, rapid,
+  slow, rapid reach Fire All from any starting mode for either cycle
+  direction; they stop clicking once the icon is gone and tap at most twice.
+  `bomb_rotation_fire` calls it after the two metrics and before the first
+  bomb; `bomb_spend_cherry` calls it after opening the panel in both
+  branches. No new step type, setting or WebUI field.
+- Verified: the new fixture `tests/data/metrics/bomb_panel_fire_slow.png`
+  (live frame 00:51:13) gives slow 1.000 / Fire All 0.682 / rapid 0.177 in
+  ROI [590,1290,740,1370]; the Fire All frame gives Fire All 1.000 / slow
+  0.277 / rapid 0.333. A simulated mode button reaches Fire All from every
+  mode in both cycle orders with at most two taps. 94 tests in
+  `test_workflow_safety` and `test_autoplay` pass on saturn.
+- Not yet verified: the guard against the live game (the first rotation
+  after the deploy). The cycle direction of the real button is inferred
+  from the icon, not observed switching.
+
 ### Stuck guard (experiment branch `exp/stuck-guard`, not deployed)
 - Problem: nothing noticed a click loop (the same button tapped with no
   effect) or a bot that sat off the mine for minutes; such runs only

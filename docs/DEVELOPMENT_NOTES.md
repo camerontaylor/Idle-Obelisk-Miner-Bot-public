@@ -340,6 +340,18 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   (~(525,1332)) is the Chain bomb pause (green "II" + Chain icon = paused,
   red Chain icon = running). Owner: Chain paused on low floors so it does not
   interfere with the specialty bombs, running on deep floors (60+).
+- Fire mode button (~(658,1328)): the icon shows the current mode (mushroom =
+  Fire All, turtle + "zzz" = slow, rabbit = rapid) and a tap cycles it. Live
+  2026-12-05 00:51 the panel sat on slow (`slow_mode_tpl` 1.000; Fire All
+  0.682 and rapid 0.177 in ROI [590,1290,740,1370]), the Fire button read
+  "Fire Slow" (`fire_all_bomb_tpl` 0.508), and every rotation and
+  `bomb_spend_cherry` aborted from 23:03 on 2026-12-04. The
+  `bomb_fire_mode_all` helper now clicks a visible slow/rapid icon
+  (slow, rapid, slow, rapid in four top-level ifs: Fire All from any mode in
+  either cycle direction, at most two taps); `bomb_rotation_fire` calls it
+  before the first bomb and `bomb_spend_cherry` after opening the panel.
+  The real button's cycle direction was not observed switching (the guard
+  reads the icon, it does not assume an order).
 - Auto-fire slot (60,970)-(160,1050) shows the auto-fired bomb's icon; the
   Exp template scores 0.78 on the Megabomb icon, so identify the slot by the
   best-scoring template (`floors.slot_bomb`). Founders can go on auto-fire
@@ -854,9 +866,10 @@ Facts and limits worth knowing:
     unknown (one sat uncollected for at least 20 minutes on 2026-12-03).
   - Notices (2026-12-03): on, but no notice has appeared since; its
     templates come from another setup.
-  - Bomb rotation: if the bomb panel is ever switched to single Fire mode,
-    `fire_all_bomb_tpl` misses and the run aborts with the panel open; the
-    mode buttons at (525,1330) and (658,1328) were not explored.
+  - Bomb rotation: `bomb_fire_mode_all` switches a slow/rapid mode back to
+    Fire All before the first bomb (2026-12-05); the live switch has not been
+    seen yet, and a mode icon that matches none of the three still leaves
+    `fire_all_bomb_tpl` missing and aborts the run with the panel open.
   - Tune `prestige_check.ratio` with the `[RUN] ... base PP/h` lines (0.08
     is the theoretical optimum; post-prestige overhead is about 30 s).
   - Obelisk fights are not automated: obelisk 29 has 18.5t armor, pickaxe
