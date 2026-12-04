@@ -13,6 +13,12 @@ The Freebie Pack refills one claim every 10 minutes and banks up to two
        Only confirmed claims are counted (FREEBIES_DIAMONDS_PER_CLAIM each).
     5. Close the menu.
 
+The bottom-right shop button doubles as a freebie gauge: it fills green from
+the bottom in proportion to the banked packs and turns fully green (chest
+icon with a red "!") when the bank is full. Each visit reads that fill from
+its first frame; a full gauge after a visit that claimed nothing is logged as
+a failure (frame dumped) and retried after FREEBIES_CHECK_INTERVAL_S_FIRST.
+
 After a completed visit the next one is due in FREEBIES_CHECK_INTERVAL_S_SLOW
 (default 900 s, so the bank of two never overflows); after a failed visit in
 FREEBIES_CHECK_INTERVAL_S_FIRST. The worker runs in its own daemon thread and
@@ -41,6 +47,7 @@ _stop_evt = threading.Event()
 _wake_evt = threading.Event()   # set to make the worker run a cycle ASAP
 _activation_generation = 0
 _last_visit_ok = False          # the last visit reached the Freebie Pack row
+_visit_fill = None              # shop-button freebie fill (0..1) seen at the start of this visit
 
 # Navigation (900 x 1600, English; templates relative to images/)
 _MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
@@ -59,6 +66,11 @@ _CLAIM_REL = (506, 55, 621, 125)     # Claim button sample box
 _CLAIM_TAP_REL = (563, 90)
 _CLAIM_LIT_MIN_GREEN = 0.4          # green share of the box: lit (packs banked) 0.76, dark red 0.0
 _MAX_BANKED = 2
+# Bottom-right shop button: a strip just inside its left edge (no icon there).
+# Rows are green up to the banked share, red above it (frames 2026-12-04/05).
+_SHOP_FILL_STRIP = (717, 1474, 732, 1552)
+_SHOP_FILL_MIN_ROWS = 40            # coloured rows needed (the button spans ~58)
+_SHOP_FILL_FULL = 0.95
 _CLOSE_FALLBACK_TPL = "workflows/menu/close_menu_tpl.png"   # 0.98 on every menu page (2026-12-02)
 _PAGE_WAIT_S = 3.0
 
@@ -158,18 +170,39 @@ def _read_banked(gray, roi):
     return int(head) if head.isdigit() and total.isdigit() else None
 
 
+def shop_fill(img):
+    """Green share (0..1) of the bottom-right shop button, or None when the
+    button is not visible (covered, other page, unusual colour)."""
+    if getattr(img, "ndim", 0) != 3 or img.shape[0] < 1600 or img.shape[1] < 900:
+        return None
+    x1, y1, x2, y2 = _SHOP_FILL_STRIP
+    b, g, r = (img[y1:y2, x1:x2, i].astype(int) for i in range(3))
+    green = (((g > 120) & (g > r + 50) & (g > b + 50)).mean(axis=1) > 0.6).sum()
+    red = (((r > 120) & (r > g + 50) & (r > b + 30)).mean(axis=1) > 0.6).sum()
+    if green + red < _SHOP_FILL_MIN_ROWS:
+        return None
+    return float(green) / float(green + red)
+
+
+def _label(gray):
+    return find_template(gray, _LABEL_TPL, roi=_LIST_ROI, threshold=_LABEL_THRESHOLD)
+
+
 def read_pack(img):
     """Freebie Pack row on a Store frame: {banked, lit, claim: (x, y)} or None."""
     gray = _gray(img)
-    label = find_template(gray, _LABEL_TPL, roi=_LIST_ROI, threshold=_LABEL_THRESHOLD)
+    label = _label(gray)
     if not label["found"]:
         return None
     lx, ly = label["x"], label["y"]
     bx1, by1, bx2, by2 = _BANKED_REL
     cx1, cy1, cx2, cy2 = _CLAIM_REL
     h, w = gray.shape[:2]
-    if ly + cy2 > h:
-        return None      # row cut off at the bottom: scroll further
+    if ly + cy2 > min(h, _LIST_ROI[3]):
+        # Row cut off at the bottom: the Claim button sits under the bottom
+        # toolbar (y >= 1470), reads dark and the banked count loses its '/'.
+        # Seen live 2026-12-05 from 06:38 (label at y 1445, "Banked: 13/13").
+        return None
     patch = img[ly + cy1:ly + cy2, lx + cx1:lx + cx2]
     green = 0.0
     if getattr(img, "ndim", 2) == 3 and patch.size:
@@ -186,10 +219,14 @@ def _store_open(img):
 
 def _open_store(generation):
     """Main menu -> Store. Returns the first Store frame or None."""
+    global _visit_fill
     img = _fresh_screen()
     if img is None:
         _log("[FREEBIES] no screenshot -> skipping cycle")
         return None
+    _visit_fill = shop_fill(img)
+    if _visit_fill is not None:
+        _log(f"[FREEBIES] shop button freebie gauge {_visit_fill:.0%}")
     if _store_open(img):
         return img
     if not _find(img, _MENU_READY_TPL, _MENU_ROI)["found"]:
@@ -221,9 +258,14 @@ def _find_pack(img, generation):
     pack = read_pack(img)
     if pack is not None:
         return img, pack
-    _log("[FREEBIES] Freebie Pack row not visible -> scrolling")
-    if not _scroll_to_top(generation) or not _cycle_wait(0.4, generation):
-        return None, None
+    if _label(_gray(img))["found"]:
+        # The label is on screen but the row is cut off at the bottom: the
+        # row is just below, so scroll on from here instead of from the top.
+        _log("[FREEBIES] Freebie Pack row cut off at the bottom -> scrolling down")
+    else:
+        _log("[FREEBIES] Freebie Pack row not visible -> scrolling")
+        if not _scroll_to_top(generation) or not _cycle_wait(0.4, generation):
+            return None, None
     attempts = int(getattr(s, "FREEBIES_SCROLL_ATTEMPTS", 4))
     area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 107, 835, 1472)))
     for attempt in range(attempts + 1):
@@ -300,10 +342,11 @@ def _dump(img, reason):
 def _run_claim_cycle() -> bool:
     """One Store visit. Returns True when the Freebie Pack row was reached
     (whether or not anything was banked) and the menu was closed."""
-    global _last_visit_ok
+    global _last_visit_ok, _visit_fill
     generation = _activation_generation
     if not _cycle_active(generation):
         return False
+    _visit_fill = None
     img = _open_store(generation)
     if img is None:
         _last_visit_ok = False if _cycle_active(generation) else _last_visit_ok
@@ -353,6 +396,12 @@ def _run_claim_cycle() -> bool:
                 f"{state.freebies_claimed_count}x)", claimed_level)
     else:
         _log(f"[FREEBIES] nothing claimed ({banked} banked)")
+        if _visit_fill is not None and _visit_fill >= _SHOP_FILL_FULL:
+            bot_log(f"[FREEBIES] shop button shows a full freebie bank ({_visit_fill:.0%}) but nothing "
+                    f"was claimed (banked {banked}, Claim {'lit' if pack['lit'] else 'dark'}) "
+                    f"-> retry in {float(s.FREEBIES_CHECK_INTERVAL_S_FIRST):g}s", "FULL")
+            _dump(img, "full_not_claimed")
+            _last_visit_ok = False
     return _close_menu(generation)
 
 

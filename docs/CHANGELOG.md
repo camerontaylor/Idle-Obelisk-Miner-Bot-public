@@ -12,6 +12,42 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Freebies: Freebie Pack row under the bottom toolbar, shop-button gauge (branch `fix/freebie-gift`, not deployed)
+- Owner report 08:50: the freebie bank is maxed and not collected; the
+  bottom-right shop button is fully green (it fills green in proportion to
+  the banked packs). Log: claims every 15 min until 06:22 ("claimed 1 of 5
+  banked"), then from 06:38 every visit "nothing claimed (? banked)".
+- Cause: the Store layout changed about 06:30 (a "Gotta Go Fast Bundle" and a
+  timed Founder's Bundle above Resource Packs). The Store now opens with the
+  "Freebie Pack" label at y 1445, at the very bottom of the list; its Claim
+  button lies under the bottom toolbar (y >= 1470). `read_pack` only rejected
+  rows cut off at the frame edge (1600), so it accepted the row: the Claim
+  sample read the toolbar (not green -> dark) and "Banked: 13/13" read
+  "1313" (the '/' runs into the toolbar) -> `?`. No scroll, no claim, and the
+  visit counted as completed. Frame: `temp/freebie_scr.png` 08:44, now
+  `tests/data/freebies/store_row_cut_full_13.png`.
+- Fix (`features/freebies.py`): a row counts only when its Claim box ends
+  above the list bottom (y 1470). When the label is visible but cut off, the
+  visit slow-scrolls on from there (no scroll back to the top). New
+  `shop_fill()` reads the bottom-right shop button's green gauge (strip
+  x 717-732, y 1474-1552: green rows / coloured rows); each visit logs it
+  ("shop button freebie gauge N%"), and a full gauge (>= 95%) after a visit
+  that claimed nothing logs a warning, dumps the frame to
+  `temp/freebies_debug/` and retries after `FREEBIES_CHECK_INTERVAL_S_FIRST`.
+  The upstream bottom-right templates (`freebie_full*.png`, unused since
+  `d5d420f`) stay unused: the button can turn into a sale shortcut, so
+  claiming still goes through Main menu -> Store.
+- Verified: 845 Python tests OK, 46 JavaScript tests pass. New fixtures:
+  the cut-off Store frame (row rejected, label found), gauge frames
+  `mine_gauge_full.png` (100%), `mine_gauge_partial.png` (~18%),
+  `mine_gauge_empty.png` (0%); scripted cycles for scroll-on-from-here and
+  the full-gauge retry.
+- Unverified: a live claim after the scroll (how far one slow scroll moves
+  the row from y 1445; up to 4 attempts), the "13/13" reading on a fully
+  visible row (the ROI fits two-digit counts on paper), and the left HUD
+  gift icon with a rising count (121 at 00:00, 176 at 08:50), which is not
+  the Freebie Pack and is not handled.
+
 ### Auto-fire: read the slot first, keep it on a guessed floor (branch `fix/legacy-guess-slot`, not deployed)
 - Problem (arbiter cutover finding, confirmed by Fable): on a guessed floor
   legacy `manage_autofire` decided from the remembered `_applied` before

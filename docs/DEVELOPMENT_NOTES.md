@@ -152,6 +152,20 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   the Store, so the feature goes through the menu. `read_text` reads the
   banked "0/2"; the timers (hourglass, ':') do not read. The user claimed
   one pack by hand: gems 1332 -> 1337.
+- 2026-12-05 (owner, live frames): the bank cap is now 13 (statue gilds add
+  "Banked Freebie Cap"), and one Claim tap takes every banked pack. The
+  bottom-right shop button is a **freebie gauge**: red with a green fill from
+  the bottom proportional to banked/cap; when full it turns fully green with
+  a chest and red "!" icon (`tests/data/freebies/mine_gauge_*.png`). About
+  06:30 new Store offers ("Gotta Go Fast Bundle", a timed Founder's Bundle)
+  pushed Resource Packs down: the Store now opens with the Freebie Pack label
+  at y 1445 and its Claim button under the bottom toolbar (y >= 1470), which
+  stopped all claims until `fix/freebie-gift`. The toolbar also cuts the '/'
+  of "Banked: 13/13".
+- Open: the left HUD column (about (50,440)) shows a faded wrapped-gift icon
+  with a count (121 on 2026-12-05 00:00, 176 at 08:50). It is not the
+  Freebie Pack; what it is (December event gifts?) and what a tap does are
+  unknown. Needed from the owner: a screenshot after tapping it once.
 
 ### Sell page
 - A row's own **Sell** button sells **one** ore per tap.

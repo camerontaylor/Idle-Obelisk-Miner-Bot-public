@@ -202,6 +202,38 @@ class FreebieScheduleTests(unittest.TestCase):
         self.feature.tap.assert_not_called()
 
 
+class FreebieCutRowAndGaugeTests(unittest.TestCase):
+    def setUp(self):
+        action_results.FreebieResultTests.setUp(self)
+
+    def packs(self, banked, lit=None):
+        action_results.FreebieResultTests.packs(self, banked, lit)
+
+    def test_cut_off_row_scrolls_on_from_here_and_claims(self):
+        self.packs([None, None, 13, 0])           # cut row (first frame, re-read), one slow scroll: 13 lit
+        self.feature.scroll_up.return_value = True
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.feature.scroll_down.assert_not_called()          # no scroll back to the top
+        self.feature.scroll_up.assert_called_once()
+        self.assertEqual(self.state.freebies_claimed_count, 1)
+        self.assertEqual(self.feature._check_interval(), 900)
+
+    def test_full_gauge_without_a_claim_is_a_failed_visit(self):
+        self.feature.shop_fill = lambda img: 1.0
+        self.packs([0], lit=False)
+        self.assertTrue(self.feature._run_claim_cycle())       # menu closed
+        self.feature._dump.assert_called_once()
+        self.assertEqual(self.feature._check_interval(), 300)
+        self.assertTrue(any("full freebie bank" in c.args[0] for c in self.feature.bot_log.call_args_list))
+
+    def test_partial_gauge_without_a_claim_is_a_normal_visit(self):
+        self.feature.shop_fill = lambda img: 0.5
+        self.packs([0], lit=False)
+        self.assertTrue(self.feature._run_claim_cycle())
+        self.feature._dump.assert_not_called()
+        self.assertEqual(self.feature._check_interval(), 900)
+
+
 class FreebieStoreFrameTests(unittest.TestCase):
     """Live Store frame (2026-11-27): Freebie Pack row with "Banked: 0/2" and a dark Claim."""
     def setUp(self):
@@ -239,6 +271,26 @@ class FreebieStoreFrameTests(unittest.TestCase):
     def test_row_cut_off_at_the_bottom_is_not_used(self):
         self.assertIsNotNone(self.read(self.img[:1100]))   # Claim box ends at y 1055
         self.assertIsNone(self.read(self.img[:1040]))      # label visible, Claim cut off
+
+    def test_row_under_the_bottom_toolbar_is_not_used(self):
+        """Live 2026-12-05 08:44: label at y 1445, Claim hidden under the toolbar,
+        "Banked: 13/13" with the '/' running into it (read as '1313')."""
+        import cv2
+        img = cv2.imread(str(ROOT / "tests/data/freebies/store_row_cut_full_13.png"))
+        self.assertTrue(self.feature._label(self.feature._gray(img))["found"])
+        self.assertIsNone(self.read(img))
+
+    def test_shop_button_gauge_reads_the_banked_share(self):
+        import cv2
+        fill = {name: self.feature.shop_fill(cv2.imread(str(ROOT / f"tests/data/freebies/{name}.png")))
+                for name in ("mine_gauge_full", "mine_gauge_partial", "mine_gauge_empty",
+                             "store_row_cut_full_13")}
+        self.assertGreaterEqual(fill["mine_gauge_full"], self.feature._SHOP_FILL_FULL)
+        self.assertGreaterEqual(fill["store_row_cut_full_13"], self.feature._SHOP_FILL_FULL)
+        self.assertTrue(0.1 < fill["mine_gauge_partial"] < 0.3)
+        self.assertEqual(fill["mine_gauge_empty"], 0.0)
+        self.assertIsNone(self.feature.shop_fill(self.img[:1500]))
+        self.assertIsNone(self.feature.shop_fill(object()))
 
 
 class FreebieConfigTests(unittest.TestCase):
