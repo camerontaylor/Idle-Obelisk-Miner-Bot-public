@@ -120,6 +120,12 @@ _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 # compares it with the arbiter). Record only: nothing here reads it back.
 last_trace = {}
 _panel_read_ts = 0.0       # when the bomb counts were last read (record only, for beliefs)
+# Arbiter cutover step 2 (settings.ARBITER_AUTOFIRE "on", experiment): the
+# Decision whose auto-fire choice manage_autofire actuated in its last check
+# (None: legacy decided). arbiter.shadow_check journals legacy against it.
+last_decision = None           # (Decision, beliefs) or None
+ARBITER_FALLBACK_LOG_S = 600.0
+_arbiter_fallback_logged = 0.0
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -609,14 +615,57 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
                      destruct_floor=destruct_floor())
 
 
+def arbiter_autofire():
+    """settings.ARBITER_AUTOFIRE is "on" (default "off": legacy decides)."""
+    return str(getattr(s, "ARBITER_AUTOFIRE", "off")).strip().lower() == "on"
+
+
+def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log, now=None):
+    """The auto-fire bomb arbiter.decide() picks on the beliefs this check
+    observed: the floor detect_floor knew (exact) or the guess legacy would
+    have used, the Exp count read now, the slot seen on screen (last_trace),
+    the saving legacy computed. Any failure or no choice (None): `legacy`
+    for this check, logged at most every ARBITER_FALLBACK_LOG_S."""
+    global last_decision, _arbiter_fallback_logged
+    now = time.time() if now is None else now
+    try:
+        from features import arbiter, beliefs
+        params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
+        snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True)
+        b = beliefs.Belief
+        snap["floor"] = b(int(exact) if exact else None, "detect_floor.known_floor (manage_autofire)",
+                          now, bool(exact))
+        snap["floor_guess"] = (snap["floor"] if exact else
+                               b(guess, "floors.current_floor() (guess)", now if guess is not None else None, False))
+        if exp_count is not None:
+            snap["bombs.exp"] = b(exp_count, "bomb panel (this check)", now, True)
+        if resource_min is not None:
+            snap["saving"] = b(saving, "targets.saving() (this check)", now)
+        decision = arbiter.decide(snap, arbiter.intents_from(snap, now), now)
+        if decision is None or decision.autofire is None:
+            raise ValueError("no auto-fire choice")
+        if decision.autofire not in ("early", "off") + tuple(AF_BOMBS):
+            raise ValueError(f"auto-fire choice {decision.autofire!r} cannot be actuated here")
+    except Exception as exc:
+        last_trace["arbiter_fallback"] = f"{type(exc).__name__}: {exc}"
+        if now - _arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
+            _arbiter_fallback_logged = now
+            log(f"[ARBITER] auto-fire falls back to legacy ({legacy}) for this check: "
+                f"{type(exc).__name__}: {exc}")
+        return legacy
+    last_decision = (decision, snap)
+    return decision.autofire
+
+
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):
     """One check of the auto-fire slot; returns a short result. The Bomb of
     Plenty or the Transmuter Bomb (whichever has more charges) helps
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
     Also reads the deepest floor (floor panel) until World 1 is cleared and
     records the Exp charge count whenever the bomb panel is open."""
-    global _applied, _last_exp_count, _panel_read_ts
+    global _applied, _last_exp_count, _panel_read_ts, last_decision
     last_trace.clear()
+    last_decision = None
     img = screen()
     if img is None:
         return "no screenshot"
@@ -637,6 +686,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
     exp_count = _bomb_count(img, "exp") if panel else None
     floor = current_floor()
+    guess = floor
     try:
         from features import detect_floor
         exact = detect_floor.known_floor()
@@ -707,6 +757,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     if want == "destruct":
         want = pick_destruct()
+    if arbiter_autofire():
+        # Cutover step 2: the arbiter picks the bomb from this check's own
+        # reads; legacy's `want` becomes the reverse shadow (journaled by
+        # arbiter.shadow_check). Observation and actuation stay here.
+        last_trace["legacy_autofire"] = want
+        want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
     last_trace["autofire"] = want
     if want is None:
         return "floor or Exp charges unknown"

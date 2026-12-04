@@ -27,6 +27,15 @@ SHADOW mode: shadow_check() (after the exp_autofire step) and shadow_star()
 (after the star_floor step) compare the arbiter with what legacy did, append
 every check to temp/decisions.jsonl (rotated) and log "[ARBITER] shadow
 differs: ..." when the set of differences changes. They never tap.
+
+CUTOVER step 2 (settings.ARBITER_AUTOFIRE "on", default "off"; experiment
+branch exp/arbiter-cutover): floors.manage_autofire takes the auto-fire
+bomb from decide() on the beliefs its own check observed (floors.
+_arbiter_want) and actuates it; Chain, the drone pause mode and the floor
+stay legacy. shadow_check then journals legacy's own choice against the
+actuated decision (record "mode": "arbiter") and logs "[ARBITER] legacy
+would differ: ..." on a changed set of differences. An arbiter error or no
+choice falls back to legacy for that check. Rollback: the setting "off".
 """
 import json
 import os
@@ -370,9 +379,11 @@ def _kind(diff):
     return diff.split(" (", 1)[0]
 
 
-def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log):
+def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log, mode="shadow"):
     """Journal the check, remember it for the dashboard, log a changed set of
-    differences (repeats are counted in the journal, not logged)."""
+    differences (repeats are counted in the journal, not logged). `mode`
+    "arbiter": the arbiter's auto-fire choice was actuated (settings
+    ARBITER_AUTOFIRE on) and legacy is the reverse shadow."""
     global _latest
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
@@ -380,18 +391,20 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     count = count + 1 if key == prev else 1
     _last_diffs[stage] = (key, count)
     record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-              "stage": stage, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
+              "stage": stage, "mode": mode, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
               "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now)}
     write_journal(record)
     with _lock:
         _latest = (record, snap)
     if log and key != prev:
+        who = "legacy would differ" if mode == "arbiter" else "shadow differs"
         if diffs:
-            log(f"[ARBITER] shadow differs ({stage}): " + "; ".join(diffs)
+            log(f"[ARBITER] {who} ({stage}): " + "; ".join(diffs)
                 + " | " + " / ".join(decision.because[-3:]))
         else:
-            log(f"[ARBITER] shadow agrees again ({stage}) after {_last_diffs_prev_note(prev)}")
+            log(f"[ARBITER] {'legacy agrees' if mode == 'arbiter' else 'shadow agrees'} again ({stage}) "
+                f"after {_last_diffs_prev_note(prev)}")
     return record
 
 
@@ -408,13 +421,23 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         from features import beliefs as bl, floor_auto, floors
         now = time.time() if now is None else now
         trace = dict(floors.last_trace)
-        snap = bl.snapshot(now, step, memory_from=pre, slot_from_screen=True)
-        if "slot" not in trace and pre and "applied" in pre:
-            snap["applied"] = pre["applied"]     # no slot read this check: what the check started from
-            if "applied_memory" in pre:
-                snap["applied_memory"] = pre["applied_memory"]
-        intents = intents_from(snap, now)
-        decision = decide(snap, intents, now)
+        actuated = floors.last_decision if "legacy_autofire" in trace else None
+        if actuated is not None:
+            # ARBITER_AUTOFIRE on: the decision manage_autofire actuated, on the
+            # beliefs it used; legacy's own choice is the reverse shadow.
+            decision, snap = actuated
+            intents = intents_from(snap, now)
+            trace["autofire"] = trace["legacy_autofire"]
+            mode = "arbiter"
+        else:
+            snap = bl.snapshot(now, step, memory_from=pre, slot_from_screen=True)
+            if "slot" not in trace and pre and "applied" in pre:
+                snap["applied"] = pre["applied"]     # no slot read this check: what the check started from
+                if "applied_memory" in pre:
+                    snap["applied_memory"] = pre["applied_memory"]
+            intents = intents_from(snap, now)
+            decision = decide(snap, intents, now)
+            mode = "shadow"
         try:
             blocked = floor_auto._blocked()
         except Exception:
@@ -424,7 +447,8 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}
-        return _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log)
+        return _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
+                       mode)
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow check failed: {type(exc).__name__}: {exc}")

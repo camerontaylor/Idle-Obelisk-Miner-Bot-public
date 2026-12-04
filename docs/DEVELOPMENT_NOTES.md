@@ -433,7 +433,7 @@ Pitfalls:
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
-Today only the `bombs` section (`BOMB_*`) is migrated.
+Migrated sections: `bombs` (`BOMB_*`) and `arbiter` (`ARBITER_AUTOFIRE`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -822,6 +822,54 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
   after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
+- Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
+  deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
+  registry section `arbiter`, dashboard card "Arbiter", restart to apply).
+  With `on`, `floors.manage_autofire` still reads the screen (floor panel,
+  bomb panel, slot, counts), computes legacy's `want` and does the taps.
+  Between the two it asks `floors._arbiter_want()`: a `beliefs.snapshot()`
+  with this check's own reads put in (the floor `detect_floor.known_floor()`
+  gave, else the `current_floor()` guess, never exact; the Exp count read
+  now; the `saving` legacy computed), then `arbiter.decide()`. Its
+  `autofire` is actuated; legacy's is kept in `last_trace["legacy_autofire"]`.
+  `shadow_check` then journals legacy against the actuated decision
+  (`"mode": "arbiter"`, same `differs` texts) and logs `[ARBITER] legacy
+  would differ (exp_autofire): ...` when the set changes. Chain, drone pause
+  mode and the floor stay legacy (their `differs` are still arbiter-shadow).
+  Guard rails: an exception in the arbiter, no Decision, `autofire` None
+  or a value the actuation cannot tap (`pulse`) -> legacy's `want` for
+  that check, `[ARBITER] auto-fire falls back to legacy` at most every
+  10 minutes (`ARBITER_FALLBACK_LOG_S`). The farm pulse (`BOMB_FARM_PULSE`)
+  returns before the decision and stays legacy. Rollback: setting `off` + restart.
+- Equivalence (`tests/test_arbiter_cutover.py`): the manage_autofire
+  scenarios of `test_autoplay.py`, `LegacyAgreementTest` and the plain
+  farming case tap the same with `off` and `on`. The two `test_autoplay`
+  tests as written do not pass with `on`, because they mock the
+  legacy wrappers (`wanted_bomb`, `pick_destruct`) the arbiter does not call;
+  the equivalence test gives the charge counts those mocks stood for.
+  `test_guessed_deep_floor_changes_nothing` as written also hides a real
+  difference: the slot shows Founders, memory says Exp, floor guessed:
+  legacy re-applies Exp from memory (taps the Exp slot), the arbiter keeps
+  Founders (owner rule). It is a divergence case now, with stale counts
+  (panel closed, Exp count 15 min old: legacy switches Plenty -> Exp, the
+  arbiter keeps Plenty) and the slot after a restart (Mega shown: legacy
+  switches to Infinity, the arbiter keeps Mega).
+- Exit criteria: `python tools/arbiter_journal.py --ready` prints a checklist
+  (exit 0 only when all are met): at least 300 `exp_autofire` checks
+  (`--min-checks`); a prestige, a contract jump, a Grainbow run and target
+  farming seen in the journal (intents `contract` / `grainbow` / `target`,
+  `target_floor`; prestige = the read floor falls from above 5 to 1-2, or
+  the deepest floor drops from 10+ to 5 or less) or in the `bot.log*` lines
+  inside the journal's window (`[WF] mark_prestige`, `[RUN] new run`,
+  `[WF] floor Auto held off`, `[GRAINBOW] floor N:`, `[WF] target_upgrade:
+  farming`); unexplained auto-fire differences at most 1% of the checks
+  (`--max-unexplained`). Explained: the reasons name the slot seeding the
+  choice, counts too old, the applied bomb from memory or the guessed-floor
+  owner rule; for older journals the same facts are read from the
+  beliefs. Other kinds (star move, floor guard, drone state) are listed
+  but do not gate: they belong to later steps. On the live journal
+  2026-12-05 04:15: 218 checks (not enough), prestige not seen, the rest met
+  (the one auto-fire difference is the restart case): NOT READY.
 
 ## Workflow engine (branch `exp/workflow-engine`, 2026-12-05, not deployed)
 
