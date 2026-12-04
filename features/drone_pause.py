@@ -29,12 +29,24 @@ from core.file_logger import bot_log
 from core.image_io import read_image
 
 MODES = ("off", "golden", "rainbow", "grainbow")
-# The button at the right of the same bar is a plain toggle (probed
-# 2026-12-04): red = drones running, green "II" (tooltip "Drones Paused") =
-# all drones paused. The owner never uses it; a stray event hold paused it.
-RIGHT_ROI = (642, 1054, 712, 1092)
-RIGHT_BUTTON = (681, 1073)
-RIGHT_TEMPLATE = "workflows/bomb_interface/drone_pause/right_{}_tpl.png"
+# Bomb panel toggles the owner wants in one state (2026-12-04), each with a
+# template per look (pixel-exact, like the mode icons):
+#   right   right of the top bar: red = drones running (wanted), green "II"
+#           (tooltip "Drones Paused") = all drones paused. A stray event
+#           hold paused it 09:42.
+#   cherry  green "II" + Chain-bomb icon at about (525,1332), beside the fire
+#           mode button: green = the auto bomber does NOT consume Cherry
+#           stacks (wanted, owner: always), red = it does. Found red at 10:55.
+TOGGLES = {
+    "right": {"roi": (642, 1054, 712, 1092), "button": (681, 1073), "good": "running", "bad": "paused",
+              "tpl": "workflows/bomb_interface/drone_pause/right_{}_tpl.png",
+              "what": "drones were paused (right toggle)"},
+    "cherry": {"roi": (492, 1316, 558, 1348), "button": (525, 1332), "good": "paused", "bad": "consuming",
+               "tpl": "workflows/bomb_interface/drone_pause/cherry_{}_tpl.png",
+               "what": "auto bomber was consuming Cherry stacks"},
+}
+RIGHT_ROI = TOGGLES["right"]["roi"]
+RIGHT_BUTTON = TOGGLES["right"]["button"]
 ROI = (452, 1052, 534, 1094)             # x1, y1, x2, y2 of the icon
 BUTTON = (493, 1073)
 TEMPLATE = "workflows/bomb_interface/drone_pause/{}_tpl.png"
@@ -58,38 +70,55 @@ def _load():
     return _templates
 
 
-_right = None
+_toggle_tpls = {}
 
 
-def right_state(img):
-    """'running', 'paused' or None (bomb panel closed or another look)."""
-    global _right
+def toggle_state(name, img):
+    """The look of toggle `name` ("good"/"bad" names in TOGGLES), or None
+    (bomb panel closed or another look)."""
+    cfg = TOGGLES[name]
     if img is None or img.ndim != 3:
         return None
-    if _right is None:
-        _right = {}
-        for name in ("running", "paused"):
-            tpl = read_image(str(s.IMG_DIR / RIGHT_TEMPLATE.format(name)))
+    if name not in _toggle_tpls:
+        _toggle_tpls[name] = {}
+        for look in (cfg["good"], cfg["bad"]):
+            tpl = read_image(str(s.IMG_DIR / cfg["tpl"].format(look)))
             if tpl is not None:
-                _right[name] = tpl.astype(np.int16)
-    x1, y1, x2, y2 = RIGHT_ROI
+                _toggle_tpls[name][look] = tpl.astype(np.int16)
+    x1, y1, x2, y2 = cfg["roi"]
     crop = img[y1:y2, x1:x2].astype(np.int16)
-    for name, tpl in _right.items():
+    for look, tpl in _toggle_tpls[name].items():
         if tpl.shape == crop.shape and float(np.abs(crop - tpl).mean()) < 3.0:
-            return name
+            return look
     return None
 
 
-def resume_right(screen, tap, sleep, img, log=bot_log):
-    """Tap the right toggle once when it shows paused; True when it then
-    shows running."""
-    if right_state(img) != "paused":
+def fix_toggle(name, screen, tap, sleep, img, log=bot_log):
+    """Tap toggle `name` once when it shows its unwanted look; True when it
+    then shows the wanted one."""
+    cfg = TOGGLES[name]
+    if toggle_state(name, img) != cfg["bad"]:
         return False
-    tap(*RIGHT_BUTTON)
+    tap(*cfg["button"])
     sleep(0.8)
-    ok = right_state(screen()) == "running"
-    log(f"[GRAINBOW] drones were paused (right toggle) -> {'resumed' if ok else 'resume NOT confirmed'}")
+    ok = toggle_state(name, screen()) == cfg["good"]
+    log(f"[GRAINBOW] {cfg['what']} -> {'switched back' if ok else 'switch back NOT confirmed'}")
     return ok
+
+
+def fix_toggles(screen, tap, sleep, img, log=bot_log):
+    """Every toggle in TOGGLES; re-reads the frame after a tap."""
+    for name in TOGGLES:
+        if fix_toggle(name, screen, tap, sleep, img, log):
+            img = screen()
+
+
+def right_state(img):
+    return toggle_state("right", img)
+
+
+def resume_right(screen, tap, sleep, img, log=bot_log):
+    return fix_toggle("right", screen, tap, sleep, img, log)
 
 
 def classify(img):

@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### "Auto bomber consumes cherry stacks" kept off (owner 13:50)
+- Owner: the green "II" button beside the fire-mode button (about
+  (525,1332)) must always be green (the auto bomber does not consume Cherry
+  stacks). Saved frames: green until 10:50, red from 10:55 (no logged bot tap
+  there; restart, freebies, event collect and my Workshop probe ran in
+  between). `drone_pause.TOGGLES` now holds both panel toggles (right drone
+  toggle, cherry toggle) with pixel-exact templates; the auto-fire step
+  switches either back whenever the bomb panel shows it in the unwanted look
+  and logs `[GRAINBOW] ... -> switched back`.
+- Verified: 565 Python tests; live result below.
+
 ### All World 2 Workshop rows as targets; farm pulse off (owner 13:45)
 - Targets "Workshop Bomb Damage" (9/24, 15 purchases; Lapis, Quartz,
   Glacialite) and "Transmuter applies Plenty" (0/1; Thunderstone, Crabrock,

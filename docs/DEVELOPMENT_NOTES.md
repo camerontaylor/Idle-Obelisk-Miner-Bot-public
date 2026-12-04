@@ -287,6 +287,12 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   told that with every D20 upgrade unlocked, Cherry -> D20 instead of
   Battery gives slightly more gems, but cap growth is the priority until
   the caps are very large.
+- "Auto bomber consumes cherry stacks" toggle (owner 2026-12-04) at about
+  (525,1332), beside the fire-mode button (mushroom = Fire All): green with
+  "II" = not consumed (owner: always), red = consumed. The bot keeps it green.
+- Owner 2026-12-04 13:50: the prestiges plus the partial (deep) dive paid off:
+  an Obelisk destroyed in a quarter of the time of one attempt; more contract
+  points may bring another down.
 - Drone toggle at the right of the bomb panel's top bar (about (681,1073)),
   probed 2026-12-04: a plain toggle, red = drones running, green "II" with
   the tooltip "Drones Paused" = all drones paused. The owner never uses it

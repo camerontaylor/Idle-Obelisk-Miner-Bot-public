@@ -401,7 +401,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     exp_count = _bomb_count(img, "exp") if panel else None
     if panel:
         from features import drone_pause
-        drone_pause.resume_right(screen, tap, sleep, img, log)
+        drone_pause.fix_toggles(screen, tap, sleep, img, log)
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)

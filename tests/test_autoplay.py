@@ -137,6 +137,21 @@ class DroneRightToggleTest(unittest.TestCase):
         self.assertFalse(drone_pause.resume_right(lambda: running, taps.append, lambda s: None, running,
                                                   log=lambda m: None))
 
+    def test_cherry_stack_toggle_is_kept_green(self):
+        """Owner 2026-12-04: 'Auto bomber consumes cherry stacks' always off (green)."""
+        from features import drone_pause
+        green = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
+        red = cv2.imread(str(DATA / "targets/workshop_world2_megabomb_1_7.png"))   # not a panel frame
+        self.assertEqual(drone_pause.toggle_state("cherry", green), "paused")
+        self.assertIsNone(drone_pause.toggle_state("cherry", red))
+        x1, y1, x2, y2 = drone_pause.TOGGLES["cherry"]["roi"]
+        consuming = green.copy()
+        consuming[y1:y2, x1:x2] = drone_pause._toggle_tpls["cherry"]["consuming"].astype(np.uint8)
+        taps = []
+        self.assertTrue(drone_pause.fix_toggle("cherry", lambda: green, lambda x, y: taps.append((x, y)),
+                                               lambda s: None, consuming, log=lambda m: None))
+        self.assertEqual(taps, [(525, 1332)])
+
 
 class LitButtonsTest(unittest.TestCase):
     def test_only_the_affordable_artifact_upgrade_is_lit(self):
