@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Event collection: corrupted stage (branch `fix/event-corrupted`, not deployed)
+- Problem: at ~05:55 the event moved to its "corrupted" stage (owner): the
+  field turned pink and the click damage reset. The slot rule treated every
+  pink pixel as an ore, so every visit held all 22 slots 3 times (66 holds,
+  ~41 s) and logged "22 still occupied", mostly holding empty ground; real
+  ores, now needing more hits, often survived. Separately, the Fight-page
+  check (tab template only) also matched the Refinery and Training pages
+  (05:36, 05:56).
+- Change (`features/event_collect.py`): `occupied_slots` compares each slot
+  with the ground colour measured per frame (median of the two ore lanes);
+  on snow this equals the old rule. A held slot that still shows its ore is
+  held again at once, each hold longer (`hold_duration`: 500, 1000, 1500,
+  2000 ms ...), up to `max_holds` (6) per visit and `max_hold_ms` (2000); a
+  Bauble that survived a path visit is held from then on. One
+  `[EVENT] pass N` progress line per pass; the summary adds "N cleared" and
+  how many slots stayed occupied after the hold cap. `on_fight_page` also
+  requires the field's dark outline. Step options `max_holds` and
+  `max_hold_ms` (validation, editor fields); the built-in step now uses
+  `max_passes` 8 and `max_seconds` 60 (was 6 / 45).
+- Verified: `tests/test_autoplay.py` (new corrupted, Refinery and Training
+  fixtures; repeat holds, hold cap, time budget), both full suites. Not run
+  in game: the hits needed per ore at base damage and the resulting visit
+  length are unmeasured.
+
 ### Deep Delve decides before navigating (07:30)
 - Owner 2026-12-05: the follow check goes before any navigation; when it
   would do nothing (star following owns the floor, bombs not in excess, a
@@ -45,6 +69,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   Found: as written, `test_guessed_deep_floor_changes_nothing` lets legacy
   re-apply Exp from memory on a guessed floor while the slot shows
   Founders (the arbiter keeps Founders). Legacy is unchanged.
+||||||| parent of 10885ad (Event collect: handle the corrupted stage (pink field, damage reset))
 
 ### Verified taps (experiment branch, not deployed)
 - Problem: the game sometimes drops a tap; the next step then runs on the
