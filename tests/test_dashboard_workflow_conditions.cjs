@@ -1,0 +1,139 @@
+// Run with: node --test tests/test_dashboard_workflow_conditions.cjs
+// Workflow editor: all/any/not combinators round-trip through the JSON
+// fallback editor, nested if limits, and the max_times / on_error fields.
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {test} = require('node:test');
+const vm = require('node:vm');
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[e]));
+
+function editor(bodies){
+  const toasts = [], posts = [];
+  const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
+    localStorage:{getItem(){return null;}, setItem(){}},
+    document:{querySelectorAll(){return bodies;}, getElementById(){return null;},
+              createElement(){return {};}, head:{appendChild(){}}},
+    showToast(msg, err){ toasts.push([msg, !!err]); },
+    fetch(url, options){ posts.push([url, options]); return Promise.resolve({json:()=>({ok:true})}); },
+  });
+  for(const file of ['core', 'render', 'if']){
+    const source = readFileSync(join(__dirname, `../web/static/js/dashboard-workflow-editor-${file}.js`), 'utf8');
+    vm.runInContext(source, context);
+  }
+  return {context, toasts, posts, run: code => vm.runInContext(code, context)};
+}
+
+/* A fake workflow body with one condition box holding a kind select and a JSON textarea. */
+function condBody(slug, condPath, kind, jsonKey, json){
+  const select = {dataset:{condField:'kind'}, value:kind, tagName:'SELECT'};
+  const area = {dataset:{condJson:jsonKey}, value:json, tagName:'TEXTAREA'};
+  const box = {dataset:{condPath}, querySelectorAll(sel){
+    if(sel === '[data-cond-field]') return [select];
+    if(sel === '[data-cond-json]') return [area];
+    return [];
+  }};
+  const body = {dataset:{wfkey:slug}, querySelectorAll(sel){ return sel === '.wfe-cond' ? [box] : []; }};
+  return {body, select, area};
+}
+
+const NESTED = {kind:'all', conditions:[
+  {kind:'delve_on'},
+  {kind:'not', condition:{kind:'any', conditions:[{kind:'star_floor_active'}, {kind:'target_farming'}]}},
+  {kind:'floor_gte', value:30},
+]};
+
+test('combinator conditions render as JSON and round-trip unchanged through collect', () => {
+  const {body, area} = condBody('wf', '0.branches.0.condition', 'all', 'conditions', '');
+  const ed = editor([body]);
+  ed.run(`wfeData = {wf:{steps:[{type:'if', branches:[{condition:${JSON.stringify(NESTED)}, steps:[]}], else_steps:null}]}}`);
+  const html = ed.run(`renderConditionEditor(wfeData.wf.steps[0].branches[0].condition, '0.branches.0.condition')`);
+  assert.match(html, /<textarea data-cond-json="conditions"/);
+  assert.match(html, /data-prev-kind="all"/);
+  assert.match(html, /<option value="all"\s+selected>/);
+  area.value = unesc(html.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)[1]);
+  const out = JSON.parse(ed.run('JSON.stringify(collectWorkflows())'));
+  assert.deepEqual(out.wf.steps[0].branches[0].condition, NESTED);
+  assert.equal(ed.run('wfeCondJsonError'), '');
+  /* the not combinator edits its single child object */
+  const notHtml = ed.run(`renderConditionEditor({kind:'not', condition:{kind:'floor_free'}}, 'x')`);
+  assert.match(notHtml, /<textarea data-cond-json="condition"/);
+});
+
+test('invalid combinator JSON keeps the saved condition and blocks Save', () => {
+  const {body, area} = condBody('wf', '0.branches.0.condition', 'all', 'conditions', '[{"kind":');
+  const ed = editor([body]);
+  ed.run(`wfeData = {wf:{steps:[{type:'if', branches:[{condition:${JSON.stringify(NESTED)}, steps:[]}]}]}}`);
+  ed.run('collectWorkflows()');
+  assert.deepEqual(JSON.parse(ed.run('JSON.stringify(wfeData.wf.steps[0].branches[0].condition)')), NESTED);
+  assert.match(ed.run('wfeCondJsonError'), /wf 0\.branches\.0\.condition: invalid JSON/);
+  ed.run('saveWorkflows()');
+  assert.equal(ed.posts.length, 0);
+  assert.match(ed.toasts[0][0], /Not saved: condition/);
+  for(const bad of ['[]', '{"kind":"floor_free"}', '[1]']){
+    area.value = bad;
+    ed.run('collectWorkflows()');
+    assert.match(ed.run('wfeCondJsonError'), /nonempty JSON list/);
+  }
+  area.value = '[{"kind":"floor_free"}]';
+  ed.run('saveWorkflows()');
+  assert.equal(ed.posts.length, 1);
+  assert.deepEqual(JSON.parse(ed.posts[0][1].body).wf.steps[0].branches[0].condition,
+                   {kind:'all', conditions:[{kind:'floor_free'}]});
+});
+
+test('changing the kind wraps and unwraps conditions without losing children', () => {
+  const ed = editor([]);
+  const morph = (cond, prev, kind) => JSON.parse(ed.run(
+    `(()=>{const c=${JSON.stringify(cond)}; c.kind=${JSON.stringify(kind)}; _morphCondition(c, ${JSON.stringify(prev)}, ${JSON.stringify(kind)}); return JSON.stringify(c);})()`));
+  const leaf = {kind:'floor_gte', value:30};
+  assert.deepEqual(morph(leaf, 'floor_gte', 'all'), {kind:'all', conditions:[leaf]});
+  assert.deepEqual(morph(leaf, 'floor_gte', 'not'), {kind:'not', condition:leaf});
+  assert.deepEqual(morph(NESTED, 'all', 'any'), {...NESTED, kind:'any'});
+  assert.deepEqual(morph(NESTED, 'all', 'not'), {kind:'not', condition:NESTED});
+  assert.deepEqual(morph({kind:'not', condition:leaf}, 'not', 'all'), {kind:'all', conditions:[leaf]});
+  assert.deepEqual(morph(NESTED, 'all', 'floor_free'), {kind:'floor_free'});
+  assert.deepEqual(morph(leaf, 'floor_gte', 'floor_lte'), {kind:'floor_lte', value:30});
+});
+
+test('if blocks nest up to the configured depth in the editor', () => {
+  const ed = editor([]);
+  assert.equal(ed.run(`_pathDepth('2')`), 0);
+  assert.equal(ed.run(`_pathDepth('2.branches.0.steps.1')`), 1);
+  assert.equal(ed.run(`_pathDepth('2.branches.0.steps.1.else_steps.0.branches.1.steps.0')`), 3);
+  const offersIf = depth => /value="if"/.test(ed.run(`renderAddStepRow('wf', 'x', ${depth})`));
+  assert.deepEqual([0, 1, 2, 3].map(offersIf), [true, true, true, false]);
+  ed.run('wfeMaxIfDepth = 1');
+  assert.deepEqual([0, 1].map(offersIf), [true, false]);
+  ed.run('wfeMaxIfDepth = 3');
+  const twoLevels = {type:'if', branches:[{condition:{kind:'floor_free'}, steps:[{type:'if', branches:[], else_steps:[]}]}]};
+  assert.equal(ed.run(`_ifHeight(${JSON.stringify(twoLevels)})`), 2);
+  assert.equal(ed.run(`_ifTooDeep(${JSON.stringify(twoLevels)}, 1)`), false);
+  assert.equal(ed.run(`_ifTooDeep(${JSON.stringify(twoLevels)}, 2)`), true);
+  assert.equal(ed.run(`_ifTooDeep({type:'tap_xy'}, 5)`), false);
+});
+
+test('max_times and on_error render on steps and if blocks and blanks are not saved', () => {
+  const maxTimes = {dataset:{path:'0.max_times', ftype:'num'}, value:'', tagName:'INPUT'};
+  const onError = {dataset:{path:'0.on_error'}, value:'', tagName:'SELECT'};
+  const body = {dataset:{wfkey:'wf'}, querySelectorAll(sel){
+    return sel.startsWith('input[data-path]') ? [maxTimes, onError] : [];
+  }};
+  const ed = editor([body]);
+  ed.run(`wfeData = {wf:{steps:[{type:'wait_stable', roi:[], required:false}]}}`);
+  const html = ed.run(`renderStep(wfeData.wf.steps[0], '0', 'wf')`);
+  assert.match(html, /data-path="0\.max_times"/);
+  assert.match(html, /data-path="0\.on_error"/);
+  assert.match(html, /data-path="0\.stable_s"/);
+  assert.match(html, /Wait Until Stable/);
+  let step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.equal('max_times' in step, false);
+  assert.equal('on_error' in step, false);
+  maxTimes.value = '2'; onError.value = 'continue';
+  step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
+  assert.equal(step.max_times, 2);
+  assert.equal(step.on_error, 'continue');
+  const ifHtml = ed.run(`renderIfStep({type:'if', branches:[{condition:{kind:'floor_free'}, steps:[]}]}, '1', 'wf')`);
+  assert.match(ifHtml, /data-path="1\.on_error"/);
+});

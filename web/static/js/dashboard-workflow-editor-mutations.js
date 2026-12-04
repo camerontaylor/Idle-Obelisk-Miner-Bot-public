@@ -199,6 +199,7 @@ function _defaultStep(type){
   if(type==='click_template')  Object.assign(s, {template:'', roi:[0,0,900,1600], threshold:0.8, offset_x:0, offset_y:0, jitter:4, clicks:1, click_interval_s:0.5, optional:false, use_prev_screenshot:false});
   if(type==='click_rotating')  Object.assign(s, {template:'', roi:[0,0,900,1600], threshold:0.95, rotations:24, mask:'circle', downscale:2, offset_x:0, offset_y:0, jitter:4, clicks:1, click_interval_s:0.5, optional:false, use_prev_screenshot:false, log_mode:'both'});
   if(type==='wait')            Object.assign(s, {seconds:1.0});
+  if(type==='wait_stable')     Object.assign(s, {roi:[], threshold:2.0, stable_s:0.5, timeout_s:5, interval_s:0.2, required:false});
   if(type==='defer')           Object.assign(s, {seconds:900});
   if(type==='use_items')       Object.assign(s, {items:'', reserve:0, cooldown_key:''});
   if(type==='item_cooldown')   Object.assign(s, {key:'', seconds:7200});
@@ -274,13 +275,20 @@ function showWorkflowsHelp(e){
     + '&bull; <b>Level ==/&ge;/&le; value</b> &mdash; uses the <i>Detect Level</i> feature '
     + '(disabled here if the feature is off)<br>'
     + '&bull; <b>Last step OK / Last step FAILED</b> &mdash; functional result of the previous '
-    + 'regular step. An <i>optional</i> click_template that missed counts as NOT OK.'
+    + 'regular step. An <i>optional</i> click_template that missed counts as NOT OK.<br>'
+    + '&bull; <b>ALL / ANY / NOT</b> &mdash; combine other conditions (edited as JSON, nest up to 6 levels), '
+    + 'e.g. <code>[{"kind":"delve_on"},{"kind":"floor_free"}]</code> under ALL. Children are checked in order and '
+    + 'stop early (ALL at the first false, ANY at the first true).'
     + '</p>'
     + '<p><b>On missing template</b>: when a template-visible condition references a template '
     + 'that does not match, the default is to treat the condition as <i>false</i>. Switch to '
     + '<b>fail workflow</b> to abort the whole WF in that case.</p>'
-    + '<p>Nesting depth is limited to <b>1</b>: you cannot place an If-block inside another '
-    + 'If-block\'s branch. The editor hides the option in that context.</p>'
+    + '<p>If-blocks nest up to <b>WORKFLOWS_MAX_IF_DEPTH</b> levels (Settings, default 3). '
+    + 'The editor hides the If option at the limit.</p>'
+    + '<p><b>Max Times / Run</b> and <b>On Error</b> (every step): cap how often a step runs per '
+    + 'top-level run, and let a failing step (or If block) continue the workflow instead of aborting it. '
+    + '<b>Wait Until Stable</b> waits until the screen (or an ROI) stops changing, up to a timeout, '
+    + 'instead of a fixed sleep.</p>'
 
     + '<h4>Editor controls</h4>'
     + '<p>Each step has buttons for <b>disable</b> (\u25CE), <b>move</b> (\u25B2\u25BC), '

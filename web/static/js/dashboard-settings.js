@@ -78,6 +78,7 @@ const FIELD_HINTS={
   'WORKFLOWS_TAP_JITTER_PX':'default jitter for tap_roi/tap_xy when step omits it',
   'WORKFLOWS_SCREEN_REUSE_AGE_S':'click_template: reuse wf_scr.png if younger than this (sec)',
   'WORKFLOWS_BUSY_RETRY_S':'retry delay when another feature holds the action lock',
+  'WORKFLOWS_MAX_IF_DEPTH':'levels of nested If blocks allowed in a workflow (1 = no If inside an If, 1-6, default 3); checked when workflows are saved or loaded',
   'WORKFLOWS_LOG_LEVEL':'general scheduler log level — FULL | TXT | UI',
   'WORKFLOWS_LOG_LEVEL_STEP':'individual step execution log — FULL | TXT | UI',
   'WORKFLOWS_LOG_LEVEL_BUSY':'postponed/rejected (lock busy) — FULL | TXT | UI',

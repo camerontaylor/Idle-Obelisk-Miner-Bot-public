@@ -80,6 +80,7 @@ def settings_get():
                 "WORKFLOWS_TAP_JITTER_PX": getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4),
                 "WORKFLOWS_SCREEN_REUSE_AGE_S": getattr(s, "WORKFLOWS_SCREEN_REUSE_AGE_S", 2.0),
                 "WORKFLOWS_BUSY_RETRY_S": getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0),
+                "WORKFLOWS_MAX_IF_DEPTH": getattr(s, "WORKFLOWS_MAX_IF_DEPTH", 3),
                 "WORKFLOWS_LOG_LEVEL": getattr(s, "WORKFLOWS_LOG_LEVEL", "FULL"),
                 "WORKFLOWS_LOG_LEVEL_STEP": getattr(s, "WORKFLOWS_LOG_LEVEL_STEP", "FULL"),
                 "WORKFLOWS_LOG_LEVEL_BUSY": getattr(s, "WORKFLOWS_LOG_LEVEL_BUSY", "FULL"),
@@ -315,7 +316,8 @@ def workflows_get():
 def workflows_save():
     """Save workflow definitions to user_workflows.json."""
     try:
-        data = validate_workflows(request.json)
+        from config.config_workflows import max_if_depth
+        data = validate_workflows(request.json, max_if_depth=max_if_depth())
         override_path = BASE_DIR / "config" / "user_workflows.json"
         atomic_write_json(override_path, data)
         _push_log("[CONFIG] Workflows saved - Use Reload to apply")

@@ -1,0 +1,398 @@
+"""Workflow engine experiment: condition registry and all/any/not combinators,
+nested if blocks, wait_stable, and the per-step max_times / on_error fields."""
+import itertools
+import sys
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+import features
+from config.validation import (CONDITION_COMBINATORS, CONDITION_LEAF_KINDS, MAX_CONDITION_DEPTH,
+                               validate_workflows)
+import test_workflow_safety as safety
+
+DELVE_AS_COMBINATOR = {"kind": "all", "conditions": [{"kind": "delve_on"}, {"kind": "floor_free"}]}
+FLOOR_FREE_AS_COMBINATOR = {"kind": "not", "condition": {"kind": "any", "conditions": [
+    {"kind": "star_floor_active"}, {"kind": "target_farming"}]}}
+
+
+def _if(condition, steps, else_steps=None, **extra):
+    step = {"type": "if", "branches": [{"condition": condition, "steps": steps}], **extra}
+    if else_steps is not None:
+        step["else_steps"] = else_steps
+    return step
+
+
+def _nest(levels, inner):
+    """`levels` if blocks inside each other (condition always true) around `inner`."""
+    steps = inner
+    for _ in range(levels):
+        steps = [_if({"kind": "floor_free"}, steps)]
+    return steps
+
+
+class _Engine(unittest.TestCase):
+    def setUp(self):
+        safety.WorkflowSafetyTests.setUp(self)
+        self.w.state.star_floor_active = False
+        self.w.state.target_floor = None
+
+    def floors_stub(self, delve=True):
+        stub = types.SimpleNamespace(delve_on=Mock(return_value=delve))
+        return stub, (patch.dict(sys.modules, {"features.floors": stub}),
+                      patch.object(features, "floors", stub, create=True))
+
+    def cond(self, condition, last_ok=True, on_missing="false"):
+        return self.w._eval_condition(condition, {}, last_ok, on_missing)
+
+
+class ConditionRegistryTests(_Engine):
+    def test_registry_matches_validation_kinds(self):
+        self.assertEqual(set(self.w._CONDITIONS),
+                         set(CONDITION_LEAF_KINDS) | set(CONDITION_COMBINATORS))
+        self.assertEqual(self.w.MAX_CONDITION_DEPTH, MAX_CONDITION_DEPTH)
+        with self.assertRaises(ValueError):
+            self.w.condition("floor_free")(lambda c, k, x: (True, False))
+
+    def test_delve_active_equals_all_delve_on_floor_free(self):
+        # Every combination of the inputs the old merged kind reads.
+        for delve, star, target in itertools.product((True, False), (True, False), (None, 0, 12, 60)):
+            with self.subTest(delve=delve, star=star, target=target):
+                self.w.state.star_floor_active, self.w.state.target_floor = star, target
+                stub, patches = self.floors_stub(delve)
+                with patches[0], patches[1]:
+                    old = self.cond({"kind": "delve_active"})
+                    old_calls = stub.delve_on.call_count
+                    stub.delve_on.reset_mock()
+                    new = self.cond(DELVE_AS_COMBINATOR)
+                    # delve_on keeps a hysteresis: it must be consulted exactly as often
+                    self.assertEqual(stub.delve_on.call_count, old_calls)
+                self.assertEqual(new, old)
+                self.assertEqual(old, (delve and not (star or target), False))
+
+    def test_floor_free_equals_not_any_star_or_target(self):
+        for star, target in itertools.product((True, False, None), (None, 0, 5, 43)):
+            with self.subTest(star=star, target=target):
+                self.w.state.star_floor_active, self.w.state.target_floor = star, target
+                self.assertEqual(self.cond(FLOOR_FREE_AS_COMBINATOR), self.cond({"kind": "floor_free"}))
+
+    def test_saved_delve_workflow_and_combinator_run_the_same_steps(self):
+        stub, patches = self.floors_stub(True)
+        for held in (False, True):
+            self.w.state.star_floor_active = held
+            taps = []
+            for condition in ({"kind": "delve_active"}, DELVE_AS_COMBINATOR):
+                self.w.tap.reset_mock()
+                with patches[0], patches[1]:
+                    self.assertEqual(self.w._run_workflow("wf", {"steps": [
+                        _if(condition, [{"type": "tap_xy", "x": 1, "y": 1}],
+                            [{"type": "tap_xy", "x": 2, "y": 2}])]}), "ok")
+                taps.append([c.args[:3] for c in self.w.tap.call_args_list])
+            self.assertEqual(taps[0], taps[1])
+
+    def test_all_any_short_circuit_in_order(self):
+        seen = []
+        self.w.state.current_level = 10
+        probe = {"kind": "level_gte", "value": 5}
+        original = self.w._CONDITIONS["level_gte"]
+        with patch.dict(self.w._CONDITIONS, {"level_gte": lambda c, k, x: seen.append(c) or original(c, k, x)}):
+            self.assertEqual(self.cond({"kind": "all", "conditions": [{"kind": "last_step_failed"}, probe]}),
+                             (False, False))
+            self.assertEqual(seen, [])
+            self.assertEqual(self.cond({"kind": "any", "conditions": [{"kind": "last_step_ok"}, probe]}),
+                             (True, False))
+            self.assertEqual(seen, [])
+            self.assertEqual(self.cond({"kind": "all", "conditions": [{"kind": "last_step_ok"}, probe]}),
+                             (True, False))
+            self.assertEqual(seen, [probe])
+        self.assertEqual(self.cond({"kind": "any", "conditions": [{"kind": "last_step_failed"},
+                                                                  {"kind": "level_lte", "value": 3}]}), (False, False))
+        self.assertEqual(self.cond({"kind": "not", "condition": {"kind": "last_step_ok"}}), (False, False))
+
+    def test_fail_wf_abort_propagates_through_combinators(self):
+        self.w.get_screen.return_value = (object(), 900, 1600)
+        self.w.find_template.return_value = {"found": False, "score": 0}
+        miss = {"kind": "template_visible", "template": "x"}
+        for condition in ({"kind": "not", "condition": miss},
+                          {"kind": "any", "conditions": [{"kind": "last_step_failed"}, miss]},
+                          {"kind": "all", "conditions": [{"kind": "last_step_ok"}, {"kind": "not", "condition": miss}]}):
+            with self.subTest(condition=condition):
+                self.assertEqual(self.cond(condition, on_missing="fail_wf"), (False, True))
+        self.assertEqual(self.cond({"kind": "not", "condition": miss}), (True, False))
+
+    def test_runtime_depth_bound_and_unknown_kinds_are_false(self):
+        deep = {"kind": "last_step_ok"}
+        for _ in range(MAX_CONDITION_DEPTH - 1):
+            deep = {"kind": "all", "conditions": [deep]}
+        self.assertEqual(self.cond(deep), (True, False))
+        self.assertEqual(self.cond({"kind": "all", "conditions": [deep]}), (False, False))
+        self.assertEqual(self.cond({"kind": "typo"}), (False, False))
+        self.assertEqual(self.cond({"kind": "all", "conditions": "bad"}), (False, False))
+        self.assertEqual(self.cond({"kind": "not"}), (True, False))   # not(invalid) like not(False)
+
+    def test_describe_combinators(self):
+        self.assertEqual(self.w._describe_condition(DELVE_AS_COMBINATOR), "all[delve_on, floor_free]")
+        self.assertEqual(self.w._describe_condition(FLOOR_FREE_AS_COMBINATOR),
+                         "not(any[star_floor_active, target_farming])")
+
+
+class ConditionValidationTests(unittest.TestCase):
+    def check(self, condition, disabled=False):
+        return validate_workflows({"wf": {"steps": [dict(_if(condition, []), _disabled=disabled)]}})
+
+    def test_accepts_combinators_and_round_trips_them(self):
+        nested = {"kind": "any", "conditions": [DELVE_AS_COMBINATOR, FLOOR_FREE_AS_COMBINATOR,
+                                                {"kind": "floor_gte", "value": 30}]}
+        out = self.check(nested)
+        self.assertEqual(out["wf"]["steps"][0]["branches"][0]["condition"], nested)
+
+    def test_rejects_malformed_combinators_with_clear_paths(self):
+        cases = [
+            ({"kind": "all", "conditions": []}, "conditions: 'all' needs a nonempty list"),
+            ({"kind": "any"}, "conditions: 'any' needs a nonempty list"),
+            ({"kind": "not", "condition": [{"kind": "floor_free"}]}, "condition: 'not' needs one condition object"),
+            ({"kind": "all", "conditions": [{"kind": "typo"}]}, "conditions[0].kind: expected template_visible"),
+            ({"kind": "all", "conditions": [{"kind": "level_eq", "value": None}]}, "conditions[0].value"),
+            ({"kind": "not", "condition": {"kind": "floor_free"}, "value": 3}, "condition.value: unknown"),
+            ({"kind": "all", "conditions": [{"kind": "floor_free"}], "template": "x"}, "template: unknown"),
+            ({"kind": "not", "condition": {"kind": "template_visible", "template": "../x"}}, "condition.template"),
+        ]
+        for condition, message in cases:
+            with self.subTest(condition=condition), self.assertRaises(ValueError) as caught:
+                self.check(condition)
+            self.assertIn(message, str(caught.exception))
+
+    def test_condition_depth_limit(self):
+        deep = {"kind": "floor_free"}
+        for _ in range(MAX_CONDITION_DEPTH - 1):
+            deep = {"kind": "not", "condition": deep}
+        self.check(deep)
+        with self.assertRaises(ValueError) as caught:
+            self.check({"kind": "not", "condition": deep})
+        self.assertIn(f"nested deeper than {MAX_CONDITION_DEPTH}", str(caught.exception))
+
+    def test_disabled_branch_skips_content_checks_but_not_structure(self):
+        self.check({"kind": "all", "conditions": [{"kind": "level_eq", "value": None}]}, disabled=True)
+        with self.assertRaises(ValueError):
+            self.check({"kind": "all", "conditions": []}, disabled=True)
+
+    def test_nested_if_limit_is_configurable(self):
+        tap = [{"type": "tap_xy", "x": 1, "y": 1}]
+        validate_workflows({"wf": {"steps": _nest(3, tap)}})
+        with self.assertRaises(ValueError) as caught:
+            validate_workflows({"wf": {"steps": _nest(4, tap)}})
+        self.assertIn("nested deeper than 3 levels", str(caught.exception))
+        validate_workflows({"wf": {"steps": _nest(4, tap)}}, max_if_depth=4)
+        with self.assertRaises(ValueError):
+            validate_workflows({"wf": {"steps": _nest(2, tap)}}, max_if_depth=1)
+
+    def test_step_attributes_and_wait_stable(self):
+        validate_workflows({"wf": {"steps": [
+            {"type": "tap_xy", "x": 1, "y": 1, "max_times": 2, "on_error": "continue"},
+            dict(_if({"kind": "floor_free"}, []), on_error="abort", max_times=None),
+            {"type": "wait_stable", "roi": [0, 0, 10, 10], "threshold": 1.5, "stable_s": 0.4,
+             "timeout_s": 4, "interval_s": 0.2, "required": True, "on_error": ""},
+            {"type": "wait_stable", "roi": []}]}})
+        for step in ({"type": "tap_xy", "x": 1, "y": 1, "max_times": 0},
+                     {"type": "tap_xy", "x": 1, "y": 1, "max_times": 1.5},
+                     {"type": "tap_xy", "x": 1, "y": 1, "on_error": "ignore"},
+                     {"type": "wait_stable", "interval_s": 0},
+                     {"type": "wait_stable", "threshold": 300},
+                     {"type": "wait_stable", "required": "yes"},
+                     {"type": "wait_stable", "roi": [5, 5, 1, 1]}):
+            with self.subTest(step=step), self.assertRaises(ValueError):
+                validate_workflows({"wf": {"steps": [step]}})
+
+    def test_settings_validation_accepts_the_if_depth(self):
+        from config.validation import validate_settings
+        validate_settings({"workflows": {"WORKFLOWS_MAX_IF_DEPTH": 4}})
+        for bad in (0, 7, 2.5):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_settings({"workflows": {"WORKFLOWS_MAX_IF_DEPTH": bad}})
+
+
+class NestedIfTests(_Engine):
+    def test_three_levels_run_by_default_and_a_fourth_is_skipped(self):
+        tap = [{"type": "tap_xy", "x": 7, "y": 8}]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": _nest(3, tap)}), "ok")
+        self.w.tap.assert_called_once()
+        self.w.tap.reset_mock()
+        self.assertEqual(self.w._run_workflow("wf", {"steps": _nest(4, tap)}), "ok")
+        self.w.tap.assert_not_called()
+        self.w.s.WORKFLOWS_MAX_IF_DEPTH = 4
+        self.assertEqual(self.w._run_workflow("wf", {"steps": _nest(4, tap)}), "ok")
+        self.w.tap.assert_called_once()
+
+    def test_nested_branch_selection_else_and_last_step_ok(self):
+        self.w.state.current_level = 20
+        steps = [{"type": "tap_xy", "x": 1, "y": 1},
+                 _if({"kind": "level_gte", "value": 10}, [
+                     _if({"kind": "level_gte", "value": 50}, [{"type": "tap_xy", "x": 2, "y": 2}],
+                         [_if({"kind": "last_step_ok"}, [{"type": "tap_xy", "x": 3, "y": 3}])])])]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "ok")
+        self.assertEqual([c.args[:2] for c in self.w.tap.call_args_list], [(1, 1), (3, 3)])
+
+    def test_cancel_inside_nested_branch_stops_and_releases_the_lock(self):
+        def tap(*args, **kwargs):
+            self.w._cancel_evt.set()
+            return True
+        self.w.tap.side_effect = tap
+        steps = _nest(3, [{"type": "tap_xy", "x": 1, "y": 1}, {"type": "tap_xy", "x": 2, "y": 2}])
+        steps.append({"type": "tap_xy", "x": 3, "y": 3})
+        try:
+            self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "cancelled")
+        finally:
+            self.w._cancel_evt.clear()
+        self.w.tap.assert_called_once()
+        self.assertFalse(self.w.state.ingame_action_lock.locked())
+        self.assertIsNone(self.w.state.workflows_running)
+
+    def test_failure_deep_inside_aborts_the_whole_run(self):
+        self.w.tap.return_value = False
+        steps = _nest(3, [{"type": "tap_xy", "x": 1, "y": 1}]) + [{"type": "wait", "seconds": 0}]
+        with patch.object(self.w, "_step_wait", return_value=True) as wait:
+            self.w._STEP_EXECUTORS["wait"] = wait
+            self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "error")
+        wait.assert_not_called()
+        self.assertFalse(self.w.state.ingame_action_lock.locked())
+
+
+class StepAttributeTests(_Engine):
+    def test_on_error_continue_keeps_running_and_sets_last_step_failed(self):
+        self.w.tap.side_effect = [False, True]
+        steps = [{"type": "tap_xy", "x": 1, "y": 1, "on_error": "continue"},
+                 _if({"kind": "last_step_failed"}, [{"type": "tap_xy", "x": 2, "y": 2}])]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "ok")
+        self.assertEqual(self.w.tap.call_count, 2)
+
+    def test_on_error_continue_covers_exceptions_and_if_blocks_but_not_cancel(self):
+        self.w.tap.side_effect = [RuntimeError("adb"), False, True]
+        steps = [{"type": "tap_xy", "x": 1, "y": 1, "on_error": "continue"},
+                 _if({"kind": "last_step_failed"}, [{"type": "tap_xy", "x": 2, "y": 2}], on_error="continue"),
+                 {"type": "tap_xy", "x": 3, "y": 3}]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "ok")
+        self.assertEqual(self.w.tap.call_count, 3)
+        for on_error in (None, "abort"):
+            self.w.tap.reset_mock()
+            self.w.tap.side_effect = [False, True]
+            step = {"type": "tap_xy", "x": 1, "y": 1}
+            if on_error:
+                step["on_error"] = on_error
+            self.assertEqual(self.w._run_workflow("wf", {"steps": [step, {"type": "tap_xy", "x": 2, "y": 2}]}),
+                             "error")
+            self.w.tap.assert_called_once()
+
+        def cancel(*args, **kwargs):
+            self.w._cancel_evt.set()
+            return False
+        self.w.tap.reset_mock()
+        self.w.tap.side_effect = cancel
+        try:
+            self.assertEqual(self.w._run_workflow("wf", {"steps": [
+                {"type": "tap_xy", "x": 1, "y": 1, "on_error": "continue"},
+                {"type": "tap_xy", "x": 2, "y": 2}]}), "cancelled")
+        finally:
+            self.w._cancel_evt.clear()
+        self.w.tap.assert_called_once()
+
+    def test_fail_wf_and_stuck_guard_still_end_the_run_through_on_error_continue(self):
+        self.w.get_screen.return_value = (object(), 900, 1600)
+        self.w.find_template.return_value = {"found": False, "score": 0}
+        inner = dict(_if({"kind": "template_visible", "template": "x"}, []), on_missing_template="fail_wf")
+        steps = [_if({"kind": "floor_free"}, [inner], on_error="continue"), {"type": "tap_xy", "x": 1, "y": 1}]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "error")
+        self.w.tap.assert_not_called()
+
+        self.w.cfg_wf.WORKFLOWS = {"helper": {"steps": [{"type": "tap_xy", "x": 1, "y": 1}]}}
+        parent = {"steps": [{"type": "call_workflow", "target": "helper", "on_error": "continue"},
+                            {"type": "tap_xy", "x": 2, "y": 2}]}
+        with patch.object(self.w.stuck_guard, "take_abort", side_effect=[None, "stuck test", None, None]), \
+                patch.object(self.w.stuck_guard, "recover"):
+            self.assertEqual(self.w._run_workflow("parent", parent), "error")
+        self.w.tap.assert_not_called()
+        # the flag is per top-level run: the next run continues after failures again
+        self.w.tap.side_effect = [False, True]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [
+            {"type": "tap_xy", "x": 1, "y": 1, "on_error": "continue"}, {"type": "tap_xy", "x": 2, "y": 2}]}), "ok")
+
+    def test_max_times_caps_a_helper_called_repeatedly_per_run(self):
+        helper = {"steps": [{"type": "tap_xy", "x": 5, "y": 5, "max_times": 2}]}
+        self.w.cfg_wf.WORKFLOWS = {"helper": helper}
+        parent = {"steps": [{"type": "call_workflow", "target": "helper"}] * 3}
+        self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual(self.w.tap.call_count, 2)
+        self.w.tap.reset_mock()
+        self.assertEqual(self.w._run_workflow("parent", parent), "ok")   # a new run starts counting again
+        self.assertEqual(self.w.tap.call_count, 2)
+
+    def test_max_times_on_an_if_block(self):
+        helper = {"steps": [_if({"kind": "floor_free"}, [{"type": "tap_xy", "x": 5, "y": 5}], max_times=1)]}
+        self.w.cfg_wf.WORKFLOWS = {"helper": helper}
+        parent = {"steps": [{"type": "call_workflow", "target": "helper"}] * 2}
+        self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.w.tap.assert_called_once()
+
+
+class WaitStableTests(_Engine):
+    def run_frames(self, frames, **step):
+        clock = {"t": 0.0}
+        frames = iter(frames)
+        fake_time = types.SimpleNamespace(monotonic=lambda: clock["t"])
+
+        def sleep(seconds):
+            clock["t"] += seconds
+        screen = Mock(side_effect=lambda force=False: next(frames))
+        with patch.object(self.w, "time", fake_time), patch.object(self.w, "_interruptible_sleep", sleep), \
+                patch.object(self.w, "_wf_screen", screen):
+            result = self.w._step_wait_stable({"stable_s": 0.5, "interval_s": 0.25, "timeout_s": 2.0, **step}, {})
+        self.assertTrue(all(c.kwargs.get("force") for c in screen.call_args_list))   # fresh frames only
+        return result, screen.call_count, clock["t"]
+
+    @staticmethod
+    def frame(value, spot=None):
+        img = np.full((20, 20), value, dtype=np.uint8)
+        if spot is not None:
+            img[:, 0:4] = spot             # a 4 px wide strip on the left
+        return img
+
+    def test_returns_once_unchanged_for_stable_s(self):
+        a, b = self.frame(0), self.frame(100)
+        result, frames, elapsed = self.run_frames([a, b, b, b, b, b])
+        self.assertTrue(result)
+        self.assertEqual(frames, 4)        # b unchanged from 0.25 s to 0.75 s
+        self.assertEqual(elapsed, 0.75)
+
+    def test_failed_capture_restarts_the_window(self):
+        a = self.frame(10)
+        result, frames, _ = self.run_frames([a, a, None, a, a, a, a])
+        self.assertTrue(result)
+        self.assertEqual(frames, 6)
+
+    def test_timeout_continues_unless_required(self):
+        changing = [self.frame(v % 200) for v in range(0, 4000, 20)]
+        result, frames, elapsed = self.run_frames(changing)
+        self.assertTrue(result)
+        self.assertEqual(elapsed, 2.0)
+        self.assertEqual(frames, 9)
+        self.assertFalse(self.run_frames(changing, required=True)[0])
+
+    def test_roi_ignores_changes_outside_and_threshold_tolerates_noise(self):
+        moving = [self.frame(50, spot=(i * 25) % 250) for i in range(30)]
+        self.assertEqual(self.run_frames(moving, roi=[5, 0, 20, 20])[1], 3)
+        self.assertFalse(self.run_frames(moving, required=True)[0])
+        noisy = [self.frame(50 + (i % 2)) for i in range(20)]
+        self.assertEqual(self.run_frames(noisy, threshold=2.0)[1], 3)
+
+    def test_required_timeout_fails_the_workflow_unless_on_error_continue(self):
+        changing = iter([self.frame(v % 200) for v in range(0, 20000, 20)])
+        self.w._wf_screen = Mock(side_effect=lambda force=False: next(changing))
+        step = {"type": "wait_stable", "required": True, "timeout_s": 0.05, "interval_s": 0.02, "stable_s": 0.5}
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [step]}), "error")
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(step, on_error="continue")]}), "ok")
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(step, required=False)]}), "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

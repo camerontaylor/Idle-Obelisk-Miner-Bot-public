@@ -30,7 +30,8 @@ WF dict shape:
         "steps":                 list[step-dict]
     }
 
-Step types (common keys: "type", "_disabled", "sleep_after"):
+Step types (common keys: "type", "_disabled", "sleep_after", "note",
+"max_times" (executions per top-level run), "on_error" (continue|abort)):
     tap_roi          random tap inside ROI    -> roi=[x1,y1,x2,y2], jitter
     tap_xy           fixed coordinate tap     -> x, y, jitter
     swipe            drag A->B with duration  -> x1, y1, x2, y2, duration_ms
@@ -46,6 +47,8 @@ Step types (common keys: "type", "_disabled", "sleep_after"):
                                                  (log_mode: both|hit_only|
                                                   miss_only|none)
     wait             sleep                    -> seconds
+    wait_stable      wait until ROI settles   -> roi, threshold, stable_s,
+                                                 timeout_s, interval_s, required
     rainbow_check    detect Rainbow Floor     -> roi, sat_min, val_min,
                                                  min_sat_pixels, min_hue_buckets,
                                                  min_pixels_per_bucket, hue_buckets,
@@ -1630,11 +1633,20 @@ WORKFLOWS = {
 _DEFAULT_WORKFLOWS = copy.deepcopy(WORKFLOWS)
 
 
+def max_if_depth():
+    """settings.WORKFLOWS_MAX_IF_DEPTH (levels of nested if steps), default 3."""
+    try:
+        from config import settings
+        return int(getattr(settings, "WORKFLOWS_MAX_IF_DEPTH", 3))
+    except Exception:
+        return 3
+
+
 def load_workflow_definitions():
     """Load and validate a candidate without mutating active definitions."""
     p = BASE_DIR / "config" / "user_workflows.json"
     data = read_json(p) if p.exists() else copy.deepcopy(_DEFAULT_WORKFLOWS)
-    return validate_workflows(data)
+    return validate_workflows(data, max_if_depth=max_if_depth())
 
 
 def _apply_workflow_overrides():

@@ -96,7 +96,7 @@ function renderAddStepRow(slug, containerPath, depth){
   let h = `<div class="wfe-add-step" data-container-path="${esc(containerPath)}" data-slug="${esc(slug)}">`;
   h += `<select id="${esc(selId)}">`;
   STEP_TYPES.forEach(t=>{
-    if(t.value === 'if' && depth >= 1) return;  // No nested if
+    if(t.value === 'if' && depth >= wfeMaxIfDepth) return;  // if nesting limit (WORKFLOWS_MAX_IF_DEPTH)
     h += `<option value="${t.value}">${t.label}</option>`;
   });
   h += `</select>`;
@@ -132,7 +132,17 @@ function renderStep(step, path, slug){
   for(const f of fields){
     h += renderField(f, step[f.k], slug, `${path}.${f.k}`, false, /*isMeta*/false, /*stepPath*/path);
   }
+  h += _renderCommonFields(step, slug, path);
   h += `</div></div>`;
+  return h;
+}
+
+/* max_times / on_error: available on every step and if block. */
+function _renderCommonFields(step, slug, path){
+  let h = '';
+  for(const f of STEP_COMMON_FIELDS){
+    h += renderField(f, step[f.k], slug, `${path}.${f.k}`, false, /*isMeta*/false, /*stepPath*/path);
+  }
   return h;
 }
 

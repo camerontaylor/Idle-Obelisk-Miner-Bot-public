@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Workflow engine: condition combinators, nested if, wait_stable (experiment branch, not deployed)
+- Problem: workflow conditions were one if-chain of flat kinds and `if`
+  blocks could not nest, which forced merged special kinds (`delve_active`,
+  `floor_free`); waits were fixed sleeps.
+- Change (branch `exp/workflow-engine`): condition kinds in a `@condition`
+  registry with `all` / `any` / `not` combinators (6 levels) and a new leaf
+  `delve_on`; nested `if` up to the new setting `WORKFLOWS_MAX_IF_DEPTH`
+  (default 3, WebUI Settings -> workflows); step `wait_stable` (wait until an
+  ROI stops changing, timeout, fails only when `required`); per-step
+  `max_times` and `on_error: continue|abort`. Validation, the workflow editor
+  (JSON editing for combinators, depth-aware If option and drag and drop,
+  Max Times / On Error fields) and docs updated. Saved workflows keep their
+  meaning; the old kinds stay.
+- Verified: `tests/test_workflow_engine.py` (29 tests: `delve_active` ==
+  `all[delve_on, floor_free]` and `floor_free` ==
+  `not(any[star_floor_active, target_farming])` for every input combination,
+  short-circuit and abort propagation, depth limits, nested if run,
+  cancellation and lock release, wait_stable on synthetic frames, max_times,
+  on_error, stuck guard / fail_wf still ending the run through `continue`) and `tests/test_dashboard_workflow_conditions.cjs` (editor round
+  trip); the full Python and JavaScript suites pass on neptune; the built-in
+  workflows still validate.
+- Unverified: nothing ran in game; `wait_stable` thresholds on real
+  (animated) screens are not measured. No local `config/user_*.json` change.
+
 ### Bomb rotation: ensure Fire All mode before firing (live fix, commit `d56b841`)
 - Problem: from 23:03 on 2026-12-04 every rotation aborted at
   `bomb_gem_chain` step 2 (`fire_all_bomb_tpl` score 0.508) and the owner

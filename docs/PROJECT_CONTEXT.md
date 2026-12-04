@@ -385,6 +385,10 @@ conditions read these values.
   `if` (plus the game-specific steps of this fork).
   Supports repeats, long presses, optional image matches and If/ElseIf/Else
   branches based on image visibility, level or the previous step result.
+  Experiment branch `exp/workflow-engine` (not deployed): condition kinds in a
+  `@condition` registry with `all`/`any`/`not` combinators, `if` nesting up to
+  `WORKFLOWS_MAX_IF_DEPTH` (default 3), a `wait_stable` step and per-step
+  `max_times` / `on_error`; see DEVELOPMENT_NOTES "Workflow engine".
   **Trigger queue** (2026-12-03, [WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md)
   stage 1): `workflows.queue_run(slug, priority, expires_s, source)` (Founders
   after a claim) and the `trigger_workflow` step queue a run in `_triggers`.

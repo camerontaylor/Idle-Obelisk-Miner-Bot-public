@@ -266,7 +266,8 @@ SETTINGS = {
         boolean="DETECT_FLOOR_LEARN", LOG="DETECT_FLOOR_LOG_LEVEL"),
     "workflows": _schema(PERCENT="WF_INTERVAL_VARIANCE_PCT", I="WORKFLOWS_TAP_JITTER_PX",
         N="WORKFLOWS_SCREEN_REUSE_AGE_S", POS="WORKFLOWS_BUSY_RETRY_S",
-        LOG="WORKFLOWS_LOG_LEVEL WORKFLOWS_LOG_LEVEL_STEP WORKFLOWS_LOG_LEVEL_BUSY"),
+        LOG="WORKFLOWS_LOG_LEVEL WORKFLOWS_LOG_LEVEL_STEP WORKFLOWS_LOG_LEVEL_BUSY")
+        | {"WORKFLOWS_MAX_IF_DEPTH": number(1, 6, integer=True)},
     "screenshot_viewer": {"SCREENSHOT_VIEWER_FILES": filenames},
     "screenshot_capture": {"SCREENSHOT_CAPTURE_ATTEMPTS": number(1, 5, integer=True),
         "SCREENSHOT_RETRY_DELAY_S": number(0, 10), "SCREENSHOT_LOG_LEVEL": LOG,
@@ -296,7 +297,11 @@ def validate_settings(data):
     return data
 
 
-COMMON = {"type": text, "_disabled": boolean, "note": text, "sleep_after": N}
+COMMON = {"type": text, "_disabled": boolean, "note": text, "sleep_after": N,
+          # max_times: executions per top-level run (repeated call_workflow of a helper);
+          # on_error: "continue" keeps the run going after this step fails.
+          "max_times": optional(number(1, 10000, integer=True)),
+          "on_error": optional(choice("continue", "abort"))}
 REPEAT = {"count": optional(number(1, 10000, integer=True)), "count_interval_s": optional(N)}
 TAP = {"jitter": I, "hold_ms": optional(I)}
 MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
@@ -321,6 +326,9 @@ STEPS = {
                        "mask": choice("circle", "none"), "downscale": optional(number(1, integer=True)),
                        "log_mode": choice("both", "hit_only", "miss_only", "none")},
     "wait": {"seconds": N},
+    "wait_stable": {"roi": optional_roi, "threshold": optional(number(0, 255)),
+                    "stable_s": optional(number(0, 60)), "timeout_s": optional(number(0, 600)),
+                    "interval_s": optional(number(0.02, 10)), "required": boolean},
     "defer": {"seconds": POS},
     "use_items": {"items": item_list, "reserve": optional(number(0, 100000, integer=True)),
                   "cooldown_key": text},
@@ -379,15 +387,57 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
       "interval_s": POS, "interval_variance_pct": optional(PERCENT), "display": optional(choice("watch")),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}
-CONDITION = {"kind": choice("template_visible", "template_not_visible", "level_eq", "level_gte",
-    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active", "star_floor_inactive",
-    "target_active", "target_inactive", "target_farming", "target_farming_w2", "floor_free", "delve_active", "bomb_count_gt"), "template": text,
+# Leaf condition kinds of features/workflows.py (@condition registry; kept here
+# so validation does not import the engine, tests/test_workflow_engine.py
+# checks both lists are equal).
+CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
+    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
+    "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2",
+    "floor_free", "delve_on", "delve_active", "bomb_count_gt")
+CONDITION_COMBINATORS = ("all", "any", "not")
+MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
+MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH
+CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS), "template": text,
     "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity")),
     "roi": optional_roi, "threshold": UNIT, "value": optional(number(0, 100000, integer=True)),
     "use_prev_screenshot": boolean}
 
 
-def _validate_steps(steps, path, definitions, depth=0, inactive=False):
+def _validate_condition(cond, path, enabled, depth=1):
+    """One condition: a leaf kind or an all/any/not combinator, nested at
+    most MAX_CONDITION_DEPTH levels (the outermost condition is level 1)."""
+    if depth > MAX_CONDITION_DEPTH:
+        _error(path, f"conditions nested deeper than {MAX_CONDITION_DEPTH} levels")
+    if not isinstance(cond, dict):
+        _error(path, "expected object")
+    if "kind" not in cond:
+        _error(f"{path}.kind", "required")
+    kind = cond["kind"]
+    if kind in ("all", "any"):
+        fields(cond, {"kind": text, "conditions": lambda v, p: None}, path)
+        children = cond.get("conditions")
+        if not isinstance(children, list) or not children:
+            _error(f"{path}.conditions", f"'{kind}' needs a nonempty list of conditions")
+        for i, child in enumerate(children):
+            _validate_condition(child, f"{path}.conditions[{i}]", enabled, depth + 1)
+        return
+    if kind == "not":
+        fields(cond, {"kind": text, "condition": lambda v, p: None}, path)
+        if not isinstance(cond.get("condition"), dict):
+            _error(f"{path}.condition", "'not' needs one condition object")
+        _validate_condition(cond["condition"], f"{path}.condition", enabled, depth + 1)
+        return
+    if not isinstance(kind, str) or kind not in CONDITION_LEAF_KINDS:
+        _error(f"{path}.kind", "expected " + "/".join(CONDITION_LEAF_KINDS + CONDITION_COMBINATORS))
+    fields(cond, CONDITION, path)
+    if enabled:
+        if kind.startswith("template_"):
+            relative_path(cond.get("template", ""), f"{path}.template")
+        if kind.startswith("level_"):
+            number(1, 999, integer=True)(cond.get("value"), f"{path}.value")
+
+
+def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_depth=MAX_IF_DEPTH):
     if not isinstance(steps, list):
         _error(path, "expected list of steps")
     for i, step in enumerate(steps):
@@ -422,28 +472,21 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False):
             if minimum > buckets:
                 _error(f"{sp}.min_hue_buckets", "must not exceed hue_buckets")
         if kind == "if":
-            if depth >= 1:
-                _error(sp, "nested if blocks are unsupported")
+            if depth >= max_if_depth:
+                _error(sp, f"if blocks nested deeper than {max_if_depth} levels "
+                           "(settings WORKFLOWS_MAX_IF_DEPTH)")
             branches = step.get("branches", [])
             if not isinstance(branches, list):
                 _error(f"{sp}.branches", "expected list")
             for bi, branch in enumerate(branches):
                 bp = f"{sp}.branches[{bi}]"
-                fields(branch, {"condition": lambda v, p: fields(v, CONDITION, p),
-                                "steps": lambda v, p: None}, bp)
-                cond = branch.get("condition", {})
-                if "kind" not in cond:
-                    _error(f"{bp}.condition.kind", "required")
-                if not disabled:
-                    ck = cond["kind"]
-                    if ck.startswith("template_"):
-                        relative_path(cond.get("template", ""), f"{bp}.condition.template")
-                    if ck.startswith("level_"):
-                        number(1, 999, integer=True)(cond.get("value"), f"{bp}.condition.value")
-                _validate_steps(branch.get("steps", []), f"{bp}.steps", definitions, depth + 1, disabled)
+                fields(branch, {"condition": lambda v, p: None, "steps": lambda v, p: None}, bp)
+                _validate_condition(branch.get("condition", {}), f"{bp}.condition", not disabled)
+                _validate_steps(branch.get("steps", []), f"{bp}.steps", definitions, depth + 1, disabled,
+                                max_if_depth)
             otherwise = step.get("else_steps")
             _validate_steps([] if otherwise is None else otherwise,
-                            f"{sp}.else_steps", definitions, depth + 1, disabled)
+                            f"{sp}.else_steps", definitions, depth + 1, disabled, max_if_depth)
 
 
 def _step_edges(steps, triggers, calls):
@@ -506,7 +549,9 @@ def _check_trigger_cycles(data):
         visit(slug)
 
 
-def validate_workflows(data):
+def validate_workflows(data, max_if_depth=MAX_IF_DEPTH):
+    """Validate workflow definitions; `max_if_depth` is the caller's
+    settings.WORKFLOWS_MAX_IF_DEPTH (validation does not import settings)."""
     if not isinstance(data, dict):
         _error("workflows", "expected object keyed by workflow slug")
     data = copy.deepcopy(data)
@@ -518,6 +563,6 @@ def validate_workflows(data):
         if workflow.get("interval_variance_pct") == "":
             workflow["interval_variance_pct"] = None
         _validate_steps(workflow.get("steps", []), f"{path}.steps", data,
-                        inactive=workflow.get("inactive", False))
+                        inactive=workflow.get("inactive", False), max_if_depth=max_if_depth)
     _check_trigger_cycles(data)
     return data

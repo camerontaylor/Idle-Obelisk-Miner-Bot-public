@@ -342,6 +342,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "WORKFLOWS_TAP_JITTER_PX",
         "WORKFLOWS_SCREEN_REUSE_AGE_S",
         "WORKFLOWS_BUSY_RETRY_S",
+        "WORKFLOWS_MAX_IF_DEPTH",
         "WORKFLOWS_LOG_LEVEL",
         "WORKFLOWS_LOG_LEVEL_STEP",
         "WORKFLOWS_LOG_LEVEL_BUSY",

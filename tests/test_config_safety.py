@@ -80,7 +80,9 @@ class WorkflowValidationTests(unittest.TestCase):
             {"type": "click_template", "template": "../secret"},
             {"type": "if", "branches": "bad"},
             {"type": "if", "branches": [{"condition": {"kind": "level_eq", "value": None}}]},
-            {"type": "if", "else_steps": [{"type": "if"}]}]
+            # four levels of if (default WORKFLOWS_MAX_IF_DEPTH is 3)
+            {"type": "if", "else_steps": [{"type": "if", "else_steps": [
+                {"type": "if", "else_steps": [{"type": "if"}]}]}]}]
         for step in bad_steps:
             with self.subTest(step=step), self.assertRaises(ValueError):
                 validate_workflows({"wf": {"steps": [step]}})

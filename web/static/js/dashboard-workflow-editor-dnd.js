@@ -3,7 +3,7 @@
    ============================================================
    Step reordering via HTML5 drag. Handles step-onto-step drops
    (above/below) and step-into-container drops (if/elseif/else
-   branch bodies). Also enforces the "no nested if" rule.
+   branch bodies). Also enforces the if nesting limit (WORKFLOWS_MAX_IF_DEPTH).
 
    Bug-fix note: the outer .wfe-if-block is itself a draggable
    step with ondrop/ondragover. When the pointer ends up inside
@@ -110,8 +110,8 @@ function _moveStepByDrag(slug, srcPath, destPath, position){
   const destStep = _walkStep(wf, destPath);
   if(!destStep) return;
   const draggedStep = srcContainer[srcIdx];
-  if(draggedStep && draggedStep.type === 'if' && _pathDepth(destPath) >= 1){
-    showToast('Nested if-blocks not allowed (max depth 1)', true);
+  if(_ifTooDeep(draggedStep, _pathDepth(destPath))){
+    showToast(`If-blocks nested deeper than ${wfeMaxIfDepth} levels are not allowed`, true);
     renderWorkflowEditor();
     return;
   }
@@ -139,9 +139,14 @@ function _moveStepToContainer(slug, srcPath, containerPath){
   const destContainer = _getContainerByPath(wf, containerPath);
   if(!Array.isArray(destContainer)) return;
   const draggedStep = srcContainer[srcIdx];
-  const destDepth = containerPath ? 1 : 0;
-  if(draggedStep && draggedStep.type === 'if' && destDepth >= 1){
-    showToast('Nested if-blocks not allowed (max depth 1)', true);
+  if(containerPath && (containerPath + '.').startsWith(srcPath + '.')){
+    showToast('Cannot move a block into itself', true);
+    renderWorkflowEditor();
+    return;
+  }
+  const destDepth = containerPath ? _pathDepth(containerPath + '.0') : 0;
+  if(_ifTooDeep(draggedStep, destDepth)){
+    showToast(`If-blocks nested deeper than ${wfeMaxIfDepth} levels are not allowed`, true);
     renderWorkflowEditor();
     return;
   }

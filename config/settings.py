@@ -357,6 +357,7 @@ WORKFLOWS_SCREEN_REUSE_AGE_S = 2.0       # click_template: reuse wf_scr.png if y
 WORKFLOWS_OWN_SCREEN_SLOT = "wf_scr"
 WORKFLOWS_BUSY_RETRY_S = 10.0            # retry delay when ingame_action_lock held by other feature
 WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
+WORKFLOWS_MAX_IF_DEPTH = 3               # levels of nested if steps (1 = no if inside an if; max 6)
 
 # Per-event log levels — pro-WF override possible via WF dict
 WORKFLOWS_LOG_LEVEL = "FULL"             # general worker / scheduler messages

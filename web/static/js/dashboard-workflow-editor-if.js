@@ -142,6 +142,7 @@ function renderIfStep(step, path, slug){
   /* Sleep after block */
   h += `<div class="wfe-fields" style="margin-top:6px">`;
   h += renderField({k:'sleep_after', label:'Sleep After (s)', type:'num', step:0.05}, step.sleep_after, slug, `${path}.sleep_after`, false, false, path);
+  h += _renderCommonFields(step, slug, path);
   h += `</div>`;
 
   h += `</div>`; /* /.wfe-if-body */
@@ -156,7 +157,7 @@ function renderConditionEditor(cond, condPath){
   let h = `<div class="wfe-cond" data-cond-path="${esc(condPath)}">`;
   h += `<div class="wfe-cond-row">`;
   h += `<label>Condition</label>`;
-  h += `<select data-cond-field="kind" onchange="onConditionKindChange(this)">`;
+  h += `<select data-cond-field="kind" data-prev-kind="${esc(kind)}" onchange="onConditionKindChange(this)">`;
   CONDITION_KINDS.forEach(k=>{
     const disabled = k.needsLevel && !lvlEnabled ? 'disabled' : '';
     const tip = (k.needsLevel && !lvlEnabled) ? ' title="Detect Level feature is disabled — enable it in Settings"' : '';
@@ -165,7 +166,16 @@ function renderConditionEditor(cond, condPath){
   });
   h += `</select></div>`;
 
-  if(kind === 'template_visible' || kind === 'template_not_visible'){
+  if(CONDITION_COMBINATORS.includes(kind)){
+    /* Combinator children are edited as JSON; any depth up to 6 levels. */
+    const key = kind === 'not' ? 'condition' : 'conditions';
+    const val = cond[key] != null ? cond[key] : (kind === 'not' ? {kind:'floor_free'} : []);
+    const json = JSON.stringify(val, null, 1);
+    const rows = Math.min(14, Math.max(3, json.split('\n').length));
+    const what = kind === 'not' ? 'one condition object' : 'a list of condition objects';
+    h += `<div class="wfe-cond-row" style="align-items:flex-start"><label title="${esc(what)}, e.g. {&quot;kind&quot;:&quot;floor_gte&quot;,&quot;value&quot;:30}; combinators nest">${kind==='not'?'Condition':'Conditions'} (JSON)</label>`;
+    h += `<textarea data-cond-json="${key}" rows="${rows}" spellcheck="false" style="flex:1;font-family:monospace;font-size:.6rem">${esc(json)}</textarea></div>`;
+  } else if(kind === 'template_visible' || kind === 'template_not_visible'){
     h += `<div class="wfe-cond-row"><label>Template</label>`;
     h += _renderTplPicker(cond.template, `data-cond-field="template"`);
     h += `</div>`;
@@ -224,6 +234,28 @@ function delElseBranch(slug, ifPath){
   renderWorkflowEditor();
 }
 
+/* Change a condition's kind in place. Into all/any/not the previous
+   condition is wrapped (all <-> any keeps the list, not <-> all/any moves the
+   children); leaving a combinator drops its children. */
+function _morphCondition(obj, prevKind, kind){
+  const prev = JSON.parse(JSON.stringify(obj));
+  if(prevKind) prev.kind = prevKind;
+  const wasComb = CONDITION_COMBINATORS.includes(prev.kind);
+  if(prev.kind === kind) return;
+  Object.keys(obj).forEach(k=>delete obj[k]);
+  obj.kind = kind;
+  if(kind === 'all' || kind === 'any'){
+    if(prev.kind === 'all' || prev.kind === 'any') obj.conditions = Array.isArray(prev.conditions) ? prev.conditions : [];
+    else if(prev.kind === 'not') obj.conditions = prev.condition ? [prev.condition] : [];
+    else obj.conditions = [prev];
+  } else if(kind === 'not'){
+    obj.condition = prev;
+  } else if(!wasComb){
+    /* leaf -> leaf: keep the fields the kinds share (template, roi, value, ...) */
+    Object.keys(prev).forEach(k=>{ if(k !== 'kind') obj[k] = prev[k]; });
+  }
+}
+
 function onConditionKindChange(sel){
   /* Collect first so the kind change persists into wfeData, then re-render
      to swap dynamic fields. */
@@ -235,7 +267,7 @@ function onConditionKindChange(sel){
   if(!slug || !condPath) return;
   const obj = _resolveFromSteps(wfeData[slug], condPath);
   if(obj && typeof obj === 'object'){
-    obj.kind = sel.value;
+    _morphCondition(obj, sel.dataset.prevKind || '', sel.value);
     if(obj.kind === 'template_visible' || obj.kind === 'template_not_visible'){
       if(obj.template == null) obj.template = '';
       if(!Array.isArray(obj.roi)) obj.roi = [0,0,900,1600];

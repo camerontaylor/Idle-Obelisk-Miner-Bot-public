@@ -69,6 +69,9 @@ _defer_until = 0.0                    # set by a 'defer' step; applied to the to
 _numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to
                                       # do ("display": "watch" hit statistics, stage 2)
+_step_runs = {}                       # id(step) -> executions in the current top-level run (max_times)
+_run_abort = [False]                  # stuck guard / fail_wf: end the top-level run even through
+                                      # steps with on_error "continue" (also across call_workflow)
 _last_click_template_missed = False   # per-step flag: True when click_template
                                       # didn't find its template (even if optional
                                       # saved the step from failing). Consumed by
@@ -524,6 +527,69 @@ def _step_wait(step: dict, wf: dict) -> bool:
     _log_step(f"[WF] wait {secs}s", wf)
     _interruptible_sleep(secs)
     return True
+
+
+def _frame_diff(prev, img, roi):
+    """Mean absolute grey difference of `roi` between two frames; None when
+    the frames cannot be compared (different size, empty ROI)."""
+    if prev is None or img is None or prev.shape != img.shape:
+        return None
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = roi if roi else (0, 0, w, h)
+    x1, x2 = max(0, int(x1)), min(w, int(x2))
+    y1, y2 = max(0, int(y1)), min(h, int(y2))
+    if x1 >= x2 or y1 >= y2:
+        return None
+    a = prev[y1:y2, x1:x2].astype(np.int16)
+    b = img[y1:y2, x1:x2].astype(np.int16)
+    return float(np.abs(a - b).mean())
+
+
+def _step_wait_stable(step: dict, wf: dict) -> bool:
+    """Wait until the screen (or `roi`) stops changing: consecutive fresh
+    frames differ by less than `threshold` (mean absolute grey level, 0-255)
+    for `stable_s` seconds (MaaFramework's pre/post_wait_freezes).
+
+    Fields: roi (blank = full screen), threshold (default 2.0), stable_s
+    (default 0.5), timeout_s (default 5), interval_s (default 0.2),
+    required (default false).
+    Every frame is a fresh capture in the workflow's own slot; a failed
+    capture restarts the stable window and is never replaced by an old frame.
+    A timeout fails the step only when `required` is true; otherwise the
+    workflow continues as after a fixed wait."""
+    roi = step.get("roi") or None
+    threshold = float(step.get("threshold") if step.get("threshold") not in (None, "") else 2.0)
+    stable_s = float(step.get("stable_s") if step.get("stable_s") not in (None, "") else 0.5)
+    timeout_s = float(step.get("timeout_s") if step.get("timeout_s") not in (None, "") else 5.0)
+    interval_s = float(step.get("interval_s") if step.get("interval_s") not in (None, "") else 0.2)
+    required = bool(step.get("required", False))
+    start = time.monotonic()
+    prev, prev_ts, stable_since, frames, last_diff = None, None, None, 0, None
+    while True:
+        img = _wf_screen(force=True)
+        now = time.monotonic()
+        frames += 1
+        diff = _frame_diff(prev, img, roi)
+        if diff is not None:
+            last_diff = diff
+        if diff is not None and diff < threshold:
+            if stable_since is None:
+                stable_since = prev_ts        # unchanged since the previous frame
+            if now - stable_since >= stable_s:
+                _log_step(f"[WF] wait_stable: stable after {now - start:.2f}s "
+                          f"({frames} frames, diff {diff:.2f} < {threshold})", wf)
+                return True
+        else:
+            stable_since = None
+        prev, prev_ts = img, now
+        if now - start >= timeout_s:
+            shown = "n/a" if last_diff is None else f"{last_diff:.2f}"
+            _log_step(f"[WF] wait_stable: not stable within {timeout_s:.1f}s ({frames} frames, last diff {shown})"
+                      f"{' -> fail (required)' if required else ' -> continue'}", wf)
+            return not required
+        if _cancelled():
+            return True               # the step loop reports the cancellation
+        _interruptible_sleep(interval_s)
 
 
 def _step_rainbow_check(step: dict, wf: dict) -> bool:
@@ -1397,6 +1463,7 @@ _STEP_EXECUTORS = {
     "click_template": _step_click_template,
     "click_rotating": _step_click_rotating,
     "wait": _step_wait,
+    "wait_stable": _step_wait_stable,
     "defer": _step_defer,
     "read_number": _step_read_number,
     "use_items": _step_use_items,
@@ -1428,129 +1495,233 @@ _STEP_EXECUTORS = {
 #     "else_steps": [...],                      # optional
 #   }
 #
-# Supported condition kinds:
-#   - template_visible / template_not_visible  {roi, template, threshold}
-#   - level_eq / level_gte / level_lte         {value}
-#   - last_step_ok / last_step_failed          (no args)
+# Condition kinds are registered with @condition("kind", ...); each
+# evaluator gets (cond, kind, ctx) and returns (result, abort). The leaf
+# kinds are listed in config/validation.py CONDITION_LEAF_KINDS
+# (tests/test_workflow_engine.py checks both lists are equal).
 #
-# Nesting: max depth 1. An if-step appearing inside a branch is logged and
-# skipped (depth>0 => no further nesting).
+# Combinators (arbitrary nesting, bounded by MAX_CONDITION_DEPTH):
+#   {"kind": "all", "conditions": [c, ...]}  true when every child is true;
+#                                            stops at the first false child
+#   {"kind": "any", "conditions": [c, ...]}  true when a child is true;
+#                                            stops at the first true child
+#   {"kind": "not", "condition": c}          negation
+# Children are evaluated in order, so a stateful kind (delve_on keeps a
+# hysteresis) runs only when reached. An abort request from any child
+# (template miss with on_missing_template "fail_wf") aborts at once.
+#
+# Nesting of if steps: up to settings.WORKFLOWS_MAX_IF_DEPTH levels
+# (default 3). A deeper if-step is logged and skipped; validation rejects it.
 #
 # on_missing_template:
 #   "false"   (default) — template_* cond with missing template counts as False
 #   "fail_wf"           — such a miss aborts the whole workflow with "error"
 
+MAX_CONDITION_DEPTH = 6          # combinator nesting; config/validation.py has the same bound
+_CONDITIONS = {}                 # kind -> evaluator(cond, kind, ctx) -> (result, abort)
+
+
+class _CondCtx:
+    __slots__ = ("wf", "last_ok", "on_missing", "depth")
+
+    def __init__(self, wf, last_ok, on_missing, depth=0):
+        self.wf, self.last_ok, self.on_missing, self.depth = wf, last_ok, on_missing, depth
+
+
+def condition(*kinds):
+    """Register an evaluator for one or more condition kinds."""
+    def register(function):
+        for kind in kinds:
+            if kind in _CONDITIONS:
+                raise ValueError(f"condition kind '{kind}' registered twice")
+            _CONDITIONS[kind] = function
+        return function
+    return register
+
+
+def _floor_held() -> bool:
+    return bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
+
+
+@condition("last_step_ok", "last_step_failed")
+def _cond_last_step(cond, kind, ctx):
+    return (bool(ctx.last_ok) if kind == "last_step_ok" else not bool(ctx.last_ok)), False
+
+
+@condition("star_floor_active", "star_floor_inactive")
+def _cond_star_floor(cond, kind, ctx):
+    active = bool(getattr(state, "star_floor_active", False))
+    return (active if kind == "star_floor_active" else not active), False
+
+
+@condition("target_active", "target_inactive")
+def _cond_target(cond, kind, ctx):
+    active = bool(getattr(state, "target_hold", ""))
+    return (active if kind == "target_active" else not active), False
+
+
+@condition("target_farming")
+def _cond_target_farming(cond, kind, ctx):
+    # The miner is held on a target's farm floor.
+    return bool(getattr(state, "target_floor", None)), False
+
+
+@condition("target_farming_w2")
+def _cond_target_farming_w2(cond, kind, ctx):
+    # ... on a World 2+ floor (World 1 keeps Buy All).
+    return (getattr(state, "target_floor", None) or 0) > 42, False
+
+
+@condition("delve_on")
+def _cond_delve_on(cond, kind, ctx):
+    # Deep Delve on and Plenty/Transmuter past the excess count (hysteresis
+    # in features/floors.py), regardless of floor holds.
+    from features import floors
+    return bool(floors.delve_on()), False
+
+
+@condition("delve_active")
+def _cond_delve_active(cond, kind, ctx):
+    # Kept for saved workflows; same as all[delve_on, floor_free].
+    from features import floors
+    held = _floor_held()
+    return (floors.delve_on() and not held), False
+
+
+@condition("floor_free")
+def _cond_floor_free(cond, kind, ctx):
+    # No star-floor or targeted-upgrade floor hold;
+    # same as not(any[star_floor_active, target_farming]).
+    return (not _floor_held()), False
+
+
+@condition("bomb_count_gt")
+def _cond_bomb_count_gt(cond, kind, ctx):
+    # Charge count of one bomb panel slot (panel open) on a fresh frame;
+    # unreadable counts as not above (the next run tries again).
+    from core.digit_reader import read_int
+    slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
+    if cond.get("value") in (None, "") and not getattr(s, "BOMB_EXCESS_CLEAR", False):
+        # The rotation's excess clearing, off by setting (owner 2026-12-04).
+        _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
+        return False, False
+    try:  # no value: the owner's "we have excess" count (settings.BOMB_EXCESS)
+        v = int(cond["value"]) if cond.get("value") not in (None, "") else int(getattr(s, "BOMB_EXCESS", 1050))
+    except (TypeError, ValueError):
+        return False, False
+    if slot is None:
+        return False, False
+    img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+    if img is None:
+        return False, False
+    cx, cy = slot
+    count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+    _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
+    return (count is not None and count > v), False
+
+
+@condition("floor_eq", "floor_gte", "floor_lte")
+def _cond_floor(cond, kind, ctx):
+    # features/detect_floor.py: False while the floor is unknown or stale.
+    from features import detect_floor
+    cur = detect_floor.known_floor()
+    try:
+        v = int(cond.get("value"))
+    except (TypeError, ValueError):
+        return False, False
+    if cur is None:
+        return False, False
+    return ({"floor_eq": cur == v, "floor_gte": cur >= v, "floor_lte": cur <= v}[kind]), False
+
+
+@condition("level_eq", "level_gte", "level_lte")
+def _cond_level(cond, kind, ctx):
+    cur = getattr(state, "current_level", None)
+    if cur is None:
+        return False, False
+    try:
+        v = int(cond.get("value"))
+    except (TypeError, ValueError):
+        return False, False
+    return ({"level_eq": int(cur) == v, "level_gte": int(cur) >= v, "level_lte": int(cur) <= v}[kind]), False
+
+
+@condition("template_visible", "template_not_visible")
+def _cond_template(cond, kind, ctx):
+    fail_wf = ctx.on_missing == "fail_wf"
+    tpl_name = str(cond.get("template", "")).strip()
+    if not tpl_name:
+        return False, fail_wf
+    tpl_path = tpl_name if tpl_name.startswith("workflows/") else f"workflows/{tpl_name}"
+    if not tpl_path.lower().endswith((".png", ".jpg", ".bmp")):
+        tpl_path += ".png"
+    # use_prev_screenshot: reuse the workflow's last frame (<= WORKFLOWS_SCREEN_REUSE_AGE_S)
+    # when nothing relevant changed since, e.g. checking several bomb icons in a row.
+    img = _wf_screen(force=not bool(cond.get("use_prev_screenshot", False)))
+    if img is None:
+        return False, fail_wf
+    roi = cond.get("roi")
+    roi_t = tuple(int(v) for v in roi) if roi else None
+    thr = float(cond.get("threshold", 0.8))
+    m = find_template(img, tpl_path, roi=roi_t, threshold=thr)
+    found = bool(m.get("found"))
+    if not found and fail_wf:
+        return False, True
+    return (found if kind == "template_visible" else not found), False
+
+
+@condition("all", "any")
+def _cond_all_any(cond, kind, ctx):
+    children = cond.get("conditions")
+    if not isinstance(children, list):
+        return False, False
+    want = kind == "any"            # any stops at the first true, all at the first false
+    for child in children:
+        result, abort = _eval_condition_ctx(child, ctx)
+        if abort:
+            return False, True
+        if bool(result) == want:
+            return want, False
+    return (not want), False
+
+
+@condition("not")
+def _cond_not(cond, kind, ctx):
+    result, abort = _eval_condition_ctx(cond.get("condition"), ctx)
+    if abort:
+        return False, True
+    return (not result), False
+
+
+def _eval_condition_ctx(cond, ctx):
+    if not isinstance(cond, dict):
+        return False, False
+    if ctx.depth >= MAX_CONDITION_DEPTH:
+        _log_step(f"[WF] condition nested deeper than {MAX_CONDITION_DEPTH} -> false", ctx.wf)
+        return False, False
+    kind = str(cond.get("kind", "")).strip()
+    evaluator = _CONDITIONS.get(kind)
+    if evaluator is None:
+        return False, False         # unknown kind -> False, don't abort
+    return evaluator(cond, kind, _CondCtx(ctx.wf, ctx.last_ok, ctx.on_missing, ctx.depth + 1))
+
+
 def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
     """Return (result: bool, abort: bool).
     abort=True requests WF abort (only triggered when on_missing='fail_wf'
     AND a template_* condition references a template that cannot be matched)."""
-    if not isinstance(cond, dict):
-        return False, False
-    kind = str(cond.get("kind", "")).strip()
-
-    if kind == "last_step_ok":
-        return bool(last_ok), False
-    if kind == "last_step_failed":
-        return (not bool(last_ok)), False
-    if kind in ("star_floor_active", "star_floor_inactive"):
-        active = bool(getattr(state, "star_floor_active", False))
-        return (active if kind == "star_floor_active" else not active), False
-    if kind in ("target_active", "target_inactive"):
-        active = bool(getattr(state, "target_hold", ""))
-        return (active if kind == "target_active" else not active), False
-    if kind == "target_farming":  # the miner is held on a target's farm floor
-        return bool(getattr(state, "target_floor", None)), False
-    if kind == "target_farming_w2":  # ... on a World 2+ floor (World 1 keeps Buy All)
-        return (getattr(state, "target_floor", None) or 0) > 42, False
-    if kind == "delve_active":  # Deep Delve on, Plenty/Transmuter past the excess count, no floor hold
-        from features import floors
-        held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
-        return (floors.delve_on() and not held), False
-    if kind == "floor_free":   # no star-floor or targeted-upgrade floor hold
-        held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
-        return (not held), False
-
-    if kind == "bomb_count_gt":
-        # Charge count of one bomb panel slot (panel open) on a fresh frame;
-        # unreadable counts as not above (the next run tries again).
-        from core.digit_reader import read_int
-        slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
-        if cond.get("value") in (None, "") and not getattr(s, "BOMB_EXCESS_CLEAR", False):
-            # The rotation's excess clearing, off by setting (owner 2026-12-04).
-            _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
-            return False, False
-        try:  # no value: the owner's "we have excess" count (settings.BOMB_EXCESS)
-            v = int(cond["value"]) if cond.get("value") not in (None, "") else int(getattr(s, "BOMB_EXCESS", 1050))
-        except (TypeError, ValueError):
-            return False, False
-        if slot is None:
-            return False, False
-        img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
-        if img is None:
-            return False, False
-        cx, cy = slot
-        count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
-        _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
-        return (count is not None and count > v), False
-
-    if kind in ("floor_eq", "floor_gte", "floor_lte"):
-        # features/detect_floor.py: False while the floor is unknown or stale.
-        from features import detect_floor
-        cur = detect_floor.known_floor()
-        try:
-            v = int(cond.get("value"))
-        except (TypeError, ValueError):
-            return False, False
-        if cur is None:
-            return False, False
-        return ({"floor_eq": cur == v, "floor_gte": cur >= v, "floor_lte": cur <= v}[kind]), False
-
-    if kind in ("level_eq", "level_gte", "level_lte"):
-        cur = getattr(state, "current_level", None)
-        if cur is None:
-            return False, False
-        try:
-            v = int(cond.get("value"))
-        except (TypeError, ValueError):
-            return False, False
-        if kind == "level_eq":
-            return (int(cur) == v), False
-        if kind == "level_gte":
-            return (int(cur) >= v), False
-        if kind == "level_lte":
-            return (int(cur) <= v), False
-
-    if kind in ("template_visible", "template_not_visible"):
-        tpl_name = str(cond.get("template", "")).strip()
-        if not tpl_name:
-            return False, (on_missing == "fail_wf")
-        tpl_path = tpl_name if tpl_name.startswith("workflows/") else f"workflows/{tpl_name}"
-        if not tpl_path.lower().endswith((".png", ".jpg", ".bmp")):
-            tpl_path += ".png"
-        # use_prev_screenshot: reuse the workflow's last frame (<= WORKFLOWS_SCREEN_REUSE_AGE_S)
-        # when nothing relevant changed since, e.g. checking several bomb icons in a row.
-        img = _wf_screen(force=not bool(cond.get("use_prev_screenshot", False)))
-        if img is None:
-            return False, (on_missing == "fail_wf")
-        roi = cond.get("roi")
-        roi_t = tuple(int(v) for v in roi) if roi else None
-        thr = float(cond.get("threshold", 0.8))
-        m = find_template(img, tpl_path, roi=roi_t, threshold=thr)
-        found = bool(m.get("found"))
-        if not found and on_missing == "fail_wf":
-            return False, True
-        if kind == "template_visible":
-            return found, False
-        return (not found), False
-
-    # Unknown kind -> False, don't abort
-    return False, False
+    return _eval_condition_ctx(cond, _CondCtx(wf, last_ok, on_missing))
 
 
 def _describe_condition(cond: dict) -> str:
     if not isinstance(cond, dict):
         return "<invalid>"
     k = cond.get("kind", "?")
+    if k in ("all", "any"):
+        children = cond.get("conditions") if isinstance(cond.get("conditions"), list) else []
+        return f"{k}[{', '.join(_describe_condition(c) for c in children)}]"
+    if k == "not":
+        return f"not({_describe_condition(cond.get('condition'))})"
     if k in ("template_visible", "template_not_visible"):
         return f"{k}('{cond.get('template','')}' thr={cond.get('threshold',0.8)})"
     if k in ("level_eq", "level_gte", "level_lte"):
@@ -1579,11 +1750,36 @@ def _stuck_abort(slug, wf, idx, reason):
     """Stuck guard act mode (core/stuck_guard.py): abort before step `idx`
     and close what is open until the mine shows (never blind taps)."""
     _log(f"[WF:{slug}] stuck guard: {reason} -> abort before step {idx}, back to the mine", wf)
+    _run_abort[0] = True
     try:
         screen, tap_, sleep = _game_io()
         stuck_guard.recover(screen, tap_, sleep, log=lambda m: _log_step(m, wf))
     except Exception as exc:
         _log(f"[WF:{slug}] stuck guard recovery failed: {type(exc).__name__}: {exc}", wf)
+
+
+def _max_if_depth() -> int:
+    """Levels of nested if steps (settings.WORKFLOWS_MAX_IF_DEPTH, 1..6)."""
+    try:
+        return max(1, min(6, int(getattr(s, "WORKFLOWS_MAX_IF_DEPTH", 3))))
+    except (TypeError, ValueError):
+        return 3
+
+
+def _take_step_run(step: dict) -> bool:
+    """Count one execution of `step` in the current top-level run; False
+    once its `max_times` is used up (the step is then skipped, not failed).
+    A step runs more than once per run only via repeated call_workflow of
+    the same helper."""
+    limit = step.get("max_times")
+    if limit in (None, ""):
+        return True
+    key = id(step)
+    used = _step_runs.get(key, 0)
+    if used >= int(limit):
+        return False
+    _step_runs[key] = used + 1
+    return True
 
 
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
@@ -1604,11 +1800,17 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             continue
 
         stype = str(step.get("type", "")).strip()
+        if not _take_step_run(step):
+            _log_step(f"[WF:{slug}] step {idx} ({stype}) reached max_times={step.get('max_times')} "
+                      f"this run -> skip", wf)
+            continue
+        continue_on_error = step.get("on_error") == "continue"   # checked with _run_abort below
 
         # ---- If/ElseIf/Else block ----
         if stype == "if":
-            if depth >= 1:
-                _log_step(f"[WF:{slug}] nested 'if' at depth {depth} not allowed (max depth 1) -> skip", wf)
+            max_if = _max_if_depth()
+            if depth >= max_if:
+                _log_step(f"[WF:{slug}] nested 'if' at depth {depth} not allowed (max depth {max_if}) -> skip", wf)
                 continue
             on_missing = str(step.get("on_missing_template", "false")).lower()
             branches = step.get("branches") or []
@@ -1618,6 +1820,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
                 result, abort = _eval_condition(cond or {}, wf, bool(last_ok_ref[0]), on_missing)
                 if abort:
                     _log_step(f"[WF:{slug}] if-step: template missing with on_missing_template='fail_wf' -> abort", wf)
+                    _run_abort[0] = True
                     return "error"
                 if result:
                     label = "if" if bi == 0 else f"elseif#{bi}"
@@ -1637,7 +1840,10 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
 
             if sub:
                 sub_result = _run_step_list(slug, wf, sub, depth + 1, last_ok_ref)
-                if sub_result != "ok":
+                if sub_result == "error" and continue_on_error and not _run_abort[0]:
+                    _log_step(f"[WF:{slug}] step {idx} (if) branch failed, on_error=continue -> next step", wf)
+                    last_ok_ref[0] = False
+                elif sub_result != "ok":
                     return sub_result
 
             sleep_after = float(step.get("sleep_after", 0.0))
@@ -1665,9 +1871,12 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         except Exception as exc:
             stuck_guard.note_step_end(slug, step_key, stype, False)
             _log_step(f"[WF:{slug}] step {idx} ({stype}) failed: {type(exc).__name__}: {exc}", wf)
-            _incident(slug, idx, stype, f"exception {type(exc).__name__}: {exc}")
-            return "error"
-        stuck_guard.note_step_end(slug, step_key, stype, bool(ok))
+            if not continue_on_error or _run_abort[0]:
+                _incident(slug, idx, stype, f"exception {type(exc).__name__}: {exc}")
+                return "error"
+            ok = False
+        else:
+            stuck_guard.note_step_end(slug, step_key, stype, bool(ok))
         if _cancel_evt.is_set() or _stop_evt.is_set():
             return "cancelled"
 
@@ -1676,7 +1885,9 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
         functional_ok = bool(ok) and not _last_click_template_missed
         last_ok_ref[0] = functional_ok
 
-        if not ok:
+        if not ok and continue_on_error and not _run_abort[0]:
+            _log_step(f"[WF:{slug}] step {idx} ({stype}) failed, on_error=continue -> next step", wf)
+        elif not ok:
             _log_step(f"[WF:{slug}] step {idx} ({stype}) reported failure -> abort", wf)
             _incident(slug, idx, stype, "step reported failure -> abort")
             return "error"
@@ -1726,6 +1937,8 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
         state.workflows_running = slug
     top_level = not _call_stack
     if top_level:
+        _step_runs.clear()
+        _run_abort[0] = False
         stuck_guard.run_started(slug)
     result = "error"
 

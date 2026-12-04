@@ -413,7 +413,7 @@ Pitfalls:
 - Workflows reload at execution boundaries (WebUI Reload or command
   `reload_cfg`); general settings and new templates loaded by features need a
   process restart.
-- Workflow `if` steps cannot be nested; use a helper workflow via `call_workflow` (max depth 5).
+- Workflow `if` steps nest up to `WORKFLOWS_MAX_IF_DEPTH` levels (default 3, experiment branch `exp/workflow-engine`; deployed `saturn-autoplay` still allows one level). Deeper logic: a helper workflow via `call_workflow` (max depth 5).
 - General settings and code changes need a process restart; on 2026-11-23 a
   correct Freebies setting had no effect for an hour because the bot ran since
   before the change. Compare the last `[STARTUP]` log line with the change time.
@@ -424,7 +424,7 @@ Pitfalls:
   `postponed - another feature busy` when timing looks off.
 - An aborted workflow leaves its menu open; every later HUD-based workflow then silently matches nothing (2026-11-24: the Drones menu stayed open after each failed prestige until Smart Craft closed it). Close the menu before a deliberate abort, and let a frequent workflow close leftover menus first.
 - A deliberate abort without nested `if`: an optional click, then `if last_step_failed` -> close menu + a non-optional click on the same missing template.
-- Before `reload_cfg`, validate an edited `user_workflows.json` with `config.config_workflows.load_workflow_definitions()` (it rejected nested `if` blocks that the JSON itself allowed) and dry-run it through the engine with mocked screens (see Verification Methods).
+- Before `reload_cfg`, validate an edited `user_workflows.json` with `config.config_workflows.load_workflow_definitions()` (it rejects `if` blocks nested deeper than `WORKFLOWS_MAX_IF_DEPTH`, combinators with an empty list and conditions nested deeper than 6, which the JSON itself allows) and dry-run it through the engine with mocked screens (see Verification Methods).
 - Settings changed in the WebUI apply only after the next restart: on 2026-11-25 `ITEMS_ENABLED` was saved a minute after a restart and stayed off (`[ITEMS] armed (... enabled=False)`, `use_items: ITEMS_ENABLED is off`).
 - Offline scripts that call Smart Craft readers with the real settings must disable `_debug_dump` (`sc._debug_dump = lambda *a, **k: None`); otherwise they write into `temp/smart_craft_debug/` and rotate the real dumps out (happened 2026-11-24 13:13).
 - Workflow matching is grayscale; a step cannot tell a green toggle from a red one (a 1x/5x button matched both states at 0.95+).
@@ -698,6 +698,67 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
   after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
+
+## Workflow engine (branch `exp/workflow-engine`, 2026-12-05, not deployed)
+
+Experiment on top of `saturn-autoplay`; the live bot does not run it.
+
+- **Condition registry.** Each condition kind is a function registered with
+  `@condition("kind", ...)` in `features/workflows.py`; it gets
+  `(cond, kind, ctx)` (`ctx.wf`, `ctx.last_ok`, `ctx.on_missing`,
+  `ctx.depth`) and returns `(result, abort)`. The former if-chain moved into
+  these functions unchanged. `config/validation.py` keeps the list of leaf
+  kinds (`CONDITION_LEAF_KINDS`; validation must not import the engine) and
+  `tests/test_workflow_engine.py` checks both lists are equal. Adding a kind:
+  register it, add it to `CONDITION_LEAF_KINDS`, add it to the editor's
+  `CONDITION_KINDS` (field editors only where it takes parameters).
+- **Combinators.** `{"kind":"all","conditions":[...]}`,
+  `{"kind":"any","conditions":[...]}`, `{"kind":"not","condition":{...}}`,
+  nested up to 6 levels (`MAX_CONDITION_DEPTH` in both files). Children run in
+  order and stop early (all at the first false, any at the first true). An
+  abort request (template miss with `on_missing_template: "fail_wf"`) from any
+  child aborts at once, also under `not`. Validation rejects empty lists, a
+  `not` without one object, unknown keys on a combinator, and runs the leaf
+  checks (template path, level value) on every enabled leaf.
+- **Merged kinds as combinators.** New leaf `delve_on` (Deep Delve live,
+  without the floor-hold part). `delve_active` equals
+  `all[delve_on, floor_free]` and `floor_free` equals
+  `not(any[star_floor_active, target_farming])`; the tests check every input
+  combination and that `delve_on` (which keeps a hysteresis) is called as
+  often as before. The old kinds stay for saved workflows. Put a stateful
+  kind first in `all`/`any` when it must be evaluated on every check.
+- **Nested `if`.** Up to `WORKFLOWS_MAX_IF_DEPTH` levels (settings section
+  `workflows`, 1-6, default 3, WebUI Settings; restart). A deeper `if` is
+  rejected on save/load and skipped with a log line at runtime. Nesting adds
+  nothing new for safety: the run holds the action lock for its whole
+  duration, every step list checks cancellation before each step, and a
+  failure deep inside returns `error` through every level.
+- **`wait_stable` step** (MaaFramework's pre/post_wait_freezes): fresh frames
+  in the workflow's own slot (`_wf_screen(force=True)`, never an older frame)
+  every `interval_s` (0.2); stable when the mean absolute grey difference in
+  `roi` (blank = full screen) stays below `threshold` (2.0) for `stable_s`
+  (0.5); gives up after `timeout_s` (5). A timeout fails the step only with
+  `required: true`. A failed capture restarts the stable window. Untested in
+  game: thresholds for animated screens (sparkles, moving ores on the mine)
+  are not measured, so use an ROI over the menu being waited for.
+- **`max_times` and `on_error` on every step** (including `if` blocks).
+  `max_times` caps executions per top-level run, keyed on the step object;
+  the engine has no loops, so this only matters when the same helper is
+  called repeatedly with `call_workflow`. A capped step is skipped, not
+  failed. `on_error: "continue"` logs a failure (false result or exception;
+  for an `if` block, an error inside its branch) and goes on with
+  `last_step_failed` true; no incident bundle is written. Cancellation, a
+  stuck guard abort and an `on_missing_template: "fail_wf"` miss still end
+  the whole top-level run, also from inside a `continue` block or a helper
+  called by a `continue` step (`_run_abort`, reset per top-level run).
+- **Editor.** Condition kinds All/Any/Not edit their children as JSON (the
+  combinator's `conditions` list or `condition` object); invalid JSON keeps
+  the saved value and blocks Save with a toast. Switching the kind wraps the
+  current condition (leaf -> All gives `all[leaf]`). The editor offers `if`
+  up to the configured depth (read from `/api/config/settings`), drag and drop
+  checks the depth of the dragged block, and every step shows Max Times / Run
+  and On Error (blank values are not saved). Tests:
+  `tests/test_dashboard_workflow_conditions.cjs`.
 
 ## Morning report (branch `exp/morning-report`, 2026-12-05, not deployed)
 

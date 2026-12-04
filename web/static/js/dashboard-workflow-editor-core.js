@@ -22,6 +22,11 @@
 
 const WFE_HIDE_INACTIVE_KEY = 'wfe.hideInactive';
 const WFE_IF_COLLAPSED_KEY = 'wfe.ifCollapsed';
+/* Levels of nested if blocks (settings WORKFLOWS_MAX_IF_DEPTH, loaded with the
+   workflows; the server validates the same limit on save). */
+let wfeMaxIfDepth = 3;
+/* Set by collectWorkflows when a combinator's JSON does not parse; Save refuses. */
+let wfeCondJsonError = '';
 let wfeData = {}, wfeTpls = [], wfeHideInactive = (()=>{
   try { return localStorage.getItem(WFE_HIDE_INACTIVE_KEY) === '1'; } catch(e) { return false; }
 })();
@@ -34,6 +39,7 @@ const STEP_TYPES = [
   {value:'click_template',  label:'Click Template'},
   {value:'click_rotating',  label:'Click Rotating Template'},
   {value:'wait',            label:'Wait (Sleep)'},
+  {value:'wait_stable',     label:'Wait Until Stable (screen stops changing)'},
   {value:'defer',           label:'Defer Next Run'},
   {value:'read_number',     label:'Read Number (store / compare)'},
   {value:'use_items',       label:'Use Items (item bag)'},
@@ -120,6 +126,15 @@ const STEP_FIELDS = {
   ],
   'wait': [
     {k:'seconds',             label:'Seconds',                        type:'num', step:0.1},
+  ],
+  'wait_stable': [
+    {k:'roi',                 label:'ROI (blank = full screen)',      type:'roi'},
+    {k:'threshold',           label:'Threshold (mean grey diff)',     type:'num', step:0.1, hint:'Frames count as unchanged when the mean absolute grey difference in the ROI is below this (0-255, blank = 2.0).'},
+    {k:'stable_s',            label:'Stable For (s)',                 type:'num', step:0.1, hint:'How long the ROI must stay unchanged (blank = 0.5).'},
+    {k:'timeout_s',           label:'Timeout (s)',                    type:'num', step:0.5, hint:'Give up after this many seconds (blank = 5).'},
+    {k:'interval_s',          label:'Frame Interval (s)',             type:'num', step:0.05, hint:'Pause between fresh captures (blank = 0.2).'},
+    {k:'required',            label:'Required',                       type:'bool', hint:'Yes: a timeout fails the step (and the workflow unless On Error = continue). No: the workflow continues after the timeout.'},
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'read_number': [
     {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
@@ -297,6 +312,17 @@ const CONDITION_KINDS = [
   {value:'bomb_count_gt',        label:'Bomb charges > value (panel open)'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
   {value:'delve_active',         label:'Deep Delve on, Plenty/Transmuter past the excess count, no floor hold'},
+  {value:'delve_on',             label:'Deep Delve on, Plenty/Transmuter past the excess count'},
+  {value:'all',                  label:'ALL of (combinator, JSON)', combinator:true},
+  {value:'any',                  label:'ANY of (combinator, JSON)', combinator:true},
+  {value:'not',                  label:'NOT (combinator, JSON)',    combinator:true},
+];
+const CONDITION_COMBINATORS = ['all','any','not'];
+
+/* Fields every step (including if blocks) may carry. */
+const STEP_COMMON_FIELDS = [
+  {k:'max_times', label:'Max Times / Run', type:'num', step:1, hint:'Run this step at most N times per top-level run (counts repeated Call Workflow of the same helper). Blank = no limit. A capped step is skipped, not failed.'},
+  {k:'on_error',  label:'On Error',        type:'select', options:['','continue','abort'], blankLabel:'(abort)', hint:'continue: a failure of this step (or of a step inside this If block) is logged and the workflow goes on; Last step FAILED becomes true. abort (default): the workflow stops.'},
 ];
 
 /* ============ LOAD ============ */
@@ -304,7 +330,10 @@ function loadWorkflows(){
   Promise.all([
     fetch('/api/config/workflows/full').then(r=>r.json()),
     fetch('/api/config/templates').then(r=>r.json()),
-  ]).then(([wf,tpls])=>{
+    fetch('/api/config/settings').then(r=>r.json()).catch(()=>null),
+  ]).then(([wf,tpls,cfg])=>{
+    const depth = parseInt(cfg && cfg.workflows && cfg.workflows.WORKFLOWS_MAX_IF_DEPTH);
+    if(depth >= 1 && depth <= 6) wfeMaxIfDepth = depth;
     wfeData = (wf && typeof wf === 'object' && !wf.error) ? wf : {};
     wfeTpls = Array.isArray(tpls) ? tpls : [];
     renderWorkflowEditor();
@@ -364,12 +393,27 @@ function _walkParent(wf, path){
   return [cur, lastIdx];
 }
 
+/* Number of if blocks enclosing the step (or container) at `path`. */
 function _pathDepth(path){
-  const s = String(path);
-  let d = 0;
-  if(/\.branches\.\d+\.steps\./.test('.'+s+'.')) d++;
-  if(/\.else_steps\./.test('.'+s+'.')) d++;
-  return d;
+  const s = '.'+String(path)+'.';
+  return (s.match(/\.branches\.\d+\.steps\./g)||[]).length
+       + (s.match(/\.else_steps\./g)||[]).length;
+}
+
+/* Levels of if blocks inside `step` including itself (0 for a regular step). */
+function _ifHeight(step){
+  if(!step || step.type !== 'if') return 0;
+  let inner = 0;
+  const lists = (Array.isArray(step.branches) ? step.branches : []).map(b=>(b && b.steps) || []);
+  if(Array.isArray(step.else_steps)) lists.push(step.else_steps);
+  lists.forEach(list=>(Array.isArray(list) ? list : []).forEach(s=>{ inner = Math.max(inner, _ifHeight(s)); }));
+  return 1 + inner;
+}
+
+/* Would placing `step` into a container at if-depth `depth` exceed the limit? */
+function _ifTooDeep(step, depth){
+  const height = _ifHeight(step);
+  return height > 0 && depth + height > wfeMaxIfDepth;
 }
 
 /* Used by collect + condition kind change (resolves any dot-path starting at wf.steps). */
@@ -390,6 +434,7 @@ function _resolveFromSteps(wf, path){
 
 /* ============ COLLECT ============ */
 function collectWorkflows(){
+  wfeCondJsonError = '';
   document.querySelectorAll('.wfe-wf-body').forEach(body=>{
     const slug = body.dataset.wfkey;
     if(!wfeData[slug]) return;
@@ -444,10 +489,31 @@ function collectWorkflows(){
         else if(ft==='roi') v = v.trim()==='' ? [] : v.split(',').map(s=>Number(s.trim()));
         condObj[k] = v;
       });
+      /* all/any/not: children edited as JSON (conditions list / condition object) */
+      condBox.querySelectorAll('[data-cond-json]').forEach(el=>{
+        const key = el.dataset.condJson;
+        const err = _applyCondJson(condObj, key, el.value);
+        if(err && !wfeCondJsonError) wfeCondJsonError = `${slug} ${condPath}: ${err}`;
+      });
     });
   });
   _wfeStripNullSteps(wfeData);
   return wfeData;
+}
+
+/* Parse a combinator's JSON children into condObj[key]; returns an error
+   message (condObj unchanged) or ''. */
+function _applyCondJson(condObj, key, text){
+  let v;
+  try { v = JSON.parse(text); } catch(e){ return 'invalid JSON ('+e.message+')'; }
+  if(key === 'conditions'){
+    if(!Array.isArray(v) || !v.length || v.some(c=>!c || typeof c !== 'object' || Array.isArray(c)))
+      return 'expected a nonempty JSON list of condition objects';
+  } else if(!v || typeof v !== 'object' || Array.isArray(v)){
+    return 'expected one JSON condition object';
+  }
+  condObj[key] = v;
+  return '';
 }
 
 function _wfeStripNullSteps(data){
@@ -458,6 +524,9 @@ function _wfeStripNullSteps(data){
       if(!st || typeof st !== 'object' || Array.isArray(st)){
         arr.splice(i,1); continue;
       }
+      /* Optional common fields: drop blanks so untouched steps keep their shape. */
+      if(st.max_times === null || st.max_times === '') delete st.max_times;
+      if(st.on_error === '' || st.on_error === null) delete st.on_error;
       if(st.type === 'if'){
         (st.branches||[]).forEach(br=>{ if(br && typeof br==='object') cleanList(br.steps); });
         if(Array.isArray(st.else_steps)) cleanList(st.else_steps);
@@ -473,6 +542,10 @@ function _wfeStripNullSteps(data){
 /* ============ SAVE ============ */
 function saveWorkflows(){
   const data = collectWorkflows();
+  if(wfeCondJsonError){
+    showToast('Not saved: condition '+wfeCondJsonError, true);
+    return;
+  }
   fetch('/api/config/workflows/full',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
