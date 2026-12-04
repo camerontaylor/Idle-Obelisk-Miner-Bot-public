@@ -12,7 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
-### Grainbow: a Founders crate on floor 40 is not a rainbow floor (branch `fix/grainbow-floor40`, not deployed)
+### Star floors: back to contract chasing when no Auto-catch buff
+
+- Owner 2026-12-05: "Switch back to contract chasing (when no star buff)".
+  `floor_manager`'s `star_floor` step goes from `after_world1` (follow the
+  World 1 star floors for the rest of the run) back to `buff_only`: park on a
+  star floor (`prefer_floors` 19-24 or the vein zone a gild is short of, else
+  the deepest >= 19) only while the Auto-catch buff runs; without the buff the
+  star-floor hold drops, so floor Auto and the Deep Delve contract floor jumps
+  (`delve_active` = delve on and no floor hold) move freely.
+- Verified: Python and node suites; live log after deploy. Not verified yet:
+  a contract jump following a buff end in the live run.
+
+### Grainbow: a Founders crate on floor 40 is not a rainbow floor (branch `fix/grainbow-floor40`, deployed)
 - Problem: about 120 floor-40 Grainbow runs were "cleared by Plenty" in
   4-5 s, but two (05:05:37 and 08:44:28) timed out after 63 s with 69 holds
   and set the pause mode off for 180 s; 08:42:23 also needed 39 s of
@@ -32,7 +44,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   running, snow and burst fixtures still read as rainbow; 857 Python tests
   OK, 46 JavaScript tests pass. Not verified live.
 
-### Freebies: passive shop-button gauge watcher instead of 15-min Store visits (branch `fix/freebie-passive`, not deployed)
+### Freebies: passive shop-button gauge watcher instead of 15-min Store visits (branch `fix/freebie-passive`, deployed)
 - Owner 2026-12-05: replacing the passive bottom-right indicator with a
   15-min Store visit (`d5d420f`) was a regression; "where there is passive
   indication on the main page we have the ideal case of a watch that
@@ -71,7 +83,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   Unverified live: the watcher on the Stars host (needs a restart), the
   sale-shortcut look of the button (would read as unreadable or red).
 
-### Event snowflakes beside the field, no rainbow taps on the player (branch `fix/event-flakes-wide`, not deployed)
+### Event snowflakes beside the field, no rainbow taps on the player (branch `fix/event-flakes-wide`, deployed)
 - Problem (owner 09:13): flakes also fall outside the Fight field
   (`eventflake_20261205_091332_1`: purple flake at (840, 693)), but the
   search only covered the field. Live after `fix/event-flakes`, two

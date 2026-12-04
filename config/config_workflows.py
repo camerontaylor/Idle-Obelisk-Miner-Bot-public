@@ -358,7 +358,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Clear World 1, then follow the World 1 star floors for the rest of the run (Virtual zone 19-24 first, else the deepest); from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,
@@ -370,10 +370,11 @@ WORKFLOWS = {
         'name': 'Floors: star floor + auto-fire bomb',
         'order': 9,
         'steps': [
-            # owner 2026-12-04 22:10: star chasing - after World 1 follow the star
-            # floors for the rest of the run, the Virtual zone (19-24, its veins
-            # for Gild 3) first, else the deepest (was buff_only for progression)
-            {'type': 'star_floor', 'mode': 'after_world1', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
+            # owner 2026-12-05: back to contract chasing - park on a star floor
+            # (Virtual zone 19-24 first, else the deepest) only while the
+            # Auto-catch buff runs; without it floor Auto and the contract floor
+            # jumps move freely (2026-12-04 22:10 to 2026-12-05: after_world1)
+            {'type': 'star_floor', 'mode': 'buff_only', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
             # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
             # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
