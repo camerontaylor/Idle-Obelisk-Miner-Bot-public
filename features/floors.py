@@ -380,6 +380,8 @@ def grainbow_hunting(floor=None):
         return False
     if time.time() < getattr(state, "grainbow_release_until", 0.0):
         return False
+    if time.time() < getattr(state, "floor_hold_until", 0.0):
+        return True   # just jumped to a contract floor: the tracker can miss that banner (20:50)
     floor = current_floor() if floor is None else floor
     return floor is not None and floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
 
@@ -425,8 +427,8 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     started = time.time()
     frozen_px = int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150))
     paused, motion = _paused_rainbow_now(screen, sleep, frozen_px)
-    if not paused:
-        return f"not a paused rainbow floor (motion {motion})"
+    if motion is None:   # rainbow in all three frames (motion is only logged: snow, lootbugs)
+        return "no rainbow floor on screen"
     floor = current_floor()
     img = screen()
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
@@ -505,6 +507,11 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
+    if want == "off":
+        from features import catcher
+        if catcher.rainbow_burst(img)[0]:
+            log("[GRAINBOW] rainbow floor on screen -> pause mode left on for the Grainbow run")
+            return
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
     log(f"[GRAINBOW] drone pause mode {mode} -> {want} ({'grainbow hunting' if hunting else 'not hunting'})"
         + ("" if ok else " NOT confirmed"))

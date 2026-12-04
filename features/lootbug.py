@@ -387,6 +387,16 @@ def _acquire_when_seen(lock) -> str:
     return ""
 
 
+def _grainbow_floor() -> bool:
+    """Grainbow hunting and the Stars worker's last frames show a rainbow
+    floor (owner 2026-12-04: a lootbug tap ended a paused floor)."""
+    try:
+        from features import catcher, floors
+        return floors.grainbow_hunting() and catcher.rainbow_lasting() > 0
+    except Exception:
+        return False
+
+
 def _try_run_with_lock() -> str:
     """Look for a lootbug without the action lock; take the lock (waiting for
     it if needed) only when one is visible, then run a cycle.
@@ -421,6 +431,10 @@ def _try_run_with_lock() -> str:
         _log(f"[LOOTBUG] no lootbug present (best_score={m['score']:.3f} thr={thr} tpl={m.get('template')})",
              "LOOTBUG_LOG_LEVEL_DETECT")
         return "ok"
+    if _grainbow_floor():
+        _log("[LOOTBUG] rainbow floor while Grainbow hunting -> waiting (a tap ends the drone pause)",
+             "LOOTBUG_LOG_LEVEL_BUSY")
+        return "busy"
     taken = _acquire_when_seen(lock)
     if not taken:
         return "busy"

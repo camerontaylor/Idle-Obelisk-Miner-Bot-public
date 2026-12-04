@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow detection: persistence instead of stillness; guards (21:05)
+- Owner: detection failed on floor 59 (animated snow) and after something
+  moved it (the freebie bug). Log 20:49-20:51: floor 59 paused and rainbow
+  but snowflakes moved 4260 px (threshold 150); then a contract jump to
+  floor 5 went unseen by the tracker (still 63), so the floor manager saw
+  "not hunting" and switched the pause mode off (20:50:46); the lootbug was
+  tapped at 20:50:48. The "Drones Paused on Rainbow Floors" label is the
+  mode button's caption, shown whenever a mode is set: not a pause sign.
+- Trigger: frozen (as before) OR a rainbow that stays 4 s on a hunting floor
+  (cheap floors clear in about 1 s while the drones run). The workflow
+  re-check now needs rainbow on 3 fresh frames (motion only logged). A
+  false trigger only marks a rainbow floor.
+- Guards: the pause mode is never switched off while a rainbow shows; the
+  2 min contract-floor hold counts as hunting; the lootbug waits while a
+  rainbow floor shows during hunting; star taps wait while a rainbow shows.
+- Tests: snow fixture (tests/data/grainbow/snow_*), persistence trigger,
+  hold gate, mode guard, no-rainbow case. 603 Python tests pass.
+
 ### Grainbow: Transmuter on auto-fire while hunting with an excess stock (20:55)
 - First live instance 20:44:37: rainbow floor 39 frozen (0 px), queued and
   started at once, "cleared by Plenty in 4.0s, 0 hold(s)".
