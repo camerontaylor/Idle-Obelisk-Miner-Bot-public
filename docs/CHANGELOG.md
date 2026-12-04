@@ -52,17 +52,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Unverified: nothing ran live. Not deployed, not merged into
   `saturn-autoplay`.
 
-## 2026-12-05
+## 2026-12-04
 
-### Flight recorder and watchers merged into saturn-autoplay (01:00)
+### Flight recorder and watchers merged into saturn-autoplay (23:47)
 - `exp/watchers` (f39f903) fast-forwarded and deployed after a Fable MERGE
   review; `exp/flight-recorder` (7dee0d4) merged after a Fable MERGE
   re-review and deployed with `FLIGHT_RECORDER_ENABLED` switched on in the
   local settings (see the entries below for both designs).
 
-## 2026-12-04
-
-### Two guess/rainbow bugs found by the shadow arbiter (00:15)
+### Two guess/rainbow bugs found by the shadow arbiter (23:40)
 - The shadow arbiter port (experiment branch exp/arbiter) disagreed with
   legacy in two places, both against owner rules:
   1. The Exp Bomb tiers still used a guessed floor below 60 (parked star
