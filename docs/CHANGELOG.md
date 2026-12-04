@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Incident -> test tool (experiment branch `exp/incident-tests`, not deployed)
+- Problem: an incident bundle was only evidence; the fix had no regression
+  test built from it.
+- Change: `tools/incident_to_test.py` builds a test (case data, golden,
+  `tests/test_incident_<name>.py`) from a bundle for a function or a
+  workflow, with `--bless` to accept intended changes. First case: the Deep
+  Delve menu retry (`tests/data/incidents/deep_delve_menu_retry`).
+- Verified: unit suite OK and node tests fail 0; a sabotaged golden fails with
+  the re-bless hint. Not verified: other bundles/targets (functions with
+  several capture calls per frame), recorder bundles from other hosts.
+
 ### Incident viewer (experiment branch, not deployed)
 - Problem: flight-recorder bundles could only be read by hand from
   `temp/incidents/`.

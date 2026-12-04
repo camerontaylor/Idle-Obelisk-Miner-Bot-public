@@ -645,6 +645,42 @@ ok-script (frame-source testing); written from scratch.
   so set or mock what it depends on; jittered `core.tapper` taps are not
   deterministic (use the replay's own `tap`).
 
+## Incident -> test (experiment, branch `exp/incident-tests`, 2026-12-05)
+
+`tools/incident_to_test.py <bundle_dir> <target> [--slot wf_scr] [--name NAME] [--frames N] [--loop-last]`
+turns a flight-recorder bundle into a regression test (see "Flight recorder &
+replay"). `target` is `module:function` (called with the replay's `screen,
+tap, sleep, log`) or `workflow:<slug>` (the workflow from
+`config/config_workflows.py` through `features.workflows._run_workflow`;
+`_interruptible_sleep` and the clock are virtual, `is_game_running` is true,
+tap jitter is 0, `bot_log` is captured).
+
+- Writes `tests/data/incidents/<name>/`: `case.json` (target, frames with
+  capture times, scalar `config.app_state` fields from the bundle's
+  `state.json`, applied only to attributes that exist and are plain values),
+  `frames/fNN.png` (copied unmodified: template matching is pixel-exact, so no
+  crop or rescale; over 3 MB in total prints a warning) and `golden.json`
+  (result, taps, frames used, virtual seconds, and for a workflow its `[WF`
+  log lines with match scores masked), plus `tests/test_incident_<name>.py`.
+- Frame choice: a workflow target keeps the slot's frames captured since the
+  last `[WF:<slug>] starting` log line (the failed run), at most the last N;
+  a function target the last N (10). `--loop-last` repeats the last frame
+  when the frames run out, so a code path that goes beyond the bundle (a
+  retry) sees the screen as it ended.
+- The test replays the case and compares with the golden. A difference means
+  behaviour changed: if intended, `python tools/incident_to_test.py --bless
+  <name>` and review the `golden.json` diff.
+- git ignores `*.json` and `*_scr.*`: add with `git add -f tests/data/incidents/<name>`.
+- First case: `deep_delve_menu_retry` from bundle
+  `20261205_010408563_auto_wf_contracts_delve_step3_click_template` (the main
+  menu tap after a Grainbow run was dropped; Contracts tile not found) against
+  the code with the retry branch: the golden shows `main_menu_tpl` tapped
+  twice (450, 1508), then the second Contracts tile miss aborting the run
+  (`error`), because the bundle holds no frame where the menu opened. 3
+  frames, 440 KB.
+- Limits: only the case's slot is served; state the code reads that is not a
+  scalar in `state.json` stays live; `time.monotonic` is not virtual.
+
 ## Arbiter experiment (shadow mode, branch `exp/arbiter`, 2026-12-04)
 
 Not deployed. Goal: one explainable decision for the contested resources

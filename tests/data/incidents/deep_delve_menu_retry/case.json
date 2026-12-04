@@ -1,0 +1,352 @@
+{
+ "name": "deep_delve_menu_retry",
+ "target": "workflow:contracts_delve",
+ "slot": "wf_scr",
+ "loop_last": true,
+ "source": {
+  "bundle": "20261205_010408563_auto_wf_contracts_delve_step3_click_template",
+  "reason": "wf_contracts_delve_step3_click_template",
+  "detail": "step reported failure -> abort",
+  "workflow_start": 1796393046.113291
+ },
+ "frames": [
+  {
+   "file": "frames/f00.png",
+   "ts": 1796393046.300331
+  },
+  {
+   "file": "frames/f01.png",
+   "ts": 1796393047.292137
+  },
+  {
+   "file": "frames/f02.png",
+   "ts": 1796393048.555565
+  }
+ ],
+ "state": {
+  "automation_paused": false,
+  "current_floor": 25,
+  "current_floor_source": "look?",
+  "current_floor_stale": true,
+  "current_floor_stale_since": 1796393015.263583,
+  "current_floor_ts": 1796392994.4744608,
+  "current_level": 165,
+  "current_level_ts": 1796393010.660706,
+  "detect_floor_checks": {
+   "agree": 5,
+   "approx-wrong": 1
+  },
+  "detect_floor_enabled": true,
+  "detect_floor_last_error": "",
+  "detect_floor_last_match": "pair 25-26 (0.028), next 0.380",
+  "detect_floor_next_check_ts": 1796393056.307175,
+  "detect_floor_profiles": 59,
+  "detect_level_digits_loaded": 10,
+  "detect_level_enabled": true,
+  "detect_level_last_error": "",
+  "detect_level_next_check_ts": 1796393070.6627982,
+  "emulator_last_restart_ts": 0.0,
+  "emulator_last_result": "",
+  "emulator_next_check_ts": 0.0,
+  "emulator_private_gb": 0.0,
+  "emulator_restart_enabled": false,
+  "emulator_restarting": false,
+  "emulator_restarts": 0,
+  "emulator_status": "",
+  "emulator_uptime_s": 0.0,
+  "floor_auto_restored": 1,
+  "floor_banner_unusual": null,
+  "floor_hold_until": 1796390295.630597,
+  "founders_clicked_count": 2,
+  "founders_enabled": true,
+  "founders_followup_pending": false,
+  "founders_last_click_ts": 1796391285.238487,
+  "founders_next_check_ts": 1796394285.433501,
+  "freebies_claimed_count": 4,
+  "freebies_diamonds_total": 20,
+  "freebies_enabled": true,
+  "freebies_last_claim_ts": 1796392781.201215,
+  "freebies_next_check_ts": 1796393682.5844421,
+  "game_running": true,
+  "gem_collected": 0,
+  "gem_cooldown_until": 0.0,
+  "gem_statistics_enabled": true,
+  "ingame_action_lock": "<locked _thread.lock object at 0x10c1d3f50>",
+  "items_chest_batches": 0,
+  "items_last_status": "",
+  "items_relic_batches": 0,
+  "items_used": 0,
+  "lootbug_bonus_count": 5,
+  "lootbug_clicked_count": 5,
+  "lootbug_enabled": true,
+  "lootbug_last_click_ts": 1796392911.217924,
+  "lootbug_next_check_ts": 1796393056.7887769,
+  "notices_clicked_count": 0,
+  "notices_enabled": true,
+  "notices_error": "",
+  "notices_last_scan_ts": 1796392920.91584,
+  "notices_last_score": 0.7348089655318812,
+  "notices_next_check_ts": 1796393232.882811,
+  "notices_status": "No notices found",
+  "screenshot_visible": true,
+  "smart_craft_bars_crafted": 0,
+  "smart_craft_enabled": false,
+  "smart_craft_last_run_ts": 0.0,
+  "smart_craft_last_status": "",
+  "smart_craft_next_check_ts": 0.0,
+  "smart_craft_trip": null,
+  "smart_craft_upgrades_bought": 0,
+  "star_catcher_enabled": true,
+  "star_catcher_last_check_ts": 1796393046.661165,
+  "star_catcher_last_tap_ts": 1796392770.352872,
+  "star_catcher_skipped": 8,
+  "star_catcher_status": "watching",
+  "star_catcher_taps": 34,
+  "star_floor_active": true,
+  "target_floor": null,
+  "target_hold": "",
+  "target_saves_gems": false,
+  "watcher_status": [
+   {
+    "every_s": 0.0,
+    "fired": 0,
+    "hits": 70,
+    "hits_per_hour": 70,
+    "last_error": "",
+    "last_error_ts": 0.0,
+    "last_hit": "[(220, 659)]",
+    "last_hit_ts": 1796392810.155457,
+    "last_run_ts": 1796393046.628763,
+    "name": "super_star_log",
+    "needs_mine": true,
+    "observe_only": false,
+    "runs": 1056,
+    "trigger": ""
+   },
+   {
+    "every_s": 0.0,
+    "fired": 0,
+    "hits": 208,
+    "hits_per_hour": 208,
+    "last_error": "",
+    "last_error_ts": 0.0,
+    "last_hit": "True",
+    "last_hit_ts": 1796393042.602653,
+    "last_run_ts": 1796393046.628763,
+    "name": "rainbow_burst_log",
+    "needs_mine": true,
+    "observe_only": false,
+    "runs": 1056,
+    "trigger": ""
+   },
+   {
+    "every_s": 0.0,
+    "fired": 0,
+    "hits": 4,
+    "hits_per_hour": 4,
+    "last_error": "",
+    "last_error_ts": 0.0,
+    "last_hit": "mode rainbow",
+    "last_hit_ts": 1796390223.737489,
+    "last_run_ts": 1796393046.628763,
+    "name": "drone_pause",
+    "needs_mine": true,
+    "observe_only": false,
+    "runs": 1056,
+    "trigger": ""
+   },
+   {
+    "every_s": 0.0,
+    "fired": 173,
+    "hits": 173,
+    "hits_per_hour": 173,
+    "last_error": "",
+    "last_error_ts": 0.0,
+    "last_hit": "rainbow floor rainbow, motion 12540 px, 22s, pause mode rainbow",
+    "last_hit_ts": 1796393040.626291,
+    "last_run_ts": 1796393046.628763,
+    "name": "grainbow",
+    "needs_mine": true,
+    "observe_only": false,
+    "runs": 1056,
+    "trigger": ""
+   }
+  ],
+  "workflows": {
+   "auto_prestige": {
+    "enabled": false,
+    "hits_day": "2026-12-04",
+    "hits_today": 17,
+    "last_hit": "prestige due",
+    "last_hit_ts": 1796332536.64974,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "bomb_basic_rotation_all": {
+    "enabled": true,
+    "last_run_ts": 1796392973.1817431,
+    "last_status": "ok",
+    "next_due_ts": 1796393615.129864,
+    "run_count": 1
+   },
+   "bomb_gem_chain": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "bomb_rotation_fire": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "bomb_spend_cherry": {
+    "enabled": false,
+    "last_run_ts": 1796391298.053833,
+    "last_status": "error",
+    "next_due_ts": 0.0,
+    "run_count": 0,
+    "trigger_last_outcome": "ran (error)",
+    "trigger_last_ts": 1796391298.053591,
+    "trigger_last_wait_s": 10.4,
+    "trigger_source": "a feature"
+   },
+   "buy_drone_points": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "catch_stars": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "change_drone_one": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "change_drone_two": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "contracts_buy": {
+    "enabled": true,
+    "last_run_ts": 1796392936.103243,
+    "last_status": "ok",
+    "next_due_ts": 1796393248.3833728,
+    "run_count": 9
+   },
+   "contracts_delve": {
+    "enabled": true,
+    "last_run_ts": 1796392954.3240588,
+    "last_status": "ok",
+    "next_due_ts": 1796393034.6322565,
+    "run_count": 29
+   },
+   "craft_and_buy": {
+    "enabled": true,
+    "last_run_ts": 1796392855.3369348,
+    "last_status": "ok",
+    "next_due_ts": 1796393172.2074642,
+    "run_count": 9
+   },
+   "event_collect": {
+    "enabled": true,
+    "last_run_ts": 1796393037.506958,
+    "last_status": "ok",
+    "next_due_ts": 1796393171.8041074,
+    "run_count": 20
+   },
+   "example_use_item": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "floor_manager": {
+    "enabled": true,
+    "hits_day": "2026-12-05",
+    "hits_today": 16,
+    "last_hit": "star floor: moved to floor 27",
+    "last_hit_ts": 1796392982.626501,
+    "last_late_s": 30.7,
+    "last_run_ts": 1796392982.62649,
+    "last_status": "ok",
+    "late_day": "2026-12-05",
+    "late_max_today_s": 31.0,
+    "next_due_ts": 1796393042.626496,
+    "run_count": 42
+   },
+   "grainbow_fire": {
+    "enabled": true,
+    "last_run_ts": 1796393046.0957088,
+    "last_status": "ok",
+    "next_due_ts": 1796393102.8604825,
+    "run_count": 68,
+    "trigger_last_outcome": "ran (ok)",
+    "trigger_last_ts": 1796393046.095412,
+    "trigger_last_wait_s": 5.3,
+    "trigger_source": "stars worker: rainbow floor rainbow, motion 3918 px, 20s, pause mode rainbow"
+   },
+   "level_up_early_game": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "prestige": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "rainbow_floor_bombs": {
+    "enabled": false,
+    "last_run_ts": 0.0,
+    "last_status": "",
+    "next_due_ts": 0.0,
+    "run_count": 0
+   },
+   "target_upgrade": {
+    "enabled": true,
+    "hits_day": "2026-12-04",
+    "hits_today": 51,
+    "last_hit": "bought Gild Statue 3 (VR-Demonite)",
+    "last_hit_ts": 1796385017.09504,
+    "last_late_s": 0.7,
+    "last_run_ts": 1796393009.9293299,
+    "last_status": "ok",
+    "late_day": "2026-12-05",
+    "late_max_today_s": 32.6,
+    "next_due_ts": 1796393069.929334,
+    "run_count": 42
+   }
+  },
+  "workflows_lock": "<unlocked _thread.RLock object owner=0 count=0 at 0x10c1d1480>",
+  "workflows_master_enabled": true,
+  "workflows_reload_error": "",
+  "workflows_reload_status": "idle",
+  "workflows_running": "contracts_delve",
+  "workflows_waiting": {},
+  "workflows_waiting_since": {},
+  "workflows_waiting_urgent": "frozenset()"
+ }
+}
