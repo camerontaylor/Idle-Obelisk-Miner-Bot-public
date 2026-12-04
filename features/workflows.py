@@ -886,9 +886,18 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
     resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
+    try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
+        from features import beliefs
+        params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
+        pre = beliefs.snapshot(step=params)
+    except Exception:
+        pre = None
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    if pre is not None:
+        from features import arbiter
+        arbiter.shadow_check(pre, params, result, lambda m: _log_step(m, wf))
     if str(result).startswith("switched"):
         _note_hit(f"auto-fire {result}")
     return True

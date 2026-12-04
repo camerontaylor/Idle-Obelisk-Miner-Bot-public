@@ -80,6 +80,17 @@
     </div>
   </div>
 
+  <!-- WHY? Arbiter experiment (shadow mode): latest decision, reasons, belief ages -->
+  <div class="card" id="card-why">
+    <div class="card-hdr" onclick="toggleCard('why')">
+      <div class="card-title">&#x2753; Why? <span class="why-sub">arbiter, shadow</span></div>
+      <span class="card-toggle" id="tog-why">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-why">
+      <div id="why-panel" class="why-panel">no decision yet</div>
+    </div>
+  </div>
+
   <!-- WORKFLOWS -->
   <div class="card" id="card-wf">
     <div class="card-hdr" onclick="toggleCard('wf')">
@@ -223,5 +234,6 @@
 <script src="/static/js/dashboard-screenshot.js"></script>
 <script src="/static/js/dashboard-notices.js"></script>
 <script src="/static/js/dashboard-gem-stats.js"></script>
+<script src="/static/js/dashboard-why.js"></script>
 </body>
 </html>

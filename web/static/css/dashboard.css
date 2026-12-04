@@ -519,3 +519,14 @@ header::after{
 @keyframes notice-arrive{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 @media(hover:none){.notice-delete{inset:auto 0 0;height:30px;opacity:1;background:rgba(10,14,22,.85);font-size:.65rem}.notice-media{padding-bottom:30px}}
 @media(prefers-reduced-motion:reduce){.notice-entry,.notice-delete{animation:none;transition:none}}
+/* Why? panel (arbiter experiment, shadow mode) */
+.why-sub{font-size:.6rem;color:var(--text-dim);font-weight:400;margin-left:6px}
+.why-panel{font-size:.68rem;line-height:1.45;color:var(--text)}
+.why-head{display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
+.why-head b{color:var(--text-hi);font-weight:600}
+.why-differs{color:#f59e0b;margin:4px 0}
+.why-because{margin:4px 0 8px 0;padding-left:14px}
+.why-beliefs{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.why-beliefs td{padding:1px 6px 1px 0;border-top:1px solid var(--border);vertical-align:top}
+.why-beliefs .guess{color:#f59e0b}
+.why-beliefs .dim{color:var(--text-dim)}

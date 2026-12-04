@@ -113,6 +113,9 @@ _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
 _last_destruct = {}        # last Mega / Infinity charge counts read
 _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
+# What the last manage_autofire() decided (features/arbiter.py shadow mode
+# compares it with the arbiter). Record only: nothing here reads it back.
+last_trace = {}
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -540,14 +543,17 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
     2026-12-04: never leave a pause mode on unless the bot handles it)."""
     from features import drone_pause
     if hunting is None:
+        last_trace["drone"] = None
         return   # the floor is a guess: leave the pause mode as it is
     want = str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off"
+    last_trace["drone"] = want
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
     if want == "off":
         from features import catcher
         if catcher.rainbow_burst(img)[0]:
+            last_trace["drone"] = None
             log("[GRAINBOW] rainbow floor on screen -> pause mode left on for the Grainbow run")
             return
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
@@ -661,6 +667,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     Also reads the deepest floor (floor panel) until World 1 is cleared and
     records the Exp charge count whenever the bomb panel is open."""
     global _applied, _last_exp_count
+    last_trace.clear()
     img = screen()
     if img is None:
         return "no screenshot"
@@ -693,12 +700,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # bombs or Chain on a shallow floor. Keep what is applied until the
         # floor is read (found by the shadow arbiter, 2026-12-05).
         floor = None
+    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied)
     if panel:
         from features import drone_pause
         deep = (floor >= destruct_floor() if floor is not None else None) if exact else None
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         # Chain: running deep or while hunting (owner: the pause stops it too).
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
+        last_trace.update(chain=chain, hunting=hunting)
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
@@ -725,6 +734,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if farming and getattr(s, "BOMB_FARM_PULSE", False):
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
+        last_trace["autofire"] = "pulse"
         return farm_pulse(screen, tap, sleep, log, farming)
     if farming:
         # Owner 2026-12-04: no pulse; the Transmuter (bars; else Plenty) on
@@ -743,10 +753,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     elif hunting is None and not farming and _applied in ("off", "transmuter") \
             and getattr(state, "workflows", {}).get(GRAINBOW_WORKFLOW, {}).get("enabled"):
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
-    if want is None:
-        return "floor or Exp charges unknown"
     if want == "destruct":
         want = pick_destruct()
+    last_trace["autofire"] = want
+    if want is None:
+        return "floor or Exp charges unknown"
     if panel and _applied not in (None, "pulse"):
         # Trust the screen, not the memory: auto-fire switched off or to another
         # bomb by hand (or a test) left _applied claiming Mega (2026-12-04 19:06).

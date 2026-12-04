@@ -1,0 +1,64 @@
+/* ============================================================
+   Why? panel - arbiter experiment (features/arbiter.py, shadow mode).
+   Polls /api/arbiter while the card is open: the latest decision for the
+   floor, the auto-fire slot, Chain and the drone pause, the reasons
+   ("because" lines), any disagreement with the legacy code, and the age
+   and source of every belief it used. Read-only.
+   ============================================================ */
+const WHY_POLL_MS = 15000;
+
+function _whyAge(s) {
+  if (s === null || s === undefined) return '-';
+  if (s < 90) return `${Math.round(s)}s`;
+  if (s < 5400) return `${Math.round(s / 60)}m`;
+  return `${(s / 3600).toFixed(1)}h`;
+}
+
+function _whyVal(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function renderWhy(data) {
+  const el = document.getElementById('why-panel');
+  if (!el) return;
+  if (!data || data.error) {
+    el.textContent = data && data.error ? `error: ${data.error}` : 'no decision yet';
+    return;
+  }
+  const d = data.decision || {};
+  const head = [
+    ['floor', `${_whyVal(d.floor)}${d.floor_exact ? '' : ' (guess)'}`],
+    ['owner', d.floor_owner], ['want floor', _whyVal(d.desired_floor)], ['guard', d.floor_guard],
+    ['auto-fire', _whyVal(d.autofire)], ['Chain', _whyVal(d.chain)], ['drone pause', _whyVal(d.drone_mode)],
+  ].map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join('');
+  const when = `${esc(data.time || '')} · ${esc(data.stage || '')}`
+    + (data.age_s !== undefined ? ` · ${esc(_whyAge(data.age_s))} ago` : '');
+  const differs = (data.differs || []).length
+    ? `<div class="why-differs">shadow differs: ${(data.differs || []).map(esc).join('; ')}</div>` : '';
+  const notes = (data.notes || []).length
+    ? `<div class="dim">${(data.notes || []).map(esc).join('; ')}</div>` : '';
+  const because = `<ul class="why-because">${(d.because || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul>`;
+  const rows = Object.entries(data.beliefs || {}).map(([k, b]) =>
+    `<tr><td>${esc(k)}</td><td class="${b.exact ? '' : 'guess'}">${esc(_whyVal(b.value))}</td>`
+    + `<td class="dim">${esc(_whyAge(b.age_s))}</td><td class="dim">${esc(b.source)}</td></tr>`).join('');
+  el.innerHTML = `<div class="why-head">${head}</div><div class="dim">${when}</div>${differs}${notes}`
+    + because + `<table class="why-beliefs"><tbody>${rows}</tbody></table>`;
+}
+
+function refreshWhy(force) {
+  const body = document.getElementById('body-why');
+  if (!force && (!body || body.classList.contains('collapsed') || document.hidden)) return;
+  fetch('/api/arbiter', {cache: 'no-store'})
+    .then(r => r.json())
+    .then(renderWhy)
+    .catch(err => renderWhy({error: String(err)}));
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  const hdr = document.querySelector('#card-why .card-hdr');
+  if (hdr) hdr.addEventListener('click', () => setTimeout(() => refreshWhy(false), 0));
+  refreshWhy(false);
+  setInterval(() => refreshWhy(false), WHY_POLL_MS);
+});

@@ -93,6 +93,17 @@ def api_state():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/arbiter")
+def api_arbiter():
+    """Arbiter experiment (shadow mode): the latest decision, its reasons and
+    the belief ages (features/arbiter.py). Read-only."""
+    try:
+        from features import arbiter
+        return jsonify(arbiter.latest())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 @app.route("/api/command", methods=["POST"])
 def api_command():
     cmd = request.json.get("cmd", "")

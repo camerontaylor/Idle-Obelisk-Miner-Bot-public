@@ -97,6 +97,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   bundles; startup and first-full-ring coverage log lines. Verified: 16
   tests in `tests/test_replay.py`, full suite 632 OK.
 
+### Arbiter experiment, shadow mode (experiment branch `exp/arbiter`, not deployed)
+- Problem (Fable architecture review): the floor, the auto-fire slot, the
+  drone pause mode and the Chain toggle are decided by if-chains over private
+  module memory and undeclared `state` flags; diagnosis is log archaeology.
+- Change: `features/beliefs.py` (typed Belief(value, source, ts, exact)
+  snapshot of the existing sources, read-only), `features/arbiter.py` (pure
+  `decide(beliefs, intents, now)` porting the current policy, explicit floor
+  priorities target > Grainbow hold > contract hold > star > floor Auto,
+  time-boxed intents, owner rule "guessed floor: only safer actions" by
+  construction), a shadow hook after the `exp_autofire` step (journal
+  `temp/decisions.jsonl`, rotated at 5 MB, 2 kept; `[ARBITER] shadow differs:`
+  only on disagreement), `GET /api/arbiter` and a "Why?" dashboard card.
+  `floors.manage_autofire` records its decision in `floors.last_trace`
+  (record only). No behaviour change.
+- Verified: `tests/test_arbiter.py` (table of the test_autoplay /
+  test_targets / test_drone_pause scenarios, a 21k-case parity grid against
+  `floors.wanted_bomb`, helper parity, journal rotation, shadow logging);
+  full Python suite and the JavaScript tests.
+- Unverified: never run live; the disagreement rate on saturn is unknown.
+
 ### Destructive bombs and Chain only on a read floor (23:35)
 - Found by the Fable architecture review: `manage_autofire` used
   `current_floor()`, which falls back to the deepest floor reached. After an
