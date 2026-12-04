@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Star taps go out on rainbow floors (22:40)
+- Owner: star taps should not wait while a rainbow shows; they do not
+  interfere with Grainbow. `star_catcher.check_once` still runs
+  `grainbow_check` (queues the run on a paused rainbow floor) but no longer
+  returns before tapping. The lootbug still waits on such floors.
+  Verified: unit tests. Unverified live: that a star tap never ends a
+  drone pause before the Grainbow run.
+
 ### Grainbow: act on the first rainbow check (22:25)
 - Owner: if a lasting rainbow can be detected, a rainbow can; with the pause
   mode set, act at once. The Stars worker now queues the run on the first

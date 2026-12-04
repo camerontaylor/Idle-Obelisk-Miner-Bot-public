@@ -123,10 +123,11 @@ def check_once() -> str:
         drone_pause.watch(img, lambda: floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
     except Exception as exc:  # a logger must never stop the gold catcher
         _log(f"[STARS] super-star logger error: {type(exc).__name__}: {exc}", "FULL")
-    if grainbow_check():
-        return "paused rainbow floor: no star taps (a tap ends the pause)"
+    # Owner 2026-12-04 22:40: star taps go out on rainbow floors too; they
+    # do not disturb the Grainbow run.
+    rainbow = grainbow_check()
     if not targets:
-        return "watching"
+        return "rainbow floor: Grainbow queued" if rainbow else "watching"
     if _blocked():  # paused or switched off while the frames were taken
         return _blocked()
     settle = float(getattr(s, "STAR_CATCHER_SETTLE_S", 0.6))
