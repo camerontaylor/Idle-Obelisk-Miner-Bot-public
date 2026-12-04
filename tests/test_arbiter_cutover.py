@@ -9,9 +9,10 @@ journaled as the reverse shadow.
   original test mocks a legacy policy function (wanted_bomb, pick_destruct),
   the scenario gives the real inputs that mock stood for (charge counts),
   because the arbiter does not call those wrappers.
-- Divergence: stale counts, the slot read after a restart and memory against
-  the screen on a guessed floor: the arbiter's choice is actuated and the
-  legacy choice is journaled ("[ARBITER] legacy would differ").
+- Divergence: stale counts: the arbiter's choice is actuated and the legacy
+  choice is journaled ("[ARBITER] legacy would differ"). The slot read after
+  a restart and memory against the screen on a guessed floor diverged too
+  until fix/legacy-guess-slot (legacy reads the slot first); they now agree.
 - Guard rails: an arbiter exception or no choice falls back to legacy for
   that check, logged at most every 10 minutes.
 """
@@ -181,60 +182,72 @@ class EquivalenceTest(_Run, unittest.TestCase):
         self.assertEqual(ns, {"ARBITER_AUTOFIRE": "on"})
 
 
-class DivergenceTest(_Run, unittest.TestCase):
-    def test_restart_slot_seeds_the_choice(self):
-        """After a restart (no memory) the slot shows Mega: legacy picks
-        Infinity (more charges) and switches, the arbiter keeps Mega."""
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
-        taps, result, _, _ = self.check(sc, "off")
-        self.assertIn(floors.AF_BOMBS["infinity"], taps)
-        logs = []
-        taps, result, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
-        self.assertEqual(taps, [])
-        self.assertEqual(result, "mega already on auto-fire")
-        self.assertEqual(floors._applied, "mega")
-        self.assertEqual(rec["mode"], "arbiter")
-        self.assertEqual(rec["legacy"]["legacy_autofire"], "infinity")
-        self.assertEqual(rec["decision"]["autofire"], "mega")
-        self.assertIn("autofire legacy=infinity arbiter=mega", rec["differs"])
-        self.assertTrue(any(m.startswith("[ARBITER] legacy would differ (exp_autofire)") for m in logs), logs)
+STALE = dict(img="catcher/star_0.png", exact=10, applied="plenty", last_exp=1200, panel_age=900)
 
+
+def stale():
+    """The bomb panel is closed (no slot or count read) and the last Exp count
+    is 15 min old: legacy switches Plenty -> Exp on that count (opens the
+    panel), the arbiter keeps Plenty."""
+    kw = dict(STALE)
+    return scenario(frame(kw.pop("img")), **kw)
+
+
+class DivergenceTest(_Run, unittest.TestCase):
     def test_stale_counts_are_unknown(self):
-        """The bomb panel is closed (no slot or count read) and the last Exp count is 15 min old:
-        legacy switches Plenty -> Exp on that count, the arbiter keeps Plenty."""
-        sc = scenario(frame("catcher/star_0.png"), exact=10, applied="plenty", last_exp=1200, panel_age=900)
+        sc = stale()
         taps_off, result_off, _, _ = self.check(sc, "off")
         self.assertEqual(floors.last_trace["autofire"], "exp")
         self.assertNotEqual(taps_off, [])          # legacy opens the bomb panel to switch
-        taps, result, logs, rec = self.check(sc, "on", shadow=True)
+        logs = []
+        taps, result, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
         self.assertEqual((taps, result), ([], "unchanged"))
+        self.assertEqual(rec["mode"], "arbiter")
+        self.assertEqual(rec["legacy"]["legacy_autofire"], "exp")
         self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=early"])
         self.assertTrue(any("too old: unknown" in line for line in rec["decision"]["because"]))
+        self.assertTrue(any(m.startswith("[ARBITER] legacy would differ (exp_autofire)") for m in logs), logs)
+
+
+class SlotFirstAgreementTest(_Run, unittest.TestCase):
+    """Fixed on fix/legacy-guess-slot: legacy reads the slot before deciding,
+    so the two former divergence cases now agree (no auto-fire difference)."""
+
+    def test_restart_slot_seeds_the_choice(self):
+        """After a restart (no memory) the slot shows Mega: both keep Mega
+        (legacy used to switch to Infinity, more charges)."""
+        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
+        for mode in ("off", "on"):
+            taps, result, _, rec = self.check(sc, mode, shadow=True)
+            with self.subTest(mode):
+                self.assertEqual((taps, result), ([], "unchanged"))
+                self.assertEqual(floors._applied, "mega")
+                self.assertEqual([d for d in rec["differs"] if d.startswith("autofire")], [])
 
     def test_guessed_floor_keeps_the_bomb_on_screen(self):
-        """test_guessed_deep_floor_changes_nothing as written: the slot shows
-        Founders while memory says Exp on a guessed floor. Legacy re-applies
-        Exp from memory (taps the Exp slot), the arbiter keeps Founders (owner
-        rule: on a guess only keep or switch off)."""
+        """Guessed floor, the slot shows Founders, memory says Exp: both keep
+        Founders (legacy used to re-apply Exp from memory)."""
         sc = scenario(frame("autofire_on_founders"), guess=64, applied="exp")
-        taps_off, _, _, _ = self.check(sc, "off")
-        self.assertIn(floors.AF_BOMBS["exp"], taps_off)
-        taps, result, _, rec = self.check(sc, "on", shadow=True)
-        self.assertEqual((taps, result), ([], "founders already on auto-fire"))
-        self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=founders"])
+        for mode in ("off", "on"):
+            taps, result, _, rec = self.check(sc, mode, shadow=True)
+            with self.subTest(mode):
+                self.assertEqual((taps, result), ([], "unchanged"))
+                self.assertEqual([d for d in rec["differs"] if d.startswith("autofire")], [])
 
 
 class GuardRailTest(_Run, unittest.TestCase):
     def test_arbiter_error_falls_back_to_legacy_logged_once_per_10_min(self):
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
+        sc = stale()
         logs = []
         with mock.patch.object(arbiter, "decide", side_effect=RuntimeError("boom")):
             taps1, _, _, _ = self.check(sc, "on", logs=logs)
             self.assertIn("arbiter_fallback", floors.last_trace)
             taps2, _, _, _ = self.check(sc, "on", logs=logs)
-        self.assertIn(floors.AF_BOMBS["infinity"], taps1)      # legacy's choice
+        taps_off, _, _, _ = self.check(sc, "off")
+        self.assertEqual(taps1, taps_off)                    # legacy's choice
+        self.assertNotEqual(taps1, [])
         self.assertEqual(taps1, taps2)
-        fallbacks = [m for m in logs if m.startswith("[ARBITER] auto-fire falls back to legacy (infinity)")]
+        fallbacks = [m for m in logs if m.startswith("[ARBITER] auto-fire falls back to legacy (exp)")]
         self.assertEqual(len(fallbacks), 1, logs)
         floors._arbiter_fallback_logged -= floors.ARBITER_FALLBACK_LOG_S
         with mock.patch.object(arbiter, "decide", side_effect=RuntimeError("boom")):
@@ -242,23 +255,23 @@ class GuardRailTest(_Run, unittest.TestCase):
         self.assertEqual(len([m for m in logs if "falls back" in m]), 2)
 
     def test_no_choice_falls_back_to_legacy(self):
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
+        sc = stale()
+        taps_off, _, _, _ = self.check(sc, "off")
         for bad in (None, arbiter.Decision(autofire=None), arbiter.Decision(autofire="pulse")):
             floors._arbiter_fallback_logged = 0.0
             logs = []
             with mock.patch.object(arbiter, "decide", return_value=bad):
                 taps, _, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
             with self.subTest(bad=bad):
-                self.assertIn(floors.AF_BOMBS["infinity"], taps)
+                self.assertEqual(taps, taps_off)
                 self.assertTrue(any("falls back to legacy" in m for m in logs), logs)
                 self.assertIsNone(floors.last_decision)
 
     def test_shadow_mode_unchanged_when_off(self):
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
         logs = []
-        _, _, logs, rec = self.check(sc, "off", shadow=True, logs=logs)
+        _, _, logs, rec = self.check(stale(), "off", shadow=True, logs=logs)
         self.assertEqual(rec["mode"], "shadow")
-        self.assertIn("autofire legacy=infinity arbiter=mega", rec["differs"])
+        self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=early"])
         self.assertTrue(any(m.startswith("[ARBITER] shadow differs") for m in logs), logs)
 
 
@@ -321,6 +334,22 @@ class ReadyTest(unittest.TestCase):
         rec["beliefs"]["applied_memory"] = {"value": "mega"}
         self.assertIsNone(aj.explain(rec, rec["differs"][0]))
         rec["beliefs"]["bombs.exp"] = {"value": 1200, "exact": False}
+        self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[1][1])
+
+    def test_slot_first_legacy_no_longer_excuses_slot_and_guess_classes(self):
+        """After fix/legacy-guess-slot legacy reads the slot first: a slot vs
+        memory or guessed-floor difference is unexplained again (a bug);
+        stale counts still explain one."""
+        from tools import arbiter_journal as aj
+        for because in (["hysteresis seeded from the slot: mega is firing (memory: empty)"],
+                        ["owner rule: mega on a guessed floor refused, keep founders"]):
+            rec = self.rec(0, differs=["autofire legacy=infinity arbiter=mega"], because=because)
+            rec["beliefs"]["applied"] = {"value": "mega", "source": "auto-fire slot (screen)", "exact": True}
+            rec["beliefs"]["applied_memory"] = {"value": None}
+            self.assertIsNotNone(aj.explain(rec, rec["differs"][0]))
+            rec["legacy"] = {"slot_first": True}
+            self.assertIsNone(aj.explain(rec, rec["differs"][0]), because)
+        rec["decision"]["because"] = ["bomb counts exp too old: unknown"]
         self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[1][1])
 
 

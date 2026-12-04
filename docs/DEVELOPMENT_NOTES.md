@@ -850,10 +850,15 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `test_guessed_deep_floor_changes_nothing` as written also hides a real
   difference: the slot shows Founders, memory says Exp, floor guessed:
   legacy re-applies Exp from memory (taps the Exp slot), the arbiter keeps
-  Founders (owner rule). It is a divergence case now, with stale counts
-  (panel closed, Exp count 15 min old: legacy switches Plenty -> Exp, the
-  arbiter keeps Plenty) and the slot after a restart (Mega shown: legacy
-  switches to Infinity, the arbiter keeps Mega).
+  Founders (owner rule). Confirmed as a legacy bug and fixed on
+  `fix/legacy-guess-slot` (2026-12-05): `manage_autofire` now reads the
+  slot before deciding, seeds `_applied` from it (also after a restart:
+  Mega shown is kept, no switch to Infinity) and, on a guessed floor, only
+  keeps what is applied or switches off (target farming excepted), the
+  arbiter's exit rule. Both cases agree now (`SlotFirstAgreementTest`,
+  `test_guessed_floor_keeps_the_slot_not_the_memory`). The remaining
+  divergence case is stale counts (panel closed, Exp count 15 min old:
+  legacy switches Plenty -> Exp, the arbiter keeps Plenty).
 - Exit criteria: `python tools/arbiter_journal.py --ready` prints a checklist
   (exit 0 only when all are met): at least 300 `exp_autofire` checks
   (`--min-checks`); a prestige, a contract jump, a Grainbow run and target
@@ -866,7 +871,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   (`--max-unexplained`). Explained: the reasons name the slot seeding the
   choice, counts too old, the applied bomb from memory or the guessed-floor
   owner rule; for older journals the same facts are read from the
-  beliefs. Other kinds (star move, floor guard, drone state) are listed
+  beliefs. Since the slot-first fix, records whose legacy trace carries
+  `slot_first` are excused only for counts too old: a slot vs memory or
+  guessed-floor difference there is a bug again. Other kinds (star move, floor guard, drone state) are listed
   but do not gate: they belong to later steps. On the live journal
   2026-12-05 04:15: 218 checks (not enough), prestige not seen, the rest met
   (the one auto-fire difference is the restart case): NOT READY.

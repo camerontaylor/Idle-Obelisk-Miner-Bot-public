@@ -89,6 +89,10 @@ EXPLANATIONS = (
     ("slot not seen", "applied bomb from memory, slot not seen"),
     ("owner rule:", "guessed floor: only keep or switch off"),
 )
+# Fixed in legacy on fix/legacy-guess-slot (2026-12-05): manage_autofire reads
+# the slot before deciding and keeps it on a guessed floor, so these classes
+# only explain records of the older legacy (no "slot_first" in its trace).
+PRE_SLOT_FIRST = {EXPLANATIONS[0][1], EXPLANATIONS[2][1], EXPLANATIONS[3][1]}
 LOG_EVENTS = (
     ("prestige", re.compile(r"\[WF\] mark_prestige: new run|\[RUN\] new run")),
     ("contract jump", re.compile(r"\[WF\] floor Auto held off for|\[WF\] contract floor button: floor \d")),
@@ -149,15 +153,18 @@ def default_logs(journal):
 
 
 def explain(rec, diff):
-    """The known explanation of an auto-fire difference, or None."""
+    """The known explanation of an auto-fire difference, or None. Slot vs
+    memory and guessed-floor classes count only for the older legacy."""
+    old_legacy = not (rec.get("legacy") or {}).get("slot_first")
     because = " | ".join((rec.get("decision") or {}).get("because") or [])
     for needle, text in EXPLANATIONS:
-        if needle in because:
+        if needle in because and (old_legacy or text not in PRE_SLOT_FIRST):
             return text
     # Journals written before those reasons existed: the same facts from the beliefs.
     beliefs = rec.get("beliefs") or {}
     applied, memory = beliefs.get("applied") or {}, beliefs.get("applied_memory") or {}
-    if applied.get("exact") and "screen" in str(applied.get("source")) and memory.get("value") != applied.get("value"):
+    if old_legacy and applied.get("exact") and "screen" in str(applied.get("source")) \
+            and memory.get("value") != applied.get("value"):
         return EXPLANATIONS[0][1]
     if any(k.startswith("bombs.") and b.get("value") is not None and not b.get("exact")
            for k, b in beliefs.items()):

@@ -730,9 +730,11 @@ class AutofireAndXpTest(unittest.TestCase):
         logs = []
         try:
             with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch.object(floors, "wanted_bomb", return_value="destruct"), \
                     mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                     mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch("features.drone_pause.set_mode"), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -766,11 +768,69 @@ class AutofireAndXpTest(unittest.TestCase):
                                            lambda m: None)
                 self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, exact)
                 if exact is None:
-                    self.assertNotIn(floors.AF_BOMBS["mega"], taps)   # Exp stays
+                    self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
+                    self.assertEqual(floors._applied, "founders")
                 else:
                     self.assertIn(floors.AF_BOMBS["mega"], taps)
         finally:
             floors.reset_after_prestige()
+
+    def test_guessed_floor_keeps_the_slot_not_the_memory(self):
+        """2026-12-05 (arbiter finding): guessed floor, the slot shows Founders,
+        memory says Exp: no taps, _applied follows the slot (legacy re-applied
+        Exp from memory before)."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        floors._applied = "exp"
+        floors._last_exp_count = 1200
+        floors._last_destruct.update(mega=1000, infinity=10)
+        logs = []
+        try:
+            with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch("features.detect_floor.known_floor", return_value=None), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                taps = []
+                result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
+                                                logs.append)
+            self.assertEqual(taps, [])
+            self.assertEqual(result, "unchanged")
+            self.assertEqual(floors._applied, "founders")
+            self.assertTrue(any("shows founders, expected exp -> following the screen" in m for m in logs), logs)
+        finally:
+            floors.reset_after_prestige()
+            floors._last_destruct.clear()
+            floors._last_exp_count = None
+
+    def test_restart_seeds_applied_from_the_slot(self):
+        """After a restart (no memory) Mega on the slot: kept, not swapped for
+        Infinity (more charges) - the hysteresis starts from the screen."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_mega.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        counts = {"mega": 1332, "infinity": 1435}
+        try:
+            with mock.patch.object(floors, "current_floor", return_value=64), \
+                    mock.patch("features.detect_floor.known_floor", return_value=64), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                taps = []
+                result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
+                                                lambda m: None)
+            self.assertEqual((taps, result), ([], "unchanged"))
+            self.assertEqual(floors._applied, "mega")
+        finally:
+            floors.reset_after_prestige()
+            floors._last_destruct.clear()
 
     def test_star_floor_preference(self):
         """Owner 2026-12-04: star chasing picks the Virtual zone (19-24) first, else the deepest."""

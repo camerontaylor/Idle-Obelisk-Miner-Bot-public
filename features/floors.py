@@ -699,7 +699,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # bombs or Chain on a shallow floor. Keep what is applied until the
         # floor is read (found by the shadow arbiter, 2026-12-05).
         floor = None
-    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied)
+    # slot_first: this legacy reads the slot before deciding and keeps it on a
+    # guess (tools/arbiter_journal.py --ready no longer excuses those differences)
+    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
         deep = (floor >= destruct_floor() if floor is not None else None) if exact else None
@@ -716,7 +718,17 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 _last_destruct[name] = n
         _panel_read_ts = time.time()
         on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
-        last_trace.update(slot=(slot_bomb(gray) if on_now else "off"), slot_ts=_panel_read_ts)
+        seen = slot_bomb(gray) if on_now else "off"
+        last_trace.update(slot=seen, slot_ts=_panel_read_ts)
+        # Trust the screen, not the memory, before deciding (as the arbiter
+        # does): auto-fire switched by hand (2026-12-04 19:06: _applied
+        # claimed Mega) or a restart (memory empty) must not drive the
+        # hysteresis, nor be re-applied on a guessed floor (2026-12-05: Exp
+        # re-applied over an observed Founders). None: slot icon unsure.
+        if seen is not None and seen != _applied and _applied != "pulse":
+            if _applied is not None:
+                log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
+            _applied = seen
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -757,6 +769,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     if want == "destruct":
         want = pick_destruct()
+    if not exact and not farming and want not in (None, "off") and want != _applied \
+            and not (want == "early" and _applied in EARLY_BOMBS):
+        # Owner rule: on a guessed floor only keep what is applied or switch
+        # off (the arbiter's single exit rule; target farming excepted).
+        want = _applied if _applied not in (None, "pulse") else None
     if arbiter_autofire():
         # Cutover step 2: the arbiter picks the bomb from this check's own
         # reads; legacy's `want` becomes the reverse shadow (journaled by
@@ -766,14 +783,6 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace["autofire"] = want
     if want is None:
         return "floor or Exp charges unknown"
-    if panel and _applied not in (None, "pulse"):
-        # Trust the screen, not the memory: auto-fire switched off or to another
-        # bomb by hand (or a test) left _applied claiming Mega (2026-12-04 19:06).
-        on = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
-        seen = slot_bomb(gray) if on else "off"
-        if seen is not None and seen != _applied:   # None: slot icon unsure (animation), leave it
-            log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> re-applying")
-            _applied = None
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):

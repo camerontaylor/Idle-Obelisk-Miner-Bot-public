@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Auto-fire: read the slot first, keep it on a guessed floor (branch `fix/legacy-guess-slot`, not deployed)
+- Problem (arbiter cutover finding, confirmed by Fable): on a guessed floor
+  legacy `manage_autofire` decided from the remembered `_applied` before
+  reading the slot, so with Founders on the slot and Exp in memory it
+  re-applied Exp. After a restart (no memory) it also swapped a Mega on
+  the slot for Infinity (more charges).
+- Change: the slot is read before the decision and seeds `_applied`
+  (`[FLOORS] auto-fire shows X, expected Y -> following the screen`); on a
+  guessed floor the bomb may only stay or go off (target farming
+  excepted). `tools/arbiter_journal.py --ready` excuses slot vs memory and
+  guessed-floor differences only for records of the older legacy (trace
+  without `slot_first`).
+- Verified: new `test_guessed_floor_keeps_the_slot_not_the_memory` and
+  `test_restart_seeds_applied_from_the_slot`; the arbiter now agrees in both
+  former divergence cases; both full suites. Not run in game.
+
 ### Deep Delve decides before navigating (07:30)
 - Owner 2026-12-05: the follow check goes before any navigation; when it
   would do nothing (star following owns the floor, bombs not in excess, a
