@@ -424,6 +424,7 @@ class FarmPulseTest(unittest.TestCase):
         """Owner 2026-12-04: farm pulse off; plain auto-fire of the Transmuter."""
         state.target_floor = 48
         floors._applied = None
+        self.counts = {"plenty": 900, "transmuter": 600, "exp": 300}   # Plenty below the excess count
         try:
             with mock.patch.object(floors, "farm_pulse") as pulse, \
                     mock.patch.object(floors, "_found", side_effect=self._found), \
@@ -436,6 +437,30 @@ class FarmPulseTest(unittest.TestCase):
             self.assertIn(floors.AF_BOMBS["transmuter"], self.taps)
         finally:
             state.target_floor = None
+            floors._applied = None
+
+
+class FarmBombTest(unittest.TestCase):
+    def test_capped_plenty_takes_over_until_excess_minus_range(self):
+        floors._last_early.clear()
+        floors._applied = None
+        try:
+            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050, create=True), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100, create=True):
+                floors._last_early.update(plenty=900, transmuter=800)
+                self.assertEqual(floors.farm_bomb(), "transmuter")
+                floors._last_early["plenty"] = 1340                     # capped
+                self.assertEqual(floors.farm_bomb(), "plenty")
+                floors._applied = "plenty"
+                floors._last_early["plenty"] = 960
+                self.assertEqual(floors.farm_bomb(), "plenty")          # down to 950
+                floors._last_early["plenty"] = 940
+                self.assertEqual(floors.farm_bomb(), "transmuter")
+                floors._applied = "transmuter"
+                floors._last_early.update(plenty=500, transmuter=0)
+                self.assertEqual(floors.farm_bomb(), "plenty")          # Transmuter empty
+        finally:
+            floors._last_early.clear()
             floors._applied = None
 
 

@@ -339,6 +339,21 @@ def _resource_rest(parked, resource_bombs, resource_min, saving):
     return "early" if count >= floor_at else "off"
 
 
+def farm_bomb():
+    """The bomb on auto-fire while a target farms: the Transmuter (bars),
+    except Plenty while Plenty is at the excess count (owner 2026-12-04: a
+    capped Plenty wastes its recharge) - from BOMB_EXCESS down to excess -
+    range - or while the Transmuter is empty."""
+    ex, ex_range = excess()
+    plenty, trans = _last_early.get("plenty"), _last_early.get("transmuter")
+    if trans == 0:
+        return "plenty"
+    if plenty is None:
+        return "plenty" if _applied == "plenty" else "transmuter"
+    start = ex - (ex_range if _applied == "plenty" else 0)
+    return "plenty" if plenty >= start else "transmuter"
+
+
 def deep_run():
     """Owner 2026-12-04: on a deep run (auto_prestige switched off, World 1
     cleared this run) Plenty / Transmuter come before the Exp Bomb."""
@@ -426,7 +441,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if farming:
         # Owner 2026-12-04: no pulse; the Transmuter (bars; else Plenty) on
         # plain auto-fire, whatever the excess count or the target's saving.
-        want = "plenty" if _last_early.get("transmuter") == 0 else "transmuter"
+        want = farm_bomb()
         if _applied == "pulse":
             _applied = None
     if exp_count is not None:

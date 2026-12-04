@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Rotation Battery -> Gem -> Cherry -> Battery -> D20; capped Plenty used while farming (owner 14:10)
+- Owner: with 100+ Cherry charges the free bombs went to the Gem bomb. Each
+  fired Cherry makes the next bomb free, so `bomb_gem_chain` now fires
+  Battery, Gem, Cherry, Battery again, D20 (all Fire All, every select
+  verified): the free bombs land on the Battery (cap growth).
+- Farming used the Transmuter strictly (Plenty only when the Transmuter was
+  empty), so a capped Plenty wasted its recharge. `floors.farm_bomb()`:
+  Plenty while it is at the excess count (from BOMB_EXCESS 1050 down to
+  950), else the Transmuter.
+- Verified: 566 Python tests (FarmBombTest).
+
 ### Targets: recheck 30 s after a purchase; Workshop rows every 2 min (owner 13:55)
 - Owner saw the Megabomb row affordable while the target waited. Crops:
   13:46 Twinklestone 1.08m/3.38m (short, read right), 13:51 17.3m -> bought

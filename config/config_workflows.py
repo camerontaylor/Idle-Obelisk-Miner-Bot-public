@@ -421,7 +421,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Gem, Cherry, Battery, D20 (each Fire All), then Basic, Mega, Infinity and Chain only above the excess count (settings BOMB_EXCESS) and only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Basic, Mega, Infinity and Chain only above the excess count (settings BOMB_EXCESS) and only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,
@@ -451,7 +451,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Gem, Cherry, Battery, D20; then Basic, Mega, Infinity and Chain only when above the excess count, settings BOMB_EXCESS, and BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20; then Basic, Mega, Infinity and Chain only when above the excess count, settings BOMB_EXCESS, and BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -563,7 +563,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_gem_chain': {
-        'description': 'Helper: Fire All on Gem, Cherry, Battery and D20 bombs in that order',
+        'description': 'Helper: Fire All on Battery, Gem, Cherry, Battery again and D20 in that order (owner 2026-12-04: the free bombs from the Cherry go to the Battery)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -574,6 +574,14 @@ WORKFLOWS = {
         'name': 'Bomb-Rotation: gem chain',
         'order': 12,
         'steps': [
+            # Owner 2026-12-04 14:10: Battery -> Gem -> Cherry -> Battery -> D20. Each fired
+            # Cherry makes the next bomb free; firing Battery again right after the Cherry
+            # puts those free bombs on the Battery (cap growth) instead of the next Gem pass.
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+             'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+            {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+             'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+             'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
             {'type': 'click_template', 'verify_selected': True, 'note': 'select the Gem bomb', 'template': 'bomb_interface/gem_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
@@ -584,7 +592,7 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
              'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
-            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb', 'template': 'bomb_interface/Battery_bomb_tpl',
+            {'type': 'click_template', 'verify_selected': True, 'note': 'select the Battery bomb again (the free bombs from the Cherry)', 'template': 'bomb_interface/Battery_bomb_tpl',
              'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
             {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
              'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
