@@ -216,6 +216,34 @@
     <div style="font-size:.58rem;color:var(--text-dim);margin-top:6px">Shows newest matching .png from <code>./temp/</code> &mdash; configure in Settings &rarr; screenshot_viewer</div>
   </div>
 </div>
+<!-- INCIDENT VIEWER (experiment) -->
+<div class="card" id="card-incidents" style="padding:10px">
+  <div class="card-hdr" onclick="toggleCard('incidents')">
+    <div class="card-title">&#x1F50D; Incident viewer</div>
+    <span class="card-toggle" id="tog-incidents">+</span>
+  </div>
+  <div class="card-body collapsed" id="body-incidents">
+    <div class="inc-toolbar">
+      <select id="inc-select" aria-label="Incident bundle"><option value="">Loading...</option></select>
+      <button class="btn" id="inc-refresh" type="button">Refresh</button>
+      <a class="btn" id="inc-download" href="#" hidden download>Download bundle (.zip)</a>
+    </div>
+    <div id="inc-error" role="alert" hidden></div>
+    <div id="inc-stage" hidden>
+      <div class="inc-toolbar">
+        <select id="inc-slot" aria-label="Frame slot filter"></select>
+        <button class="btn" id="inc-play" type="button">Play</button>
+        <input type="range" id="inc-slider" min="0" max="0" value="0" aria-label="Frame">
+      </div>
+      <div id="inc-info" role="status"></div>
+      <div class="inc-view">
+        <div class="inc-shot"><img id="inc-image" alt="Recorded frame"><canvas id="inc-canvas" aria-hidden="true"></canvas></div>
+        <div id="inc-log" aria-label="Log lines near the current frame"></div>
+      </div>
+    </div>
+    <div style="font-size:.58rem;color:var(--text-dim);margin-top:6px">Bundles from <code>./temp/incidents/</code>. Red markers are bot inputs, fading over 1 s.</div>
+  </div>
+</div>
 <!-- NOTICES INBOX -->
 <div class="card" id="card-notices" style="padding:10px">
   <div class="card-hdr" onclick="toggleCard('notices')">
@@ -251,6 +279,8 @@
 <script src="/static/js/dashboard-workflow-editor-mutations.js"></script>
 <script src="/static/js/dashboard-screenshot.js"></script>
 <script src="/static/js/dashboard-notices.js"></script>
+<script src="/static/js/incident-timeline.js"></script>
+<script src="/static/js/dashboard-incidents.js"></script>
 <script src="/static/js/dashboard-gem-stats.js"></script>
 <script src="/static/js/dashboard-why.js"></script>
 <script src="/static/js/dashboard-report.js"></script>

@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Incident viewer (experiment branch, not deployed)
+- Problem: flight-recorder bundles could only be read by hand from
+  `temp/incidents/`.
+- Change (branch `exp/incident-viewer`): dashboard card with bundle list,
+  frame scrubber with slot filter and real-speed playback, bot inputs drawn
+  as fading markers, a synchronized log pane and a streamed zip download;
+  API in `web/incidents_api.py` confined to `temp/incidents`. Details in
+  DEVELOPMENT_NOTES "Incident viewer".
+- Verified: `tests/test_incidents_api.py` and `tests/test_dashboard_incidents.cjs`
+  plus the full suites. Not verified in a browser.
+
 ### Workflow engine: condition combinators, nested if, wait_stable (experiment branch, not deployed)
 - Problem: workflow conditions were one if-chain of flat kinds and `if`
   blocks could not nest, which forced merged special kinds (`delve_active`,
