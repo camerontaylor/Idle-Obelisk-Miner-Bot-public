@@ -138,7 +138,7 @@ test('watch workflows show a schedule in the Watchers section, not a countdown',
   context.updateWorkflows({workflows_master_enabled:true,workflows:list});
   const watch=elements.get('watch-rows').innerHTML, wf=elements.get('wf-rows').innerHTML;
   assert.equal(elements.get('card-watch').style.display,'');
-  assert.match(watch,/watching every 60 s · last hit 720s ago · 3 today/);
+  assert.match(watch,/watching every 60 s · last hit 72[01]s ago · 3 today/);   // Date.now may tick a second
   assert.match(watch,/Last hit: prestige due/);
   assert.match(watch,/Floors[\s\S]*>off</);
   assert.ok(!watch.includes('wf-eta"'));               // no countdown in the Watchers section
@@ -154,8 +154,8 @@ test('stars tile tooltip lists each watcher with last hit, hits per hour and las
     {name:'grainbow',last_hit_ts:now-30,hits_per_hour:4,last_error:''},
     {name:'drone_pause',last_hit_ts:0,hits_per_hour:0,last_error:'KeyError: x',last_error_ts:now-5,observe_only:true}]}});
   const title=h.elements.get('s-stars').title;
-  assert.match(title,/Watchers:\ngrainbow: last hit 30s ago · 4\/h/);
-  assert.match(title,/drone_pause \(observe only\): no hit yet · 0\/h · error 5s ago: KeyError: x/);
+  assert.match(title,/Watchers:\ngrainbow: last hit 3[01]s ago · 4\/h/);
+  assert.match(title,/drone_pause \(observe only\): no hit yet · 0\/h · error [56]s ago: KeyError: x/);
   h.status({star_catcher:{enabled:true,status:'watching'}});
   assert.ok(!h.elements.get('s-stars').title.includes('Watchers'));
 });
