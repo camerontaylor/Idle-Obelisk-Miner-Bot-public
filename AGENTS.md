@@ -20,6 +20,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, the local early-game workflow setup, verification methods, and open items. Read it before game-facing work.
   - [docs/AUTOPLAY.md](docs/AUTOPLAY.md): the saturn deployment (Android Studio emulator), safe restarts, cloud-save recovery, the core-loop workflows, prestige timing and a map of the game screens.
   - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
+  - [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the 2026-12-04/05 overnight improvement session (what is live, decisions pending).
   - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
 - Keep relevant documentation current when behavior or architecture changes. This file contains working instructions; technical details belong in `docs/`.
 
@@ -64,7 +65,6 @@ These instructions apply to the entire project and our ongoing collaboration.
 
 After every completed task, before reporting back, keep the agent documentation current so the next session can continue without the conversation:
 
-- [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the overnight improvement session (what is live, decisions pending).
 - [docs/CHANGELOG.md](docs/CHANGELOG.md): add a dated entry (problem, change, commit, how it was verified, what is still unverified). Record local `config/user_*.json` changes in its table, because git ignores them.
 - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): add game facts learned in game, pitfalls, the local workflow table, and open items; remove items that are resolved.
 - Wiki and research: add every wiki page or external source used to the wiki table in the development notes, with what it was used for and the date read. Mark user observations and unverified inferences as such.
