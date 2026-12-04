@@ -60,8 +60,7 @@ def _frame():
 
 
 GRAINBOW_EVERY_S = 30.0
-GRAINBOW_RAINBOW_S = 4.0   # a rainbow this long on a hunting floor = paused
-GRAINBOW_STUCK_S = 20.0    # ... this long with a pause mode set = paused, hunting or not
+GRAINBOW_RAINBOW_S = 4.0   # a rainbow this long with a pause mode set = paused
 _grainbow_ts = 0.0
 _frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
 
@@ -79,20 +78,15 @@ def _grainbow(reason):
 
 
 def grainbow_check() -> bool:
-    """Grainbow hunting (features/floors.grainbow_hunting): a frozen rainbow
-    floor is a drone-paused (Golden) Rainbow floor ->
-    queue the Grainbow workflow. True while the floor looks paused (the star
-    taps then wait: any tap on the mine ends the pause before the marks)."""
+    """Owner 2026-12-04: react to the pause, not to the floor. While a drone
+    pause mode is set, a rainbow floor that is frozen, or that simply stays
+    GRAINBOW_RAINBOW_S (snow, lootbugs, moving backgrounds keep a paused
+    floor moving), queues the Grainbow run; destroying the ores of a paused
+    floor is never unwanted. True while such a rainbow shows (the star taps
+    then wait: any tap on the mine ends the pause before the marks)."""
     global _frozen_checks
     try:
-        if not floors.grainbow_hunting():
-            # Safety net: a pause mode is set and a rainbow has stayed for
-            # GRAINBOW_STUCK_S -> handle it whatever the floor gate says
-            # (never leave a pause unhandled; 21:37 floor 30 stayed paused).
-            lasting = catcher.rainbow_lasting()
-            if drone_pause._last_mode not in (None, "off") and lasting >= GRAINBOW_STUCK_S:
-                _grainbow(f"rainbow for {lasting:.0f}s with pause mode {drone_pause._last_mode} (not hunting)")
-                return True
+        if drone_pause._last_mode in (None, "off"):
             _frozen_checks = 0
             return False
         frozen, motion = catcher.paused_rainbow(frozen_px=int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)))
@@ -100,15 +94,14 @@ def grainbow_check() -> bool:
     except Exception as exc:
         _log(f"[GRAINBOW] check error: {type(exc).__name__}: {exc}", "FULL")
         return False
-    # Frozen = paused at once. Snow, a lootbug or falling stars keep a paused
-    # floor moving (2026-12-04 20:49, floor 59), so a rainbow that simply
-    # stays counts too: cheap floors clear in about 1 s while the drones run.
-    persistent = lasting >= GRAINBOW_RAINBOW_S
-    _frozen_checks = _frozen_checks + 1 if frozen or persistent else 0
-    if _frozen_checks >= 1:   # the workflow re-checks on fresh frames, so one look is enough
+    if motion is None:   # no rainbow in the last frames
+        _frozen_checks = 0
+        return False
+    if frozen or lasting >= GRAINBOW_RAINBOW_S:
+        _frozen_checks += 1
         why = f"frozen (motion {motion} px)" if frozen else f"rainbow for {lasting:.0f}s (motion {motion} px)"
-        _grainbow(f"rainbow floor {why}")
-    return motion is not None   # a rainbow on screen: the star taps wait
+        _grainbow(f"rainbow floor {why}, pause mode {drone_pause._last_mode}")
+    return True
 
 
 def check_once() -> str:

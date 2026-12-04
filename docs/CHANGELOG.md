@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: react to the pause mode; guessed floors change nothing (22:00)
+- Owner: base the reaction on whether a pause mode is on - destroying the
+  ores of a paused floor is never unwanted - and be careful with decisions
+  on a fallback floor guess (only fall back to safer actions).
+- Reaction (Stars worker): a drone pause mode set (last classified mode not
+  off) and a rainbow that is frozen or stays 4 s -> Grainbow run. No floor
+  gate. Star taps and the lootbug wait while such a rainbow shows.
+- `grainbow_hunting()` returns None when the floor is only a guess (stale
+  estimate, deepest-floor fallback; the contract-hold guess is gone): then
+  the pause mode, the Chain pause and the hunting auto-fire choice are left
+  as they are. Only a fresh floor (banner/panel) switches them.
+- Floor 30 (21:30-21:38, stale "30?" after a restart) and the unseen 20:50
+  contract jump were passed to the floor-tracking agent.
+
 ### Grainbow: stale floor deadlock fixed; stuck-pause safety net (21:50)
 - Owner 21:38: frozen on floor 30 (a moving Space floor). After the 21:36
   restart the tracker restored "30?" as stale; current_floor() skips stale

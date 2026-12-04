@@ -370,25 +370,26 @@ GRAINBOW_RELEASE_S = 180.0  # pause mode left off this long after a forced relea
 
 
 def grainbow_hunting(floor=None):
-    """Owner 2026-12-04: Grainbow hunting on cheap floors. On while the
-    Grainbow workflow is switched on and the miner is on a floor up to
+    """Owner 2026-12-04: Grainbow hunting on cheap floors. True while the
+    Grainbow workflow is on and the miner is on a floor up to
     BOMB_GRAINBOW_MAX_FLOOR (auto-fire off there: it cannot be stopped fast
-    enough when a Golden Rainbow floor appears), except for a while after a
-    forced release of the pause."""
+    enough when a Golden Rainbow floor appears); False when the workflow is
+    off, after a forced release, or on a deeper floor; None when the floor is
+    only a guess (stale estimate, deepest-floor fallback): owner, "only fall
+    back to safer actions", so callers then change nothing. Only a fresh
+    floor (detect_floor.known_floor) or an explicit `floor` decides. The
+    reaction to a paused rainbow floor does not use this gate."""
     rt = (getattr(state, "workflows", None) or {}).get(GRAINBOW_WORKFLOW) or {}
     if not rt.get("enabled", False):
         return False
     if time.time() < getattr(state, "grainbow_release_until", 0.0):
         return False
-    if time.time() < getattr(state, "floor_hold_until", 0.0):
-        return True   # just jumped to a contract floor: the tracker can miss that banner (20:50)
     if floor is None:
-        # A stale estimate beats the deepest floor here: a paused floor shows
-        # no banner, so after a restart "30?" stayed stale and the deepest
-        # floor (64) switched hunting off on a paused floor (21:37).
         from features import detect_floor
-        floor = detect_floor.known_floor() or getattr(state, "current_floor", None) or current_floor()
-    return floor is not None and floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
+        floor = detect_floor.known_floor()
+        if floor is None:
+            return None
+    return floor <= int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
 
 
 def _paused_rainbow_now(screen, sleep, frozen_px):
@@ -537,6 +538,8 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
     """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
     2026-12-04: never leave a pause mode on unless the bot handles it)."""
     from features import drone_pause
+    if hunting is None:
+        return   # the floor is a guess: leave the pause mode as it is
     want = str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off"
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
@@ -680,9 +683,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if panel:
         from features import drone_pause
         deep = floor is not None and floor >= destruct_floor()
-        hunting = grainbow_hunting(floor)   # owner 2026-12-04: Chain on while hunting (the pause stops it too)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log,
-                                want={"chain": "running" if deep or hunting else "paused"})
+        hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
+        # Chain: running deep or while hunting (owner: the pause stops it too).
+        chain = "running" if deep or hunting else ("paused" if hunting is False else None)
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
@@ -717,11 +721,15 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             _applied = None
     if exp_count is not None:
         _last_exp_count = exp_count
-    if grainbow_hunting(floor) and not farming:
+    hunting = grainbow_hunting()
+    if hunting and not farming:
         # Owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow
         # floor, so it is off while hunting - except the Transmuter (its damage
         # is switched off in the game options) while its stock is in excess.
         want = hunt_bomb()
+    elif hunting is None and not farming and _applied in ("off", "transmuter") \
+            and getattr(state, "workflows", {}).get(GRAINBOW_WORKFLOW, {}).get("enabled"):
+        want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     if want is None:
         return "floor or Exp charges unknown"
     if want == "destruct":
@@ -757,7 +765,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                why = (f"parked on floor {floor}" if parked else "grainbow hunting" if grainbow_hunting(floor) else "resource bombs disabled" if not resource_bombs
+                why = (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting else "resource bombs disabled" if not resource_bombs
                        else saving or f"resource charges {_early_count()} below {resource_min}")
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"

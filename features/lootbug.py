@@ -388,11 +388,11 @@ def _acquire_when_seen(lock) -> str:
 
 
 def _grainbow_floor() -> bool:
-    """Grainbow hunting and the Stars worker's last frames show a rainbow
-    floor (owner 2026-12-04: a lootbug tap ended a paused floor)."""
+    """A drone pause mode is set and the Stars worker's last frames show a
+    rainbow floor (owner 2026-12-04: a lootbug tap ended a paused floor)."""
     try:
-        from features import catcher, floors
-        return floors.grainbow_hunting() and catcher.rainbow_lasting() > 0
+        from features import catcher, drone_pause
+        return drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
     except Exception:
         return False
 
@@ -432,7 +432,7 @@ def _try_run_with_lock() -> str:
              "LOOTBUG_LOG_LEVEL_DETECT")
         return "ok"
     if _grainbow_floor():
-        _log("[LOOTBUG] rainbow floor while Grainbow hunting -> waiting (a tap ends the drone pause)",
+        _log("[LOOTBUG] rainbow floor with a drone pause mode set -> waiting (a tap ends the pause)",
              "LOOTBUG_LOG_LEVEL_BUSY")
         return "busy"
     taken = _acquire_when_seen(lock)

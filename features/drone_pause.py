@@ -122,6 +122,8 @@ def fix_toggles(screen, tap, sleep, img, log=bot_log, want=None):
     frame after a tap."""
     want = want or {}
     for name in TOGGLES:
+        if name in want and want[name] is None:
+            continue   # caller: leave this toggle alone
         if fix_toggle(name, screen, tap, sleep, img, log, want.get(name)):
             img = screen()
 

@@ -116,6 +116,9 @@ class GrainbowWiringTest(unittest.TestCase):
         dp._last_mode = None
         dp._saved = 0.0
 
+    def tearDown(self):
+        dp._last_mode = None   # a set pause mode would make the lootbug wait in later tests
+
     def test_unknown_look_with_a_pause_mode_calls_on_active(self):
         calls = []
         with tempfile.TemporaryDirectory() as tmp, \
@@ -166,7 +169,6 @@ class GrainbowHuntTest(unittest.TestCase):
                 mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True):
             self.assertTrue(floors.grainbow_hunting(30))
             self.assertFalse(floors.grainbow_hunting(31))
-            self.assertFalse(floors.grainbow_hunting(None) if floors.current_floor() is None else False)
             with mock.patch.object(floors.state, "grainbow_release_until", floors.time.time() + 60, create=True):
                 self.assertFalse(floors.grainbow_hunting(5))                         # just released
         with mock.patch.object(floors.state, "workflows", {}, create=True):
@@ -251,56 +253,49 @@ class GrainbowHuntTest(unittest.TestCase):
         out = floors.grainbow_mark(lambda: clear, lambda x, y: None, lambda s: None, lambda m: None)
         self.assertEqual(out, "no rainbow floor on screen")
 
-    def test_snow_floor_triggers_by_persistence(self):
-        """20:49 floor 59: snow kept a paused rainbow floor moving (4260 px)."""
+    def test_guessed_floor_decides_nothing(self):
+        """Owner: only fall back to safer actions - a stale or fallback floor changes nothing."""
+        from features import floors
+        on = {"grainbow_fire": {"enabled": True}}
+        with mock.patch.object(floors.state, "workflows", on, create=True), \
+                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
+                mock.patch.object(floors.state, "current_floor", 30, create=True), \
+                mock.patch.object(floors.state, "current_floor_stale", True, create=True), \
+                mock.patch.object(floors.state, "floor_hold_until", floors.time.time() + 60, create=True):
+            self.assertIsNone(floors.grainbow_hunting())
+        with mock.patch("features.drone_pause.set_mode") as set_mode, \
+                mock.patch("features.drone_pause.classify", return_value=("rainbow", 0.0)):
+            floors._manage_drone_mode(None, None, None, self.frames("running")[0], None, lambda m: None)
+        set_mode.assert_not_called()
+
+    def test_reaction_follows_the_pause_mode_not_the_floor(self):
+        """Snow (20:49 floor 59) keeps a paused floor moving: a lasting rainbow with a pause
+        mode set queues the run; with the pause mode off nothing happens."""
         from features import catcher, star_catcher
         snow = self.frames("snow")
         frozen, motion = catcher.paused_rainbow(snow)
         self.assertFalse(frozen)
         self.assertGreater(motion, 150)
         queued = []
-        with mock.patch.object(star_catcher.floors, "grainbow_hunting", return_value=True), \
-                mock.patch.object(catcher, "_last", (snow, [0, 0, 0])), \
+        with mock.patch.object(catcher, "_last", (snow, [0, 0, 0])), \
                 mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
-            with mock.patch.object(catcher, "rainbow_lasting", return_value=1.0):
-                self.assertTrue(star_catcher.grainbow_check())        # star taps wait
-                self.assertEqual(queued, [])
-            with mock.patch.object(catcher, "rainbow_lasting", return_value=5.0):
-                self.assertTrue(star_catcher.grainbow_check())
-                self.assertEqual(len(queued), 1)
-                self.assertIn("rainbow for 5s", queued[0])
-
-    def test_stale_floor_estimate_gates_hunting(self):
-        from features import floors
-        on = {"grainbow_fire": {"enabled": True}}
-        with mock.patch.object(floors.state, "workflows", on, create=True), \
-                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
-                mock.patch.object(floors.state, "floor_hold_until", 0.0, create=True), \
-                mock.patch.object(floors.state, "current_floor", 30, create=True), \
-                mock.patch.object(floors.state, "current_floor_stale", True, create=True), \
-                mock.patch.object(floors, "_max_floor", 64):
-            self.assertTrue(floors.grainbow_hunting())              # stale 30, not the deepest 64
-
-    def test_stuck_pause_is_handled_when_not_hunting(self):
-        from features import catcher, star_catcher
-        queued = []
-        with mock.patch.object(star_catcher.floors, "grainbow_hunting", return_value=False), \
-                mock.patch.object(star_catcher.drone_pause, "_last_mode", "rainbow"), \
-                mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
-            with mock.patch.object(catcher, "rainbow_lasting", return_value=10.0):
+            with mock.patch.object(star_catcher.drone_pause, "_last_mode", "off"), \
+                    mock.patch.object(catcher, "rainbow_lasting", return_value=30.0):
                 self.assertFalse(star_catcher.grainbow_check())
-            with mock.patch.object(catcher, "rainbow_lasting", return_value=25.0):
-                self.assertTrue(star_catcher.grainbow_check())
+            with mock.patch.object(star_catcher.drone_pause, "_last_mode", "rainbow"):
+                with mock.patch.object(catcher, "rainbow_lasting", return_value=1.0):
+                    self.assertTrue(star_catcher.grainbow_check())      # star taps wait
+                    self.assertEqual(queued, [])
+                with mock.patch.object(catcher, "rainbow_lasting", return_value=5.0):
+                    self.assertTrue(star_catcher.grainbow_check())
         self.assertEqual(len(queued), 1)
-        self.assertIn("not hunting", queued[0])
-
-    def test_contract_hold_counts_as_hunting(self):
-        from features import floors
-        on = {"grainbow_fire": {"enabled": True}}
-        with mock.patch.object(floors.state, "workflows", on, create=True), \
-                mock.patch.object(floors.state, "grainbow_release_until", 0.0, create=True), \
-                mock.patch.object(floors.state, "floor_hold_until", floors.time.time() + 60, create=True):
-            self.assertTrue(floors.grainbow_hunting(63))             # tracker may still say 63
+        self.assertIn("rainbow for 5s", queued[0])
+        with mock.patch.object(catcher, "_last", (self.frames("paused"), [0, 0, 0])), \
+                mock.patch.object(star_catcher.drone_pause, "_last_mode", "grainbow"), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.5), \
+                mock.patch.object(star_catcher, "_grainbow", side_effect=queued.append):
+            self.assertTrue(star_catcher.grainbow_check())              # frozen: at once
+        self.assertIn("frozen", queued[1])
 
     def test_pause_mode_stays_on_while_a_rainbow_shows(self):
         from features import floors
