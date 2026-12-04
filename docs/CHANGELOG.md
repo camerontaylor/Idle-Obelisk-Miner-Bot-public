@@ -25,7 +25,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   on snow this equals the old rule. A held slot that still shows its ore is
   held again at once, each hold longer (`hold_duration`: 500, 1000, 1500,
   2000 ms ...), up to `max_holds` (6) per visit and `max_hold_ms` (2000); a
-  Bauble that survived a path visit is held from then on. One
+  Bauble that survived a path visit is held from then on; the HUD-row
+  slots (RISKY_SLOTS) keep the base 500 ms hold. A queued urgent trigger
+  (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) ends the visit at
+  the next action boundary. One
   `[EVENT] pass N` progress line per pass; the summary adds "N cleared" and
   how many slots stayed occupied after the hold cap. `on_fight_page` also
   requires the field's dark outline. Step options `max_holds` and

@@ -209,6 +209,39 @@ class EventCorruptedStageTest(unittest.TestCase):
         self.assertIn("5 still occupied (5 after 4 holds)", lines[-1])
         self.assertTrue(any(line.startswith("[EVENT] pass 1:") for line in lines))
 
+    def test_risky_slots_keep_the_base_hold(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        img = full.copy()
+        # Put the (250, 677) ore onto the HUD-row slot (250, 1157).
+        img[1157 - 30:1157 + 30, 250 - 28:250 + 28] = full[677 - 30:677 + 30, 250 - 28:250 + 28]
+        self.assertIn((250, 1157), event_collect.occupied_slots(img))
+        holds, _lines = self._visit([img], mode="path", hold_ms=100, max_hold_ms=2000, max_holds=4, max_passes=1)
+        risky = [ms for x, y, ms in holds if (x, y) == (250, 1157)]
+        self.assertEqual(risky, [100, 100, 100, 100])
+        self.assertIn(400, [ms for x, y, ms in holds if (x, y) == (250, 677)])
+
+    def test_urgent_trigger_ends_the_visit(self):
+        full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
+        holds = []
+
+        def tap(x, y, **k):
+            holds.append((x, y))
+            state.workflows_waiting_urgent = frozenset({"grainbow_fire"})   # queued during the first hold
+            return True
+
+        lines = []
+        old = state.workflows_waiting_urgent
+        self.addCleanup(setattr, state, "workflows_waiting_urgent", old)
+        state.workflows_waiting_urgent = frozenset()
+        with mock.patch.object(event_collect, "_screen", return_value=full), \
+                mock.patch.object(event_collect, "tap", side_effect=tap), \
+                mock.patch.object(event_collect, "CAPTURE_S", 10.0), \
+                mock.patch.object(event_collect, "_catch_flakes", return_value=0):
+            event_collect.collect(mode="hold", hold_ms=1, max_hold_ms=1, max_holds=6, max_passes=8,
+                                  log=lines.append)
+        self.assertEqual(len(holds), 1)
+        self.assertTrue(any("urgent workflow(s) waiting ['grainbow_fire']" in line for line in lines))
+
     def test_time_budget_ends_the_visit(self):
         full = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
         clock = [1000.0]

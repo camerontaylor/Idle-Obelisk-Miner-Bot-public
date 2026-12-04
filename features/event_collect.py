@@ -13,11 +13,12 @@ it, so each occupied slot is held for `hold_ms`.
 A slot is occupied when enough of its box differs from the field's ground
 colour, measured per frame (snow is bright and unsaturated; the event's
 "corrupted" stage, 2026-12-05, tints the ground pink). A held slot that
-still shows an ore is held again at once, each hold longer, up to
-`max_hold_ms` and `max_holds` holds per visit: the corrupted stage reset the
+still shows an ore is held again at once, each hold longer (RISKY_SLOTS
+keep `hold_ms`), up to `max_hold_ms` and `max_holds` holds per visit: the corrupted stage reset the
 click damage, so ores need many more hits. Passes repeat on fresh
 screenshots until the field is empty or `max_passes` or `max_seconds` is
-reached.
+reached; a queued urgent trigger (`state.workflows_waiting_urgent`, e.g.
+grainbow_fire) ends the visit at the next action boundary.
 
 Every hold needs a frame that shows the Fight page (2026-12-04 09:43: the
 page closed mid-pass and blind holds landed on the mine HUD): the Fight tab
@@ -328,9 +329,17 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     page = True       # the latest frame shows the Fight page
     p = 0
 
+    urgent_seen = []
+
     def out_of_time():
-        # Dashboard "Pause after current" also ends the visit between actions.
-        return (cancelled() or bool(getattr(state, "automation_paused", False))
+        # Dashboard "Pause after current" also ends the visit between actions,
+        # and so does a queued urgent trigger (e.g. grainbow_fire): a 60 s
+        # visit must not hold up a time-critical workflow.
+        urgent = getattr(state, "workflows_waiting_urgent", None)
+        if urgent and not urgent_seen:
+            urgent_seen.append(sorted(urgent))
+            log(f"[EVENT] urgent workflow(s) waiting {sorted(urgent)} -> ending the visit")
+        return (cancelled() or bool(getattr(state, "automation_paused", False)) or bool(urgent)
                 or time.time() - started > float(max_seconds))
 
     gestures = 0
@@ -378,8 +387,10 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
                     win.add(img, ts)
                     if xy not in occupied_slots(img, threshold):
                         break
-                ok, img, ts = _hold_then_frame(xy[0], xy[1],
-                                               hold_duration(holds.get(xy, 0), hold_ms, max_hold_ms))
+                # HUD-row slots keep the base length: a page that closes
+                # mid-hold must not leave a long press on the mine HUD.
+                ms = hold_ms if kind == "risky" else hold_duration(holds.get(xy, 0), hold_ms, max_hold_ms)
+                ok, img, ts = _hold_then_frame(xy[0], xy[1], ms)
                 if ok:
                     holds[xy] = holds.get(xy, 0) + 1
                     held += 1
