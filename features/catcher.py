@@ -19,7 +19,23 @@ import numpy as np
 import config.settings as s
 from core.file_logger import bot_log
 
-STAR = {"hue": (22, 34), "sat": 110, "val": 230, "area": (600, 7000), "cluster": 50,
+# Tuned 2026-12-05 with tools/eval_catcher.py on tests/data/stars (64 labelled
+# sets, 43 stars, 24 sets without one): recall 43/43, 0 false hits; the old
+# spec (hue (22, 34), val 230, area (600, 7000), cluster 50, tol 12 px / 0.35,
+# area ratio 0.5-2, speed 40-600, none of the options below) found 13/43
+# with 3 false hits (taps on a falling Founders crate). Stars are hue 28
+# with an orange rim (hue 20) and come apart into body, glyph-cut parts and
+# a trailing sparkle that cluster within 70 px; 5 of 43 were caught only in
+# the last two frames (edge_pairs); 12 needed static_drop (rainbow-floor
+# decor, lava, ore grids). Guards against false hits: target_area (ore and
+# crate-emblem blobs 1400-2500 px, stars 2800-6600), core_min (stars have
+# 1000+ px of hue 24-34; the drifting sand of Cloud floors, hue 14-20, has
+# none), speed (stars 54-146 px/s; ore-lattice and loot-list fakes 175-370)
+# and skip_crate. Dropping any one guard leaves at most one false hit.
+STAR = {"hue": (16, 34), "sat": 110, "val": 200, "area": (400, 9000), "cluster": 70,
+        "target_area": 2500, "core_hue": (24, 34), "core_min": 400,
+        "tol_px": 40.0, "tol_rel": 0.35, "area_ratio": (0.3, 3.3), "speed": (40.0, 200.0),
+        "static_drop": True, "edge_pairs": True, "skip_crate": True,
         "field": (150, 150, 780, 1060)}            # mine: below the top bar, above the bomb panel
 # Super stars (wiki Stargazing: 1 in 100 star spawns; the main upgrade
 # currency) are not described anywhere; assumed: a star-sized sprite that
@@ -55,6 +71,11 @@ MIN_MOVE, MAX_MOVE = 6, 140  # px: "same place" radius; near-miss logging range
 MIN_SPEED, MAX_SPEED = 40.0, 600.0  # px/s (stars ~75 px/s, faster on scrolling space floors)
 STATIC_PX = 12                # a blob this close to one in another frame has not moved
 TOL_PX, TOL_REL = 12.0, 0.35  # constant-velocity fit: allowed frame-0 miss
+AREA_RATIO = (0.5, 2.0)       # a blob's area between frames (same sprite)
+CRATE_ROI = (110, 201, 753, 1021)   # "skip_crate": where the Founders worker looks for the crate
+CRATE_BOX = (110, 300, 60)          # px around its emblem: half width, canopy above, below
+EDGE_PX, EDGE_NEAR_PX = 15, 45  # "edge_pairs": star entering the field (see moving_targets)
+EDGE_GROW = 0.9               # an entering star does not shrink (frame-2 area / frame-1 area)
 DEDUP_PX = 70                 # one tap per star (two blobs of one star left unmerged)
 CLUSTER_MIN_AREA = 150        # px: smaller specks are not merged into a star
 DEBUG_EVERY_S = 60.0         # at most one saved near-miss per minute
@@ -74,11 +95,9 @@ def _blobs(img, spec):
     return [(p[0], p[1]) for p in _blob_list(img, spec)]
 
 
-def _blob_list(img, spec):
-    """[(x, y, area, hue)] of the blobs of the spec's colour and size in its
-    field; hue is the blob's circular mean OpenCV hue (0-179). Works on the
-    field plus a margin of the dilation radius (same result as the whole
-    frame, about a third of the pixels)."""
+def _colour_mask(img, spec):
+    """(mask, hue, ox, oy): pixels of the spec's colour inside its field, on
+    the field crop plus a 2 px margin whose top-left is (ox, oy)."""
     x1, y1, x2, y2 = spec["field"]
     ox, oy = max(0, x1 - 2), max(0, y1 - 2)
     img = img[oy:y2 + 2, ox:x2 + 2]
@@ -96,7 +115,23 @@ def _blob_list(img, spec):
     mask &= (s >= sat[0]) & (s <= sat[1]) if isinstance(sat, tuple) else (s >= sat)
     field = np.zeros(mask.shape, bool)
     field[y1:y2, x1:x2] = True
-    mask = (mask & field).astype(np.uint8)
+    return mask & field, h, ox, oy
+
+
+def _blob_list(img, spec, colour=None):
+    """[(x, y, area, hue, core)] of the blobs of the spec's colour and size
+    in its field; hue is the blob's circular mean OpenCV hue (0-179), core
+    the number of its colour pixels with a hue in spec "core_hue" (0 without
+    it). Works on the field plus a margin of the dilation radius (same
+    result as the whole frame, about a third of the pixels). `colour` may
+    pass a _colour_mask result (possibly with pixels removed)."""
+    mask, h, ox, oy = colour if colour is not None else _colour_mask(img, spec)
+    if spec.get("core_hue"):
+        lo, hi = spec["core_hue"]
+        core_px = (mask & (h >= lo) & (h <= hi)).astype(np.float64)
+    else:
+        core_px = None
+    mask = mask.astype(np.uint8)
     mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))  # join a sprite split by its symbol
     count, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
     a_lo, a_hi = spec["area"]
@@ -105,10 +140,13 @@ def _blob_list(img, spec):
     sin = np.bincount(lab, weights=(np.sin(ang) * mask).ravel(), minlength=count)
     cos = np.bincount(lab, weights=(np.cos(ang) * mask).ravel(), minlength=count)
     hues = (np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0
-    parts = [(float(cents[i][0]) + ox, float(cents[i][1]) + oy, int(stats[i][4]), float(hues[i]))
+    cores = (np.bincount(lab, weights=core_px.ravel(), minlength=count) if core_px is not None
+             else np.zeros(count))
+    parts = [(float(cents[i][0]) + ox, float(cents[i][1]) + oy, int(stats[i][4]), float(hues[i]), int(cores[i]))
              for i in range(1, count)]
     if spec.get("cluster"):
-        parts = _cluster([p for p in parts if p[2] >= CLUSTER_MIN_AREA], spec["cluster"])
+        min_part = spec.get("cluster_min", CLUSTER_MIN_AREA)
+        parts = _cluster([p for p in parts if p[2] >= min_part], spec["cluster"])
     return [p for p in parts if a_lo <= p[2] <= a_hi]
 
 
@@ -128,7 +166,8 @@ def _cluster(parts, radius):
         sin = sum(np.sin(np.radians(q[3] * 2)) * q[2] for q in g)
         cos = sum(np.cos(np.radians(q[3] * 2)) * q[2] for q in g)
         hue = float((np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0)
-        out.append((sum(q[0] * q[2] for q in g) / area, sum(q[1] * q[2] for q in g) / area, area, hue))
+        out.append((sum(q[0] * q[2] for q in g) / area, sum(q[1] * q[2] for q in g) / area, area, hue,
+                    sum(q[4] for q in g)))
     return out
 
 
@@ -137,6 +176,21 @@ def _nearest(points, x, y):
         return None, 1e9
     px, py = min(points, key=lambda p: (p[0] - x) ** 2 + (p[1] - y) ** 2)
     return (px, py), ((px - x) ** 2 + (py - y) ** 2) ** 0.5
+
+
+def frame_blobs(frames, spec):
+    """_blob_list of each frame. With spec "static_drop", colour pixels that
+    are set in every frame are removed first: a pixel-still ore, lava pool
+    or rainbow-floor decor then no longer merges with a star passing over
+    it (2026-12-04: pale stars over rainbow decor came out as one 10000 px
+    blob). A star moves about 35 px between frames, so little of it is set
+    in all three."""
+    if not spec.get("static_drop"):
+        return [_blob_list(img, spec) for img in frames]
+    colours = [_colour_mask(img, spec) for img in frames]
+    static = colours[0][0] & colours[1][0] & colours[2][0]
+    return [_blob_list(img, spec, colour=(m & ~static, h, ox, oy))
+            for img, (m, h, ox, oy) in zip(frames, colours)]
 
 
 def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs=None):
@@ -153,8 +207,18 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
     glow, blinking background dots) and skipped. A target within DEDUP_PX
     of a bigger one (the sparkle behind its star) is dropped. A spec with
     "fall" only accepts blobs moving down at least that many px/s. `blobs`
-    may pass the three frames' _blob_list results (cached by the caller)."""
-    f0, f1, f2 = blobs if blobs is not None else (_blob_list(img, spec) for img in frames)
+    may pass the three frames' _blob_list results (cached by the caller).
+
+    Optional spec keys (defaults: the module constants): "tol_px",
+    "tol_rel", "area_ratio", "speed" (px/s range), "target_area" (least
+    frame-2 area of a target), "core_min" (least frame-2 pixels of hue
+    "core_hue"), "static_drop" (see frame_blobs), "skip_crate" (see
+    _off_crate) and "edge_pairs": a frame-1/frame-2 pair with no frame-0 partner is also a
+    target when the star just entered the field: its frame-0 position,
+    extrapolated back, lies within EDGE_PX of the field border or outside
+    it, its frame-1 blob touches that border (within EDGE_NEAR_PX), it moves
+    inward and does not shrink (EDGE_GROW)."""
+    f0, f1, f2 = blobs if blobs is not None else frame_blobs(frames, spec)
     if times is None:
         g0 = g1 = float(dt)
     else:
@@ -164,9 +228,18 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
         return any((p[0] - x) ** 2 + (p[1] - y) ** 2 < STATIC_PX ** 2 for p in points)
 
     hue_tol = spec.get("hue_tol")
+    r_lo, r_hi = spec.get("area_ratio", AREA_RATIO)
+    tol_px, tol_rel = spec.get("tol_px", TOL_PX), spec.get("tol_rel", TOL_REL)
+    v_lo, v_hi = spec.get("speed", (MIN_SPEED, MAX_SPEED))
+    min_target = spec.get("target_area", 0)
+    min_core = spec.get("core_min", 0)
+    fx1, fy1, fx2, fy2 = spec["field"]
+
+    def border(x, y):           # px inside the field border (< 0: outside)
+        return min(x - fx1, fx2 - x, y - fy1, fy2 - y)
 
     def similar(p, q):
-        if not 0.5 <= p[2] / q[2] <= 2.0:
+        if not r_lo <= p[2] / q[2] <= r_hi:
             return False
         if hue_tol is None:
             return True
@@ -176,41 +249,71 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
     found = []
     for b2 in f2:
         x2, y2, area = b2[0], b2[1], b2[2]
-        if occupied(f1, x2, y2) or occupied(f0, x2, y2):
+        if area < min_target or (min_core and b2[4] < min_core) \
+                or occupied(f1, x2, y2) or occupied(f0, x2, y2):
             continue
         best = None
+        entering = None
         for b1 in f1:
             x1, y1 = b1[0], b1[1]
             speed = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / g1
-            if not (MIN_SPEED <= speed <= MAX_SPEED) or not similar(b1, b2) \
+            if not (v_lo <= speed <= v_hi) or not similar(b1, b2) \
                     or occupied(f0, x1, y1) or occupied(f2, x1, y1):
                 continue
             vx, vy = (x2 - x1) / g1, (y2 - y1) / g1
             if spec.get("fall") is not None and vy < spec["fall"]:
                 continue
             px, py = x1 - vx * g0, y1 - vy * g0
-            tol = max(TOL_PX, TOL_REL * speed * g0)
+            tol = max(tol_px, tol_rel * speed * g0)
+            near0 = False
             for b0 in f0:
                 x0, y0 = b0[0], b0[1]
+                if ((x0 - px) ** 2 + (y0 - py) ** 2) ** 0.5 <= tol:
+                    near0 = True
                 if not similar(b0, b1) or occupied(f1, x0, y0) or occupied(f2, x0, y0):
                     continue
                 fit = ((x0 - px) ** 2 + (y0 - py) ** 2) ** 0.5 / tol
                 if fit <= 1.0 and (best is None or fit < best[0]):
                     best = (fit, vx, vy)
+            if spec.get("edge_pairs") and not near0 and border(px, py) <= EDGE_PX \
+                    and border(x1, y1) <= EDGE_NEAR_PX and border(x2, y2) > border(x1, y1) \
+                    and b2[2] >= EDGE_GROW * b1[2] \
+                    and (entering is None or speed < entering[0]):
+                entering = (speed, vx, vy)
+        if best is None and entering is not None:
+            best = entering
         if best is None:
             continue
         _fit, vx, vy = best
         ax, ay = x2 + vx * lead, y2 + vy * lead
-        fx1, fy1, fx2, fy2 = spec["field"]
         ax, ay = int(min(max(ax, fx1), fx2 - 1)), int(min(max(ay, fy1), fy2 - 1))
         if any(ex1 <= ax <= ex2 and ey1 <= ay <= ey2 for ex1, ey1, ex2, ey2 in exclude):
             continue
         found.append((area, ax, ay))
+    if found and spec.get("skip_crate"):
+        found = _off_crate(frames[2], found)
     targets = []
     for _area, ax, ay in sorted(found, reverse=True):
         if all((ax - tx) ** 2 + (ay - ty) ** 2 > DEDUP_PX ** 2 for tx, ty in targets):
             targets.append((ax, ay))
     return targets
+
+
+def _off_crate(img, found):
+    """Drop targets on a falling Founders crate: its gold emblem drifts down
+    like a star (2026-12-04: 3 of the 7 false hits of a looser spec), and a
+    tap on the crate opens its reward dialog, which the lock-free star worker
+    must never do. Uses the Founders worker's colour test; the canopy (about
+    200 px wide, up to 280 px above the emblem) is gold-striped too."""
+    if img is None:
+        return found
+    from features.founders import _find_crate_by_color
+    crate = _find_crate_by_color(img, CRATE_ROI)
+    if not crate["found"]:
+        return found
+    cx, cy = crate["cx"], crate["cy"]
+    half, above, below = CRATE_BOX
+    return [f for f in found if not (abs(f[1] - cx) <= half and cy - above <= f[2] <= cy + below)]
 
 
 def observe(screen, sleep, spec, exclude=(), first=None):

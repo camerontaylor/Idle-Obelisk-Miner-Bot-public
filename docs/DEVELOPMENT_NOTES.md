@@ -501,6 +501,40 @@ Pitfalls:
 - Rocks being mined and replaced change gold clusters between frames: frame
   0 and frame 2 often show the same rock. The matcher rejects any blob whose
   spot is occupied in another frame.
+- **Labelled star set (2026-12-05, branch `exp/star-eval`, not deployed).**
+  `tests/data/stars/`: 60 saved check bursts from saturn's
+  `temp/catch_debug/` (2026-12-04 02:05 - 23:49) plus the 4 catcher
+  fixtures, labelled by eye: 43 stars in 40 sets, 24 sets without one.
+  Stored as field crops with every pixel below sat 80 / val 160 blacked out
+  (3 MB; the gold specs see the same pixels). Score a spec with
+  `python tools/eval_catcher.py [--spec JSON] [--sweep] [--raw DIR]`.
+  The builder and review montages are in saturn `~/scratch/star_eval/`
+  (`build.py` holds the labels and notes; `raw/` the full frames).
+  Measured on it (dt from the near-miss log lines, 0.41-0.48 s):
+  - Star sprites are palette colours: body hue 28, rim and glyph-adjacent
+    edge hue 20; red-glyph stars likewise. Space rings, ore-grid lines and
+    Cloud-floor sand are hue 14-20 without any hue 24+ pixel. Stars move
+    54-146 px/s in every direction (up as often as down); cluster area
+    2800-6600 px.
+  - Misses of the old spec (13/43 found): only hue 22+ and val 230 (pale
+    and red-glyph stars fall apart), rainbow-floor decor, lava and ore glow
+    merging with the star (fixed by dropping pixels set in all three
+    frames), stars entering at a field edge (in two frames only), a strict
+    0.5-2 area ratio and 12 px fit.
+  - False hits seen: Founders crate emblem and canopy (the old spec tapped
+    it in 2 sets: opening the crate from the lock-free worker would change
+    the UI), ore lattices whose ores respawn one lattice step apart (looks
+    like 330-370 px/s motion), the loot list scrolling up (gold Auto-catch
+    icon), Cloud-floor sand drifting with the clouds, a floor-change
+    sequence with a rainbow shower.
+  - Two holdout batches captured after tuning (2026-12-04 23:33 - 2026-12-05
+    00:12, 53 sets, all reviewed): first batch 3 hits (2 stars, 1 sand false
+    hit, 1 star missed) -> added to the set, `core_min` added; second batch
+    6/6 star sets found, 0 false hits (old spec 3/6).
+- Star taps skipped for "other input" (passive_tap settle): 31 of 166 tap
+  rounds in bot.log 2026-12-04 (19%). The star stays for seconds, so the
+  worker now looks again once with fresh frames after one settle period
+  (branch `exp/star-eval`).
 
 ### Watchers and screen navigation (experiment `exp/watchers`, 2026-12-05, not deployed)
 - **Watcher host** (`features/watchers.py`). The Stars worker calls
