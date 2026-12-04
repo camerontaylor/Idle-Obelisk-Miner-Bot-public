@@ -9,6 +9,7 @@ When the behaviour changed on purpose, review the diff below and re-bless:
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,11 @@ import incident_to_test  # noqa: E402
 
 class Incident_deep_delve_menu_retry(unittest.TestCase):
     def test_replay_matches_golden(self):
-        observed, golden = incident_to_test.check("deep_delve_menu_retry")
+        # At 01:04 the follower was active (it navigated); since 2026-12-05 the
+        # whole workflow is gated on delve_active, so pin it as it was then.
+        with mock.patch("features.floors.delve_on", return_value=True), \
+                mock.patch("features.workflows._floor_held", return_value=False):
+            observed, golden = incident_to_test.check("deep_delve_menu_retry")
         self.assertEqual(
             observed, golden,
             "\nObserved behaviour differs from the golden. If the change is intended, re-bless:\n"

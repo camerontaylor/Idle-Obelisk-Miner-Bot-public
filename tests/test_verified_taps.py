@@ -243,13 +243,23 @@ class BuiltinWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.cw = load_defaults("verified_taps_defaults")
 
+    @staticmethod
+    def step_lists(steps):
+        """Every step list: the top level and each if-branch / else list."""
+        yield steps or []
+        for st in steps or []:
+            if st.get("type") == "if":
+                for br in st.get("branches") or []:
+                    yield from BuiltinWorkflowTests.step_lists(br.get("steps"))
+                yield from BuiltinWorkflowTests.step_lists(st.get("else_steps"))
+
     def menu_steps(self, slug):
-        return [st for st in self.cw._DEFAULT_WORKFLOWS[slug]["steps"]
+        return [st for lst in self.step_lists(self.cw._DEFAULT_WORKFLOWS[slug]["steps"]) for st in lst
                 if st.get("template") == "menu/main_menu_tpl"]
 
     def test_main_menu_steps_expect_the_tile_the_next_step_taps(self):
         for slug in ("craft_and_buy", "contracts_buy", "contracts_delve", "prestige"):
-            steps = self.cw._DEFAULT_WORKFLOWS[slug]["steps"]
+          for steps in self.step_lists(self.cw._DEFAULT_WORKFLOWS[slug]["steps"]):
             for i, st in enumerate(steps):
                 if st.get("template") != "menu/main_menu_tpl":
                     continue
@@ -281,10 +291,17 @@ class BuiltinWorkflowTests(unittest.TestCase):
         self.assertEqual([st["note"] for st in prestige], ["open the main menu"])
 
     def test_deep_delve_has_no_hand_written_retry_branch(self):
-        steps = self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
+        lists = list(self.step_lists(self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]))
         self.assertEqual(len(self.menu_steps("contracts_delve")), 1)
         self.assertFalse(any(st.get("type") == "if" and st["branches"][0]["condition"]["kind"] == "last_step_failed"
-                             for st in steps))
+                             for lst in lists for st in lst))
+
+    def test_deep_delve_decides_before_navigating(self):
+        """Owner 2026-12-05: no page opens unless the follower will act."""
+        steps = self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]["type"], "if")
+        self.assertEqual(steps[0]["branches"][0]["condition"]["kind"], "delve_active")
 
 
 class DeepDelveMenuTests(_Taps):
@@ -293,8 +310,8 @@ class DeepDelveMenuTests(_Taps):
 
     def menu_step(self):
         cw = load_defaults("verified_taps_delve")
-        return next(st for st in cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
-                    if st.get("template") == "menu/main_menu_tpl")
+        return next(st for lst in BuiltinWorkflowTests.step_lists(cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"])
+                    for st in lst if st.get("template") == "menu/main_menu_tpl")
 
     def test_dropped_main_menu_tap_is_repeated_once(self):
         self.tile_after(2)
