@@ -478,10 +478,23 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
         outcome = f"timeout, pause mode off for {GRAINBOW_RELEASE_S:.0f}s ({'done' if ok else 'NOT confirmed'})"
     secs = time.time() - started
+    img = screen()
+    after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
-        f"charges before {before}, motion {motion} px")
+        f"charges before {before} after {after}, motion {motion} px")
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
     return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
+
+
+def hunt_bomb():
+    """Auto-fire while Grainbow hunting: the Transmuter from BOMB_EXCESS
+    charges down to BOMB_EXCESS - BOMB_EXCESS_RANGE (owner 2026-12-04), else
+    off."""
+    count = _last_early.get("transmuter")
+    if count is None:
+        return "transmuter" if _applied == "transmuter" else "off"
+    ex, ex_range = excess()
+    return "transmuter" if count >= (ex - ex_range if _applied == "transmuter" else ex) else "off"
 
 
 def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
@@ -664,7 +677,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if exp_count is not None:
         _last_exp_count = exp_count
     if grainbow_hunting(floor) and not farming:
-        want = "off"   # owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow floor
+        # Owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow
+        # floor, so it is off while hunting - except the Transmuter (its damage
+        # is switched off in the game options) while its stock is in excess.
+        want = hunt_bomb()
     if want is None:
         return "floor or Exp charges unknown"
     if want == "destruct":

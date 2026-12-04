@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Grainbow: Transmuter on auto-fire while hunting with an excess stock (20:55)
+- First live instance 20:44:37: rainbow floor 39 frozen (0 px), queued and
+  started at once, "cleared by Plenty in 4.0s, 0 hold(s)".
+- Owner: while hunting, put the Transmuter on auto-fire when its stock is at
+  BOMB_EXCESS, until BOMB_EXCESS - BOMB_EXCESS_RANGE (its damage is off in
+  the game options, so it cannot spoil a Golden Rainbow floor); otherwise
+  auto-fire stays off (`floors.hunt_bomb`). The protocol switches it off
+  first and the floor manager puts it back on its next run.
+- Each instance now also logs the charge counts after the protocol, so a
+  fired Transmuter + Plenty shows in the log line.
+
 ### Grainbow hunting switched on; floor clear speeds (20:45)
 - Measured 20:38 (bot paused, auto-fire off, Chain running, drones
   running, pause mode off), time per floor from the banners: 21-31 0.2-0.8

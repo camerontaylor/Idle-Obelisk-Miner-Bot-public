@@ -205,6 +205,24 @@ class GrainbowHuntTest(unittest.TestCase):
             self.assertEqual(taps[7:], [AF] if n_holds else [])                  # Infinity on only if needed
             self.assertTrue(rec.call_args[0][1].startswith(f"12|{want}|"))
 
+    def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
+        from features import floors
+        floors.reset_after_prestige()
+        try:
+            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+                floors._last_early["transmuter"] = 1000
+                self.assertEqual(floors.hunt_bomb(), "off")
+                floors._last_early["transmuter"] = 1060
+                self.assertEqual(floors.hunt_bomb(), "transmuter")
+                floors._applied = "transmuter"
+                floors._last_early["transmuter"] = 960
+                self.assertEqual(floors.hunt_bomb(), "transmuter")        # down to excess - range
+                floors._last_early["transmuter"] = 940
+                self.assertEqual(floors.hunt_bomb(), "off")
+        finally:
+            floors.reset_after_prestige()
+            floors._last_early.clear()
+
     def test_protocol_timeout_releases_the_pause(self):
         from features import floors
         paused = self.frames("paused")[0]
