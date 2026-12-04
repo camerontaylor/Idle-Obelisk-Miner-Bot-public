@@ -303,12 +303,14 @@ def _log(msg):
         pass
 
 
-def _running_workflow():
-    try:
-        import config.app_state as state
-        return getattr(state, "workflows_running", None)
-    except Exception:
-        return None
+_run = None                     # top-level workflow slug of the current run (run_started/run_ended)
+
+
+def current_run():
+    """Top-level workflow slug of the run in progress, or None. Nested
+    call_workflow runs belong to it: taps, steps and abort requests are all
+    keyed on this slug."""
+    return _run
 
 
 def _respond(fired, workflow=None):
@@ -320,7 +322,8 @@ def _respond(fired, workflow=None):
         _log(f"[STUCK] {reason}: {detail} (mode {m}{f', workflow {workflow}' if workflow else ''})")
         try:
             from core import flight_recorder
-            path = flight_recorder.dump_incident(f"stuck_{reason}", detail, auto=flight_recorder.enabled())
+            # Always an automatic bundle (own quota, rate limits): never evicts manual bundles.
+            path = flight_recorder.dump_incident(f"stuck_{reason}", detail, auto=True)
             if path:
                 _log(f"[STUCK] incident bundle -> {path}")
         except Exception:
@@ -340,7 +343,7 @@ def note_tap(x, y, name=None):
     try:
         sc = current_scope()
         nm = tap_name(x, y, name or _take_pending(), sc)
-        wf = _running_workflow() if threading.current_thread().name == "workflows-worker" else None
+        wf = _run if threading.current_thread().name == "workflows-worker" else None
         fired = _guard.note_tap(nm, sc, wf, x, y)
         if fired:
             _respond(fired, wf)
@@ -364,7 +367,7 @@ def note_step(slug, key, stype):
     try:
         fired = _guard.note_step(f"{slug}/{key}:{stype}")
         if fired:
-            _respond(fired, slug)
+            _respond(fired, _run or slug)
     except Exception:
         pass
 
@@ -375,28 +378,40 @@ def note_step_end(slug, key, stype, ok):
     try:
         fired = _guard.note_step_end(f"{slug}/{key}:{stype}", ok)
         if fired:
-            _respond(fired, slug)
+            _respond(fired, _run or slug)
     except Exception:
         pass
 
 
-def workflow_done(slug):
-    """features/workflows after a run that completed "ok" (also drops an
-    act-mode abort request for it: the run it was meant for is over)."""
-    global _abort
-    if mode() != "off":
+def run_started(slug):
+    """features/workflows when a top-level run starts (not for nested
+    call_workflow runs)."""
+    global _run
+    _run = slug
+
+
+def run_ended(slug, result):
+    """features/workflows at every end of a top-level run, whatever the
+    result: an act-mode abort request for it is dropped (that run is over);
+    a run that completed "ok" also takes its taps out of the click history."""
+    global _abort, _run
+    if result == "ok" and mode() != "off":
         _guard.workflow_done(slug)
     with _abort_lock:
         if _abort is not None and _abort[2] == slug:
             _abort = None
+    if _run == slug:
+        _run = None
 
 
-def take_abort(slug):
-    """Workflows, before each step: the act-mode reason to abort `slug`
-    (consumed), or None."""
+def take_abort(slug=None):
+    """Workflows, before each step (nested ones too): the act-mode reason
+    to abort the current top-level run (consumed), or None. `slug` defaults
+    to current_run()."""
     global _abort
     if _abort is None:
         return None
+    slug = _run if slug is None else slug
     with _abort_lock:
         if _abort is None:
             return None
@@ -444,7 +459,7 @@ def _monitor_once():
     fired = _guard.check_progress(page, active, lock.locked())
     if not fired:
         return
-    wf = getattr(state, "workflows_running", None)
+    wf = _run or getattr(state, "workflows_running", None)
     _respond(fired, wf)
     if mode() != "act" or wf or getattr(state, "automation_paused", False):
         return

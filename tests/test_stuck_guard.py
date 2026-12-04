@@ -227,7 +227,7 @@ class IntegrationTests(unittest.TestCase):
     def setUp(self):
         self.guard = sg.Guard(settings())
         patches = [mock.patch.object(sg, "_guard", self.guard), mock.patch.object(sg, "_started", True),
-                   mock.patch.object(sg, "s", settings()), mock.patch.object(sg, "_abort", None)]
+                   mock.patch.object(sg, "s", settings()), mock.patch.object(sg, "_abort", None), mock.patch.object(sg, "_run", None)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -275,6 +275,80 @@ class IntegrationTests(unittest.TestCase):
             sg.note_step("wf", "0.1", "wait")
         self.assertEqual(len(self.guard.taps), 0)
         self.assertEqual(len(self.guard.steps), 0)
+
+    def _run(self, slug, wf, executors, children=None):
+        from features import workflows
+        with mock.patch.object(workflows, "is_game_running", return_value=True), \
+                mock.patch.dict(workflows.cfg_wf.WORKFLOWS, children or {}), \
+                mock.patch.dict(workflows._STEP_EXECUTORS, executors), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            return workflows._run_workflow(slug, wf)
+
+    def test_abort_request_is_dropped_at_every_run_end(self):
+        def fail(step, wf):
+            sg._respond([("step_abort_loop:x", "d")], sg.current_run())
+            return False
+        with mock.patch.object(sg, "s", settings(STUCK_GUARD_MODE="act")), \
+                mock.patch.object(sg, "_log"), mock.patch("core.flight_recorder.dump_incident"):
+            result = self._run("buyer", {"steps": [{"type": "fail_now"}]}, {"fail_now": fail})
+            self.assertEqual(result, "error")
+            self.assertIsNone(sg._abort)                           # not left for the next run
+            self.assertIsNone(sg.current_run())
+            sg._respond([("x", "d")], "buyer")
+            sg.run_ended("buyer", "cancelled")
+            self.assertIsNone(sg.take_abort("buyer"))
+
+    def test_nested_steps_see_the_top_level_abort(self):
+        ran, recovered = [], []
+        thread = threading.current_thread()
+        old_name = thread.name
+
+        def fire(step, wf):                                       # a tap inside the nested run loops
+            thread.name = "workflows-worker"
+            try:
+                with mock.patch.object(self.guard, "note_tap", return_value=[("click_loop:x", "d")]):
+                    sg.note_tap(1, 2, "x")
+            finally:
+                thread.name = old_name
+            ran.append("fire")
+            return True
+        child = {"steps": [{"type": "fire"}, {"type": "after"}]}
+        parent = {"steps": [{"type": "call_workflow", "target": "child"}, {"type": "after"}]}
+        with mock.patch.object(sg, "s", settings(STUCK_GUARD_MODE="act")), \
+                mock.patch.object(sg, "_log"), mock.patch("core.flight_recorder.dump_incident"), \
+                mock.patch.object(sg, "recover", side_effect=lambda *a, **k: recovered.append(1)):
+            result = self._run("parent", parent,
+                               {"fire": fire, "after": lambda step, wf: ran.append("after") or True},
+                               {"child": child})
+        self.assertEqual(result, "error")
+        self.assertEqual(ran, ["fire"])                            # nested step 2 and parent step 2 skipped
+        self.assertEqual(recovered, [1])
+        self.assertIsNone(sg._abort)
+
+    def test_taps_and_aborts_carry_the_top_level_slug(self):
+        sg.run_started("parent")
+        self.addCleanup(sg.run_ended, "parent", "ok")
+        thread = threading.current_thread()
+        old_name, thread.name = thread.name, "workflows-worker"
+        try:
+            sg.note_tap(5, 6, "nested_tpl")
+        finally:
+            thread.name = old_name
+        self.assertEqual(self.guard.taps[-1].workflow, "parent")
+        with mock.patch.object(sg, "s", settings(STUCK_GUARD_MODE="act")), \
+                mock.patch.object(sg, "_log"), mock.patch("core.flight_recorder.dump_incident"):
+            sg.note_step_end("child", "0.1", "click_template", False)
+            for _ in range(2):
+                sg.note_step_end("child", "0.1", "click_template", False)
+        self.assertEqual(sg._abort[2], "parent")
+        self.assertEqual(sg.take_abort(), "step_abort_loop:child/0.1:click_template")
+
+    def test_bundles_are_always_automatic(self):
+        with mock.patch.object(sg, "_log"), \
+                mock.patch("core.flight_recorder.dump_incident", return_value=None) as dump, \
+                mock.patch("core.flight_recorder.enabled", return_value=False):
+            sg._respond([("no_progress", "d")])
+        self.assertTrue(dump.call_args.kwargs["auto"])
 
     def test_workflow_aborts_and_returns_to_the_mine(self):
         from features import workflows

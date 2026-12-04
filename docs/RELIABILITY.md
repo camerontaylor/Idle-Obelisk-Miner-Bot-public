@@ -139,10 +139,15 @@ recovery taps.
 
 Response, once per reason per 10 min and only in a running bot: a
 `[STUCK] <reason>: <detail>` line and a flight recorder incident bundle
-(`stuck_<reason>`; an automatic bundle with the recorder on, otherwise a
-state + log-tail bundle). Mode `act` also asks the running workflow to stop
-at its next step boundary: it returns "error" after `ui_nav.back_to_mine`,
-which re-checks the screen after each tap and never taps an unknown screen.
+(`stuck_<reason>`, always an automatic bundle: written only with the
+recorder and `FLIGHT_RECORDER_AUTO_DUMP` on, in the automatic quota, so it
+never evicts a manual bundle). Mode `act` also asks the running workflow to
+stop at its next step boundary: it returns "error" after
+`ui_nav.back_to_mine`, which re-checks the screen after each tap and never
+taps an unknown screen. Taps, step responses and abort requests are keyed on
+the top-level run (`run_started`/`run_ended`), so steps of a nested
+`call_workflow` see the request too; every run end, whatever its result,
+drops a request left for that run.
 A `no_progress` with no workflow running is recovered by the monitor under
 the action lock (it checks "Pause after current" first and skips when the
 lock is busy). Click loops from feature workers outside workflows are only

@@ -1651,7 +1651,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             _log_step(f"[WF:{slug}] unknown step type '{stype}' -> skip", wf)
             continue
 
-        stuck_reason = stuck_guard.take_abort(slug)
+        stuck_reason = stuck_guard.take_abort()     # keyed on the top-level run, also when nested
         if stuck_reason:
             _stuck_abort(slug, wf, idx, stuck_reason)
             return "error"
@@ -1724,15 +1724,20 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     with state.workflows_lock:
         prev_running = getattr(state, "workflows_running", None)
         state.workflows_running = slug
+    top_level = not _call_stack
+    if top_level:
+        stuck_guard.run_started(slug)
+    result = "error"
 
     try:
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
         result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "ok":
             _log(f"[WF:{slug}] completed", wf)
-            stuck_guard.workflow_done(slug)
         return result
     finally:
+        if top_level:
+            stuck_guard.run_ended(slug, result)
         with state.workflows_lock:
             state.workflows_running = prev_running
         if owns_lock:
