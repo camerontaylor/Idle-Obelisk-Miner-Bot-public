@@ -69,6 +69,13 @@ class WatcherHostTests(unittest.TestCase):
         self.log.assert_called_once_with("[OLD] text: ValueError: x", "FULL")
         self.assertEqual(self.state.watcher_status[0]["last_error"], "ValueError: x")
 
+    def test_hits_and_errors_are_stamped_with_the_tick_time(self):
+        self.w.register(self.w.Watcher("hit", lambda f, g, n: "x", needs_mine=False))
+        self.w.register(self.w.Watcher("err", Mock(side_effect=ValueError("y")), needs_mine=False))
+        self.w.tick(None, None, now=123.0)
+        st = {s["name"]: s for s in self.state.watcher_status}
+        self.assertEqual((st["hit"]["last_hit_ts"], st["err"]["last_error_ts"]), (123.0, 123.0))
+
     def test_hits_per_hour_forgets_old_hits(self):
         w = self.w.register(self.w.Watcher("h", lambda f, g, n: 1, needs_mine=False))
         w.hit_times.extend([0.0, 10.0, 4000.0])

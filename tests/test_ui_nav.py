@@ -74,6 +74,12 @@ class BackToMineTests(unittest.TestCase):
         self.assertEqual((page, tap.call_count), ("menu_page", 2))
         self.assertIn("out of steps", log.call_args.args[0])
 
+    def test_single_step_out_of_steps_is_not_logged(self):
+        page, tap, log = self.run_nav([frame("targets/workshop_page.png"), frame("targets/main_menu.png")],
+                                      max_steps=1)
+        self.assertEqual((page, tap.call_count), ("main_menu", 1))
+        log.assert_not_called()
+
     def test_on_the_mine_nothing_happens(self):
         page, tap, _log = self.run_nav([frame("floors/mine_deepest_floor.png")])
         self.assertEqual(page, "mine")

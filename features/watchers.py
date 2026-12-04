@@ -152,14 +152,14 @@ def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None
             hit = w.detect(frame, gray, now)
             if hit:
                 hits[w.name] = hit
-                w.last_hit_ts = time.time()
+                w.last_hit_ts = now
                 w.last_hit = _short(hit)
                 w.hit_count += 1
                 w.hit_times.append(w.last_hit_ts)
                 _fire(w, hit, w.last_hit_ts)
         except Exception as exc:
             w.last_error = f"{type(exc).__name__}: {exc}"
-            w.last_error_ts = time.time()
+            w.last_error_ts = now
             bot_log(f"{w.error_log or f'[WATCH] {w.name} error'}: {w.last_error}", "FULL")
     publish(now)
     return hits

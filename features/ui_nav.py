@@ -58,7 +58,8 @@ def locate(img):
 
 def where(img) -> str:
     """Page name: "mine", "floor_panel", "main_menu", "menu_page", or
-    "unknown" / "no screenshot"."""
+    "unknown" / "no screenshot". "mine" only means the HUD floor arrow is
+    visible; it does not rule out a popup or dialog over the mine."""
     return locate(img)[0]
 
 
@@ -75,6 +76,8 @@ def back_to_mine(screen, tap, sleep, log=None, max_steps=4, settle_s=0.8):
         tap(*close)
         sleep(settle_s)
         page, close = locate(screen())
-    if page != "mine":
+    # A single-step caller (one close before navigating) often leaves a page
+    # over the main menu; "out of steps" is expected there and not logged.
+    if page != "mine" and (close is None or max_steps > 1):
         log(f"[NAV] back to mine: stopped on {page} ({'not tapping blindly' if close is None else 'out of steps'})")
     return page
