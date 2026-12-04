@@ -174,19 +174,36 @@ class DroneRightToggleTest(unittest.TestCase):
                                                   log=lambda m: None))
 
     def test_cherry_stack_toggle_is_kept_green(self):
-        """Owner 2026-12-04: 'Auto bomber consumes cherry stacks' always off (green)."""
+        """Owner 2026-12-04: 'Auto bomber consumes cherry stacks' (beside Stop) always off (green)."""
         from features import drone_pause
-        green = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
-        red = cv2.imread(str(DATA / "targets/workshop_world2_megabomb_1_7.png"))   # not a panel frame
+        red = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))      # consuming
+        green = cv2.imread(str(DATA / "floors/bomb_panel_cherry_paused.png"))
+        other = cv2.imread(str(DATA / "targets/workshop_world2_megabomb_1_7.png"))   # not a panel frame
         self.assertEqual(drone_pause.toggle_state("cherry", green), "paused")
-        self.assertIsNone(drone_pause.toggle_state("cherry", red))
-        x1, y1, x2, y2 = drone_pause.TOGGLES["cherry"]["roi"]
-        consuming = green.copy()
-        consuming[y1:y2, x1:x2] = drone_pause._toggle_tpls["cherry"]["consuming"].astype(np.uint8)
+        self.assertEqual(drone_pause.toggle_state("cherry", red), "consuming")
+        self.assertIsNone(drone_pause.toggle_state("cherry", other))
         taps = []
         self.assertTrue(drone_pause.fix_toggle("cherry", lambda: green, lambda x, y: taps.append((x, y)),
-                                               lambda s: None, consuming, log=lambda m: None))
-        self.assertEqual(taps, [(525, 1332)])
+                                               lambda s: None, red, log=lambda m: None))
+        self.assertEqual(taps, [(187, 1077)])
+
+    def test_chain_pause_follows_the_wanted_look(self):
+        """The (525,1332) toggle is the Chain bomb pause: paused low, running deep."""
+        from features import drone_pause
+        paused = cv2.imread(str(DATA / "metrics/bomb_panel_maxed_yellow_1327.png"))
+        self.assertEqual(drone_pause.toggle_state("chain", paused), "paused")
+        x1, y1, x2, y2 = drone_pause.TOGGLES["chain"]["roi"]
+        running = paused.copy()
+        running[y1:y2, x1:x2] = drone_pause._toggle_tpls["chain"]["running"].astype(np.uint8)
+        taps = []
+        tap = lambda x, y: taps.append((x, y))
+        self.assertFalse(drone_pause.fix_toggle("chain", lambda: paused, tap, lambda s: None, paused,
+                                                log=lambda m: None))                 # default: paused
+        self.assertTrue(drone_pause.fix_toggle("chain", lambda: running, tap, lambda s: None, paused,
+                                               log=lambda m: None, want="running"))
+        self.assertTrue(drone_pause.fix_toggle("chain", lambda: paused, tap, lambda s: None, running,
+                                               log=lambda m: None))
+        self.assertEqual(taps, [(525, 1332), (525, 1332)])
 
 
 class LitButtonsTest(unittest.TestCase):
@@ -437,11 +454,11 @@ class AutofireAndXpTest(unittest.TestCase):
             floors._applied = None
             floors._last_early.update(plenty=1100, transmuter=900)                  # deep run: resources first
             with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess"), "exp")
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess"), "exp")
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
                                                     prefer_resources=True), "early")
                 floors._last_early.update(plenty=800, transmuter=700)
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
                                                     prefer_resources=True), "exp")    # no excess: Exp
             floors._last_early.clear()
             floors._world1_done = True
@@ -505,34 +522,70 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         on = {"contracts_delve": {"enabled": True}}
         try:
-            floors._last_early.update(plenty=300, transmuter=200)
-            self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess"), "exp")
-            with mock.patch.object(floors.state, "workflows", on, create=True):
+            floors._last_early.update(plenty=1100, transmuter=200)
+            self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess"), "exp")
+            with mock.patch.object(floors.state, "workflows", on, create=True), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
                 self.assertTrue(floors.delve_on())
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                floors._last_early["plenty"] = 960
+                self.assertTrue(floors.delve_on())                                   # down to excess - range
+                floors._last_early["plenty"] = 940
+                self.assertFalse(floors.delve_on())
+                floors._last_early["plenty"] = 1000
+                self.assertFalse(floors.delve_on())                                  # back only from the excess
+                floors._last_early["plenty"] = 1100
+                self.assertTrue(floors.delve_on())
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
                                                     prefer_resources=floors.delve_on()), "early")
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
                                                     saving="saving for Beach", prefer_resources=True), "early")
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=0, resource_min="excess",
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=0, resource_min="excess",
                                                     saving="target Gild armed"), "off")
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=0, parked=True,
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=0, parked=True,
                                                     resource_min="excess"), "off")
                 floors._last_early.update(plenty=0, transmuter=0)
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300, resource_min="excess",
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
                                                     prefer_resources=True), "exp")     # both empty
         finally:
             floors.reset_after_prestige()
-            floors._last_early.clear()
+            floors._last_early.clear(); floors._delve_live = False
 
     def test_slot_templates(self):
         from features import floors
-        gray = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"), cv2.IMREAD_GRAYSCALE)
-        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, floors.AF_SLOT_THR)["found"] for n, t in floors.AF_SLOT.items()}
-        self.assertEqual(found, {"exp": False, "plenty": True, "transmuter": False})
-        gray = cv2.imread(str(DATA / "floors/autofire_on_exp_spark.png"), cv2.IMREAD_GRAYSCALE)   # scored 0.799
-        found = {n: floors._found(gray, t, floors.AF_SLOT_ROI, floors.AF_SLOT_THR)["found"] for n, t in floors.AF_SLOT.items()}
-        self.assertEqual(found, {"exp": True, "plenty": False, "transmuter": False})
-        self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+        for fixture, want in (("autofire_on_plenty", "plenty"), ("autofire_on_exp_spark", "exp"),
+                              ("autofire_on_mega", "mega"), ("autofire_on_infinity", "infinity"),
+                              ("autofire_on_founders", "founders")):
+            gray = cv2.imread(str(DATA / f"floors/{fixture}.png"), cv2.IMREAD_GRAYSCALE)
+            self.assertEqual(floors.slot_bomb(gray), want, fixture)   # Exp scores 0.78 on Mega: best wins
+            self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+
+    def test_destructive_bombs_from_floor_60(self):
+        """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
+        from features import floors
+        floors.reset_after_prestige()
+        try:
+            with mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60), mock.patch.object(floors.s, "BOMB_DESTRUCT_MIN", 50):
+                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300), "destruct")
+                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300), "exp")
+                self.assertEqual(floors.wanted_bomb(floor=64, exp_count=0, parked=True), "off")
+                floors._last_destruct.update(mega=1370, infinity=1380)
+                self.assertEqual(floors.pick_destruct(), "infinity")
+                floors._applied = "infinity"
+                floors._last_destruct.update(mega=1380, infinity=60)
+                self.assertEqual(floors.pick_destruct(), "infinity")          # stays until below the min
+                floors._last_destruct["infinity"] = 40
+                self.assertEqual(floors.pick_destruct(), "mega")
+                floors._last_destruct.update(mega=30, infinity=40)
+                self.assertEqual(floors.pick_destruct(), "founders")
+                floors._applied = "founders"
+                floors._last_destruct["mega"] = 100
+                self.assertEqual(floors.pick_destruct(), "founders")           # back only from 3x the min
+                floors._last_destruct["mega"] = 150
+                self.assertEqual(floors.pick_destruct(), "mega")
+                self.assertEqual(floors.wanted_bomb(), "destruct")              # floor unknown: keep it
+        finally:
+            floors.reset_after_prestige()
+            floors._last_destruct.clear()
 
     def test_star_floor_conditions(self):
         state.star_floor_active = True

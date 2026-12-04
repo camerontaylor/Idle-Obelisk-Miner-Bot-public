@@ -333,6 +333,21 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - 2026-11-25 (user report: the first bomb is not used up): Basic stayed at 4-5 charges. It gains about one charge per 30 s and the rotation fired one per run, so a full Basic never drained and its recharge time was wasted. Live after the drain steps: 5 shots on the first run, then 2 and stop at "0".
 - After a Basic bomb the floor turns over (fresh rock set) about **2.6 s** later. Charges fired inside that window hit already broken rocks.
 
+- Bomb panel toggles (measured 2026-12-04 18:30, identical for every bomb
+  selection): right of the auto-fire Stop/Auto button (~(187,1077)) is
+  "Auto bomber consumes cherry stacks" (green "II" over a Cherry = not
+  consuming, red Cherry = consuming); beside the fire mode button
+  (~(525,1332)) is the Chain bomb pause (green "II" + Chain icon = paused,
+  red Chain icon = running). Owner: Chain paused on low floors so it does not
+  interfere with the specialty bombs, running on deep floors (60+).
+- Auto-fire slot (60,970)-(160,1050) shows the auto-fired bomb's icon; the
+  Exp template scores 0.78 on the Megabomb icon, so identify the slot by the
+  best-scoring template (`floors.slot_bomb`). Founders can go on auto-fire
+  like any bomb (owner 2026-12-04: deep floors when Mega/Infinity are empty).
+- Pressing the contract floor button switches floor Auto off (like picking a
+  floor by hand); the bot's floor Auto guard (30 s) switches it back on unless
+  a hold is active.
+
 ## Local Workflow Setup (not versioned)
 
 `config/user_workflows.json` is git-ignored (all `*.json` are) and fully

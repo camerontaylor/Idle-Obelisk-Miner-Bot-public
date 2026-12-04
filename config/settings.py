@@ -220,6 +220,11 @@ BOMB_EXCESS_RANGE = 100
 # BOMB_EXCESS (owner 2026-12-04: off, on deep clears their damage matters more
 # spread out than dumped at once).
 BOMB_EXCESS_CLEAR = False
+# Destructive auto-fire (owner 2026-12-04): from this floor resource bombs
+# are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
+# and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
+BOMB_DESTRUCT_FLOOR = 60
+BOMB_DESTRUCT_MIN = 50
 # While a target farms: True = the farm pulse (auto-fire on 0.6 s per bomb,
 # one charge each, every 50 s); False (owner 2026-12-04) = the Transmuter
 # (else Plenty) on plain auto-fire. A pulse belongs in a Grainbow workflow if

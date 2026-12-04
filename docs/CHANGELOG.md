@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Destructive bombs from floor 60, Chain pause by depth, Deep Delve threshold + floor hold (18:50)
+- Owner: from about floor 60 resource bombs are slow and wasteful. From
+  `BOMB_DESTRUCT_FLOOR` (60) the floor manager puts Mega or Infinity
+  (more charges) on auto-fire, ahead of the Exp Bomb and Plenty/Transmuter;
+  it stays on one until it is below `BOMB_DESTRUCT_MIN` (50); both below:
+  the Founders bomb, back to Mega/Infinity from 3x the min. Star parking
+  and target farming keep their own rules.
+- New auto-fire slot templates for Mega, Infinity and Founders (captured
+  live 18:25 with the bot paused; fixtures `tests/data/floors/autofire_on_*`).
+  `floors.slot_bomb` takes the best-scoring template: the Exp template
+  scores 0.78 on the Megabomb, above AF_SLOT_THR 0.7.
+- Toggle fix: the bomb panel button at (525,1332) with the Chain icon is the
+  **Chain bomb pause**, not the Cherry toggle (same look for every
+  selection). The real "Auto bomber consumes cherry stacks" toggle sits
+  right of the auto-fire Stop/Auto button (~(187,1077)); `drone_pause`
+  now keeps that one green and sets the Chain pause by depth (owner:
+  paused on low floors so it does not interfere with the specialty bombs,
+  running from BOMB_DESTRUCT_FLOOR). Templates renamed `chain_*`, new
+  `cherry_*` cut from live frames.
+- Deep Delve: jumps only while the larger of Plenty/Transmuter is at
+  BOMB_EXCESS (stays live down to excess - range; condition
+  `delve_active`), and the jump holds floor Auto off for 2 min
+  (click_template `hold_floor_s`, read by the floor Auto guard).
+- Verified: 575 Python + 30 JS tests; slot templates checked against the
+  five live fixtures. Not yet live-verified at the time of writing.
+
 ### Contracts: Deep Delve workflow (18:10)
 - Owner request: a contracts-only workflow for deep delves while the
   resource bombs overflow. `contracts_delve` (every 90 s, off by default):

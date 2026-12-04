@@ -94,6 +94,7 @@ const STEP_FIELDS = {
     {k:'hold_ms',             label:'Hold (ms)',                      type:'num', step:50, hint:'Blank = default (~100ms). Set e.g. 5000 for 5s burst-fire / long-press. Applied to every click when Clicks > 1.'},
     {k:'optional',            label:'Optional (no fail if missing)',  type:'bool'},
     {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
+    {k:'hold_floor_s',        label:'Hold Floor (s)',                 type:'number', hint:'After the tap: the floor Auto guard leaves floor Auto off this many seconds (contract floor jumps keep the miner on the contract floor).'},
     {k:'verify_selected',     label:'Verify Bomb Selected',           type:'bool', hint:'Bomb panel: after the tap the slot must show the gold selection frame (one more tap, then the step fails), so a following Fire All never fires the previous selection.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
@@ -286,6 +287,7 @@ const CONDITION_KINDS = [
   {value:'target_farming_w2',    label:'Farming a target floor in World 2+'},
   {value:'bomb_count_gt',        label:'Bomb charges > value (panel open)'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
+  {value:'delve_active',         label:'Deep Delve on, Plenty/Transmuter past the excess count, no floor hold'},
 ];
 
 /* ============ LOAD ============ */

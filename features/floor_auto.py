@@ -60,6 +60,9 @@ def _blocked() -> str:
         return "automation paused"
     if getattr(state, "star_floor_active", False):
         return "staying on a star floor (Auto-catch)"
+    until = getattr(state, "floor_hold_until", 0.0)   # contract floor jump (hold_floor_s)
+    if until and until > time.time():
+        return f"holding the contract floor ({until - time.time():.0f}s left)"
     if getattr(state, "target_floor", None):
         return f"farming floor {state.target_floor} for a targeted upgrade"
     return ""

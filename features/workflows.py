@@ -291,6 +291,10 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             return False
     if step.get("verify_selected"):
         return _verify_bomb_selected(tpl_name, cx, cy, j, wf)
+    hold = float(step.get("hold_floor_s") or 0)
+    if hold > 0:  # owner 2026-12-04: stay on the contract floor before floor Auto descends
+        state.floor_hold_until = time.time() + hold
+        _log_step(f"[WF] floor Auto held off for {hold:.0f}s", wf)
     return True
 
 
@@ -1343,6 +1347,10 @@ def _eval_condition(cond: dict, wf: dict, last_ok: bool, on_missing: str):
         return bool(getattr(state, "target_floor", None)), False
     if kind == "target_farming_w2":  # ... on a World 2+ floor (World 1 keeps Buy All)
         return (getattr(state, "target_floor", None) or 0) > 42, False
+    if kind == "delve_active":  # Deep Delve on, Plenty/Transmuter past the excess count, no floor hold
+        from features import floors
+        held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
+        return (floors.delve_on() and not held), False
     if kind == "floor_free":   # no star-floor or targeted-upgrade floor hold
         held = bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
         return (not held), False

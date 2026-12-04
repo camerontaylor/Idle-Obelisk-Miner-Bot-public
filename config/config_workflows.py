@@ -231,11 +231,11 @@ WORKFLOWS = {
              'template': 'menu/this_prestige/contracts/complete_tpl', 'roi': [300, 410, 600, 520], 'threshold': 0.9, 'optional': True,
              'sleep_after': 1.0},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'not while parked on a star floor (Auto-catch buff) or farming for a targeted upgrade',
-             'branches': [{'condition': {'kind': 'floor_free'}, 'steps': [
-                 {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs',
+             'note': 'only while Plenty/Transmuter are past the excess count (owner 2026-12-04), not while parked on a star floor (Auto-catch buff) or farming for a targeted upgrade',
+             'branches': [{'condition': {'kind': 'delve_active'}, 'steps': [
+                 {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto stays off 2 min (owner 2026-12-04)',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
-                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
+                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0, 'hold_floor_s': 120},
              ]}]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
@@ -344,7 +344,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py)',
+        'description': 'Clear World 1, then park on the deepest World 1 star floor while the Auto-catch buff runs; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,

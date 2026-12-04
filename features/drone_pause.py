@@ -34,16 +34,25 @@ MODES = ("off", "golden", "rainbow", "grainbow")
 #   right   right of the top bar: red = drones running (wanted), green "II"
 #           (tooltip "Drones Paused") = all drones paused. A stray event
 #           hold paused it 09:42.
-#   cherry  green "II" + Chain-bomb icon at about (525,1332), beside the fire
-#           mode button: green = the auto bomber does NOT consume Cherry
-#           stacks (wanted, owner: always), red = it does. Found red at 10:55.
+#   cherry  right next to the auto-fire Stop/Auto button: green "II" over a
+#           Cherry = the auto bomber does NOT consume Cherry stacks (wanted,
+#           owner: always), red Cherry = it does.
+#   chain   green "II" + Chain-bomb icon at about (525,1332), beside the fire
+#           mode button: the Chain bomb pause (owner 2026-12-04: paused on
+#           low floors so it does not interfere with the specialty bombs,
+#           running from settings.BOMB_DESTRUCT_FLOOR; floors.manage_autofire
+#           passes the wanted look). Until 2026-12-04 18:40 this entry was
+#           mislabelled "cherry" and kept paused everywhere.
 TOGGLES = {
     "right": {"roi": (642, 1054, 712, 1092), "button": (681, 1073), "good": "running", "bad": "paused",
               "tpl": "workflows/bomb_interface/drone_pause/right_{}_tpl.png",
               "what": "drones were paused (right toggle)"},
-    "cherry": {"roi": (492, 1316, 558, 1348), "button": (525, 1332), "good": "paused", "bad": "consuming",
+    "cherry": {"roi": (172, 1063, 202, 1092), "button": (187, 1077), "good": "paused", "bad": "consuming",
                "tpl": "workflows/bomb_interface/drone_pause/cherry_{}_tpl.png",
                "what": "auto bomber was consuming Cherry stacks"},
+    "chain": {"roi": (492, 1316, 558, 1348), "button": (525, 1332), "good": "paused", "bad": "running",
+              "tpl": "workflows/bomb_interface/drone_pause/chain_{}_tpl.png",
+              "what": "Chain bomb pause"},
 }
 RIGHT_ROI = TOGGLES["right"]["roi"]
 RIGHT_BUTTON = TOGGLES["right"]["button"]
@@ -93,23 +102,27 @@ def toggle_state(name, img):
     return None
 
 
-def fix_toggle(name, screen, tap, sleep, img, log=bot_log):
-    """Tap toggle `name` once when it shows its unwanted look; True when it
-    then shows the wanted one."""
+def fix_toggle(name, screen, tap, sleep, img, log=bot_log, want=None):
+    """Tap toggle `name` once when it shows the other look than `want`
+    (default: its "good" look); True when it then shows `want`."""
     cfg = TOGGLES[name]
-    if toggle_state(name, img) != cfg["bad"]:
+    want = want or cfg["good"]
+    other = cfg["bad"] if want == cfg["good"] else cfg["good"]
+    if toggle_state(name, img) != other:
         return False
     tap(*cfg["button"])
     sleep(0.8)
-    ok = toggle_state(name, screen()) == cfg["good"]
-    log(f"[GRAINBOW] {cfg['what']} -> {'switched back' if ok else 'switch back NOT confirmed'}")
+    ok = toggle_state(name, screen()) == want
+    log(f"[GRAINBOW] {cfg['what']} -> {want}: {'switched' if ok else 'switch NOT confirmed'}")
     return ok
 
 
-def fix_toggles(screen, tap, sleep, img, log=bot_log):
-    """Every toggle in TOGGLES; re-reads the frame after a tap."""
+def fix_toggles(screen, tap, sleep, img, log=bot_log, want=None):
+    """Every toggle in TOGGLES (`want`: {name: look} overrides); re-reads the
+    frame after a tap."""
+    want = want or {}
     for name in TOGGLES:
-        if fix_toggle(name, screen, tap, sleep, img, log):
+        if fix_toggle(name, screen, tap, sleep, img, log, want.get(name)):
             img = screen()
 
 

@@ -127,6 +127,8 @@ def settings_get():
                 "BOMB_EXCESS_RANGE": s.BOMB_EXCESS_RANGE,
                 "BOMB_EXCESS_CLEAR": s.BOMB_EXCESS_CLEAR,
                 "BOMB_FARM_PULSE": s.BOMB_FARM_PULSE,
+                "BOMB_DESTRUCT_FLOOR": s.BOMB_DESTRUCT_FLOOR,
+                "BOMB_DESTRUCT_MIN": s.BOMB_DESTRUCT_MIN,
             },
             "star_catcher": {
                 "STAR_CATCHER_INTERVAL_S": s.STAR_CATCHER_INTERVAL_S,

@@ -376,7 +376,7 @@ class FarmPulseTest(unittest.TestCase):
         frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
         logs = []
         with mock.patch.object(floors, "_found", side_effect=self._found), \
-                mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]):
+                mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts.get(n)):
             result = floors.farm_pulse(lambda: frame, self._tap, lambda _s: None, logs.append, 44)
         return result, logs
 
@@ -410,7 +410,7 @@ class FarmPulseTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "farm_pulse", return_value="farm pulse: transmuter, plenty") as pulse, \
                     mock.patch.object(floors, "_found", side_effect=self._found), \
-                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]), \
+                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts.get(n)), \
                     mock.patch.object(floors, "_world1_done", True), \
                     mock.patch.object(floors.s, "BOMB_FARM_PULSE", True, create=True):
                 frame = __import__("numpy").zeros((1600, 900, 3), "uint8")
@@ -428,7 +428,7 @@ class FarmPulseTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "farm_pulse") as pulse, \
                     mock.patch.object(floors, "_found", side_effect=self._found), \
-                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts[n]), \
+                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: self.counts.get(n)), \
                     mock.patch.object(floors, "_world1_done", True), \
                     mock.patch.object(floors.s, "BOMB_FARM_PULSE", False, create=True):
                 frame = __import__("numpy").zeros((1600, 900, 3), "uint8")

@@ -71,10 +71,15 @@ AF_STOP = "workflows/bomb_interface/autofire_stop_tpl.png"
 AF_AUTO = "workflows/bomb_interface/autofire_auto_tpl.png"
 AF_ROI = (60, 1040, 200, 1110)
 AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
-           for name in ("exp", "plenty", "transmuter")}   # cut with auto-fire on (icon dimmed when off)
-AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231)}
-AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb"}
+           for name in ("exp", "plenty", "transmuter", "mega", "infinity", "founders")}
+                                                          # cut with auto-fire on (icon dimmed when off)
+AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
+            "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131)}
+AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb",
+            "mega": "Megabomb", "infinity": "Infinity Bomb", "founders": "Founders Bomb"}
 EARLY_BOMBS = ("plenty", "transmuter")
+DESTRUCT_BOMBS = ("mega", "infinity")   # owner 2026-12-04: deep floors, Founders when both are empty
+DESTRUCT_RESUME = 3                     # back from Founders at this many times BOMB_DESTRUCT_MIN
 EXCESS = "excess"          # tier count / resource_min standing for settings.BOMB_EXCESS
 EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
 EXP_START_MIN = 100       # start the Exp Bomb only from this stock (once on: down to 0);
@@ -106,6 +111,8 @@ _parked_final = False  # parked on a star floor for the rest of the run (after_w
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
+_last_destruct = {}        # last Mega / Infinity charge counts read
+_delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -271,6 +278,18 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     return value
 
 
+def slot_bomb(gray):
+    """The bomb shown in the auto-fire slot: the best-scoring slot template
+    at AF_SLOT_THR or above, else None (the Exp template also scores 0.78 on
+    the Megabomb, so a single template above the threshold is not proof)."""
+    best, score = None, AF_SLOT_THR
+    for name, tpl in AF_SLOT.items():
+        sc = _found(gray, tpl, AF_SLOT_ROI, 0.0)["score"]
+        if sc >= score:
+            best, score = name, sc
+    return best
+
+
 def _bomb_count(img, name):
     from core.digit_reader import read_int
     cx, cy = AF_BOMBS[name]
@@ -329,9 +348,39 @@ def _early_count():
 
 def delve_on():
     """Owner 2026-12-04: the Contracts: Deep Delve workflow is switched on
-    (deep delves while overflowing with resource bombs)."""
+    (deep delves while overflowing with resource bombs) and the larger of
+    Plenty / Transmuter is at BOMB_EXCESS; it stays live down to
+    BOMB_EXCESS - BOMB_EXCESS_RANGE."""
+    global _delve_live
     rt = (getattr(state, "workflows", None) or {}).get(DELVE_WORKFLOW) or {}
-    return bool(rt.get("enabled", False))
+    if not rt.get("enabled", False):
+        _delve_live = False
+        return False
+    known = [v for v in _last_early.values() if v is not None]
+    if known:
+        ex, ex_range = excess()
+        _delve_live = max(known) >= (ex - ex_range if _delve_live else ex)
+    return _delve_live
+
+
+def destruct_floor():
+    return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
+
+
+def pick_destruct():
+    """Owner 2026-12-04: Mega or Infinity, whichever has more charges; it
+    stays on until it is below BOMB_DESTRUCT_MIN (no flip-flop); both below:
+    the Founders bomb, back to Mega/Infinity from DESTRUCT_RESUME x the min."""
+    mn = int(getattr(s, "BOMB_DESTRUCT_MIN", 50))
+    cur = _last_destruct.get(_applied)
+    if _applied in DESTRUCT_BOMBS and (cur is None or cur >= mn):
+        return _applied
+    counts = {n: _last_destruct.get(n) for n in DESTRUCT_BOMBS}
+    if all(v is None for v in counts.values()):
+        return _applied if _applied == "founders" else "mega"
+    best = max(DESTRUCT_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
+    need = mn * DESTRUCT_RESUME if _applied == "founders" else mn
+    return best if counts[best] >= need else "founders"
 
 
 def _resource_rest(parked, resource_bombs, resource_min, saving):
@@ -396,12 +445,16 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     (owner 2026-12-04): fire them only from that many charges, until
     BOMB_EXCESS_RANGE below it ("excess": BOMB_EXCESS), and never while `saving` (a target is armed or
     waiting, features/targets.saving)."""
+    if not parked and floor is not None and floor >= destruct_floor():
+        return "destruct"   # owner 2026-12-04: resource bombs are slow and wasteful down here
     rest = _resource_rest(parked, resource_bombs, resource_min, saving)
     if prefer_resources and rest == "early":
         return "early"
     count = exp_count if exp_count is not None else _last_exp_count
     if floor is None or count is None:
         if _applied is not None:
+            if _applied in DESTRUCT_BOMBS + ("founders",):
+                return "destruct"
             return _applied if _applied in ("exp", "off") else rest
         return None
     hyst = EXP_TIER_HYST if _applied == "exp" else 0
@@ -435,9 +488,15 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
     exp_count = _bomb_count(img, "exp") if panel else None
+    floor = current_floor()
     if panel:
         from features import drone_pause
-        drone_pause.fix_toggles(screen, tap, sleep, img, log)
+        deep = floor is not None and floor >= destruct_floor()
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": "running" if deep else "paused"})
+        for name in DESTRUCT_BOMBS:
+            n = _bomb_count(img, name)
+            if n is not None:
+                _last_destruct[name] = n
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -450,7 +509,6 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if resource_min is not None:
         from features import targets
         saving = targets.saving()
-    floor = current_floor()
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
@@ -469,6 +527,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         _last_exp_count = exp_count
     if want is None:
         return "floor or Exp charges unknown"
+    if want == "destruct":
+        want = pick_destruct()
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):
@@ -503,7 +563,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
-        if stop["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, AF_SLOT_THR)["found"]:
+        if stop["found"] and slot_bomb(gray) == want:
             _applied = want
             return f"{want} already on auto-fire"
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
@@ -524,12 +584,13 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if img is None:
                 continue
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and _found(gray, AF_SLOT[want], AF_SLOT_ROI, AF_SLOT_THR)["found"]
+            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and slot_bomb(gray) == want
             if ok:
                 break
         if ok:
             _applied = want
             why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp"
+                   else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
                    else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
