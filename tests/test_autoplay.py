@@ -704,6 +704,34 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
+    def test_guessed_deep_floor_changes_nothing(self):
+        """A guessed floor of 60+ (deepest reached; the banner unread) keeps the applied bomb and Chain."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        try:
+            for exact, want_chain in ((None, None), (64, "running")):
+                floors._applied = "exp"     # e.g. Exp firing before an unseen jump
+                with mock.patch.object(floors, "current_floor", return_value=64), \
+                        mock.patch("features.detect_floor.known_floor", return_value=exact), \
+                        mock.patch.object(floors, "pick_destruct", return_value="mega"), \
+                        mock.patch("features.drone_pause.fix_toggles") as toggles, \
+                        mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "target_floor", None, create=True):
+                    taps = []
+                    floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
+                                           lambda m: None)
+                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, exact)
+                if exact is None:
+                    self.assertNotIn(floors.AF_BOMBS["mega"], taps)   # Exp stays
+                else:
+                    self.assertIn(floors.AF_BOMBS["mega"], taps)
+        finally:
+            floors.reset_after_prestige()
+
     def test_star_floor_preference(self):
         """Owner 2026-12-04: star chasing picks the Virtual zone (19-24) first, else the deepest."""
         from features import floors

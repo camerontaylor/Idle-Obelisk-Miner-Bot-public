@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-04
 
+### Destructive bombs and Chain only on a read floor (23:35)
+- Found by the Fable architecture review: `manage_autofire` used
+  `current_floor()`, which falls back to the deepest floor reached. After an
+  unseen contract jump up, a guessed 60+ could switch auto-fire to
+  Mega/Infinity and run Chain on a shallow floor, against the owner rule
+  "only safer actions on a guessed floor". Now a guessed floor >= the
+  destruct floor counts as unknown (the applied bomb is kept), and Chain
+  changes only when the floor is read (`detect_floor.known_floor`).
+  Verified: unit test `test_guessed_deep_floor_changes_nothing` (guess keeps
+  Exp and Chain; a read 64 picks Mega and runs Chain); full suite.
+
 ### Gild 4 queued; star floors follow the veins a gild is short of (23:20)
 - Gild Statue 3 bought 22:50:15. New target row "Gild Statue 4 (Meteorite)"
   (wiki: Space veins 11.63k, Meteorite 863.81m, 1500 gems).

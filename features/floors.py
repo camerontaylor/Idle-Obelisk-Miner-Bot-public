@@ -681,12 +681,23 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
     exp_count = _bomb_count(img, "exp") if panel else None
     floor = current_floor()
+    try:
+        from features import detect_floor
+        exact = detect_floor.known_floor()
+    except Exception:
+        exact = None
+    if not exact and floor is not None and floor >= destruct_floor():
+        # Owner rule: only safer actions on a guessed floor. A guess of 60+
+        # (the deepest floor reached, after an unseen contract jump up) must
+        # not switch to destructive bombs or run Chain on a shallow floor:
+        # keep what is applied until the floor is read.
+        floor = None
     if panel:
         from features import drone_pause
-        deep = floor is not None and floor >= destruct_floor()
+        deep = (floor >= destruct_floor() if floor is not None else None) if exact else None
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         # Chain: running deep or while hunting (owner: the pause stops it too).
-        chain = "running" if deep or hunting else ("paused" if hunting is False else None)
+        chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
