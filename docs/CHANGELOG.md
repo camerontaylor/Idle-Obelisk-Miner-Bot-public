@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Event: thorn-cluster scenery is not an ore (no more holds on it)
+
+- Owner 2026-12-05: the event visit seemed to wait on the Fight page after
+  clearing. Frames of the 12:24 and 12:27 visits: the corrupted stage's
+  field carries teal-crystal thorn clusters (scenery, also outside the ore
+  columns, changed only when the map changes). One inside an ore slot read
+  as occupied, so the visit held it up to `max_holds` (6, ~9 s) per visit
+  (12:21: "1 still occupied (1 after 6 holds)"; 12:25: 5 holds on (650,837)).
+  `occupied_slots` now skips a slot whose non-ground pixels are >= 60%
+  magenta with <= 5% red/gold (`_scenery`); ores are blue or red/gold.
+  On 2827 occupied slots of the saved frames the rule caught 116, all
+  clusters (crops checked by eye).
+- Verified: tests/test_autoplay.py (two new frames,
+  tests/data/event/event_fight_scenery_*.png), full suites. Not verified yet:
+  live visit length.
+
 ### Bomb rotation: one screenshot, verified selections, no idle waits (`bomb_chain`)
 
 - Owner 2026-12-05: the gem chain took ~3.6 s per bomb (17 s for five).

@@ -132,13 +132,34 @@ def _ground(hsv):
     return np.median(lanes, axis=0)
 
 
+# Scenery of the corrupted stage (2026-12-05 12:25): teal-crystal thorn
+# clusters lie on the field, also inside ore slots; holds never change them,
+# so a visit held one up to max_holds times (~9 s) until the map changed.
+# Their non-ground pixels are mostly magenta (the thorns: 71-83%) with no red
+# or gold; ores are blue (baubles 41-63%) or red/gold (gingerbread, cookies
+# 26-74%). On 2827 occupied slots of the saved frames the rule caught 116,
+# all clusters.
+SCENERY_MAGENTA_MIN, SCENERY_WARM_MAX = 0.6, 0.05
+
+
+def _scenery(hsv_box, not_ground_box):
+    """True when a slot's non-ground pixels look like a thorn cluster."""
+    hues = hsv_box[..., 0][not_ground_box]
+    if hues.size == 0:
+        return False
+    warm = float(((hues < 36) | (hues >= 170)).mean())
+    magenta = float(((hues >= 130) & (hues < 170)).mean())
+    return magenta >= SCENERY_MAGENTA_MIN and warm <= SCENERY_WARM_MAX
+
+
 def occupied_slots(img_bgr, threshold=0.3):
     """Slots whose box is mostly not ground. A pixel is not ground when it is
     much darker or more saturated than the field's ground colour, or
     saturated with another hue. On snow the first two terms are the old rule (value
     < 150 or saturation > 90); measuring the ground per frame keeps it
     working under the corrupted stage's pink tint, where every pixel has
-    saturation ~107 and every slot read as occupied."""
+    saturation ~107 and every slot read as occupied. Thorn-cluster scenery
+    (_scenery) is not an ore."""
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV).astype(np.int16)
     gh, gs, gv = _ground(hsv)
     dh = np.abs(hsv[..., 0] - int(gh))
@@ -148,7 +169,8 @@ def occupied_slots(img_bgr, threshold=0.3):
     found = []
     for x, y in slots():
         box = not_ground[y - BOX_HALF_H:y + BOX_HALF_H, x - BOX_HALF_W:x + BOX_HALF_W]
-        if box.size and float(box.mean()) > threshold:
+        if box.size and float(box.mean()) > threshold and not _scenery(
+                hsv[y - BOX_HALF_H:y + BOX_HALF_H, x - BOX_HALF_W:x + BOX_HALF_W], box):
             found.append((x, y))
     return found
 

@@ -152,6 +152,16 @@ class EventCorruptedStageTest(unittest.TestCase):
         self.assertEqual(set(event_collect.occupied_slots(img)),
                          {(250, 357), (250, 677), (650, 677), (250, 837), (250, 1077)})
 
+    def test_thorn_cluster_scenery_is_not_an_ore(self):
+        # 2026-12-05 12:25: a teal-crystal thorn cluster in slot (650, 837)
+        # was held 5 times; nothing else on the field.
+        img = cv2.imread(str(DATA / "event/event_fight_scenery_only.png"))
+        self.assertEqual(event_collect.occupied_slots(img), [])
+        # Real ores (milk, gingerbread, cookies) stay; the cluster at (250, 757) does not.
+        img = cv2.imread(str(DATA / "event/event_fight_scenery_and_ores.png"))
+        self.assertEqual(set(event_collect.occupied_slots(img)),
+                         {(650, 597), (250, 677), (650, 1077), (250, 1157)})
+
     def test_corrupted_frame_is_the_fight_page(self):
         img = cv2.imread(str(DATA / "event/event_fight_corrupted.png"))
         self.assertTrue(event_collect.on_fight_page(img))
