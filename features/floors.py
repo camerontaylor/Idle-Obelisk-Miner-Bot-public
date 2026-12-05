@@ -985,7 +985,7 @@ def _mark_world1_done(log):
     if minutes is not None:
         from features import metrics
         metrics.record("world1_reached_min", minutes)
-    log(f"[FLOORS] World 1 floor 42 reached ({minutes} min after the prestige) -> following star floors")
+    log(f"[FLOORS] World 1 floor 42 reached ({minutes} min after the prestige)")
 
 
 def parse_range(text):
