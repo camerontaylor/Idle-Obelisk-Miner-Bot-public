@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Event collection every 60 s, contracts_buy every 600 s
+
+- Owner 2026-12-06 ~09:10: event resources outpace the collection cycle. The
+  last 10 visits found 13-20 occupied slots (mostly 18-20 of ~22) after
+  113-145 s, so spawns were lost at the cap. `event_collect` interval_s
+  120 -> 60. Contracts buying is low priority: `contracts_buy` interval_s
+  300 -> 600 (config/config_workflows.py).
+
 ### STAR_MAX_FLOOR: star floors only up to 48
 
 - Owner 2026-12-06 ~09:05: the deepest star floor to follow is 48 for now,

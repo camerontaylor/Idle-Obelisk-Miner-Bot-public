@@ -152,7 +152,7 @@ WORKFLOWS = {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 300,
+        'interval_s': 600,  # owner 2026-12-06: doubled (was 300)
         'interval_variance_pct': None,
         'log_level': None,
         'log_level_busy': None,
@@ -278,7 +278,7 @@ WORKFLOWS = {
         'description': 'Open the seasonal event, tap every ore on its Fight page, return to the mine (skips itself when no event button is shown)',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 120,  # ~8 ores/min spawn, 22-slot cap (2026-12-04)
+        'interval_s': 60,  # owner 2026-12-06: 18-20 of ~22 slots full after ~130 s (was 120; ~8 ores/min 2026-12-04)
         'interval_variance_pct': None,
         'log_level': None,
         'log_level_busy': None,
