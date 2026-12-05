@@ -23,6 +23,12 @@ WF dict shape:
                                  action lock (bool, default False). Use only
                                  for tiny defensive WFs (e.g. close-popup-if-
                                  visible). Does NOT preempt another running WF.
+        "yield_urgent":          end the run before its next step while an urgent
+                                 trigger (e.g. grainbow_fire) is queued (bool,
+                                 default False); only for workflows whose
+                                 remaining steps may be skipped (owner
+                                 2026-12-05: the bomb rotation gives way to
+                                 Grainbow; the next run does the rest).
         "display":               None (countdown in the Workflows list) or
                                  "watch": a check-first workflow shown in the
                                  Watchers section ("watching every 60 s, last
@@ -482,6 +488,7 @@ WORKFLOWS = {
     },
     'bomb_basic_rotation_all': {
         'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Basic, Mega, Infinity and Chain only above the excess count (settings BOMB_EXCESS) and only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
+        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,
@@ -512,6 +519,7 @@ WORKFLOWS = {
     },
     'bomb_rotation_fire': {
         'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20; then Basic, Mega, Infinity and Chain only when above the excess count, settings BOMB_EXCESS, and BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -586,6 +594,7 @@ WORKFLOWS = {
     },
     'bomb_spend_cherry': {
         'description': 'Fire All Battery bombs to spend free Cherry charges (queued by Founders after a claim); opens and closes the bomb panel only when it was closed',
+        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,
@@ -630,6 +639,7 @@ WORKFLOWS = {
     },
     'bomb_gem_chain': {
         'description': 'Helper: Fire All on Battery, Gem, Cherry, Battery again and D20 in that order (owner 2026-12-04: the free bombs from the Cherry go to the Battery)',
+        'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
         'interval_s': 600,

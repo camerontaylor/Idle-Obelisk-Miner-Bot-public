@@ -746,6 +746,13 @@ rationale is not documented:
   allows interaction with other features. Use `call_workflow` when the caller
   needs the result or the menu it opened, `trigger_workflow` (trigger queue)
   for follow-up work that may run later.
+- `yield_urgent` (workflow flag, 2026-12-05): before each step, including
+  inside called helpers, the run ends early while an urgent trigger is queued
+  (`state.workflows_waiting_urgent`, e.g. `grainbow_fire`) and releases the
+  lock; the top-level run reports `ok` and the next run does the rest. Set on
+  the bomb rotation workflows (Bomb-Rotation, its fire and gem-chain helpers,
+  Cherry spend). Not for workflows that must close a page they opened
+  (`event_collect` ends its visit inside its step instead).
 - Turning the workflow master switch OFF blocks manual starts and cooperatively
   cancels running flows. An in-flight ADB call is not interrupted immediately.
   Subworkflow calls have recursion protection and a configurable depth limit

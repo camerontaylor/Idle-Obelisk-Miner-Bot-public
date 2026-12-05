@@ -394,5 +394,55 @@ class WaitStableTests(_Engine):
         self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(step, required=False)]}), "ok")
 
 
+class YieldUrgentTests(_Engine):
+    """Owner 2026-12-05: the bomb rotation gives way to a queued Grainbow."""
+
+    def tearDown(self):
+        self.w.state.workflows_waiting_urgent = frozenset()
+
+    def _queue_after(self, n):
+        calls = []
+
+        def tap(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == n:
+                self.w.state.workflows_waiting_urgent = frozenset({"grainbow_fire"})
+            return True
+        self.w.tap.side_effect = tap
+        return calls
+
+    def test_flagged_run_ends_before_its_next_step_even_from_a_helper(self):
+        self.w.state.workflows_waiting_urgent = frozenset()
+        calls = self._queue_after(2)
+        helper = {"yield_urgent": True, "steps": [{"type": "tap_xy", "x": i, "y": i} for i in (2, 3, 4)]}
+        parent = {"yield_urgent": True, "steps": [{"type": "tap_xy", "x": 1, "y": 1},
+                                                  {"type": "call_workflow", "target": "helper"},
+                                                  {"type": "tap_xy", "x": 9, "y": 9}]}
+        with patch.dict(self.w.cfg_wf.WORKFLOWS, {"helper": helper}):
+            self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual([c[0] for c in calls], [1, 2])
+        self.assertFalse(self.w.state.ingame_action_lock.locked())
+        # The next run starts fresh (and runs to the end once nothing waits).
+        self.w.state.workflows_waiting_urgent = frozenset()
+        self.w.tap.side_effect = None
+        self.w.tap.reset_mock()
+        with patch.dict(self.w.cfg_wf.WORKFLOWS, {"helper": helper}):
+            self.assertEqual(self.w._run_workflow("parent", parent), "ok")
+        self.assertEqual(self.w.tap.call_count, 5)
+
+    def test_unflagged_run_ignores_urgent_triggers(self):
+        self.w.state.workflows_waiting_urgent = frozenset()
+        calls = self._queue_after(1)
+        steps = [{"type": "tap_xy", "x": i, "y": i} for i in (1, 2, 3)]
+        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_bomb_rotation_workflows_yield(self):
+        from config import config_workflows as cw
+        for slug in ("bomb_basic_rotation_all", "bomb_rotation_fire", "bomb_gem_chain", "bomb_spend_cherry"):
+            self.assertTrue(cw.WORKFLOWS[slug].get("yield_urgent"), slug)
+        self.assertFalse(cw.WORKFLOWS["event_collect"].get("yield_urgent"))   # must close its page
+
+
 if __name__ == "__main__":
     unittest.main()

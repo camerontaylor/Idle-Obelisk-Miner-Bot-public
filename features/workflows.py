@@ -71,6 +71,7 @@ _numbers = {}                         # read_number values of the current top-le
 _run_hits = []                        # what the check steps of the current top-level run found to
                                       # do ("display": "watch" hit statistics, stage 2)
 _step_runs = {}                       # id(step) -> executions in the current top-level run (max_times)
+_run_yield = [None]                   # yield_urgent: the urgent trigger(s) the top-level run gave way to
 _run_abort = [False]                  # stuck guard / fail_wf: end the top-level run even through
                                       # steps with on_error "continue" (also across call_workflow)
 _last_click_template_missed = False   # per-step flag: True when click_template
@@ -879,8 +880,8 @@ def _step_call_workflow(step: dict, wf: dict) -> bool:
     finally:
         _call_stack.pop()
 
-    if result == "ok":
-        return True
+    if result in ("ok", "yielded"):
+        return True     # "yielded": the caller's step loop sees _run_yield and ends too
     _log_step(f"[WF] call_workflow '{target}' ended with '{result}' -> caller aborts", wf)
     return False
 
@@ -1942,17 +1943,37 @@ def _take_step_run(step: dict) -> bool:
     return True
 
 
+def _urgent_waiting(wf: dict):
+    """Urgent triggers queued (e.g. grainbow_fire) that a workflow with
+    `yield_urgent` gives way to before its next step; () otherwise. The
+    caller's own run never counts (it is not queued while it runs)."""
+    if not wf.get("yield_urgent"):
+        return ()
+    urgent = getattr(state, "workflows_waiting_urgent", None) or ()
+    return tuple(sorted(u for u in urgent if u != getattr(state, "workflows_running", None)))
+
+
 def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: list) -> str:
     """Execute a list of steps. Handles the 'if' block-step inline.
     last_ok_ref is a single-element list used as a mutable reference to the
     'last functional step ok' flag — shared across nested branches and the
     outer loop so `last_step_ok` conditions reflect the prior regular step.
-    Returns: "ok" | "cancelled" | "error"
+    Returns: "ok" | "cancelled" | "error" | "yielded" (yield_urgent)
     """
     for idx, step in enumerate(steps, 1):
         if _cancel_evt.is_set() or _stop_evt.is_set():
             _log(f"[WF:{slug}] cancelled at step {idx}/{len(steps)} (depth={depth})", wf)
             return "cancelled"
+        if _run_yield[0]:
+            return "yielded"
+        urgent = _urgent_waiting(wf)
+        if urgent:
+            # Owner 2026-12-05: the bomb rotation gives way to Grainbow between
+            # taps (it waited up to 20 s for the lock); the next run does the rest.
+            _run_yield[0] = urgent
+            _log(f"[WF:{slug}] urgent workflow(s) waiting {list(urgent)} -> yielding at step {idx}/{len(steps)} "
+                 f"(depth={depth}); the next run does the rest", wf)
+            return "yielded"
         if not isinstance(step, dict):
             _log_step(f"[WF:{slug}] step {idx} is invalid ({type(step).__name__}) -> skip", wf)
             continue
@@ -2039,6 +2060,8 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
             stuck_guard.note_step_end(slug, step_key, stype, bool(ok))
         if _cancel_evt.is_set() or _stop_evt.is_set():
             return "cancelled"
+        if _run_yield[0]:
+            return "yielded"   # a called helper gave way to an urgent trigger
 
         # functional_ok semantics: click_template with optional+miss returns
         # True (no fail) but is NOT functionally ok.
@@ -2064,6 +2087,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     entire workflow so freebies/lootbug cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
     Returns: "ok" | "busy" | "no_game" | "cancelled" | "error"
+    ("yielded" only from a nested call: a yield_urgent run gave way)
     """
     if not is_game_running():
         _log(f"[WF:{slug}] game not running -> skipping", wf)
@@ -2099,13 +2123,17 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     if top_level:
         _step_runs.clear()
         _run_abort[0] = False
+        _run_yield[0] = None
         stuck_guard.run_started(slug)
     result = "error"
 
     try:
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
         result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
-        if result == "ok":
+        if result == "yielded" and top_level:
+            _log(f"[WF:{slug}] ended early for {list(_run_yield[0] or ())}", wf)
+            result = "ok"
+        elif result == "ok":
             _log(f"[WF:{slug}] completed", wf)
         return result
     finally:

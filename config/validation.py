@@ -402,7 +402,7 @@ STEPS = {
            "branches": lambda v, p: None, "else_steps": lambda v, p: None},
 }
 WF = {"name": text, "description": text, "order": number(-100000, integer=True),
-      "enabled_default": boolean, "inactive": boolean, "ignore_action_lock": boolean,
+      "enabled_default": boolean, "inactive": boolean, "ignore_action_lock": boolean, "yield_urgent": boolean,
       "interval_s": POS, "interval_variance_pct": optional(PERCENT), "display": optional(choice("watch")),
       "log_level": optional(LOG), "log_level_step": optional(LOG), "log_level_busy": optional(LOG),
       "steps": lambda v, p: None}

@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Bomb rotation gives way to a queued Grainbow (`yield_urgent`)
+
+- Owner 2026-12-05: Grainbow waited up to 20 s for the action lock behind the
+  bomb rotation (09:41, behind `bomb_gem_chain`) and an event visit (10:56).
+  New workflow flag `yield_urgent`: before each step (also inside
+  `call_workflow` helpers) a flagged run ends while an urgent trigger is
+  queued and logs `[WF:<slug>] urgent workflow(s) waiting [...] -> yielding at
+  step i/n`, then `ended early for [...]`; the next run (600 s) does the rest.
+  Set on `bomb_basic_rotation_all`, `bomb_rotation_fire`, `bomb_gem_chain`,
+  `bomb_spend_cherry`; dashboard editor field "Yield to urgent"; validation.
+- Event visits: no change. The event page hides the mine, so a rainbow is only
+  seen before the visit covers the screen (10:56:08, 1 s after the start); the
+  visit already ends between holds when an urgent trigger waits.
+- Verified: tests/test_workflow_engine.py YieldUrgentTests (nested helper,
+  unflagged runs unaffected, the flags), full Python and node suites. Not
+  verified yet: a live yield.
+
 ### Star floors: back to contract chasing when no Auto-catch buff
 
 - Owner 2026-12-05: "Switch back to contract chasing (when no star buff)".
