@@ -1070,7 +1070,13 @@ class StarFloorModeTest(unittest.TestCase):
                 mock.patch("features.metrics.record") as rec:
             floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
         self.assertEqual(rec.call_args[0][0], "world1_reached_min")   # floor 42 reached is enough
-        self.buff = False                                          # own catcher: no buff needed
+        self.buff = False
+        # owner 2026-12-05: progression climbs to STAR_CHASE_FROM_FLOOR (48), the first World 2 range
+        self.assertEqual(self.run_once(), "no Auto-catch buff")
+        self.assertEqual(self.taps, [])
+        with mock.patch.object(floors, "panel_max_floor", return_value=48):
+            floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
+        self.taps.clear()                                          # own catcher: no buff needed
         self.assertEqual(self.run_once(), "moved to floor 22")
         self.assertTrue(state.star_floor_active)
         self.assertTrue(floors.final_stretch())
@@ -1082,6 +1088,32 @@ class StarFloorModeTest(unittest.TestCase):
         with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
             self.assertEqual(self.run_once(), "moved to floor 29")  # second miss: re-pick
         self.assertTrue(state.star_floor_active)
+
+    def test_always_follows_stars_from_the_start(self):
+        from features import floors
+        floors._max_floor = 5
+        self.buff = False
+        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
+        self.assertTrue(state.star_floor_active)
+
+    def test_leveling_never_parks_and_releases_a_star_floor(self):
+        from features import floors
+        state.star_floor_active = True
+        self.assertEqual(self.run_once(mode="off"), "leveling mode: no star floor")
+        self.assertFalse(state.star_floor_active)
+        self.assertEqual(self.taps, [])
+
+    def test_floor_priority_setting_maps_to_modes(self):
+        from features import floors, workflows
+        seen = []
+        for value, mode in (("contracts", "buff_only"), ("stars", "always"), ("leveling", "off"),
+                            ("progression", "after_world1"), ("bogus", "buff_only")):
+            with mock.patch.object(floors.s, "FLOOR_PRIORITY", value, create=True), \
+                    mock.patch.object(floors, "manage_star_floor",
+                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
+            self.assertEqual(seen[-1], mode, value)
 
     def test_buff_only_parks_after_world1_only_with_the_buff(self):
         from features import floors

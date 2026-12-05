@@ -161,8 +161,9 @@ CASES = [
     # --- priorities and time boxes
     ("star chase", dict(floor=22, star=True, parked=22), {"floor_owner": "star", "desired_floor": 22,
                                                           "floor_guard": "suspended"}),
-    ("contract outranks star", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
-     {"floor_owner": "contract", "desired_floor": 10}),
+    # owner 2026-12-05: a star chase may leave a contract floor (CONTRACT_HOLD_BEATS_STAR False)
+    ("star outranks contract", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
+     {"floor_owner": "star", "desired_floor": 22}),
     ("expired contract hold", dict(floor=10, star=True, parked=22, hold_until=NOW - 1),
      {"floor_owner": "star"}),
     ("target outranks all", dict(floor=40, star=True, parked=22, hold_until=NOW + 30, target_floor=40,
@@ -174,9 +175,9 @@ CASES = [
     ("Smart Craft trip", dict(floor=12, star=True, parked=22, trip=True),
      {"floor_owner": "smart_craft", "floor_guard": "suspended"}),
     ("contract hold, floor not read", dict(floor=None, exact=False, guess=30, hold_until=NOW + 30),
-     {"floor_owner": "contract", "desired_floor": arbiter.HOLD, "star_move": "blocked"}),
-    ("contract blocks star moves", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
-     {"star_move": "blocked"}),
+     {"floor_owner": "contract", "desired_floor": arbiter.HOLD, "star_move": "allowed"}),
+    ("star may move off a contract floor", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
+     {"star_move": "allowed"}),
     ("old counts are unknown", dict(floor=40, exp=500, applied="plenty", stale_counts=True),
      {"autofire": "early"}),
     ("fresh counts", dict(floor=40, exp=500, applied="plenty"), {"autofire": "exp"}),
@@ -267,11 +268,11 @@ class JournalFindingsTest(unittest.TestCase):
     def test_contract_vs_star_is_one_constant(self):
         b = make(floor=10, star=True, parked=22, hold_until=NOW + 30)
         d = run(b)
-        self.assertEqual((d.floor_owner, d.star_move), ("contract", "blocked"))
-        self.assertTrue(any("owner decision pending" in line for line in d.because))
-        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", False):
+        self.assertEqual((d.floor_owner, d.star_move), ("star", "allowed"))   # owner 2026-12-05
+        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
             d = run(b)
-        self.assertEqual((d.floor_owner, d.star_move), ("star", "allowed"))
+        self.assertEqual((d.floor_owner, d.star_move), ("contract", "blocked"))
+        self.assertTrue(any("outranks the star chase" in line for line in d.because))
 
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
@@ -361,6 +362,9 @@ class ShadowTest(unittest.TestCase):
 
     def test_star_moves(self):
         d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
+        self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])       # owner 2026-12-05: allowed
+        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
+            d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
         self.assertEqual(len(arbiter.compare_star(d, "moved to floor 22")), 1)    # off the contract floor
         d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
         self.assertEqual(arbiter.compare_star(d, "skip (drone-paused rainbow floor)"), [])
@@ -440,3 +444,19 @@ class ShadowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContractBombTest(unittest.TestCase):
+    """Owner 2026-12-05: on a contract floor Plenty / Transmuter in excess
+    replace Mega / Infinity (also on floors from BOMB_DESTRUCT_FLOOR)."""
+
+    def test_contract_hold_prefers_resource_bombs_over_destruct(self):
+        from features import bomb_policy as bp
+        kw = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
+                  delve=lambda: True, prefer=True, parked=False, ex=1050, ex_range=100, destruct_floor=60)
+        early = {"plenty": 1300, "transmuter": 1200}
+        self.assertEqual(bp.wanted(65, 500, "mega", early, **kw), "destruct")
+        self.assertEqual(bp.wanted(65, 500, "mega", early, contract=True, **kw), "early")
+        low = {"plenty": 100, "transmuter": 100}                 # not in excess (Deep Delve off): Mega stays
+        kw["delve"] = lambda: False
+        self.assertEqual(bp.wanted(65, 500, "mega", low, contract=True, **kw), "destruct")

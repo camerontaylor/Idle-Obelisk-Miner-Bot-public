@@ -202,6 +202,7 @@ SETTINGS = {
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "arbiter": registry_rules("arbiter"),
     "star_stream": registry_rules("star_stream"),
+    "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,
@@ -395,7 +396,7 @@ STEPS = {
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
                        "veins": optional(choice("", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach"))},
-    "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only")),
+    "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},

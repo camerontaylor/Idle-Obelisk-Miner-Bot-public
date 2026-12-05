@@ -67,11 +67,15 @@ def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, ap
 
 
 def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_min, saving, delve,
-           prefer, parked, ex, ex_range, destruct_floor):
-    """'exp', 'early', 'destruct', 'off', or None when nothing is known."""
+           prefer, parked, ex, ex_range, destruct_floor, contract=False):
+    """'exp', 'early', 'destruct', 'off', or None when nothing is known.
+    `contract`: a contract floor hold runs (owner 2026-12-05: on a contract
+    floor Plenty / Transmuter in excess replace Mega / Infinity)."""
+    rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
+    if contract and rest == "early":
+        return "early"
     if not parked and floor is not None and floor >= destruct_floor:
         return "destruct"
-    rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
     if prefer and rest == "early":
         return "early"
     if floor is None or exp_count is None:

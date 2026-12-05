@@ -46,12 +46,11 @@ from dataclasses import asdict, dataclass, field
 from features import bomb_policy as bp
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
-# OWNER DECISION PENDING (2026-12-05): a contract floor hold outranks a star
-# chase (the star step may not move the miner off a contract floor during
-# its hold_floor_s). The live journal shows legacy doing the opposite (star
-# moves during a hold, 6x on 2026-12-04/05). Flip this one constant when the
-# owner decides the other way.
-CONTRACT_HOLD_BEATS_STAR = True
+# Owner 2026-12-05: "contract chasing (when no star buff)": a star chase
+# (the Auto-catch buff in contracts mode, or the star modes) may move the
+# miner off a contract floor, as legacy does; the floor priority setting
+# (FLOOR_PRIORITY) decides when the star step chases at all.
+CONTRACT_HOLD_BEATS_STAR = False
 
 
 def priority():
@@ -186,7 +185,7 @@ def decide(beliefs, intents, now):
         why.append("Pause after current: floor guard idle")
     d.floor_guard = "suspended" if suspended else "on"
     if d.floor_owner == "contract" and any(i.owner == "star" for i in live):
-        why.append("contract hold outranks the star chase (CONTRACT_HOLD_BEATS_STAR; owner decision pending)")
+        why.append("contract hold outranks the star chase (CONTRACT_HOLD_BEATS_STAR)")
     blockers = STAR_BLOCKERS if CONTRACT_HOLD_BEATS_STAR else tuple(o for o in STAR_BLOCKERS if o != "contract")
     if d.floor_owner in blockers or armed:
         d.star_move = "blocked"
@@ -240,7 +239,8 @@ def decide(beliefs, intents, now):
     want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
                      resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
                      saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
-                     ex=ex, ex_range=ex_range, destruct_floor=df)
+                     ex=ex, ex_range=ex_range, destruct_floor=df,
+                     contract=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0))
     why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
                + (", parked" if parked else "") + (f", {saving}" if saving else "")
                + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")

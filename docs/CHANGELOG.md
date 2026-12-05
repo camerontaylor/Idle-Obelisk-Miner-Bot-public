@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Floor priority setting, contract bombs at once, arbiter on
+
+- Owner 2026-12-05: the floor priority was a code change per run goal. New
+  settings section `floors` (dashboard card "Floor priority"):
+  `FLOOR_PRIORITY` contracts (default, as live) / stars / leveling /
+  progression and `STAR_CHASE_FROM_FLOOR` (48). `floor_manager`'s
+  `star_floor` step has mode `setting`: contracts = `buff_only` (star floor
+  only with the Auto-catch buff), stars = `always` (follow the star floors
+  from the start, buff or not), leveling = `off` (never parks, releases a
+  star floor), progression = `after_world1` that now waits for
+  `STAR_CHASE_FROM_FLOOR` (48, the first World 2 range; owner: the World 1
+  veins are upgraded) instead of floor 42; the floor panel is read until
+  then. Deep Delve (`delve_active`) jumps only in the contracts mode.
+- Contract chasing: right after the jump Deep Delve runs the auto-fire step
+  (Plenty / Transmuter in excess on, Mega / Infinity off) instead of
+  waiting up to 60 s for the floor manager (live 11:02: jump at :31, switch
+  at :53). During a contract floor hold the resource bombs in excess now
+  also beat Mega / Infinity on floors from `BOMB_DESTRUCT_FLOOR`
+  (`bomb_policy.wanted(contract=...)`, legacy and arbiter). Hold 120 -> 45 s
+  and the workflow checks every 30 s (was 90 s): owner, a contract can be
+  done in ~30 s.
+- Arbiter: `CONTRACT_HOLD_BEATS_STAR` False (owner: contract chasing when no
+  star buff, i.e. the star chase wins when it runs; the setting decides when
+  it runs). Local config: `arbiter.ARBITER_AUTOFIRE` "on" (owner waived the
+  prestige-in-journal requirement; `--ready` had nothing else missing).
+- Verified: tests (mode mapping, always / leveling, progression climb to 48,
+  contract bomb rule, arbiter table updated), full Python and node suites.
+  Live: see below once observed.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `arbiter.ARBITER_AUTOFIRE` "on", `floors.FLOOR_PRIORITY` "contracts" (rollback: "off" and restart); backup `config/user_settings.json.bak-20261205-arbiter` |
+
 ### Event: thorn-cluster scenery is not an ore (no more holds on it)
 
 - Owner 2026-12-05: the event visit seemed to wait on the Fight page after
@@ -72,7 +105,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 | Local file | Change |
 | --- | --- |
 | `config/user_settings.json` (saturn) | `star_stream.STAR_STREAM_MODE` "shadow" (trial; rollback: remove the section or set "off" and restart); backup `config/user_settings.json.bak-20261205-starstream` |
-||||||| parent of 7494b5d (Bombs: bomb_chain step - one screenshot, verified selections, no idle waits)
 
 ### Bomb rotation gives way to a queued Grainbow (`yield_urgent`)
 
@@ -349,7 +381,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   Found: as written, `test_guessed_deep_floor_changes_nothing` lets legacy
   re-apply Exp from memory on a guessed floor while the slot shows
   Founders (the arbiter keeps Founders). Legacy is unchanged.
-||||||| parent of 10885ad (Event collect: handle the corrupted stage (pink field, damage reset))
 
 ### Verified taps (experiment branch, not deployed)
 - Problem: the game sometimes drops a tap; the next step then runs on the

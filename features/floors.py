@@ -110,6 +110,31 @@ PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 _world1_done = False   # World 1 cleared in this run
 WORLD1_LAST = 42
+# Floor priority modes (owner 2026-12-05, settings FLOOR_PRIORITY): the
+# step's internal mode for each setting value.
+_climb_logged = False  # climb_floor() reached was logged this run
+FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
+                        "leveling": "off"}
+
+
+def floor_priority():
+    """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling."""
+    value = str(getattr(s, "FLOOR_PRIORITY", "contracts")).strip().lower()
+    return value if value in FLOOR_PRIORITY_MODES else "contracts"
+
+
+def climb_floor():
+    """Progression mode climbs to this floor before following the star
+    floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
+    2 range, 48, now that the World 1 veins are upgraded; was 42)."""
+    try:
+        return max(1, int(getattr(s, "STAR_CHASE_FROM_FLOOR", 48)))
+    except (TypeError, ValueError):
+        return 48
+
+
+def climb_done():
+    return (_max_floor or 0) >= climb_floor()
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
@@ -144,11 +169,12 @@ SIGN_RECHECK_S = 600.0
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
-    global _parked_floor, _sign_looked, _tele_misses
+    global _parked_floor, _sign_looked, _tele_misses, _climb_logged
     _applied = None
     _max_floor = None
     _floor_checked = 0.0
     _world1_done = False
+    _climb_logged = False
     _parked_final = False
     _buff_misses = 0
     _sign_checked_floor = None
@@ -289,6 +315,8 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
         _max_floor = max(_max_floor or 0, value)
         if _max_floor >= WORLD1_LAST and not _world1_done:
             _mark_world1_done(log)
+        if climb_done() and not _climb_logged:
+            _note_climb_done(log)
     return value
 
 
@@ -612,7 +640,8 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
     return bp.wanted(floor, exp_count if exp_count is not None else _last_exp_count, _applied, _last_early,
                      tiers=tiers, resource_bombs=resource_bombs, resource_min=resource_min, saving=saving,
                      delve=delve_on, prefer=prefer_resources, parked=parked, ex=ex, ex_range=ex_range,
-                     destruct_floor=destruct_floor())
+                     destruct_floor=destruct_floor(),
+                     contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0))
 
 
 def arbiter_autofire():
@@ -675,7 +704,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Keep reading the deepest floor until World 2 is reached: it gates star
     # parking (floor 19) and marks "World 1 cleared" (a floor above 42).
     recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
-    if not getattr(state, "star_floor_active", False) and not _world1_done \
+    # Progression mode keeps reading until its climb floor (STAR_CHASE_FROM_FLOOR).
+    climbing = floor_priority() == "progression" and not climb_done()
+    if not getattr(state, "star_floor_active", False) and (not _world1_done or climbing) \
             and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
@@ -969,6 +1000,12 @@ def _note_move(floor):
         pass
 
 
+def _note_climb_done(log):
+    global _climb_logged
+    _climb_logged = True
+    log(f"[FLOORS] floor {climb_floor()} reached (STAR_CHASE_FROM_FLOOR): progression mode follows stars from here")
+
+
 def _mark_world1_done(log):
     """World 1 done: floor 42 reached (owner 2026-12-03: clearing it is
     optional). Logged once per run with the minutes since the prestige
@@ -1054,8 +1091,18 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     for the whole run: park on the deepest star floor >= `min_sign_floor`
     only while the Auto-catch buff runs; without the buff the floor is free
     for floor Auto and the contract floor jumps.
-    Mode "immediate": park on the deepest sign floor while the buff runs."""
+    Mode "immediate": park on the deepest sign floor while the buff runs.
+    Owner 2026-12-05 (settings FLOOR_PRIORITY): "after_world1" waits for
+    climb_floor() (STAR_CHASE_FROM_FLOOR, 48) instead of floor 42; mode
+    "always" follows the star floors from the start, buff or not; mode
+    "off" (leveling) never parks."""
     global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
+    if mode == "off":
+        if getattr(state, "star_floor_active", False):
+            state.star_floor_active = False
+            _parked_final = False
+            log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
+        return "leveling mode: no star floor"
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):
@@ -1071,14 +1118,17 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         return "skip (mine HUD not visible)"
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
-    if mode == "after_world1" and _world1_done:
+    following = mode == "always" or (mode == "after_world1" and climb_done())
+    if following:
         _tele_misses = 0 if on_sign else _tele_misses + 1
         # A new floor preference (a gild short of another zone's veins) re-picks at once.
         due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
         if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
             return "following star floors: on a star floor"
-        result, target = _move_to_deepest_sign(screen, tap, sleep, log, 1, "World 1 done, following stars",
-                                               prefer=prefer)
+        result, target = _move_to_deepest_sign(
+            screen, tap, sleep, log, 1,
+            "star mode, following stars" if mode == "always" else f"floor {climb_floor()} reached, following stars",
+            prefer=prefer)
         _sign_prefer = prefer
         if target is not None:
             state.star_floor_active = True

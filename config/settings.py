@@ -230,6 +230,8 @@ _registry.install_defaults(globals(), "arbiter")
 # --- Star stream (features/star_stream.py; experiment) ------------------------------
 # STAR_STREAM_MODE ("off" | "shadow" | "on") is declared in config/registry.py.
 _registry.install_defaults(globals(), "star_stream")
+# FLOOR_PRIORITY and STAR_CHASE_FROM_FLOOR (floor priority modes) are declared in config/registry.py.
+_registry.install_defaults(globals(), "floors")
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps

@@ -82,6 +82,15 @@ FILE_LOG_PATH = "bot.log"
 
 
 # =========== Built-in default workflows ===========
+# The floor manager's auto-fire step; Contracts: Deep Delve runs it right after a jump.
+# owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
+# BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
+# the Exp Bomb fires on any floor from the excess count (tier excess:1); 2026-12-05: during a
+# contract floor hold they replace Mega / Infinity.
+_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,excess:1', 'resource_bombs': True,
+                  'resource_min': 'excess'}
+
+
 def _menu_open(note, tile, tile_roi):
     """Main-menu tap verified by the tile the next step taps (verified taps,
     features/workflows.py `expect`): a dropped tap is tapped once more
@@ -230,7 +239,7 @@ WORKFLOWS = {
         'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (features/floors.delve_on)',
         'enabled_default': False,
         'inactive': False,
-        'interval_s': 90,
+        'interval_s': 30,  # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s
         'interval_variance_pct': None,
         'log_level': None,
         'log_level_busy': None,
@@ -256,9 +265,12 @@ WORKFLOWS = {
                   'sleep_after': 1.0},
                  {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
-                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0, 'hold_floor_s': 120},
+                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0, 'hold_floor_s': 45},
                  {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
                   'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+                 # Owner 2026-12-05: the bombs follow the jump at once (Plenty / Transmuter in
+                 # excess, Mega / Infinity off), not at the floor manager's next run (~60 s).
+                 dict(_AUTOFIRE_STEP, note='auto-fire for the contract floor now'),
              ]}]},
         ],
     },
@@ -380,11 +392,13 @@ WORKFLOWS = {
             # (Virtual zone 19-24 first, else the deepest) only while the
             # Auto-catch buff runs; without it floor Auto and the contract floor
             # jumps move freely (2026-12-04 22:10 to 2026-12-05: after_world1)
-            {'type': 'star_floor', 'mode': 'buff_only', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
+            # owner 2026-12-05: the mode is the setting FLOOR_PRIORITY (contracts / stars /
+            # leveling / progression), no longer a code change per run goal
+            {'type': 'star_floor', 'mode': 'setting', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
             # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
             # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
-            {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,excess:1', 'resource_bombs': True, 'resource_min': 'excess'},
+            dict(_AUTOFIRE_STEP),
             # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
             # (features/detect_floor.py; skipped on a possibly drone-paused rainbow floor)
             {'type': 'floor_confirm', 'min_stale_s': 60},

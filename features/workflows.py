@@ -1274,11 +1274,14 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
 
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """While Auto-catch runs, stay on a zodiac floor (features/floors.py).
-    mode "immediate" (default) or "after_world1" (clear World 1 first, then
-    park on the deepest World 1 sign floor). Never fails."""
+    mode "immediate" (default), "after_world1" (climb first, then park on the
+    deepest World 1 sign floor), "buff_only", "always", "off", or "setting"
+    (settings FLOOR_PRIORITY picks one). Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
     mode = str(step.get("mode") or "immediate")
+    if mode == "setting":   # owner 2026-12-05: settings FLOOR_PRIORITY decides
+        mode = floors.FLOOR_PRIORITY_MODES[floors.floor_priority()]
     try:
         min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
     except (TypeError, ValueError):
@@ -1815,10 +1818,13 @@ def _cond_delve_on(cond, kind, ctx):
 
 @condition("delve_active")
 def _cond_delve_active(cond, kind, ctx):
-    # Kept for saved workflows; same as all[delve_on, floor_free].
+    # all[delve_on, floor_free], and only in the contracts floor priority
+    # (owner 2026-12-05, settings FLOOR_PRIORITY): the other modes give the
+    # floor to stars or to floor Auto.
     from features import floors
     held = _floor_held()
-    return (floors.delve_on() and not held), False
+    mode = getattr(floors, "floor_priority", lambda: "contracts")()
+    return (mode == "contracts" and floors.delve_on() and not held), False
 
 
 @condition("floor_free")

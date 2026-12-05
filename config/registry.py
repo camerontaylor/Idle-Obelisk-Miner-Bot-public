@@ -74,7 +74,16 @@ _STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): 
                      '(compare with tools/shadow_compare.py); "on" replaces the Stars worker\'s 2 s bursts. '
                      'Rollback: "off". Settings require a bot restart.')
 
+_FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor. '
+                '<code>contracts</code>: park on a star floor only while the Auto-catch buff runs, otherwise '
+                'Contracts: Deep Delve (when switched on) jumps to the contract floor; '
+                '<code>stars</code>: always follow the star floors; '
+                '<code>leveling</code>: no star floors, no contract jumps, floor Auto climbs; '
+                '<code>progression</code> (after a prestige): climb to the climb floor (star parking only with the '
+                'buff), then follow the star floors. Settings require a bot restart.')
+
 SECTIONS = (
+    Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("arbiter", "Arbiter", _ARBITER_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
@@ -156,6 +165,17 @@ SETTINGS = (
                  'on: the arbiter picks it (same screen reads and taps), legacy is journaled when it would '
                  'differ. Rollback: off',
             choices=("off", "on")),
+    # Owner 2026-12-05: the floor priority was a code change per run goal
+    # (star_floor mode in config_workflows.py); now one setting.
+    Setting("FLOOR_PRIORITY", "floors", "contracts", "choice",
+            hint='contracts: star floor only with the Auto-catch buff, else contract jumps (Deep Delve); '
+                 'stars: always follow star floors; leveling: floor Auto climbs (no star floors, no contract jumps); '
+                 'progression: climb to the climb floor, then follow star floors',
+            choices=("contracts", "stars", "leveling", "progression")),
+    Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
+            hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
+                 'was 42, the end of World 1)',
+            min=1, max=1000),
     # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
     # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
     Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",
