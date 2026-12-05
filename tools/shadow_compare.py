@@ -127,17 +127,20 @@ def compare(events):
 def compare_rainbow(events):
     """Stream rainbow periods (start..end) and whether a burst Grainbow hit
     fell inside; burst hits outside every period."""
-    periods, cur = [], None
+    periods, cur, last_t = [], None, None
     for ev in events:
         if ev.get("src") != "stream":
             continue
         if ev["kind"] == "rainbow_start":
+            if cur is not None:   # no end recorded (bot restarted): end at the last stream event before
+                cur["end"], cur["end_guessed"] = max(cur["start"], last_t or cur["start"]), True
             cur = {"start": ev["t"], "end": None, "drone_mode": ev.get("drone_mode"),
                    "motion": ev.get("motion"), "shot": ev.get("shot", ""), "burst_hits": 0, "first_burst_s": None}
             periods.append(cur)
         elif ev["kind"] == "rainbow_end" and cur is not None:
             cur["end"] = ev["t"]
             cur = None
+        last_t = ev.get("t", last_t)
     hits = [ev for ev in events if ev.get("src") == "burst" and ev.get("kind") == "grainbow"]
     outside = []
     for h in hits:

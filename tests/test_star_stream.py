@@ -245,6 +245,18 @@ class CompareTest(unittest.TestCase):
         self.assertEqual((p["burst_hits"], p["first_burst_s"], p["length_s"]), (1, 1.5, 10.0))
         self.assertEqual(len(r["rainbow"]["burst_hits_outside"]), 1)
 
+    def test_rainbow_period_without_end_closes_at_the_next_start(self):
+        """A restart drops the rainbow_end; the open period must not swallow later hits."""
+        t0 = 1_800_000_000.0
+        ev = [{"src": "stream", "kind": "rainbow_start", "t": t0},
+              {"src": "stream", "kind": "track_end", "t": t0 + 4, "track": 1, "points": []},
+              {"src": "stream", "kind": "rainbow_start", "t": t0 + 30},
+              {"src": "burst", "kind": "grainbow", "t": t0 + 31},
+              {"src": "stream", "kind": "rainbow_end", "t": t0 + 35}]
+        p1, p2 = shadow_compare.compare(ev)["rainbow"]["periods"]
+        self.assertEqual((p1["length_s"], p1["burst_hits"], p1["end_guessed"]), (4.0, 0, True))
+        self.assertEqual(p2["burst_hits"], 1)
+
     def test_track_ids_restart_with_the_bot(self):
         t0 = 1_800_000_000.0
         tap = {"src": "stream", "kind": "tap", "tap": "first", "track": 1, "x": 0, "y": 0, "px": 0, "py": 0}

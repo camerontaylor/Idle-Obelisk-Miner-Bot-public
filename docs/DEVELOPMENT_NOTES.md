@@ -1215,6 +1215,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 - Tests: `tests/test_star_stream.py` (the stream reproduces the burst
   detector on all 64 labelled sets; tracking, retaps, static decor, leaving
   the mine, rainbow transitions; shadow never taps; journal comparison).
+- First comparison (shadow, 2026-12-05 12:06-12:37, labelled from the
+  screenshots): stars 10 stream tracks vs 9 burst detections, 8 matched, the
+  stream a median 0.99 s earlier (0-1.44 s). Stream only 2, both valid stars the
+  bursts never saw: 12:22:49 at the bottom edge above the bomb panel (one set,
+  then out of the field), 12:25:47 on the left (1.3 s). Burst only 1, a valid
+  star, only quicker: 12:28:47 at (447, 994), right after the floor turned
+  rainbow (whole-field motion 67933 px). The burst's three frames fell after the
+  floor change, and its tap took the star before the stream had three frames
+  of the new floor. Rainbow: 35 stream periods, 33 with burst Grainbow hits
+  (first hit a median 0.47 s after the stream's start), 2 of 0.4 s with none
+  (real rainbow floors, gone before the burst's next check), no burst hit
+  outside a stream period. False hits: none on either side so far.
 - Side effect while running: ~2.3 more captures per second. The flight
   recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
   its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.
