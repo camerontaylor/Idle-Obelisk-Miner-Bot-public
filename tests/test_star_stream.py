@@ -199,6 +199,147 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(taps[1], 1 * DT - 0.17)
 
 
+class ActionHoldTest(unittest.TestCase):
+    """features/action_hold.py on the real action lock."""
+
+    def setUp(self):
+        import config.app_state as app_state
+        from features import action_hold
+        self.state, self.hold = app_state, action_hold
+        self.addCleanup(self._free)
+
+    def _free(self):
+        if self.hold.holder():
+            self.hold._clear()
+        if self.state.ingame_action_lock.locked():
+            self.state.ingame_action_lock.release()
+
+    def test_hold_release_and_busy(self):
+        self.assertTrue(self.hold.try_hold("a", 1.0))
+        self.assertTrue(self.state.ingame_action_lock.locked())
+        self.assertFalse(self.hold.try_hold("b", 1.0))
+        self.assertFalse(self.hold.release("b"))
+        self.assertTrue(self.hold.release("a", "test"))
+        self.assertFalse(self.state.ingame_action_lock.locked())
+        self.state.ingame_action_lock.acquire()          # another feature busy
+        self.assertFalse(self.hold.try_hold("a", 1.0))
+
+    def test_pause_after_current_refuses_a_hold(self):
+        with patch.object(self.state, "automation_paused", True, create=True):
+            self.assertFalse(self.hold.try_hold("a", 1.0))
+        self.assertFalse(self.state.ingame_action_lock.locked())
+
+    def test_reserved_lock_passes_to_that_workflow_only(self):
+        self.assertTrue(self.hold.try_hold("a", 1.0))
+        self.assertTrue(self.hold.reserve("a", "grainbow_fire", 3.0))
+        self.assertFalse(self.hold.take_reserved("other"))
+        self.assertTrue(self.hold.take_reserved("grainbow_fire"))
+        self.assertIsNone(self.hold.holder())
+        self.assertTrue(self.state.ingame_action_lock.locked(), "the workflow owns it now")
+
+    def test_expire_never_leaves_it_stale(self):
+        self.assertTrue(self.hold.try_hold("a", 0.5, now=100.0))
+        self.assertFalse(self.hold.expire(now=100.4))
+        self.assertTrue(self.hold.expire(now=100.6))
+        self.assertFalse(self.state.ingame_action_lock.locked())
+
+
+class RainbowHoldStepTest(StepTest):
+    """The stream's rainbow hold: first rainbow frame + green pause -> hold and
+    fast frames; three in a row -> Grainbow gets the lock; a plain frame -> release."""
+
+    def setUp(self):
+        super().setUp()
+        import config.app_state as app_state
+        from features import action_hold, drone_pause, star_catcher
+        self.lock, self.action_hold = app_state.ingame_action_lock, action_hold
+        self.addCleanup(self._free)
+        self.grainbow = []
+        for target, name, value in ((drone_pause, "_last_mode", "rainbow"),
+                                    (drone_pause, "classify", lambda img: ("rainbow", 0.0)),
+                                    (star_catcher, "_grainbow",
+                                     lambda reason, force=False: self.grainbow.append((reason, force)) or True),
+                                    (catcher, "field_motion", lambda frames: 7)):
+            p = patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _free(self):
+        if self.action_hold.holder():
+            self.action_hold._clear()
+        if self.lock.locked():
+            self.lock.release()
+
+    def run_rainbow(self, host, seq):
+        seq = list(seq)
+        waits = []
+        with patch.object(catcher, "rainbow_burst", side_effect=lambda img: (seq.pop(0), 0, 0, 0)):
+            clock = iter(range(len(seq)))
+            for _ in range(len(seq)):
+                i = next(clock)
+                waits.append(star_stream.step(host, screen=lambda: (frame(), i * 0.2, i * 0.2)))
+        return waits
+
+    def test_live_confirmed_rainbow_hands_the_lock_to_grainbow(self):
+        host = star_stream._Host(live=True)
+        waits = self.run_rainbow(host, [True, True, True])
+        self.assertEqual(waits[:2], [0.0, 0.0], "frames follow at once while confirming")
+        self.assertEqual(len(self.grainbow), 1)
+        self.assertTrue(self.grainbow[0][1], "forced past the 5 s queue limit")
+        self.assertEqual(host.hold["phase"], "reserved")
+        self.assertTrue(self.action_hold.take_reserved("grainbow_fire"))
+        self.assertTrue(self.lock.locked())
+
+    def test_live_plain_frame_releases_at_once(self):
+        host = star_stream._Host(live=True)
+        self.run_rainbow(host, [True])
+        self.assertTrue(self.lock.locked())
+        self.run_rainbow(host, [False])
+        self.assertFalse(self.lock.locked())
+        self.assertIsNone(host.hold)
+        self.assertEqual(self.grainbow, [])
+
+    def test_unconfirmed_hold_times_out(self):
+        host = star_stream._Host(live=True)
+        self.run_rainbow(host, [True])
+        host.hold["since"] -= star_stream.HOLD_CONFIRM_MAX_S + 0.1
+        self.run_rainbow(host, [True])
+        self.assertFalse(self.lock.locked())
+
+    def test_no_hold_without_the_green_pause(self):
+        from features import drone_pause
+        host = star_stream._Host(live=True)
+        with patch.object(drone_pause, "classify", lambda img: ("off", 0.0)):
+            self.run_rainbow(host, [True, True])
+        self.assertIsNone(host.hold)
+        self.assertFalse(self.lock.locked())
+
+    def test_no_rainbow_test_without_a_pause_mode(self):
+        from features import drone_pause
+        host = star_stream._Host(live=True)
+        with patch.object(drone_pause, "_last_mode", "off"), \
+                patch.object(catcher, "rainbow_burst", side_effect=AssertionError("tested")):
+            star_stream.step(host, screen=lambda: (frame(), 0.0, 0.0))
+        self.assertIsNone(host.hold)
+
+    def test_busy_lock_still_queues_grainbow(self):
+        self.lock.acquire()                  # a workflow is running
+        host = star_stream._Host(live=True)
+        self.run_rainbow(host, [True, True, True])
+        self.assertEqual(len(self.grainbow), 1)
+        self.assertIsNone(host.hold)
+        self.assertIsNone(self.action_hold.holder())
+
+    def test_shadow_journals_the_hold_and_never_locks(self):
+        host = star_stream._Host(live=False)
+        self.run_rainbow(host, [True, True, True, True, False])
+        self.assertFalse(self.lock.locked())
+        self.assertEqual(self.grainbow, [])
+        journal = Path(self.tmp.name) / "shadow" / "stars.jsonl"
+        kinds = [json.loads(line)["kind"] for line in journal.read_text().splitlines()]
+        self.assertEqual(kinds, ["hold_start", "hold_confirm", "rainbow_start", "rainbow_end"])
+
+
 class SettingTest(unittest.TestCase):
     def test_mode_is_a_registry_choice_with_off_default(self):
         row = next(r for r in registry.SETTINGS if r.key == "STAR_STREAM_MODE")

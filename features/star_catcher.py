@@ -74,16 +74,19 @@ _grainbow_ts = 0.0
 _frozen_checks = 0      # consecutive checks with a paused (frozen) rainbow floor
 
 
-def _grainbow(reason):
+def _grainbow(reason, force=False):
     """Queue the Grainbow workflow (one Transmuter + one Plenty) at most
-    every GRAINBOW_EVERY_S; the workflow waits for the action lock."""
+    every GRAINBOW_EVERY_S (`force`: the star stream, once per confirmed
+    rainbow, skips that limit); the workflow waits for the action lock.
+    Returns True when the run is queued (or already pending)."""
     global _grainbow_ts
-    if time.time() - _grainbow_ts < GRAINBOW_EVERY_S:
-        return
+    if not force and time.time() - _grainbow_ts < GRAINBOW_EVERY_S:
+        return False
     _grainbow_ts = time.time()
     from features import workflows
     queued = workflows.queue_run("grainbow_fire", priority="urgent", expires_s=60, source=f"stars worker: {reason}")
     _log(f"[GRAINBOW] {reason} -> fire Transmuter + Plenty ({'queued' if queued else 'not queued'})")
+    return bool(queued)
 
 
 def grainbow_detect(_img=None, _gray=None, _now=None):
@@ -93,6 +96,8 @@ def grainbow_detect(_img=None, _gray=None, _now=None):
     the Grainbow run (destroying the ores of a paused floor is never
     unwanted; the run re-checks on fresh frames). Raises on a read error."""
     global _frozen_checks
+    if _stream_mode() == "on":   # the star stream confirms rainbows itself (and holds the lock)
+        return None
     if drone_pause._last_mode in (None, "off"):
         _frozen_checks = 0
         return None

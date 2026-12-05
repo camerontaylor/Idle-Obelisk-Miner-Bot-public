@@ -415,17 +415,6 @@ def grainbow_hunting(floor=None):
     return bp.hunting(enabled, released, floor, int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)))
 
 
-def _paused_rainbow_now(screen, sleep, frozen_px):
-    """Three fresh frames 0.25 s apart: (paused rainbow?, motion px)."""
-    from features import catcher
-    frames = []
-    for i in range(3):
-        if i:
-            sleep(0.25)
-        frames.append(screen())
-    return catcher.paused_rainbow(frames, frozen_px)
-
-
 GRAINBOW_MAX_S = 60.0       # destruction loop limit, then the pause mode goes off
 AF_BUTTON = (120, 1073)     # auto-fire Auto / Stop (same spot)
 
@@ -476,14 +465,15 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     auto-fire off. After GRAINBOW_MAX_S the pause mode goes off for
     GRAINBOW_RELEASE_S. `hold(x, y, ms)` sends a hold. Every instance is
     logged and recorded as metric grainbow "floor|outcome|seconds|holds".
-    Returns a short result."""
+    Returns a short result.
+
+    Owner 2026-12-05: no rainbow re-check (it cost three frames, ~1 s, and
+    the response is cheap); the caller saw the rainbow. The run only checks,
+    on the frame it reads the bomb panel from, that the green drone pause is
+    on (a pause mode is set): without it Grainbow has no business here."""
     global _applied
     from features import drone_pause, metrics
     started = time.time()
-    frozen_px = int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150))
-    paused, motion = _paused_rainbow_now(screen, sleep, frozen_px)
-    if motion is None:   # rainbow in all three frames (motion is only logged: snow, lootbugs)
-        return "no rainbow floor on screen"
     floor = current_floor()
     stamp = time.strftime("%Y%m%d_%H%M%S")
     img = screen()
@@ -499,6 +489,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
     if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
         return "bomb panel not visible"
+    mode, _dist = drone_pause.classify(img)
+    if mode in (None, "off"):
+        return f"drone pause not on ({mode or 'button not read'})"
     before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
     firing = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
     # Owner 2026-12-05: while hunting, the Transmuter in excess stays on auto-fire
@@ -567,7 +560,7 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
-        f"charges before {before} after {after}, motion {motion} px"
+        f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back)
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
     return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"

@@ -2188,7 +2188,11 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
     elif lock is not None and not _call_stack:
-        if not lock.acquire(blocking=False):
+        # A held lock reserved for this workflow (features/action_hold.py: the
+        # star stream holds it from the first rainbow frame) passes over directly.
+        from features import action_hold
+        action_hold.expire()
+        if not action_hold.take_reserved(slug) and not lock.acquire(blocking=False):
             _log_busy(f"[WF:{slug}] postponed — another feature busy", wf)
             return "busy"
         owns_lock = True

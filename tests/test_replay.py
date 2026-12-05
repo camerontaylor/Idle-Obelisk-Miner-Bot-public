@@ -33,8 +33,7 @@ class ReplayHarnessTests(unittest.TestCase):
         from features import floors
         g = DATA / "grainbow"
         clear = DATA / "floors" / "autofire_on_mega.png"
-        frames = [g / "paused_0.png", g / "paused_1.png", g / "paused_2.png",   # paused check
-                  g / "paused_0.png",                                          # detect shot
+        frames = [g / "paused_0.png",                                          # detect shot (no re-check)
                   g / "paused_0.png", g / "paused_0.png",                      # stage shots
                   clear, clear,                                                # rainbow gone
                   clear, clear]                                                # after shots
@@ -46,7 +45,7 @@ class ReplayHarnessTests(unittest.TestCase):
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
         self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
         self.assertEqual(len(out["frames_used"]), len(frames))
-        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.5 + 0.7)
+        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.7)   # no 2 x 0.25 s re-check
         rec.assert_called_once()
         self.assertIsNone(screen_cache._frame_source)
         self.assertIsNone(tapper._input_sink)

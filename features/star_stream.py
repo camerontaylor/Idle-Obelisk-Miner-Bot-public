@@ -50,6 +50,15 @@ RETAP_S = 0.9          # a tapped star still seen this long after the tap is tap
 MAX_TAPS = 3           # taps per track
 SHOT_KEEP = 200        # newest saved events per kind in temp/shadow
 SLOT = "star_stream_scr"
+STAR_GAP_S = 0.35      # a frame closer than this to the last star frame (fast rainbow frames) skips the star buffer
+# Rainbow hold (owner 2026-12-05, features/action_hold.py): the first rainbow frame
+# with the green drone pause visible takes the action lock; frames then follow back
+# to back; three rainbow frames in a row queue Grainbow and hand it the lock, the
+# first frame without rainbow gives the lock back.
+HOLD_OWNER = "star_stream"
+HOLD_CONFIRM_MAX_S = 1.5   # not confirmed by then: release
+HOLD_RESERVE_S = 3.0       # confirmed: Grainbow must start within this, else release
+PAUSE_MODES = ("golden", "rainbow", "grainbow")
 
 _journal_lock = threading.Lock()
 _thread = None
@@ -87,10 +96,10 @@ class Track:
 
 
 class _Frame:
-    __slots__ = ("img", "before", "ts", "colour", "rainbow")
+    __slots__ = ("img", "before", "ts", "colour")
 
-    def __init__(self, img, before, ts, colour, rainbow):
-        self.img, self.before, self.ts, self.colour, self.rainbow = img, before, ts, colour, rainbow
+    def __init__(self, img, before, ts, colour):
+        self.img, self.before, self.ts, self.colour = img, before, ts, colour
 
 
 class Stream:
@@ -107,6 +116,8 @@ class Stream:
         self.tracks = []
         self.next_id = 1
         self.rainbow_on = False
+        self.rainbow_run = 0                               # consecutive rainbow frames
+        self.rainbow_imgs = collections.deque(maxlen=3)    # the last of them
 
     def reset(self):
         """Forget the frames (screen left the mine, paused, capture failed);
@@ -114,6 +125,8 @@ class Stream:
         self.frames.clear()
         ended, self.tracks = self.tracks, []
         self.rainbow_on = False
+        self.rainbow_run = 0
+        self.rainbow_imgs.clear()
         return ended
 
     def images(self):
@@ -127,15 +140,20 @@ class Stream:
         after it may have changed what the set shows (passive_tap rule)."""
         return self.frames[0].before if self.frames else time.time()
 
-    def push(self, img, before, ts, now=None, lead=None, gray=None):
-        """Add one frame. Returns a dict:
-        on_mine, gray, full (three frames on the mine), targets (detail
-        dicts), taps [(track, target, "first" | "retap")], ended (tracks),
-        all_rainbow, motion (px, only when all_rainbow), rainbow ("start" |
-        "end" | None: a change of the all-rainbow state)."""
+    def push(self, img, before, ts, now=None, lead=None, gray=None, rainbow=True):
+        """Add one frame. `rainbow` False skips the rainbow test (no drone
+        pause mode set: Grainbow has nothing to do). Returns a dict:
+        on_mine, gray, full (a new three-frame star set was checked), targets
+        (detail dicts), taps [(track, target, "first" | "retap")], ended
+        (tracks), rainbow_frame (this frame is rainbow), rainbow_run
+        (consecutive rainbow frames, any spacing), all_rainbow (rainbow_run
+        >= 3), motion (px between the last rainbow frames, only when
+        all_rainbow), rainbow ("start" | "end" | None: a change of
+        all_rainbow). A frame closer than STAR_GAP_S to the last star frame
+        (fast frames during a rainbow hold) is used for the rainbow only."""
         now = time.time() if now is None else now
         out = {"on_mine": True, "gray": gray, "full": False, "targets": [], "taps": [], "ended": [],
-               "all_rainbow": False, "motion": None, "rainbow": None}
+               "rainbow_frame": False, "rainbow_run": 0, "all_rainbow": False, "motion": None, "rainbow": None}
         if self.check_mine:
             if out["gray"] is None:
                 out["gray"] = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -146,7 +164,23 @@ class Stream:
                 out["ended"] = self.reset()
                 out["rainbow"] = "end" if was_rainbow else None
                 return out
-        self.frames.append(_Frame(img, before, ts, catcher._colour_mask(img, self.spec), catcher.rainbow_burst(img)))
+        out["rainbow_frame"] = bool(rainbow and catcher.rainbow_burst(img)[0])
+        if out["rainbow_frame"]:
+            self.rainbow_run += 1
+            self.rainbow_imgs.append(img)
+        else:
+            self.rainbow_run = 0
+            self.rainbow_imgs.clear()
+        out["rainbow_run"] = self.rainbow_run
+        out["all_rainbow"] = self.rainbow_run >= 3
+        if out["all_rainbow"]:
+            out["motion"] = catcher.field_motion(list(self.rainbow_imgs))
+        if out["all_rainbow"] != self.rainbow_on:
+            self.rainbow_on = out["all_rainbow"]
+            out["rainbow"] = "start" if self.rainbow_on else "end"
+        if self.frames and ts - self.frames[-1].ts < STAR_GAP_S:
+            return out
+        self.frames.append(_Frame(img, before, ts, catcher._colour_mask(img, self.spec)))
         if len(self.frames) < 3:
             return out
         out["full"] = True
@@ -159,12 +193,6 @@ class Stream:
         out["targets"] = targets
         out["taps"] = self._track(ts, targets)
         out["ended"] = self._expire(ts)
-        out["all_rainbow"] = all(f.rainbow[0] for f in frames)
-        if out["all_rainbow"]:
-            out["motion"] = catcher.field_motion(imgs)
-        if out["all_rainbow"] != self.rainbow_on:
-            self.rainbow_on = out["all_rainbow"]
-            out["rainbow"] = "start" if self.rainbow_on else "end"
         return out
 
     def _track(self, ts, targets):
@@ -325,18 +353,88 @@ class _Host:
         self.live = live
         self.stream = Stream()
         self.last_tick = 0.0
+        self.hold = None     # {"since", "phase": "confirming" | "reserved", "locked", "mode"}
+
+
+def _hold_event(host, kind, **info):
+    """Log a hold step; shadow mode also journals it (no lock is taken there)."""
+    h = host.hold or {}
+    after = round(time.time() - h.get("since", time.time()), 3)
+    text = ", ".join(f"{k} {v}" for k, v in info.items())
+    bot_log(f"[{'STREAM' if host.live else 'SHADOW'}] rainbow hold {kind.split('_', 1)[1]} after {after:.2f}s"
+            + (f" ({text})" if text else "") + ("" if host.live else " (shadow: no lock)"), "TXT")
+    if not host.live:
+        record({"src": "stream", "kind": kind, "after_s": after, **info})
+
+
+def _hold_end(host, why):
+    """Give the lock back (if this hold took it) and forget the hold."""
+    from features import action_hold
+    if host.hold is None:
+        return
+    if host.hold["phase"] == "confirming":
+        _hold_event(host, "hold_release", why=why)
+    if host.hold.get("locked"):
+        action_hold.release(HOLD_OWNER, why)
+    host.hold = None
+
+
+def _hold_step(host, r, img):
+    """The rainbow hold after a pushed frame. Returns True when the next
+    frame should follow at once (a hold is waiting for confirmation)."""
+    from features import action_hold, drone_pause
+    from features import star_catcher as sc
+    now = time.time()
+    action_hold.expire()                       # never stale, whatever happens here
+    h = host.hold
+    if h is not None and h["phase"] == "reserved":
+        if action_hold.holder() == HOLD_OWNER:
+            return False                       # Grainbow has not started yet
+        host.hold = None                       # taken over, or expired
+        h = None
+    if h is None:
+        if not (r["rainbow_frame"] and r["rainbow_run"] == 1):
+            return False                       # only a rainbow's first frame starts a hold
+        mode, _dist = drone_pause.classify(img)
+        if mode not in PAUSE_MODES:
+            return False                       # the green pause must be visible on this frame
+        locked = bool(host.live and action_hold.try_hold(HOLD_OWNER, HOLD_CONFIRM_MAX_S + 0.5))
+        host.hold = h = {"since": now, "phase": "confirming", "locked": locked, "mode": mode}
+        _hold_event(host, "hold_start", mode=mode, lock="taken" if locked else "busy or shadow")
+        return True
+    if not r["rainbow_frame"]:
+        _hold_end(host, "ruled out: a frame without rainbow" if r["on_mine"] else "ruled out: left the mine")
+        return False
+    if r["rainbow"] == "start":                # the third rainbow frame in a row
+        if not host.live:
+            _hold_event(host, "hold_confirm", motion=r["motion"])
+            host.hold = None
+            return False
+        queued = sc._grainbow(f"rainbow floor (stream: {r['rainbow_run']} frames in "
+                              f"{now - h['since']:.2f}s, motion {r['motion']} px), pause mode {h['mode']}", force=True)
+        _hold_event(host, "hold_confirm", grainbow="queued" if queued else "not queued")
+        if queued and h["locked"] and action_hold.reserve(HOLD_OWNER, "grainbow_fire", HOLD_RESERVE_S):
+            h["phase"] = "reserved"
+            return False
+        _hold_end(host, "Grainbow not queued")
+        return False
+    if now - h["since"] > HOLD_CONFIRM_MAX_S:
+        _hold_end(host, f"not confirmed in {HOLD_CONFIRM_MAX_S:.1f}s")
+        return False
+    return True
 
 
 def step(host, screen=None, tap=None):
     """One frame. Returns seconds to wait before the next one. `screen` and
     `tap` are injectable for tests: screen() -> (img, before, ts), tap(x, y,
     since) -> "tapped" | "skipped" | "failed"."""
+    from features import drone_pause, watchers
     from features import star_catcher as sc
-    from features import watchers
     stream, live = host.stream, host.live
     interval = float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
     reason = sc._blocked()
     if reason:
+        _hold_end(host, reason)
         _end_tracks(stream.reset(), live)
         if live:
             _status(reason)
@@ -349,26 +447,24 @@ def step(host, screen=None, tap=None):
     else:
         img, before, ts = screen()
     if img is None:
+        _hold_end(host, "no screenshot")
         _end_tracks(stream.reset(), live)
         if live:
             _status("no screenshot")
         return interval
-    r = stream.push(img, before, ts)
+    # Rainbows only matter while a drone pause mode is set (Grainbow's business).
+    r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES)
     _end_tracks(r["ended"], live)
-    if r["full"]:
-        if live:
-            catcher._remember(stream.images(), stream.times())
-        if r["rainbow"] and not live:
-            _record_rainbow(stream, r)
-    elif r["rainbow"] == "end" and not live:
-        record({"src": "stream", "kind": "rainbow_end", "reason": "left the mine"})
+    fast = _hold_step(host, r, img)
+    if r["rainbow"] and not live:
+        _record_rainbow(stream, r)
+    if live and r["full"]:
+        catcher._remember(stream.images(), stream.times())
     if live and (r["full"] or not r["on_mine"]) and time.time() - host.last_tick >= interval:
         # The watchers keep the Stars worker's cadence and read catcher._last.
         host.last_tick = time.time()
         sc.register_watchers()
         watchers.tick(img, r["gray"], on_mine=r["on_mine"])
-    elif live and r["full"] and r["all_rainbow"]:
-        sc.grainbow_check()        # every set, not only every interval: rainbow reacts within ~1 s
     if not r["on_mine"]:
         if live:
             _status("not on the mine")
@@ -393,8 +489,11 @@ def step(host, screen=None, tap=None):
             bot_log(f"[SHADOW] stream would tap ({target['x']}, {target['y']}) track {track.id} ({kind}) "
                     f"-> temp/shadow/{ev.get('shot', '')}", "TXT")
     if live:
-        _status("caught" if any(t.last_tap_ts >= ts for t, _x, _k in r["taps"]) else
+        _status("rainbow hold" if host.hold else
+                "caught" if any(t.last_tap_ts >= ts for t, _x, _k in r["taps"]) else
                 ("watching" if r["full"] else "filling"))
+    if fast:
+        return 0.0
     return max(0.0, PERIOD_S - (time.time() - before))
 
 
@@ -403,11 +502,12 @@ def _record_rainbow(stream, r):
     if r["rainbow"] == "start":
         ev = record({"src": "stream", "kind": "rainbow_start", "motion": r["motion"],
                      "drone_mode": drone_pause._last_mode},
-                    frames=stream.images())
+                    frames=list(stream.rainbow_imgs))
         bot_log(f"[SHADOW] stream rainbow start (motion {r['motion']} px, pause mode {drone_pause._last_mode}) "
                 f"-> temp/shadow/{ev.get('shot', '')}", "TXT")
     else:
-        record({"src": "stream", "kind": "rainbow_end"})
+        record({"src": "stream", "kind": "rainbow_end"} if r["on_mine"] else
+               {"src": "stream", "kind": "rainbow_end", "reason": "left the mine"})
         bot_log("[SHADOW] stream rainbow end", "TXT")
 
 
@@ -420,6 +520,11 @@ def _worker(live):
             wait = step(host)
         except Exception as exc:
             bot_log(f"[STREAM] error: {type(exc).__name__}: {exc}", "FULL")
+            try:
+                _hold_end(host, "stream error")
+            except Exception:
+                from features import action_hold
+                action_hold.release(HOLD_OWNER, "stream error")
             _end_tracks(host.stream.reset(), live)
             wait = float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
         _stop_evt.wait(wait)

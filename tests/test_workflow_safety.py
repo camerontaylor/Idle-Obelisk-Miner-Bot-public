@@ -98,6 +98,20 @@ class WorkflowSafetyTests(unittest.TestCase):
                 self.assertEqual(rt.get("run_count", 0), 0)
                 self.assertFalse(self.w.state.ingame_action_lock.locked())
 
+    def test_a_lock_held_for_a_workflow_passes_to_it_only(self):
+        """features/action_hold.py: the star stream holds the action lock from the first
+        rainbow frame and reserves it for Grainbow; that run takes it over, others stay busy."""
+        from unittest.mock import patch
+        from features import action_hold
+        tap_wf = {"steps": [{"type": "tap_xy", "x": 1, "y": 2}]}
+        with patch.object(action_hold, "state", self.w.state):
+            self.assertTrue(action_hold.try_hold("star_stream", 1.0))
+            self.assertTrue(action_hold.reserve("star_stream", "grainbow_fire", 3.0))
+            self.assertEqual(self.w._run_workflow("other", tap_wf), "busy")
+            self.assertEqual(self.w._run_workflow("grainbow_fire", tap_wf), "ok")
+            self.assertIsNone(action_hold.holder())
+            self.assertFalse(self.w.state.ingame_action_lock.locked(), "the run released it as usual")
+
     def test_busy_auto_run_is_recorded_as_waiting_until_it_runs(self):
         self.w.cfg_wf.WORKFLOWS = {"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2}],
                                           "enabled_default": True, "interval_s": 300}}

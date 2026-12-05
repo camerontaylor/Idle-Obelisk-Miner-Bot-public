@@ -213,7 +213,6 @@ class GrainbowHuntTest(unittest.TestCase):
             taps, holds, log = [], [], []
             tmp = tempfile.mkdtemp()
             with mock.patch.object(floors.s, "TEMP_DIR", Path(tmp)), \
-                    mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
                     mock.patch.object(floors, "_rainbow_gone", side_effect=gone), \
                     mock.patch.object(floors, "_bomb_count", return_value=900), \
                     mock.patch.object(floors, "current_floor", return_value=12), \
@@ -247,7 +246,6 @@ class GrainbowHuntTest(unittest.TestCase):
         floors.reset_after_prestige()
         try:
             with mock.patch.object(floors, "_grainbow_shot"), \
-                    mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
                     mock.patch.object(floors, "_rainbow_gone", return_value=True), \
                     mock.patch.object(floors, "_bomb_count", return_value=1100), \
                     mock.patch.object(floors, "current_floor", return_value=12), \
@@ -290,7 +288,6 @@ class GrainbowHuntTest(unittest.TestCase):
         from features import floors
         paused = self.frames("paused")[0]
         with mock.patch.object(floors, "_grainbow_shot"), \
-                mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
                 mock.patch.object(floors, "_rainbow_gone", return_value=False), \
                 mock.patch.object(floors, "_bomb_count", return_value=900), \
                 mock.patch.object(floors, "current_floor", return_value=12), \
@@ -302,12 +299,36 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertIn("timeout", out)
         set_mode.assert_called_once()
 
-    def test_no_rainbow_does_nothing(self):
+    def test_drone_pause_off_does_nothing(self):
+        """Owner 2026-12-05: no rainbow re-check; the run only needs the green drone
+        pause on the frame it reads the bomb panel from."""
         import cv2
         from features import floors
-        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))
-        out = floors.grainbow_mark(lambda: clear, lambda x, y: None, lambda s: None, lambda m: None)
-        self.assertEqual(out, "no rainbow floor on screen")
+        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))   # pause mode off
+        taps = []
+        with mock.patch.object(floors, "_grainbow_shot"), mock.patch.object(floors, "current_floor", return_value=12):
+            out = floors.grainbow_mark(lambda: clear, lambda x, y: taps.append((x, y)), lambda s: None, lambda m: None)
+        self.assertEqual(out, "drone pause not on (off)")
+        self.assertEqual(taps, [])
+
+    def test_no_rainbow_recheck_one_frame_starts_the_run(self):
+        """The first frame (bomb panel + green pause) is the only read before the first tap."""
+        from features import floors
+        paused = self.frames("paused")[0]
+        reads, taps = [], []
+
+        def screen():
+            reads.append(len(taps))
+            return paused
+        with mock.patch.object(floors, "_grainbow_shot"), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch("features.metrics.record"):
+            out = floors.grainbow_mark(screen, lambda x, y: taps.append((x, y)), lambda s: None, lambda m: None)
+        self.assertIn("marked", out)
+        self.assertEqual(reads[0], 0)
+        self.assertEqual(sum(1 for r in reads if r == 0), 1, "one read before the first tap")
 
     def test_guessed_floor_decides_nothing(self):
         """Owner: only fall back to safer actions - a stale or fallback floor changes nothing."""

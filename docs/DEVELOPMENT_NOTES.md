@@ -1247,6 +1247,23 @@ grouped into tracks: tap on the first detection, retap a track still seen
   fixed 2026-12-05: two crates were falling at once, and skip_crate only knew
   the best-scoring one. `founders.find_crates_by_color` now returns every
   crate; labelled negative set `crate2_140704`.)
+- Rainbow hold (owner 2026-12-05, `features/action_hold.py`): the rainbow
+  test runs only while a drone pause mode is set (`drone_pause._last_mode`).
+  On the first rainbow frame of a run, with the green pause visible on that
+  same frame (`drone_pause.classify`), the stream takes the action lock
+  without waiting (only if it is free and "Pause after current" is off).
+  Frames then follow back to back (~0.2 s; they skip the star buffer, which
+  keeps its 0.43 s spacing). Three rainbow frames in a row queue Grainbow
+  (urgent, past the 5 s limit) and reserve the lock for `grainbow_fire`: the
+  workflow runner takes it over instead of acquiring it, so nothing starts in
+  between. Release at once on the first frame without rainbow, on leaving the
+  mine, on pause, on errors and after `HOLD_CONFIRM_MAX_S` 1.5 s; a reserved
+  lock expires after `HOLD_RESERVE_S` 3 s. Shadow journals `hold_start`,
+  `hold_confirm` and `hold_release` (with `after_s`) and never takes the
+  lock. In "on" mode the Stars worker's burst Grainbow watcher stands down.
+  Why: Grainbow runs that waited 1-3 s for the lock found the rainbow gone in
+  52%, 4-9 s waits in 77% (0% when they started at once; ~830 runs on
+  2026-12-05).
 - Side effect while running: ~2.3 more captures per second. The flight
   recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
   its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.

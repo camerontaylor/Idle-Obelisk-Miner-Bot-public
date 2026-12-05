@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Grainbow: no rainbow re-check; the star stream holds the lock for it
+
+- Owner 2026-12-05. About 830 Grainbow runs today: when the run started at
+  once the rainbow was there (0% "no rainbow floor on screen"), but after a
+  1-3 s wait for the action lock 52% found it gone, and 77% after 4-9 s
+  (consecutive workflows leave only a short mine flash).
+- `floors.grainbow_mark`: the 3-frame rainbow re-check (~1 s) is gone (owner:
+  the response is cheap). On the frame it reads the bomb panel from, it only
+  checks that the green drone pause is on; otherwise it returns `drone pause
+  not on (...)` without a tap. Live now for the Stars worker's bursts too.
+- New `features/action_hold.py`; `workflows._run_workflow` takes over a lock
+  reserved for it. The star stream (on mode) takes the lock on the first
+  rainbow frame with the green pause visible, confirms with frames back to
+  back, and hands the lock to `grainbow_fire`. It releases at once when the
+  rainbow is ruled out (owner: no stale state). The rainbow test is skipped
+  while no pause mode is set. Shadow mode journals the hold timings without
+  locking. Details: DEVELOPMENT_NOTES "Star stream".
+- `star_catcher._grainbow(force=)` returns whether it queued; the burst
+  Grainbow watcher stands down in stream mode on.
+- Verified: tests (action_hold, hold step live/shadow, hand-off in
+  test_workflow_safety, grainbow_mark without the re-check, replay), 39
+  related test files (864 tests). Not verified live: the hold in "on" mode.
+
 ### Floor priority switched to leveling (local setting)
 
 - Owner 15:5x: stop contract chasing, level/delve deep with the destructive
@@ -26,6 +49,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 | Local file | Change |
 | --- | --- |
 | `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "leveling" (rollback: "contracts" and restart); backup `config/user_settings.json.bak-20261205-leveling` |
+||||||| parent of 0d05c3d (Grainbow: no rainbow re-check; the star stream holds the action lock for it)
 
 ### Star catcher: skip every Founders crate, not only the best one
 
