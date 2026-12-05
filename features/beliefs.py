@@ -184,6 +184,7 @@ def config_belief(step=None):
         "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
+        "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
     }
     return Belief(cfg, "settings + exp_autofire step", None)
 

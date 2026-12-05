@@ -266,6 +266,49 @@ class GrainbowHuntTest(unittest.TestCase):
             floors.reset_after_prestige()
             floors._last_early.clear()
 
+    def test_exp_in_excess_on_a_star_floor_goes_back_on_after_a_run(self):
+        """Owner 2026-12-06: star hunting from STAR_EXP_MIN_FLOOR spends Exp in
+        excess; the run stops it like any bomb, then puts Exp (not the Transmuter) back."""
+        from features import floors
+        paused = self.frames("paused")[0]
+        real_found = floors._found
+
+        def found(gray, tpl, roi, thr):
+            if tpl == floors.AF_STOP:
+                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
+            return real_found(gray, tpl, roi, thr)
+        taps, logs = [], []
+        floors.reset_after_prestige()
+        kept = floors._last_exp_count
+        floors._last_exp_count = 1200
+        try:
+            with mock.patch.object(floors, "_grainbow_shot"), \
+                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                    mock.patch.object(floors, "_bomb_count", return_value=1100), \
+                    mock.patch.object(floors, "current_floor", return_value=27), \
+                    mock.patch("features.detect_floor.known_floor", return_value=27), \
+                    mock.patch.object(floors, "_found", side_effect=found), \
+                    mock.patch.object(floors, "slot_bomb", return_value="exp"), \
+                    mock.patch.object(floors, "grainbow_hunting", return_value=True), \
+                    mock.patch.object(floors.state, "star_floor_active", True, create=True), \
+                    mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 25, create=True), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
+                    mock.patch("features.metrics.record"):
+                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                           logs.append)
+            self.assertIn("cleared by Plenty", out)
+            self.assertTrue(any("Exp Bomb back on auto-fire" in m for m in logs), logs)
+            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+            # Exp off, the Transmuter shot, Plenty, off; then Exp back on.
+            self.assertEqual(taps, [AF, B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF,
+                                    B["exp"], AF])
+            self.assertEqual(floors._applied, "exp")
+        finally:
+            floors._last_exp_count = kept
+            floors.reset_after_prestige()
+            floors._last_early.clear()
+
     def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
         from features import floors
         floors.reset_after_prestige()

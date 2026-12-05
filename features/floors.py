@@ -544,7 +544,13 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         if n is not None:
             _last_early[name] = n
     back = ""
-    if outcome != "timeout" and grainbow_hunting() and hunt_bomb() == "transmuter":
+    if outcome != "timeout" and grainbow_hunting() and star_exp():
+        # Owner 2026-12-06: Exp in excess on a star floor goes back on auto-fire.
+        tap(*AF_BOMBS["exp"])
+        tap(*AF_BUTTON)
+        _applied = "exp"
+        back = ", Exp Bomb back on auto-fire (star floor, excess)"
+    elif outcome != "timeout" and grainbow_hunting() and hunt_bomb() == "transmuter":
         # Owner 2026-12-05: hunting keeps the Transmuter in excess on auto-fire; put it
         # back now instead of at the floor manager's next run.
         tap(*AF_BOMBS["transmuter"])
@@ -576,6 +582,19 @@ def hunt_bomb():
     charges down to BOMB_EXCESS - BOMB_EXCESS_RANGE (owner 2026-12-04), else
     off."""
     return bp.hunt_bomb(_last_early, _applied, *excess())
+
+
+def star_exp(floor=None, exp_count=None):
+    """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
+    STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
+    while Grainbow hunting. `floor` must be exact (default: the fresh
+    detect_floor reading); `exp_count` defaults to the last read."""
+    if floor is None:
+        from features import detect_floor
+        floor = detect_floor.known_floor()
+    return bp.star_exp(getattr(state, "star_floor_active", False), floor,
+                       _last_exp_count if exp_count is None else exp_count, _applied,
+                       int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
 
 
 def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
@@ -815,7 +834,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if exp_count is not None:
         _last_exp_count = exp_count
     hunting = grainbow_hunting()
-    if hunting and not farming:
+    if hunting and not farming and exact and star_exp(floor, exp_count):
+        # Owner 2026-12-06: star hunting spends Exp charges in excess from
+        # STAR_EXP_MIN_FLOOR; the Grainbow run stops auto-fire first.
+        want = "exp"
+    elif hunting and not farming:
         # Owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow
         # floor, so it is off while hunting - except the Transmuter (its damage
         # is switched off in the game options) while its stock is in excess.

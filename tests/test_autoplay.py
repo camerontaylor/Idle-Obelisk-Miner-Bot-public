@@ -710,6 +710,20 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(read_xp(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), (6.72e12, 7.07e12))
         for name, text in (("xp_330m", "330m/374m"), ("xp_378k", "378k/440k"), ("xp_71.3b", "71.3b/74.1b")):
             self.assertEqual(read_xp_text(cv2.imread(str(DATA / f"metrics/{name}.png"))), text, name)
+        # engineering notation (owner setting since 2026-12-06; letters stopped at 970t)
+        img = cv2.imread(str(DATA / "metrics/xp_4.94e15.png"))
+        self.assertEqual(read_xp_text(img), "4.94e15/5.01e15")
+        xp, need = read_xp(img)
+        self.assertAlmostEqual(xp / 4.94e15, 1.0)
+        self.assertAlmostEqual(need / 5.01e15, 1.0)
+
+    def test_parse_amount(self):
+        from core.digit_reader import parse_amount
+        for text, value in (("6.72t", 6.72e12), ("378k", 3.78e5), ("12", 12.0), ("4.94e15", 4.94e15),
+                            ("70.4e6", 7.04e7), ("1e3", 1e3)):
+            self.assertAlmostEqual(parse_amount(text) / value, 1.0, msg=text)
+        for text in ("", "e5", "4.9e", "4.9ex", "1.2q", "4.9e1.5"):
+            self.assertIsNone(parse_amount(text), text)
 
     def test_panel_max_floor(self):
         from features import floors

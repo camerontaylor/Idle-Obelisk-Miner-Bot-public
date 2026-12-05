@@ -115,6 +115,17 @@ def farm_bomb(early, applied, ex, ex_range):
     return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
 
 
+def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
+    """Owner 2026-12-06: while star hunting (parked on a star floor) from
+    `min_floor` (STAR_EXP_MIN_FLOOR, 0 = never), Exp charges in excess
+    (`ex`, down to `ex` - `ex_range` once firing) go on auto-fire, also while
+    Grainbow hunting (instead of the Transmuter: the Grainbow run stops
+    auto-fire before its own bombs). Needs an exact floor and a known count."""
+    if not parked or not min_floor or floor is None or exp_count is None:
+        return False
+    return floor >= min_floor and exp_count >= (ex - ex_range if applied == "exp" else ex)
+
+
 def hunt_bomb(early, applied, ex, ex_range):
     """While Grainbow hunting: the Transmuter while in excess, else off."""
     count = early.get("transmuter")

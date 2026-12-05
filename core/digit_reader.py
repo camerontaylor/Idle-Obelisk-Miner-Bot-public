@@ -155,8 +155,9 @@ _SUFFIX = {"": 1.0, "k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
 
 
 def read_xp_text(img_bgr, roi=XP_ROI, min_score=0.8):
-    """The HUD XP text such as "6.72t/7.07t", or None. The xp font is the hud
-    digits plus the unit letters (13-18 px) and a 1-2 px decimal point."""
+    """The HUD XP text such as "6.72t/7.07t" or "4.94e15/5.01e15", or None.
+    The xp font is the hud digits plus the unit letters and the exponent "e"
+    (13-18 px) and a 1-2 px decimal point."""
     if img_bgr is None or img_bgr.ndim not in (2, 3):
         return None   # grayscale works too (ink = brightness >= 170)
     x1, y1, x2, y2 = roi
@@ -184,9 +185,20 @@ def read_xp_text(img_bgr, roi=XP_ROI, min_score=0.8):
 
 
 def parse_amount(text):
-    """"6.72t" -> 6.72e12, "378k" -> 378000.0; None when malformed."""
+    """"6.72t" -> 6.72e12, "378k" -> 378000.0, "4.94e15" -> 4.94e15; None
+    when malformed. The letter units end at "t" (the next unit, about 1e15,
+    has no template), so past ~999t the owner's game shows engineering
+    notation (since 2026-12-06: "4.94e15/5.01e15")."""
     if not text:
         return None
+    if "e" in text[1:-1]:
+        mant, _, exp = text.partition("e")
+        if not exp.isdigit():
+            return None
+        try:
+            return float(mant) * 10.0 ** int(exp)
+        except ValueError:
+            return None
     suffix = text[-1] if text[-1].isalpha() else ""
     num = text[:-1] if suffix else text
     if suffix not in _SUFFIX:

@@ -253,7 +253,12 @@ def decide(beliefs, intents, now):
         if farming:
             want = bp.farm_bomb(early, applied, ex, ex_range)
             why.append(f"target farms floor {farming}: {want} on auto-fire")
-        if hunt and not farming:
+        if hunt and not farming and bp.star_exp(parked, f, exp_count, applied, cfg.get("star_exp_min_floor", 0),
+                                                ex, ex_range):
+            want = "exp"
+            why.append(f"hunting on star floor {f}: Exp in excess on auto-fire "
+                       f"(from floor {cfg.get('star_exp_min_floor')}, {exp_count} charges)")
+        elif hunt and not farming:
             want = bp.hunt_bomb(early, applied, ex, ex_range)
             why.append(f"hunting: auto-fire {want} (only the Transmuter, in excess)")
         elif hunt is None and not farming and applied in ("off", "transmuter") and grainbow_on:

@@ -182,6 +182,13 @@ SETTINGS = (
             hint='0: no limit. Otherwise star floors deeper than this are ignored when picking a star floor '
                  '(48: Deepsea, the last zone with unlocked veins until the Beach unlock)',
             min=0, max=1000),
+    # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
+    # hunting or not) from this floor; raise it as deeper floors become the norm.
+    Setting("STAR_EXP_MIN_FLOOR", "floors", 25, "int",
+            hint='parked on a star floor from this floor: the Exp Bomb goes on auto-fire while its stock is '
+                 'at the excess count (BOMB_EXCESS, down to excess - range), also while Grainbow hunting '
+                 '(instead of the Transmuter). 0 = never',
+            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it), else the deepest; auto: the '

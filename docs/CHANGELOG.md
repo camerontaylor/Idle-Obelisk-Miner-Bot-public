@@ -12,6 +12,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Exp in excess spent while star hunting (STAR_EXP_MIN_FLOOR)
+
+- Owner 2026-12-06 ~10:00: allow Exp charges in excess (`BOMB_EXCESS`, down to
+  `BOMB_EXCESS` - `BOMB_EXCESS_RANGE`) to be spent while star hunting, from
+  floor 25 (a setting, to raise once deeper floors are the norm).
+- Before: on a star floor inside the Grainbow range (`BOMB_GRAINBOW_MAX_FLOOR`
+  60 locally, so every star floor) the hunting rule replaced the bomb policy's
+  choice with the Transmuter or nothing. Journal 10:01: "bomb policy: exp (Exp
+  1677 ...)" then "hunting: auto-fire transmuter".
+- New setting `STAR_EXP_MIN_FLOOR` (floors section, default 25, 0 =
+  never). New pure rule `bomb_policy.star_exp()`: parked on a star floor, an
+  exact floor at or deeper than that floor, and the Exp count at the excess count
+  means Exp on auto-fire, also while Grainbow hunting. Wired into the arbiter
+  (cfg `star_exp_min_floor` from beliefs.config_belief) and the legacy
+  shadow (`floors.star_exp()`).
+- Rainbow floor pattern: `grainbow_mark` already stops whatever is on
+  auto-fire before its Transmuter + Plenty shots. At the end it now puts the
+  Exp Bomb back on (instead of the Transmuter) when the rule still holds
+  (log: "Exp Bomb back on auto-fire (star floor, excess)").
+- Trade-off (owner rule 2026-12-04): auto-fire cannot stop in time for a
+  Golden Rainbow floor, so some of its rocks can break under Exp before the
+  Grainbow run takes over. Watch the `grainbow` metric outcomes on star floors.
+- Tests: six arbiter cases (excess, hysteresis, short, below the floor,
+  setting 0, not parked) and the Grainbow put-back
+  (test_exp_in_excess_on_a_star_floor_goes_back_on_after_a_run).
+
+### XP reader: engineering notation
+
+- The `xp` metric stopped on 2026-12-04 13:46 at 970t: the reader knew the
+  units k/m/b/t only, and the next unit has no template. The owner switched
+  the game to engineering notation (HUD "4.94e15/5.01e15").
+- New xp-font template images/digits/xp/e.png (13x8), and
+  `digit_reader.parse_amount` reads "<mantissa>e<exponent>". The letter units
+  still work. Fixture tests/data/metrics/xp_4.94e15.png; tests test_xp_text,
+  test_parse_amount.
+- Other readers: bomb counts, gems, pickaxe levels and floor numbers read
+  plain integers (bomb counts up to 1677 still read correctly after the
+  switch); no other reader parses units.
+
 ### Floor 1: the greyed up arrow counts as the mine HUD
 
 - 2026-12-06 09:30, floor 1 challenge: a rainbow floor stayed frozen (drones
