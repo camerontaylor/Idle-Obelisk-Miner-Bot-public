@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Floor 1: the greyed up arrow counts as the mine HUD
+
+- 2026-12-06 09:30, floor 1 challenge: a rainbow floor stayed frozen (drones
+  paused, no Grainbow). On floor 1 the HUD's up arrow is greyed out (there is
+  no floor above). `floors.on_mine` matched only the red arrow (score 0.836 <
+  0.85), so the star stream saw "not on the mine" and never noticed the
+  rainbow. exp_autofire, floor_confirm and target_upgrade skipped with "mine
+  HUD not visible".
+- New template images/workflows/hud/floor_up_arrow_top_tpl.png (`HUD_UP_TOP`),
+  accepted by `on_mine` and `ui_nav.PAGES`. Fixture
+  tests/data/floors/mine_floor1_rainbow_paused.png. Test:
+  test_floor_1_greyed_up_arrow_is_the_mine (and the floor panel is still not
+  the mine).
+
 ### Challenge "1000 stone veins without leaving floor 1" (local settings)
 
 - Owner 2026-12-06 ~09:22. Local changes:

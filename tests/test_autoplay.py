@@ -968,6 +968,18 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], (19, 24)), 40)
         self.assertEqual(floors.pick_sign([6, 22, 40]), 40)
 
+    def test_floor_1_greyed_up_arrow_is_the_mine(self):
+        """2026-12-06 floor 1 challenge: the greyed up arrow (no floor above)
+        must still read as the mine HUD, or a rainbow floor waits frozen."""
+        import os
+        from features import floors, ui_nav
+        data = os.path.join(os.path.dirname(__file__), "data", "floors")
+        img = cv2.imread(os.path.join(data, "mine_floor1_rainbow_paused.png"))
+        self.assertTrue(floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
+        self.assertEqual(ui_nav.locate(img)[0], "mine")
+        panel = cv2.imread(os.path.join(data, "floor_panel_world1_signs_3_9_22.png"))
+        self.assertFalse(floors.on_mine(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY)))
+
     def test_star_floors_in_world_2(self):
         """Owner 2026-12-06: World 2 sign floors count (+42), Deepsea 43-48 first,
         the floor button is tapped on the World 2 tab."""

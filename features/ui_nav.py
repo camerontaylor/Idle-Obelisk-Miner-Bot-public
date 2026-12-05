@@ -25,6 +25,7 @@ MENU_TILE_ROI = (10, 100, 890, 770)
 # centre, (x, y) = tap there, None = nothing to close). First match wins.
 PAGES = (
     ("mine", floors.HUD_UP, floors.HUD_ROI, 0.85, None),
+    ("mine", floors.HUD_UP_TOP, floors.HUD_ROI, 0.85, None),   # floor 1: greyed up arrow
     ("floor_panel", floors.PANEL_TITLE, floors.PANEL_TITLE_ROI, 0.85, floors.PANEL_CLOSE),
     ("main_menu", CONSTRUCT_TILE, MENU_TILE_ROI, 0.85, "close_x"),
     ("menu_page", CLOSE_TPL, CLOSE_ROI, 0.9, "match"),

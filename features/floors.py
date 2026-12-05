@@ -48,6 +48,10 @@ from core.vision import find_template
 from features import bomb_policy as bp
 
 HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
+# On floor 1 the up arrow is greyed (no floor above; 2026-12-06 floor 1
+# challenge: HUD_UP scored 0.836, so the mine read as "not visible" and a
+# rainbow floor waited frozen without Grainbow).
+HUD_UP_TOP = "workflows/hud/floor_up_arrow_top_tpl.png"
 HUD_DOWN = "workflows/hud/floor_down_arrow_tpl.png"      # only while a deeper floor exists
 HUD_ROI = (760, 640, 900, 900)
 TELESCOPE = "workflows/hud/star_floor_telescope_tpl.png"  # HUD box on a zodiac floor
@@ -204,7 +208,8 @@ def _found(gray, tpl, roi, thr):
 
 
 def on_mine(gray):
-    return _found(gray, HUD_UP, HUD_ROI, 0.85)["found"]
+    return (_found(gray, HUD_UP, HUD_ROI, 0.85)["found"]
+            or _found(gray, HUD_UP_TOP, HUD_ROI, 0.85)["found"])
 
 
 def deepest_floor(gray):
