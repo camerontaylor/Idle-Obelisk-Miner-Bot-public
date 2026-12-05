@@ -310,7 +310,7 @@ def _end_tracks(ended, live):
         if not live:
             record({"src": "stream", "kind": "track_end", **tr.summary()})
         bot_log(f"[STREAM] track {tr.id} ended: {len(tr.points)} sets over "
-                f"{tr.last_ts - tr.first_ts:.1f}s, {tr.taps} tap(s){'' if live else ' (shadow)'}", "FULL")
+                f"{tr.last_ts - tr.first_ts:.1f}s, {tr.taps} tap(s){'' if live else ' (shadow)'}", "TXT")
 
 
 def _status(text):

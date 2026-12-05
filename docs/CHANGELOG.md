@@ -61,6 +61,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   targets to the burst detector on all 64 labelled sets) and the 31 related
   Python test files (734 tests) on saturn; dashboard escaping node test.
   Not verified: live behaviour (shadow trial pending).
+- Log volume (automator request): successful captures of the stream's slot
+  `star_stream_scr` are no longer logged (`screen_cache.QUIET_SLOTS`; failures and
+  recovered retries still are; frames stay in the flight recorder). Note `FULL` is
+  the loudest `bot_log` level (bot.log + WebUI), not the quietest. Test:
+  `tests/test_screen_cache.py`.
 - Deployed 2026-12-05 12:06 (`9660248`) in shadow mode: the stream runs at
   ~2.4 frames/s; its first event was a real rainbow floor (drones paused).
 

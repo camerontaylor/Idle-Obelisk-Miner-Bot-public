@@ -164,6 +164,15 @@ class CaptureTests(unittest.TestCase):
                       "phase=complete", "size=12x8", "bytes=", "elapsed="):
             self.assertIn(field, self.messages())
 
+    def test_quiet_slot_success_is_not_logged(self):
+        """The star stream captures ~2.4 frames/s; its successful captures stay out of bot.log."""
+        slot = next(iter(self.cache.QUIET_SLOTS))
+        img, w, h = self.cache.get_screen(slot, force=True)
+        self.assertEqual((w, h), (12, 8))
+        self.assertNotIn(f"slot={slot}", self.messages())
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("slot=game_scr", self.messages())
+
     def test_retry_after_partial_pull_uses_new_capture_and_cleans_staging(self):
         pulls = []
 

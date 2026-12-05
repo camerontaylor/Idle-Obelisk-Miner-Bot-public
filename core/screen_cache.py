@@ -46,6 +46,12 @@ def _replay_frame(color, advance=True):
     return img, w, h
 
 
+# Slots whose successful captures are not logged: the star stream's ~2.4
+# frames/s flooded bot.log (automator, 2026-12-05). Their failures still log,
+# and the flight recorder still keeps the frames with their capture times.
+QUIET_SLOTS = {"star_stream_scr"}
+
+
 def _log(message):
     bot_log(f"[SCREENSHOT] {message}", getattr(s, "SCREENSHOT_LOG_LEVEL", "TXT"))
 
@@ -252,8 +258,9 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 h, w = img.shape[:2]
                 flight_recorder.note_frame(slot, data, w, h)
                 stuck_guard.note_frame(img)
-                _log(f"{context} phase=complete size={w}x{h} bytes={len(data)} "
-                     f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
+                if slot not in QUIET_SLOTS or attempt > 1:
+                    _log(f"{context} phase=complete size={w}x{h} bytes={len(data)} "
+                         f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
             except Exception as exc:
                 img = None
                 _log(f"{context} phase={phase} failed: {type(exc).__name__}: {exc} "
