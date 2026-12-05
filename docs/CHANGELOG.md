@@ -26,6 +26,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   targets to the burst detector on all 64 labelled sets) and the 31 related
   Python test files (734 tests) on saturn; dashboard escaping node test.
   Not verified: live behaviour (shadow trial pending).
+- Deployed 2026-12-05 12:06 (`9660248`) in shadow mode: the stream runs at
+  ~2.4 frames/s; its first event was a real rainbow floor (drones paused).
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `star_stream.STAR_STREAM_MODE` "shadow" (trial; rollback: remove the section or set "off" and restart); backup `config/user_settings.json.bak-20261205-starstream` |
 
 ### Bomb rotation gives way to a queued Grainbow (`yield_urgent`)
 
