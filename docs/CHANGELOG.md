@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Star chasing with Cloud star floors first; mine holds 1 s
+
+- Owner 20:40: switch to star chasing, with the Cloud star floors (31-36)
+  first, because the next statue gild needs Cloud veins. Holds 1 s instead
+  of 500 ms.
+- The gild target was wrong. Its row (temp/targets crop 17:56) shows Cloud
+  veins 10553/15143, Angelite bars 1.45b/1.25b (met) and gems 1002/1600,
+  which is wiki row 5. Gild 4 (Space, Meteorite) was bought outside the bot's
+  count. `Gild Statue 4 (Meteorite)` / veins Space became `Gild Statue 5
+  (Angelite)` / veins Cloud / costs `-,Angelite,-` (config_workflows.py).
+  While its Cloud veins are short, `targets.vein_prefer()` makes star
+  following prefer floors 31-36 (the existing 2026-12-04 mechanism). The
+  purchase count is keyed by name; Gild 4 was never counted, so nothing is
+  lost.
+- Local settings: `floors.FLOOR_PRIORITY` "stars", `floors.MINE_HOLDS_MS`
+  1000. Mine holds only run past the Grainbow range, so they idle on the
+  Cloud floors.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "stars", `floors.MINE_HOLDS_MS` 1000 (rollback: "leveling" / 500 and restart); backup `config/user_settings.json.bak-20261205-cloudstars` |
+
 ### Star stream "on" (local setting)
 
 - Owner, via the star stream session, 17:44: the rolling star stream

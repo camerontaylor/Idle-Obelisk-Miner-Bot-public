@@ -467,13 +467,14 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Gild Statue 3 (VR-Demonite)', 'page': 'construct_statues',
              'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Virtual',
              'costs': '-,VR-Demonite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
-            # Fourth gild (bought Gild 3 2026-12-04 22:50; wiki order): Space veins
-            # 11.63k, Meteorite bars 863.81m (floors 27-30, 80% on 29), 1500 gems.
-            # Owner 2026-12-04 23:10: while the veins are short, star following
-            # prefers the Space star floors (25-30).
-            {'type': 'target_upgrade', 'name': 'Gild Statue 4 (Meteorite)', 'page': 'construct_statues',
-             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Space',
-             'costs': '-,Meteorite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Next gild (Gild 4, Space veins + Meteorite, was bought outside the bot's
+            # count). The game's row on 2026-12-05 17:56: Cloud veins 10553/15143,
+            # Angelite bars 1.45b/1.25b (met), gems 1002/1600 (wiki row 5: Cloud
+            # 15.12k, Angelite 1.25b, 1600). Owner 2026-12-05 20:40: star chasing with
+            # the Cloud star floors (31-36) first, for this gild's veins.
+            {'type': 'target_upgrade', 'name': 'Gild Statue 5 (Angelite)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Cloud',
+             'costs': '-,Angelite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Research row 1 after the Deepsea unlock: Deepsea veins 11275 + two 125m bars.
             # Bar names INFERRED from the pattern (a zone unlock costs the previous zone's
             # veins + the new zone's first two ores: Deepsea = Atomic veins + Lapis +
