@@ -39,7 +39,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Side effect: floor 39 was a drone-paused rainbow floor when the bot was
   paused. The owner fired Grainbow by hand at 09:28:01 (logged as floor None,
   cleared by Plenty).
-- Restore after the challenge: FLOOR_PRIORITY "stars", FLOOR_AUTO_GUARD true
+- Aborted 09:38 (owner): the challenge means "without having left floor 1
+  since the prestige", so it needs a prestige first (not wanted). Restored at
+  09:39: FLOOR_PRIORITY "stars", the `smart_craft.FLOOR_AUTO_GUARD` override
+  removed, target_upgrade and contracts_delve on. 09:40:19 moved to star floor
+  27 (signs on 4, 12, 18, 21, 27, 57; no Deepsea sign, 57 > STAR_MAX_FLOOR).
+- (Was) Restore after the challenge: FLOOR_PRIORITY "stars", FLOOR_AUTO_GUARD true
   (or remove the `smart_craft` section), target_upgrade and contracts_delve
   back on, restart. Backup `config/user_settings.json.bak-20261206-floor1`.
 
