@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Floor priority switched to leveling (local setting)
+
+- Owner 15:5x: stop contract chasing, level/delve deep with the destructive
+  bombs. No code change: `floors.FLOOR_PRIORITY` "leveling" (no star floors,
+  no contract jumps, floor Auto climbs; Mega / Infinity from the destruct
+  floor).
+- Verified live after the restart: 15:59:03 "star_floor: leveling mode: no
+  star floor", 15:59:12 Megabomb on floor 65; auto_prestige False.
+- Cosmetic: the "floor 48 reached ... progression mode follows stars" log
+  line also prints in leveling mode; behaviour is unaffected.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "leveling" (rollback: "contracts" and restart); backup `config/user_settings.json.bak-20261205-leveling` |
+
 ### Star catcher: skip every Founders crate, not only the best one
 
 - 14:07:04 (found in the star stream shadow trial): two Founders crates fell
