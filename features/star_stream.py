@@ -190,6 +190,9 @@ class Stream:
         lead = catcher.LEAD + max(0.0, now - ts) if lead is None else lead
         targets = catcher.moving_targets(imgs, self.spec, lead=lead, exclude=self.exclude, times=times,
                                          blobs=blobs, detail=True)
+        if self.spec is catcher.STAR:   # owner 2026-12-06: super stars are tapped too
+            targets = targets + catcher.super_targets(imgs, lead=lead, exclude=self.exclude, times=times,
+                                                      detail=True)
         out["targets"] = targets
         out["taps"] = self._track(ts, targets)
         out["ended"] = self._expire(ts)
@@ -470,6 +473,10 @@ def step(host, screen=None, tap=None):
             _status("not on the mine")
         return interval
     for track, target, kind in r["taps"]:
+        if target.get("kind") == "super" and kind == "first":
+            name = catcher._save_set("superstar_", stream.images())
+            bot_log(f"[CATCH] super star at ({target['x']}, {target['y']}) track {track.id} "
+                    f"-> saved temp/catch_debug/{name}_*.png", "TXT")
         if live:
             if sc._blocked():
                 break

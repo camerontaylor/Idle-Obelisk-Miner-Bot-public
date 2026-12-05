@@ -638,6 +638,11 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   Rate 2x" (500 gems, Glacialite + Twinklestone 85.2m each).
 
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
+
+- Super star look (owner photo 2026-12-06 06:08, saved sets 2026-12-04 12:04
+  and 2026-12-05 21:37): a large pale blue star (HSV ~(102, 80, 240)), violet
+  rim (hue 118-128, sat 120+), small sparkle trail, ~140 px, 100-250 px/s.
+  Detector: `catcher.super_targets` (SUPER_STAR + SUPER_RIM).
 - A zodiac star is gold (hue 22-34) with a grey zodiac glyph. The glyph cuts
   the body into 2-3 colour blobs, and a small gold sparkle trails about 45 px
   behind. Seen as one cluster (50 px), it moves steadily at about 75-110 px/s.

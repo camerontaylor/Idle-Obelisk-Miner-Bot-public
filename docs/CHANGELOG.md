@@ -10,6 +10,34 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-06
+
+### Super stars are tapped (star stream)
+
+- Owner 06:08 sent a photo of a super star: a large pale blue star (body
+  hue ~100-105, sat ~75-85, val 230+) with a saturated violet rim and a small
+  trailing sparkle, ~140 px across. The old SUPER logger spec (sat >= 120,
+  area <= 9000, no tap) could not match it, so super stars were never caught.
+- Two real super stars were already saved: tests/data/stars `super_120411`
+  (2026-12-04, labelled optional) and temp/catch_debug
+  `super_20261205_213702` (saved by the logger as a "candidate"; now
+  tests/data/catcher/superstar_field_*).
+- New `catcher.SUPER_STAR` (pale blue body, star-like motion guards) plus
+  `SUPER_RIM`: violet (hue 118-128, sat >= 120) of at least 200 px within
+  90 px of the target's position in 2 of 3 frames. The body alone also matched
+  rock swaps on ice floors (2 sets) and the Space -> Cloud banners (1 set). The
+  rim rule removes them: 2/2 real super stars, 0 false hits on all 401 sets
+  in temp/catch_debug and the labelled sets.
+- The star stream (STAR_STREAM_MODE on) adds `catcher.super_targets()` to
+  every star set. Super stars are tracked and tapped like gold stars, and the
+  first tap per star logs `[CATCH] super star at (x, y) track N` and saves
+  temp/catch_debug/superstar_*. Cost: +46 ms per set (period 430 ms). The burst
+  worker (mode off/shadow) does not tap super stars.
+- Tests: tests/test_super_star.py; test_star_stream's dataset test expects the
+  super star in super_120411 only. Full suite OK, node fail 0.
+- Unverified live: a super star tapped in the game (about 1 in 100 star
+  spawns).
+
 ## 2026-12-05
 
 ### Star chasing with Cloud star floors first; mine holds 1 s

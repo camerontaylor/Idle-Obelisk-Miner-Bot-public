@@ -53,8 +53,11 @@ class DatasetTest(unittest.TestCase):
             stream = star_stream.Stream(check_mine=bool(st.get("guard")))
             for img, t in zip(st["frames"], st["times"]):
                 r = stream.push(img, before=t - 0.17, ts=t, now=t, lead=0.0)
-            got = [(t["x"], t["y"]) for t in r["targets"]] if r["on_mine"] else []
+            got = [(t["x"], t["y"]) for t in r["targets"] if t.get("kind") != "super"] if r["on_mine"] else []
             self.assertEqual(got, eval_catcher.detect(st, catcher.STAR), name)
+            supers = [(t["x"], t["y"]) for t in r["targets"] if t.get("kind") == "super"] if r["on_mine"] else []
+            # owner 2026-12-06: the stream also taps super stars; the only labelled one is super_120411
+            self.assertEqual(bool(supers), name == "super_120411", (name, supers))
 
     def test_detail_keeps_the_plain_aim_points(self):
         st = next(st for st in self.sets.values() if st["stars"])
