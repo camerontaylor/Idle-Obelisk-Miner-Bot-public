@@ -968,6 +968,25 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], (19, 24)), 40)
         self.assertEqual(floors.pick_sign([6, 22, 40]), 40)
 
+    def test_star_prefer_zone_setting_overrides_the_step_and_a_vein_zone(self):
+        """Owner 2026-12-05: STAR_PREFER_ZONE names the zone outright (Cloud 31-36)."""
+        from features import floors, targets
+        seen = []
+
+        def manage(*a, **kw):
+            seen.append(kw["prefer"])
+            return "on a star floor"
+        step = {"type": "star_floor", "mode": "always", "prefer_floors": "19-24"}
+        with mock.patch.object(floors, "manage_star_floor", manage), \
+                mock.patch.object(targets, "vein_prefer", return_value=(25, 30)), \
+                mock.patch.object(targets, "vein_short_zone", return_value="Space"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            for zone, want in (("cloud", (31, 36)), ("auto", (25, 30))):
+                with mock.patch.object(workflows.s, "STAR_PREFER_ZONE", zone, create=True):
+                    workflows._step_star_floor(step, {})
+                self.assertEqual(seen[-1], want, zone)
+
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
         from features import floors

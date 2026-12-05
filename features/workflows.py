@@ -1309,10 +1309,16 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         vein = None
     if vein:
         prefer = vein
+    note = f" (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)" if vein else ""
+    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone != "auto":   # owner 2026-12-05: the setting names the zone outright
+        from features import ore_map
+        rng = ore_map.zone_floors(zone)
+        if rng:
+            prefer, note = rng, f" (prefer {rng[0]}-{rng[1]}: STAR_PREFER_ZONE {zone})"
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign, prefer=prefer)
-    if vein:
-        result = f"{result} (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)"
+    result = f"{result}{note}"
     _log_step(f"[WF] star_floor: {result}", wf)
     shadow(result)
     if str(result).startswith("moved to floor"):

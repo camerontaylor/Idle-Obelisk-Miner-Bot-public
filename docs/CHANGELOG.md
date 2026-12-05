@@ -26,13 +26,19 @@ Local, unversioned changes (`config/user_workflows.json`,
   following prefer floors 31-36 (the existing 2026-12-04 mechanism). The
   purchase count is keyed by name; Gild 4 was never counted, so nothing is
   lost.
+- The gild checks its row only from 1700 Plenty + Transmuter charges (1372
+  at 21:23, spent by the mine holds), so the vein preference never started.
+  New setting `floors.STAR_PREFER_ZONE` (auto | virtual | space | cloud |
+  atomic | deepsea | beach, default auto) names the zone outright. It
+  overrides the step's `prefer_floors` and a gild's vein zone, and logs
+  "(prefer 31-36: STAR_PREFER_ZONE cloud)". Test in test_autoplay.
 - Local settings: `floors.FLOOR_PRIORITY` "stars", `floors.MINE_HOLDS_MS`
-  1000. Mine holds only run past the Grainbow range, so they idle on the
+  1000, `floors.STAR_PREFER_ZONE` "cloud". Mine holds only run past the Grainbow range, so they idle on the
   Cloud floors.
 
 | Local file | Change |
 | --- | --- |
-| `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "stars", `floors.MINE_HOLDS_MS` 1000 (rollback: "leveling" / 500 and restart); backup `config/user_settings.json.bak-20261205-cloudstars` |
+| `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "stars", `floors.MINE_HOLDS_MS` 1000, `floors.STAR_PREFER_ZONE` "cloud" (rollback: "leveling" / 500 / "auto" and restart); backup `config/user_settings.json.bak-20261205-cloudstars` |
 
 ### Star stream "on" (local setting)
 

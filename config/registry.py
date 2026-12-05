@@ -177,6 +177,11 @@ SETTINGS = (
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',
             min=1, max=1000),
+    # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
+    Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
+            hint='star floors of this vein zone first (deepest inside it), else the deepest; auto: the '
+                 'workflow default (Virtual 19-24) or the zone a waiting gild is short of',
+            choices=("auto", "virtual", "space", "cloud", "atomic", "deepsea", "beach")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "floors", "off", "choice",
