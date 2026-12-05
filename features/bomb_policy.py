@@ -66,16 +66,31 @@ def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, ap
     return "early" if count >= start - (ex_range if applied in EARLY else 0) else "off"
 
 
+def deep_early(enabled, applied, early, mn):
+    """Mine holds (owner 2026-12-05, features/mine_holds.py): on the destruct
+    floors a resource bomb replaces Mega / Infinity while the larger resource
+    stock is at least `mn` (down to half of it once a resource bomb fires)."""
+    if not enabled:
+        return False
+    known = [v for v in early.values() if v is not None]
+    if not known:
+        return applied in EARLY
+    return max(known) >= (mn // 2 if applied in EARLY else mn)
+
+
 def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_min, saving, delve,
-           prefer, parked, ex, ex_range, destruct_floor, contract=False):
+           prefer, parked, ex, ex_range, destruct_floor, contract=False, deep_resource=False):
     """'exp', 'early', 'destruct', 'off', or None when nothing is known.
     `contract`: a contract floor hold runs (owner 2026-12-05: on a contract
-    floor Plenty / Transmuter in excess replace Mega / Infinity)."""
+    floor Plenty / Transmuter in excess replace Mega / Infinity).
+    `deep_resource`: see deep_early()."""
     rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
     if contract and rest == "early":
         return "early"
     if not parked and floor is not None and floor >= destruct_floor:
-        return "destruct"
+        # `deep_resource` (deep_early()): mine holds clear these floors, the
+        # resource bomb marks the rocks; Mega / Infinity when the stock is low
+        return "early" if deep_resource else "destruct"
     if prefer and rest == "early":
         return "early"
     if floor is None or exp_count is None:

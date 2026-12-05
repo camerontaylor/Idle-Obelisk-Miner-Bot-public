@@ -80,7 +80,8 @@ _FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor
                 '<code>stars</code>: always follow the star floors; '
                 '<code>leveling</code>: no star floors, no contract jumps, floor Auto climbs; '
                 '<code>progression</code> (after a prestige): climb to the climb floor (star parking only with the '
-                'buff), then follow the star floors. Settings require a bot restart.')
+                'buff), then follow the star floors. <b>Mine holds</b>: background holds on the deep floors '
+                '(features/mine_holds.py). Settings require a bot restart.')
 
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
@@ -176,6 +177,20 @@ SETTINGS = (
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',
             min=1, max=1000),
+    # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
+    # features/mine_holds.py.
+    Setting("MINE_HOLDS", "floors", "off", "choice",
+            hint='on: hold the mine field in the background on floors past the Grainbow range and from the '
+                 'destruct floor, whenever nothing else needs the game; a resource bomb replaces Mega / '
+                 'Infinity there while its stock lasts',
+            choices=("off", "on")),
+    Setting("MINE_HOLDS_MS", "floors", 500, "int",
+            hint='length of one hold; another feature waits at most this long for the screen',
+            unit="ms", min=100, max=2000),
+    Setting("MINE_HOLDS_BOMB_MIN", "floors", 300, "int",
+            hint='mine holds: the resource bomb fires on the deep floors from this many charges '
+                 '(down to half once firing), Mega / Infinity below',
+            min=0, max=100000),
     # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
     # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
     Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",

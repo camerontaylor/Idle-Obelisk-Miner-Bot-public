@@ -135,13 +135,15 @@ def path(points, jitter: int = 4) -> bool:
             _last_active_input_ts = time.time()
 
 
-def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: int = 3) -> str:
+def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: int = 3,
+                hold_ms: int = None) -> str:
     """Tap only if no active input was sent since `since_ts - settle_s`.
 
     Returns "tapped", "skipped" (another input may have changed the screen
     since the caller's frames) or "failed" (ADB error). Does not count as
-    active input, so several passive taps from one set of frames all go out."""
-    args = _tap_args(x, y, jitter, None)
+    active input, so several passive taps from one set of frames all go out.
+    `hold_ms` (features/mine_holds.py) holds the touch that long."""
+    args = _tap_args(x, y, jitter, hold_ms)
     with _input_lock:
         if _last_active_input_ts > float(since_ts) - float(settle_s):
             flight_recorder.note_input("passive_tap", args, "skipped")

@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Mine holds: background holds on the deep floors (MINE_HOLDS)
+
+- Owner 17:05: on deep floors where the drones are slow, they farmed pickaxe
+  resources by hand: a resource bomb on auto-fire plus their own holds on the
+  mine field (the range buff widens a hold), with crafting and buying as the
+  bot already does. Wanted: low-priority holds that stop at once when
+  anything else needs the game or a rainbow frame shows, only where the
+  Megabomb strategy applies, never in the Grainbow range.
+- New `features/mine_holds.py` worker (thread `mine-holds-worker`, slot
+  `mine_holds_scr`). With `floors.MINE_HOLDS` "on", on a known floor past
+  `BOMB_GRAINBOW_MAX_FLOOR` and from `BOMB_DESTRUCT_FLOOR`, it captures a frame
+  and holds (450,480) and (450,820) for `MINE_HOLDS_MS` (500) each. It never
+  takes the action lock. Each hold is a passive input
+  (`core.tapper.passive_tap(..., hold_ms=)`, which skips if any other input
+  went out since the frame). It holds only while the lock is free, no
+  workflow waits, the mine HUD is up and no frame shows a rainbow. A feature
+  that takes the lock waits at most one hold for its first tap.
+- Bombs: `bomb_policy.deep_early()` + `wanted(deep_resource=)`. With
+  MINE_HOLDS on, the resource bomb (the larger of Plenty / Transmuter)
+  replaces Mega / Infinity on the destruct floors while the stock is at
+  least `MINE_HOLDS_BOMB_MIN` (300, down to 150 once firing). Below that,
+  Mega / Infinity again, and the holds go on. Legacy and arbiter both pass it.
+- Tests: tests/test_mine_holds.py (blocked reasons, both holds, lock taken
+  mid-round, skipped passive hold, one stop log, policy threshold). Full
+  suite 926 OK, node 46 pass.
+- Unverified live at commit time: hold damage per second, whether the
+  passive check ever skips, the effect on clear times.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.MINE_HOLDS` "on" (rollback: "off" and restart); backup `config/user_settings.json.bak-20261205-mineholds` |
+
 ### Grainbow: no rainbow re-check; the star stream holds the lock for it
 
 - Owner 2026-12-05. About 830 Grainbow runs today: when the run started at

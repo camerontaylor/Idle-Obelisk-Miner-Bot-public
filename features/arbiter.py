@@ -240,7 +240,9 @@ def decide(beliefs, intents, now):
                      resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
                      saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
                      ex=ex, ex_range=ex_range, destruct_floor=df,
-                     contract=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0))
+                     contract=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
+                     deep_resource=bp.deep_early(cfg.get("mine_holds", False), applied, early,
+                                                 cfg.get("mine_holds_bomb_min", 300)))
     why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
                + (", parked" if parked else "") + (f", {saving}" if saving else "")
                + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")

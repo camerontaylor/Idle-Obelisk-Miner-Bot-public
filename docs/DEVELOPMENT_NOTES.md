@@ -201,6 +201,14 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - The drone point counter on the Drones page (about x 765-895, y 172-202) uses the same pixel font as Smart Craft; the glyph reader read 6, 5 and 6 correctly on three saved frames (single digits only so far).
 - The floor Auto toggle is read by colour (green on, dark red off) at a fixed spot below the floor button; workflow template matching cannot do this (grayscale), hence a code feature.
 
+- Deep floors by hand (owner, 2026-12-05 16:20-16:58, user observation): where
+  the drones are slow or ineffective, a resource bomb (Transmuter or Plenty) on
+  auto-fire plus holds on the mine field (the range buff widens a hold) cleared
+  floors fast and paid for pickaxe upgrades. "Transmuter applies Plenty" is
+  bought, so the Transmuter alone marks both. The bot does this with
+  `MINE_HOLDS` (features/mine_holds.py). Hold damage and clear times are not
+  measured yet.
+
 ### Obelisk
 - After the 2026-11-24 prestige the damage warning stayed; the old workflow opened and closed the obelisk every 60 s (about 5 s of lock and 3 taps each).
 - Main-screen timer at about (840, 490) shows yellow `0:00` when ready.

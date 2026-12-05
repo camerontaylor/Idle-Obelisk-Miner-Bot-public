@@ -654,7 +654,14 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
                      tiers=tiers, resource_bombs=resource_bombs, resource_min=resource_min, saving=saving,
                      delve=delve_on, prefer=prefer_resources, parked=parked, ex=ex, ex_range=ex_range,
                      destruct_floor=destruct_floor(),
-                     contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0))
+                     contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
+                     deep_resource=bp.deep_early(mine_holds_on(), _applied, _last_early,
+                                                 int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300))))
+
+
+def mine_holds_on():
+    """settings.MINE_HOLDS is "on" (features/mine_holds.py)."""
+    return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
 
 
 def arbiter_autofire():
