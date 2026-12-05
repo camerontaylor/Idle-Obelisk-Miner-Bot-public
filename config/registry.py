@@ -68,9 +68,16 @@ _ARBITER_NOTE = ('<b>Arbiter</b> (experiment, features/arbiter.py): "on" lets th
                  'arbiter\'s decision; the legacy rules still run beside it and are journaled when they would '
                  'differ (<code>temp/decisions.jsonl</code>). Rollback: "off". Settings require a bot restart.')
 
+_STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): a rolling star and rainbow '
+                     'tracker on one frame every ~0.43 s, compared over the last three frames. "shadow" runs it '
+                     'beside the Stars worker without tapping and journals both to <code>temp/shadow/</code> '
+                     '(compare with tools/shadow_compare.py); "on" replaces the Stars worker\'s 2 s bursts. '
+                     'Rollback: "off". Settings require a bot restart.')
+
 SECTIONS = (
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("arbiter", "Arbiter", _ARBITER_NOTE),
+    Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -149,6 +156,13 @@ SETTINGS = (
                  'on: the arbiter picks it (same screen reads and taps), legacy is journaled when it would '
                  'differ. Rollback: off',
             choices=("off", "on")),
+    # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
+    # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
+    Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",
+            hint='off (default): the Stars worker checks in bursts of three frames every 2 s; '
+                 'shadow: the stream also runs and logs what it would tap (no taps, screenshots in temp/shadow); '
+                 'on: the stream replaces the bursts and taps. Rollback: off',
+            choices=("off", "shadow", "on")),
 )
 
 

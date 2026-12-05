@@ -175,22 +175,24 @@ def _nearest(points, x, y):
     return (px, py), ((px - x) ** 2 + (py - y) ** 2) ** 0.5
 
 
-def frame_blobs(frames, spec):
+def frame_blobs(frames, spec, colours=None):
     """_blob_list of each frame. With spec "static_drop", colour pixels that
     are set in every frame are removed first: a pixel-still ore, lava pool
     or rainbow-floor decor then no longer merges with a star passing over
     it (2026-12-04: pale stars over rainbow decor came out as one 10000 px
     blob). A star moves about 35 px between frames, so little of it is set
-    in all three."""
+    in all three. `colours` may pass the frames' _colour_mask results
+    (features/star_stream.py computes each frame's mask once)."""
+    if colours is None:
+        colours = [_colour_mask(img, spec) for img in frames]
     if not spec.get("static_drop"):
-        return [_blob_list(img, spec) for img in frames]
-    colours = [_colour_mask(img, spec) for img in frames]
+        return [_blob_list(img, spec, colour=c) for img, c in zip(frames, colours)]
     static = colours[0][0] & colours[1][0] & colours[2][0]
     return [_blob_list(img, spec, colour=(m & ~static, h, ox, oy))
             for img, (m, h, ox, oy) in zip(frames, colours)]
 
 
-def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs=None):
+def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs=None, detail=False):
     """Aim points [(x, y)] for blobs moving at a steady velocity through three
     frames; `times` are their capture times (default: dt apart).
 
@@ -205,6 +207,8 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
     of a bigger one (the sparkle behind its star) is dropped. A spec with
     "fall" only accepts blobs moving down at least that many px/s. `blobs`
     may pass the three frames' _blob_list results (cached by the caller).
+    With `detail`, each target is a dict: aim point x, y, velocity vx, vy
+    (px/s), frame-2 position px, py and frame-2 area (star_stream tracks).
 
     Optional spec keys (defaults: the module constants): "tol_px",
     "tol_rel", "area_ratio", "speed" (px/s range), "target_area" (least
@@ -286,14 +290,15 @@ def moving_targets(frames, spec, dt=DT, lead=LEAD, exclude=(), times=None, blobs
         ax, ay = int(min(max(ax, fx1), fx2 - 1)), int(min(max(ay, fy1), fy2 - 1))
         if any(ex1 <= ax <= ex2 and ey1 <= ay <= ey2 for ex1, ey1, ex2, ey2 in exclude):
             continue
-        found.append((area, ax, ay))
+        found.append((area, ax, ay, vx, vy, x2, y2))
     if found and spec.get("skip_crate"):
         found = _off_crate(frames[2], found)
-    targets = []
-    for _area, ax, ay in sorted(found, reverse=True):
+    targets, kept = [], []
+    for area, ax, ay, vx, vy, x2, y2 in sorted(found, reverse=True):
         if all((ax - tx) ** 2 + (ay - ty) ** 2 > DEDUP_PX ** 2 for tx, ty in targets):
             targets.append((ax, ay))
-    return targets
+            kept.append({"x": ax, "y": ay, "vx": vx, "vy": vy, "px": x2, "py": y2, "area": area})
+    return kept if detail else targets
 
 
 def _off_crate(img, found):

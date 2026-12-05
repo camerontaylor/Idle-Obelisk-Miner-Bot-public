@@ -18,6 +18,10 @@ period (_retry_after_skip). catcher.STAR_EXCLUDE keeps
 the aim away from the HUD buttons that reach into the mine field.
 
 Stops checking while "Pause after current" is set or the emulator restarts.
+
+STAR_STREAM_MODE (experiment, features/star_stream.py): "shadow" runs the
+rolling tracker beside this worker and journals this worker's detections for
+comparison; "on" replaces this worker's bursts with the stream.
 """
 import threading
 import time
@@ -40,6 +44,10 @@ _wake_evt = threading.Event()
 
 def _log(msg: str, level: str = "TXT"):
     bot_log(msg, level)
+
+
+def _stream_mode() -> str:
+    return str(getattr(s, "STAR_STREAM_MODE", "off"))
 
 
 def _blocked() -> str:
@@ -166,17 +174,31 @@ def check_once() -> str:
     # they do not disturb the Grainbow run.
     hits = watchers.tick(img, gray, on_mine=True)
     rainbow = bool(hits.get("grainbow"))
+    shadow = _stream_mode() == "shadow"
+    if shadow and rainbow:
+        _shadow("record_burst_grainbow", hits["grainbow"])
     if not targets:
         return "rainbow floor: Grainbow queued" if rainbow else "watching"
     if _blocked():  # paused or switched off while the frames were taken
         return _blocked()
     settle = float(getattr(s, "STAR_CATCHER_SETTLE_S", 0.6))
+    if shadow:   # journal this burst before a retry replaces catcher._last
+        _shadow("record_burst", "detected")
     tapped, skipped = _tap(targets, since, settle)
     if skipped and not tapped:
         tapped, skipped = _retry_after_skip(settle)
     if tapped:
         return "caught"
     return "skipped (other input)" if skipped else "tap failed"
+
+
+def _shadow(name, arg):
+    """Call a star_stream journal function; a journal error never stops a check."""
+    try:
+        from features import star_stream
+        getattr(star_stream, name)(arg)
+    except Exception as exc:
+        _log(f"[SHADOW] journal error: {type(exc).__name__}: {exc}", "FULL")
 
 
 def _tap(targets, since, settle):
@@ -240,6 +262,13 @@ def start():
     if _thread_started:
         return
     _thread_started = True
+    mode = _stream_mode()
+    if mode in ("shadow", "on"):
+        from features import star_stream
+        star_stream.start(live=(mode == "on"))
+    if mode == "on":
+        _log("[STARS] STAR_STREAM_MODE on: the star stream replaces the burst worker")
+        return
     _stop_evt.clear()
     _thread = threading.Thread(target=_worker, daemon=True, name="star-catcher-worker")
     _thread.start()

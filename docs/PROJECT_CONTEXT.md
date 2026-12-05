@@ -638,6 +638,10 @@ rationale is not documented:
   `cooldown_key`) and `item_cooldown` (`key`, `seconds`): use items inside a
   workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
   blocked; never fail the workflow (no use -> `last_step_failed`).
+- Star stream (experiment, `features/star_stream.py`, `STAR_STREAM_MODE` off/shadow/on,
+  default off): rolling three-frame star/rainbow check every ~0.43 s; shadow logs
+  would-taps with screenshots to `temp/shadow/` for `tools/shadow_compare.py`;
+  on replaces the Stars worker's bursts (see DEVELOPMENT_NOTES "Star stream").
 - Stars worker (`features/star_catcher.py`, Controls "Stars", startup default
   `STAR_CATCHER_ENABLED` on, every `STAR_CATCHER_INTERVAL_S` = 2 s): takes one
   frame; only on the mine (floor arrows visible, also with the bomb panel

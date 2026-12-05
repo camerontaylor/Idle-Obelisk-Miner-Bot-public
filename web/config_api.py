@@ -256,7 +256,7 @@ def settings_defaults():
             "SCROLL_LOG_LEVEL": s.SCROLL_LOG_LEVEL,
         },
     }
-    defaults.update(registry.api_defaults(s))   # migrated sections (bombs, arbiter)
+    defaults.update(registry.api_defaults(s))   # migrated sections (bombs, arbiter, star_stream)
     return defaults
 
 

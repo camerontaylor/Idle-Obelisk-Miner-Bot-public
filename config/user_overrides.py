@@ -260,7 +260,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         if key.startswith("ITEMS_"):
             settings_globals[key] = value
 
-    registry.apply_overrides(overrides, settings_globals)  # migrated sections (bombs, arbiter)
+    registry.apply_overrides(overrides, settings_globals)  # migrated sections (bombs, arbiter, star_stream)
 
     for key, value in overrides.get("star_catcher", {}).items():
         if key.startswith("STAR_CATCHER_"):

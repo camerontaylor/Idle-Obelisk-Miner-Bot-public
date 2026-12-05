@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Star stream: rolling star/rainbow tracker (experiment, shadow first)
+
+- Owner 2026-12-05: replace the Stars worker's bursts (three frames every 2 s)
+  with one frame every ~0.43 s compared over the last three, first as a
+  shadow dry run compared against the current mechanism.
+- New `features/star_stream.py`, setting `STAR_STREAM_MODE` off/shadow/on
+  (registry section "Star stream", default off: no behaviour change),
+  `catcher.moving_targets(detail=True)` and `frame_blobs(colours=...)`
+  (defaults unchanged), `tools/shadow_compare.py`. Details: DEVELOPMENT_NOTES
+  "Star stream".
+- Verified: `tests/test_star_stream.py` (14 tests, including identical
+  targets to the burst detector on all 64 labelled sets) and the 31 related
+  Python test files (734 tests) on saturn; dashboard escaping node test.
+  Not verified: live behaviour (shadow trial pending).
+
 ### Bomb rotation gives way to a queued Grainbow (`yield_urgent`)
 
 - Owner 2026-12-05: Grainbow waited up to 20 s for the action lock behind the

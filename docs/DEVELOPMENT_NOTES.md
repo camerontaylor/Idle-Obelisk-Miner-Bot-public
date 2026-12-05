@@ -1180,7 +1180,53 @@ writes to `temp/incidents/`.
   branch); the log pane assumes lines carry `ts` (bundles written with the
   recorder off have none and are not highlighted).
 
+## Star stream (branch `exp/star-stream`, 2026-12-05, shadow trial)
+
+Rolling star/rainbow tracker, `features/star_stream.py`, setting
+`STAR_STREAM_MODE` (registry section "Star stream": off / shadow / on, default
+off, restart required). One frame every `PERIOD_S` = 0.43 s (slot
+`star_stream_scr`). Each frame's STAR colour mask and `rainbow_burst` run once;
+every new frame checks the last three with the unchanged
+`catcher.moving_targets` (static mask from the three frames). Detections are
+grouped into tracks: tap on the first detection, retap a track still seen
+`RETAP_S` = 0.9 s after its last tap, at most `MAX_TAPS` = 3.
+
+- Design evidence (saturn, `tests/data/stars`, 43 stars): frames 0.43 s apart
+  are the tuned spacing. Two frames paired with a three-frame static mask
+  found 43/43 with 0 false hits, but with one guard dropped they had more false
+  hits than three frames (no speed limit: 6 vs 0; `target_area` 1500: 3 vs 0),
+  so the third frame stays as redundancy. Pairs 0.86 s apart: 35/43 with 4
+  false hits. Capture takes 0.163-0.188 s; `Stream.push` takes 41 ms median
+  (53 ms max) on real frames.
+- shadow: runs beside the Stars worker and never taps. Journal
+  `temp/shadow/stars.jsonl`: `stream` `tap` (would-tap, with screenshot),
+  `track_end`, `rainbow_start` (screenshot) / `rainbow_end`; the Stars worker's
+  own `burst` `detect` (screenshot; positions from re-running the detector with
+  `detail`) and `grainbow` (screenshot at most every 10 s). Screenshot set =
+  `<name>_0..2.png` plus `<name>_mark.jpg` (red circle = aim, yellow = frame
+  position); newest 200 sets per kind kept. Compare with
+  `python tools/shadow_compare.py [--since "YYYY-MM-DD HH:MM"]`: matched (with
+  the stream's lead in seconds), stream only, burst only, rainbow periods vs
+  burst Grainbow hits.
+- on: replaces the burst worker (taps through `star_catcher._tap`, settle rule
+  against the oldest frame's capture start, watchers every
+  `STAR_CATCHER_INTERVAL_S`, `grainbow_check` on every all-rainbow set). Not
+  run live yet.
+- Tests: `tests/test_star_stream.py` (the stream reproduces the burst
+  detector on all 64 labelled sets; tracking, retaps, static decor, leaving
+  the mine, rainbow transitions; shadow never taps; journal comparison).
+- Side effect while running: ~2.3 more captures per second. The flight
+  recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
+  its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.
+- Unverified: live behaviour, the 0.43 s cadence under load next to the
+  Stars worker's own captures, track matching on real stars.
+
 ## Open Items
+
+- Star stream shadow trial (2026-12-05, `exp/star-stream`): run
+  `STAR_STREAM_MODE` shadow, then `tools/shadow_compare.py`; inspect every
+  stream-only and burst-only screenshot and label it (valid star or false
+  hit). Decide on "on" from that.
 
 - Event collection (2026-12-04, `features/event_collect.py`). Tap, hold
   and drag facts are measured (see "Event ores" above). Path mode is built
