@@ -69,8 +69,28 @@ def _find_crate_by_color(img_bgr, roi):
     px at 900 x 1600) with a blue strap on each side. The balloon animates and
     drifts, so a grayscale template scores only 0.5-0.66 on it, while this
     test scored 1.0 on every crate and 0.0 on 250+ other frames (2026-12-03).
-    Returns the find_template result shape; score = weaker strap / 250 px."""
-    result = {"found": False, "score": 0.0, "cx": 0, "cy": 0, "x": 0, "y": 0, "w": 0, "h": 0}
+    Returns the find_template result shape; score = weaker strap / 250 px.
+    The best-scoring crate (the first on a tie) when several are on screen."""
+    best = {"found": False, "score": 0.0, "cx": 0, "cy": 0, "x": 0, "y": 0, "w": 0, "h": 0}
+    for crate in _crate_candidates(img_bgr, roi):
+        if crate["score"] > best["score"]:
+            best = crate
+    best = dict(best)
+    best["found"] = best["score"] >= 0.6
+    return best
+
+
+def find_crates_by_color(img_bgr, roi):
+    """Every Founders crate on screen (_find_crate_by_color's test), found
+    ones only. 2026-12-05 14:07: two crates fell at once on a space floor and
+    the star catcher, which only knew the best one, took the other crate's
+    parachute for a star."""
+    return [dict(c, found=True) for c in _crate_candidates(img_bgr, roi) if c["score"] >= 0.6]
+
+
+def _crate_candidates(img_bgr, roi):
+    """[result dict] for each emblem-shaped orange ring, scored by its straps."""
+    out = []
     x1, y1, x2, y2 = (int(v) for v in roi)
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
     hue, sat, val = (hsv[..., i].astype(np.int16) for i in range(3))
@@ -85,10 +105,8 @@ def _find_crate_by_color(img_bgr, roi):
         left = int(blue[max(0, cy - 25):cy + 25, max(0, cx - 75):max(0, cx - 22)].sum())
         right = int(blue[max(0, cy - 25):cy + 25, cx + 22:cx + 75].sum())
         score = min(1.0, min(left, right) / 250.0)
-        if score > result["score"]:
-            result.update(score=score, cx=cx, cy=cy, x=x + x1, y=y + y1, w=w, h=h)
-    result["found"] = result["score"] >= 0.6
-    return result
+        out.append({"found": False, "score": score, "cx": cx, "cy": cy, "x": x + x1, "y": y + y1, "w": w, "h": h})
+    return out
 
 
 def _find_bundle(force_fresh=False):

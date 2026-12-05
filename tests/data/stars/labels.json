@@ -688,6 +688,13 @@
    "stars": [],
    "optional": [],
    "note": "fixture: a mined rock replaced by another"
+  },
+  "crate2_140704": {
+   "source": "temp/shadow/burst_detect_20261205_140704_975 (saturn)",
+   "dt": 0.43,
+   "stars": [],
+   "optional": [],
+   "note": "two Founders crates on a space floor; the lower crate's parachute (370, 510) was a false star (2026-12-05 14:07:04, star stream shadow trial): skip_crate only knew the best-scoring crate"
   }
  }
 }

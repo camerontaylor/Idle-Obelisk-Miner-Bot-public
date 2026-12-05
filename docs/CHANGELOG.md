@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Star catcher: skip every Founders crate, not only the best one
+
+- 14:07:04 (found in the star stream shadow trial): two Founders crates fell
+  at once on a space floor. `catcher._off_crate` only knew the crate
+  `founders._find_crate_by_color` scored best (the upper one), so the lower
+  crate's parachute (area 8648, moving down 118 px/s) was a star target. Its
+  tap was skipped only because of other input; a tap opens the crate dialog.
+- `founders.find_crates_by_color` returns every crate; `_off_crate` drops
+  targets near any of them. `_find_crate_by_color` (Founders) is unchanged.
+  New labelled negative set `tests/data/stars/crate2_140704` (65 sets now);
+  the frozen holdout is untouched.
+- Verified: tools/eval_catcher.py 43/43 with 0 false hits (it was 1 false hit on
+  the new set before the fix); test_star_dataset, test_star_holdout,
+  test_founders, test_star_catcher, test_star_stream,
+  test_screenshot_consumers (102 tests).
+
 ### Grainbow: the Transmuter in excess stays on auto-fire around a run
 
 - Owner 2026-12-05: Grainbow hunting may win over the contract bombs as long

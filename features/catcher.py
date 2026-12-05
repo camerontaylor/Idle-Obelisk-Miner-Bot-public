@@ -309,13 +309,12 @@ def _off_crate(img, found):
     200 px wide, up to 280 px above the emblem) is gold-striped too."""
     if img is None:
         return found
-    from features.founders import _find_crate_by_color
-    crate = _find_crate_by_color(img, CRATE_ROI)
-    if not crate["found"]:
-        return found
-    cx, cy = crate["cx"], crate["cy"]
+    from features.founders import find_crates_by_color
     half, above, below = CRATE_BOX
-    return [f for f in found if not (abs(f[1] - cx) <= half and cy - above <= f[2] <= cy + below)]
+    for crate in find_crates_by_color(img, CRATE_ROI):   # every crate: two can fall at once (2026-12-05)
+        cx, cy = crate["cx"], crate["cy"]
+        found = [f for f in found if not (abs(f[1] - cx) <= half and cy - above <= f[2] <= cy + below)]
+    return found
 
 
 def burst_on_mine(frames):

@@ -1242,9 +1242,11 @@ grouped into tracks: tap on the first detection, retap a track still seen
   9 stream only (0.4-1.7 s; 4 checked, all real rainbow floors), 1 burst only:
   13:54:59, a ~2 s mine window between the event visit and contracts_delve,
   where the stream's rainbow start came 10 s later (13:55:09).
-- Open from the trial: (1) refill after a screen change, which costs the
-  stream short mine windows between workflows; (2) the crate parachute false
-  hit (add its frames to tests/data/stars, fix skip_crate for space floors).
+- Open from the trial: refill after a screen change, which costs the stream
+  short mine windows between workflows. (The crate parachute false hit was
+  fixed 2026-12-05: two crates were falling at once, and skip_crate only knew
+  the best-scoring one. `founders.find_crates_by_color` now returns every
+  crate; labelled negative set `crate2_140704`.)
 - Side effect while running: ~2.3 more captures per second. The flight
   recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
   its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.

@@ -24,7 +24,7 @@ class StarDatasetTest(unittest.TestCase):
     def test_dataset_shape(self):
         stars = sum(len(s["stars"]) for s in self.sets.values())
         negatives = sum(1 for s in self.sets.values() if not s["stars"])
-        self.assertEqual((len(self.sets), stars, negatives), (64, 43, 24))
+        self.assertEqual((len(self.sets), stars, negatives), (65, 43, 25))
 
     def test_star_spec_finds_every_star_without_false_hits(self):
         r = eval_catcher.evaluate(self.sets, catcher.STAR)
