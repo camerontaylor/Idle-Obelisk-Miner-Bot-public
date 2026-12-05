@@ -1004,6 +1004,12 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(taps[-1], floors.floor_button(want - 42 * (want > 42)))
                 last_tab = [t for t in taps if t in (floors.WORLD1_TAB, floors.WORLD2_TAB)][-1]
                 self.assertEqual(last_tab, world_tab)
+            # STAR_MAX_FLOOR (owner 2026-12-06): star floors past the cap are ignored
+            with mock.patch.object(floors.s, "STAR_MAX_FLOOR", 44, create=True):
+                floors._parked_floor = None
+                _r, target = floors._move_to_deepest_sign(lambda: shown[0], tap, lambda t: None,
+                                                          lambda m: None, 1, "test", prefer=None)
+                self.assertEqual(target, 22)
         floors.reset_after_prestige()
 
     def test_star_prefer_zone_setting_overrides_the_step_and_a_vein_zone(self):

@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### STAR_MAX_FLOOR: star floors only up to 48
+
+- Owner 2026-12-06 ~09:05: the deepest star floor to follow is 48 for now,
+  the end of Deepsea and the last zone with unlocked veins until the Beach
+  unlock. This limits star tracking only, not floor Auto, contract jumps
+  or target farming.
+- New setting `floors.STAR_MAX_FLOOR` (0 = no limit, the default).
+  `_move_to_deepest_sign` ignores sign floors past it, and its "no star floor"
+  result names the cap. Test: test_star_floors_in_world_2 with the cap at 44
+  picks 22 instead of 45.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.STAR_MAX_FLOOR` 48 (rollback: 0 and restart) |
+
 ### Star floors in World 2; Deepsea first for the Beach veins unlock
 
 - Owner 2026-12-06 ~08:55: track star floors in World 2 and prefer the first

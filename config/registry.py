@@ -177,6 +177,11 @@ SETTINGS = (
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',
             min=1, max=1000),
+    # Owner 2026-12-06: star floors only up to the last zone with unlocked veins.
+    Setting("STAR_MAX_FLOOR", "floors", 0, "int",
+            hint='0: no limit. Otherwise star floors deeper than this are ignored when picking a star floor '
+                 '(48: Deepsea, the last zone with unlocked veins until the Beach unlock)',
+            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it), else the deepest; auto: the '

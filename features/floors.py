@@ -1065,6 +1065,16 @@ def pick_sign(usable, prefer=None):
     return usable[-1]
 
 
+def star_max_floor():
+    """settings.STAR_MAX_FLOOR (owner 2026-12-06: star floors only up to the
+    last zone with unlocked veins), or None when 0 (no limit)."""
+    try:
+        cap = int(getattr(s, "STAR_MAX_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    return cap if cap > 0 else None
+
+
 def _world2_signs(screen, tap, sleep):
     """On the open floor panel: switch to the World 2 tab and read its sign
     floors (+42). [] when World 2 is locked or unreadable. Owner 2026-12-06:
@@ -1102,11 +1112,13 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     if _max_floor is None or _max_floor > WORLD1_LAST:
         floors = floors + _world2_signs(screen, tap, sleep)
         tab = 2
-    usable = [f for f in floors if f >= min_floor]
+    cap = star_max_floor()
+    usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
     if not usable:
         tap(*PANEL_CLOSE)
         sleep(0.5)
-        return f"no star floor >= {min_floor} reached yet (signs on {floors})", None
+        return (f"no star floor >= {min_floor}" + (f" and <= STAR_MAX_FLOOR {cap}" if cap else "")
+                + f" reached yet (signs on {floors})"), None
     target = pick_sign(usable, prefer)
     if target == _parked_floor and getattr(state, "star_floor_active", False):
         tap(*PANEL_CLOSE)
