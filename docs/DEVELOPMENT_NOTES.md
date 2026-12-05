@@ -1227,6 +1227,24 @@ grouped into tracks: tap on the first detection, retap a track still seen
   (first hit a median 0.47 s after the stream's start), 2 of 0.4 s with none
   (real rainbow floors, gone before the burst's next check), no burst hit
   outside a stream period. False hits: none on either side so far.
+- Second comparison (12:06-14:15, ~2 h, labelled from crops of every
+  differing screenshot): stars 30 stream tracks vs 25 burst detections, 22
+  matched, the stream a median 0.83 s earlier (-0.38 to 1.85 s). Stream only 8:
+  all valid zodiac stars (most seen 0.4 s at the bottom edge above the bomb
+  panel, where a 2 s burst rarely looks). Burst only 3: 12:28:47 and 12:45:53 are
+  valid stars seen in a short mine window right after a screen change (rainbow
+  floor change; a menu closed at 12:45:51 just before the bomb rotation). The
+  stream needs three fresh on-mine frames (~0.9 s) after its buffer resets;
+  the burst's three frames happened to land first. 14:07:04 is a burst FALSE
+  HIT: the parachute of a Founders crate on a space floor (area 8648, moving
+  down 118 px/s), not removed by skip_crate; its tap was skipped only because
+  of other input. Rainbow: 172 stream periods, 163 with burst Grainbow hits,
+  9 stream only (0.4-1.7 s; 4 checked, all real rainbow floors), 1 burst only:
+  13:54:59, a ~2 s mine window between the event visit and contracts_delve,
+  where the stream's rainbow start came 10 s later (13:55:09).
+- Open from the trial: (1) refill after a screen change, which costs the
+  stream short mine windows between workflows; (2) the crate parachute false
+  hit (add its frames to tests/data/stars, fix skip_crate for space floors).
 - Side effect while running: ~2.3 more captures per second. The flight
   recorder keeps at most `FLIGHT_RECORDER_MAX_FRAMES` = 120 frames / 24 MB, so
   its window shrinks to roughly half; each capture also logs one `[SCREENSHOT]` line.
