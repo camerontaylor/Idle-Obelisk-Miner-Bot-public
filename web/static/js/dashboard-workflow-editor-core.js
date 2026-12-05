@@ -58,6 +58,7 @@ const STEP_TYPES = [
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
   {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
   {value:'floor_confirm',   label:'Floor Confirm (Floor Select read when the floor is unknown)'},
+  {value:'bomb_chain',      label:'Bomb Chain (Fire All on each bomb, verified selection)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
   {value:'target_upgrade',  label:'Targeted Upgrade (farm bars, then buy one row)'},
   {value:'catch_moving',    label:'Catch Moving (stars, snowflakes)'},
@@ -180,6 +181,12 @@ const STEP_FIELDS = {
     {k:'final_min_stall_s',   label:'Final-Stretch Min Stall (s)',    type:'num', step:30},
   ],
   'mark_prestige': [
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'bomb_chain': [
+    {k:'bombs',               label:'Bombs (in order)',               type:'text', hint:'Comma list: battery, gem, cherry, d20, basic, mega, infinity, chain. One screenshot finds them all and the Fire All button; the panel must be open in Fire All mode.'},
+    {k:'arm_interval_s',      label:'Arm -> Fire (s)',                type:'num', step:0.05, hint:'Between the arming and the firing tap of Fire All (blank = 0.5).'},
+    {k:'after_fire_s',        label:'After Fire (s)',                 type:'num', step:0.05, hint:'Pause after each Fire All (blank = 0.1); the next selection is verified anyway.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'tap_lit_buttons': [

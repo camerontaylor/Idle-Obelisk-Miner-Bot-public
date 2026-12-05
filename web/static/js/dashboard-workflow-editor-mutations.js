@@ -214,6 +214,7 @@ function _defaultStep(type){
   if(type==='target_upgrade') Object.assign(s, {page:'workshop', purchases:1, min_charges:1700, check_every_s:300});
   if(type==='read_metrics') Object.assign(s, {kind:'gems', label:''});
   if(type==='buy_rows') Object.assign(s, {templates:'', locked_template:'', roi:[0,500,900,1390], button_x1:640, button_x2:870, threshold:0.85, min_red:130, max_scrolls:12, max_taps_per_row:25, area:[850,420,900,1380], distance_px:350, duration_ms:900, wait_s:0.7, strict_order:false});
+  if(type==='bomb_chain')      Object.assign(s, {bombs:'battery,gem,cherry,battery,d20', arm_interval_s:0.5, after_fire_s:0.1});
   if(type==='tap_lit_buttons') Object.assign(s, {roi:[640,150,870,1465], max_taps:10, min_red:130, wait_s:0.7});
   if(type==='hold_and_wiggle') Object.assign(s, {roi:[123,247,768,1060], duration_s:5.0, step_ms:200, max_step_px:120});
   if(type==='if'){

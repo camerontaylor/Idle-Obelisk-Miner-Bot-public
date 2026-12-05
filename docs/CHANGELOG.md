@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Bomb rotation: one screenshot, verified selections, no idle waits (`bomb_chain`)
+
+- Owner 2026-12-05: the gem chain took ~3.6 s per bomb (17 s for five).
+  New step `bomb_chain` (`bombs` "battery,gem,cherry,battery,d20"): one
+  fresh frame locates every bomb slot, the Fire All button and the Fire All
+  mode icon (`mode/fireall_mode_tpl`; the step fails without a tap when the
+  panel is in slow / rapid mode, which `bomb_fire_mode_all` fixes first).
+  Per bomb: tap the slot, verify the gold selection frame (0.4 s + a fresh
+  frame, one re-tap, else fail: the only wait that guards a state change),
+  arm + fire 0.5 s apart (`arm_interval_s`, unchanged, not yet measured),
+  then 0.1 s (`after_fire_s`, was 1.0 s; the next tap is a verified
+  selection). Dropped: the 0.5 s wait after each select (already verified)
+  and a template screenshot per tap. Yields to a queued urgent trigger
+  between bombs (`yield_urgent`). `bomb_gem_chain` is now this one step;
+  `bomb_spend_cherry` uses it for its Battery Fire All.
+- Checked on a live read-only frame: all 8 bomb slots, Fire All and the Fire
+  All mode icon match (1.0; slow 0.28, rapid 0.33).
+- Verified: tests/test_bomb_chain.py, full Python and node suites. Expected
+  ~1.6 s per bomb; live timing below once measured.
 ### Star stream: rolling star/rainbow tracker (experiment, shadow first)
 
 - Owner 2026-12-05: replace the Stars worker's bursts (three frames every 2 s)
@@ -32,6 +51,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 | Local file | Change |
 | --- | --- |
 | `config/user_settings.json` (saturn) | `star_stream.STAR_STREAM_MODE` "shadow" (trial; rollback: remove the section or set "off" and restart); backup `config/user_settings.json.bak-20261205-starstream` |
+||||||| parent of 7494b5d (Bombs: bomb_chain step - one screenshot, verified selections, no idle waits)
 
 ### Bomb rotation gives way to a queued Grainbow (`yield_urgent`)
 

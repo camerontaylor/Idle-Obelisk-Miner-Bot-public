@@ -1608,6 +1608,77 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     return True
 
 
+# bomb_chain (owner 2026-12-05): one screenshot finds every bomb slot and the
+# Fire All button (positions do not change within a run); the only wait is
+# the selection check (_verify_bomb_selected), since the next tap after a
+# Fire All is a selection that is verified anyway.
+_BOMB_TEMPLATES = {"battery": ("Battery_bomb_tpl", 0.85), "gem": ("gem_bomb_tpl", 0.85),
+                   "cherry": ("cherry_bomb_tpl", 0.75),   # its timer overlay lowers the score
+                   "d20": ("D20_bomb_tpl", 0.85), "basic": ("basic_bomb_tpl", 0.85),
+                   "mega": ("mega_bomb_tpl", 0.85), "infinity": ("infinity_bomb_tpl", 0.85),
+                   "chain": ("chain_bomb_tpl", 0.85)}
+_BOMB_PANEL_ROI = (100, 1080, 740, 1290)
+_FIRE_ALL_TPL = ("workflows/bomb_interface/fire_all_bomb_tpl.png", (585, 1349, 733, 1464), 0.85)
+_FIRE_ALL_MODE_TPL = ("workflows/bomb_interface/mode/fireall_mode_tpl.png", (590, 1290, 740, 1370), 0.8)
+
+
+def _step_bomb_chain(step: dict, wf: dict) -> bool:
+    """Fire All on each bomb of `bombs` ("battery,gem,cherry,battery,d20") in
+    order, bomb panel open. One fresh frame locates the slots, the Fire All
+    button and the Fire All mode icon (the step fails when the panel is not
+    in Fire All mode: bomb_fire_mode_all sets it). Per bomb: tap the slot,
+    verify the gold selection frame (one re-tap, else fail: a Fire All would
+    fire the previous selection), arm + fire (`arm_interval_s`, 0.5), then
+    `after_fire_s` (0.1). Gives way between bombs like any yield_urgent run."""
+    names = [n.strip().lower() for n in str(step.get("bombs", "")).split(",") if n.strip()]
+    unknown = [n for n in names if n not in _BOMB_TEMPLATES]
+    if not names or unknown:
+        _log_step(f"[WF] bomb_chain: bad bombs {unknown or names!r}", wf)
+        return False
+    img = _wf_screen(force=True)
+    if img is None:
+        _log_step("[WF] bomb_chain no screenshot", wf)
+        return False
+    mode = find_template(img, _FIRE_ALL_MODE_TPL[0], roi=_FIRE_ALL_MODE_TPL[1], threshold=_FIRE_ALL_MODE_TPL[2])
+    fire = find_template(img, _FIRE_ALL_TPL[0], roi=_FIRE_ALL_TPL[1], threshold=_FIRE_ALL_TPL[2])
+    if not mode["found"] or not fire["found"]:
+        _log_step(f"[WF] bomb_chain: not in Fire All mode (mode icon {mode['score']:.2f}, "
+                  f"Fire All button {fire['score']:.2f}) [FAIL]", wf)
+        return False
+    slots = {}
+    for name in dict.fromkeys(names):
+        tpl, thr = _BOMB_TEMPLATES[name]
+        m = find_template(img, f"workflows/bomb_interface/{tpl}.png", roi=_BOMB_PANEL_ROI, threshold=thr)
+        if not m["found"]:
+            _log_step(f"[WF] bomb_chain: {name} not found (score={m['score']:.3f} thr={thr}) [FAIL]", wf)
+            return False
+        slots[name] = (m["cx"], m["cy"])
+    j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
+    arm = max(0.0, float(step.get("arm_interval_s") if step.get("arm_interval_s") not in (None, "") else 0.5))
+    after = max(0.0, float(step.get("after_fire_s") if step.get("after_fire_s") not in (None, "") else 0.1))
+    fx, fy = fire["cx"], fire["cy"]
+    fired = []
+    for i, name in enumerate(names):
+        if _cancelled():
+            return False
+        urgent = _urgent_waiting(wf) if i else ()
+        if urgent:
+            _run_yield[0] = urgent
+            _log(f"[WF] bomb_chain: urgent workflow(s) waiting {list(urgent)} -> yielding after {fired}", wf)
+            return True
+        x, y = slots[name]
+        if not tap(x, y, jitter=j):
+            return False
+        if not _verify_bomb_selected(name, x, y, j, wf):
+            return False
+        if not _tap_sequence("fire_all", fx, fy, 2, arm, j, None):
+            return False
+        fired.append(name)
+        _interruptible_sleep(after)
+    _log_step(f"[WF] bomb_chain: Fire All on {', '.join(fired)}", wf)
+    return True
+
+
 _STEP_EXECUTORS = {
     "buy_rows": _step_buy_rows,
     "read_metrics": _step_read_metrics,
@@ -1637,6 +1708,7 @@ _STEP_EXECUTORS = {
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
     "tap_lit_buttons": _step_tap_lit_buttons,
+    "bomb_chain": _step_bomb_chain,
 }
 
 

@@ -96,7 +96,10 @@ class BombSelectTest(unittest.TestCase):
 
     def test_rotation_selects_are_verified(self):
         from config import config_workflows
-        for slug in ("bomb_gem_chain", "bomb_rotation_fire"):
+        # bomb_gem_chain is one bomb_chain step since 2026-12-05 (it always verifies;
+        # tests/test_bomb_chain.py); the excess-clearing selects stay click_template.
+        self.assertEqual([st["type"] for st in config_workflows.WORKFLOWS["bomb_gem_chain"]["steps"]], ["bomb_chain"])
+        for slug in ("bomb_rotation_fire",):
             steps = config_workflows.WORKFLOWS[slug]["steps"]
             flat = []
             def walk(ss):
