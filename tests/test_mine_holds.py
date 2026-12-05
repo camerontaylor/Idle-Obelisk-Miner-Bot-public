@@ -95,12 +95,21 @@ class BlockedTest(unittest.TestCase):
             _w, sent, _l, host = _run(result="skipped")
         self.assertEqual((len(sent), host.skipped), (1, 1))
 
-    def test_stop_is_logged_once(self):
+    def test_giving_way_is_counted_not_logged(self):
         with _Env():
             host = _run()[3]
             state.ingame_action_lock.acquire()
             logs = _run(host)[2] + _run(host)[2]
-        self.assertEqual(logs, ["[MINE_HOLDS] stopped: action lock busy"])
+            state.ingame_action_lock.release()
+            logs += _run(host)[2]
+        self.assertEqual((logs, host.yields), ([], 1))
+
+    def test_a_real_stop_is_logged_once(self):
+        with _Env():
+            host = _run()[3]
+            with mock.patch.object(mh, "_on_mine", return_value=(False, "not on the mine")):
+                logs = _run(host)[2] + _run(host)[2]
+        self.assertEqual(logs, ["[MINE_HOLDS] stopped: not on the mine"])
 
 
 class DeepEarlyPolicyTest(unittest.TestCase):

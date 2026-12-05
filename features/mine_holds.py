@@ -45,6 +45,7 @@ class _Host:
         self.reason = None        # last blocked reason (logged on change)
         self.holds = 0            # since the last summary
         self.skipped = 0
+        self.yields = 0           # times it gave way to another feature
         self.summary_ts = time.time()
 
 
@@ -112,11 +113,20 @@ def _on_mine(img):
     return True, ""
 
 
+_YIELDS = ("action lock busy", "a workflow waits for the lock")
+
+
 def _note(host, reason, log):
     """Log the reason only when it changes (start / stop of the holds)."""
-    if not reason and host.reason != "":
+    if reason in _YIELDS:        # giving way to another feature: counted, not logged
+        if host.reason == "":
+            host.yields += 1
+        if host.reason in ("", "yield"):
+            host.reason = "yield"
+        return
+    if not reason and host.reason not in ("", "yield"):
         log("[MINE_HOLDS] holding the mine field")
-    elif reason and host.reason == "":
+    elif reason and host.reason in ("", "yield"):
         log(f"[MINE_HOLDS] stopped: {reason}")
     host.reason = reason
 
@@ -129,9 +139,9 @@ def step(host, screen=None, hold=None, log=None, now=None):
     now = time.time() if now is None else now
     if now - host.summary_ts >= SUMMARY_EVERY_S:
         if host.holds or host.skipped:
-            log(f"[MINE_HOLDS] {host.holds} hold(s), {host.skipped} skipped in the last "
-                f"{(now - host.summary_ts) / 60:.0f} min")
-        host.holds = host.skipped = 0
+            log(f"[MINE_HOLDS] {host.holds} hold(s), {host.skipped} skipped, gave way "
+                f"{host.yields} time(s) in the last {(now - host.summary_ts) / 60:.0f} min")
+        host.holds = host.skipped = host.yields = 0
         host.summary_ts = now
     reason = blocked()
     if reason:

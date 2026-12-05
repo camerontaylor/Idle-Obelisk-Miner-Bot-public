@@ -35,7 +35,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   least `MINE_HOLDS_BOMB_MIN` (300, down to 150 once firing). Below that,
   Mega / Infinity again, and the holds go on. Legacy and arbiter both pass it.
 - Tests: tests/test_mine_holds.py (blocked reasons, both holds, lock taken
-  mid-round, skipped passive hold, one stop log, policy threshold). Full
+  mid-round, skipped passive hold, giving way counted not logged, policy
+  threshold). Routine yields to other features are counted in the 5-min
+  summary, not logged one by one (17:45 fix after a noisy first hour). Full
   suite 926 OK, node 46 pass.
 - Unverified live at commit time: hold damage per second, whether the
   passive check ever skips, the effect on clear times.
