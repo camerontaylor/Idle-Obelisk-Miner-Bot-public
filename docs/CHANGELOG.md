@@ -24,7 +24,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   tests/data/catcher/superstar_field_*).
 - New `catcher.SUPER_STAR` (pale blue body, star-like motion guards) plus
   `SUPER_RIM`: violet (hue 118-128, sat >= 120) of at least 200 px within
-  90 px of the target's position in 2 of 3 frames. The body alone also matched
+  90 px of the target's position (2 of 3 frames at first; all 3 and moving
+  since the 06:20 fix below). The body alone also matched
   rock swaps on ice floors (2 sets) and the Space -> Cloud banners (1 set). The
   rim rule removes them: 2/2 real super stars, 0 false hits on all 401 sets
   in temp/catch_debug and the labelled sets.
@@ -35,6 +36,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   worker (mode off/shadow) does not tap super stars.
 - Tests: tests/test_super_star.py; test_star_stream's dataset test expects the
   super star in super_120411 only. Full suite OK, node fail 0.
+- 06:20:28, a minute after the deploy: a false hit. On an ice floor a rock
+  turned into a violet-rimmed flower (frames 1-2) and was tapped once
+  (harmless: a tap on the mine field). Fix: the rim must show in all 3 frames
+  and its centre must move at least 30 px from frame 0 to frame 2
+  (`SUPER_RIM["move_px"]`). The set is now fixture
+  tests/data/catcher/ice_flower_field_*; still 2/2 real, 0 false hits.
 - Unverified live: a super star tapped in the game (about 1 in 100 star
   spawns).
 

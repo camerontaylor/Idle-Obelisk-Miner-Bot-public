@@ -48,14 +48,15 @@ SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "clus
 # hue ~100-105, sat ~75-85, val 230+) with a saturated violet rim (hue 118-128,
 # sat 120+), about 140 px across, drifting 100-250 px/s. The pale body alone
 # also matches ice-floor rocks and Cloud banners (a rock swap looks like
-# motion), so SUPER_RIM requires the rim around the target in 2 of 3 frames
-# (real: 285-767 px; ice-floor rock swaps: frame 2 only; Space->Cloud banner: 0).
+# motion), so SUPER_RIM requires the rim around the target in all 3 frames
+# (real: 285-767 px; ice-floor rock swaps: frame 2 only; Space->Cloud banner: 0)
+# and moving (a swapped-in violet flower stays put).
 SUPER_STAR = {"hue": (95, 128), "sat": 45, "val": 170, "area": (150, 30000), "cluster": 90,
               "target_area": 3000, "core_hue": (100, 128), "core_min": 800,
               "tol_px": 60.0, "tol_rel": 0.5, "area_ratio": (0.3, 3.3), "speed": (40.0, 400.0),
               "static_drop": True, "edge_pairs": True, "skip_crate": True,
               "field": (150, 150, 780, 1060)}
-SUPER_RIM = {"hue": (118, 128), "sat": 120, "val": 150, "radius": 90, "min_px": 200, "frames": 2}
+SUPER_RIM = {"hue": (118, 128), "sat": 120, "val": 150, "radius": 90, "min_px": 200, "move_px": 30}
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180),            # event Fight field
          "fall": 30.0}                              # px/s down: rising coin text, ice-blast bubbles are not flakes
@@ -527,26 +528,38 @@ def rainbow_lasting():
     return 0.0 if _rainbow_since is None else time.time() - _rainbow_since
 
 
-def _rim_px(img, x, y, rim=SUPER_RIM):
+def _rim(img, x, y, rim=SUPER_RIM):
+    """(violet rim pixels, their centre) within rim["radius"] of (x, y)."""
     r = rim["radius"]
-    crop = img[max(0, y - r):y + r, max(0, x - r):x + r]
+    x0, y0 = max(0, x - r), max(0, y - r)
+    crop = img[y0:y + r, x0:x + r]
     if crop.size == 0:
-        return 0
+        return 0, None
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    return int(((h >= rim["hue"][0]) & (h < rim["hue"][1]) & (s >= rim["sat"]) & (v >= rim["val"])).sum())
+    ys, xs = np.nonzero((h >= rim["hue"][0]) & (h < rim["hue"][1]) & (s >= rim["sat"]) & (v >= rim["val"]))
+    if not len(xs):
+        return 0, None
+    return int(len(xs)), (x0 + float(xs.mean()), y0 + float(ys.mean()))
 
 
 def super_targets(frames, lead=LEAD, exclude=(), times=None, detail=False):
     """Super stars in three frames: SUPER_STAR movers whose violet rim
-    (SUPER_RIM) shows around the frame-2 position in at least 2 frames."""
+    (SUPER_RIM) shows around the predicted position in every frame and moves
+    at least SUPER_RIM["move_px"] from frame 0 to frame 2 (2026-12-06 06:20: an
+    ice-floor rock swapped into a static violet-rimmed flower)."""
     found = moving_targets(frames, SUPER_STAR, lead=lead, exclude=exclude, times=times, detail=True)
     ts = list(times) if times else [0.0, DT, 2 * DT]
     out = []
     for t in found:
         at = [(int(t["px"] - t["vx"] * (ts[2] - ti)), int(t["py"] - t["vy"] * (ts[2] - ti))) for ti in ts]
-        if sum(_rim_px(img, x, y) >= SUPER_RIM["min_px"] for img, (x, y) in zip(frames, at)) >= SUPER_RIM["frames"]:
-            out.append(dict(t, kind="super") if detail else (t["x"], t["y"]))
+        rims = [_rim(img, x, y) for img, (x, y) in zip(frames, at)]
+        if any(n < SUPER_RIM["min_px"] for n, _c in rims):
+            continue
+        (ax, ay), (bx, by) = rims[0][1], rims[2][1]
+        if ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5 < SUPER_RIM["move_px"]:
+            continue
+        out.append(dict(t, kind="super") if detail else (t["x"], t["y"]))
     return out
 
 

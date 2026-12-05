@@ -51,6 +51,10 @@ class SuperStarTest(unittest.TestCase):
         self.assertTrue(catcher.moving_targets(frames, catcher.SUPER_STAR, lead=0.0, times=self.TIMES))
         self.assertEqual(catcher.super_targets(frames, lead=0.0, times=self.TIMES), [])
 
+    def test_static_violet_flower_after_a_rock_swap_is_not_a_super_star(self):
+        """2026-12-06 06:20 live false hit: ice rock -> violet-rimmed flower, then still."""
+        self.assertEqual(catcher.super_targets(_field_set("ice_flower_field"), lead=0.0, times=self.TIMES), [])
+
     def test_gold_star_sets_have_no_super_star(self):
         for name in ("203807", "224143", "234955", "super_064513"):
             self.assertEqual(catcher.super_targets(_stars_set(name), lead=0.0, times=self.TIMES), [], name)
