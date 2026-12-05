@@ -29,11 +29,15 @@ def _no_adb(*_a, **_k):
 class ReplayHarnessTests(unittest.TestCase):
     def test_grainbow_mark_replays_fixture_frames(self):
         """The paused Golden Rainbow fixtures through floors.grainbow_mark:
-        Transmuter 0.6 s, Plenty 0.6 s, the floor clears -> no Infinity."""
+        Transmuter 0.6 s, Plenty 0.6 s, the floor clears -> no Infinity. The
+        fixture's pause button shows the G.Rainbow mode, so the golden-sample
+        probe (two frames 0.3 s apart, owner 2026-12-06) runs first and tags
+        the frozen floor golden."""
         from features import floors
         g = DATA / "grainbow"
         clear = DATA / "floors" / "autofire_on_mega.png"
         frames = [g / "paused_0.png",                                          # detect shot (no re-check)
+                  g / "paused_0.png", g / "paused_1.png",                      # golden-sample probe
                   g / "paused_0.png", g / "paused_0.png",                      # stage shots
                   clear, clear,                                                # rainbow gone
                   clear, clear]                                                # after shots
@@ -45,8 +49,9 @@ class ReplayHarnessTests(unittest.TestCase):
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
         self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
         self.assertEqual(len(out["frames_used"]), len(frames))
-        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.7)   # no 2 x 0.25 s re-check
-        rec.assert_called_once()
+        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.7 + floors.SAMPLE_GAP_S)
+        self.assertEqual([c.args[0] for c in rec.call_args_list], ["grainbow", "rainbow_sample"])
+        self.assertIn("|golden|", rec.call_args_list[1].args[1])
         self.assertIsNone(screen_cache._frame_source)
         self.assertIsNone(tapper._input_sink)
         self.assertEqual(settings.TEMP_DIR, ROOT / "temp")          # scratch dir restored

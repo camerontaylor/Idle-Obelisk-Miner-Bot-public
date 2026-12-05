@@ -460,6 +460,47 @@ def _grainbow_shot(stamp, stage, img):
         pass
 
 
+RAINBOW_SAMPLES_KEEP = 600  # files per label in temp/rainbow_samples/<label>
+SAMPLE_MODES = ("grainbow", "golden")   # pause modes in which only golden floors freeze
+SAMPLE_GAP_S = 0.3
+
+
+def _rainbow_probe(screen, sleep, stamp):
+    """Owner 2026-12-06: tagged Golden Rainbow samples. In G.Rainbow (or
+    Golden) pause mode only a golden floor freezes, so with auto-fire
+    already off two frames SAMPLE_GAP_S apart tell golden (field frozen,
+    at most BOMB_GRAINBOW_FROZEN_PX changed px) from a plain rainbow floor
+    (drones running). Returns (label, motion px); label None when unread."""
+    from features import catcher
+    a = screen()
+    sleep(SAMPLE_GAP_S)
+    b = screen()
+    _grainbow_shot(stamp, "0a_probe", a)
+    _grainbow_shot(stamp, "0b_probe", b)
+    if a is None or b is None:
+        return None, None
+    motion = catcher.field_motion([a, b])
+    if motion is None:
+        return None, None
+    return ("golden" if motion <= int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)) else "plain"), motion
+
+
+def _keep_sample(stamp, label):
+    """Copy this instance's shots to temp/rainbow_samples/<label>/ (not
+    rotated with temp/grainbow). Never raises."""
+    try:
+        import shutil
+        src = s.TEMP_DIR / "grainbow"
+        out = s.TEMP_DIR / "rainbow_samples" / label
+        out.mkdir(parents=True, exist_ok=True)
+        for f in sorted(src.glob(f"{stamp}_*.png")):
+            shutil.copy2(f, out / f.name)
+        for old in sorted(out.glob("2*.png"))[:-RAINBOW_SAMPLES_KEEP]:
+            old.unlink()
+    except Exception:
+        pass
+
+
 def grainbow_mark(screen, tap, sleep, log, hold=None):
     """A drone-paused (Golden) Rainbow floor, owner protocol 2026-12-04:
     Transmuter on auto-fire 0.6 s (Plenty selected meanwhile; the slot only
@@ -505,6 +546,7 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     if firing:
         tap(*AF_BUTTON)              # off first: the slot follows the selection only while off
         sleep(0.3)
+    sample, motion = _rainbow_probe(screen, sleep, stamp) if mode in SAMPLE_MODES else (None, None)
     if not transmuter_on:
         tap(*AF_BOMBS["transmuter"])
         tap(*AF_BUTTON)              # Transmuter fires on the off -> on edge
@@ -574,6 +616,11 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back)
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
+    if sample:
+        _keep_sample(stamp, sample)
+        metrics.record("rainbow_sample", f"{floor}|{sample}|{motion}", log=False)
+        log(f"[GRAINBOW] sample: {sample} rainbow floor (motion {motion} px in {SAMPLE_GAP_S}s, pause mode "
+            f"{mode}) -> temp/rainbow_samples/{sample}/{stamp}_*.png")
     return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
 
 

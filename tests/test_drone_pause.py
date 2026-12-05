@@ -151,6 +151,13 @@ DATA = Path(__file__).parent / "data" / "grainbow"
 
 
 class GrainbowHuntTest(unittest.TestCase):
+    def setUp(self):
+        # The golden-sample probe (owner 2026-12-06) has its own tests below;
+        # the protocol tests run as in the Rainbow pause mode (no probe).
+        patch = mock.patch("features.floors.SAMPLE_MODES", ())
+        patch.start()
+        self.addCleanup(patch.stop)
+
     """Owner 2026-12-04: Grainbow hunting on cheap floors."""
 
     def frames(self, kind):
@@ -372,6 +379,51 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertIn("marked", out)
         self.assertEqual(reads[0], 0)
         self.assertEqual(sum(1 for r in reads if r == 0), 1, "one read before the first tap")
+
+    def _probe_run(self, frames, mode="grainbow"):
+        from features import floors
+        tmp = tempfile.mkdtemp()
+        reads, taps, logs = [], [], []
+        seq = iter(frames)
+
+        def screen():
+            reads.append(len(taps))
+            return next(seq, frames[-1])
+        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                mock.patch.object(floors.s, "TEMP_DIR", Path(tmp)), \
+                mock.patch("features.drone_pause.classify", return_value=(mode, 0.0)), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch("features.metrics.record") as rec:
+            floors.grainbow_mark(screen, lambda x, y: taps.append((x, y)), lambda s: None, logs.append)
+        samples = Path(tmp) / "rainbow_samples"
+        labels = {p.name: sorted(f.name.split("_", 2)[2] for f in p.glob("*.png")) for p in samples.glob("*")}
+        kinds = [c.args[1] for c in rec.call_args_list if c.args[0] == "rainbow_sample"]
+        return reads, labels, kinds, logs
+
+    def test_golden_sample_frozen_field_in_grainbow_mode(self):
+        """Owner 2026-12-06: in G.Rainbow mode only golden floors freeze; two probe frames
+        (auto-fire off) tag the instance and its shots are kept in rainbow_samples/golden."""
+        paused = self.frames("paused")
+        reads, labels, kinds, logs = self._probe_run([paused[0], paused[0], paused[1]])
+        self.assertEqual(sum(1 for r in reads if r == 0), 3, "the panel frame plus two probe frames")
+        self.assertEqual(list(labels), ["golden"])
+        self.assertIn("0a_probe.png", labels["golden"])
+        self.assertIn("4_after.png", labels["golden"])
+        self.assertTrue(kinds and kinds[0].startswith("12|golden|"), kinds)
+        self.assertTrue(any("sample: golden" in m for m in logs), logs)
+
+    def test_plain_sample_moving_field_in_grainbow_mode(self):
+        running = self.frames("running")
+        _reads, labels, kinds, _logs = self._probe_run([self.frames("paused")[0], running[0], running[1]])
+        self.assertEqual(list(labels), ["plain"])
+        self.assertTrue(kinds[0].startswith("12|plain|"), kinds)
+
+    def test_no_probe_in_rainbow_mode(self):
+        paused = self.frames("paused")
+        reads, labels, kinds, _logs = self._probe_run([paused[0]], mode="rainbow")
+        self.assertEqual((sum(1 for r in reads if r == 0), labels, kinds), (1, {}, []))
 
     def test_guessed_floor_decides_nothing(self):
         """Owner: only fall back to safer actions - a stale or fallback floor changes nothing."""

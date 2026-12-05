@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Golden Rainbow samples (G.Rainbow pause mode)
+
+- Owner 2026-12-06 ~10:30: collect tagged Golden Rainbow samples for a later
+  visual detector (needed for the next feature: equip the Chain bomb skin
+  for the clear). Gold pixel counts do not separate the kinds: all 65 saved
+  rainbow detect frames had 9-10k gold px (the sparkles include gold).
+- The game is the label: in the "Drones Paused on G.Rainbow Floors" mode
+  only a golden floor freezes. `grainbow_mark` in that mode (or Golden)
+  takes two probe frames 0.3 s apart once auto-fire is off: field motion at
+  most `BOMB_GRAINBOW_FROZEN_PX` = golden, else plain (drones running). The
+  stream's motion at confirmation cannot label it (930 of 1438 rainbow-mode
+  confirmations moved 443+ px: floor arrival, Exp bombs ignoring the pause).
+- The instance's shots (0a/0b probe, detect, Transmuter, Plenty, after) are
+  copied to temp/rainbow_samples/golden or /plain (600 files each, not
+  rotated with temp/grainbow), metric `rainbow_sample` "floor|label|motion",
+  log "[GRAINBOW] sample: golden rainbow floor (motion N px ...)".
+- In the Rainbow mode nothing changes (no probe; the owner's 2026-12-05 rule
+  of one read before the first tap holds there). In G.Rainbow mode the probe
+  costs ~0.5 s on a floor that is paused anyway.
+- Tests: golden, plain and no-probe cases in tests/test_drone_pause.py.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `bombs.BOMB_GRAINBOW_PAUSE_MODE` "rainbow" -> "grainbow" (backup .bak-20261206-goldenmode) |
+
 ### Exp in excess spent while star hunting (STAR_EXP_MIN_FLOOR)
 
 - Owner 2026-12-06 ~10:00: allow Exp charges in excess (`BOMB_EXCESS`, down to
