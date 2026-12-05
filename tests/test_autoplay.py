@@ -981,6 +981,8 @@ class AutofireAndXpTest(unittest.TestCase):
         x1, x2 = floors.SIGN_X[0]
         w2[y3 - 25:y3 + 25, x1:x2] = w1[y3 - 25:y3 + 25, x1:x2]
         self.assertEqual(floors.sign_floors(w2), [3])
+        real = cv2.imread(os.path.join(data, "floor_panel_world2_signs_47_54_60.png"))  # live 2026-12-06 08:56
+        self.assertEqual(floors.sign_floors(real), [5, 12, 18])   # + 42 = 47, 54, 60
         shown, taps = [w1], []
 
         def tap(x, y):

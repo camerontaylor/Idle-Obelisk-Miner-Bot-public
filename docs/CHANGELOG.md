@@ -31,7 +31,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   for its 1700 charges).
 - Test: test_autoplay `test_star_floors_in_world_2` (a sign pasted onto the
   World 2 panel at floor 45: picked with Deepsea, None and Virtual preferences,
-  tapped on the right tab).
+  tapped on the right tab; the live World 2 panel from 08:56 reads signs 47,
+  54 and 60, as shown, now fixture floor_panel_world2_signs_47_54_60.png).
+- Live 08:56:43 after the restart: "moved to star floor 47 (signs on [7, 26,
+  36, 47, 54, 60])", "(prefer 43-48: STAR_PREFER_ZONE deepsea)".
 
 | Local file | Change |
 | --- | --- |
