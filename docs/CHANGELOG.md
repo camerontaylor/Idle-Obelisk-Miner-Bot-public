@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Challenge "1000 stone veins without leaving floor 1" (local settings)
+
+- Owner 2026-12-06 ~09:22. Local changes:
+  - `floors.FLOOR_PRIORITY` "leveling": no star floors, no contract jumps.
+  - `smart_craft.FLOOR_AUTO_GUARD` false: floor Auto stays off.
+  - Workflows `target_upgrade` and `contracts_delve` switched off on the
+    dashboard (temp/workflow_auto.json): target farming moves floors.
+- With the bot paused, the miner was moved by hand from floor 39 to floor 1
+  (Floor Select needs `input swipe` hold taps; `input tap` did nothing).
+  Picking a floor switched floor Auto off.
+- Side effect: floor 39 was a drone-paused rainbow floor when the bot was
+  paused. The owner fired Grainbow by hand at 09:28:01 (logged as floor None,
+  cleared by Plenty).
+- Restore after the challenge: FLOOR_PRIORITY "stars", FLOOR_AUTO_GUARD true
+  (or remove the `smart_craft` section), target_upgrade and contracts_delve
+  back on, restart. Backup `config/user_settings.json.bak-20261206-floor1`.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "leveling", `smart_craft.FLOOR_AUTO_GUARD` false (temporary, floor 1 challenge) |
+| `temp/workflow_auto.json` (saturn) | `target_upgrade` and `contracts_delve` off (temporary) |
+
 ### Event collection every 60 s, contracts_buy every 600 s
 
 - Owner 2026-12-06 ~09:10: event resources outpace the collection cycle. The
