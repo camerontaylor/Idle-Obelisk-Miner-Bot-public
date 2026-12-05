@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Star stream "on" (local setting)
+
+- Owner, via the star stream session, 17:44: the rolling star stream
+  replaces the burst worker (star taps, watchers, the rainbow soft hold for
+  Grainbow). The code has been live since 46c1d61.
+- Verified after the 17:44:19 restart: "[STREAM] worker started (live:
+  taps)", "[STARS] STAR_STREAM_MODE on: the star stream replaces the burst
+  worker", no Traceback, auto_prestige False.
+- Mine holds yield to the stream's rainbow hold: it takes the action lock,
+  so the holds stop. With the burst worker off, `catcher.rainbow_lasting()`
+  no longer updates. The holds still test every frame of their own for a
+  rainbow (`catcher.rainbow_burst`).
+- To watch: "[HOLD] ... expired" lines, postponed workflows after rainbow
+  holds, star catches per hour (20-50/h with the bursts), Grainbow lock waits.
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `star_stream.STAR_STREAM_MODE` "on" (rollback: "shadow" or "off" and restart); backup `config/user_settings.json.bak-20261205-streamon` |
+
 ### Mine holds: background holds on the deep floors (MINE_HOLDS)
 
 - Owner 17:05: on deep floors where the drones are slow, they farmed pickaxe
