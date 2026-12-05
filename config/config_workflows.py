@@ -481,8 +481,10 @@ WORKFLOWS = {
             # Quartz), icons grey and lavender: Sandcasium + Clamite, 50/50 on floor 50.
             # Check the crop in temp/targets/ once it farms. Waiting for veins does not
             # block the queue (waiting_nonbar).
+            # Owner 2026-12-06: its Deepsea veins come from the Deepsea star floors
+            # (43-48, World 2), so `veins` makes star following prefer them.
             {'type': 'target_upgrade', 'name': 'Unlock Beach Zone Veins', 'page': 'construct_research',
-             'row_template': 'workflows/targets/research_beach_veins_tpl',
+             'row_template': 'workflows/targets/research_beach_veins_tpl', 'veins': 'Deepsea',
              'costs': '-,Sandcasium,Clamite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },

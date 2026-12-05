@@ -968,6 +968,42 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], (19, 24)), 40)
         self.assertEqual(floors.pick_sign([6, 22, 40]), 40)
 
+    def test_star_floors_in_world_2(self):
+        """Owner 2026-12-06: World 2 sign floors count (+42), Deepsea 43-48 first,
+        the floor button is tapped on the World 2 tab."""
+        import os
+        from features import floors
+        data = os.path.join(os.path.dirname(__file__), "data", "floors")
+        w1 = cv2.imread(os.path.join(data, "floor_panel_world1_signs_3_9_22.png"))
+        w2 = cv2.imread(os.path.join(data, "floor_panel_world2_current_44.png"))
+        # paste floor 3's sign (left column, row 1) onto World 2 row 1 left: floor 45
+        y3 = int(round(floors.FLOOR_ROW0_Y + floors.FLOOR_PITCH))
+        x1, x2 = floors.SIGN_X[0]
+        w2[y3 - 25:y3 + 25, x1:x2] = w1[y3 - 25:y3 + 25, x1:x2]
+        self.assertEqual(floors.sign_floors(w2), [3])
+        shown, taps = [w1], []
+
+        def tap(x, y):
+            taps.append((x, y))
+            if (x, y) == floors.WORLD2_TAB:
+                shown[0] = w2
+            elif (x, y) == floors.WORLD1_TAB:
+                shown[0] = w1
+        floors.reset_after_prestige()
+        with mock.patch.object(floors, "_found", return_value={"found": True}), \
+                mock.patch.object(floors.s, "TEMP_DIR", Path(tempfile.mkdtemp()), create=True):
+            for prefer, want in (((43, 48), 45), (None, 45), ((19, 24), 22)):
+                floors._parked_floor = None
+                taps.clear()
+                result, target = floors._move_to_deepest_sign(lambda: shown[0], tap, lambda t: None,
+                                                              lambda m: None, 1, "test", prefer=prefer)
+                self.assertEqual(target, want, prefer)
+                world_tab = floors.WORLD2_TAB if want > 42 else floors.WORLD1_TAB
+                self.assertEqual(taps[-1], floors.floor_button(want - 42 * (want > 42)))
+                last_tab = [t for t in taps if t in (floors.WORLD1_TAB, floors.WORLD2_TAB)][-1]
+                self.assertEqual(last_tab, world_tab)
+        floors.reset_after_prestige()
+
     def test_star_prefer_zone_setting_overrides_the_step_and_a_vein_zone(self):
         """Owner 2026-12-05: STAR_PREFER_ZONE names the zone outright (Cloud 31-36)."""
         from features import floors, targets

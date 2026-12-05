@@ -1065,9 +1065,27 @@ def pick_sign(usable, prefer=None):
     return usable[-1]
 
 
+def _world2_signs(screen, tap, sleep):
+    """On the open floor panel: switch to the World 2 tab and read its sign
+    floors (+42). [] when World 2 is locked or unreadable. Owner 2026-12-06:
+    star tracking in World 2 (the Deepsea veins for the Beach unlock). The tab
+    has World 1's row layout (tests/data/floors/floor_panel_world2_current_44)."""
+    tap(*WORLD2_TAB)
+    sleep(0.8)
+    img = screen()
+    if img is None or not world_has_floors(img):
+        return []
+    try:   # the latest World 2 panel, for checking the sign read by eye
+        cv2.imwrite(str(s.TEMP_DIR / "floor_panel_world2_last.png"), img)
+    except Exception:
+        pass
+    return [f + WORLD1_LAST for f in sign_floors(img)]
+
+
 def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
-    """Open the floor panel, World 1 tab, tap the deepest sign floor >=
-    min_floor (inside `prefer` first). Returns (result, target or None)."""
+    """Open the floor panel, read the sign floors on the World 1 tab (and the
+    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
+    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
     global _parked_floor, _sign_looked
     _sign_looked = time.time()
     opened = _open_panel(screen, tap, sleep)
@@ -1078,6 +1096,12 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     sleep(0.8)
     img = screen()
     floors = sign_floors(img) if img is not None else []
+    # World 2 too, unless it is known not to be reached (a locked tab reads as
+    # no floors; _max_floor is unknown after a restart).
+    tab = 1
+    if _max_floor is None or _max_floor > WORLD1_LAST:
+        floors = floors + _world2_signs(screen, tap, sleep)
+        tab = 2
     usable = [f for f in floors if f >= min_floor]
     if not usable:
         tap(*PANEL_CLOSE)
@@ -1088,7 +1112,11 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return f"still the deepest star floor ({target})", target
-    tap(*floor_button(target))
+    world = 2 if target > WORLD1_LAST else 1
+    if world != tab:
+        tap(*(WORLD2_TAB if world == 2 else WORLD1_TAB))
+        sleep(0.8)
+    tap(*floor_button(target - WORLD1_LAST * (world - 1)))
     sleep(1.5)
     _parked_floor = target
     _note_move(target)

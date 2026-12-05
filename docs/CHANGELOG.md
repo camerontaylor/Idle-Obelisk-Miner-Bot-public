@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Star floors in World 2; Deepsea first for the Beach veins unlock
+
+- Owner 2026-12-06 ~08:55: track star floors in World 2 and prefer the first
+  World 2 range (Deepsea 43-48), then the deepest. The next veins unlock
+  (Unlock Beach Zone Veins: Deepsea veins 2498/11275, Sandcasium 12.9m/125m,
+  Clamite 162m/125m at 08:51) needs Deepsea veins.
+- `floors._move_to_deepest_sign` read the World 1 tab only. It now also opens
+  the World 2 tab (`_world2_signs`), unless `_max_floor` is known to be <= 42.
+  World 2 uses the World 1 row layout, so `sign_floors` + 42. A locked tab
+  reads as no floors (`world_has_floors`). The pick is over both worlds, and
+  the target's button is tapped on its own tab. The latest World 2 panel is
+  saved as temp/floor_panel_world2_last.png, so the sign read can be checked by
+  eye: no real World 2 panel with a sign exists yet. On the saved World 2
+  panel (Deep-Sea banner, no sign) `sign_floors` reads none.
+- Unlock Beach Zone Veins gets `veins: Deepsea` (targets.vein_prefer). Local
+  `floors.STAR_PREFER_ZONE` "deepsea" (it applies even while the target waits
+  for its 1700 charges).
+- Test: test_autoplay `test_star_floors_in_world_2` (a sign pasted onto the
+  World 2 panel at floor 45: picked with Deepsea, None and Virtual preferences,
+  tapped on the right tab).
+
+| Local file | Change |
+| --- | --- |
+| `config/user_settings.json` (saturn) | `floors.STAR_PREFER_ZONE` "deepsea" (rollback: "auto" and restart) |
+
 ### Super stars are tapped (star stream)
 
 - Owner 06:08 sent a photo of a super star: a large pale blue star (body
