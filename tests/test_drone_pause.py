@@ -232,6 +232,42 @@ class GrainbowHuntTest(unittest.TestCase):
             self.assertEqual(stages, ["1_detect.png", "2_transmuter_off.png", "3_plenty_off.png",
                                       "4_after.png", "5_after.png"])
 
+    def test_transmuter_in_excess_stays_on_around_a_run(self):
+        """Owner 2026-12-05: while hunting with the Transmuter in excess it is already on
+        auto-fire (no opening Transmuter shot), and the run puts it back on at the end."""
+        from features import floors
+        paused = self.frames("paused")[0]
+        real_found = floors._found
+
+        def found(gray, tpl, roi, thr):
+            if tpl == floors.AF_STOP:
+                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
+            return real_found(gray, tpl, roi, thr)
+        taps = []
+        floors.reset_after_prestige()
+        try:
+            with mock.patch.object(floors, "_grainbow_shot"), \
+                    mock.patch.object(floors, "_paused_rainbow_now", return_value=(True, 0)), \
+                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                    mock.patch.object(floors, "_bomb_count", return_value=1100), \
+                    mock.patch.object(floors, "current_floor", return_value=12), \
+                    mock.patch.object(floors, "_found", side_effect=found), \
+                    mock.patch.object(floors, "slot_bomb", return_value="transmuter"), \
+                    mock.patch.object(floors, "grainbow_hunting", return_value=True), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
+                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
+                    mock.patch("features.metrics.record"):
+                out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                           lambda m: None)
+            self.assertIn("cleared by Plenty", out)
+            B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+            # Transmuter off, Plenty on 0.6 s, off; then the Transmuter back on.
+            self.assertEqual(taps, [AF, B["plenty"], AF, B["infinity"], AF, B["transmuter"], AF])
+            self.assertEqual(floors._applied, "transmuter")
+        finally:
+            floors.reset_after_prestige()
+            floors._last_early.clear()
+
     def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
         from features import floors
         floors.reset_after_prestige()

@@ -500,15 +500,23 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
         return "bomb panel not visible"
     before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
-    if _found(gray, AF_STOP, AF_ROI, 0.85)["found"]:
+    firing = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
+    # Owner 2026-12-05: while hunting, the Transmuter in excess stays on auto-fire
+    # between runs (its damage is off), so its markers are already on the rocks.
+    transmuter_on = firing and slot_bomb(gray) == "transmuter"
+    if firing:
         tap(*AF_BUTTON)              # off first: the slot follows the selection only while off
         sleep(0.3)
-    tap(*AF_BOMBS["transmuter"])
-    tap(*AF_BUTTON)                  # Transmuter fires on the off -> on edge
-    tap(*AF_BOMBS["plenty"])         # selected during the 0.6 s
-    sleep(FARM_PULSE_ON_S)
-    tap(*AF_BUTTON)                  # Transmuter off
-    _grainbow_shot(stamp, "2_transmuter_off", screen())   # its markers on the rocks
+    if not transmuter_on:
+        tap(*AF_BOMBS["transmuter"])
+        tap(*AF_BUTTON)              # Transmuter fires on the off -> on edge
+        tap(*AF_BOMBS["plenty"])     # selected during the 0.6 s
+        sleep(FARM_PULSE_ON_S)
+        tap(*AF_BUTTON)              # Transmuter off
+        _grainbow_shot(stamp, "2_transmuter_off", screen())   # its markers on the rocks
+    else:
+        tap(*AF_BOMBS["plenty"])
+        sleep(0.2)
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
     sleep(FARM_PULSE_ON_S)
@@ -534,6 +542,17 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         img = screen()
         if img is not None and _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
             tap(*AF_BUTTON)          # Infinity off again
+    for name, n in before.items():   # hunt_bomb() decides on these counts
+        if n is not None:
+            _last_early[name] = n
+    back = ""
+    if outcome != "timeout" and grainbow_hunting() and hunt_bomb() == "transmuter":
+        # Owner 2026-12-05: hunting keeps the Transmuter in excess on auto-fire; put it
+        # back now instead of at the floor manager's next run.
+        tap(*AF_BOMBS["transmuter"])
+        tap(*AF_BUTTON)
+        _applied = "transmuter"
+        back = ", Transmuter back on auto-fire (excess)"
     if outcome == "timeout":
         state.grainbow_release_until = time.time() + GRAINBOW_RELEASE_S
         ok = drone_pause.set_mode(screen, tap, sleep, "off", log)
@@ -548,7 +567,8 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
-        f"charges before {before} after {after}, motion {motion} px")
+        f"charges before {before} after {after}, motion {motion} px"
+        + (", Transmuter was already on auto-fire" if transmuter_on else "") + back)
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
     return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
 

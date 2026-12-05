@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-05
 
+### Grainbow: the Transmuter in excess stays on auto-fire around a run
+
+- Owner 2026-12-05: Grainbow hunting may win over the contract bombs as long
+  as its state applies at once after a contract jump (it does: Deep Delve's
+  auto-fire step, live 15:27:31 jump -> 15:27:37 auto-fire off, pause mode
+  on). While hunting, the Transmuter in excess (from `BOMB_EXCESS`, kept down
+  to excess - range) is on auto-fire (its damage is off in the game
+  options). `grainbow_mark` now skips the opening Transmuter shot when the
+  slot already fires the Transmuter, and at the end puts the Transmuter back
+  on auto-fire when hunting still applies and it is in excess (was: off
+  until the floor manager's next run). Logged as "Transmuter was already on
+  auto-fire" / "Transmuter back on auto-fire (excess)".
+- Arbiter cutover live since 15:24 (`[ARBITER]` journal mode "arbiter"):
+  0 differences in the first checks.
+- Verified: tests/test_drone_pause.py (new run with the Transmuter on),
+  full suites.
+
 ### Floor priority setting, contract bombs at once, arbiter on
 
 - Owner 2026-12-05: the floor priority was a code change per run goal. New
