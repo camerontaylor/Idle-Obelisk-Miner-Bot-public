@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Local setting: STAR_MAX_FLOOR 48 -> 54 (Beach veins unlocked)
+
+- `[TARGET] bought Unlock Beach Zone Veins (1/1)` at 22:45. The Beach zone
+  (49-54) now has veins, so star floors and the Veinmorpher reach floor 54:
+  `config/user_settings.json` floors `STAR_MAX_FLOOR` 54 (was 48; backup
+  `user_settings.json.bak-20261206-beach`), restart 23:0x (pause kept).
+  `STAR_PREFER_ZONE` stays deepsea (owner's choice).
+
 ### Veinmorpher Bomb on auto-fire while it qualifies
 
 - Owner: the Veinmorpher Bomb is unlocked (bomb panel row 1, sixth slot
