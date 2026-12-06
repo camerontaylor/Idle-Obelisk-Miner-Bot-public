@@ -551,6 +551,19 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     else:
         tap(*AF_BOMBS["plenty"])
         sleep(0.2)
+    suit = ""
+    if sample == "golden":
+        from features import drone_suits, ui_nav
+        if drone_suits.replaced_suit():
+            # Owner 2026-12-06: the Chain Bomber's fuel effect (+100% Golden Floor
+            # Multiplier) for the clear only: equip it before Plenty fires.
+            ok = drone_suits.chain_on(screen, tap, sleep, log)
+            suit = ", Chain Bomber suit " + ("on for the clear" if ok else "NOT equipped")
+            if ui_nav.where(screen()) != "mine":
+                log(f"[GRAINBOW] floor {floor}: suit swap did not return to the mine, run stopped")
+                return "suit swap left the mine"
+            tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus
+            sleep(0.2)
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
     sleep(FARM_PULSE_ON_S)
@@ -606,9 +619,15 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     sleep(0.7)
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
+    if getattr(state, "chain_suit_on", False):
+        # After the after-shots (the collected-resources panel changes within a
+        # second); also retries a swap back that failed on an earlier run.
+        from features import drone_suits
+        ok = drone_suits.chain_off(screen, tap, sleep, log)
+        suit += f", {drone_suits.replaced_suit() or 'frogger'} suit " + ("back" if ok else "NOT back (retry next run)")
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, pause mode {mode}"
-        + (", Transmuter was already on auto-fire" if transmuter_on else "") + back)
+        + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
     if sample:
         _keep_sample(stamp, sample)

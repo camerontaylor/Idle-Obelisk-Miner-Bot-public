@@ -431,6 +431,47 @@ class GrainbowHuntTest(unittest.TestCase):
             return real(gray, tpl, roi, thr)
         return found
 
+    def test_golden_floor_clears_with_the_chain_suit(self):
+        """Owner 2026-12-06: on a golden floor the Chain Bomber suit goes on before Plenty
+        fires and the replaced suit comes back after the clear (after the after-shots)."""
+        from features import drone_suits, floors
+        paused = self.frames("paused")[0]
+        events, taps = [], []
+
+        def on(*_a):
+            events.append(("on", len(taps)))
+            floors.state.chain_suit_on = True
+            return True
+
+        def off(*_a):
+            events.append(("off", len(taps)))
+            floors.state.chain_suit_on = False
+            return True
+        shots = []
+        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
+                mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
+                mock.patch.object(drone_suits, "chain_on", side_effect=on), \
+                mock.patch.object(drone_suits, "chain_off", side_effect=off), \
+                mock.patch("features.ui_nav.where", return_value="mine"), \
+                mock.patch.object(floors, "_grainbow_shot", side_effect=lambda st, stage, img: shots.append(
+                    (stage, len(events)))), \
+                mock.patch.object(floors, "_keep_sample"), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch("features.metrics.record"):
+            floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                 lambda m: None)
+        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+        self.assertEqual([e[0] for e in events], ["on", "off"])
+        # Transmuter shot (3 taps + off) done, then the suit, then Plenty selected and fired
+        self.assertEqual(taps[:4], [B["transmuter"], AF, B["plenty"], AF])
+        self.assertEqual(events[0][1], 4)
+        self.assertEqual(taps[4:6], [B["plenty"], AF])
+        self.assertEqual(dict(shots)["5_after"], 1, "the suit goes back after the after-shots")
+        self.assertFalse(floors.state.chain_suit_on)
+
     def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")
         reads, labels, kinds, _logs = self._probe_run([paused[0]], mode="rainbow")

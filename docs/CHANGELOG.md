@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Chain Bomber suit for golden rainbow clears (GRAINBOW_CHAIN_SUIT)
+
+- Owner 2026-12-06 ~11:20: in the rainbow bomb response, equip the Chain
+  Bomber drone suit (fuel effect +100% Golden Floor Multiplier) before Plenty
+  fires, clear, then unequip; it replaces the Frogger suit. Only on golden
+  floors: the fuel is expensive to run constantly.
+- Learned live with the bot paused 11:21:33-11:23:12 (own taps: Main menu ->
+  Drones -> Frogger off, Chain on, Chain off, Frogger on, Fuel tab, close).
+  Facts in DEVELOPMENT_NOTES.md (Drones). The inherited
+  `change_drone_one/two` workflows' suit templates fail on "Capped!" tiles
+  (0.42), so tiles are found by fixed place and read by their white border.
+- New `features/drone_suits.py`: `equipped()`, `on_suits()` (new template
+  menu/permanent/drones/nav/suit_slots_header_tpl.png), `swap()` with a
+  read after every tap, `chain_on()` / `chain_off()`, back to the mine with
+  `ui_nav.back_to_mine`.
+- `grainbow_mark`: when the run's first frame labels the floor golden
+  (G.Rainbow mode, rainbow still there) and `GRAINBOW_CHAIN_SUIT` names a
+  suit: Transmuter shot, suit swap, Plenty re-selected (the bomb panel stays
+  open across the menu), Plenty fires; after the after-shots the replaced
+  suit goes back. A failed swap back leaves `state.chain_suit_on` set and the
+  next run retries. If the swap does not return to the mine the run stops.
+- New setting `GRAINBOW_CHAIN_SUIT` (floors section; off / frogger / midas /
+  bombbear, default off).
+- Tests: tests/test_drone_suits.py (borders, page check, setting, swap on
+  saved frames), test_golden_floor_clears_with_the_chain_suit.
+- Unverified: whether the menu trip ends the drone pause (a tap on the mine
+  does); the first live golden run will show it (log "Chain Bomber suit on
+  for the clear").
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.GRAINBOW_CHAIN_SUIT` "frogger" (backup .bak-20261206-chainsuit) |
+
 ### Golden Rainbow samples (G.Rainbow pause mode)
 
 - Owner 2026-12-06 ~10:30: collect tagged Golden Rainbow samples for a later

@@ -194,6 +194,13 @@ SETTINGS = (
             hint='star floors of this vein zone first (deepest inside it), else the deepest; auto: the '
                  'workflow default (Virtual 19-24) or the zone a waiting gild is short of',
             choices=("auto", "virtual", "space", "cloud", "atomic", "deepsea", "beach")),
+    # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
+    # for golden rainbow clears only, features/drone_suits.py.
+    Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
+            hint='Grainbow run on a golden (paused) rainbow floor: equip the Chain Bomber suit before Plenty '
+                 'fires, in place of this suit, and put it back after the clear (fuel burns only while '
+                 'equipped). off: no suit swap',
+            choices=("off", "frogger", "midas", "bombbear")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "floors", "off", "choice",

@@ -1,0 +1,104 @@
+"""Drone suits (features/drone_suits.py): equipped tiles and the Chain
+Bomber swap on frames saved 2026-12-06 (tests/data/drones)."""
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+
+import config.app_state as state
+from features import drone_suits as ds
+
+DATA = Path(__file__).resolve().parent / "data" / "drones"
+
+
+def frame(name):
+    return cv2.imread(str(DATA / f"{name}.png"))
+
+
+class EquippedTest(unittest.TestCase):
+    def test_borders_on_saved_frames(self):
+        self.assertEqual(ds.equipped(frame("suits_midas_frogger_equipped")), {"midas", "frogger"})
+        self.assertEqual(ds.equipped(frame("suits_midas_only_one_slot_free")), {"midas"})
+        self.assertEqual(ds.equipped(frame("suits_chain_midas_equipped")), {"chain", "midas"})
+
+    def test_suits_page(self):
+        self.assertTrue(ds.on_suits(frame("suits_midas_frogger_equipped")))
+        for name in ("mine_after_drones_page_closed", "main_menu", "fuel_tab_chain_6m56"):
+            self.assertFalse(ds.on_suits(frame(name)), name)
+
+    def test_setting(self):
+        for value, want in (("frogger", "frogger"), ("off", None), ("chain", None), ("Midas", "midas")):
+            with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", value, create=True):
+                self.assertEqual(ds.replaced_suit(), want, value)
+
+
+class _Game:
+    """Frames that follow the taps: the menu path, then the Suits tab whose
+    state changes with each suit tap, then the mine after the close X."""
+
+    def __init__(self, eq):
+        self.page, self.eq, self.taps = "mine", set(eq), []
+
+    def screen(self):
+        if self.page in ("mine", "main_menu"):
+            return frame("mine_after_drones_page_closed" if self.page == "mine" else "main_menu")
+        name = {frozenset({"midas", "frogger"}): "suits_midas_frogger_equipped",
+                frozenset({"midas"}): "suits_midas_only_one_slot_free",
+                frozenset({"chain", "midas"}): "suits_chain_midas_equipped"}[frozenset(self.eq)]
+        return frame(name)
+
+    def tap(self, x, y):
+        self.taps.append((x, y))
+        if self.page == "mine" and y > 1400:
+            self.page = "main_menu"
+        elif self.page == "main_menu" and y < 600:
+            self.page = "suits"
+        elif self.page == "suits" and y > 1450:
+            self.page = "mine"
+        elif self.page == "suits":
+            name = min(ds.SUITS, key=lambda n: abs(ds.tile(n)[0] - x))
+            if name in self.eq:
+                self.eq.discard(name)
+            elif len(self.eq) < 2:
+                self.eq.add(name)
+
+
+class SwapTest(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(lambda: setattr(state, "chain_suit_on", False))
+
+    def test_chain_on_then_off(self):
+        game, logs = _Game({"midas", "frogger"}), []
+        self.assertTrue(ds.chain_on(game.screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.eq, game.page, state.chain_suit_on), ({"chain", "midas"}, "mine", True))
+        self.assertIn(ds.tile("frogger"), game.taps)
+        self.assertLess(game.taps.index(ds.tile("frogger")), game.taps.index(ds.tile("chain")))
+        self.assertTrue(ds.chain_off(game.screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.eq, game.page, state.chain_suit_on), ({"midas", "frogger"}, "mine", False))
+        self.assertEqual(logs, [])
+
+    def test_already_on_taps_no_suit(self):
+        game = _Game({"chain", "midas"})
+        self.assertTrue(ds.chain_on(game.screen, game.tap, lambda s: None, lambda m: None))
+        self.assertFalse(any(t in game.taps for t in map(ds.tile, ds.SUITS)))
+
+    def test_replaced_suit_not_equipped_changes_nothing(self):
+        game, logs = _Game({"midas", "frogger"}), []
+        with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "bombbear", create=True):
+            self.assertFalse(ds.chain_on(game.screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.eq, game.page), ({"midas", "frogger"}, "mine"))
+        self.assertTrue(any("no slot to free" in m for m in logs), logs)
+
+    def test_off_setting_does_nothing(self):
+        game = _Game({"midas", "frogger"})
+        with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "off", create=True):
+            self.assertFalse(ds.chain_on(game.screen, game.tap, lambda s: None, lambda m: None))
+        self.assertEqual(game.taps, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
