@@ -553,13 +553,17 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         sleep(0.2)
     suit = ""
     if sample == "golden":
-        from features import drone_suits, ui_nav
+        from features import catcher, drone_suits, ui_nav
         if drone_suits.replaced_suit():
             # Owner 2026-12-06: the Chain Bomber's fuel effect (+100% Golden Floor
             # Multiplier) for the clear only: equip it before Plenty fires.
             ok = drone_suits.chain_on(screen, tap, sleep, log)
-            suit = ", Chain Bomber suit " + ("on for the clear" if ok else "NOT equipped")
-            if ui_nav.where(screen()) != "mine":
+            back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
+            _grainbow_shot(stamp, "2b_suit_on", back_img)
+            held = back_img is not None and catcher.rainbow_burst(back_img)[0]
+            suit = (", Chain Bomber suit " + ("on for the clear" if ok else "NOT equipped")
+                    + (" (rainbow still there)" if held else " (rainbow gone after the menu: pause ended?)"))
+            if ui_nav.where(back_img) != "mine":
                 log(f"[GRAINBOW] floor {floor}: suit swap did not return to the mine, run stopped")
                 return "suit swap left the mine"
             tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus

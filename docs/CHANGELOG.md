@@ -37,9 +37,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   bombbear, default off).
 - Tests: tests/test_drone_suits.py (borders, page check, setting, swap on
   saved frames), test_golden_floor_clears_with_the_chain_suit.
-- Unverified: whether the menu trip ends the drone pause (a tap on the mine
-  does); the first live golden run will show it (log "Chain Bomber suit on
-  for the clear").
+- Live 11:28-11:45: 27 golden runs swapped on and back, no failure. The
+  run takes ~9.3 s instead of ~3.5 s. Whether the pause survives the menu
+  trip could not be read from the saved stages (Plenty clears these floors
+  within 0.6 s either way), so the frame read on the return to the mine is
+  now kept as stage "2b_suit_on" and the log says "(rainbow still there)"
+  or "(rainbow gone after the menu: pause ended?)".
 
 | Local file | Change |
 |---|---|
