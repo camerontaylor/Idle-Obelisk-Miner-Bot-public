@@ -6,7 +6,7 @@ let scrAutoLoad=false, scrInterval=null;
 
 function toggleScreenshotLoad(on){
   scrAutoLoad=on;
-  if(on){refreshScreenshot();scrInterval=setInterval(refreshScreenshot,5000)}
+  if(on){refreshScreenshot();scrInterval=setInterval(refreshScreenshot,1500)}
   else{if(scrInterval)clearInterval(scrInterval);scrInterval=null;document.getElementById('scr-image').style.display='none';document.getElementById('scr-placeholder').style.display=''}
 }
 

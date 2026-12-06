@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Dashboard screenshot viewer near-live
+
+- The viewer served the newest of game_scr/freebie_scr/lootbug_scr/wf_scr;
+  between workflows that was game_scr, captured every 15-45 s, and the page
+  polled every 5 s. `SCREENSHOT_VIEWER_FILES` now also lists
+  `star_stream_scr.png` (the Stars worker's ~0.3 s rolling frame) and the
+  page polls every 1.5 s. No extra captures. A local
+  `screenshot_viewer.SCREENSHOT_VIEWER_FILES` override would replace the list
+  (none on saturn).
+- Related (not in this repo): `obelisk-bot screen` (scrcpy) lagged and then
+  sped up because the emulator's software H.264 encoder (media.swcodec)
+  used 170% of the AVD's 400% CPU at full size; the infra script now asks
+  for 800 px at 15 fps, 2 Mbit/s.
+- Tests: full Python suite and Node (46) pass.
+
 ### Bomb rotation: Chain first
 
 - Chain had not fired after bc50295: no rotation completed after the deploy.
