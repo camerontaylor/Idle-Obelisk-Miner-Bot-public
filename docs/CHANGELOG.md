@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### tools/run_tests.sh: up to 7 threads, nice 19
+
+- Owner: tests may use up to 7 cores at lower priority; named tests still
+  preferred. Default `TEST_THREADS` 2 -> 7, and the run is under
+  `taskpolicy -c utility` plus `nice -n 19`. macOS cannot pin a process to
+  cores; the thread cap and priority are the limits.
+
 ### tools/run_tests.sh: test suite without slowing the emulator
 
 - A plain full suite on saturn used all cores (cv2 threads = 10) and slowed

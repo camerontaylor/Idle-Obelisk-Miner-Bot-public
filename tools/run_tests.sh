@@ -5,17 +5,18 @@
 #   macOS: `taskpolicy -c utility` (low priority; TEST_CLAMP=background keeps it
 #   on the efficiency cores: ~11 min instead of ~90 s);
 #   elsewhere: nice 19.
-#   OpenCV limited to TEST_THREADS threads (default 2).
+#   both under nice 19; OpenCV limited to TEST_THREADS threads (default 7 of
+#   saturn's 10 cores, owner 2026-12-06). Prefer named test files.
 # Extra arguments go to unittest (default: discover -s tests).
 cd "$(dirname "$0")/.." || exit 1
 PY="${PYTHON:-$HOME/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
 [ $# -gt 0 ] || set -- discover -s tests
 RUN=(nice -n 19)
-command -v taskpolicy >/dev/null 2>&1 && RUN=(taskpolicy -c "${TEST_CLAMP:-utility}")
+command -v taskpolicy >/dev/null 2>&1 && RUN=(taskpolicy -c "${TEST_CLAMP:-utility}" nice -n 19)
 exec "${RUN[@]}" "$PY" -B -c '
 import os, sys, unittest
 import cv2
-cv2.setNumThreads(int(os.environ.get("TEST_THREADS", "2")))
+cv2.setNumThreads(int(os.environ.get("TEST_THREADS", "7")))
 unittest.main(module=None, argv=["unittest"] + sys.argv[1:])
 ' "$@"
