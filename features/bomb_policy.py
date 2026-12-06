@@ -148,6 +148,28 @@ def pick_destruct(applied, destruct, mn):
     return best if counts[best] >= need else "founders"
 
 
+def veinmorph(floor, count, applied, cap, prefer, ex, ex_range):
+    """Owner 2026-12-06: the Veinmorpher Bomb on auto-fire on floors with
+    veins (up to `cap`, settings STAR_MAX_FLOOR; None = no limit): always
+    while its stock is in excess (`ex`, down to `ex` - `ex_range` once
+    firing), otherwise only inside the star tracking preference `prefer`
+    ((first, last) or None) while it has charges. ("On floors with veins any
+    hit kills an ore: the screen is always full.") True / False, or None when
+    the floor is not read exactly (keep what is applied)."""
+    if floor is None:
+        return None
+    if cap is not None and floor > cap:
+        return False
+    on = applied == "veinmorph"
+    if count is None:
+        return on
+    if count <= 0:
+        return False
+    if count >= (ex - ex_range if on else ex):
+        return True
+    return bool(prefer) and prefer[0] <= floor <= prefer[1]
+
+
 def hunting(enabled, released, exact_floor, max_floor):
     """Grainbow hunting: False when off or just released, None when the
     floor is only a guess, else whether the floor is cheap enough."""

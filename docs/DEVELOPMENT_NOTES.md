@@ -409,9 +409,11 @@ are also a different colour now."
   Battery/D20 refills reach it too). Owner: on floors with unlocked veins
   ores die to any hit, so the screen is always full there; use it up to
   `STAR_MAX_FLOOR`, always in excess, otherwise only inside the star
-  tracking preference (`veinmorpher` workflow). Open: does a 0.6 s
-  auto-fire pulse fire exactly one Veinmorpher charge; how often a morph
-  shows (no detector for a morphed screen yet).
+  tracking preference: on auto-fire while that holds, off otherwise
+  (`bomb_policy.veinmorph`). Open: its auto-fire slot icon (template cut
+  from the panel icon, provisional; first live switch saves
+  `temp/veinmorph_autofire_slot.png`); how often a morph shows (no
+  detector for a morphed screen yet).
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
   rock set ("level"); more are wasted.
 - The game's auto-fire is not slow. With charges in stock it spent about

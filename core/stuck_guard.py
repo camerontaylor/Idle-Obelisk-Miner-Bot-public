@@ -63,7 +63,6 @@ EXCLUDED_SCOPES = frozenset({
     "grainbow",                 # workflow step: Golden Rainbow holds and auto-fire toggles
     "event_collect",            # workflow step: holds and path gestures on event slots
     "farm_pulse",               # floors.farm_pulse (also inside exp_autofire / target_upgrade)
-    "veinmorph",                # workflow step: one-charge auto-fire toggles (features/veinmorph.py)
     "hold_and_wiggle",          # workflow step: deliberate repeated holds
     "step_repeat",              # taps 2..n of a workflow step's own count/clicks (e.g. tap_xy count=20)
     "stuck_guard",              # our own recovery taps

@@ -84,7 +84,7 @@ class Decision:
     desired_floor: object = FREE      # a floor number, HOLD or FREE
     floor_guard: str = "on"           # "on": the floor Auto guard may switch Auto back on
     star_move: str = "allowed"        # may the star_floor step move the miner? allowed | blocked
-    autofire: object = None           # exp | plenty | transmuter | early | mega | infinity |
+    autofire: object = None           # exp | plenty | transmuter | early | mega | infinity | veinmorph |
                                       # founders | off | pulse | None (change nothing)
     chain: object = None              # running | paused | None (leave)
     drone_mode: object = None         # off | grainbow | rainbow | None (leave)
@@ -206,7 +206,8 @@ def decide(beliefs, intents, now):
     early = {n: _fresh(beliefs, f"bombs.{n}") for n in EARLY}
     destruct = {n: _fresh(beliefs, f"bombs.{n}") for n in DESTRUCT}
     exp_count = _fresh(beliefs, "bombs.exp")
-    old = [n for n in ("exp",) + EARLY + DESTRUCT
+    vein_count = _fresh(beliefs, "bombs.veinmorph")
+    old = [n for n in ("exp",) + EARLY + DESTRUCT + ("veinmorph",)
            if beliefs.get(f"bombs.{n}") and beliefs[f"bombs.{n}"].value is not None
            and not beliefs[f"bombs.{n}"].exact]
     if old:
@@ -264,6 +265,22 @@ def decide(beliefs, intents, now):
         elif hunt is None and not farming and applied in ("off", "transmuter") and grainbow_on:
             want = applied
             why.append(f"hunting unknown: keep {applied}")
+    # Owner 2026-12-06: the Veinmorpher on auto-fire while it qualifies (floors
+    # with veins up to STAR_MAX_FLOOR; in excess, or inside the star preference),
+    # ahead of the other bombs and Grainbow hunting (accepted: it interferes a
+    # little); target farming keeps its bomb.
+    vein = bp.veinmorph(f, vein_count, applied, cfg.get("star_max_floor"), cfg.get("star_prefer"), ex, ex_range) \
+        if not farming else False
+    if vein:
+        want = "veinmorph"
+        pref = cfg.get("star_prefer")
+        why.append(f"Veinmorpher on auto-fire: floor {f}, {vein_count} charges "
+                   + (f"(excess {ex})" if vein_count is not None and vein_count >= ex - ex_range
+                      and (applied == "veinmorph" or vein_count >= ex)
+                      else f"(star preference {pref[0]}-{pref[1]})" if pref else ""))
+    elif vein is None and applied == "veinmorph":
+        want = applied
+        why.append("Veinmorpher kept: floor not read")
     if want == "destruct":
         want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
         if want == applied and applied in DESTRUCT:

@@ -56,7 +56,6 @@ const STEP_TYPES = [
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
-  {value:'veinmorph',       label:'Veinmorpher: one charge on a vein floor'},
   {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
   {value:'floor_confirm',   label:'Floor Confirm (Floor Select read when the floor is unknown)'},
   {value:'bomb_chain',      label:'Bomb Chain (Fire All on each bomb, verified selection)'},
@@ -226,10 +225,6 @@ const STEP_FIELDS = {
     {k:'min_stale_s',         label:'Min Unknown (s)',                type:'num', step:1, hint:'Open Floor Select only when the tracked floor has been unknown or stale this long (default 60). Nothing happens while the floor is known.'},
   ],
   'farm_pulse': [
-    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
-  ],
-  'veinmorph': [
-    {k:'prefer_floors',       label:'Fallback Preferred Floors',      type:'text', hint:'Below the excess count (BOMB_EXCESS) the Veinmorpher fires only inside the star tracking preference: the STAR_PREFER_ZONE floors, else the zone a waiting target is short of, else this range (e.g. 19-24). Above it, on any floor up to STAR_MAX_FLOOR.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'target_upgrade': [

@@ -12,32 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
-### Veinmorpher Bomb: one charge per run on vein floors
+### Veinmorpher Bomb on auto-fire while it qualifies
 
 - Owner: the Veinmorpher Bomb is unlocked (bomb panel row 1, sixth slot
   (591,1131), right of Founders; 1740 charges at the first look). Each fire
   rolls 10% "all ores to veins" and 10% "all veins golden" on the screen
   (wiki Bombs). Owner rules: on floors with unlocked veins any hit kills an
-  ore, so the screen is always full; use it only up to `STAR_MAX_FLOOR`
-  (the star tracking limit); always while its count is above `BOMB_EXCESS`,
-  otherwise only inside the star tracking preference. Accepted: it gets in
-  Grainbow's way a little.
-- New workflow `veinmorpher` (30 s, on by default; step `veinmorph`,
-  `features/veinmorph.py`): one charge per run through the auto-fire
-  pulse (Auto on for 0.6 s with the Veinmorpher selected, as `farm_pulse`),
-  then the bomb that was on auto-fire is put back; never Fire All. Skipped
-  on an unknown floor, past `STAR_MAX_FLOOR`, on a drone-paused rainbow
-  floor (Grainbow's), or when the icon is not at its slot (template
-  `bomb_interface/veinmorph_bomb_tpl`, 1.00 on its slot, <= 0.40 on the
-  others). Outside the preference the count is re-read every 10 min.
-  Logs `[VEINMORPH] fired one on floor N (why), charges a -> b`.
-- `floors.star_prefer()`: the star tracking preference (STAR_PREFER_ZONE,
-  else the zone a waiting target is short of, else prefer_floors), shared
-  by the star floor step and the Veinmorpher.
-- Tests: test_veinmorph (rules, live panel frame
-  `tests/data/bombs/panel_veinmorpher_1740.png`, firing sequence),
-  test_stuck_guard (scope `veinmorph`). Unverified: the live fire (whether
-  0.6 s fires exactly one Veinmorpher charge, as it does for Transmuter).
+  ore, so the screen is always full; "if it is worth firing it is worth
+  auto-firing": on auto-fire when it qualifies, off when it does not.
+  Qualifies: floor read exactly and at most `STAR_MAX_FLOOR` (0 = no
+  limit), with charges, and either in excess (`BOMB_EXCESS`, kept down to
+  `BOMB_EXCESS` - `BOMB_EXCESS_RANGE`) or inside the star tracking
+  preference (`STAR_PREFER_ZONE`, else the zone a waiting target is short
+  of, else 19-24). It goes ahead of the other auto-fire choices and of
+  Grainbow hunting (accepted: interferes a little); target farming keeps
+  its bomb; on a guessed floor what is applied stays.
+- `bomb_policy.veinmorph` (shared rule), the arbiter (`decide`, live with
+  `ARBITER_AUTOFIRE` on) and legacy `manage_autofire` both use it;
+  `floors.AF_BOMBS`/`AF_SLOT`/`AF_NAMES` know the bomb; its count is read
+  with the other counts when the panel is open, only when its icon
+  (`bomb_interface/veinmorph_bomb_tpl`, 1.00 on its slot, <= 0.40 elsewhere)
+  is there. Auto-fire slot template `autofire_slot_veinmorph_tpl` is cut
+  from the panel icon (provisional; other slot templates score <= 0.51 on
+  it); a switch is accepted with an unsure slot read and saves
+  `temp/veinmorph_autofire_slot.png` for cutting the real one.
+- `floors.star_prefer()`: the star tracking preference, shared by the star
+  floor step and the Veinmorpher.
+- First version (same day, replaced before it ran: the bot was paused) was
+  a 30 s workflow firing one charge per run.
+- Tests: test_veinmorph (rule, arbiter, legacy, live panel frame
+  `tests/data/bombs/panel_veinmorpher_1740.png`). Unverified live: the
+  switch confirmation with the provisional slot template.
 
 ### Dashboard behind https://obelisk.wedrifid.dev (trusted proxy origins)
 

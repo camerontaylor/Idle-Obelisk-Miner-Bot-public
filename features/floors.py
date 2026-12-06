@@ -77,12 +77,22 @@ AF_STOP = "workflows/bomb_interface/autofire_stop_tpl.png"
 AF_AUTO = "workflows/bomb_interface/autofire_auto_tpl.png"
 AF_ROI = (60, 1040, 200, 1110)
 AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
-           for name in ("exp", "plenty", "transmuter", "mega", "infinity", "founders")}
-                                                          # cut with auto-fire on (icon dimmed when off)
+           for name in ("exp", "plenty", "transmuter", "mega", "infinity", "founders", "veinmorph")}
+                                                          # cut with auto-fire on (icon dimmed when off);
+                                                          # veinmorph: cut from the panel icon (same art and
+                                                          # scale), provisional until a live slot frame
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
-            "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131)}
+            "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131),
+            "veinmorph": (591, 1131)}                     # unlocked 2026-12-06: row 1, right of Founders
 AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb",
-            "mega": "Megabomb", "infinity": "Infinity Bomb", "founders": "Founders Bomb"}
+            "mega": "Megabomb", "infinity": "Infinity Bomb", "founders": "Founders Bomb",
+            "veinmorph": "Veinmorpher Bomb"}
+# The Veinmorpher's panel icon (1.00 on its slot, <= 0.40 on the others): its
+# count is read only when the icon is there.
+VEIN_ICON = "workflows/bomb_interface/veinmorph_bomb_tpl.png"
+VEIN_ICON_ROI = (541, 1081, 641, 1171)
+VEIN_ICON_THR = 0.7       # a recharge timer may cover part of the icon
+STAR_PREFER_DEFAULT = "19-24"   # the floor manager's star_floor prefer_floors
 # The policy constants live with the pure rules in features/bomb_policy.py.
 EARLY_BOMBS = bp.EARLY
 DESTRUCT_BOMBS = bp.DESTRUCT            # owner 2026-12-04: deep floors, Founders when both are empty
@@ -144,6 +154,7 @@ _sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
 _last_destruct = {}        # last Mega / Infinity charge counts read
+_last_vein = None          # last Veinmorpher charge count read
 _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 # What the last manage_autofire() decided (features/arbiter.py shadow mode
 # compares it with the arbiter). Record only: nothing here reads it back.
@@ -341,6 +352,22 @@ def _bomb_count(img, name):
     from core.digit_reader import read_int
     cx, cy = AF_BOMBS[name]
     return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+
+
+def vein_count(img, gray=None):
+    """Veinmorpher charges on an open bomb panel, None when its icon is not
+    at its slot or the count is unreadable."""
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if gray is None else gray
+    if not _found(gray, VEIN_ICON, VEIN_ICON_ROI, VEIN_ICON_THR)["found"]:
+        return None
+    return _bomb_count(img, "veinmorph")
+
+
+def veinmorph_wanted(floor, applied=None, count=None):
+    """bomb_policy.veinmorph on the settings: STAR_MAX_FLOOR, the star
+    tracking preference (star_prefer) and the excess count."""
+    return bp.veinmorph(floor, _last_vein if count is None else count, _applied if applied is None else applied,
+                        star_max_floor(), star_prefer(STAR_PREFER_DEFAULT)[0], *excess())
 
 
 def parse_tiers(text):
@@ -803,7 +830,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
     Also reads the deepest floor (floor panel) until World 1 is cleared and
     records the Exp charge count whenever the bomb panel is open."""
-    global _applied, _last_exp_count, _panel_read_ts, last_decision
+    global _applied, _last_exp_count, _panel_read_ts, last_decision, _last_vein
     last_trace.clear()
     last_decision = None
     img = screen()
@@ -858,6 +885,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             n = _bomb_count(img, name)
             if n is not None:
                 _last_destruct[name] = n
+        n = vein_count(img, gray)
+        if n is not None:
+            _last_vein = n
         _panel_read_ts = time.time()
         on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
         seen = slot_bomb(gray) if on_now else "off"
@@ -913,6 +943,13 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     elif hunting is None and not farming and _applied in ("off", "transmuter") \
             and getattr(state, "workflows", {}).get(GRAINBOW_WORKFLOW, {}).get("enabled"):
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
+    vein = veinmorph_wanted(floor) if not farming else False
+    if vein:
+        # Owner 2026-12-06: the Veinmorpher on auto-fire while it qualifies
+        # (floors with veins; in excess, or inside the star preference).
+        want = "veinmorph"
+    elif vein is None and _applied == "veinmorph" and not farming:
+        want = _applied   # floor guessed: keep it
     if want == "destruct":
         want = pick_destruct()
     if not exact and not farming and want not in (None, "off") and want != _applied \
@@ -984,13 +1021,23 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if img is None:
                 continue
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and slot_bomb(gray) == want
+            shown = slot_bomb(gray)
+            # The Veinmorpher's slot template is provisional (cut from the panel
+            # icon): no other bomb's icon is accepted, an unsure read is.
+            ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and (
+                shown == want or (want == "veinmorph" and shown is None))
             if ok:
                 break
+        if want == "veinmorph" and img is not None:
+            try:   # live slot frames to cut the real slot template from
+                cv2.imwrite(str(s.TEMP_DIR / "veinmorph_autofire_slot.png"), img)
+            except Exception:
+                pass
         if ok:
             _applied = want
             why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp"
                    else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
+                   else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
                    else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"

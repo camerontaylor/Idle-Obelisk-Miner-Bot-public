@@ -73,7 +73,7 @@ class ExclusionTests(unittest.TestCase):
 
     def test_every_excluded_scope_is_ignored(self):
         expected = {"star-catcher-worker", "catch_moving", "grainbow", "event_collect", "farm_pulse",
-                    "veinmorph", "hold_and_wiggle", "step_repeat", "stuck_guard"}
+                    "hold_and_wiggle", "step_repeat", "stuck_guard"}
         self.assertEqual(set(sg.EXCLUDED_SCOPES), expected)
         for scope in expected:
             g = sg.Guard(settings())

@@ -1,4 +1,5 @@
-"""Veinmorpher Bomb: one charge on vein floors (features/veinmorph.py, owner 2026-12-06)."""
+"""Veinmorpher Bomb on auto-fire while it qualifies (owner 2026-12-06):
+features/bomb_policy.veinmorph, the arbiter and legacy rules, the panel read."""
 import os
 import unittest
 from unittest import mock
@@ -6,94 +7,104 @@ from unittest import mock
 import cv2
 
 import config.settings as s
-from features import detect_floor, floors, veinmorph
+from features import bomb_policy as bp
+from features import floors
+from features.beliefs import Belief
+from test_arbiter import make, run
 
-DATA = os.path.join(os.path.dirname(__file__), "data", "bombs")
-PANEL = os.path.join(DATA, "panel_veinmorpher_1740.png")   # live 2026-12-06, auto-fire off, Infinity selected
+PANEL = os.path.join(os.path.dirname(__file__), "data", "bombs", "panel_veinmorpher_1740.png")
+DEEPSEA = (43, 48)
 
 
-class DecideTest(unittest.TestCase):
-    def test_excess_fires_on_any_vein_floor(self):
-        self.assertTrue(veinmorph.decide(30, 1740, 48, (43, 48), 1050)[0])
-        self.assertTrue(veinmorph.decide(5, 1051, 48, (43, 48), 1050)[0])
+def rule(floor, count, applied=None, cap=48, prefer=DEEPSEA):
+    return bp.veinmorph(floor, count, applied, cap, prefer, 1050, 100)
+
+
+class RuleTest(unittest.TestCase):
+    def test_excess_on_any_vein_floor(self):
+        self.assertTrue(rule(30, 1740))
+        self.assertTrue(rule(5, 1050))
+
+    def test_excess_hysteresis_once_on(self):
+        self.assertFalse(rule(30, 1000))
+        self.assertTrue(rule(30, 1000, applied="veinmorph"))
+        self.assertFalse(rule(30, 949, applied="veinmorph"))
 
     def test_below_excess_only_inside_the_preference(self):
-        self.assertTrue(veinmorph.decide(45, 300, 48, (43, 48), 1050)[0])
-        go, why = veinmorph.decide(30, 1050, 48, (43, 48), 1050)
-        self.assertFalse(go)
-        self.assertIn("outside the star preference", why)
-        self.assertFalse(veinmorph.decide(30, 300, 48, None, 1050)[0])
+        self.assertTrue(rule(45, 3))
+        self.assertFalse(rule(45, 0, applied="veinmorph"))
+        self.assertFalse(rule(30, 300, prefer=None))
 
     def test_never_past_star_max_floor(self):
-        go, why = veinmorph.decide(50, 1740, 48, (49, 54), 1050)
-        self.assertFalse(go)
-        self.assertIn("STAR_MAX_FLOOR", why)
-        self.assertTrue(veinmorph.decide(70, 1740, None, None, 1050)[0])   # 0 = no limit
+        self.assertFalse(rule(50, 1740))
+        self.assertTrue(rule(70, 1740, cap=None))     # STAR_MAX_FLOOR 0 = no limit
 
-    def test_unknown_floor_unread_or_empty_stock(self):
-        self.assertFalse(veinmorph.decide(None, 1740, 48, None, 1050)[0])
-        self.assertFalse(veinmorph.decide(45, None, 48, (43, 48), 1050)[0])
-        self.assertEqual(veinmorph.decide(45, 0, 48, (43, 48), 1050), (False, "no charges"))
+    def test_unknown_floor_or_count(self):
+        self.assertIsNone(rule(None, 1740))
+        self.assertTrue(rule(45, None, applied="veinmorph"))
+        self.assertFalse(rule(45, None))
 
 
-class StarPreferTest(unittest.TestCase):
-    def test_zone_setting_wins_then_default(self):
-        with mock.patch.object(s, "STAR_PREFER_ZONE", "deepsea", create=True):
-            self.assertEqual(floors.star_prefer("19-24")[0], (43, 48))
-        from features import targets
-        with mock.patch.object(s, "STAR_PREFER_ZONE", "auto", create=True), \
-                mock.patch.object(targets, "vein_prefer", return_value=None):
-            self.assertEqual(floors.star_prefer("19-24"), ((19, 24), ""))
+def vein(b, count, cap=48, prefer=DEEPSEA):
+    b["bombs.veinmorph"] = Belief(count, "bomb panel", 999_995.0, count is not None)
+    b["cfg"].value.update(star_max_floor=cap, star_prefer=prefer)
+    return b
 
 
-class PanelFrameTest(unittest.TestCase):
-    def setUp(self):
-        self.img = cv2.imread(PANEL)
-        self.assertIsNotNone(self.img)
-        veinmorph._last_count = None
-        veinmorph._count_ts = 0.0
+class ArbiterTest(unittest.TestCase):
+    def test_on_in_excess_over_the_resource_bomb(self):
+        d = run(vein(make(floor=30, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740))
+        self.assertEqual(d.autofire, "veinmorph")
+        self.assertTrue(any("Veinmorpher on auto-fire" in w for w in d.because))
 
-    def test_slot_icon_and_count(self):
-        self.assertTrue(veinmorph.slot_ok(cv2.cvtColor(self.img, cv2.COLOR_BGR2GRAY)))
-        self.assertEqual(veinmorph.read_count(self.img), 1740)
+    def test_off_again_when_not_qualified(self):
+        d = run(vein(make(floor=30, applied="veinmorph", exp=50, plenty=10, transmuter=10), 500))
+        self.assertNotEqual(d.autofire, "veinmorph")
+        d = run(vein(make(floor=52, applied="veinmorph", exp=50), 1740))
+        self.assertNotEqual(d.autofire, "veinmorph")
 
-    def run_fire(self, floor, excess=1050, paused=False):
-        taps, logs = [], []
-        from features import metrics
-        with mock.patch.object(metrics, "record"), mock.patch.object(detect_floor, "known_floor", return_value=floor), \
-                mock.patch.object(veinmorph, "_paused_rainbow", return_value=paused), \
-                mock.patch.object(s, "STAR_MAX_FLOOR", 48, create=True), \
+    def test_inside_the_preference_below_excess(self):
+        self.assertEqual(run(vein(make(floor=45, exp=50), 20)).autofire, "veinmorph")
+
+    def test_ahead_of_grainbow_hunting_not_of_target_farming(self):
+        d = run(vein(make(floor=25, exp=50, transmuter=1200, wf={"grainbow_fire": True}), 1740))
+        self.assertEqual(d.autofire, "veinmorph")
+        d = run(vein(make(floor=30, exp=50, transmuter=500, target_floor=30, target_hold="x"), 1740))
+        self.assertNotEqual(d.autofire, "veinmorph")
+
+    def test_guessed_floor_keeps_what_is_applied(self):
+        self.assertEqual(run(vein(make(floor=None, exact=False, guess=30, applied="veinmorph"), 1740)).autofire,
+                         "veinmorph")
+        self.assertNotEqual(run(vein(make(floor=None, exact=False, guess=30, applied="off"), 1740)).autofire,
+                            "veinmorph")
+
+
+class PanelAndLegacyTest(unittest.TestCase):
+    def test_count_read_only_with_the_icon_at_its_slot(self):
+        img = cv2.imread(PANEL)
+        self.assertEqual(floors.vein_count(img), 1740)
+        moved = img.copy()
+        moved[1081:1171, 541:641] = img[1181:1271, 541:641]     # Infinity's tile in its place
+        self.assertIsNone(floors.vein_count(moved))
+
+    def test_slot_templates_do_not_take_the_veinmorpher_for_another_bomb(self):
+        g = cv2.cvtColor(cv2.imread(PANEL), cv2.COLOR_BGR2GRAY)
+        tile = g[1081:1171, 541:641]
+        scores = {n: floors._found(g, t, (541, 1081, 641, 1171), 0.0)["score"]
+                  for n, t in floors.AF_SLOT.items()}
+        self.assertEqual(max(scores, key=scores.get), "veinmorph")
+        self.assertTrue(all(v < floors.AF_SLOT_THR for n, v in scores.items() if n != "veinmorph"), scores)
+        self.assertEqual(tile.shape, (90, 100))
+
+    def test_legacy_uses_the_settings(self):
+        with mock.patch.object(s, "STAR_MAX_FLOOR", 48, create=True), \
                 mock.patch.object(s, "STAR_PREFER_ZONE", "deepsea", create=True), \
-                mock.patch.object(s, "BOMB_EXCESS", excess, create=True):
-            result = veinmorph.fire(lambda: self.img, lambda x, y: taps.append((x, y)),
-                                    lambda t: None, logs.append)
-        return result, taps, logs
-
-    def test_fires_one_charge_through_auto_fire(self):
-        result, taps, logs = self.run_fire(45)
-        self.assertTrue(result.startswith("fired on floor 45"), result)
-        self.assertEqual(taps[0], veinmorph.SLOT)        # select, then Auto (auto-fire was off: nothing restored)
-        self.assertEqual(len(taps), 2)
-        self.assertLess(abs(taps[1][0] - floors.AF_BUTTON[0]), 40)
-        self.assertTrue(any("[VEINMORPH] fired one on floor 45" in m for m in logs), logs)
-
-    def test_excess_fires_outside_the_preference(self):
-        self.assertTrue(self.run_fire(30)[0].startswith("fired"))
-
-    def test_below_excess_outside_the_preference_skips(self):
-        result, taps, _ = self.run_fire(30, excess=5000)
-        self.assertIn("outside the star preference", result)
-        self.assertEqual(taps, [])
-        # the count is known now: the next skip needs no panel read
-        result, taps, _ = self.run_fire(30, excess=5000)
-        self.assertTrue(result.startswith("skip"), result)
-        self.assertEqual(taps, [])
-
-    def test_past_star_max_floor_and_paused_rainbow_skip(self):
-        self.assertIn("STAR_MAX_FLOOR", self.run_fire(50)[0])
-        result, taps, _ = self.run_fire(45, paused=True)
-        self.assertIn("rainbow", result)
-        self.assertEqual(taps, [])
+                mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
+                mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True):
+            self.assertTrue(floors.veinmorph_wanted(30, applied="off", count=1740))
+            self.assertFalse(floors.veinmorph_wanted(30, applied="off", count=500))
+            self.assertTrue(floors.veinmorph_wanted(44, applied="off", count=500))
+            self.assertFalse(floors.veinmorph_wanted(49, applied="off", count=1740))
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ import config.settings as s
 GRAINBOW_WORKFLOW = "grainbow_fire"
 DELVE_WORKFLOW = "contracts_delve"
 WATCHED_WORKFLOWS = (GRAINBOW_WORKFLOW, DELVE_WORKFLOW, "auto_prestige", "target_upgrade")
-BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity")
+BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
 COUNT_STALE_S = 600.0     # bomb counts older than this are a guess
 SLOT_FRESH_S = 120.0      # the auto-fire slot seen on screen this recently counts as read
 MEMORY_KEYS = ("delve_live",)   # hysteresis memory a post-check snapshot takes from the pre-check one
@@ -117,6 +117,7 @@ def floor_beliefs(r):
     counts = {"exp": floors._last_exp_count}
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
+    counts["veinmorph"] = floors._last_vein
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -186,6 +187,12 @@ def config_belief(step=None):
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
     }
+    try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
+        from features import floors
+        cfg["star_max_floor"] = floors.star_max_floor()
+        cfg["star_prefer"] = floors.star_prefer(floors.STAR_PREFER_DEFAULT)[0]
+    except Exception:
+        cfg["star_max_floor"], cfg["star_prefer"] = None, None
     return Belief(cfg, "settings + exp_autofire step", None)
 
 

@@ -1213,27 +1213,6 @@ def _step_farm_pulse(step: dict, wf: dict) -> bool:
     return True
 
 
-_veinmorph_last = None
-
-
-def _step_veinmorph(step: dict, wf: dict) -> bool:
-    """One Veinmorpher charge on a floor with veins (features/veinmorph.py,
-    owner 2026-12-06): up to STAR_MAX_FLOOR, always above the excess count,
-    else only inside the star tracking preference (`prefer_floors` is the
-    fallback range, as in star_floor). Never fails."""
-    from features import veinmorph
-    screen, tap_, sleep = _game_io()
-    result = veinmorph.fire(screen, tap_, sleep, lambda m: _log_step(m, wf),
-                            prefer_default=step.get("prefer_floors") or "19-24")
-    global _veinmorph_last
-    if str(result).startswith("fired") or result != _veinmorph_last:   # a 30 s skip once, not every run
-        _log_step(f"[WF] veinmorph: {result}", wf)
-    _veinmorph_last = result
-    if str(result).startswith("fired"):
-        _note_hit(f"veinmorph {result}")
-    return True
-
-
 def _step_target_upgrade(step: dict, wf: dict) -> bool:
     """Targeted upgrade (features/targets.py): bank bomb charges, then hold
     prestige and farm the bars of one Workshop / Construct Research row on
@@ -1703,7 +1682,6 @@ _STEP_EXECUTORS = {
     "star_floor": _step_star_floor,
     "target_upgrade": _step_target_upgrade,
     "farm_pulse": _step_farm_pulse,
-    "veinmorph": _step_veinmorph,
     "grainbow": _step_grainbow,
     "floor_confirm": _step_floor_confirm,
     "catch_moving": _step_catch_moving,
