@@ -78,6 +78,23 @@ def replaced_suit():
     return v if v in SUITS and v != "chain" else None
 
 
+def _poll(screen, sleep, pred, timeout_s, step_s=0.3):
+    """Fresh frames every step_s until pred(img) holds or timeout_s passes.
+    Returns (img, matched). Fixed waits missed a slow page (2026-12-06:
+    14 of 128 swaps, "Drones tile not found" after 0.8 s)."""
+    img = None
+    for _ in range(max(1, int(round(timeout_s / step_s)))):
+        sleep(step_s)
+        img = screen()
+        if img is not None and pred(img):
+            return img, True
+    return img, False
+
+
+def _drones_page(img):
+    return on_suits(img) or floors._found(_gray(img), SUITS_TAB_TPL, SUITS_TAB_ROI, 0.85)["found"]
+
+
 def _open_suits(screen, tap, sleep, log):
     """Drones pin (when pinned) or main menu -> Drones, then the Suits tab.
     Returns the Suits frame or None."""
@@ -85,44 +102,39 @@ def _open_suits(screen, tap, sleep, log):
     if img is None:
         return None
     pin = pins.find(img, "drones")
-    steps = ((MAIN_MENU_TPL, MAIN_MENU_ROI, "main menu button"), (DRONES_TPL, DRONES_ROI, "Drones tile"))
     if pin is not None:
         tap(*pin)          # straight to the Drones page (owner 2026-12-06)
-        sleep(0.8)
-        steps = ()
-    for i, (tpl, roi, what) in enumerate(steps):
-        if i:
-            img = screen()
-            if img is None:
-                return None
-        m = floors._found(_gray(img), tpl, roi, 0.8)
+    else:
+        m = floors._found(_gray(img), MAIN_MENU_TPL, MAIN_MENU_ROI, 0.8)
         if not m["found"]:
-            log(f"[SUITS] {what} not found")
+            log("[SUITS] main menu button not found")
             return None
         tap(m["cx"], m["cy"])
-        sleep(0.8)
-    img = screen()
-    if img is None:
+        img, ok = _poll(screen, sleep, lambda i: floors._found(_gray(i), DRONES_TPL, DRONES_ROI, 0.8)["found"], 2.0)
+        if not ok:
+            log("[SUITS] Drones tile not found")
+            return None
+        m = floors._found(_gray(img), DRONES_TPL, DRONES_ROI, 0.8)
+        tap(m["cx"], m["cy"])
+    img, ok = _poll(screen, sleep, _drones_page, 2.0)
+    if not ok:
+        log("[SUITS] Drones page did not open" + (" (pin)" if pin is not None else ""))
         return None
     if not on_suits(img):
         m = floors._found(_gray(img), SUITS_TAB_TPL, SUITS_TAB_ROI, 0.85)
-        if not m["found"]:
-            log("[SUITS] Drones page without the Suits tab button")
-            return None
         tap(m["cx"], m["cy"])
-        sleep(0.6)
-        img = screen()
-    return img if on_suits(img) else None
+        img, ok = _poll(screen, sleep, on_suits, 1.5)
+    return img if ok else None
 
 
 def _tap_until(screen, tap, sleep, name, want_on):
-    """Tap suit `name` until it is (want_on) or is not equipped; two tries."""
-    img = None
+    """Tap suit `name` until it is (want_on) or is not equipped; two taps,
+    each followed by up to 1.2 s of frames (a second tap before the first
+    showed would toggle the suit back)."""
     for _ in range(2):
         tap(*tile(name))
-        sleep(0.6)
-        img = screen()
-        if img is not None and on_suits(img) and ((name in equipped(img)) == want_on):
+        _img, ok = _poll(screen, sleep, lambda i: on_suits(i) and ((name in equipped(i)) == want_on), 1.2)
+        if ok:
             return True
     return False
 

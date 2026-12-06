@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Chain suit swap: poll for pages instead of fixed waits
+
+- Live 2026-12-06: 14 of 128 menu-route swaps failed (mostly "Drones tile
+  not found" after the fixed 0.8 s), and 3 of 45 after the Drones pin went
+  in ("Suits tab not reached", "chain did not unequip"). `_open_suits` now
+  polls fresh frames every 0.3 s (2 s for the Drones tile and page, 1.5 s
+  for the Suits tab), and `_tap_until` waits up to 1.2 s for the border to
+  change before a second tap (a second tap too early toggles it back).
+- Tests: full Python suite passes. Live rate still to read from `[SUITS]` lines.
+
 ### Chain bomb back in the bomb rotation (above the excess count)
 
 - Owner request: the Chain bomb fires again in `bomb_rotation_fire`, still
