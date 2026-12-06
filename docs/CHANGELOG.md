@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Dashboard: floor priority drop-down (live), contracts mode
+
+- Owner: switch to contract completion (star floor only with the star buff:
+  `FLOOR_PRIORITY` "contracts", whose star step is buff_only), and a UI
+  drop-down to choose the mode.
+- New `GET/POST /api/floor_priority` (web/config_api.py): POST validates the
+  mode against the registry choices, saves `floors.FLOOR_PRIORITY` in
+  user_settings.json (atomic, other keys kept) and sets
+  `settings.FLOOR_PRIORITY` in the running process. `floors.floor_priority()`
+  reads it on every floor manager run, so no restart. The Controls card has a
+  "Mode" drop-down (dashboard-status.js). The settings card field stays; a
+  save there still needs a restart as before.
+- Tests: `tests/test_floor_priority_api.py`; config/dashboard-related Python
+  tests and Node (46) pass (tools/run_tests.sh, named files).
+
+| Local setting (saturn, 2026-12-06) | Old | New |
+|---|---|---|
+| `floors.FLOOR_PRIORITY` | stars | contracts (via the new drop-down API) |
+
 ### tools/run_tests.sh: up to 7 threads, nice 19
 
 - Owner: tests may use up to 7 cores at lower priority; named tests still

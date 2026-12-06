@@ -1,0 +1,47 @@
+"""Dashboard floor priority drop-down (owner 2026-12-06): GET/POST /api/floor_priority."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+
+import config.settings as s
+from web import config_api as api
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class FloorPriorityApiTest(unittest.TestCase):
+    def test_set_is_live_saved_and_keeps_other_settings(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            path = root / "config/user_settings.json"
+            path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars", "STAR_MAX_FLOOR": 48},
+                                        "bombs": {"BOMB_EXCESS": 1050}}), encoding="utf-8")
+            app = Flask(__name__)
+            app.register_blueprint(api.config_bp)
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"), \
+                    patch.object(s, "FLOOR_PRIORITY", "stars", create=True):
+                client = app.test_client()
+                got = client.get("/api/floor_priority").get_json()
+                self.assertEqual(got["mode"], "stars")
+                self.assertIn("contracts", got["choices"])
+                r = client.post("/api/floor_priority", json={"mode": "contracts"})
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(s.FLOOR_PRIORITY, "contracts")              # live
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "contracts")
+                self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
+                self.assertEqual(saved["bombs"]["BOMB_EXCESS"], 1050)
+                self.assertEqual(client.get("/api/floor_priority").get_json()["mode"], "contracts")
+                before = path.read_text(encoding="utf-8")
+                self.assertEqual(client.post("/api/floor_priority", json={"mode": "nope"}).status_code, 400)
+                self.assertEqual(s.FLOOR_PRIORITY, "contracts")
+                self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

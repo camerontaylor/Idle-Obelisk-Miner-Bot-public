@@ -269,6 +269,31 @@ function updateButtons(d) {
   setBtn('btn-pause',!!d.automation_paused,pauseLabel(d));
 }
 
+/* Floor priority drop-down (owner 2026-12-06): GET/POST /api/floor_priority. */
+const FLOOR_PRIORITY_LABELS={contracts:'Contracts (star floor only with the buff)',stars:'Stars (follow star floors)',
+  leveling:'Leveling (floor Auto climbs)',progression:'Progression (climb, then stars)'};
+function loadFloorPriority(){
+  const sel=document.getElementById('floor-priority');
+  if(!sel) return;
+  fetch('/api/floor_priority').then(r=>r.json()).then(d=>{
+    if(!d||!Array.isArray(d.choices)) return;
+    sel.textContent='';
+    for(const c of d.choices){
+      const o=document.createElement('option');
+      o.value=c; o.textContent=FLOOR_PRIORITY_LABELS[c]||c;
+      sel.appendChild(o);
+    }
+    sel.value=d.mode;
+    if(d.hint) document.getElementById('floor-priority-box').title=d.hint;
+  }).catch(()=>{});
+}
+function setFloorPriority(mode){
+  fetch('/api/floor_priority',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})})
+    .then(r=>r.json()).then(r=>{ if(!r.ok) alert('Floor priority not changed: '+(r.error||'error')); loadFloorPriority(); })
+    .catch(()=>loadFloorPriority());
+}
+if(typeof document!=='undefined'&&document.addEventListener) document.addEventListener('DOMContentLoaded',loadFloorPriority);
+
 /* "Pause after current": running -> pausing (an action still holds the lock) -> paused. */
 function pauseLabel(d){
   if(!d.automation_paused) return '\u23F8\uFE0F Pause after current';

@@ -303,6 +303,46 @@ def settings_save():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+# ============ FLOOR PRIORITY (dashboard mode drop-down) ============
+
+def _floor_priority_setting():
+    return next(x for x in registry.SETTINGS if x.key == "FLOOR_PRIORITY")
+
+
+@config_bp.route("/api/floor_priority", methods=["GET"])
+def floor_priority_get():
+    """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
+    from features import floors
+    return jsonify({"mode": floors.floor_priority(), "choices": list(_floor_priority_setting().choices),
+                    "hint": _floor_priority_setting().hint})
+
+
+@config_bp.route("/api/floor_priority", methods=["POST"])
+def floor_priority_set():
+    """Set FLOOR_PRIORITY live and save it to user_settings.json (floors section).
+    The floor manager reads the setting on every run (features/floors.py
+    floor_priority), so no restart is needed."""
+    from config import settings as s
+    try:
+        body = request.get_json(silent=True) or {}
+        mode = str(body.get("mode", "")).strip().lower()
+        choices = _floor_priority_setting().choices
+        if mode not in choices:
+            return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
+        path = BASE_DIR / "config" / "user_settings.json"
+        data = normalize_user_settings(read_json(path)) if path.exists() else {}
+        old = (data.get("floors") or {}).get("FLOOR_PRIORITY", getattr(s, "FLOOR_PRIORITY", None))
+        data.setdefault("floors", {})["FLOOR_PRIORITY"] = mode
+        atomic_write_json(path, normalize_user_settings(data))
+        s.FLOOR_PRIORITY = mode
+        _push_log(f"[CONFIG] floor priority {old} -> {mode} (live, saved)")
+        return jsonify({"ok": True, "mode": mode, "apply": "live"})
+    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 # ============ WORKFLOWS ============
 
 @config_bp.route("/api/config/workflows/full", methods=["GET"])
