@@ -18,7 +18,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   (49-54) now has veins, so star floors and the Veinmorpher reach floor 54:
   `config/user_settings.json` floors `STAR_MAX_FLOOR` 54 (was 48; backup
   `user_settings.json.bak-20261206-beach`), restart 23:0x (pause kept).
-  `STAR_PREFER_ZONE` stays deepsea (owner's choice).
+  Owner then: `STAR_PREFER_ZONE` deepsea -> beach (49-54; backup
+  `user_settings.json.bak-20261206-preferbeach`): star floors and the
+  Veinmorpher below the excess count now prefer the Beach zone.
 
 ### Veinmorpher Bomb on auto-fire while it qualifies
 
