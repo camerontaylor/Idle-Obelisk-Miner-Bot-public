@@ -1414,6 +1414,31 @@ class CatcherTest(unittest.TestCase):
         img = cv2.imread(str(DATA / "event/flake_player_popups_2.png"))
         self.assertTrue(event_collect.near_player((331, 782), event_collect.players(img)))
 
+    def test_burst_taps_are_re_aimed_by_fall_speed(self):
+        """A burst of flakes: each tap takes ~0.2 s, so later aims move down
+        by their own fall speed; one predicted below the page is skipped."""
+        import types
+        clock = [100.0]
+        fake = types.SimpleNamespace(time=lambda: clock[0])
+        win = event_collect._Window()
+        for i in range(3):
+            win.add(np.zeros((1600, 900, 3), np.uint8), 99.0 + 0.5 * i)
+        aims = [("gold", 300, 500, 100.0), ("purple", 400, 600, 50.0), ("purple", 500, 700, 0.0),
+                ("purple", 600, 1340, 120.0)]
+        taps = []
+
+        def tap(x, y, **k):
+            taps.append((x, y, k.get("hold_ms")))
+            clock[0] += 0.2
+            return True
+        with mock.patch.object(event_collect, "time", fake), \
+                mock.patch.object(event_collect, "find_flakes", return_value=aims), \
+                mock.patch.object(event_collect, "tap", side_effect=tap), \
+                mock.patch.object(event_collect, "bot_log"):
+            self.assertEqual(event_collect._tap_flakes(win, {}), 3)
+        ms = event_collect.FLAKE_TAP_MS
+        self.assertEqual(taps, [(300, 500, ms), (400, 610, ms), (500, 700, ms)])
+
     def test_no_aim_on_the_hud_boxes(self):
         self.assertTrue(event_collect._no_tap(700, 1220))     # Seasonal bar arrow
         self.assertTrue(event_collect._no_tap(300, 210))      # Player box

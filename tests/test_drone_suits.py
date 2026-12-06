@@ -37,10 +37,14 @@ class _Game:
     """Frames that follow the taps: the menu path, then the Suits tab whose
     state changes with each suit tap, then the mine after the close X."""
 
-    def __init__(self, eq):
-        self.page, self.eq, self.taps = "mine", set(eq), []
+    def __init__(self, eq, drones_pin=False):
+        self.page, self.eq, self.taps, self.drones_pin = "mine", set(eq), [], drones_pin
 
     def screen(self):
+        if self.page == "mine" and self.drones_pin:
+            img = frame("mine_after_drones_page_closed").copy()     # Sell pin -> Drones pin
+            img[1486:1536, 275:325] = cv2.imread(str(Path(__file__).resolve().parent.parent / "images" / ds.pins.TEMPLATES["drones"]))
+            return img
         if self.page in ("mine", "main_menu"):
             return frame("mine_after_drones_page_closed" if self.page == "mine" else "main_menu")
         name = {frozenset({"midas", "frogger"}): "suits_midas_frogger_equipped",
@@ -50,7 +54,9 @@ class _Game:
 
     def tap(self, x, y):
         self.taps.append((x, y))
-        if self.page == "mine" and y > 1400:
+        if self.page == "mine" and self.drones_pin and y > 1400 and x < 360:
+            self.page = "suits"
+        elif self.page == "mine" and y > 1400:
             self.page = "main_menu"
         elif self.page == "main_menu" and y < 600:
             self.page = "suits"
@@ -79,6 +85,14 @@ class SwapTest(unittest.TestCase):
         self.assertLess(game.taps.index(ds.tile("frogger")), game.taps.index(ds.tile("chain")))
         self.assertTrue(ds.chain_off(game.screen, game.tap, lambda s: None, logs.append))
         self.assertEqual((game.eq, game.page, state.chain_suit_on), ({"midas", "frogger"}, "mine", False))
+        self.assertEqual(logs, [])
+
+    def test_drones_pin_skips_the_main_menu(self):
+        """Owner 2026-12-06: with Drones pinned, one tap opens the page."""
+        game, logs = _Game({"midas", "frogger"}, drones_pin=True), []
+        self.assertTrue(ds.chain_on(game.screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.eq, game.page), ({"chain", "midas"}, "mine"))
+        self.assertTrue(abs(game.taps[0][0] - 300) <= 2 and abs(game.taps[0][1] - 1511) <= 2, game.taps)
         self.assertEqual(logs, [])
 
     def test_no_restore_leaves_the_slot_free(self):

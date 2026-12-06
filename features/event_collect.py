@@ -91,6 +91,7 @@ OFF_LANES = ((5, 120), (780, 895))       # page background beside the field
 # false rainbows (09:10 and 09:18 taps on the player, 2026-12-05).
 PLAYER_RADIUS = 110
 WHITE_CORE_MIN = 40        # white px within 22 px of a flake's centre (seen 147-494)
+FLAKE_TAP_MS = 40          # press per snowflake tap (default taps ~100 ms +-30%)
 FLAKE_ORDER = ("rainbow", "gold", "blue", "purple")   # tap order: most valuable first
 CORRUPT_HUES = (125, 165)  # ground hue of the corrupted stage (pink ~140; snow ~107)
 # Basic snowflake of the corrupted stage (purple_mask): 2391-2669 px per
@@ -462,7 +463,7 @@ def falling(blobs, times, lead):
     plus half the drop, keep the blob's area (catcher.AREA_RATIO), and the two
     steps' fall speeds must agree within a factor of 3. A blob whose spot is
     still occupied in another frame is static. The aim leads only downwards.
-    Returns [(aim x, aim y, frame-2 y)]."""
+    Returns [(aim x, aim y, frame-2 y, fall speed px/s)]."""
     f0, f1, f2 = blobs
     g0, g1 = max(0.05, times[1] - times[0]), max(0.05, times[2] - times[1])
     r_lo, r_hi = catcher.AREA_RATIO
@@ -497,11 +498,11 @@ def falling(blobs, times, lead):
             continue
         ax = int(min(max(b2[0], fx1), fx2 - 1))
         ay = int(min(max(b2[1] + best[1] * lead, fy1), fy2 - 1))
-        found.append((b2[2], ax, ay, int(b2[1])))
+        found.append((b2[2], ax, ay, int(b2[1]), float(best[1])))
     out = []
-    for _area, x, y, y2 in sorted(found, reverse=True):      # biggest blob of a flake wins
-        if all((x - tx) ** 2 + (y - ty) ** 2 > catcher.DEDUP_PX ** 2 for tx, ty, _y in out):
-            out.append((x, y, y2))
+    for _area, x, y, y2, vy in sorted(found, reverse=True):      # biggest blob of a flake wins
+        if all((x - tx) ** 2 + (y - ty) ** 2 > catcher.DEDUP_PX ** 2 for tx, ty, _y, _v in out):
+            out.append((x, y, y2, vy))
     return out
 
 
@@ -515,8 +516,8 @@ def _save_rate_limited(prefix, frames):
 
 
 def find_flakes(win, lead):
-    """[(kind, x, y)] of the falling snowflakes in a full window, in tap
-    order: rainbow (wiki: x25 a normal flake), gold (x5+), then basic
+    """[(kind, x, y, vy)] of the falling snowflakes in a full window (aim
+    point for `lead`, fall speed in px/s for re-aiming), in tap order: rainbow (wiki: x25 a normal flake), gold (x5+), then basic
     (blue on snow, purple in the corrupted stage).
 
     Rainbow flakes come from the falling() chain of colourful blobs,
@@ -539,31 +540,32 @@ def find_flakes(win, lead):
     found = {"rainbow": [], "gold": [], "blue": [], "purple": []}
     odd = []
     people = players(win.frames[2])
-    for x, y, y2 in falling(win.blobs("colourful", COLOURFUL, colourful_mask), times, lead):
+    for x, y, y2, vy in falling(win.blobs("colourful", COLOURFUL, colourful_mask), times, lead):
         seen = (x, y2)                                   # where it was seen
         if near_player(seen, people) or white_core(win.frames[2], seen) < WHITE_CORE_MIN:
             continue
         kind, bands = flake_kind(win.frames[2], seen, ground[0] if FIELD_RECT[0] <= x < FIELD_RECT[2]
                                  and FIELD_RECT[1] <= y2 < FIELD_RECT[3] else win.off_ground(2)[0])
         if kind == "rainbow":
-            found[kind].append((x, y))
+            found[kind].append((x, y, vy))
         elif kind == "other" and bands.get("green", 0.0) < 0.75 and bands.get("red", 0.0) < 0.75:
             odd.append(((x, y), {k: round(v, 2) for k, v in bands.items()}))
     for kind, spec in FLAKE_SPECS:
         wide = dict(spec, field=FLAKE_AREA)
         blobs = win.blobs(kind, spec)
-        found[kind] += catcher.moving_targets(win.frames, wide, lead=lead, times=times, blobs=blobs)
-        found[kind] += [(x, y) for x, y, _y2 in falling(blobs, times, lead)]
+        found[kind] += [(d["x"], d["y"], max(0.0, float(d["vy"]))) for d in catcher.moving_targets(
+            win.frames, wide, lead=lead, times=times, blobs=blobs, detail=True)]
+        found[kind] += [(x, y, vy) for x, y, _y2, vy in falling(blobs, times, lead)]
     if corrupted(ground):
-        found["purple"] += [(x, y) for x, y, _y2 in
+        found["purple"] += [(x, y, vy) for x, y, _y2, vy in
                             falling(win.blobs("purple", PURPLE_FLAKE, purple_mask), times, lead)]
     aims = []
     for kind in FLAKE_ORDER:
-        for x, y in found[kind]:
+        for x, y, vy in found[kind]:
             if _no_tap(x, y):
                 continue
-            if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay in aims):
-                aims.append((kind, x, y))
+            if all((x - ax) ** 2 + (y - ay) ** 2 > catcher.DEDUP_PX ** 2 for _k, ax, ay, _v in aims):
+                aims.append((kind, x, y, vy))
     if odd:
         note = _save_rate_limited("eventflake_", win.frames)
         bot_log(f"[EVENT] falling blob(s) of no known snowflake colour {odd}{note}", "TXT")
@@ -572,15 +574,27 @@ def find_flakes(win, lead):
 
 def _tap_flakes(win, tally):
     """Tap the falling snowflakes seen in the window (rainbow first); returns
-    the number of taps, adds them to tally[kind] and logs one line per kind."""
+    the number of taps, adds them to tally[kind] and logs one line per kind.
+
+    Each tap is one ADB call of ~0.15-0.2 s, so with several flakes the last
+    tap lands well after the aims were computed (a burst of 10: ~2 s, while
+    a flake falls 35-130 px/s and is ~60 px wide). Every aim is therefore
+    moved down by its own fall speed times the time since the aims were
+    computed, just before its tap; a flake predicted below FLAKE_AREA or
+    onto a HUD box is skipped. Taps press FLAKE_TAP_MS (short: the press
+    time adds to every later tap's delay)."""
     if not win.full():
         return 0
     lead = catcher.LEAD + max(0.0, time.time() - win.stamps[2])
     aims = find_flakes(win, lead)
+    aimed_at = time.time()
     taps = 0
     done = {}
-    for kind, x, y in aims:
-        if tap(x, y, jitter=0):
+    for kind, x, y0, vy in aims:
+        y = int(round(y0 + vy * (time.time() - aimed_at)))
+        if y >= FLAKE_AREA[3] or _no_tap(x, y):
+            continue
+        if tap(x, y, jitter=0, hold_ms=FLAKE_TAP_MS):
             taps += 1
             tally[kind] = tally.get(kind, 0) + 1
             done.setdefault(kind, []).append((x, y))

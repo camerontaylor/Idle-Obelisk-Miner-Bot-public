@@ -342,6 +342,20 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
   and Training pages (probably while the owner had them open). The page
   check now also requires the field outline.
 
+### Bottom-bar pins (2026-12-06, saturn, 900 x 1600)
+- Three page shortcuts left of the main menu button, button centres
+  (100/200/300, 1511), chosen in Setup Pins. They show on the mine and on
+  every menu page (seen on the Contracts page), so a route can jump page to
+  page. The owner moved the third pin from Sell to Drones on 2026-12-06.
+- `features/pins.py` holds 50 x 50 icon templates (craft, upgrades, drones,
+  sell), matched over all three places at 0.9 (1.00 vs <= 0.38 on another
+  icon). The upstream `pins/craft_tpl.png` etc. score only ~0.9 here.
+- Users: the Chain suit swap (`drone_suits._open_suits`, Drones pin) and
+  `craft_and_buy` (`_open_page` if-step: pin, else main menu -> tile).
+  Smart Craft (off) and the other menu routes (Contracts, Workshop,
+  Construct, Store, items) still go through the main menu; a new pin needs
+  a template from a live frame.
+
 ### Event snowflakes (observed in frames 2026-12-04/05, saturn, 900 x 1600)
 All four kinds are ~60 px sprites that fall through the Fight field at
 roughly 35-130 px/s and sway sideways (074011: x 397 -> 386 -> 427 while

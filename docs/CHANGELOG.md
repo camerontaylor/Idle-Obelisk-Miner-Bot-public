@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Page pins as shortcuts; snowflake taps re-aimed per tap
+
+- Owner request: when the bottom bar's pins show the target page, tap the
+  pin instead of main menu -> tile. New `features/pins.py` (templates
+  `images/workflows/pins/{craft,upgrades,drones,sell}_pin_tpl.png` from
+  live frames). The Chain suit swap opens Drones by its pin (one tap
+  instead of two plus a wait); `craft_and_buy` opens Craft and Upgrades by
+  their pins (an `if` step with the old route as `else_steps`).
+- Snowflakes: each tap took ~0.2 s, so in a window with several flakes the
+  later taps aimed where the flake was up to ~2 s before. `falling()` now
+  also returns the fall speed (gold/blue fits via `moving_targets(detail=True)`),
+  and `_tap_flakes` moves each aim down by speed x time since the aims were
+  computed, skipping flakes predicted below the page or onto a HUD box.
+  Flake taps press 40 ms (`FLAKE_TAP_MS`, was the default ~100 ms).
+- Tests: full Python suite (951) and Node (46) pass; new
+  `test_burst_taps_are_re_aimed_by_fall_speed`,
+  `test_drones_pin_skips_the_main_menu` (fixture `tests/data/pins/`).
+- Unverified live at commit time: that a 40 ms press registers on a flake
+  (no tap has been confirmed by a "+N Snowflakes" text yet), and the pin
+  routes (read `[WF:craft_and_buy] if-step` and `[GRAINBOW] ... Chain Bomber suit` lines).
+
 ### Docs: event_collect row, field cap 20, snowflake tap record
 
 - `docs/AUTOPLAY.md`: the `event_collect` row still said 150 s and described

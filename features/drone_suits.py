@@ -19,7 +19,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
-from features import floors, ui_nav
+from features import floors, pins, ui_nav
 
 SUITS = ("bombbear", "chain", "midas", "frogger")      # grid order, first row
 TILE_X0, TILE_DX, TILE_Y = 114, 168, 448               # tile centres
@@ -79,12 +79,22 @@ def replaced_suit():
 
 
 def _open_suits(screen, tap, sleep, log):
-    """Main menu -> Drones -> Suits tab. Returns the Suits frame or None."""
-    for tpl, roi, what in ((MAIN_MENU_TPL, MAIN_MENU_ROI, "main menu button"),
-                           (DRONES_TPL, DRONES_ROI, "Drones tile")):
-        img = screen()
-        if img is None:
-            return None
+    """Drones pin (when pinned) or main menu -> Drones, then the Suits tab.
+    Returns the Suits frame or None."""
+    img = screen()
+    if img is None:
+        return None
+    pin = pins.find(img, "drones")
+    steps = ((MAIN_MENU_TPL, MAIN_MENU_ROI, "main menu button"), (DRONES_TPL, DRONES_ROI, "Drones tile"))
+    if pin is not None:
+        tap(*pin)          # straight to the Drones page (owner 2026-12-06)
+        sleep(0.8)
+        steps = ()
+    for i, (tpl, roi, what) in enumerate(steps):
+        if i:
+            img = screen()
+            if img is None:
+                return None
         m = floors._found(_gray(img), tpl, roi, 0.8)
         if not m["found"]:
             log(f"[SUITS] {what} not found")

@@ -102,6 +102,25 @@ def _menu_open(note, tile, tile_roi):
             'expect_timeout_s': 2.0, 'expect_retries': 1}
 
 
+PIN_ROI = [40, 1465, 360, 1560]     # features/pins.py: the three page pins left of the menu button
+
+
+def _open_page(pin, menu_note, tile, tile_roi, tile_note):
+    """Open a menu page by its pin when the bottom bar shows it (owner
+    2026-12-06: the pins are on the mine and on every menu page; features/pins.py),
+    else main menu -> tile as before. The pin tap reuses the condition's frame."""
+    tpl = f'pins/{pin}_pin_tpl'
+    return {'type': 'if', 'on_missing_template': 'false', 'note': f'{pin} pin, else the main menu',
+            'branches': [{'condition': {'kind': 'template_visible', 'template': tpl, 'roi': PIN_ROI,
+                                        'threshold': 0.9},
+                          'steps': [{'type': 'click_template', 'note': f'{pin} pin', 'template': tpl,
+                                     'roi': PIN_ROI, 'threshold': 0.9, 'use_prev_screenshot': True,
+                                     'sleep_after': 1.0}]}],
+            'else_steps': [_menu_open(menu_note, tile, tile_roi),
+                           {'type': 'click_template', 'note': tile_note, 'template': tile,
+                            'roi': list(tile_roi), 'threshold': 0.9, 'sleep_after': 1.0}]}
+
+
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
     # Steps shared by these workflows: close a menu left open by an earlier
@@ -120,15 +139,12 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            _menu_open('open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400]),
-            {'type': 'click_template', 'note': 'Craft tile', 'template': 'menu/this_prestige/craft_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+            _open_page('craft', 'open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400], 'Craft tile'),
             {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
-            _menu_open('back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400]),
-            {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
-             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.0},
+            _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
+                       'Upgrades tile'),
             {'type': 'if', 'on_missing_template': 'false',
              'note': 'farming a World 2 floor for a targeted upgrade saves its bars: pickaxe only; World 1 farming and the climb keep Buy All (owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
              'branches': [{'condition': {'kind': 'target_farming_w2'}, 'steps': [
