@@ -462,27 +462,21 @@ def _grainbow_shot(stamp, stage, img):
 
 RAINBOW_SAMPLES_KEEP = 600  # files per label in temp/rainbow_samples/<label>
 SAMPLE_MODES = ("grainbow", "golden")   # pause modes in which only golden floors freeze
-SAMPLE_GAP_S = 0.3
 
 
-def _rainbow_probe(screen, sleep, stamp):
-    """Owner 2026-12-06: tagged Golden Rainbow samples. In G.Rainbow (or
-    Golden) pause mode only a golden floor freezes, so with auto-fire
-    already off two frames SAMPLE_GAP_S apart tell golden (field frozen,
-    at most BOMB_GRAINBOW_FROZEN_PX changed px) from a plain rainbow floor
-    (drones running). Returns (label, motion px); label None when unread."""
+def _rainbow_label(img):
+    """Owner 2026-12-06: tagged Golden Rainbow samples at no cost. In the
+    G.Rainbow (or Golden) pause mode only a golden floor waits for the bombs;
+    a plain rainbow floor is cleared by the drones within about a second.
+    The run's first frame comes after the stream's three rainbow frames, so
+    a rainbow still on it means the floor is paused: "golden"; gone means
+    "cleared" (not paused). Field motion cannot tell: Deepsea floors (43-48)
+    have rising bubbles, about 6k changed px over 0.3 s on a frozen field
+    (2026-12-06: 24 runs mislabelled by a motion probe)."""
     from features import catcher
-    a = screen()
-    sleep(SAMPLE_GAP_S)
-    b = screen()
-    _grainbow_shot(stamp, "0a_probe", a)
-    _grainbow_shot(stamp, "0b_probe", b)
-    if a is None or b is None:
-        return None, None
-    motion = catcher.field_motion([a, b])
-    if motion is None:
-        return None, None
-    return ("golden" if motion <= int(getattr(s, "BOMB_GRAINBOW_FROZEN_PX", 150)) else "plain"), motion
+    if img is None:
+        return None
+    return "golden" if catcher.rainbow_burst(img)[0] else "cleared"
 
 
 def _keep_sample(stamp, label):
@@ -538,6 +532,7 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     mode, _dist = drone_pause.classify(img)
     if mode in (None, "off"):
         return f"drone pause not on ({mode or 'button not read'})"
+    sample = _rainbow_label(img) if mode in SAMPLE_MODES else None
     before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
     firing = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
     # Owner 2026-12-05: while hunting, the Transmuter in excess stays on auto-fire
@@ -546,7 +541,6 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     if firing:
         tap(*AF_BUTTON)              # off first: the slot follows the selection only while off
         sleep(0.3)
-    sample, motion = _rainbow_probe(screen, sleep, stamp) if mode in SAMPLE_MODES else (None, None)
     if not transmuter_on:
         tap(*AF_BOMBS["transmuter"])
         tap(*AF_BUTTON)              # Transmuter fires on the off -> on edge
@@ -618,9 +612,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     metrics.record("grainbow", f"{floor}|{outcome.split(',')[0]}|{secs:.1f}|{holds}", log=False)
     if sample:
         _keep_sample(stamp, sample)
-        metrics.record("rainbow_sample", f"{floor}|{sample}|{motion}", log=False)
-        log(f"[GRAINBOW] sample: {sample} rainbow floor (motion {motion} px in {SAMPLE_GAP_S}s, pause mode "
-            f"{mode}) -> temp/rainbow_samples/{sample}/{stamp}_*.png")
+        metrics.record("rainbow_sample", f"{floor}|{sample}", log=False)
+        log(f"[GRAINBOW] sample: {sample} ({'rainbow still on the first frame: paused' if sample == 'golden' else 'rainbow gone: not paused'}, "
+            f"pause mode {mode}) -> temp/rainbow_samples/{sample}/{stamp}_*.png")
     return f"marked, {outcome} ({secs:.1f}s, {holds} holds)"
 
 

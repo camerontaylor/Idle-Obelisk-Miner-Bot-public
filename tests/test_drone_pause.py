@@ -402,25 +402,36 @@ class GrainbowHuntTest(unittest.TestCase):
         kinds = [c.args[1] for c in rec.call_args_list if c.args[0] == "rainbow_sample"]
         return reads, labels, kinds, logs
 
-    def test_golden_sample_frozen_field_in_grainbow_mode(self):
-        """Owner 2026-12-06: in G.Rainbow mode only golden floors freeze; two probe frames
-        (auto-fire off) tag the instance and its shots are kept in rainbow_samples/golden."""
+    def test_golden_sample_rainbow_still_on_the_first_frame(self):
+        """Owner 2026-12-06: in G.Rainbow mode a rainbow still on the run's first frame
+        (after the stream's three) is a paused, golden floor; no extra frame is read."""
         paused = self.frames("paused")
-        reads, labels, kinds, logs = self._probe_run([paused[0], paused[0], paused[1]])
-        self.assertEqual(sum(1 for r in reads if r == 0), 3, "the panel frame plus two probe frames")
+        reads, labels, kinds, logs = self._probe_run([paused[0]])
+        self.assertEqual(sum(1 for r in reads if r == 0), 1, "one read before the first tap")
         self.assertEqual(list(labels), ["golden"])
-        self.assertIn("0a_probe.png", labels["golden"])
+        self.assertIn("1_detect.png", labels["golden"])
         self.assertIn("4_after.png", labels["golden"])
-        self.assertTrue(kinds and kinds[0].startswith("12|golden|"), kinds)
+        self.assertEqual(kinds, ["12|golden"])
         self.assertTrue(any("sample: golden" in m for m in logs), logs)
 
-    def test_plain_sample_moving_field_in_grainbow_mode(self):
-        running = self.frames("running")
-        _reads, labels, kinds, _logs = self._probe_run([self.frames("paused")[0], running[0], running[1]])
-        self.assertEqual(list(labels), ["plain"])
-        self.assertTrue(kinds[0].startswith("12|plain|"), kinds)
+    def test_cleared_sample_rainbow_gone(self):
+        import cv2
+        clear = cv2.imread(str(DATA.parent / "floors/autofire_on_mega.png"))
+        with mock.patch("features.floors._found", side_effect=self._panel_found(clear)):
+            _reads, labels, kinds, _logs = self._probe_run([clear])
+        self.assertEqual((list(labels), kinds), (["cleared"], ["12|cleared"]))
 
-    def test_no_probe_in_rainbow_mode(self):
+    def _panel_found(self, _img):
+        from features import floors
+        real = floors._found
+
+        def found(gray, tpl, roi, thr):
+            if tpl == floors.EXP_BOMB:
+                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
+            return real(gray, tpl, roi, thr)
+        return found
+
+    def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")
         reads, labels, kinds, _logs = self._probe_run([paused[0]], mode="rainbow")
         self.assertEqual((sum(1 for r in reads if r == 0), labels, kinds), (1, {}, []))

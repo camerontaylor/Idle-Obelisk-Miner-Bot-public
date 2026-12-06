@@ -19,19 +19,27 @@ Local, unversioned changes (`config/user_workflows.json`,
   for the clear). Gold pixel counts do not separate the kinds: all 65 saved
   rainbow detect frames had 9-10k gold px (the sparkles include gold).
 - The game is the label: in the "Drones Paused on G.Rainbow Floors" mode
-  only a golden floor freezes. `grainbow_mark` in that mode (or Golden)
-  takes two probe frames 0.3 s apart once auto-fire is off: field motion at
-  most `BOMB_GRAINBOW_FROZEN_PX` = golden, else plain (drones running). The
-  stream's motion at confirmation cannot label it (930 of 1438 rainbow-mode
-  confirmations moved 443+ px: floor arrival, Exp bombs ignoring the pause).
-- The instance's shots (0a/0b probe, detect, Transmuter, Plenty, after) are
-  copied to temp/rainbow_samples/golden or /plain (600 files each, not
-  rotated with temp/grainbow), metric `rainbow_sample` "floor|label|motion",
-  log "[GRAINBOW] sample: golden rainbow floor (motion N px ...)".
-- In the Rainbow mode nothing changes (no probe; the owner's 2026-12-05 rule
-  of one read before the first tap holds there). In G.Rainbow mode the probe
-  costs ~0.5 s on a floor that is paused anyway.
-- Tests: golden, plain and no-probe cases in tests/test_drone_pause.py.
+  only a golden floor waits for the bombs; a plain rainbow floor is cleared
+  by the drones within about a second. The run's first frame (already read
+  for the bomb panel) comes after the stream's three rainbow frames, so a
+  rainbow still on it = paused = "golden", gone = "cleared". No extra frame
+  or wait (owner: do not slow the run).
+- First version (c4adaa5) used a motion probe (two extra frames 0.3 s apart,
+  at most `BOMB_GRAINBOW_FROZEN_PX` = frozen). Wrong on Deepsea (43-48):
+  rising bubbles change about 6k px over 0.3 s on a frozen field, so 24
+  paused floors were labelled plain. Replaced; the saved samples were
+  re-filed by the first-frame rule (29 golden, 10 cleared by 11:10).
+- The instance's shots (detect, Transmuter, Plenty, after) are copied to
+  temp/rainbow_samples/golden or /cleared (600 files each, not rotated with
+  temp/grainbow), metric `rainbow_sample` "floor|label", log
+  "[GRAINBOW] sample: golden (rainbow still on the first frame: paused ...)".
+- Open: about as many floors pause in G.Rainbow mode as did in Rainbow mode
+  (29 in ~40 min vs 15 in 13 min). Either this account's rainbow floors are
+  mostly golden, or the mode does not filter as its name says. Owner to
+  check a sample.
+- Tests: golden, cleared and no-sample (Rainbow mode) cases in
+  tests/test_drone_pause.py; the replay test keeps one read before the
+  first tap.
 
 | Local file | Change |
 |---|---|
