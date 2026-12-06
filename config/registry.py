@@ -201,6 +201,10 @@ SETTINGS = (
                  'fires, in place of this suit, and put it back after the clear (fuel burns only while '
                  'equipped). off: no suit swap',
             choices=("off", "frogger", "midas", "bombbear")),
+    Setting("GRAINBOW_CHAIN_SUIT_RESTORE", "floors", "on", "choice",
+            hint='on: put the replaced suit back after each golden clear; off: unequip only the Chain Bomber '
+                 'and leave the slot free, so the next golden clear equips it at once',
+            choices=("on", "off")),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "floors", "off", "choice",

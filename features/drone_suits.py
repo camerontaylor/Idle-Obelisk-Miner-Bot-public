@@ -119,15 +119,25 @@ def _tap_until(screen, tap, sleep, name, want_on):
 
 def swap(screen, tap, sleep, log, on, off):
     """Equip `on` instead of `off` and return to the mine. True when `on`
-    is equipped afterwards (already, or after the swap)."""
+    is equipped afterwards (already, or after the swap). `on` None: only
+    unequip `off` (True when it is off afterwards). A free slot is used
+    without unequipping `off`."""
     img = _open_suits(screen, tap, sleep, log)
     ok = False
     if img is None:
         log("[SUITS] Suits tab not reached")
     else:
         eq = equipped(img)
-        if on in eq:
+        if on is None:
+            ok = off not in eq or _tap_until(screen, tap, sleep, off, False)
+            if not ok:
+                log(f"[SUITS] {off} did not unequip")
+        elif on in eq:
             ok = True
+        elif len(eq) < 2:
+            ok = _tap_until(screen, tap, sleep, on, True)
+            if not ok:
+                log(f"[SUITS] {on} did not equip")
         elif len(eq) >= 2 and off not in eq:
             log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
         elif off in eq and not _tap_until(screen, tap, sleep, off, False):
@@ -150,10 +160,18 @@ def chain_on(screen, tap, sleep, log):
     return ok
 
 
+def restore():
+    """GRAINBOW_CHAIN_SUIT_RESTORE: put the replaced suit back after the
+    clear (on) or leave its slot free for the next Chain Bomber (off; owner
+    2026-12-06: at this rate of rainbow floors Frogger is not worth it)."""
+    return str(getattr(s, "GRAINBOW_CHAIN_SUIT_RESTORE", "on")).strip().lower() != "off"
+
+
 def chain_off(screen, tap, sleep, log):
-    """The replaced suit back in place of the Chain Bomber. Leaves
-    state.chain_suit_on set when that fails (the next run retries)."""
-    back = replaced_suit() or "frogger"
+    """The Chain Bomber off after the clear, and the replaced suit back when
+    restore() is on. Leaves state.chain_suit_on set when that fails (the
+    next run retries)."""
+    back = (replaced_suit() or "frogger") if restore() else None
     ok = swap(screen, tap, sleep, log, back, "chain")
     state.chain_suit_on = not ok
     return ok

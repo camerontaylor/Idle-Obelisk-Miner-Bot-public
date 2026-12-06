@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Chain suit: leave the slot free (GRAINBOW_CHAIN_SUIT_RESTORE)
+
+- Owner 2026-12-06 ~12:10: do not put Frogger back; at this rate of rainbow
+  floors it is not worth it. The slot stays free (1/2) so the Chain Bomber
+  goes on at once.
+- New setting `GRAINBOW_CHAIN_SUIT_RESTORE` (floors, on/off, default on).
+  Off: after the clear only the Chain Bomber is unequipped. `swap()` uses a
+  free slot without unequipping anything, so the first run frees Frogger and
+  later runs need two taps fewer each way. Log: "Chain Bomber suit off (slot
+  left free)".
+- Test: test_no_restore_leaves_the_slot_free.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.GRAINBOW_CHAIN_SUIT_RESTORE` "off" (backup .bak-20261206-norestore) |
+
 ### Golden floors are 100%: Chain suit back on, Exp allowance off (local settings)
 
 - Stats export 12:00 (method in DEVELOPMENT_NOTES.md): golden_floor_chance

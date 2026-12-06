@@ -628,7 +628,10 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         # second); also retries a swap back that failed on an earlier run.
         from features import drone_suits
         ok = drone_suits.chain_off(screen, tap, sleep, log)
-        suit += f", {drone_suits.replaced_suit() or 'frogger'} suit " + ("back" if ok else "NOT back (retry next run)")
+        if drone_suits.restore():
+            suit += f", {drone_suits.replaced_suit() or 'frogger'} suit " + ("back" if ok else "NOT back (retry next run)")
+        else:
+            suit += ", Chain Bomber suit " + ("off (slot left free)" if ok else "NOT off (retry next run)")
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)

@@ -81,6 +81,22 @@ class SwapTest(unittest.TestCase):
         self.assertEqual((game.eq, game.page, state.chain_suit_on), ({"midas", "frogger"}, "mine", False))
         self.assertEqual(logs, [])
 
+    def test_no_restore_leaves_the_slot_free(self):
+        """Owner 2026-12-06: Frogger stays off; the first run frees its slot, later runs
+        equip the Chain Bomber into the free slot and only unequip it."""
+        game, logs = _Game({"midas", "frogger"}), []
+        noop = lambda s: None
+        with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT_RESTORE", "off", create=True):
+            self.assertTrue(ds.chain_on(game.screen, game.tap, noop, logs.append))
+            self.assertTrue(ds.chain_off(game.screen, game.tap, noop, logs.append))
+            self.assertEqual((game.eq, state.chain_suit_on), ({"midas"}, False))
+            game.taps.clear()
+            self.assertTrue(ds.chain_on(game.screen, game.tap, noop, logs.append))
+            self.assertEqual(game.eq, {"chain", "midas"})
+            self.assertNotIn(ds.tile("frogger"), game.taps)
+            self.assertTrue(ds.chain_off(game.screen, game.tap, noop, logs.append))
+        self.assertEqual((game.eq, logs), ({"midas"}, []))
+
     def test_already_on_taps_no_suit(self):
         game = _Game({"chain", "midas"})
         self.assertTrue(ds.chain_on(game.screen, game.tap, lambda s: None, lambda m: None))
