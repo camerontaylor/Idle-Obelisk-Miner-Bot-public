@@ -22,8 +22,14 @@ import config.settings as s
 from features import floors, pins, ui_nav
 
 SUITS = ("bombbear", "chain", "midas", "frogger")      # grid order, first row
-TILE_X0, TILE_DX, TILE_Y = 114, 168, 448               # tile centres
-TILE_HALF_W, TILE_TOP, TILE_BOTTOM = 78, 398, 500       # border ring box
+# The panel's height on the page varies (2026-12-06: row top y 398 until
+# ~18:00, then 197 with the panel drawn higher), so the row is found per
+# frame from an equipped tile's white border (row_top); only x is fixed.
+TILE_X0, TILE_DX = 114, 168                            # tile centres (x)
+TILE_HALF_W, TILE_H, TILE_MID = 78, 102, 50            # border ring box: top .. top + TILE_H
+TILE_TOP = 398                                         # the row top of the first frames (fixtures)
+ROW_SEARCH = (150, 1000)                               # y range searched for the border lines
+BORDER_LINE_PX = 120                                   # white px of a border line in a tile's band
 RING_PX = 4
 EQUIPPED_MIN_PX = 300                                  # 560 when equipped, 0 otherwise
 
@@ -37,14 +43,31 @@ SLOTS_HEADER_TPL = "workflows/menu/permanent/drones/nav/suit_slots_header_tpl.pn
 SLOTS_HEADER_ROI = (200, 90, 700, 170)
 
 
-def tile(name):
+def row_top(img):
+    """y of the suit row's border top: an equipped tile shows two full-width
+    white lines TILE_H apart (398/500 or 197/298 measured). None without an
+    equipped tile."""
+    if img is None or img.ndim != 3:
+        return None
+    y0, y1 = ROW_SEARCH
+    white = img[y0:y1].min(axis=2) >= 170
+    for i in range(len(SUITS)):
+        cx = TILE_X0 + TILE_DX * i
+        lines = np.where(white[:, cx - TILE_HALF_W:cx + TILE_HALF_W].sum(axis=1) >= BORDER_LINE_PX)[0]
+        for a in lines:
+            if any(TILE_H - 4 <= b - a <= TILE_H for b in lines):
+                return int(a) + y0
+    return None
+
+
+def tile(name, top=TILE_TOP):
     i = SUITS.index(name)
-    return TILE_X0 + TILE_DX * i, TILE_Y
+    return TILE_X0 + TILE_DX * i, top + TILE_MID
 
 
-def _ring_px(img, i):
+def _ring_px(img, i, top=TILE_TOP):
     cx = TILE_X0 + TILE_DX * i
-    x1, x2, y1, y2 = cx - TILE_HALF_W, cx + TILE_HALF_W, TILE_TOP, TILE_BOTTOM
+    x1, x2, y1, y2 = cx - TILE_HALF_W, cx + TILE_HALF_W, top, top + TILE_H
     r = RING_PX
     ring = np.concatenate([img[y1:y1 + r, x1:x2].reshape(-1, 3), img[y2 - r:y2, x1:x2].reshape(-1, 3),
                            img[y1:y2, x1:x1 + r].reshape(-1, 3), img[y1:y2, x2 - r:x2].reshape(-1, 3)])
@@ -60,16 +83,23 @@ def on_suits(img):
     """The Drones page shows the Suits tab: its "Drone Slots Available:"
     header (the Fuel and Upgrades tabs share the bottom tab buttons) and one
     or two bordered tiles."""
-    if img is None or img.ndim != 3:
-        return False
-    if not floors._found(_gray(img), SLOTS_HEADER_TPL, SLOTS_HEADER_ROI, 0.85)["found"]:
+    if not _header(img):
         return False
     return 1 <= len(equipped(img)) <= 2
 
 
-def equipped(img):
-    """Names of the bordered (equipped) suits on a Suits tab frame."""
-    return {n for i, n in enumerate(SUITS) if _ring_px(img, i) >= EQUIPPED_MIN_PX}
+def _header(img):
+    return (img is not None and img.ndim == 3
+            and floors._found(_gray(img), SLOTS_HEADER_TPL, SLOTS_HEADER_ROI, 0.85)["found"])
+
+
+def equipped(img, top=None):
+    """Names of the bordered (equipped) suits on a Suits tab frame; `top`
+    is the row top when known (row_top finds it otherwise)."""
+    top = row_top(img) if top is None else top
+    if top is None:
+        return set()
+    return {n for i, n in enumerate(SUITS) if _ring_px(img, i, top) >= EQUIPPED_MIN_PX}
 
 
 def replaced_suit():
@@ -127,13 +157,14 @@ def _open_suits(screen, tap, sleep, log):
     return img if ok else None
 
 
-def _tap_until(screen, tap, sleep, name, want_on):
+def _tap_until(screen, tap, sleep, name, want_on, top=TILE_TOP):
     """Tap suit `name` until it is (want_on) or is not equipped; two taps,
     each followed by up to 1.2 s of frames (a second tap before the first
-    showed would toggle the suit back)."""
+    showed would toggle the suit back). `top`: the row found before the
+    taps (the row stays put; with no suit left equipped it cannot be found)."""
     for _ in range(2):
-        tap(*tile(name))
-        _img, ok = _poll(screen, sleep, lambda i: on_suits(i) and ((name in equipped(i)) == want_on), 1.2)
+        tap(*tile(name, top))
+        _img, ok = _poll(screen, sleep, lambda i: _header(i) and ((name in equipped(i, top)) == want_on), 1.2)
         if ok:
             return True
     return False
@@ -149,22 +180,23 @@ def swap(screen, tap, sleep, log, on, off):
     if img is None:
         log("[SUITS] Suits tab not reached")
     else:
-        eq = equipped(img)
+        top = row_top(img)
+        eq = equipped(img, top)
         if on is None:
-            ok = off not in eq or _tap_until(screen, tap, sleep, off, False)
+            ok = off not in eq or _tap_until(screen, tap, sleep, off, False, top)
             if not ok:
                 log(f"[SUITS] {off} did not unequip")
         elif on in eq:
             ok = True
         elif len(eq) < 2:
-            ok = _tap_until(screen, tap, sleep, on, True)
+            ok = _tap_until(screen, tap, sleep, on, True, top)
             if not ok:
                 log(f"[SUITS] {on} did not equip")
         elif len(eq) >= 2 and off not in eq:
             log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
-        elif off in eq and not _tap_until(screen, tap, sleep, off, False):
+        elif off in eq and not _tap_until(screen, tap, sleep, off, False, top):
             log(f"[SUITS] {off} did not unequip")
-        elif not _tap_until(screen, tap, sleep, on, True):
+        elif not _tap_until(screen, tap, sleep, on, True, top):
             log(f"[SUITS] {on} did not equip")
         else:
             ok = True

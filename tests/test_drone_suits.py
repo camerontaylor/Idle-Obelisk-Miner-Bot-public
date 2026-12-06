@@ -27,6 +27,19 @@ class EquippedTest(unittest.TestCase):
         for name in ("mine_after_drones_page_closed", "main_menu", "fuel_tab_chain_6m56"):
             self.assertFalse(ds.on_suits(frame(name)), name)
 
+    def test_panel_drawn_higher(self):
+        """Live 2026-12-06 ~18:00: the panel moved up ~200 px (row top 197, was
+        398); fixed rows saw no equipped suit and every swap failed."""
+        img = frame("suits_panel_high_midas_only")
+        top = ds.row_top(img)
+        self.assertTrue(195 <= top <= 199, top)
+        self.assertEqual(ds.equipped(img), {"midas"})
+        self.assertTrue(ds.on_suits(img))
+        self.assertEqual(ds.tile("chain", top), (282, top + ds.TILE_MID))
+        self.assertEqual(ds.row_top(frame("suits_midas_only_one_slot_free")), 398)
+        for name in ("main_menu", "mine_after_drones_page_closed", "fuel_tab_chain_6m56"):
+            self.assertFalse(ds.on_suits(frame(name)), name)
+
     def test_setting(self):
         for value, want in (("frogger", "frogger"), ("off", None), ("chain", None), ("Midas", "midas")):
             with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", value, create=True):

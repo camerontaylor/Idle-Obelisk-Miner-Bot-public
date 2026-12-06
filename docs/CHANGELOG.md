@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Chain suit: find the suit row per frame (panel moved up)
+
+- Owner: the Chain Bomber suit was not being equipped. From ~18:00 every
+  swap logged "Suits tab not reached": the Suits panel is now drawn ~200 px
+  higher (row top y 197, was 398; frame `tests/data/drones/suits_panel_high_midas_only.png`,
+  taken with the bot paused), so the fixed tile rows saw no equipped suit
+  and `on_suits` rejected the page. Cause of the move not known (game layout
+  state; it was stable 11:00-18:00).
+- `drone_suits.row_top` finds the row from an equipped tile's white border
+  (two lines 101 px apart in a tile's column band); tile taps and border
+  checks use it. `_tap_until` keeps the row found before the taps (with no
+  suit equipped the row cannot be found). The tiles' x and size are unchanged.
+- Tests: test_drone_suits (new `test_panel_drawn_higher`), test_drone_pause,
+  test_replay pass.
+
 ### Dashboard: floor priority drop-down (live), contracts mode
 
 - Owner: switch to contract completion (star floor only with the star buff:
