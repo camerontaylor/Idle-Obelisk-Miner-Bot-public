@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Golden floors are 100%: Chain suit back on, Exp allowance off (local settings)
+
+- Stats export 12:00 (method in DEVELOPMENT_NOTES.md): golden_floor_chance
+  100, so every rainbow floor is a Golden Rainbow (x51 x 12.81). The 27
+  Chain suit swaps of 11:28-11:45 were all legitimate.
+- Exp on auto-fire ignores the drone pause: 0 of 23 Grainbow runs with Exp
+  firing still found the paused rainbow, 49 of 99 otherwise.
+- Owner 12:05: swap both.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.STAR_EXP_MIN_FLOOR` 0 (Exp allowance off), `floors.GRAINBOW_CHAIN_SUIT` "frogger" (backup .bak-20261206-expoff) |
+
 ### Chain Bomber suit for golden rainbow clears (GRAINBOW_CHAIN_SUIT)
 
 - Owner 2026-12-06 ~11:20: in the rainbow bomb response, equip the Chain
