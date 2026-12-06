@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Docs: event_collect row, field cap 20, snowflake tap record
+
+- `docs/AUTOPLAY.md`: the `event_collect` row still said 150 s and described
+  hold mode first; it now gives the 60 s interval, the path/hold/HUD-row
+  scheduling, the early exits and the snowflake catcher. The event section
+  notes the field cap of 20 (owner, player menu dropdown).
+- `docs/DEVELOPMENT_NOTES.md`: snowflake taps counted from the logs (803
+  purple, 63 gold, 0 rainbow in 433 visits); no real rainbow flake seen yet.
+- Docs only; no code change.
+
 ### Chain suit: leave the slot free (GRAINBOW_CHAIN_SUIT_RESTORE)
 
 - Owner 2026-12-06 ~12:10: do not put Frogger back; at this rate of rainbow

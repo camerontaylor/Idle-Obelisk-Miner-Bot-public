@@ -1317,6 +1317,14 @@ grouped into tracks: tap on the first detection, retap a track still seen
   not seen yet, and no tap of any kind has been confirmed by a "+N
   Snowflakes" text in a frame after it; read the `[EVENT] tapped N <kind>
   snowflake(s)` lines and `temp/catch_debug/eventrainbow_*`.
+  Count 2026-12-05 20:28 to 2026-12-06 12:55 (bot.log .3 to current, 433
+  visits): 803 purple taps, 63 gold, 0 blue, 0 rainbow; at most 3 flakes
+  in one window (4 times). The only `eventrainbow_*` set (2026-12-05
+  09:18:48) was the player's HP bar, before the near-player filter. No real
+  rainbow snowflake has been seen. 32 "no known snowflake colour" lines,
+  mostly red/gold or green/blue blobs (frames in `eventflake_*`).
+  Owner 2026-12-06: the field cap is 20 (player menu dropdown), so 19 on
+  arrival is a near-full field; a 19-ore visit took 20.5 s.
   (4) corrupted stage (2026-12-05): hold counts and durations needed per
   ore at base damage are not measured; read the `[EVENT] pass N` and
   `collected: ... N cleared, M still occupied (K after 6 holds)` lines.
