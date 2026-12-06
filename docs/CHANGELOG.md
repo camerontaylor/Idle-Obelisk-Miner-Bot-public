@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Bomb rotation: Chain first
+
+- Chain had not fired after bc50295: no rotation completed after the deploy.
+  Today 1-5 runs per hour, about half "ended early" for `grainbow_fire`
+  (30+ rainbows an hour); a yielded run restarts from the top and Chain was
+  the last step. The Chain step now runs right after the Fire All mode check.
+- Tests: full Python suite passes.
+
 ### Chain suit swap: poll for pages instead of fixed waits
 
 - Live 2026-12-06: 14 of 128 menu-route swaps failed (mostly "Drones tile
