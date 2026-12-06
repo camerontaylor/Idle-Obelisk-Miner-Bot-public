@@ -316,6 +316,51 @@ class GrainbowHuntTest(unittest.TestCase):
             floors.reset_after_prestige()
             floors._last_early.clear()
 
+    def test_veinmorpher_goes_back_on_after_a_run_while_it_qualifies(self):
+        """Owner 2026-12-07: the Veinmorpher goes ahead of the hunting bombs, so
+        a run puts it back (not the Transmuter); the hysteresis follows the bomb
+        that was on before the run (1000 charges: kept, as it was firing)."""
+        from features import floors
+        paused = self.frames("paused")[0]
+        real_found = floors._found
+
+        def found(gray, tpl, roi, thr):
+            if tpl == floors.AF_STOP:
+                return {"found": True, "score": 1.0, "cx": 0, "cy": 0}
+            return real_found(gray, tpl, roi, thr)
+        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+        for was, want_back in (("veinmorph", "veinmorph"), ("transmuter", "transmuter")):
+            taps, logs = [], []
+            floors.reset_after_prestige()
+            floors._applied = was
+            try:
+                with mock.patch.object(floors, "_grainbow_shot"), \
+                        mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                        mock.patch.object(floors, "_bomb_count", return_value=1100), \
+                        mock.patch.object(floors, "vein_count", return_value=1000), \
+                        mock.patch.object(floors, "current_floor", return_value=27), \
+                        mock.patch("features.detect_floor.known_floor", return_value=27), \
+                        mock.patch.object(floors, "_found", side_effect=found), \
+                        mock.patch.object(floors, "slot_bomb", return_value=was), \
+                        mock.patch.object(floors, "grainbow_hunting", return_value=True), \
+                        mock.patch.object(floors.s, "STAR_MAX_FLOOR", 54, create=True), \
+                        mock.patch.object(floors.s, "STAR_PREFER_ZONE", "beach", create=True), \
+                        mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 0, create=True), \
+                        mock.patch.object(floors.s, "BOMB_EXCESS", 1050), \
+                        mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100), \
+                        mock.patch("features.metrics.record"):
+                    out = floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                               logs.append)
+                self.assertIn("cleared by Plenty", out)
+                self.assertEqual(taps[-2:], [B[want_back], AF], was)
+                self.assertEqual(floors._applied, want_back)
+                if want_back == "veinmorph":
+                    self.assertTrue(any("Veinmorpher back on auto-fire (1000 charges)" in m for m in logs), logs)
+            finally:
+                floors._last_vein = None
+                floors.reset_after_prestige()
+                floors._last_early.clear()
+
     def test_hunting_keeps_the_transmuter_on_while_in_excess(self):
         from features import floors
         floors.reset_after_prestige()

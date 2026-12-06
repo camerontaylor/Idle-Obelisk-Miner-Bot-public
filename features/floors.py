@@ -563,10 +563,11 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     the response is cheap); the caller saw the rainbow. The run only checks,
     on the frame it reads the bomb panel from, that the green drone pause is
     on (a pause mode is set): without it Grainbow has no business here."""
-    global _applied
+    global _applied, _last_vein
     from features import drone_pause, metrics
     started = time.time()
     floor = current_floor()
+    was = _applied               # the auto-fire bomb before the run (Veinmorpher hysteresis)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     img = screen()
     _grainbow_shot(stamp, "1_detect", img)
@@ -586,6 +587,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         return f"drone pause not on ({mode or 'button not read'})"
     sample = _rainbow_label(img) if mode in SAMPLE_MODES else None
     before = {n: _bomb_count(img, n) for n in EARLY_BOMBS}
+    n = vein_count(img, gray)
+    if n is not None:
+        _last_vein = n
     firing = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
     # Owner 2026-12-05: while hunting, the Transmuter in excess stays on auto-fire
     # between runs (its damage is off), so its markers are already on the rocks.
@@ -649,7 +653,25 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         if n is not None:
             _last_early[name] = n
     back = ""
-    if outcome != "timeout" and grainbow_hunting() and star_exp():
+    vein_back = False
+    if outcome != "timeout" and not getattr(state, "target_floor", None):
+        # Owner 2026-12-07 ("the intended function"): the Veinmorpher goes
+        # ahead of the hunting bombs, so it goes back on auto-fire after the
+        # run while it qualifies; otherwise 240 runs in 100 min (star floors
+        # inside the hunting range) left it firing a fraction of the time and
+        # the excess (star tracking in the veinmorph priority) never drained.
+        try:
+            from features import detect_floor
+            exact = detect_floor.known_floor()
+        except Exception:
+            exact = None
+        vein_back = bool(veinmorph_wanted(exact, applied=was or "off"))
+    if vein_back:
+        tap(*AF_BOMBS["veinmorph"])
+        tap(*AF_BUTTON)
+        _applied = "veinmorph"
+        back = f", Veinmorpher back on auto-fire ({_last_vein} charges)"
+    elif outcome != "timeout" and grainbow_hunting() and star_exp():
         # Owner 2026-12-06: Exp in excess on a star floor goes back on auto-fire.
         tap(*AF_BOMBS["exp"])
         tap(*AF_BUTTON)

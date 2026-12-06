@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Grainbow runs put the Veinmorpher back on auto-fire
+
+- Owner asked why floor delving made no progress overnight. In the
+  veinmorph priority the bot was in star tracking ~75% of 00:43-07:58 (the
+  Veinmorpher stayed in excess): its star floors (27-41) are inside the
+  Grainbow hunting range, 240 Grainbow runs in 100 min each switched
+  auto-fire off and put the Transmuter back, the Veinmorpher returned only
+  at the next 60 s auto-fire check, so it fired a fraction of the time
+  while the Battery rotation refilled it (1054-1262). Delving ran only in
+  the short windows below the excess.
+- `floors.grainbow_mark`: after a run (not a timeout, no target farming)
+  the Veinmorpher goes back on auto-fire while it qualifies
+  (`veinmorph_wanted` on the exact floor), judged on the bomb that was on
+  before the run (so the excess hysteresis continues down to 950); else the
+  Exp / Transmuter restore as before. The run also refreshes the
+  Veinmorpher count from its panel frame. Owner: "That is the intended
+  function."
+- Tests: test_drone_pause (`test_veinmorpher_goes_back_on_after_a_run_while_it_qualifies`).
+
 ### Standard start buffer for bombs that fire while they have charges
 
 - Owner: the Veinmorpher went on and off every minute on floor 54 as single
