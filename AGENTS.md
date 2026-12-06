@@ -49,6 +49,7 @@ These instructions apply to the entire project and our ongoing collaboration.
 - Run appropriate regression tests from `tests/`. Commands for the existing Python and JavaScript tests:
 
   ```text
+  tools/run_tests.sh      # on saturn (bot + emulator on the same Mac): low priority, OpenCV on 2 threads
   python -B -m unittest discover -s tests -v
   node --test tests/test_dashboard_connection.cjs tests/test_dashboard_editors.cjs tests/test_dashboard_gem_stats.cjs
   node --test tests/*.cjs   # all JavaScript tests, including dashboard status and notices

@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### tools/run_tests.sh: test suite without slowing the emulator
+
+- A plain full suite on saturn used all cores (cv2 threads = 10) and slowed
+  the emulator: bot captures 0.18 -> 0.23 s during each run, scrcpy lag.
+- `tools/run_tests.sh` runs unittest under `taskpolicy -c utility` (nice 19
+  off macOS) with `cv2.setNumThreads(2)` (`TEST_THREADS`; the
+  `OPENCV_FOR_THREADS_NUM` environment variable had no effect). Measured
+  15:24: 93 s, captures 0.175 s during the run vs 0.173 s before.
+  `TEST_CLAMP=background` (efficiency cores only) took 11 min, captures
+  0.208 s: not worth it.
+- Extra arguments go to unittest, e.g. `tools/run_tests.sh tests.test_drone_suits`.
+
 ### Dashboard screenshot viewer near-live
 
 - The viewer served the newest of game_scr/freebie_scr/lootbug_scr/wf_scr;
