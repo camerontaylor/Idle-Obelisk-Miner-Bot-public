@@ -207,7 +207,12 @@ Direct LAN clients are checked using their actual peer IP; Tailscale peers
 as trusted like the LAN, so the dashboard opens at
 `http://<saturn tailnet address>:6001` from any tailnet device; `X-Forwarded-For`,
 `X-Forwarded-Host` and `X-Forwarded-Proto` do not grant exceptions. A reverse
-proxy requires a separate, explicitly configured integration.
+proxy requires a separate, explicitly configured integration: the environment
+variable `OBELISKBOT_TRUSTED_ORIGINS` (comma-separated exact origins, e.g.
+`https://obelisk.wedrifid.dev`, set by `obelisk-bot` on saturn since
+2026-12-06) accepts those browser origins in addition to the server's own; the
+peer-IP restriction still applies to the proxy (Caddy on ceres, a LAN/tailnet
+address), and the proxy's own vhost limits clients to the tailnet.
 
 Local scripts without an Origin header remain supported. Mutating HTTP
 requests without an Origin require `Content-Type: application/json`; a supplied

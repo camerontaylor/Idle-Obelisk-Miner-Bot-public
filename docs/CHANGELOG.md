@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Dashboard behind https://obelisk.wedrifid.dev (trusted proxy origins)
+
+- Owner: the dashboard at https://obelisk.wedrifid.dev (Caddy on ceres,
+  tailnet-only vhost, fleet page card). Caddy terminates TLS, so the bot saw
+  plain http and its exact-origin check rejected the browser's https origin.
+- `web/security.py`: `OBELISKBOT_TRUSTED_ORIGINS` (comma-separated exact
+  origins) is accepted in addition to the server's own origin; the peer-IP
+  restriction and the cross-site check are unchanged. The infra
+  `obelisk-bot` script sets it to `https://obelisk.wedrifid.dev` (infra 1a361c4).
+- Tests: test_dashboard_security (new `test_trusted_proxy_origins`).
+
 ### Chain suit: find the suit row per frame (panel moved up)
 
 - Owner: the Chain Bomber suit was not being equipped. From ~18:00 every

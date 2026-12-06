@@ -40,6 +40,16 @@ def _origin_tuple(url):
         return None
 
 
+def _trusted_origins():
+    """OBELISKBOT_TRUSTED_ORIGINS: comma-separated exact origins of a reverse
+    proxy in front of the dashboard (owner 2026-12-06: https://obelisk.wedrifid.dev,
+    Caddy on ceres, tailnet-only). The proxy terminates TLS, so the server sees
+    plain http and its own Host check cannot match the browser's https origin.
+    The peer-IP restriction still applies to the proxy's address."""
+    raw = os.environ.get("OBELISKBOT_TRUSTED_ORIGINS", "")
+    return {t for t in (_origin_tuple(o.strip()) for o in raw.split(",") if o.strip()) if t is not None}
+
+
 def socketio_origin_allowed(origin, environ):
     """Engine.IO callback, also used by HTTP and Socket.IO event checks.
 
@@ -52,7 +62,11 @@ def socketio_origin_allowed(origin, environ):
         return True
     expected = _origin_tuple(f"{environ.get('wsgi.url_scheme', 'http')}://{environ.get('HTTP_HOST', '')}")
     actual = _origin_tuple(origin)
-    return actual is not None and expected is not None and actual == expected
+    if actual is None:
+        return False
+    if actual in _trusted_origins():
+        return True
+    return expected is not None and actual == expected
 
 
 def _is_same_origin() -> bool:

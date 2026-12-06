@@ -76,6 +76,22 @@ class AccessPolicyTests(unittest.TestCase):
         for ip in ("100.128.0.1", "100.63.255.255"):                           # outside 100.64/10
             self.assertFalse(security._is_private_or_local_ip(ip))
 
+    def test_trusted_proxy_origins(self):
+        """OBELISKBOT_TRUSTED_ORIGINS (owner 2026-12-06: https://obelisk.wedrifid.dev via
+        Caddy on ceres): exact origins only; the server's own origin still works."""
+        callback = security.socketio_origin_allowed
+        environ = {"wsgi.url_scheme": "http", "HTTP_HOST": "obelisk.wedrifid.dev"}
+        self.assertFalse(callback("https://obelisk.wedrifid.dev", environ))
+        with patch.dict(os.environ, {"OBELISKBOT_TRUSTED_ORIGINS": "https://obelisk.wedrifid.dev, bogus"}):
+            self.assertTrue(callback("https://obelisk.wedrifid.dev", environ))
+            self.assertTrue(callback("https://OBELISK.wedrifid.dev:443", environ))
+            self.assertTrue(callback("http://obelisk.wedrifid.dev", environ))          # own origin
+            for bad in ("https://obelisk.wedrifid.dev:8443", "https://evil.example",
+                        "https://obelisk.wedrifid.dev.evil.example", "null"):
+                self.assertFalse(callback(bad, environ), bad)
+            self.assertFalse(callback("https://obelisk.wedrifid.dev",
+                                      dict(environ, HTTP_SEC_FETCH_SITE="cross-site")))
+
 
 class SocketIntegrationTests(unittest.TestCase):
     def setUp(self):
