@@ -1160,6 +1160,30 @@ def pick_sign(usable, prefer=None):
     return usable[-1]
 
 
+def star_prefer(default=None):
+    """The star tracking preference: ((first, last) or None, log note).
+    settings STAR_PREFER_ZONE names the zone outright (owner 2026-12-05);
+    with "auto", the zone a waiting target is short of (owner 2026-12-04
+    23:10), else `default` (the floor manager's prefer_floors, "19-24").
+    Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
+    prefer = parse_range(default)
+    note = ""
+    try:
+        from features import targets
+        vein = targets.vein_prefer()
+        if vein:
+            prefer, note = vein, f" (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)"
+    except Exception:
+        pass
+    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone != "auto":
+        from features import ore_map
+        rng = ore_map.zone_floors(zone)
+        if rng:
+            prefer, note = rng, f" (prefer {rng[0]}-{rng[1]}: STAR_PREFER_ZONE {zone})"
+    return prefer, note
+
+
 def star_max_floor():
     """settings.STAR_MAX_FLOOR (owner 2026-12-06: star floors only up to the
     last zone with unlocked veins), or None when 0 (no limit)."""

@@ -420,6 +420,23 @@ WORKFLOWS = {
             {'type': 'floor_confirm', 'min_stale_s': 60},
         ],
     },
+    'veinmorpher': {
+        'description': 'Veinmorpher Bomb, one charge per run (auto-fire on for 0.6 s, the auto-fire bomb put back; never Fire All) on floors with veins: up to STAR_MAX_FLOOR, always while its count is above BOMB_EXCESS, otherwise only inside the star tracking preference (STAR_PREFER_ZONE, else a target short of veins, else 19-24); skipped on a drone-paused rainbow floor (features/veinmorph.py, owner 2026-12-06)',
+        'display': 'watch',
+        'yield_urgent': True,   # gives way to Grainbow between steps
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 30,
+        'interval_variance_pct': 0,
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Veinmorpher: one charge on vein floors',
+        'order': 9,
+        'steps': [
+            {'type': 'veinmorph', 'prefer_floors': '19-24'},
+        ],
+    },
     'target_upgrade': {
         'description': 'Targeted upgrade: once Plenty+Transmuter charges are banked, hold prestige, farm the bars of one Workshop / Construct Research row on the best floor (Transmuter on auto-fire, pickaxe-only buying) and buy it (features/targets.py, features/ore_map.py)',
         'display': 'watch',

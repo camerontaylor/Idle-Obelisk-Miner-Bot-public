@@ -36,6 +36,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Drones](https://shminer.miraheze.org/wiki/Drones) | Drone Points bought with gold (cost +1 gold per two points); spent on drone upgrades and suits. Whether drone upgrades survive prestige is not stated. |
 | [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) | "Upgrades are lost when prestiging" (the World Upgrades menu, bars and gold) |
 | [Bombs](https://shminer.miraheze.org/wiki/Bombs) (stub; re-read 2026-11-25, v2.2.52) | Bomb types and base recharge times (Basic 30 s, Chain 60 s, Plenty 110 s, Exp 120 s, Infinity 160 s); Fire / Fire Slow (1.25 s) / Fire All. Infinity Bomb (Workshop unlock): "Damage Multiplier per Infinity Bomb fired", all bomb multipliers capped at 99999x; charges, firing and ordering not stated. Bombs do no damage to the Obelisk. |
+| [Bombs](https://shminer.miraheze.org/wiki/Bombs) and [Veins](https://shminer.miraheze.org/wiki/Veins) (read 2026-12-06; Bombs rev. 26 Nov 2026, Veins rev. 9 Nov 2026) | Veinmorpher: skill tree unlock; 10% morph all ores to veins and a separate 10% all veins golden per fire, ores not marked so each fire re-rolls; base recharge 570 s; Workshop raises the chances (no numbers). Veins: a node that failed its golden roll never becomes rainbow even when morphed; one that failed only the vein roll but passed golden + rainbow becomes a rainbow vein when morphed. Vein income ignores ore and floor multipliers. |
 | [Items](https://shminer.miraheze.org/wiki/Items) (read 2026-11-25; "75% up to date", v2.2.52, edited 2026-11-15) | Tier 1 items from Item Chests: effect, base duration, chest chance (Apple crit chance +10% 1:30 16%; Bread pickaxe radius 1.25x 1:30 16%; Drone Juice drone radius/speed +50% 1:30 16%; Banana Coffee mining speed 1.2x 2:00 10%; Pike crit damage +30% 2:00 10%; Eye of Newt triple rock +25% 2:00 10%; Rock Cake pickaxe damage +30% 2:30 5%; Juicy Plums crit chance/damage +25% 2:30 5%; Chaos Totem bomb damage 3x, recharge 2x 2:30 5%; Primal Meat pickaxe damage +100% 3:00 2.33%; Strawberries EXP 3x 3:00 2.33%; Charge Magnet refill up to 20 charges per bomb, instant, 2.33%; Blue Cow 2x game speed 10:00 0.2%; Skill Bit: 10 make a skill point). Durations are base values before Item Duration Multi. Stacking is not stated (measured, below). |
 | [Chests](https://shminer.miraheze.org/wiki/Chests) (= Relics redirect; read 2026-11-25, "up to date", v2.2.52, edited 2026-11-24) | Item and Relic Chests fill from rock damage meters (plus Freebies: 1 Item Chest, 10% Relic Chest; Lootbugs; offline 0.3/0.1 per h); no cost to open; relics are permanent perks with tier odds Common ~48%, Rare ~30%, Epic ~14%, Legendary ~7%, Mythic ~1%; **Reroll costs 200 gems and redistributes all relics** (never automate). |
 | [Store](https://shminer.miraheze.org/wiki/Store) (Gifts part, read 2026-11-25 via a summary, not verbatim) | Gifts unlock with the World 3 statue; Freebie pack every 10 min by default, bankable (confirmed in game 2026-11-27: banks 2). |
@@ -403,6 +404,14 @@ are also a different colour now."
   waves, so decor (vines) can also appear to "fall".
 
 ### Bombs
+- Veinmorpher Bomb (owner 2026-12-06): unlocked, bomb panel row 1, sixth
+  slot (591,1131); 1740 charges at the first look (the shared cap, so
+  Battery/D20 refills reach it too). Owner: on floors with unlocked veins
+  ores die to any hit, so the screen is always full there; use it up to
+  `STAR_MAX_FLOOR`, always in excess, otherwise only inside the star
+  tracking preference (`veinmorpher` workflow). Open: does a 0.6 s
+  auto-fire pulse fire exactly one Veinmorpher charge; how often a morph
+  shows (no detector for a morphed screen yet).
 - Owner (2026-12-03 23:10): only one Plenty, Exp or Transmuter applies per
   rock set ("level"); more are wasted.
 - The game's auto-fire is not slow. With charges in stock it spent about

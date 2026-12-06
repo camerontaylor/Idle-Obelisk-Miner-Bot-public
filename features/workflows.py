@@ -1213,6 +1213,27 @@ def _step_farm_pulse(step: dict, wf: dict) -> bool:
     return True
 
 
+_veinmorph_last = None
+
+
+def _step_veinmorph(step: dict, wf: dict) -> bool:
+    """One Veinmorpher charge on a floor with veins (features/veinmorph.py,
+    owner 2026-12-06): up to STAR_MAX_FLOOR, always above the excess count,
+    else only inside the star tracking preference (`prefer_floors` is the
+    fallback range, as in star_floor). Never fails."""
+    from features import veinmorph
+    screen, tap_, sleep = _game_io()
+    result = veinmorph.fire(screen, tap_, sleep, lambda m: _log_step(m, wf),
+                            prefer_default=step.get("prefer_floors") or "19-24")
+    global _veinmorph_last
+    if str(result).startswith("fired") or result != _veinmorph_last:   # a 30 s skip once, not every run
+        _log_step(f"[WF] veinmorph: {result}", wf)
+    _veinmorph_last = result
+    if str(result).startswith("fired"):
+        _note_hit(f"veinmorph {result}")
+    return True
+
+
 def _step_target_upgrade(step: dict, wf: dict) -> bool:
     """Targeted upgrade (features/targets.py): bank bomb charges, then hold
     prestige and farm the bars of one Workshop / Construct Research row on
@@ -1301,21 +1322,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
         shadow("skip (drone-paused rainbow floor)")
         return True
-    prefer = floors.parse_range(step.get("prefer_floors"))
-    try:  # a target short of veins prefers its vein zone (owner 2026-12-04 23:10)
-        from features import targets
-        vein = targets.vein_prefer()
-    except Exception:
-        vein = None
-    if vein:
-        prefer = vein
-    note = f" (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)" if vein else ""
-    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
-    if zone != "auto":   # owner 2026-12-05: the setting names the zone outright
-        from features import ore_map
-        rng = ore_map.zone_floors(zone)
-        if rng:
-            prefer, note = rng, f" (prefer {rng[0]}-{rng[1]}: STAR_PREFER_ZONE {zone})"
+    # STAR_PREFER_ZONE, else a target short of veins, else prefer_floors
+    prefer, note = floors.star_prefer(step.get("prefer_floors"))
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign, prefer=prefer)
     result = f"{result}{note}"
@@ -1695,6 +1703,7 @@ _STEP_EXECUTORS = {
     "star_floor": _step_star_floor,
     "target_upgrade": _step_target_upgrade,
     "farm_pulse": _step_farm_pulse,
+    "veinmorph": _step_veinmorph,
     "grainbow": _step_grainbow,
     "floor_confirm": _step_floor_confirm,
     "catch_moving": _step_catch_moving,
