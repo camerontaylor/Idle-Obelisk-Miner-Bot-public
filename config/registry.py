@@ -172,8 +172,10 @@ SETTINGS = (
     Setting("FLOOR_PRIORITY", "floors", "contracts", "choice",
             hint='contracts: star floor only with the Auto-catch buff, else contract jumps (Deep Delve); '
                  'stars: always follow star floors; leveling: floor Auto climbs (no star floors, no contract jumps); '
-                 'progression: climb to the climb floor, then follow star floors',
-            choices=("contracts", "stars", "leveling", "progression")),
+                 'progression: climb to the climb floor, then follow star floors; '
+                 'veinmorph: stars while the Veinmorpher Bomb is in excess (BOMB_EXCESS), else contracts '
+                 '(delving floors with Deep Delve)',
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph")),
     Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

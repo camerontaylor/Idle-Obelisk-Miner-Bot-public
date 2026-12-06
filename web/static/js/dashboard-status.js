@@ -271,7 +271,8 @@ function updateButtons(d) {
 
 /* Floor priority drop-down (owner 2026-12-06): GET/POST /api/floor_priority. */
 const FLOOR_PRIORITY_LABELS={contracts:'Contracts (star floor only with the buff)',stars:'Stars (follow star floors)',
-  leveling:'Leveling (floor Auto climbs)',progression:'Progression (climb, then stars)'};
+  leveling:'Leveling (floor Auto climbs)',progression:'Progression (climb, then stars)',
+  veinmorph:'Veinmorpher (stars in excess, else delve)'};
 function loadFloorPriority(){
   const sel=document.getElementById('floor-priority');
   if(!sel) return;

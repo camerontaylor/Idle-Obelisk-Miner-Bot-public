@@ -10,6 +10,26 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-07
+
+### Floor priority "veinmorph": stars in Veinmorpher excess, else delving
+
+- Owner: delve floors while the Veinmorpher Bomb is not in excess, follow
+  star floors while it is.
+- New `FLOOR_PRIORITY` choice `veinmorph` (dashboard drop-down "Veinmorpher
+  (stars in excess, else delve)"): `floors.active_priority()` resolves it to
+  `stars` while the Veinmorpher count (read with the auto-fire check) is at
+  `BOMB_EXCESS` (kept down to `BOMB_EXCESS` - `BOMB_EXCESS_RANGE`), else
+  `contracts` (Deep Delve contract jumps; star floor only with the Auto-catch
+  buff). An unread count keeps the last choice; a change logs
+  `[FLOORS] floor priority veinmorph -> ...`. The star floor step, the
+  `delve_active` condition and the progression climb check use the resolved
+  mode. Deep Delve keeps its own gate (Plenty / Transmuter in excess).
+- Leaving stars: the contracts mode releases the star floor after two checks
+  without the Auto-catch buff (existing rule).
+- Local setting: `FLOOR_PRIORITY` stars -> veinmorph (via the dashboard API).
+- Tests: test_veinmorph (hysteresis, star step and Deep Delve follow it).
+
 ## 2026-12-06
 
 ### Local setting: STAR_MAX_FLOOR 48 -> 54 (Beach veins unlocked)

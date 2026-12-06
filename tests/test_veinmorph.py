@@ -107,5 +107,51 @@ class PanelAndLegacyTest(unittest.TestCase):
             self.assertFalse(floors.veinmorph_wanted(49, applied="off", count=1740))
 
 
+class VeinmorphPriorityTest(unittest.TestCase):
+    """Owner 2026-12-07: FLOOR_PRIORITY "veinmorph" = stars while the
+    Veinmorpher is in excess, else contracts (Deep Delve)."""
+
+    def setUp(self):
+        self._saved = (floors._last_vein, floors._vein_stars)
+        floors._vein_stars = False
+
+    def tearDown(self):
+        floors._last_vein, floors._vein_stars = self._saved
+
+    def mode(self, count, setting="veinmorph"):
+        floors._last_vein = count
+        with mock.patch.object(s, "FLOOR_PRIORITY", setting, create=True), \
+                mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
+                mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True):
+            return floors.active_priority(log=lambda m: None)
+
+    def test_stars_in_excess_with_hysteresis(self):
+        self.assertEqual(self.mode(947), "contracts")
+        self.assertEqual(self.mode(1050), "stars")
+        self.assertEqual(self.mode(960), "stars")        # kept down to excess - range
+        self.assertEqual(self.mode(949), "contracts")
+        self.assertEqual(self.mode(None), "contracts")    # unread: last choice
+
+    def test_other_settings_unchanged(self):
+        self.assertEqual(self.mode(1740, "contracts"), "contracts")
+        self.assertEqual(self.mode(10, "stars"), "stars")
+
+    def test_star_step_and_deep_delve_follow_it(self):
+        from features import workflows
+        seen = []
+        for count, want in ((1740, "always"), (500, "buff_only")):
+            floors._last_vein = count
+            with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
+                    mock.patch.object(floors, "manage_star_floor",
+                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
+                    mock.patch.object(floors, "delve_on", return_value=True), \
+                    mock.patch.object(workflows, "_floor_held", return_value=False), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
+                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
+            self.assertEqual(seen[-1], want)
+            self.assertEqual(delve, want == "buff_only")
+
+
 if __name__ == "__main__":
     unittest.main()

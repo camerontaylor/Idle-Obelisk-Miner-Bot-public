@@ -128,13 +128,37 @@ WORLD1_LAST = 42
 # step's internal mode for each setting value.
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
-                        "leveling": "off"}
+                        "leveling": "off", "veinmorph": None}
+_vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
 def floor_priority():
-    """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling."""
+    """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling |
+    veinmorph (the setting as chosen; active_priority() resolves veinmorph)."""
     value = str(getattr(s, "FLOOR_PRIORITY", "contracts")).strip().lower()
     return value if value in FLOOR_PRIORITY_MODES else "contracts"
+
+
+def active_priority(log=None):
+    """The floor priority in force. Owner 2026-12-07, "veinmorph": star
+    tracking (stars) while the Veinmorpher's stock is in excess (BOMB_EXCESS,
+    kept down to BOMB_EXCESS - BOMB_EXCESS_RANGE), else delving floors
+    (contracts: Deep Delve contract jumps, star floor only with the buff).
+    An unread count keeps the last choice."""
+    global _vein_stars
+    mode = floor_priority()
+    if mode != "veinmorph":
+        return mode
+    ex, ex_range = excess()
+    count = _last_vein
+    if count is not None:
+        now = count >= (ex - ex_range if _vein_stars else ex)
+        if now != _vein_stars:
+            _vein_stars = now
+            (log or bot_log)(f"[FLOORS] floor priority veinmorph -> "
+                             + (f"stars (Veinmorpher {count} in excess, >= {ex})" if now
+                                else f"contracts / Deep Delve (Veinmorpher {count} below {ex - ex_range})"))
+    return "stars" if _vein_stars else "contracts"
 
 
 def climb_floor():
@@ -843,7 +867,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # parking (floor 19) and marks "World 1 cleared" (a floor above 42).
     recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
     # Progression mode keeps reading until its climb floor (STAR_CHASE_FROM_FLOOR).
-    climbing = floor_priority() == "progression" and not climb_done()
+    climbing = active_priority() == "progression" and not climb_done()
     if not getattr(state, "star_floor_active", False) and (not _world1_done or climbing) \
             and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:

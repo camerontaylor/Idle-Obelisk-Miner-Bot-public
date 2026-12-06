@@ -1281,7 +1281,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     screen, tap_, sleep = _game_io()
     mode = str(step.get("mode") or "immediate")
     if mode == "setting":   # owner 2026-12-05: settings FLOOR_PRIORITY decides
-        mode = floors.FLOOR_PRIORITY_MODES[floors.floor_priority()]
+        mode = floors.FLOOR_PRIORITY_MODES[floors.active_priority(lambda m: _log_step(m, wf))]
     try:
         min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
     except (TypeError, ValueError):
@@ -1816,7 +1816,8 @@ def _cond_delve_active(cond, kind, ctx):
     # floor to stars or to floor Auto.
     from features import floors
     held = _floor_held()
-    mode = getattr(floors, "floor_priority", lambda: "contracts")()
+    # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
+    mode = getattr(floors, "active_priority", lambda: "contracts")()
     return (mode == "contracts" and floors.delve_on() and not held), False
 
 
