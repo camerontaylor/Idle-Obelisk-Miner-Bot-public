@@ -110,7 +110,7 @@ def _b(key, default, kind, hint, **kw):
 #   Bomb fires on any floor from it (tier "excess:1"). Auto-fire stays on until
 #   BOMB_EXCESS - RANGE.
 # - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): the rotation's extra Fire All of
-#   Basic / Mega / Infinity / Chain above BOMB_EXCESS. Off because on deep clears their
+#   Basic / Mega / Infinity above BOMB_EXCESS (Chain always, owner 2026-12-06). Off because on deep clears their
 #   damage matters more spread out than dumped at once.
 # - BOMB_DESTRUCT_FLOOR / BOMB_DESTRUCT_MIN (owner 2026-12-04): from this floor resource
 #   bombs are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
@@ -134,7 +134,8 @@ SETTINGS = (
        'auto-fire (Plenty/Transmuter, Exp on any floor) stays on until the stock is this far below the excess count',
        min=0, max=100000),
     _b("BOMB_EXCESS_CLEAR", False, "bool",
-       'on: the bomb rotation also Fire-Alls Basic, Mega, Infinity and Chain when above the excess count; '
+       'on: the bomb rotation also Fire-Alls Basic, Mega and Infinity when above the excess count '
+       '(Chain fires above it regardless, owner 2026-12-06); '
        'off (default): they are left to the drones (damage spread over deep floors)'),
     _b("BOMB_FARM_PULSE", False, "bool",
        'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s '

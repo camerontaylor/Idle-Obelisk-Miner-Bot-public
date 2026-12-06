@@ -1846,12 +1846,15 @@ def _cond_bomb_count_gt(cond, kind, ctx):
     # unreadable counts as not above (the next run tries again).
     from core.digit_reader import read_int
     slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
-    if cond.get("value") in (None, "") and not getattr(s, "BOMB_EXCESS_CLEAR", False):
-        # The rotation's excess clearing, off by setting (owner 2026-12-04).
+    # No value: the excess count, only with BOMB_EXCESS_CLEAR on (the rotation's
+    # excess clearing, off by setting, owner 2026-12-04). value "excess": the
+    # same count without that switch (owner 2026-12-06: Chain back in the rotation).
+    raw = str(cond.get("value") if cond.get("value") is not None else "").strip().lower()
+    if raw == "" and not getattr(s, "BOMB_EXCESS_CLEAR", False):
         _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
         return False, False
-    try:  # no value: the owner's "we have excess" count (settings.BOMB_EXCESS)
-        v = int(cond["value"]) if cond.get("value") not in (None, "") else int(getattr(s, "BOMB_EXCESS", 1050))
+    try:  # the owner's "we have excess" count (settings.BOMB_EXCESS)
+        v = int(getattr(s, "BOMB_EXCESS", 1050)) if raw in ("", "excess") else int(raw)
     except (TypeError, ValueError):
         return False, False
     if slot is None:

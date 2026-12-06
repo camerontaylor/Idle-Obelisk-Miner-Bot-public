@@ -402,6 +402,13 @@ class ExcessClearSettingTest(unittest.TestCase):
                 ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic", "value": 2000},
                                                   {}, True, "false")
                 self.assertFalse(ok)
+            # value "excess" (Chain, owner 2026-12-06): BOMB_EXCESS even with the clearing switch off
+            with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", False, create=True):
+                for excess, want in ((1050, True), (1500, False)):
+                    with mock.patch.object(workflows.s, "BOMB_EXCESS", excess, create=True):
+                        ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic",
+                                                           "value": "excess"}, {}, True, "false")
+                        self.assertEqual(ok, want, excess)                # 1327 vs the excess count
 
 
 class DroneRightToggleTest(unittest.TestCase):

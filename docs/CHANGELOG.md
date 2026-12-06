@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-06
 
+### Chain bomb back in the bomb rotation (above the excess count)
+
+- Owner request: the Chain bomb fires again in `bomb_rotation_fire`, still
+  only when its slot shows more than the excess count (`BOMB_EXCESS`, 1050;
+  every bomb was at its 1693 cap at 13:55). Since 2026-12-04 Chain shared the
+  `BOMB_EXCESS_CLEAR` switch (off) with Basic, Mega and Infinity, so it never
+  fired. New `bomb_count_gt` value `"excess"`: the excess count without that
+  switch (validation accepts it); only the Chain step uses it. Basic, Mega and
+  Infinity are unchanged (off). Fire All spends every Chain charge.
+- Tests: full Python suite passes; `ExcessClearSettingTest` covers `"excess"`.
+
 ### Page pins as shortcuts; snowflake taps re-aimed per tap
 
 - Owner request: when the bottom bar's pins show the target page, tap the
