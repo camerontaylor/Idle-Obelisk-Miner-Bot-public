@@ -31,7 +31,7 @@ class RuleTest(unittest.TestCase):
         self.assertFalse(rule(30, 949, applied="veinmorph"))
 
     def test_below_excess_only_inside_the_preference(self):
-        self.assertTrue(rule(45, 3))
+        self.assertTrue(rule(45, 100))
         self.assertFalse(rule(45, 0, applied="veinmorph"))
         self.assertFalse(rule(30, 300, prefer=None))
 
@@ -51,6 +51,33 @@ def vein(b, count, cap=48, prefer=DEEPSEA):
     return b
 
 
+class BufferTest(unittest.TestCase):
+    """Owner 2026-12-07: a bomb that fires while it has charges starts only
+    from BOMB_EXCESS_RANGE charges and, once on, runs down to 0."""
+
+    def test_veinmorph_inside_the_preference(self):
+        self.assertFalse(rule(45, 3))                       # a refilled charge or two: stays off
+        self.assertFalse(rule(45, 99))
+        self.assertTrue(rule(45, 100))
+        self.assertTrue(rule(45, 3, applied="veinmorph"))   # once on: down to 0
+        self.assertFalse(rule(45, 0, applied="veinmorph"))
+
+    def test_exp_start(self):
+        kw = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None, saving="",
+                  delve=lambda: False, prefer=False, parked=False, ex=1050, ex_range=100, destruct_floor=60)
+        self.assertEqual(bp.wanted(40, 99, None, {}, **kw), "early")
+        self.assertEqual(bp.wanted(40, 100, None, {}, **kw), "exp")
+        self.assertEqual(bp.wanted(40, 5, "exp", {}, **kw), "exp")
+
+    def test_deep_delve_resource_bombs(self):
+        rest = lambda early, applied: bp.resource_rest(False, True, "excess", "", lambda: True, early, applied,
+                                                       1050, 100)
+        self.assertEqual(rest({"plenty": 3, "transmuter": 0}, "off"), "off")
+        self.assertEqual(rest({"plenty": 100, "transmuter": 0}, "off"), "early")
+        self.assertEqual(rest({"plenty": 3, "transmuter": 0}, "plenty"), "early")
+        self.assertEqual(rest({"plenty": 0, "transmuter": 0}, "plenty"), "off")
+
+
 class ArbiterTest(unittest.TestCase):
     def test_on_in_excess_over_the_resource_bomb(self):
         d = run(vein(make(floor=30, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740))
@@ -64,7 +91,9 @@ class ArbiterTest(unittest.TestCase):
         self.assertNotEqual(d.autofire, "veinmorph")
 
     def test_inside_the_preference_below_excess(self):
-        self.assertEqual(run(vein(make(floor=45, exp=50), 20)).autofire, "veinmorph")
+        self.assertEqual(run(vein(make(floor=45, exp=50), 120)).autofire, "veinmorph")
+        self.assertNotEqual(run(vein(make(floor=45, exp=50), 20)).autofire, "veinmorph")
+        self.assertEqual(run(vein(make(floor=45, exp=50, applied="veinmorph"), 20)).autofire, "veinmorph")
 
     def test_ahead_of_grainbow_hunting_not_of_target_farming(self):
         d = run(vein(make(floor=25, exp=50, transmuter=1200, wf={"grainbow_fire": True}), 1740))

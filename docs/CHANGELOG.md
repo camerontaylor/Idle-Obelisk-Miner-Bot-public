@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Standard start buffer for bombs that fire while they have charges
+
+- Owner: the Veinmorpher went on and off every minute on floor 54 as single
+  charges refilled (23:56-00:00). Rule for all such cases: start only with
+  a buffer, the same number as the excess hysteresis (`BOMB_EXCESS_RANGE`,
+  100), then keep firing down to 0.
+- `bomb_policy.buffered(count, on, buf)`, used by: the Veinmorpher inside
+  the star preference (was: any charge), the Exp Bomb's start (was the
+  constant `EXP_START_MIN` 100, now the setting), and Plenty / Transmuter
+  during a Deep Delve (was: any charge). Excess-gated rules already had
+  their hysteresis; Mega / Infinity -> Founders keeps its own resume buffer
+  (`BOMB_DESTRUCT_MIN` x 3).
+- Tests: test_veinmorph BufferTest and the arbiter case.
+
 ### Floor priority "veinmorph": stars in Veinmorpher excess, else delving
 
 - Owner: delve floors while the Veinmorpher Bomb is not in excess, follow

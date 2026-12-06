@@ -252,7 +252,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_delve': {
-        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (features/floors.delve_on)',
+        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from BOMB_EXCESS_RANGE charges; features/floors.delve_on)',
         'enabled_default': False,
         'inactive': False,
         'interval_s': 30,  # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s

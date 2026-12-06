@@ -12,9 +12,16 @@ EARLY = ("plenty", "transmuter")
 DESTRUCT = ("mega", "infinity")
 EXCESS = "excess"          # tier count / resource_min standing for BOMB_EXCESS
 EXP_FLOOR_TIERS = ((0, 38), (300, 19), (EXCESS, 1))  # Exp charges >= c: fire from floor f
-EXP_START_MIN = 100       # start the Exp Bomb only from this stock (once on: down to 0)
 EXP_TIER_HYST = 200       # keep firing until the stock is this far below the tier
 DESTRUCT_RESUME = 3       # back from Founders at this many times BOMB_DESTRUCT_MIN
+
+
+def buffered(count, on, buf):
+    """Owner 2026-12-07, standard for every bomb that fires while it has
+    charges: start only with `buf` charges (BOMB_EXCESS_RANGE, the excess
+    hysteresis), once on keep going down to 0. Stops the on/off churn of
+    single refilled charges (the Veinmorpher on floor 54, 2026-12-06 23:56)."""
+    return count > 0 if on else count >= buf
 
 
 def exp_min_floor(count, tiers, hyst, ex, ex_range):
@@ -54,7 +61,9 @@ def resource_rest(parked, resource_bombs, resource_min, saving, delve, early, ap
         return "off"
     if delve() and not saving.startswith("target "):
         known = [v for v in early.values() if v is not None]
-        return "off" if known and max(known) == 0 else "early"
+        if not known:
+            return "early"
+        return "early" if buffered(max(known), applied in EARLY, ex_range) else "off"
     if saving and (resource_min is None or saving.startswith("target ")):
         return "off"
     if resource_min is None:
@@ -100,7 +109,7 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
             return applied if applied in ("exp", "off") else rest
         return None
     hyst = EXP_TIER_HYST if applied == "exp" else 0
-    enough = exp_count > 0 if applied == "exp" else exp_count >= EXP_START_MIN
+    enough = buffered(exp_count, applied == "exp", ex_range)   # was EXP_START_MIN 100
     return "exp" if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range) else rest
 
 
@@ -153,7 +162,7 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range):
     veins (up to `cap`, settings STAR_MAX_FLOOR; None = no limit): always
     while its stock is in excess (`ex`, down to `ex` - `ex_range` once
     firing), otherwise only inside the star tracking preference `prefer`
-    ((first, last) or None) while it has charges. ("On floors with veins any
+    ((first, last) or None) from `ex_range` charges down to 0 (buffered). ("On floors with veins any
     hit kills an ore: the screen is always full.") True / False, or None when
     the floor is not read exactly (keep what is applied)."""
     if floor is None:
@@ -167,7 +176,7 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range):
         return False
     if count >= (ex - ex_range if on else ex):
         return True
-    return bool(prefer) and prefer[0] <= floor <= prefer[1]
+    return bool(prefer) and prefer[0] <= floor <= prefer[1] and buffered(count, on, ex_range)
 
 
 def hunting(enabled, released, exact_floor, max_floor):

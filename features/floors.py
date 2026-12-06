@@ -99,8 +99,9 @@ DESTRUCT_BOMBS = bp.DESTRUCT            # owner 2026-12-04: deep floors, Founder
 DESTRUCT_RESUME = bp.DESTRUCT_RESUME    # back from Founders at this many times BOMB_DESTRUCT_MIN
 EXCESS = bp.EXCESS         # tier count / resource_min standing for settings.BOMB_EXCESS
 EXP_FLOOR_TIERS = bp.EXP_FLOOR_TIERS  # Exp charges >= c: fire from floor f
-EXP_START_MIN = bp.EXP_START_MIN  # start the Exp Bomb only from this stock (once on: down to 0);
-                          # 2026-12-04 a regenerated charge or two flipped Plenty -> Exp each minute
+# Bombs that fire while they have charges start only from BOMB_EXCESS_RANGE
+# charges (bomb_policy.buffered; was EXP_START_MIN 100 for the Exp Bomb, where
+# 2026-12-04 a regenerated charge or two flipped Plenty -> Exp each minute).
 EXP_TIER_HYST = bp.EXP_TIER_HYST  # keep firing until the stock is this far below the tier
                           # (the excess tier: settings.BOMB_EXCESS_RANGE)
 MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
@@ -752,7 +753,7 @@ def pick_destruct():
 
 def _resource_rest(parked, resource_bombs, resource_min, saving):
     """'early' or 'off' for when the Exp Bomb is not wanted. Deep delve: a
-    resource bomb fires while either has charges, whatever the excess count
+    resource bomb fires while either has charges (restarting from BOMB_EXCESS_RANGE), whatever the excess count
     or a queued target's saving. An armed target owns the charges; a queued
     one (saving for ...) only needs the bank (min_charges 1700 total), so
     from the excess count on (1050 per bomb) the threshold rule decides
