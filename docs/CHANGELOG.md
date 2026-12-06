@@ -29,6 +29,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   without the Auto-catch buff (existing rule).
 - Local setting: `FLOOR_PRIORITY` stars -> veinmorph (via the dashboard API).
 - Tests: test_veinmorph (hysteresis, star step and Deep Delve follow it).
+- Veinmorpher auto-fire slot template re-cut from the first live switch
+  (2026-12-06 23:56, floor 54; frame `tests/data/bombs/autofire_slot_veinmorph_on.png`):
+  1.00 on it, the panel-cut one scored 0.658 (below 0.7, the switch passed
+  only through the unsure-read allowance). Live: four switches on floor 54
+  23:56-00:00 with 1-3 charges each (it drained the stock there).
 
 ## 2026-12-06
 

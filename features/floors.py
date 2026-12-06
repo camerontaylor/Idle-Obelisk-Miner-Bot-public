@@ -79,8 +79,8 @@ AF_ROI = (60, 1040, 200, 1110)
 AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
            for name in ("exp", "plenty", "transmuter", "mega", "infinity", "founders", "veinmorph")}
                                                           # cut with auto-fire on (icon dimmed when off);
-                                                          # veinmorph: cut from the panel icon (same art and
-                                                          # scale), provisional until a live slot frame
+                                                          # veinmorph: from the live slot frame of 2026-12-06
+                                                          # 23:56 (1.00; other bombs' templates <= 0.46 on it)
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
             "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131),
             "veinmorph": (591, 1131)}                     # unlocked 2026-12-06: row 1, right of Founders
@@ -1046,8 +1046,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 continue
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             shown = slot_bomb(gray)
-            # The Veinmorpher's slot template is provisional (cut from the panel
-            # icon): no other bomb's icon is accepted, an unsure read is.
+            # Veinmorpher: an unsure slot read is accepted too (its template is
+            # from one live frame); no other bomb's icon is.
             ok = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and (
                 shown == want or (want == "veinmorph" and shown is None))
             if ok:

@@ -96,6 +96,10 @@ class PanelAndLegacyTest(unittest.TestCase):
         self.assertTrue(all(v < floors.AF_SLOT_THR for n, v in scores.items() if n != "veinmorph"), scores)
         self.assertEqual(tile.shape, (90, 100))
 
+    def test_live_auto_fire_slot_reads_veinmorph(self):
+        img = cv2.imread(os.path.join(os.path.dirname(__file__), "data", "bombs", "autofire_slot_veinmorph_on.png"))
+        self.assertEqual(floors.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "veinmorph")
+
     def test_legacy_uses_the_settings(self):
         with mock.patch.object(s, "STAR_MAX_FLOOR", 48, create=True), \
                 mock.patch.object(s, "STAR_PREFER_ZONE", "deepsea", create=True), \
