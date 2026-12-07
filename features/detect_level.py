@@ -116,6 +116,11 @@ def _record_xp(level, img):
         metrics.record("xp_needed", xp[1], log=False)
     metrics.record("autofire_bomb", bomb, log=False)
     metrics.record("star_floor", star, log=False)
+    # 2026-12-07: the floor with each scan ("" while unknown or stale), so
+    # tools/xp_rates.py can attribute every XP sample to a floor.
+    floor = getattr(state, "current_floor", None)
+    stale = getattr(state, "current_floor_stale", False)
+    metrics.record("xp_floor", "" if floor is None or stale else int(floor), log=False)
     if time.time() - _xp_logged >= XP_LOG_INTERVAL_S:
         _xp_logged = time.time()
         shown = f"{xp[0]:.3g}/{xp[1]:.3g}" if xp else "unread"

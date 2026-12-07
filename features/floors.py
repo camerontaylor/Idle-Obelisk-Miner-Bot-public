@@ -935,6 +935,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         n = vein_count(img, gray)
         if n is not None:
             _last_vein = n
+            # 2026-12-07: kept per check (like bombs.exp) so Veinmorpher
+            # spending and time at the cap can be audited from metrics.csv.
+            from features import metrics
+            metrics.record("bombs.veinmorph", n, log=False)
         _panel_read_ts = time.time()
         on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
         seen = slot_bomb(gray) if on_now else "off"
