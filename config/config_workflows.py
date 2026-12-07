@@ -92,9 +92,12 @@ FILE_LOG_PATH = "bot.log"
 # it where the run's XP/min plateaus: the 21:18 run climbed 7->39 in 16 min, then ~1 floor per
 # 2 min to 48 (reached 1 min before prestige) with XP/min flat at 1-2e13 from floor 43; the
 # level time then grows x1.2 per level (XP needed x1.200/level), so Exp there decides the final
-# levels. Any stock from 38 (standard buffer: start at 100, down to 0). Was 0:38,300:19,excess:1,
-# then 0:48,excess:38 for an hour (48 is reached too late; it left ~950 charges idle).
-_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:38', 'resource_bombs': True,
+# levels. Wiki Ores (2026-12-07): XP per ore is flat 4.4-5.0e5 on floors 37-44, then rises
+# (48: 7.1e5, 54: 1.5e6, 60: 3.1e6), and the 21:18 run still insta-cleared to 48 (~2.2 min per
+# World 2 floor = the x15 clear requirement), so Exp fires late on the deepest floors: any
+# stock from 44, the excess from 38 (cap guard). History: 0:38,300:19,excess:1 -> 0:48,excess:38
+# -> 0:38 (2026-12-07 21:5x) -> 0:44,excess:38.
+_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:44,excess:38', 'resource_bombs': True,
                   'resource_min': 'excess'}
 
 
@@ -399,7 +402,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (any stock) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,

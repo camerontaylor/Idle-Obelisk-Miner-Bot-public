@@ -1057,6 +1057,12 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         min_run_s=_opt("min_run_s", 600.0), min_stall_s=min_stall,
         max_stall_s=_opt("max_stall_s", 1800.0))
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {phase}{why}", wf)
+    try:  # shadow only (2026-12-07): logged and kept for the run summary, never acts
+        _pdue, pwhy = run_tracker.predict_due(ratio=ratio, min_level=int(_opt("min_level", 50)),
+                                              min_run_s=_opt("min_run_s", 600.0))
+        _log_step(f"[WF] prestige_check (shadow): {pwhy}", wf)
+    except Exception as exc:
+        _log_step(f"[WF] prestige_check (shadow) failed: {exc}", wf)
     if not due:
         _last_click_template_missed = True
     else:

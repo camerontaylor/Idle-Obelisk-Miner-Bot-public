@@ -51,6 +51,62 @@ def _key(name):
     return str(name).strip().lower().replace(" bar", "").replace(" ore", "")
 
 
+# Ore -> (HP, XP per ore, modifier) from the wiki Ores page (MediaWiki API,
+# read 2026-12-07 by a research agent; https://shminer.miraheze.org/wiki/Ores).
+# XP is per ore destroyed and depends only on the ore. World 1 XP flattens at
+# 450.09k from Beepboopium (37) to Lapis (44) while HP keeps growing ~x2.5 per
+# floor pair; the wiki says floor and ore modifiers do not raise XP.
+_K, _M, _B, _T, _Q, _QI = 1e3, 1e6, 1e9, 1e12, 1e15, 1e18
+ORES = {
+    "Tin": (10, 2, ""), "Copper": (25, 5, ""), "Mithril": (60, 12.17, ""), "Adamant": (150, 28.79, ""),
+    "Runite": (375, 66.23, ""), "Citrine": (935, 147.91, ""), "Amethyst": (2335, 320.47, ""),
+    "Topaz": (5835, 672.98, ""), "Obsidian": (14.59 * _K, 1.37 * _K, ""), "Demonite": (36.6 * _K, 2.69 * _K, ""),
+    "VR-Tin": (91.15 * _K, 5.11 * _K, ""), "VR-Amethyst": (227.88 * _K, 9.37 * _K, ""),
+    "VR-Demonite": (569.68 * _K, 16.56 * _K, ""), "VR-ERROR": (1.42 * _M, 28.15 * _K, ""),
+    "Lunarium": (3.56 * _M, 45.98 * _K, ""), "Earth-C-137": (8.90 * _M, 72.04 * _K, ""),
+    "Meteorite": (22.3 * _M, 108.06 * _K, ""), "Singularity": (55.63 * _M, 154.89 * _K, ""),
+    "Halium": (139.08 * _M, 211.69 * _K, ""), "Blasphemite": (347.71 * _M, 275.19 * _K, ""),
+    "Angelite": (869.27 * _M, 339.40 * _K, ""), "Elysium": (2.17 * _B, 395.97 * _K, ""),
+    "Enemite": (5.43 * _B, 435.57 * _K, ""), "Beepboopium": (13.58 * _B, 450.09 * _K, ""),
+    "Radion-73": (33.96 * _B, 450.09 * _K, ""), "Cranium": (84.89 * _B, 450.09 * _K, ""),
+    "Lapis": (424.45 * _B, 450.09 * _K, "Super crit+ only"), "Quartz": (1.06 * _T, 540.10 * _K, "Damage -50%"),
+    "Glacialite": (2.65 * _T, 648.12 * _K, "Bomb Damage -75%"),
+    "Twinklestone": (19.90 * _T, 777.75 * _K, "Health +200%"),
+    "Sandcasium": (16.58 * _T, 933.30 * _K, "Bomb Damage -75%"), "Clamite": (41.45 * _T, 1.12 * _M, "Super crit+ only"),
+    "Thunderstone": (103.62 * _T, 1.34 * _M, "Damage -60%"), "Crabrock": (1.04 * _Q, 1.61 * _M, "Health +300%"),
+    "Hailstone": (647.66 * _T, 1.94 * _M, "Ultra crit+ only"), "Frostbite": (1.62 * _Q, 2.32 * _M, "Ultra crit+ only"),
+    "Icebloom": (16.19 * _Q, 2.79 * _M, "Health +300%"), "Pinguinus": (50.60 * _Q, 3.34 * _M, "Health +400%"),
+    "Macawrock": (50.60 * _Q, 4.01 * _M, "Bomb Damage -85%"), "Cocore": (126.50 * _Q, 4.82 * _M, "Ultra crit+ only"),
+    "Rafflenium": (1.90 * _QI, 5.78 * _M, "Health +500%"), "Carnivorian": (790.60 * _Q, 6.93 * _M, "Rainbow multi 0.50x"),
+    "Infernite": (1.98 * _QI, 8.32 * _M, "Bomb recharge 0.40x"), "Blood-Onyx": (4.94 * _QI, 9.99 * _M, "Damage -70%"),
+    "Cyrogem": (12.35 * _QI, 11.98 * _M, "Golden floor = 50%"), "Pinnaclite": (30.88 * _QI, 14.38 * _M, "Game speed -25%"),
+}
+
+
+def floor_xp(floor):
+    """Mean XP per ore destroyed on a floor (the 80/20 or 50/50 mix), None if unknown."""
+    mix = floor_ores(floor)
+    if not mix or any(_key(o) not in {_key(k) for k in ORES} for o in mix):
+        return None
+    by = {_key(k): v for k, v in ORES.items()}
+    return sum(share * by[_key(o)][1] for o, share in mix.items())
+
+
+def floor_hp(floor):
+    """Mean ore HP on a floor (wiki base HP, before health modifiers), None if unknown."""
+    mix = floor_ores(floor)
+    by = {_key(k): v for k, v in ORES.items()}
+    if not mix or any(_key(o) not in by for o in mix):
+        return None
+    return sum(share * by[_key(o)][0] for o, share in mix.items())
+
+
+def floor_mods(floor):
+    """The modifiers of a floor's ores, e.g. ["Super crit+ only", "Damage -50%"]."""
+    by = {_key(k): v for k, v in ORES.items()}
+    return [by[_key(o)][2] for o in floor_ores(floor) if _key(o) in by and by[_key(o)][2]]
+
+
 def floor_ores(floor):
     """{ore: share} for one floor, e.g. floor_ores(7) -> {"Adamant": 0.8,
     "Runite": 0.2}; {} for floors outside the table."""

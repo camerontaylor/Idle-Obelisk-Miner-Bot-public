@@ -115,6 +115,9 @@ def _record_xp(level, img):
         metrics.record("xp", xp[0], log=False)
         metrics.record("xp_needed", xp[1], log=False)
     metrics.record("autofire_bomb", bomb, log=False)
+    if xp:
+        from features import run_tracker
+        run_tracker.note_xp(level, xp[0], xp[1], bomb)
     metrics.record("star_floor", star, log=False)
     # 2026-12-07: the floor with each scan ("" while unknown or stale), so
     # tools/xp_rates.py can attribute every XP sample to a floor.

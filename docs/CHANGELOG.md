@@ -12,6 +12,43 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Prestige predictor (shadow), floor XP table, climb to 60, Exp from 44
+
+- Owner ~22:00: build the XP-bar prestige predictor and collect data; look
+  up the XP-per-floor chart; measure how long progression takes and where
+  insta-clear stops.
+- Shadow predictor (`run_tracker.note_xp`, `xp_rate`, `predict_due`): XP/min
+  from the HUD readings of the last 5 min under the current auto-fire bomb
+  (a bomb switch starts a new window, so a dip from Exp running out or the
+  Veinmorpher taking the slot is not taken for a plateau); due when the next
+  level is further away than ratio x run time (exact discrete rule:
+  finishing a level pays while r < 0.084 T). Logged each check as
+  "[WF] prestige_check (shadow): ..."; the "[RUN] new run" summary adds when
+  it was first due. It never acts.
+- `ore_map.ORES` (wiki Ores page: HP, XP, modifier per ore) with
+  floor_xp / floor_hp / floor_mods; `tools/xp_rates.py` now counts XP across
+  level-ups (wiki XP formula), adds kills/min (XP/min / XP per ore; flat
+  while floors insta-clear) and modifiers, and `--floors` (minutes to first
+  reach each floor per run).
+- 21:18 run: floors 1-42 in 17.6 min, then ~2.2 min per floor 43-48 (the x15
+  World 2 clear requirement at ~300 clears/min, unchanged pace, so still
+  insta-clear); XP/min still rising 9.4e12 -> 4.0e13 from 43 to 48; the run
+  ended on the 5% final-stretch stall as 48 was reached, after which the
+  star follower moved up to floor 40.
+- Exp tiers -> `0:44,excess:38` (XP per ore rises from 44; Exp needs only
+  ~5.5 min per run, so late and deep).
+- Local: `floors.STAR_CHASE_FROM_FLOOR` 60 (was the default 48): progression
+  keeps climbing to the end of Valley before following stars.
+- Tests: test_autoplay (+ test_xp_predictor_knows_a_slow_level_at_its_start,
+  test_xp_predictor_not_due_while_levels_are_quick).
+- Unverified: where insta-clear stops (Valley 55-58 "Ultra crit+ only"
+  first candidate); whether the predictor beats the stall rule (compare in
+  the [RUN] lines).
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.STAR_CHASE_FROM_FLOOR` 60 (backup .bak-20261207-chase60) |
+
 ### First clean prestige run; Exp tiers 0:38; XP requirement curve
 
 - Run 21:18-21:50 (Grainbow off, floor state fixed): best level 141 after

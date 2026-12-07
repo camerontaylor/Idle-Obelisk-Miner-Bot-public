@@ -23,6 +23,8 @@ import sys
 from collections import defaultdict
 from datetime import datetime
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 MAX_GAP_S = 150          # pair two level readings only this close together
 MAX_FLOOR_AGE_S = 6 * 3600  # "floor" rows are written on change only (detect_floor._publish)
 RUN_DROP = 5             # a level drop of more than this starts a new run
@@ -58,6 +60,25 @@ def _at(series, ts, max_age):
     if i < 0 or ts - series[i][0] > max_age:
         return None
     return series[i][1]
+
+
+def need(level):
+    """XP from `level` to the next (wiki Prestige page: 250 * (1.2^L - 1);
+    matches the HUD's xp_needed, e.g. 2.06e10 at level 100)."""
+    return 250.0 * (1.2 ** level - 1)
+
+
+def gain(a, b):
+    """XP earned between two samples (t, frac, xp, xp_needed, level, bomb),
+    across level-ups; None when unknown or negative."""
+    if a[2] is None or b[2] is None or b[4] < a[4]:
+        return None
+    if b[4] == a[4]:
+        return b[2] - a[2] if b[2] >= a[2] else None
+    got = (a[3] or need(a[4])) - a[2]
+    for lv in range(a[4] + 1, b[4]):
+        got += need(lv)
+    return got + b[2]
 
 
 def samples(data):
@@ -99,9 +120,8 @@ def rates(data):
                 continue                   # a floor change in between
         if fa in (None, "") or fa != fb:   # unknown, or moved floors in between
             continue
-        xpm = None
-        if a[4] == b[4] and a[2] is not None and b[2] is not None and b[2] >= a[2]:
-            xpm = (b[2] - a[2]) / dt * 60
+        g = gain(a, b)
+        xpm = g / dt * 60 if g is not None else None
         out.append((a[4], fa, a[5] if a[5] == b[5] else "mixed", dl / dt * 60, xpm))
     return out
 
@@ -110,14 +130,23 @@ def table(rows, band=10, min_n=3):
     groups = defaultdict(list)
     for lv, fl, bomb, lpm, xpm in rows:
         groups[(lv // band * band, fl, bomb)].append((lpm, xpm))
-    lines = [f"{'levels':>9} {'floor':>5} {'bomb':>11} {'n':>4} {'lv/min':>7} {'XP/min':>9}"]
+    from features import ore_map
+    lines = [f"{'levels':>9} {'floor':>5} {'bomb':>11} {'n':>4} {'lv/min':>7} {'XP/min':>9} "
+             f"{'kills/min':>9}  modifiers"]
     for (lb, fl, bomb), vals in sorted(groups.items()):
         if len(vals) < min_n:
             continue
         lpm = statistics.median(v[0] for v in vals)
         xs = [v[1] for v in vals if v[1] is not None]
-        xpm = f"{statistics.median(xs):.3g}" if xs else "-"
-        lines.append(f"{lb:>4}-{lb + band - 1:<4} {fl:>5} {bomb:>11} {len(vals):>4} {lpm:>7.3f} {xpm:>9}")
+        xpm = statistics.median(xs) if xs else None
+        per_ore = ore_map.floor_xp(fl)
+        # kills/min: XP/min over the floor's XP per ore (wiki); the account's
+        # XP multipliers (contracts, Exp marks) inflate it, so compare floors
+        # within one run, not across runs. It drops where insta-clear stops.
+        kpm = f"{xpm / per_ore:.3g}" if xpm and per_ore else "-"
+        lines.append(f"{lb:>4}-{lb + band - 1:<4} {fl:>5} {bomb:>11} {len(vals):>4} {lpm:>7.3f} "
+                     f"{(f'{xpm:.3g}' if xpm is not None else '-'):>9} {kpm:>9}  "
+                     + ", ".join(ore_map.floor_mods(fl)))
     return "\n".join(lines)
 
 
@@ -139,6 +168,24 @@ def runs(data):
     return out
 
 
+def climb(data):
+    """Per run: minutes from the run start to the first arrival on each floor
+    (floor rows are written on change; star-floor moves back up are ignored)."""
+    out = []
+    for r in runs(data):
+        first, best = {}, 0
+        for t, v in data["floor"]:
+            if not r["start"] <= t <= r["end"] + 60:
+                continue
+            f = int(float(v))
+            if f > best:
+                for g in range(best + 1, f + 1):
+                    first.setdefault(g, (t - r["start"]) / 60)
+                best = f
+        out.append((r, first))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base-dir", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -146,9 +193,16 @@ def main(argv=None):
     ap.add_argument("--band", type=int, default=10)
     ap.add_argument("--min-n", type=int, default=3)
     ap.add_argument("--runs", action="store_true")
+    ap.add_argument("--floors", action="store_true", help="per run: minutes to first reach each floor")
     args = ap.parse_args(argv)
     since = args.since + (":00" if args.since and args.since.count(":") == 1 else "") if args.since else None
     data = load(os.path.join(args.base_dir, "temp", "metrics.csv"), since)
+    if args.floors:
+        for r, first in climb(data):
+            s = datetime.fromtimestamp(r["start"]).strftime("%m-%d %H:%M")
+            marks = " ".join(f"{f}@{m:.1f}" for f, m in sorted(first.items()) if f % 3 == 0 or f >= 36)
+            print(f"{s} best level {r['best']:>3}: {marks}")
+        return 0
     if args.runs:
         for r in runs(data):
             s = datetime.fromtimestamp(r["start"]).strftime("%m-%d %H:%M")

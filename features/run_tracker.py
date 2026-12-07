@@ -46,8 +46,13 @@ _run = {
     "best_level": 0,         # highest filtered level of this run
     "last_levelup_ts": 0.0,  # when best_level was first seen
     "levelups": [],          # [[ts, level], ...] of this run (for tuning and logs)
+    "predict_first": None,   # [ts, level, remaining_min] when the XP predictor first said due (shadow)
 }
 _readings = []               # last raw readings (level) for the median filter
+_xp = []                     # recent (ts, level, xp, xp_needed, bomb) HUD readings (in memory)
+XP_GROWTH = 1.2              # xp_needed per level: x1.200 at every level 34-173 (HUD, 2026-12-07)
+XP_RATE_WINDOW_S = 300.0     # the XP rate uses readings this recent ...
+XP_RATE_MIN_SPAN_S = 50.0    # ... spanning at least this long, all under the same auto-fire bomb
 _loaded = False
 
 
@@ -115,6 +120,12 @@ def _summary(now):
     hs = hindsight(_run.get("levelups") or [], start, now)
     if hs:
         text += f"; hindsight best: level {hs[0]} at {hs[1]:.1f} min, this run {hs[2]:.0%} of it"
+    pf = _run.get("predict_first")
+    if pf:
+        text += (f"; XP predictor (shadow) first due at level {int(pf[1])} after "
+                 f"{(float(pf[0]) - start) / 60:.1f} min (next level {float(pf[2]):.1f} min away)")
+    elif start:
+        text += "; XP predictor (shadow) never due"
     try:  # last readings before the prestige (pickaxe, contracts, bombs, gems)
         from features import metrics
         extra = metrics.summary(_SUMMARY_METRICS)
@@ -137,6 +148,7 @@ def _start_run(ts, reason, level=0):
     _run["best_level"] = int(level)
     _run["last_levelup_ts"] = ts
     _run["levelups"] = [[ts, int(level)]] if level else []
+    _run["predict_first"] = None
     _save()
 
 
@@ -209,6 +221,87 @@ def snapshot():
         }
 
 
+def note_xp(level, xp, need, bomb, ts=None):
+    """One HUD XP reading (features/detect_level.py, about once a minute)."""
+    if level is None or xp is None or not need:
+        return
+    ts = float(ts or time.time())
+    with _LOCK:
+        if _xp and int(level) < _xp[-1][1] - _DROP_LEVELS:
+            _xp.clear()                                   # a new run
+        _xp.append((ts, int(level), float(xp), float(need), str(bomb or "")))
+        del _xp[:-12]
+
+
+def _gain(a, b):
+    """XP earned from reading a to reading b (levels in between from the x1.2 curve)."""
+    if b[1] == a[1]:
+        return b[2] - a[2]
+    if b[1] < a[1]:
+        return None
+    got, need = a[3] - a[2], a[3]
+    for _lv in range(a[1] + 1, b[1]):
+        need *= XP_GROWTH
+        got += need
+    return got + b[2]
+
+
+def xp_rate(now=None):
+    """(XP per minute, readings used) from the latest readings that share the
+    current auto-fire bomb, or (None, why). A bomb switch (Exp ran out, the
+    Veinmorpher took the slot) starts a new window, so the rate is never a
+    mix of two bomb regimes."""
+    now = float(now or time.time())
+    with _LOCK:
+        pts = list(_xp)
+    if not pts or now - pts[-1][0] > XP_RATE_WINDOW_S:
+        return None, "no recent XP reading"
+    bomb = pts[-1][4]
+    win = []
+    for p in reversed(pts):
+        if p[4] != bomb or now - p[0] > XP_RATE_WINDOW_S:
+            break
+        win.append(p)
+    win.reverse()
+    if len(win) < 2 or win[-1][0] - win[0][0] < XP_RATE_MIN_SPAN_S:
+        return None, f"too few readings under {bomb or 'this bomb'}"
+    got = _gain(win[0], win[-1])
+    if got is None or got <= 0:
+        return None, "XP did not grow"
+    return got / ((win[-1][0] - win[0][0]) / 60.0), len(win)
+
+
+def predict_due(ratio=0.08, min_level=50, min_run_s=600.0, now=None):
+    """Shadow prestige rule from the XP bar (owner 2026-12-07): finishing the
+    current level pays (PP x1.084 for the remaining time r) only while
+    r < ratio * T (exact discrete rule: 1.084 T > T + r  <=>  r < 0.084 T).
+    Unlike the stall rule it knows a slow level at its start instead of after
+    waiting ratio * T. Returns (due or None, info)."""
+    now = float(now or time.time())
+    rate, used = xp_rate(now)
+    if rate is None:
+        return None, f"XP predictor: {used}"
+    with _LOCK:
+        _load()
+        start = float(_run["run_start_ts"] or 0)
+        best = int(_run["best_level"] or 0)
+        last = _xp[-1] if _xp else None
+    if not start or last is None:
+        return None, "XP predictor: run not tracked yet"
+    run_s = now - start
+    left_min = max(0.0, last[3] - last[2]) / rate
+    need_min = float(ratio) * run_s / 60.0
+    due = best >= int(min_level) and run_s >= float(min_run_s) and left_min >= need_min
+    info = (f"XP predictor: {rate:.3g} XP/min under {last[4] or '?'} ({used} readings), next level in "
+            f"{left_min:.1f} min (threshold {need_min:.1f} min) -> {'DUE' if due else 'not due'}")
+    if due:
+        with _LOCK:
+            if not _run.get("predict_first"):
+                _run["predict_first"] = [now, best, round(left_min, 2)]
+                _save()
+    return due, info
+
+
 def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
                  max_stall_s=1800.0, now=None):
     """Return (due: bool, reason: str)."""
@@ -244,7 +337,9 @@ def reset_for_tests():
     with _LOCK:
         _loaded = True
         _readings.clear()
-        _run.update({"run_start_ts": 0.0, "best_level": 0, "last_levelup_ts": 0.0, "levelups": []})
+        _xp.clear()
+        _run.update({"run_start_ts": 0.0, "best_level": 0, "last_levelup_ts": 0.0, "levelups": [],
+                     "predict_first": None})
 
 
 PP_GROWTH_LOG = math.log(_PP_GROWTH)
