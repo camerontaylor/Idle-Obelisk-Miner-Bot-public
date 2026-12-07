@@ -49,6 +49,18 @@ class RunTrackerTest(unittest.TestCase):
         self.assertGreater(run_tracker._run["run_start_ts"], 1000.0)
         self.assertLessEqual(run_tracker._run["run_start_ts"], last)
 
+    def test_manual_prestige_resets_the_floor_state(self):
+        """2026-12-07 20:47: a manual prestige (level drop) left the previous
+        run's deepest floor in floors, so the climb counted as done."""
+        from features import floors
+        floors._max_floor, floors._world1_done = 72, True
+        with patch.object(run_tracker, "bot_log", lambda *a, **k: None):
+            self.feed([50, 51, 52, 3, 53, 54])          # a misread: no reset
+            self.assertEqual(floors._max_floor, 72)
+            self.feed([120, 121, 122, 30, 45, 60], start=5000.0)
+        self.assertIsNone(floors._max_floor)
+        self.assertFalse(floors._world1_done)
+
     def test_prestige_due_when_stall_exceeds_ratio_of_run_time(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]

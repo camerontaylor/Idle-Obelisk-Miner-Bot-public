@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Manual prestige reset the run but not the floor state
+
+- 20:47: after the owner's manual prestige (20:15-20:45 pause) the floor
+  manager still held the previous run's deepest floor (72), logged "floor
+  48 reached, following stars" on floor 13 and parked on star floors 13-22
+  for the whole run; the first auto-prestige came at level 108 after 33 min.
+  Only the workflow's mark_prestige step reset floors/targets/detect_floor;
+  run_tracker's level-drop path (manual prestige) did not.
+- run_tracker.note_level now calls the new reset_features() after a
+  confirmed level drop (same three resets; log "[RUN] per-run floor/target
+  state reset (manual prestige (level drop))"). A single misread still
+  resets nothing (median of three).
+- Test: test_autoplay test_manual_prestige_resets_the_floor_state.
+
 ### Back to prestige runs: auto-prestige on, Grainbow off, Exp on deep floors
 
 - Owner ~21:10: the last statue gild let the account clear an obelisk; that

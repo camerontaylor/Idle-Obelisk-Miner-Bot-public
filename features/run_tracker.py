@@ -156,16 +156,36 @@ def note_level(level, ts=None):
             return
         filtered = sorted(_readings)[1]
         best = int(_run["best_level"] or 0)
+        dropped = False
         if not _run["run_start_ts"]:
             _start_run(ts, "first reading, start unknown", filtered)
         elif best and filtered < best - _DROP_LEVELS:
             _start_run(ts, f"level dropped {best} -> {filtered}", filtered)
+            dropped = True
         elif filtered > best:
             _run["best_level"] = filtered
             _run["last_levelup_ts"] = ts
             _run["levelups"].append([ts, filtered])
             del _run["levelups"][:-400]
             _save()
+    if dropped:
+        reset_features("manual prestige (level drop)")
+
+
+def reset_features(why):
+    """Per-run feature state that a prestige invalidates (as the workflow's
+    mark_prestige step does). 2026-12-07 20:47: after the owner's manual
+    prestige the floor manager still held the previous run's deepest floor
+    (72), took the climb to 48 as done and parked on star floors 13-22 for
+    the whole run (best level 108 instead of climbing)."""
+    try:
+        from features import detect_floor, floors, targets
+        floors.reset_after_prestige()
+        targets.reset_after_prestige()
+        detect_floor.reset_after_prestige()
+        _log(f"[RUN] per-run floor/target state reset ({why})")
+    except Exception as exc:
+        _log(f"[RUN] per-run state reset failed ({why}): {exc}")
 
 
 def mark_prestige():
