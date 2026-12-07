@@ -29,7 +29,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   own name (`features/workflows.py` `_step_target_upgrade`).
 - Verified: tests/test_targets.py (new: statue queue order, every gild bar
   has a farm floor), test_workflow*.py.
-- Unverified: costs of Gilds 6-9 in game (wiki only); a gild bought by hand
+- Live 14:14-14:16: the game's next gild was already row 7 (Stone veins
+  29704/25592 met, Copper 740e6/2.63e9 short, gems 3266/1800 met; crop
+  `temp/targets/Gild_Statue_6__Radion_73__20261207_141446.png`), so Gild 6 had
+  been bought outside the bot. Local change: `temp/targets.json` "Gild Statue 6
+  (Radion-73)": 1 (backup `.bak-gild6`). Gild 7 then armed and moved to floor 3
+  for Copper. Row 7 matches the wiki exactly.
+- Unverified: costs of Gilds 8-9 in game (wiki only); a gild bought by hand
   shifts the step names by one (add it to `temp/targets.json`). While
   STAR_PREFER_ZONE is set (beach) it overrides the gild's vein preference.
 
