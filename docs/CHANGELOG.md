@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Prestige runs: the Auto-catch buff no longer parks the progression climb
+
+- Run 21:50-22:10: best level 118 after 20.0 min (78% of its own hindsight
+  best). At 22:01 "Auto-catch active (climb) -> moved to star floor 27"
+  took the miner from floor 32 to star floor 27 with floor Auto blocked
+  until the stall rule prestiged (2.6 min without a level-up); the 20:45 run
+  did the same (21:06, 21:13 on floor 22). The shadow XP predictor was not
+  due at that stall ("next level in 0.2 min").
+- `floors.prestige_runs()` (auto_prestige on): in progression mode
+  (after_world1) the Auto-catch buff no longer parks during the climb
+  ("Auto-catch running; climbing on (prestige run)"); star floors are
+  followed from STAR_CHASE_FROM_FLOOR (60) as before, and contracts mode
+  (buff_only) is unchanged. Owner reasoning applied: stars "as we go",
+  progression first (same as Grainbow off).
+- Test: test_autoplay test_prestige_run_climb_ignores_the_buff.
+
 ### Veinmorpher only from the Cloud zone (VEINMORPH_MIN_FLOOR)
 
 - Owner ~22:10: set the Veinmorpher's minimum to Cloud; Cloud veins are

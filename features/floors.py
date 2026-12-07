@@ -793,6 +793,12 @@ def farm_bomb():
     return bp.farm_bomb(_last_early, _applied, *excess())
 
 
+def prestige_runs():
+    """auto_prestige is switched on (owner 2026-12-07: prestige runs)."""
+    rt = (getattr(state, "workflows", None) or {}).get("auto_prestige") or {}
+    return bool(rt.get("enabled", False))
+
+
 def deep_run():
     """Owner 2026-12-04: on a deep run (auto_prestige switched off, World 1
     cleared this run) Plenty / Transmuter come before the Exp Bomb."""
@@ -1437,6 +1443,12 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         state.star_floor_active = True
         log("[FLOORS] Auto-catch running on a star floor -> staying")
         return "on a star floor"
+    if climbing and mode == "after_world1" and prestige_runs():
+        # Owner 2026-12-07 (prestige runs; stars "as we go", progression first):
+        # 21:06 / 22:01 the buff parked the climb on star floor 22 / 27 until
+        # the stall rule prestiged (level 118 after 20 min). The climb goes on;
+        # star floors are followed from the climb floor (STAR_CHASE_FROM_FLOOR).
+        return "Auto-catch running; climbing on (prestige run)"
     if climbing:
         # Passing a low star floor on the climb must not lock the miner there.
         if _max_floor is None or _max_floor < min_sign_floor:

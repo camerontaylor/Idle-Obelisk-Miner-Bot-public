@@ -1199,6 +1199,16 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertTrue(state.star_floor_active)
         self.assertFalse(floors.final_stretch())               # climb resumes after the buff
 
+    def test_prestige_run_climb_ignores_the_buff(self):
+        """Owner 2026-12-07: auto_prestige on -> the progression climb is not parked by Auto-catch."""
+        from features import floors
+        floors._max_floor = 30
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+            self.assertIn("climbing on (prestige run)", self.run_once())
+            self.assertEqual(self.taps, [])
+            self.assertIn("moved to floor 29", self.run_once(mode="buff_only"))   # other modes unchanged
+
     def test_after_world1_parks_for_the_rest_of_the_run(self):
         from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
