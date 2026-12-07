@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Veinmorpher only from the Cloud zone (VEINMORPH_MIN_FLOOR)
+
+- Owner ~22:10: set the Veinmorpher's minimum to Cloud; Cloud veins are
+  short. Before, in excess (>= 1050) it fired on any floor up to
+  STAR_MAX_FLOOR, e.g. floor 5 at 21:52 in a prestige run.
+- New setting `VEINMORPH_MIN_FLOOR` (floors, default 0 = no minimum, WebUI
+  via the registry); `bomb_policy.veinmorph(..., min_floor)` returns False
+  below it, also in excess; legacy (floors.veinmorph_wanted) and arbiter
+  (beliefs cfg veinmorph_min_floor) both pass it. Target vein farming
+  (bomb_policy.vein_farm) is not limited.
+- Tests: test_veinmorph test_min_floor_cloud,
+  test_min_floor_setting_reaches_the_arbiter; test_arbiter, cutover,
+  autoplay, config_safety, registry, node tests.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.VEINMORPH_MIN_FLOOR` 31 (backup .bak-20261207-veinmin) |
+
 ### Prestige predictor (shadow), floor XP table, climb to 60, Exp from 44
 
 - Owner ~22:00: build the XP-bar prestige predictor and collect data; look

@@ -185,6 +185,12 @@ SETTINGS = (
             hint='0: no limit. Otherwise star floors deeper than this are ignored when picking a star floor '
                  '(48: Deepsea, 54: Beach, 60: Valley (owner 2026-12-07))',
             min=0, max=1000),
+    # Owner 2026-12-07: back to prestige runs, the Veinmorpher only from the Cloud zone on
+    # (Cloud veins are short); shallower veins are plentiful.
+    Setting("VEINMORPH_MIN_FLOOR", "floors", 0, "int",
+            hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire only from this floor '
+                 '(also in excess); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
+            min=0, max=1000),
     # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
     # hunting or not) from this floor; raise it as deeper floors become the norm.
     Setting("STAR_EXP_MIN_FLOOR", "floors", 25, "int",

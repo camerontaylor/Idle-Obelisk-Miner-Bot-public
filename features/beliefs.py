@@ -186,6 +186,7 @@ def config_belief(step=None):
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
+        "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

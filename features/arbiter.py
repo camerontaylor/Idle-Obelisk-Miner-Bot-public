@@ -270,7 +270,8 @@ def decide(beliefs, intents, now):
     # with veins up to STAR_MAX_FLOOR; in excess, or inside the star preference),
     # ahead of the other bombs and Grainbow hunting (accepted: it interferes a
     # little); target farming keeps its bomb.
-    vein = bp.veinmorph(f, vein_count, applied, cfg.get("star_max_floor"), cfg.get("star_prefer"), ex, ex_range) \
+    vein = bp.veinmorph(f, vein_count, applied, cfg.get("star_max_floor"), cfg.get("star_prefer"), ex, ex_range,
+                        min_floor=cfg.get("veinmorph_min_floor", 0)) \
         if not farming else False
     if vein:
         want = "veinmorph"

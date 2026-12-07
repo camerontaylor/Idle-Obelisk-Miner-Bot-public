@@ -39,6 +39,13 @@ class RuleTest(unittest.TestCase):
         self.assertFalse(rule(50, 1740))
         self.assertTrue(rule(70, 1740, cap=None))     # STAR_MAX_FLOOR 0 = no limit
 
+    def test_min_floor_cloud(self):
+        """Owner 2026-12-07: from Cloud (31) only, also in excess."""
+        self.assertFalse(bp.veinmorph(5, 1740, None, 60, None, 1050, 100, min_floor=31))
+        self.assertFalse(bp.veinmorph(30, 1000, "veinmorph", 60, None, 1050, 100, min_floor=31))
+        self.assertTrue(bp.veinmorph(31, 1740, None, 60, None, 1050, 100, min_floor=31))
+        self.assertTrue(rule(5, 1050))                 # 0 = no minimum
+
     def test_unknown_floor_or_count(self):
         self.assertIsNone(rule(None, 1740))
         self.assertTrue(rule(45, None, applied="veinmorph"))
@@ -89,6 +96,14 @@ class ArbiterTest(unittest.TestCase):
         self.assertNotEqual(d.autofire, "veinmorph")
         d = run(vein(make(floor=52, applied="veinmorph", exp=50), 1740))
         self.assertNotEqual(d.autofire, "veinmorph")
+
+    def test_min_floor_setting_reaches_the_arbiter(self):
+        b = vein(make(floor=20, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740)
+        b["cfg"].value.update(veinmorph_min_floor=31)
+        self.assertNotEqual(run(b).autofire, "veinmorph")
+        b = vein(make(floor=33, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740)
+        b["cfg"].value.update(veinmorph_min_floor=31)
+        self.assertEqual(run(b).autofire, "veinmorph")
 
     def test_inside_the_preference_below_excess(self):
         self.assertEqual(run(vein(make(floor=45, exp=50), 120)).autofire, "veinmorph")
