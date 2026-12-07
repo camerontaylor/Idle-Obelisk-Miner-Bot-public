@@ -363,6 +363,14 @@ class TargetFlowTest(unittest.TestCase):
             workflows._step_target_upgrade(second, wf)
             tick.assert_called_once()
 
+    def test_step_passes_its_vein_zone(self):
+        step = {"type": "target_upgrade", "name": "g8", "page": "construct_statues", "row_template": "x",
+                "purchases": 1, "veins": "Virtual"}
+        with mock.patch.object(targets, "tick", return_value="ticked") as tick, \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            workflows._step_target_upgrade(step, {"steps": [step]})
+        self.assertEqual(tick.call_args[0][4]["veins"], "Virtual")
+
     def test_a_step_waiting_for_gems_does_not_block_the_next(self):
         # 2026-12-04: the Gild waited for gems/veins and stalled the queue.
         gild = {"type": "target_upgrade", "name": "gild", "page": "construct_statues", "row_template": "x", "purchases": 1}

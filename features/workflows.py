@@ -1235,6 +1235,9 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         "min_charges": _num("min_charges", 1700),
         "check_every_s": _num("check_every_s", 300.0, float),
         "label_dy": _num("label_dy", 0),
+        # The vein zone of the first cost (star preference, vein farming);
+        # missing here until 2026-12-07, so neither ever ran from a workflow.
+        "veins": str(step.get("veins") or ""),
     }
     if cfg["page"] not in targets.LAYOUTS or not tpl:
         _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)

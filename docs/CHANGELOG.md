@@ -33,6 +33,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   met, bars first), test_veinmorph VeinFarmTest, test_arbiter,
   test_workflow*, test_drone_pause, test_autoplay, test_report, test_star*,
   node tests.
+- Live 14:57 (first deploy, 4d64e3e): Gild 8 still released on its veins.
+  Cause: `workflows._step_target_upgrade` never copied the step's `veins` into
+  the target config, so neither vein farming nor the 2026-12-04 vein-zone star
+  preference ever ran from the workflow. Fixed (passes `veins`; test
+  `test_step_passes_its_vein_zone`).
 - Unverified: vein yield per hour on floor 24 with the Veinmorpher; zones
   without a known range (Stone, Magma) are not farmed (wait as before).
 
