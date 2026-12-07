@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### First clean prestige run; Exp tiers 0:38; XP requirement curve
+
+- Run 21:18-21:50 (Grainbow off, floor state fixed): best level 141 after
+  32.7 min, base PP/h 8.55e5 (previous run 108 / 33.5 min / 5.83e4).
+  Floors 7 -> 39 in 16 min, then ~1 floor per 2 min to 48 (reached 1 min
+  before prestige). XP/min (cumulative XP from the requirement curve) grew
+  ~x4 per 2 min to floor 39, then plateaued at 1-2e13 from floor 43; level
+  time 0.6 -> 2.0 min over the last levels. Prestige by the 5% final-stretch
+  stall (the 8% rule would have waited to ~142-143 / 35 min).
+- XP requirement (HUD xp_needed, 130 levels 34-173, stable across days):
+  geometric, x1.200 per level, need(L) ~ 2.06e10 * 1.2^(L-100). PP grows
+  x1.084 per level, so at a fixed XP/min PP per XP falls ~10% per level; the
+  prestige point is set by where XP/min stops growing (the plateau).
+- Exp: 1936 -> 891 on floors 39-48. Tiers 0:48,excess:38 would spend only
+  the 1050-950 band in steady state (48 comes too late) -> `0:38` (any stock
+  from 38, start at 100, down to 0).
+- Verified: test_autoplay, test_arbiter, test_config_safety, node tests.
+
 ### Manual prestige reset the run but not the floor state
 
 - 20:47: after the owner's manual prestige (20:15-20:45 pause) the floor
