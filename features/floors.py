@@ -962,9 +962,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         saving = targets.saving()
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
+    vein_farm = bool(farming and getattr(state, "target_veins", ""))
     want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
                        resource_min=resource_min, saving=saving, prefer_resources=deep_run() or delve_on())
-    if farming and getattr(s, "BOMB_FARM_PULSE", False):
+    if farming and getattr(s, "BOMB_FARM_PULSE", False) and not vein_farm:
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
         # one Plenty (ores) per check instead of continuous auto-fire.
         last_trace["autofire"] = "pulse"
@@ -997,6 +998,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = "veinmorph"
     elif vein is None and _applied == "veinmorph" and not farming:
         want = _applied   # floor guessed: keep it
+    if vein_farm:
+        # Owner 2026-12-07: a target farming its veins fires the Veinmorpher
+        # whenever it has the standard buffer.
+        vf = bp.vein_farm(_last_vein, _applied, excess()[1])
+        if vf or (vf is None and _applied == "veinmorph"):
+            want = "veinmorph"
     if want == "destruct":
         want = pick_destruct()
     if not exact and not farming and want not in (None, "off") and want != _applied \

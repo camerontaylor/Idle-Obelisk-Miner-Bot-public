@@ -234,6 +234,7 @@ def decide(beliefs, intents, now):
     saving = (_v(beliefs, "saving", "") or "") if cfg.get("resource_min") is not None else ""
     parked = bool(_v(beliefs, "star_floor_active", False))
     farming = _v(beliefs, "target_floor")
+    vein_farm = bool(farming and _v(beliefs, "target_veins", ""))
     delve = bp.delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
                           early, ex, ex_range)
     deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", True)
@@ -247,7 +248,7 @@ def decide(beliefs, intents, now):
     why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
                + (", parked" if parked else "") + (f", {saving}" if saving else "")
                + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")
-    if farming and cfg.get("farm_pulse"):
+    if farming and cfg.get("farm_pulse") and not vein_farm:
         want = "pulse"
         why.append(f"target farms floor {farming}: farm pulse")
     else:
@@ -281,6 +282,14 @@ def decide(beliefs, intents, now):
     elif vein is None and applied == "veinmorph":
         want = applied
         why.append("Veinmorpher kept: floor not read")
+    if vein_farm:
+        # Owner 2026-12-07: a target farming its veins fires the Veinmorpher
+        # whenever it has the standard buffer.
+        vf = bp.vein_farm(vein_count, applied, ex_range)
+        if vf or (vf is None and applied == "veinmorph"):
+            want = "veinmorph"
+            why.append(f"target farms {_v(beliefs, 'target_veins')} veins on floor {farming}: Veinmorpher "
+                       + (f"({vein_count} charges)" if vf else "kept (count not read)"))
     if want == "destruct":
         want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
         if want == applied and applied in DESTRUCT:

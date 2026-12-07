@@ -116,6 +116,7 @@ class TargetFlowTest(unittest.TestCase):
         targets.release()
         targets._charges.clear()
         targets._blocked_until.clear()
+        targets._vein_farm.clear()
         floors.reset_after_prestige()
 
     def tearDown(self):
@@ -253,6 +254,7 @@ class TargetFlowTest(unittest.TestCase):
             self.assertEqual(targets.vein_short_zone(), "Space")
             # Veins met (gems short): no vein preference any more.
             targets._blocked_until.clear()
+            targets._last_check = 0.0
             page = {"met": [True, False, False], "lit": False, "cy": 469, "buy": (708, 400)}
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
                 tick(page)
@@ -260,6 +262,58 @@ class TargetFlowTest(unittest.TestCase):
         finally:
             targets._vein_short.clear()
             targets._blocked_until.clear()
+
+    def test_short_veins_are_farmed_on_the_zones_last_floor(self):
+        # Owner 2026-12-07: Gild 8 short of Virtual veins (and gems), VR-Tin met:
+        # hold prestige and farm the veins on floor 24 (Virtual 19-24).
+        cfg = dict(self.CFG, name="g8", costs=[None, "VR-Tin", None], page="construct_statues", veins="Virtual")
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        page = {"met": [False, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
+        floors._max_floor = 72
+        moves, logs = [], []
+        try:
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                    mock.patch.object(targets, "move_to",
+                                      side_effect=lambda s_, t, sl, f: moves.append(f) or f"moved to floor {f}"):
+                targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, logs.append, cfg)
+            self.assertEqual(moves, [24])
+            self.assertEqual(state.target_floor, 24)
+            self.assertEqual(state.target_veins, "Virtual")
+            self.assertTrue(targets.holding_prestige())
+            self.assertTrue(any("Virtual veins" in m for m in logs))
+            # The Plenty/Transmuter bank does not gate a target farming its veins.
+            targets.release()
+            targets._armed = False
+            targets._charges.update({"plenty": 10, "transmuter": 10})
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                    mock.patch.object(targets, "move_to", return_value="on floor 24"):
+                r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, logs.append, cfg)
+            self.assertNotIn("waiting for bomb charges", r)
+            # Veins met, gems still short: released, prestige free.
+            targets._last_check = 0.0
+            page = {"met": [True, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
+                r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, logs.append, cfg)
+            self.assertIn("non-bar cost", r)
+            self.assertFalse(targets.holding_prestige())
+            self.assertEqual(state.target_veins, "")
+        finally:
+            targets._vein_short.clear()
+            targets._blocked_until.clear()
+
+    def test_bars_are_farmed_before_the_veins(self):
+        cfg = dict(self.CFG, name="g8", costs=[None, "VR-Tin", None], page="construct_statues", veins="Virtual")
+        targets._charges.update({"plenty": 1029, "transmuter": 1029})
+        page = {"met": [False, False, True], "lit": False, "cy": 469, "buy": (708, 400)}
+        floors._max_floor = 72
+        try:
+            with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
+                    mock.patch.object(targets, "move_to", return_value="moved to floor 19"):
+                targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, lambda m: None, cfg)
+            self.assertEqual(state.target_floor, ore_map.best_floor(["VR-Tin"]))
+            self.assertEqual(state.target_veins, "")
+        finally:
+            targets._vein_short.clear()
 
     def test_bought_releases_and_stays_done(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})

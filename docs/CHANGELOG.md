@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Targeted upgrades farm their short veins (Veinmorpher with the buffer)
+
+- Owner: let the targeted build harvest the veins it needs, Veinmorpher on
+  if available (usual threshold), on the last floor of the vein zone. Gild 8
+  (14:50 crop) is short of Virtual veins 18357/33270 and gems 1648/1900;
+  VR-Tin 7.40e9/3.81e9 is met. Before, a short veins cost released the target.
+- `features/targets.py`: when the first cost (the step's `veins` zone) is
+  short and the zone has a floor range, the target stays armed (prestige
+  held) and farms the zone's last floor (Virtual 19-24 -> 24); bars that are
+  still short are farmed first. A short gem cost no longer stops it; gems
+  alone still release. A known vein farm skips the Plenty+Transmuter
+  `min_charges` gate. New flag `state.target_veins` (zone while farming veins).
+- `bomb_policy.vein_farm`, the arbiter and the legacy `manage_autofire`:
+  while `target_veins` is set, the Veinmorpher goes on auto-fire whenever it
+  has the standard buffer (`buffered`, BOMB_EXCESS_RANGE; once on, down to 0);
+  otherwise the farm bomb (Transmuter/Plenty) as before. The farm pulse is
+  skipped for vein farms.
+- Verified: tests test_targets (vein farm floor, gate, release when veins
+  met, bars first), test_veinmorph VeinFarmTest, test_arbiter,
+  test_workflow*, test_drone_pause, test_autoplay, test_report, test_star*,
+  node tests.
+- Unverified: vein yield per hour on floor 24 with the Veinmorpher; zones
+  without a known range (Stone, Magma) are not farmed (wait as before).
+
 ### Targeted upgrade queue: statue Gilds 6-9
 
 - Owner asked for a targeted build for the current and future statue gilds.

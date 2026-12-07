@@ -108,6 +108,36 @@ class ArbiterTest(unittest.TestCase):
                             "veinmorph")
 
 
+class VeinFarmTest(unittest.TestCase):
+    """Owner 2026-12-07: a target farming its veins fires the Veinmorpher
+    whenever it has the standard buffer (BOMB_EXCESS_RANGE)."""
+
+    def farm(self, count, applied=None):
+        b = vein(make(floor=24, applied=applied, exp=50, plenty=900, transmuter=900,
+                      target_floor=24, target_hold="g8"), count)
+        b["target_veins"] = Belief("Virtual", "state", 999_995.0)
+        return run(b)
+
+    def test_rule(self):
+        self.assertTrue(bp.vein_farm(100, "off", 100))
+        self.assertFalse(bp.vein_farm(99, "off", 100))
+        self.assertTrue(bp.vein_farm(3, "veinmorph", 100))
+        self.assertFalse(bp.vein_farm(0, "veinmorph", 100))
+        self.assertIsNone(bp.vein_farm(None, "off", 100))
+
+    def test_arbiter_fires_it_with_the_buffer_outside_the_preference(self):
+        d = self.farm(300)
+        self.assertEqual(d.autofire, "veinmorph")
+        self.assertTrue(any("Virtual veins" in w for w in d.because))
+        self.assertEqual(self.farm(20, applied="veinmorph").autofire, "veinmorph")
+        self.assertNotEqual(self.farm(20).autofire, "veinmorph")      # below the buffer: farm bomb
+        self.assertEqual(self.farm(None, applied="veinmorph").autofire, "veinmorph")
+
+    def test_bar_farming_keeps_its_bomb(self):
+        d = run(vein(make(floor=24, exp=50, transmuter=900, target_floor=24, target_hold="g8"), 300))
+        self.assertNotEqual(d.autofire, "veinmorph")
+
+
 class PanelAndLegacyTest(unittest.TestCase):
     def test_count_read_only_with_the_icon_at_its_slot(self):
         img = cv2.imread(PANEL)

@@ -90,6 +90,7 @@ _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
+_vein_farm = {}        # name -> (zone, floor): the target farms its own veins there
 
 
 def vein_prefer():
@@ -102,6 +103,13 @@ def vein_prefer():
         if rng:
             return rng
     return None
+
+
+def vein_farm_floor(zone):
+    """Owner 2026-12-07: a target farms its short veins on the last floor of
+    the vein zone (Virtual 19-24 -> 24); None for a zone without a range."""
+    rng = ore_map.zone_floors(zone) if zone else None
+    return rng[1] if rng else None
 
 
 def vein_short_zone():
@@ -134,6 +142,7 @@ def release(log=None, why=""):
     _unmet = None
     state.target_hold = ""
     state.target_floor = None
+    state.target_veins = ""
     state.target_saves_gems = False
 
 
@@ -438,6 +447,7 @@ def tick(screen, tap, sleep, log, cfg):
     name = cfg["name"]
     if bought(name) >= cfg["purchases"]:
         _vein_short.pop(name, None)
+        _vein_farm.pop(name, None)
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         return f"done ({name})"
@@ -475,7 +485,8 @@ def tick(screen, tap, sleep, log, cfg):
         if total is None:
             unread = [n for n in ("plenty", "transmuter") if n not in _charges]
             return f"waiting for bomb charges (not read yet: {', '.join(unread)})"
-        if total < cfg["min_charges"]:
+        if total < cfg["min_charges"] and name not in _vein_farm:
+            # (A target farming its veins needs no Plenty/Transmuter bank.)
             return f"waiting for bomb charges ({total}/{cfg['min_charges']})"
         _armed = True
         _last_check = 0.0
@@ -508,7 +519,17 @@ def tick(screen, tap, sleep, log, cfg):
             _vein_short[name] = cfg["veins"]
         else:
             _vein_short.pop(name, None)
-        if blocked:
+        # Owner 2026-12-07: short veins (the first cost, the step's `veins`
+        # zone) are farmed like a bar on the zone's last floor, Veinmorpher
+        # on auto-fire while it has the standard buffer. A short gem cost
+        # does not stop it (gems come meanwhile); gems alone still release.
+        vfloor = vein_farm_floor(cfg.get("veins")) if 0 in blocked else None
+        if vfloor is not None:
+            _vein_farm[name] = (str(cfg["veins"]), vfloor)
+            blocked = [i for i in blocked if i != 0]
+        else:
+            _vein_farm.pop(name, None)
+        if blocked and name not in _vein_farm:
             if getattr(state, "target_hold", ""):
                 log(f"[TARGET] {name}: a non-bar cost (veins/gems) is short -> waiting, prestige free")
             release(None)
@@ -518,7 +539,7 @@ def tick(screen, tap, sleep, log, cfg):
         _unmet = [c for i, c in enumerate(costs) if c and (i >= len(met) or met[i] is not True)]
         marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}" for c, m in zip(costs, met))
         log(f"[TARGET] {name}: {result}; costs {marks}")
-        if not _unmet and not row["lit"]:
+        if not _unmet and not row["lit"] and name not in _vein_farm:
             log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
     state.target_hold = name
     # A gem cost (the Gild) must not be spent by the lootbug Buy Checked.
@@ -527,6 +548,11 @@ def tick(screen, tap, sleep, log, cfg):
     # The best floor overall, not the best reached so far: holding the miner
     # on floor 40 must not keep it from ever reaching 42 (Cranium).
     floor = ore_map.best_floor(wanted)
+    veins = ""
+    if not _unmet and name in _vein_farm:
+        # Bars first (the Transmuter farms them fast), then the veins.
+        veins, floor = _vein_farm[name]
+        wanted = [f"{veins} veins"]
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
@@ -538,6 +564,7 @@ def tick(screen, tap, sleep, log, cfg):
         reached = floors._max_floor or 0
     if floor is None or reached < floor:
         state.target_floor = None
+        state.target_veins = ""
         return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
     if floor != _farm_floor or due:
         result = move_to(screen, tap, sleep, floor)
@@ -547,5 +574,7 @@ def tick(screen, tap, sleep, log, cfg):
             _farm_floor = floor
             state.target_floor = floor
             _set_saved("_farm_floor", floor)
+        state.target_veins = veins if state.target_floor == floor else ""
         return result
+    state.target_veins = veins
     return f"farming floor {floor} for {wanted}"

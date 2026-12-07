@@ -24,6 +24,15 @@ def buffered(count, on, buf):
     return count > 0 if on else count >= buf
 
 
+def vein_farm(count, applied, ex_range):
+    """Owner 2026-12-07: while a target farms its veins, the Veinmorpher on
+    auto-fire whenever it has the standard buffer (buffered); None while the
+    count is unknown (keep what is applied)."""
+    if count is None:
+        return None
+    return buffered(count, applied == "veinmorph", ex_range)
+
+
 def exp_min_floor(count, tiers, hyst, ex, ex_range):
     """Shallowest floor the Exp Bomb may fire on with `count` charges; `hyst`
     (while it fires) lowers each tier, the excess tier by `ex_range`."""
