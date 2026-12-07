@@ -50,6 +50,7 @@ def _crops_dir():
     return _CROPS if _CROPS is not None else Path(s.TEMP_DIR) / "targets"
 
 _CROPS_KEEP = 30
+MISSING_ROW_BACKOFF_S = 1800
 
 CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
 CLOSE_ROI = (405, 1471, 658, 1546)
@@ -524,7 +525,13 @@ def tick(screen, tap, sleep, log, cfg):
             # good check. Release and look again after check_every_s.
             release(log, f"{name}: page check failed ({result})")
             _armed = False
-            _blocked_until[name] = time.time() + cfg["check_every_s"]
+            wait = cfg["check_every_s"]
+            if result == "row not found on the page":
+                # 2026-12-07: in World 3 the Statues tab only says "Build
+                # World 3 Monument To Unlock"; the World 2 gild row cannot
+                # appear, so do not reopen Construct every few minutes.
+                wait = max(wait, MISSING_ROW_BACKOFF_S)
+            _blocked_until[name] = time.time() + wait
             return result
         met = row["met"]
         blocked = [i for i, c in enumerate(costs) if c is None and i < len(met) and met[i] is False]

@@ -221,6 +221,9 @@ class TargetFlowTest(unittest.TestCase):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, logs.append, self.CFG)
         check.assert_not_called()
         self.assertIn("next look in", r)
+        # World 3 hides the World 2 gild row: back off 30 min, not check_every_s.
+        left = targets._blocked_until[self.CFG["name"]] - __import__("time").time()
+        self.assertGreater(left, targets.MISSING_ROW_BACKOFF_S - 5)
 
     def test_non_bar_cost_short_releases(self):
         cfg = dict(self.CFG, costs=[None, "Lapis", "Quartz"], page="construct_research")

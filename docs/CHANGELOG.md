@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Gild 9: missing row in World 3 (diagnosis and back-off)
+
+- Watcher 21:00: after the owner's prestige during a pause (20:15-20:45),
+  "Gild Statue 9 (Enemite)" logged "row not found" every ~6 min. A new
+  full-page save (`temp/targets/missing_<name>.png`) showed the Statues tab
+  reading only "Build World 3 Monument To Unlock (Ob42)" (lava World 3
+  background, level 89, gems 373 after 2098 at 20:11). The World 2 gild row
+  cannot appear there, so the template is not at fault.
+- A missing row now backs off 30 min (`MISSING_ROW_BACKOFF_S`) instead of
+  `check_every_s`, so Construct is not reopened every few minutes. Behavior
+  otherwise unchanged (release, no prestige hold).
+- Verified: tests/test_targets.py (47 OK); live page image 21:02:57.
+  Unverified: whether the owner bought Gild 9 (gems dropped ~1725) and when
+  the World 2 statues show again.
+
 ### Valley in the star hunting range
 
 - Owner: add Valley to the accepted star hunting range. Local setting
