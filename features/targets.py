@@ -328,6 +328,18 @@ def _save_crop(name, img, cy, page):
         pass
 
 
+def _save_missing(name, img):
+    """The whole page when the row is missing (one file per target,
+    overwritten), so a moved or maxed row can be diagnosed from the log."""
+    try:
+        crops = _crops_dir()
+        crops.mkdir(parents=True, exist_ok=True)
+        slug = "".join(c if c.isalnum() else "_" for c in name)[:40]
+        cv2.imwrite(str(crops / f"missing_{slug}.png"), img)
+    except Exception:
+        pass
+
+
 def _close_page(screen, tap, sleep):
     """One close tap on a menu page (the shared X), then a re-check; never a
     tap on a screen ui_nav does not know."""
@@ -369,6 +381,7 @@ def check_page(screen, tap, sleep, log, cfg):
     try:
         row = read_row(img, tpl, page, cfg.get("label_dy", 0))
         if row is None:
+            _save_missing(name, img)
             return "row not found on the page", None, False
         _save_crop(name, img, row["cy"], page)
         if not row["lit"]:
