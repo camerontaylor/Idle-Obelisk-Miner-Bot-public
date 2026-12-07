@@ -328,6 +328,29 @@ class TargetFlowTest(unittest.TestCase):
             tick.assert_called_once()
         state.target_hold = ""
 
+    def test_statue_steps_wait_in_order_even_for_veins(self):
+        # The Statues page shows only the next gild: a later gild step must not
+        # buy it under its own name while the earlier one waits for veins.
+        g6 = {"type": "target_upgrade", "name": "g6", "page": "construct_statues", "row_template": "x", "purchases": 1}
+        g7 = {"type": "target_upgrade", "name": "g7", "page": "construct_statues", "row_template": "x", "purchases": 1}
+        wf = {"steps": [g6, g7]}
+        targets._blocked_until["g6"] = __import__("time").time() + 300
+        with mock.patch.object(targets, "tick", return_value="ticked") as tick:
+            workflows._step_target_upgrade(g7, wf)
+            tick.assert_not_called()
+            targets._add_bought("g6")
+            workflows._step_target_upgrade(g7, wf)
+            tick.assert_called_once()
+        targets._blocked_until.clear()
+
+    def test_gild_queue_bars_have_farm_floors(self):
+        from config import config_workflows as cfg_wf
+        gilds = [s for s in cfg_wf.WORKFLOWS["target_upgrade"]["steps"] if s["name"].startswith("Gild Statue ")]
+        self.assertGreaterEqual(len(gilds), 4)
+        for st in gilds:
+            bars = [c for c in targets.parse_costs(st["costs"]) if c]
+            self.assertIsNotNone(ore_map.best_floor(bars), st["name"])
+
     def test_bomb_count_condition(self):
         mine = _img("mine_bombs_1029.png")                       # panel open: Basic 169, Chain 82
         with mock.patch.object(workflows, "get_screen", return_value=(mine, None, None)):

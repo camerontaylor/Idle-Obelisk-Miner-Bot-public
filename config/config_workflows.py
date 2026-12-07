@@ -502,6 +502,27 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Unlock Beach Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_beach_veins_tpl', 'veins': 'Deepsea',
              'costs': '-,Sandcasium,Clamite', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-07: a targeted build for the current and future statue
+            # gilds. Gild 5 was bought 2026-12-07 07:4x; Gilds 6-9 follow the wiki
+            # Construct "Gilded Statue Costs" order (rows 3 and 5 matched the game):
+            # 6 Atomic veins 19.66k + Radion-73 1.82b + 1700 gems; 7 Stone 25.55k +
+            # Copper 2.63b + 1800; 8 Virtual 33.22k + VR-Tin 3.82b + 1900; 9 Atomic
+            # 43.19k + Enemite 5.54b + 2000. Each cost box is read by colour, so a
+            # wrong bar name only picks the wrong farm floor. Statue steps queue in
+            # order even while one waits for veins/gems (the page shows one gild).
+            # A gild bought by hand shifts the names by one: add it to targets.json.
+            {'type': 'target_upgrade', 'name': 'Gild Statue 6 (Radion-73)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Atomic',
+             'costs': '-,Radion-73,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Gild Statue 7 (Copper)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Stone',
+             'costs': '-,Copper,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Gild Statue 8 (VR-Tin)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Virtual',
+             'costs': '-,VR-Tin,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            {'type': 'target_upgrade', 'name': 'Gild Statue 9 (Enemite)', 'page': 'construct_statues',
+             'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Atomic',
+             'costs': '-,Enemite,-', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
         ],
     },
     'catch_stars': {

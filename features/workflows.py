@@ -1256,7 +1256,11 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
                 owant = int(other.get("purchases") or 1)
             except (TypeError, ValueError):
                 owant = 1
-            if targets.bought(oname) < owant and not targets.waiting_nonbar(oname):
+            # The Statues page shows only the next gild, so a later gild step
+            # would see (and buy) this one's costs under its own name: statue
+            # steps wait in order even while an earlier one waits for veins/gems.
+            same_page = cfg["page"] == "construct_statues" and other.get("page") == "construct_statues"
+            if targets.bought(oname) < owant and (same_page or not targets.waiting_nonbar(oname)):
                 _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {oname}", wf)
                 return True
     screen, tap_, sleep = _game_io()

@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Targeted upgrade queue: statue Gilds 6-9
+
+- Owner asked for a targeted build for the current and future statue gilds.
+  Every queued target was bought (Gild 5 on 2026-12-07 ~07:48), so nothing
+  aimed at the next gild.
+- Added four `target_upgrade` steps from the wiki "Gilded Statue Costs" table
+  (rows 3 and 5 matched the game): Gild 6 Atomic veins 19.66k + Radion-73
+  1.82b (floor 41) + 1700 gems; Gild 7 Stone 25.55k + Copper 2.63b (floor 3) +
+  1800; Gild 8 Virtual 33.22k + VR-Tin 3.82b (floor 19) + 1900; Gild 9 Atomic
+  43.19k + Enemite 5.54b (floor 37) + 2000. `veins` sets the star-floor zone
+  preference while the veins are short (Stone has no known range).
+- Statue steps now queue strictly in order, even while an earlier one waits
+  for veins or gems: the Statues page shows only the next gild, so a later
+  step could have farmed the wrong bar and bought the earlier gild under its
+  own name (`features/workflows.py` `_step_target_upgrade`).
+- Verified: tests/test_targets.py (new: statue queue order, every gild bar
+  has a farm floor), test_workflow*.py.
+- Unverified: costs of Gilds 6-9 in game (wiki only); a gild bought by hand
+  shifts the step names by one (add it to `temp/targets.json`). While
+  STAR_PREFER_ZONE is set (beach) it overrides the gild's vein preference.
+
 ### Grainbow runs put the Veinmorpher back on auto-fire
 
 - Owner asked why floor delving made no progress overnight. In the
