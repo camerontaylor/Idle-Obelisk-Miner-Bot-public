@@ -87,7 +87,11 @@ FILE_LOG_PATH = "bot.log"
 # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
 # the Exp Bomb fires on any floor from the excess count (tier excess:1); 2026-12-05: during a
 # contract floor hold they replace Mega / Infinity.
-_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:38,300:19,excess:1', 'resource_bombs': True,
+# Owner 2026-12-07 (back to prestige runs, Grainbow off): Exp charges recharge ~8/min and
+# auto-fire burns ~48/min, so Exp only needs ~17% of the time to stay off the cap; spend it on
+# the deepest floors (XP per charge grows with the floor): any stock from 48 (the progression
+# climb floor), the excess from 38. Was 0:38,300:19,excess:1 (the excess fired on any floor).
+_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:48,excess:38', 'resource_bombs': True,
                   'resource_min': 'excess'}
 
 
@@ -392,7 +396,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 38 (from 19 with 300+ charges, anywhere with 900+) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 48 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,

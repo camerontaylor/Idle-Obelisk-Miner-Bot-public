@@ -12,6 +12,43 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Back to prestige runs: auto-prestige on, Grainbow off, Exp on deep floors
+
+- Owner ~21:10: the last statue gild let the account clear an obelisk; that
+  is the limit of current progression, so back to prestiging (veins and
+  stars collected along the way). Exp bombs matter again; neither Exp nor
+  the Veinmorpher may be wasted. Owner ~21:25: turn off the Grainbow pause
+  strategy for prestige farming (resources are not a priority, it slows
+  progression).
+- Found: the Exp Bomb sat at the shared bomb cap (1934, with Mega and
+  Infinity) since ~2026-12-05, so its whole recharge was lost. Cause: on
+  floors <= BOMB_GRAINBOW_MAX_FLOOR (60) Grainbow hunting allowed only the
+  Transmuter, and the Exp allowance (STAR_EXP_MIN_FLOOR) was 0 locally;
+  floors >= 60 are Mega/Infinity floors. Measured from metrics.csv: Exp
+  recharges ~8/min (12-03/04, below the cap), auto-fire nets ~-40/min, so
+  Exp needs ~17% of the time on auto-fire to stay off the cap.
+- `exp_autofire` default `exp_floor_tiers` 0:38,300:19,excess:1 ->
+  0:48,excess:38 (any stock from floor 48, the progression climb floor; the
+  excess from 38): the bank is spent on deep floors, where XP per charge is
+  highest. The Veinmorpher keeps precedence on its vein floors (unchanged).
+- Data collection: each level scan now also writes `xp_floor` (the floor,
+  "" when unknown/stale) and each panel read `bombs.veinmorph` to
+  temp/metrics.csv. New read-only `tools/xp_rates.py`: levels/min and XP/min
+  per (level band, floor, auto-fire bomb), and `--runs` (time to each level
+  mark per run). Old data is not comparable (XP/min on floor 39 rose 2.8e11
+  -> 1e12 -> 4e13 over 12-03..12-07), so calibration needs fresh runs.
+- Live actions (not in git): auto_prestige switched on (dashboard command
+  wf_auto:auto_prestige); grainbow_fire switched off (wf_auto:grainbow_fire;
+  with it off, hunting is False and the floor manager sets the drone pause
+  mode off, so neither rainbow detector queues Grainbow); temp/targets.json
+  "Gild Statue 9 (Enemite)": 1 (owner bought it; backup .bak-gild9).
+- Verified: test_autoplay, test_arbiter, test_arbiter_cutover,
+  test_veinmorph, test_config_safety, test_targets, node tests (46).
+  Pre-existing failure, unrelated: test_watch_display
+  test_check_steps_report_hits (KeyError 'last_hit', also without these
+  changes). Unverified: XP per Exp charge by floor, the best prestige floor
+  and level now; FLOOR_PRIORITY is "progression" (owner, ~20:45).
+
 ### Gild 9: missing row in World 3 (diagnosis and back-off)
 
 - Watcher 21:00: after the owner's prestige during a pause (20:15-20:45),
