@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-07
 
+### Valley in the star hunting range
+
+- Owner: add Valley to the accepted star hunting range. Local setting
+  STAR_MAX_FLOOR 54 -> 60 (Valley 55-60; backup
+  `config/user_settings.json.bak-20261207-valley`). This also lets the
+  Veinmorpher fire on Valley floors (its rule uses STAR_MAX_FLOOR).
+- Code: `ore_map.VEIN_ZONES` gains "valley" (55, 60); STAR_PREFER_ZONE
+  choices and the workflow `veins` choices (validation + editor) gain Valley,
+  plus Stone and Magma for the `veins` field. Fixes the workflow validation
+  of the built-in defaults, broken since the Gild 7 step (`veins: 'Stone'`,
+  test_config_safety).
+- Verified: test_config_safety, test_targets, test_veinmorph, test_ore*,
+  node tests.
+
 ### Targeted upgrades farm their short veins (Veinmorpher with the buffer)
 
 - Owner: let the targeted build harvest the veins it needs, Veinmorpher on

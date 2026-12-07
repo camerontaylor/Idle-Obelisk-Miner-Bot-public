@@ -183,7 +183,7 @@ SETTINGS = (
     # Owner 2026-12-06: star floors only up to the last zone with unlocked veins.
     Setting("STAR_MAX_FLOOR", "floors", 0, "int",
             hint='0: no limit. Otherwise star floors deeper than this are ignored when picking a star floor '
-                 '(48: Deepsea, the last zone with unlocked veins until the Beach unlock)',
+                 '(48: Deepsea, 54: Beach, 60: Valley (owner 2026-12-07))',
             min=0, max=1000),
     # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
     # hunting or not) from this floor; raise it as deeper floors become the norm.
@@ -196,7 +196,7 @@ SETTINGS = (
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it), else the deepest; auto: the '
                  'workflow default (Virtual 19-24) or the zone a waiting gild is short of',
-            choices=("auto", "virtual", "space", "cloud", "atomic", "deepsea", "beach")),
+            choices=("auto", "virtual", "space", "cloud", "atomic", "deepsea", "beach", "valley")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",

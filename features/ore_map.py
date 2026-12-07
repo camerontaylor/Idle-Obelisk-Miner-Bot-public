@@ -38,7 +38,7 @@ LAST_FLOOR = 72
 # verified and their floors have no zodiac signs worth parking on (>= 19).
 VEIN_ZONES = {
     "virtual": (19, 24), "space": (25, 30), "cloud": (31, 36), "atomic": (37, 42),
-    "deepsea": (43, 48), "beach": (49, 54),
+    "deepsea": (43, 48), "beach": (49, 54), "valley": (55, 60),
 }
 
 

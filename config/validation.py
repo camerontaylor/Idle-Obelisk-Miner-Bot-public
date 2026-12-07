@@ -395,7 +395,7 @@ STEPS = {
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
-                       "veins": optional(choice("", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach"))},
+                       "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley"))},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
