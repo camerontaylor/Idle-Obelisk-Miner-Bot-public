@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Bomb rotation: Chain after D20
+
+- Owner 2026-12-08: Chain moves from the first step of `bomb_rotation_fire` to right after the
+  `bomb_gem_chain` helper (Battery, Gem, Cherry, Battery, D20), so the Battery always goes first and
+  spends any free Cherry charges. Chain was first since 2026-12-06 because runs that yielded to
+  Grainbow restarted from the top; Grainbow is off for prestige runs.
+- Condition unchanged (above the excess count, `"excess"`); Basic, Mega and Infinity still follow
+  with `BOMB_EXCESS_CLEAR`.
+- Verified: new test `test_chain_fires_after_the_gem_chain`; test_autoplay, test_drone_pause and
+  test_workflow_engine pass. No local `user_workflows.json` override exists, so the built-in order is live
+  after the restart. Not yet seen in the game log.
+
 ### Veinmorpher preference Cloud (Beach star unlocked)
 
 - Owner ~14:50: the Beach upgrade is done; Veinmorpher priority back to

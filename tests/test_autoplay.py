@@ -591,6 +591,18 @@ class BombFireModeTest(unittest.TestCase):
         self.assertIn("bomb_fire_mode_all", [s.get("target") for s in cherry[1]["else_steps"]])
 
 
+    def test_chain_fires_after_the_gem_chain(self):
+        # Owner 2026-12-08: Battery first spends any free Cherry charges,
+        # Chain comes after D20.
+        from config import config_workflows as cw
+        steps = cw.WORKFLOWS["bomb_rotation_fire"]["steps"]
+        gem = next(i for i, s in enumerate(steps) if s.get("target") == "bomb_gem_chain")
+        chain = next(i for i, s in enumerate(steps) if s["type"] == "if"
+                     and s["branches"][0]["condition"].get("bomb") == "chain")
+        self.assertLess(gem, chain)
+        gem_steps = cw.WORKFLOWS["bomb_gem_chain"]["steps"]
+        self.assertEqual(gem_steps[0]["bombs"].split(",")[0], "battery")
+
 class LitButtonsTest(unittest.TestCase):
     def test_only_the_affordable_artifact_upgrade_is_lit(self):
         img = cv2.imread(str(DATA / "prestige/prestige_artifacts_one_lit.png"))
