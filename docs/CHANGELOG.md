@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Veinmorpher target: Deepsea (local config)
+
+- Owner 2026-12-09: move the vein bomb (Veinmorpher) target to the Deepsea veins.
+- Local `config/user_settings.json` "floors": `STAR_PREFER_ZONE` cloud -> **deepsea** (star floors 43-48
+  first), `VEINMORPH_MIN_FLOOR` 31 -> **43** (no Veinmorpher auto-fire above Deepsea). Backup
+  `user_settings.json.bak-20261209-deepsea`. Applied with a restart after the next prestige.
+- Unverified live: the first parking on a Deepsea star floor (`prefer 43-48: STAR_PREFER_ZONE deepsea`).
+
 ### Prestige: more tries for the main-menu tap
 
 - Watcher 02:00: the prestige failed its first attempt on 3 runs in a row (00:08, 00:47, 01:38; also
