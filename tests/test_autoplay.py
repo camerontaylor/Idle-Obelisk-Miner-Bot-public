@@ -1332,7 +1332,7 @@ class StarFloorModeTest(unittest.TestCase):
 
     def found(self, gray, tpl, roi, thr):
         from features import floors
-        if tpl == floors.AUTOCATCH:
+        if tpl == floors.STAR_BUFF:
             return {"found": self.buff}
         return {"found": tpl == floors.PANEL_TITLE}
 
@@ -1363,20 +1363,69 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertTrue(state.star_floor_active)
         self.assertFalse(floors.final_stretch())               # climb resumes after the buff
 
-    def test_prestige_run_climb_ignores_the_buff(self):
-        """Owner 2026-12-07: auto_prestige on -> the progression climb is not parked by Auto-catch."""
+    def test_prestige_run_star_buff_parks_the_climb(self):
+        """Owner 2026-12-08: in prestige runs the star generation buff parks the
+        climb on the deepest star floor (>= 19) until it ends; without it the
+        climb goes on."""
         from features import floors
         floors._max_floor = 30
         with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=54), \
                 mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
-            self.assertIn("climbing on (prestige run)", self.run_once())
+            self.buff = False
+            self.assertEqual(self.run_once(), "climbing (prestige run)")
             self.assertEqual(self.taps, [])
-            self.assertIn("moved to floor 29", self.run_once(mode="buff_only"))   # other modes unchanged
+            self.buff = True
+            self.assertEqual(self.run_once(), "moved to floor 29")
+            self.assertTrue(state.star_floor_active)
+            self.assertFalse(floors.final_stretch())
+            self.on_sign = True
+            self.taps.clear()
+            self.assertEqual(self.run_once(), "star buff: on a star floor")
+            self.assertEqual(self.taps, [])
+            self.buff = False
+            self.assertIn("staying", self.run_once())              # one miss: a banner
+            self.assertTrue(state.star_floor_active)
+            self.assertEqual(self.run_once(), "climbing (prestige run)")   # second miss: ended
+            self.assertFalse(state.star_floor_active)
+
+    def test_prestige_run_star_buff_beats_the_hold_then_returns(self):
+        from features import floors, detect_floor
+        floors._max_floor = 54
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=54), \
+                mock.patch.object(floors, "_open_panel", return_value=np.zeros((1600, 900, 3), np.uint8)), \
+                mock.patch.object(floors, "sign_floors", return_value=[9, 22, 33]), \
+                mock.patch.object(detect_floor, "known_floor", return_value=54):
+            self.buff = False
+            self.assertEqual(self.run_once(), "moved to floor 54")
+            self.assertEqual(self.run_once(), "holding floor 54")
+            self.buff = True
+            self.assertEqual(self.run_once(), "moved to floor 33")
+            self.assertTrue(state.star_floor_active)
+            self.buff = False
+            self.run_once()
+            with mock.patch.object(detect_floor, "known_floor", return_value=33):
+                self.assertEqual(self.run_once(), "moved to floor 54")   # buff over: back to the hold
+            self.assertTrue(floors.final_stretch())
+        state.star_floor_active = False
+
+    def test_star_buff_template_on_real_frames(self):
+        """2026-12-08 frames: the telescope "2x" buff row (0:21 left) and a frame without it."""
+        from features import floors
+        self.patches[2].stop()                                    # real _found
+        try:
+            for name, want in (("star_gen_buff_active.png", True), ("no_star_gen_buff.png", False)):
+                gray = cv2.cvtColor(cv2.imread(str(DATA / "hud" / name)), cv2.COLOR_BGR2GRAY)
+                self.assertEqual(floors.star_buff(gray), want, name)
+        finally:
+            self.patches[2].start()
 
     def test_prestige_run_holds_the_climb_floor(self):
         """Owner 2026-12-08: prestige runs hold the climb floor (48) instead of following stars."""
         from features import floors, detect_floor
         floors._max_floor = 48
+        self.buff = False                                         # the star buff would park first
         wf = {"auto_prestige": {"enabled": True}}
         with mock.patch.object(state, "workflows", wf, create=True), \
                 mock.patch.object(floors, "climb_floor", return_value=48), \
@@ -1410,7 +1459,7 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertEqual(rec.call_args[0][0], "world1_reached_min")   # floor 42 reached is enough
         self.buff = False
         # owner 2026-12-05: progression climbs to STAR_CHASE_FROM_FLOOR (48), the first World 2 range
-        self.assertEqual(self.run_once(), "no Auto-catch buff")
+        self.assertEqual(self.run_once(), "no star buff")
         self.assertEqual(self.taps, [])
         with mock.patch.object(floors, "panel_max_floor", return_value=48):
             floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
@@ -1458,7 +1507,7 @@ class StarFloorModeTest(unittest.TestCase):
         floors._world1_done = True
         floors._max_floor = 60
         self.buff = False
-        self.assertEqual(self.run_once(mode="buff_only"), "no Auto-catch buff")
+        self.assertEqual(self.run_once(mode="buff_only"), "no star buff")
         self.assertEqual(self.taps, [])                            # floor left to Auto and contracts
         self.buff = True
         self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")

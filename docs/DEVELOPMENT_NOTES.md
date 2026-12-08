@@ -682,6 +682,12 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 
 ### Stars on the mine (2026-12-03 frames in `tests/data/catcher/`)
 
+- Star buffs in the HUD buff column (2026-12-08, frame `tests/data/hud/star_gen_buff_active.png`):
+  the **star generation buff** is a brown telescope with a "2x" badge (template
+  `images/workflows/hud/star_gen_buff_tpl.png`, top part only so a 3x badge still matches); the
+  **Auto-catch buff** is a gold star. Owner: Founder packs give both, and Auto-catch lasts longer
+  (frame: generation 0:21 left, Auto-catch 4:21). The zodiac-floor telescope box sits above the buff
+  column (y 480-620), so the buff search starts at y 600.
 - Super star look (owner photo 2026-12-06 06:08, saved sets 2026-12-04 12:04
   and 2026-12-05 21:37): a large pale blue star (HSV ~(102, 80, 240)), violet
   rim (hue 118-128, sat 120+), small sparkle trail, ~140 px, 100-250 px/s.

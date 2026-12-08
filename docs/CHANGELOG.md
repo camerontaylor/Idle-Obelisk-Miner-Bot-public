@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Star chasing follows the star generation buff; it beats the climb, the hold and delving
+
+- Owner 2026-12-08: base star chasing on the increased star generation buff (telescope icon), not
+  Auto-catch, and let that buff take precedence over delving. Founder packs give both buffs and
+  Auto-catch lasts longer, so Auto-catch kept the miner parked after the extra stars had stopped.
+- `features/floors.py`: new `star_buff()` (template `images/workflows/hud/star_gen_buff_tpl.png`,
+  ROI (0,600,150,1000), threshold 0.8; buff frames incl. menu-dimmed ones score 0.83-1.0, 3700+
+  incident/debug frames without it <= 0.6). All buff rules in `manage_star_floor` use it.
+  In prestige runs (progression mode) `_star_buff_park` now parks on the deepest star floor reached
+  (>= 19, preferred zone first) while the buff runs, ahead of the climb and the hold on
+  STAR_CHASE_FROM_FLOOR; two checks without the buff end it (`[FLOORS] star buff ended -> back to the
+  climb / hold floor`), then the hold moves back or floor Auto resumes the climb. The star-floor hold
+  also blocks Deep Delve jumps (`delve_active` needs a free floor).
+- Verified: new tests (climb parks and resumes, hold left and regained, template on the two real
+  frames); test_autoplay, test_arbiter, test_arbiter_cutover, test_targets, the floor/star/vein test
+  files and test_workflow_engine pass. Live: not yet seen with the buff.
+
 ### Sandcasium done: back to hold 54, prestige at 149
 
 - Owner 2026-12-08 ~17:10: "Finished sand" (it was Challenge 46, "Mine 5.00e6 Sandcasium Ore",

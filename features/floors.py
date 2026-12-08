@@ -15,7 +15,8 @@ Auto-fire bomb (owner policy 2026-12-03, third version)
     while auto-fire is off (red Auto); slot icons are dimmed while off.
 
 Star floors
-    While the Auto-catch buff (star icon in the left buff column) runs, move
+    While the star generation buff (telescope "2x" in the left buff column;
+    the Auto-catch buff until 2026-12-08) runs, move
     to a World 1 floor with a zodiac sign (teal icon beside the floor in the
     floor panel) and stay: the buff catches the falling sign stars. The floor
     Auto guard is suspended meanwhile (`state.star_floor_active`, and only
@@ -56,7 +57,15 @@ HUD_DOWN = "workflows/hud/floor_down_arrow_tpl.png"      # only while a deeper f
 HUD_ROI = (760, 640, 900, 900)
 TELESCOPE = "workflows/hud/star_floor_telescope_tpl.png"  # HUD box on a zodiac floor
 TELESCOPE_ROI = (0, 480, 140, 620)
-AUTOCATCH = "workflows/hud/autocatch_buff_tpl.png"
+AUTOCATCH = "workflows/hud/autocatch_buff_tpl.png"  # no longer used for parking (2026-12-08)
+# Owner 2026-12-08: star chasing follows the star generation buff (telescope
+# "2x" in the buff column), not Auto-catch; Founder packs give both and
+# Auto-catch lasts longer. Threshold 0.8: buff frames (also dimmed by a menu)
+# score 0.83-1.0, 3700+ frames without it <= 0.6. The ROI starts below the
+# zodiac-floor telescope box (TELESCOPE_ROI).
+STAR_BUFF = "workflows/hud/star_gen_buff_tpl.png"
+STAR_BUFF_ROI = (0, 600, 150, 1000)
+STAR_BUFF_THR = 0.8
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
 PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
@@ -123,6 +132,7 @@ _max_floor = None      # deepest floor reached in this run (floor panel)
 _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
 _buff_misses = 0
+_buff_parked = False   # parked on a star floor for the star buff in a prestige run
 _world1_done = False   # World 1 cleared in this run
 WORLD1_LAST = 42
 # Floor priority modes (owner 2026-12-05, settings FLOOR_PRIORITY): the
@@ -209,8 +219,9 @@ SIGN_RECHECK_S = 600.0
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
-    global _parked_floor, _sign_looked, _tele_misses, _climb_logged
+    global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
     _applied = None
+    _buff_parked = False
     _max_floor = None
     _floor_checked = 0.0
     _world1_done = False
@@ -1415,11 +1426,59 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     return f"moved to floor {target}", target
 
 
+def star_buff(gray):
+    """The star generation buff shows in the HUD buff column."""
+    return _found(gray, STAR_BUFF, STAR_BUFF_ROI, STAR_BUFF_THR)["found"]
+
+
+def _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer):
+    """Prestige runs (owner 2026-12-08): while the star generation buff runs,
+    park on the deepest star floor reached (>= min_sign_floor, `prefer` zone
+    first), ahead of the climb, the climb-floor hold and Deep Delve jumps.
+    Two checks without the buff end it. Returns a result, or None to let the
+    climb / hold rules run."""
+    global _buff_misses, _buff_parked, _parked_final, _sign_checked_floor, _tele_misses
+    if star_buff(gray):
+        _buff_misses = 0
+    else:
+        _buff_misses += 1
+        if not _buff_parked:
+            return None
+        if _buff_misses < 2:   # a notice banner can hide the buff column
+            return "star buff not seen once; staying on the star floor"
+        _buff_parked = False
+        _parked_final = False
+        state.star_floor_active = False
+        log("[FLOORS] star buff ended -> back to the climb / hold floor")
+        return None
+    active = getattr(state, "star_floor_active", False)
+    _tele_misses = 0 if on_sign else _tele_misses + 1
+    if _buff_parked and active and (on_sign or _tele_misses < 2):
+        return "star buff: on a star floor"
+    if _max_floor is None or _max_floor < min_sign_floor:
+        return None
+    if not _buff_parked and _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
+        return None   # no star floor deep enough on the last look
+    result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor,
+                                           "star buff active (prestige run)", prefer=prefer)
+    if target is None:
+        _sign_checked_floor = _max_floor
+        if _buff_parked:
+            _buff_parked = False
+            state.star_floor_active = False
+        return None
+    _buff_parked = True
+    _parked_final = False
+    _tele_misses = 0
+    state.star_floor_active = True
+    return result
+
+
 def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=MIN_SIGN_FLOOR, prefer=None):
     """One check; returns a short result.
 
     Mode "after_world1" (owner, 2026-12-03):
-      - climb: while the Auto-catch buff runs, park on the deepest star floor
+      - climb: while the star generation buff runs (Auto-catch until 2026-12-08), park on the deepest star floor
         reached so far if it is at least `min_sign_floor` (19), until the
         buff ends (floor Auto then resumes the climb);
       - once floor 42 is reached: follow the deepest World 1 star floor for
@@ -1428,7 +1487,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         between floors) and look for a deeper one every SIGN_RECHECK_S.
     Mode "buff_only" (owner, 2026-12-04, for progression): the climb rule
     for the whole run: park on the deepest star floor >= `min_sign_floor`
-    only while the Auto-catch buff runs; without the buff the floor is free
+    only while the star generation buff runs; without the buff the floor is free
     for floor Auto and the contract floor jumps.
     Mode "immediate": park on the deepest sign floor while the buff runs.
     Owner 2026-12-05 (settings FLOOR_PRIORITY): "after_world1" waits for
@@ -1458,6 +1517,12 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
     following = mode == "always" or (mode == "after_world1" and climb_done())
+    if mode == "after_world1" and prestige_runs():
+        parked = _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer)
+        if parked is not None:
+            return parked
+        if not following:
+            return "climbing (prestige run)"
     if following and mode == "after_world1" and prestige_runs():
         result, target = _hold_floor(screen, tap, sleep, log, climb_floor())
         if target is not None:
@@ -1480,37 +1545,31 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _parked_final = True
             _tele_misses = 0
         return result
-    buff = _found(gray, AUTOCATCH, AUTOCATCH_ROI, 0.74)["found"]
+    buff = star_buff(gray)
     if not buff:
         _buff_misses += 1
         # A notice banner can hide the buff column for a moment: two misses.
         if active and _buff_misses >= 2:
             state.star_floor_active = False
-            log("[FLOORS] Auto-catch ended -> leaving the star floor to the floor Auto guard")
+            log("[FLOORS] star buff ended -> leaving the star floor to the floor Auto guard")
             return "buff ended"
-        return "no Auto-catch buff"
+        return "no star buff"
     _buff_misses = 0
     if active and on_sign:
         return "on a star floor"
     climbing = mode in ("after_world1", "buff_only")
     if on_sign and not climbing:
         state.star_floor_active = True
-        log("[FLOORS] Auto-catch running on a star floor -> staying")
+        log("[FLOORS] star buff running on a star floor -> staying")
         return "on a star floor"
-    if climbing and mode == "after_world1" and prestige_runs():
-        # Owner 2026-12-07 (prestige runs; stars "as we go", progression first):
-        # 21:06 / 22:01 the buff parked the climb on star floor 22 / 27 until
-        # the stall rule prestiged (level 118 after 20 min). The climb goes on;
-        # star floors are followed from the climb floor (STAR_CHASE_FROM_FLOOR).
-        return "Auto-catch running; climbing on (prestige run)"
     if climbing:
         # Passing a low star floor on the climb must not lock the miner there.
         if _max_floor is None or _max_floor < min_sign_floor:
-            return f"Auto-catch running; no floor >= {min_sign_floor} reached yet"
+            return f"star buff running; no floor >= {min_sign_floor} reached yet"
         if _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
-            return f"Auto-catch running; no star floor >= {min_sign_floor} reached yet"
+            return f"star buff running; no star floor >= {min_sign_floor} reached yet"
     result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor if climbing else 1,
-                                           "Auto-catch active" + (" (climb)" if climbing else ""), prefer=prefer)
+                                           "star buff active" + (" (climb)" if climbing else ""), prefer=prefer)
     if target is None:
         if climbing:
             _sign_checked_floor = _max_floor
