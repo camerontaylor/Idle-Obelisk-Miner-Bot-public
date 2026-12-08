@@ -1884,6 +1884,13 @@ def _cond_target_farming_w2(cond, kind, ctx):
     return (getattr(state, "target_floor", None) or 0) > 42, False
 
 
+@condition("upgrades_buy_on", "upgrades_buy_off")
+def _cond_upgrades_buy(cond, kind, ctx):
+    # settings CRAFT_BUY_UPGRADES (owner 2026-12-08): the Buy part of Craft + Buy.
+    on = bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
+    return (on if kind == "upgrades_buy_on" else not on), False
+
+
 @condition("delve_on")
 def _cond_delve_on(cond, kind, ctx):
     # Deep Delve on and Plenty/Transmuter past the excess count (hysteresis

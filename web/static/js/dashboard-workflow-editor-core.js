@@ -332,6 +332,8 @@ const CONDITION_KINDS = [
   {value:'target_farming',       label:'Farming a target floor (bars saved)'},
   {value:'target_farming_w2',    label:'Farming a target floor in World 2+'},
   {value:'bomb_count_gt',        label:'Bomb charges > value (panel open)'},
+  {value:'upgrades_buy_on',      label:'Upgrade buying on (settings CRAFT_BUY_UPGRADES)'},
+  {value:'upgrades_buy_off',     label:'Upgrade buying off (settings CRAFT_BUY_UPGRADES)'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
   {value:'delve_active',         label:'Deep Delve on, Plenty/Transmuter past the excess count, no floor hold'},
   {value:'delve_on',             label:'Deep Delve on, Plenty/Transmuter past the excess count'},

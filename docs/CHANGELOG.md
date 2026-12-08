@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Setting CRAFT_BUY_UPGRADES: Craft + Buy without the Buy (off for a challenge)
+
+- Owner 2026-12-08: a setting to switch off the Buy part of "Craft All + Buy All", off for now
+  (upcoming challenge). New setting `CRAFT_BUY_UPGRADES` (WebUI section "Floor priority", default on)
+  and workflow condition `upgrades_buy_on` / `upgrades_buy_off`. `craft_and_buy` keeps Craft All;
+  opening the Upgrades page, Buy All (or the pickaxe taps while a target farms World 2) and the
+  pickaxe level read now sit in an `if upgrades_buy_on` branch.
+- Not touched: Smart Craft's own upgrade buying (`SMART_CRAFT_BUY_UPGRADES`; Smart Craft is off
+  locally), the Contracts page (`contracts_buy`), the prestige PP upgrades and targeted upgrades.
+- Local config: `config/user_settings.json` `floors.CRAFT_BUY_UPGRADES` = false (backup
+  `config/user_settings.json.bak-20261208-craftbuy`).
+- Verified: CraftBuySettingTest; test_autoplay, test_registry, test_workflow_engine,
+  test_verified_taps, test_workflow_safety and all dashboard JS tests pass; workflow definitions load.
+  Live: see the restart check below this entry's commit.
+
 ### Prestige switches floor Auto on first
 
 - Owner 2026-12-08: the `prestige` helper now starts (after closing a leftover menu) with a new step

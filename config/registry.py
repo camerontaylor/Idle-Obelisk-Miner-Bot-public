@@ -183,6 +183,10 @@ SETTINGS = (
                  'level is reached (30 min without a level-up still prestiges). Pick it with '
                  'tools/prestige_target.py',
             min=0, max=999),
+    Setting("CRAFT_BUY_UPGRADES", "floors", True, "bool",
+            hint='on (default): "Craft All + Buy All" also opens the Upgrades page and buys (Buy All, or the '
+                 'pickaxe while a target farms World 2). Off: it only crafts (owner 2026-12-08: off for a '
+                 'challenge run)'),
     Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

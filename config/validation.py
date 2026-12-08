@@ -418,7 +418,7 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
     "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2",
-    "floor_free", "delve_on", "delve_active", "bomb_count_gt")
+    "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH

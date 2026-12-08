@@ -676,6 +676,29 @@ class FloorAutoStepTest(unittest.TestCase):
                               if st.get("note") == "open the main menu"][0])
         self.assertLess(types.index("floor_auto"), types.index("mark_prestige"))
 
+
+class CraftBuySettingTest(unittest.TestCase):
+    """Owner 2026-12-08: settings CRAFT_BUY_UPGRADES switches the Buy part of
+    Craft + Buy off (challenge run); crafting still runs."""
+
+    def test_buy_part_is_gated_by_the_setting(self):
+        from config import config_workflows as cw
+        steps = cw.WORKFLOWS["craft_and_buy"]["steps"]
+        gate = [st for st in steps if st["type"] == "if"
+                and st["branches"][0]["condition"]["kind"] == "upgrades_buy_on"]
+        self.assertEqual(len(gate), 1)
+        inner = str(gate[0]["branches"][0]["steps"])
+        self.assertIn("buy_all_tpl", inner)
+        self.assertIn("upgrades_tpl", inner)
+        self.assertNotIn("buy_all_tpl", str([st for st in steps if st is not gate[0]]))
+        self.assertIn("craft_all_tpl", str(steps))
+
+    def test_condition_follows_the_setting(self):
+        for value in (True, False):
+            with patch.object(workflows.s, "CRAFT_BUY_UPGRADES", value, create=True):
+                self.assertEqual(workflows._cond_upgrades_buy({}, "upgrades_buy_on", None)[0], value)
+                self.assertEqual(workflows._cond_upgrades_buy({}, "upgrades_buy_off", None)[0], not value)
+
 class BuyRowsTest(unittest.TestCase):
     """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
     C = "menu/this_prestige/contracts/"

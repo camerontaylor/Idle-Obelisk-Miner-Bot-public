@@ -136,7 +136,7 @@ WORKFLOWS = {
     # Steps shared by these workflows: close a menu left open by an earlier
     # abort, open the main menu, and close the page again at the end.
     'craft_and_buy': {
-        'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps)',
+        'description': 'Craft All on the Craft page, then Buy All on the Upgrades page (each armed and confirmed with two taps); the Buy part only with settings CRAFT_BUY_UPGRADES on',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 300,
@@ -153,23 +153,27 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
-            _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
-                       'Upgrades tile'),
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'farming a World 2 floor for a targeted upgrade saves its bars: pickaxe only; World 1 farming and the climb keep Buy All (owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
-             'branches': [{'condition': {'kind': 'target_farming_w2'}, 'steps': [
-                 {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
-                  'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
-                  'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
-                 {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
-                  'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
-             ]}],
-             'else_steps': [
-                 {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
-                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
-                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
-             ]},
-            {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
+             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts)',
+             'branches': [{'condition': {'kind': 'upgrades_buy_on'}, 'steps': [
+                    _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
+                               'Upgrades tile'),
+                    {'type': 'if', 'on_missing_template': 'false',
+                     'note': 'farming a World 2 floor for a targeted upgrade saves its bars: pickaxe only; World 1 farming and the climb keep Buy All (owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
+                     'branches': [{'condition': {'kind': 'target_farming_w2'}, 'steps': [
+                         {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
+                          'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
+                          'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
+                         {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
+                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+                     ]}],
+                     'else_steps': [
+                         {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                          'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                          'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+                     ]},
+                    {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
+             ]}]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
