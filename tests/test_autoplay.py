@@ -86,6 +86,29 @@ class RunTrackerTest(unittest.TestCase):
         self.assertIsNone(due, why)                                     # one reading under the new bomb
         self.assertIn("too few readings", why)
 
+    def test_projection_at_a_fixed_rate(self):
+        """Floor 48 at 3.4e13 XP/min, level 142 after 30 min: the 8% rule stops near 145."""
+        need142 = 250 * (1.2 ** 142 - 1)
+        lv, t = run_tracker.project(142, need142 / 3.4e13, need142, 3.4e13, 30.0, 0.08)
+        self.assertIn(lv, (146, 147, 148))                 # T keeps growing too
+        self.assertGreater(t, 2.0)
+
+    def test_xp_rule_step_uses_the_prediction_and_falls_back_to_the_stall(self):
+        from features import workflows
+        step = {"type": "prestige_check", "rule": "xp", "ratio": 0.08}
+        with patch.object(workflows, "_log_step"), patch.object(workflows, "_note_hit"), \
+                patch.object(workflows, "_saved_target_enabled", return_value=""):
+            with patch.object(run_tracker, "predict_due", return_value=(False, "XP predictor: not due")), \
+                    patch.object(run_tracker, "prestige_due", return_value=(True, "stall")) as stall:
+                workflows._step_prestige_check(step, {})
+                self.assertTrue(workflows._last_click_template_missed)    # not due: the prediction wins
+                stall.assert_not_called()
+            with patch.object(run_tracker, "predict_due", return_value=(None, "XP predictor: no rate")), \
+                    patch.object(run_tracker, "prestige_due", return_value=(True, "stall")):
+                workflows._last_click_template_missed = False
+                workflows._step_prestige_check(step, {})
+                self.assertFalse(workflows._last_click_template_missed)   # due by the stall fallback
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
@@ -1246,6 +1269,7 @@ class StarFloorModeTest(unittest.TestCase):
         from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floors, "panel_max_floor", return_value=42), \
+                mock.patch("features.run_tracker.snapshot", return_value={"run_s": 1200.0}), \
                 mock.patch("features.metrics.record") as rec:
             floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
         self.assertEqual(rec.call_args[0][0], "world1_reached_min")   # floor 42 reached is enough

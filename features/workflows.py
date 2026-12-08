@@ -1045,6 +1045,8 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         _last_click_template_missed = True
         return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
+    if str(step.get("rule") or "stall").strip().lower() == "xp":
+        return _prestige_check_xp(step, wf, ratio, min_stall, _opt)
     phase = ""
     if step.get("final_ratio") not in (None, ""):
         from features import floors
@@ -1063,6 +1065,32 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] prestige_check (shadow): {pwhy}", wf)
     except Exception as exc:
         _log_step(f"[WF] prestige_check (shadow) failed: {exc}", wf)
+    if not due:
+        _last_click_template_missed = True
+    else:
+        _note_hit("prestige due")
+    return True
+
+
+def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
+    """Owner 2026-12-08: prestige by the XP bar (run_tracker.predict_due):
+    due once the next level is further away than ratio x run time at the
+    current XP rate (measured under one auto-fire bomb). No final-stretch
+    discount. Without a rate (a bomb switch, a restart) the stall rule with
+    the plain ratio decides; max_stall_s stays as a safety net."""
+    global _last_click_template_missed
+    from features import run_tracker
+    min_level, min_run = int(_opt("min_level", 50)), _opt("min_run_s", 600.0)
+    due, why = run_tracker.predict_due(ratio=ratio, min_level=min_level, min_run_s=min_run)
+    if due is None:
+        due, swhy = run_tracker.prestige_due(min_level=min_level, ratio=ratio, min_run_s=min_run,
+                                             min_stall_s=min_stall, max_stall_s=_opt("max_stall_s", 1800.0))
+        why = f"{why}; stall rule: {swhy}"
+    elif not due:
+        snap = run_tracker.snapshot()
+        if snap["stall_s"] is not None and snap["stall_s"] >= _opt("max_stall_s", 1800.0):
+            due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
     if not due:
         _last_click_template_missed = True
     else:

@@ -331,7 +331,7 @@ WORKFLOWS = {
         ],
     },
     'auto_prestige': {
-        'description': 'Prestige once the time since the last level-up exceeds 8% of the run time (2 min minimum), or 5% (90 s) once the final stretch runs (Exp Bomb on the deepest floor or parked on a star floor); biased early because World 1 time is worth more (see features/run_tracker.py)',
+        'description': 'Prestige once the next level is further away than 8% of the run time at the current XP rate (HUD XP bar, rate measured under one auto-fire bomb; logs the projected prestige level); without a rate the stall rule decides (no level-up for 8% of the run, 2 min minimum); 30 min without a level-up always (features/run_tracker.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,
@@ -343,8 +343,9 @@ WORKFLOWS = {
         'name': 'Auto-Prestige',
         'order': 70,
         'steps': [
-            {'type': 'prestige_check', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 600, 'min_stall_s': 120,
-             'max_stall_s': 1800, 'final_ratio': 0.05, 'final_min_stall_s': 90},
+            # owner 2026-12-08: rule "xp" = the XP-bar prediction (stall rule only without a rate)
+            {'type': 'prestige_check', 'rule': 'xp', 'min_level': 50, 'ratio': 0.08, 'min_run_s': 600,
+             'min_stall_s': 120, 'max_stall_s': 1800, 'final_ratio': 0.05, 'final_min_stall_s': 90},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'branches': [{'condition': {'kind': 'last_step_ok'},
                            'steps': [{'type': 'call_workflow', 'target': 'prestige'}]}]},

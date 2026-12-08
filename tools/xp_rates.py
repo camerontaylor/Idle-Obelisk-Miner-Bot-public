@@ -186,6 +186,35 @@ def climb(data):
     return out
 
 
+RECHARGE_PER_MIN = 17.5  # Exp recharge with no Exp firing: 267->588, 538->851, 760->1080 in 18 min (2026-12-08 runs)
+
+
+def exp_spend(data):
+    """Per run: Exp charges spent per floor, minutes per floor, and the Exp
+    stock at the start and end. Spending between two bomb-panel reads is
+    the drop plus the recharge over that time (RECHARGE_PER_MIN), credited
+    to the floor at the first read; a rise counts as no spending."""
+    floors = [(t, int(float(v))) for t, v in data["floor"]]
+    exp = [(t, int(float(v))) for t, v in data["bombs.exp"]]
+    out = []
+    for r in runs(data):
+        pts = [(t, c) for t, c in exp if r["start"] <= t <= r["end"] + 60]
+        spent, mins = defaultdict(float), defaultdict(float)
+        for (t0, c0), (t1, c1) in zip(pts, pts[1:]):
+            dt = t1 - t0
+            if dt <= 0 or dt > MAX_GAP_S:
+                continue
+            fl = _at(floors, t0, MAX_FLOOR_AGE_S)
+            if fl is None:
+                continue
+            mins[fl] += dt / 60
+            used = (c0 - c1) + RECHARGE_PER_MIN * dt / 60
+            if c1 < c0 and used > 0:
+                spent[fl] += used
+        out.append((r, dict(spent), dict(mins), pts[0][1] if pts else None, pts[-1][1] if pts else None))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base-dir", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -194,9 +223,20 @@ def main(argv=None):
     ap.add_argument("--min-n", type=int, default=3)
     ap.add_argument("--runs", action="store_true")
     ap.add_argument("--floors", action="store_true", help="per run: minutes to first reach each floor")
+    ap.add_argument("--exp", action="store_true", help="per run: Exp charges spent per floor, time on 48+")
     args = ap.parse_args(argv)
     since = args.since + (":00" if args.since and args.since.count(":") == 1 else "") if args.since else None
     data = load(os.path.join(args.base_dir, "temp", "metrics.csv"), since)
+    if args.exp:
+        for r, spent, mins, c0, c1 in exp_spend(data):
+            s = datetime.fromtimestamp(r["start"]).strftime("%m-%d %H:%M")
+            total, run_min = sum(spent.values()), (r["end"] - r["start"]) / 60
+            deep = sum(v for f, v in spent.items() if f >= 48)
+            on48 = sum(v for f, v in mins.items() if f >= 48)
+            where = " ".join(f"{f}:{v:.0f}" for f, v in sorted(spent.items()) if v >= 5)
+            print(f"{s} level {r['best']:>3} {run_min:5.1f} min, Exp {c0}->{c1}, spent {total:4.0f} "
+                  f"({deep:.0f} on 48+), {on48:4.1f} min on 48+  | {where}")
+        return 0
     if args.floors:
         for r, first in climb(data):
             s = datetime.fromtimestamp(r["start"]).strftime("%m-%d %H:%M")

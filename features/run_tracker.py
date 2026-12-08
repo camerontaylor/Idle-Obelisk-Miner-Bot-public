@@ -123,10 +123,10 @@ def _summary(now):
         text += f"; hindsight best: level {hs[0]} at {hs[1]:.1f} min, this run {hs[2]:.0%} of it"
     pf = _run.get("predict_first")
     if pf:
-        text += (f"; XP predictor (shadow) first due at level {int(pf[1])} after "
+        text += (f"; XP predictor first due at level {int(pf[1])} after "
                  f"{(float(pf[0]) - start) / 60:.1f} min (next level {float(pf[2]):.1f} min away)")
     elif start:
-        text += "; XP predictor (shadow) never due"
+        text += "; XP predictor never due"
     try:  # last readings before the prestige (pickaxe, contracts, bombs, gems)
         from features import metrics
         extra = metrics.summary(_SUMMARY_METRICS)
@@ -279,6 +279,24 @@ def xp_rate(now=None):
     return got / ((win[-1][0] - win[0][0]) / 60.0), len(win)
 
 
+def project(level, left_min, need, rate, run_min, ratio, max_levels=40):
+    """At a fixed XP rate: (level, minutes from now) where the next level
+    would first take longer than ratio x run time, i.e. the prestige level
+    the predictor will reach. None without a rate."""
+    if not rate or rate <= 0:
+        return None
+    t, lv, step = 0.0, int(level), left_min
+    nxt = float(need)
+    for _ in range(max_levels):
+        if step >= float(ratio) * (run_min + t):
+            return lv, t
+        t += step
+        lv += 1
+        nxt *= XP_GROWTH
+        step = nxt / rate
+    return lv, t
+
+
 def predict_due(ratio=0.08, min_level=50, min_run_s=600.0, now=None):
     """Shadow prestige rule from the XP bar (owner 2026-12-07): finishing the
     current level pays (PP x1.084 for the remaining time r) only while
@@ -297,11 +315,14 @@ def predict_due(ratio=0.08, min_level=50, min_run_s=600.0, now=None):
     if not start or last is None:
         return None, "XP predictor: run not tracked yet"
     run_s = now - start
-    left_min = max(0.0, last[3] - last[2]) / rate
+    # the last reading is up to a scan old: take off what was mined since
+    left_min = max(0.0, (last[3] - last[2]) / rate - (now - last[0]) / 60.0)
     need_min = float(ratio) * run_s / 60.0
     due = best >= int(min_level) and run_s >= float(min_run_s) and left_min >= need_min
+    proj = project(last[1], left_min, last[3], rate, run_s / 60.0, ratio)
     info = (f"XP predictor: {rate:.3g} XP/min under {last[4] or '?'} ({used} readings), next level in "
-            f"{left_min:.1f} min (threshold {need_min:.1f} min) -> {'DUE' if due else 'not due'}")
+            f"{left_min:.1f} min (threshold {need_min:.1f} min) -> {'DUE' if due else 'not due'}"
+            + (f"; at this rate prestige at level {proj[0]} in {proj[1]:.1f} min" if proj and not due else ""))
     if due:
         with _LOCK:
             if not _run.get("predict_first"):

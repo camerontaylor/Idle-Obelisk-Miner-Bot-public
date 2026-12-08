@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Prestige by the XP bar (rule "xp"); Exp spending per floor
+
+- Owner ~12:40: switch to the level-calculated prestige. `prestige_check`
+  step `rule: "xp"` (auto_prestige): due when the next level is further away
+  than ratio (0.08) x run time at the current XP rate
+  (`run_tracker.predict_due`, rate from HUD readings under one auto-fire
+  bomb, the last reading's age taken off); no final-stretch discount; the
+  stall rule (plain 8% / 2 min) only while no rate is known; 30 min without a
+  level-up still prestiges. The log adds the projected prestige level
+  (`run_tracker.project`): at 3.4e13 XP/min on 48 from level 142 at 30 min
+  that is ~147 after ~10 more min (2e13: ~143, 5e13: ~150; an earlier
+  estimate of 145 ignored that T grows too).
+- `tools/xp_rates.py --exp`: per run Exp charges spent per floor, minutes on
+  48+, stock at start/end. Overnight: Exp recharges ~17.5/min (267->588,
+  538->851, 760->1080 in 18 min without firing; was taken as 8), ~525 per
+  30-min run, ~11 min of auto-fire; spent almost all on 43-47 (some on
+  38-42 by the excess tier), 0-3.4 min per run on 48+.
+- Tests: test_projection_at_a_fixed_rate,
+  test_xp_rule_step_uses_the_prediction_and_falls_back_to_the_stall;
+  test_after_world1_parks_for_the_rest_of_the_run now sets its own run time
+  (it failed alone: it relied on run state left by earlier tests).
+
 ### Prestige runs hold floor 48; final stretch from the climb floor; level-up timing; contracts back on
 
 - Overnight (22:46 -> 12:10, ~30 runs): good runs level 139-143 after
