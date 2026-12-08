@@ -912,6 +912,21 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             return "no screenshot"
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
+    if not panel:
+        # 2026-12-08 12:42-13:05: the panel was closed after a restart; with no
+        # counts and no remembered bomb the policy had no answer, so the panel
+        # was never opened and auto-fire went unmanaged for a whole run. Open
+        # it to read and leave it open (its normal state: every check reads it).
+        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        if closed["found"]:
+            tap(closed["cx"], closed["cy"])
+            sleep(1.0)
+            fresh = screen()
+            if fresh is not None:
+                img, gray = fresh, cv2.cvtColor(fresh, cv2.COLOR_BGR2GRAY)
+                panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
+                log(f"[FLOORS] bomb panel was closed -> opened to read the counts"
+                    + ("" if panel else " (still not visible)"))
     exp_count = _bomb_count(img, "exp") if panel else None
     floor = current_floor()
     guess = floor

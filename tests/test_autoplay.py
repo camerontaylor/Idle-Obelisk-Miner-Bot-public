@@ -962,6 +962,46 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
+    def test_closed_bomb_panel_is_opened_to_read(self):
+        """2026-12-08 12:42: a closed panel after a restart left auto-fire unmanaged for a run."""
+        from features import floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        st = {"open": False}
+
+        def found(gray, tpl, roi, thr):
+            if tpl == floors.EXP_BOMB:
+                return {"found": st["open"], "cx": 0, "cy": 0}
+            if tpl == floors.BOMB_CLOSED:
+                return {"found": not st["open"], "cx": 816, "cy": 1302}
+            return {"found": False, "cx": 0, "cy": 0}
+
+        def tap(x, y):
+            taps.append((x, y))
+            if (x, y) == (816, 1302):
+                st["open"] = True
+        taps, logs = [], []
+        try:
+            with mock.patch.object(floors, "on_mine", return_value=True), \
+                    mock.patch.object(floors, "_found", side_effect=found), \
+                    mock.patch.object(floors, "current_floor", return_value=40), \
+                    mock.patch("features.detect_floor.known_floor", return_value=40), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch.object(floors, "_manage_drone_mode"), \
+                    mock.patch.object(floors, "vein_count", return_value=None), \
+                    mock.patch.object(floors, "slot_bomb", return_value="off"), \
+                    mock.patch.object(floors, "_bomb_count", return_value=900), \
+                    mock.patch("features.metrics.record"), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                floors.manage_autofire(lambda: img, tap, lambda s: None, logs.append)
+            self.assertIn((816, 1302), taps)
+            self.assertTrue(any("opened to read the counts" in m for m in logs), logs)
+            self.assertEqual(floors._last_exp_count, 900)
+        finally:
+            floors.reset_after_prestige()
+
     def test_guessed_deep_floor_changes_nothing(self):
         """A guessed floor of 60+ (deepest reached; the banner unread) keeps the applied bomb and Chain."""
         from features import floors

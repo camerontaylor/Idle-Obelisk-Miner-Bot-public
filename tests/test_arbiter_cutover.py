@@ -201,7 +201,9 @@ class DivergenceTest(_Run, unittest.TestCase):
         self.assertNotEqual(taps_off, [])          # legacy opens the bomb panel to switch
         logs = []
         taps, result, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
-        self.assertEqual((taps, result), ([], "unchanged"))
+        # 2026-12-08: a closed panel is opened once to read the counts (the
+        # toggle tap); the arbiter still switches nothing on stale counts.
+        self.assertEqual(([t for t in taps if t != (816, 1302)], result), ([], "unchanged"))
         self.assertEqual(rec["mode"], "arbiter")
         self.assertEqual(rec["legacy"]["legacy_autofire"], "exp")
         self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=early"])

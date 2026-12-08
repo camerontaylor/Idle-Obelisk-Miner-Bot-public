@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### A closed bomb panel is opened to read the counts
+
+- 12:42 (after a restart) to ~13:05 the bomb panel was closed (screenshot:
+  floor 48 "Modifiers" box, cards at the bottom instead of the bomb bar).
+  exp_autofire logged "floor or Exp charges unknown" every check for the
+  whole run: with no counts and no remembered bomb the policy had no
+  answer, and the panel was only ever opened to switch, so it was never
+  opened. Auto-fire went unmanaged (run at level 134 after 30 min, XP/min
+  2.7-4.4e12).
+- floors.manage_autofire: a check that finds the panel closed taps the
+  toggle once, re-reads and leaves it open (its normal state; log "[FLOORS]
+  bomb panel was closed -> opened to read the counts").
+- Tests: test_autoplay test_closed_bomb_panel_is_opened_to_read;
+  test_arbiter_cutover test_stale_counts_are_unknown allows the toggle tap
+  (still no switch on stale counts).
+
 ### Prestige by the XP bar (rule "xp"); Exp spending per floor
 
 - Owner ~12:40: switch to the level-calculated prestige. `prestige_check`
