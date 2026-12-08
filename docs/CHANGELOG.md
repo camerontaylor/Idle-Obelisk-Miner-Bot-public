@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Veinmorpher preference back to Beach for now (2k Beach veins for a star)
+
+- Owner ~13:50: Veinmorpher priority Beach for a while: about 2k more Beach
+  veins unlock another star; after that switch to Cloud. Local
+  `STAR_PREFER_ZONE` cloud -> beach (13:5x). Trade-off accepted: inside the
+  preference (49-54, the climb and hold floors) the Veinmorpher takes the
+  slot from 100 charges, ahead of Exp (~8x XP there), so runs level slower
+  until the switch to Cloud.
+- Open: switch `STAR_PREFER_ZONE` to cloud once the owner reports the star
+  unlocked (the bot does not read the Beach vein count).
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.STAR_PREFER_ZONE` beach (backup .bak-20261208-beach2k) |
+
 ### Docs: floor clear requirement and the account's multiplier
 
 - Question: how many clears each floor needs, with and without buffs.
