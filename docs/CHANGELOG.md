@@ -38,6 +38,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   only, no code change.
 - Unverified: the game's rounding, how the sources combine, and whether the
   clear counter under the floor button counts down (it read 3 on floor 18).
+- Update: the owner read a requirement of 58 on floor 37, so the multiplier is
+  now 0.315 (maxed Tier 2 artifact, 13 levels x Easy Progressor, inferred).
+  The banner times give 0.80 s per clear (0.62-0.66 s in buffed runs), so the
+  floor arrival times can be calculated offline. DEVELOPMENT_NOTES (Floors)
+  lists the requirements, the cumulative clears and the arrival times. World 2
+  rate not measured yet.
 
 ### Floor survey 49-54; prestige runs hold 54, target level 152
 
