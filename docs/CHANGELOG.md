@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Veinmorpher preference Cloud (Beach star unlocked)
+
+- Owner ~14:50: the Beach upgrade is done; Veinmorpher priority back to
+  Cloud. Local `STAR_PREFER_ZONE` beach -> cloud. Closes the open item of the
+  Beach entry below.
+- First hold-54 run (13:38-14:34): level 152 after 56.3 min, 1.2e6 base PP/h
+  (best before ~9.6e5); 48 at 30.7 min, 54 at 47.2 min. Measured this run:
+  Exp recharge ~12.7/min, net -66/min while firing; Veinmorpher recharge
+  ~2.9/min, net -82/min (482 -> 95), so it fires a burst about every 35 min
+  once drained. Exp rose 766 -> 1425 (the Veinmorpher held part of 49-54).
+  The model (`tools/prestige_target`, arrival 47.2 min level 146, Exp 1669)
+  prefers 154 at ~68 min, only ~2% better PP/h than 152 and driven by the
+  surplus Exp; target kept at 152.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.STAR_PREFER_ZONE` cloud (backup .bak-20261208-cloud) |
+
 ### Veinmorpher preference back to Beach for now (2k Beach veins for a star)
 
 - Owner ~13:50: Veinmorpher priority Beach for a while: about 2k more Beach
