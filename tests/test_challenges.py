@@ -107,20 +107,26 @@ class ChallengeTargetTest(unittest.TestCase):
         self.patches = [mock.patch.object(targets, "_progress_path",
                                           return_value=Path(self.tmp.name) / "targets.json"),
                         mock.patch.object(floors, "_max_floor", 54),
-                        mock.patch.object(targets, "move_to", side_effect=self.move)]
+                        mock.patch.object(targets, "move_to", side_effect=self.move),
+                        mock.patch.object(targets, "_read_charges", side_effect=self.read)]
         for p in self.patches:
             p.start()
         targets.release()
         targets._last_check = 0.0
         self.moves, self.logs = [], []
+        self.plenty = 500
         self.cfg = {"name": "Challenge: Demonite", "page": "challenge", "costs": ["Demonite"],
-                    "purchases": 1, "check_every_s": 300.0}
+                    "purchases": 1, "min_charges": 300, "check_every_s": 300.0}
 
     def tearDown(self):
         self.targets.release()
         for p in self.patches:
             p.stop()
         self.tmp.cleanup()
+
+    def read(self, _img):
+        if self.plenty is not None:
+            self.targets._charges["plenty"] = self.plenty
 
     def move(self, _screen, _tap, _sleep, floor):
         self.moves.append(floor)
@@ -163,10 +169,44 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertNotEqual(r, "challenge complete")
         self.assertEqual(self.targets.bought("Challenge: Demonite"), 0)
 
+    def test_farms_only_while_plenty_has_charges(self):
+        """Owner 09:40: stay on the floor only while there are Plenty charges."""
+        import config.app_state as state
+        self.plenty = 120
+        self.assertEqual(self.tick(frame("main_no_dot")), "waiting for Plenty (120/300)")
+        self.assertEqual((self.moves, state.target_hold), ([], ""))
+        self.assertFalse(self.targets.holding_prestige())
+        self.plenty = 300
+        self.assertIn("moved to floor 18", self.tick(frame("main_no_dot")))
+        self.assertTrue(self.targets.holding_prestige())
+        self.plenty = 40                       # still farming between start and 0
+        self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
+        self.plenty = None                     # unread: keep farming
+        self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
+        self.plenty = 0
+        self.assertIn("Plenty empty", self.tick(frame("main_no_dot")))
+        self.assertEqual((state.target_hold, state.target_floor, state.target_ore), ("", None, False))
+        self.assertFalse(self.targets.holding_prestige())
+        self.assertEqual(self.targets._armed_saved(), None)
+        self.plenty = 150
+        self.assertEqual(self.tick(frame("main_no_dot")), "waiting for Plenty (150/300)")
+        # the dot still completes after a pause: it farmed before
+        self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
+        self.plenty = 900
+        self.assertEqual(self.tick(frame("main_menu_dot")), "done (Challenge: Demonite)")
+        self.assertEqual(self.moves, [18])
+
+    def test_armed_before_a_restart_frees_prestige_while_waiting(self):
+        self.targets._set_armed_saved("Challenge: Demonite")   # saved by the first version
+        self.plenty = 50
+        self.assertEqual(self.tick(frame("main_no_dot")), "waiting for Plenty (50/300)")
+        self.assertIsNone(self.targets._armed_saved())
+        self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
+
     def test_workflow_step_is_first_and_valid(self):
         steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
         first = steps[0]
-        self.assertEqual((first["page"], first["costs"]), ("challenge", "Demonite"))
+        self.assertEqual((first["page"], first["costs"], first["min_charges"]), ("challenge", "Demonite", 300))
 
     def test_arbiter_mirrors_plenty_for_an_ore_target(self):
         import test_arbiter as ta

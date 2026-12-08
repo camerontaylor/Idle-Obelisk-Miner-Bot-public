@@ -459,30 +459,60 @@ def move_to(screen, tap, sleep, floor):
 def challenge_tick(screen, tap, sleep, log, cfg):
     """A challenge that counts mined ore (page "challenge", owner 2026-12-09:
     "Mine 666e6 Demonite Ore"; "a targeted upgrade that happens to be on
-    another page"): no bomb bank to wait for and no row to read. Holds
-    prestige and farms the best floor of the `costs` ore with Plenty on
-    auto-fire (`state.target_ore`) until the challenge is complete, seen as
-    the yellow dot on the menu button (features/challenges.py; the
-    challenge_ready watcher then collects it). Done is saved like a purchase."""
+    another page"). Farms the best floor of the `costs` ore with Plenty on
+    auto-fire (`state.target_ore`) and holds prestige meanwhile - but only
+    while Plenty has charges (owner 2026-12-09 09:40: "staying on this floor
+    only when there are plenty charges"): it starts at `min_charges` Plenty
+    and lets go at 0, so the normal cycle (climb, stars, prestige) runs while
+    Plenty recharges. Done when the yellow dot shows on the menu button after
+    the first farming (features/challenges.py; the challenge_ready watcher
+    then collects it); saved like a purchase."""
     global _armed, _farm_floor, _last_check
     from features import challenges
     name = cfg["name"]
+    started_key = "_challenge_started"
     img = screen()
     if img is None:
         return "no screenshot"
     if not floors.on_mine(_gray(img)):
         return "skip (mine HUD not visible)"
-    if (_armed or _armed_saved() == name) and challenges.dot_pixels(img) >= challenges.DOT_MIN_PX:
+    if _load().get(started_key) == name and challenges.dot_pixels(img) >= challenges.DOT_MIN_PX:
         count = _add_bought(name)
         log(f"[TARGET] {name}: challenge complete (yellow dot on the menu button) ({count}/{cfg['purchases']})")
+        _set_saved(started_key, None)
         release(log, f"{name} done")
         return "challenge complete"
-    if not _armed:
-        log(f"[TARGET] {name}: armed (challenge); prestige held until the challenge completes")
+    _charges.pop("plenty", None)
+    _read_charges(img)
+    if "plenty" not in _charges:
+        sleep(0.5)       # animated bomb icons: re-read once on a fresh frame
+        again = screen()
+        if again is not None:
+            _read_charges(again)
+    plenty = _charges.get("plenty")
+    start = int(cfg.get("min_charges") or 0)
+    farming = bool(getattr(state, "target_hold", "") == name)
+    if not farming and _armed_saved() == name:
+        # Armed before a restart (or by the first version, which saved no start
+        # mark): it has farmed, and the saved hold must not keep prestige held
+        # while Plenty recharges.
+        _set_saved(started_key, name)
+        if plenty is not None and plenty < start:
+            release(None)
+    if farming and plenty == 0:
+        log(f"[TARGET] {name}: Plenty empty -> leaving the farm floor, prestige free until {start} charges")
+        release(log, f"{name}: Plenty empty")
+        return f"paused: Plenty empty (back at {start})"
+    if not farming:
+        if plenty is None:
+            return f"waiting for Plenty (count unread; start at {start})"
+        if plenty < start:
+            return f"waiting for Plenty ({plenty}/{start})"
+        log(f"[TARGET] {name}: armed (challenge, Plenty {plenty}); prestige held while Plenty lasts")
         _last_check = 0.0
+        _farm_floor = None
     _armed = True
-    if _armed_saved() != name:
-        _set_armed_saved(name)
+    _set_armed_saved(name)
     state.target_hold = name
     state.target_saves_gems = False
     state.target_ore = True
@@ -504,8 +534,9 @@ def challenge_tick(screen, tap, sleep, log, cfg):
             _farm_floor = floor
             state.target_floor = floor
             _set_saved("_farm_floor", floor)
+            _set_saved(started_key, name)
         return result
-    return f"farming floor {floor} for {ores} (challenge)"
+    return f"farming floor {floor} for {ores} (challenge, Plenty {plenty})"
 
 
 def tick(screen, tap, sleep, log, cfg):

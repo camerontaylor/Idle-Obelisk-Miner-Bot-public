@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Demonite challenge: farm only while Plenty has charges
+
+- Owner 2026-12-09 ~09:40: "Switch to staying on this floor only when there are plenty charges."
+- `targets.challenge_tick`: arms (floor 18, prestige held, Plenty auto-fire) at `min_charges` Plenty
+  (300 on the step) and releases floor and prestige when Plenty reads 0; while waiting the normal cycle
+  runs (climb, stars, prestige) and `saving()` banks the charges. A saved `_challenge_started` mark lets
+  the yellow dot complete it after a pause or restart; a hold saved before a restart is dropped while
+  Plenty is below the start. Tests in tests.test_challenges (15).
+
 ### Challenge target: farm Demonite until Extreme Challenge 2 completes
 
 - Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme Challenge 2, "Mine
