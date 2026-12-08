@@ -49,6 +49,7 @@ _run = {
     "predict_first": None,   # [ts, level, remaining_min] when the XP predictor first said due (shadow)
 }
 _readings = []               # last raw readings (level) for the median filter
+_reading_ts = []             # their timestamps (a level-up dates from its first reading)
 _xp = []                     # recent (ts, level, xp, xp_needed, bomb) HUD readings (in memory)
 XP_GROWTH = 1.2              # xp_needed per level: x1.200 at every level 34-173 (HUD, 2026-12-07)
 XP_RATE_WINDOW_S = 300.0     # the XP rate uses readings this recent ...
@@ -160,7 +161,9 @@ def note_level(level, ts=None):
     with _LOCK:
         _load()
         _readings.append(int(level))
+        _reading_ts.append(ts)
         del _readings[:-3]
+        del _reading_ts[:-3]
         if len(_readings) < 3:
             if not _run["run_start_ts"]:
                 # First ever reading: the run start is unknown; count from now.
@@ -175,9 +178,13 @@ def note_level(level, ts=None):
             _start_run(ts, f"level dropped {best} -> {filtered}", filtered)
             dropped = True
         elif filtered > best:
+            # 2026-12-08: the median needs a second reading of the new level,
+            # so `ts` is about one scan late; the first reading at or above
+            # it dates the level-up (12:09: HUD 125 at :03, stall counted to :55).
+            first = min((t for lv, t in zip(_readings, _reading_ts) if lv >= filtered), default=ts)
             _run["best_level"] = filtered
-            _run["last_levelup_ts"] = ts
-            _run["levelups"].append([ts, filtered])
+            _run["last_levelup_ts"] = first
+            _run["levelups"].append([first, filtered])
             del _run["levelups"][:-400]
             _save()
     if dropped:
@@ -205,6 +212,7 @@ def mark_prestige():
     with _LOCK:
         _load()
         _readings.clear()
+        _reading_ts.clear()
         _start_run(time.time(), "prestige confirmed by workflow")
 
 
@@ -337,6 +345,7 @@ def reset_for_tests():
     with _LOCK:
         _loaded = True
         _readings.clear()
+        _reading_ts.clear()
         _xp.clear()
         _run.update({"run_start_ts": 0.0, "best_level": 0, "last_levelup_ts": 0.0, "levelups": [],
                      "predict_first": None})

@@ -1316,6 +1316,14 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Deep dive past floor 48 (owner 2026-12-08: later, once the upgrades are
+  bought). Floor 49 (Sandcasium 80% "Bomb Damage -75%", Clamite 20% "Super
+  crit+ only") mined 17-57x slower than 48 (XP/min 3.4e13 -> 2e12 / 6e11,
+  one sample each, 2026-12-07 22:42-22:45), but that measurement had the
+  Chain Bomber paused and the Veinmorpher in the slot instead of Exp. For the
+  dive: Chain on from the super-crit floors (more crit chances), Exp kept in
+  the slot, then re-measure with tools/xp_rates.py.
+
 - Star stream shadow trial (2026-12-05, `exp/star-stream`): run
   `STAR_STREAM_MODE` shadow, then `tools/shadow_compare.py`; inspect every
   stream-only and burst-only screenshot and label it (valid star or false

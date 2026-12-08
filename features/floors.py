@@ -230,7 +230,12 @@ def final_stretch():
     """True once the run's last stretch has begun: World 1 is cleared (the
     rest is World 2's few floors), or the miner is parked on a star floor for
     the rest of the run. Before that, levels can still speed up (the Exp Bomb
-    from floor 38 on), so the prestige check waits longer."""
+    from floor 38 on), so the prestige check waits longer. In prestige runs
+    (2026-12-07) the climb floor instead of World 1: floors 43-48 still
+    insta-clear with rising XP per ore, and the 5% rule at floor 42 ended a
+    third of the night's runs at level ~125 after ~19 min."""
+    if prestige_runs():
+        return climb_done() or _parked_final
     return _world1_done or _parked_final
 
 
@@ -1323,6 +1328,34 @@ def _world2_signs(screen, tap, sleep):
     return [f + WORLD1_LAST for f in sign_floors(img)]
 
 
+def _hold_floor(screen, tap, sleep, log, target):
+    """Prestige runs (owner 2026-12-08): stay on the climb floor `target` for
+    the rest of the run (the deepest floor that still insta-clears; 49 has
+    Super crit+ only and mined ~17-57x slower). One panel visit to move
+    there; afterwards only when the floor reading shows another floor.
+    Returns (result, target or None)."""
+    global _parked_floor
+    from features import detect_floor
+    here = detect_floor.known_floor()
+    if getattr(state, "star_floor_active", False) and _parked_final and _parked_floor == target \
+            and here in (None, target):
+        return f"holding floor {target}", target
+    opened = _open_panel(screen, tap, sleep)
+    if opened is None:
+        return "floor panel did not open", None
+    _note_panel(opened)
+    world = 2 if target > WORLD1_LAST else 1
+    tap(*(WORLD2_TAB if world == 2 else WORLD1_TAB))
+    sleep(0.8)
+    tap(*floor_button(target - WORLD1_LAST * (world - 1)))
+    sleep(1.5)
+    _parked_floor = target
+    _note_move(target)
+    log(f"[FLOORS] prestige run: holding the climb floor {target} until the prestige"
+        + (f" (was on {here})" if here is not None else ""))
+    return f"moved to floor {target}", target
+
+
 def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
     """Open the floor panel, read the sign floors on the World 1 tab (and the
     World 2 tab once a World 2 floor was reached), tap the deepest sign floor
@@ -1410,6 +1443,12 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
     following = mode == "always" or (mode == "after_world1" and climb_done())
+    if following and mode == "after_world1" and prestige_runs():
+        result, target = _hold_floor(screen, tap, sleep, log, climb_floor())
+        if target is not None:
+            state.star_floor_active = True
+            _parked_final = True
+        return result
     if following:
         _tele_misses = 0 if on_sign else _tele_misses + 1
         # A new floor preference (a gild short of another zone's veins) re-picks at once.

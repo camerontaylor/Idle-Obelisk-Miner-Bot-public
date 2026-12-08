@@ -10,6 +10,42 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-08
+
+### Prestige runs hold floor 48; final stretch from the climb floor; level-up timing; contracts back on
+
+- Overnight (22:46 -> 12:10, ~30 runs): good runs level 139-143 after
+  25-32 min (8-9.5e5 base PP/h); a third ended at level 124-126 after
+  18-20 min (~4e5). Example 11:51-12:10: floor 42 at 18.5 min, then
+  "DUE - final stretch ... no level-up for 1.9 min (threshold 1.5 min)":
+  the World 1 final stretch (5% / 90 s) fired at the start of the 43-48
+  climb; the shadow XP predictor was not due in those runs. Exp (777
+  charges, below excess) did not fire on 38-43 (tiers 0:44,excess:38), so
+  XP/min there was ~1e12 against ~1e13 in the good runs.
+- 22:11-22:46 run: insta-clear holds to 48 and breaks on 49 (XP/min
+  3.4e13 -> 2e12 / 6e11, 17-57x slower; Chain paused, the Veinmorpher in
+  the slot).
+- Owner 2026-12-08: hold 48 (deeper later, after upgrades). Prestige runs
+  (auto_prestige on) in progression mode now move to the climb floor
+  (STAR_CHASE_FROM_FLOOR, local 48 again) once reached and hold it until the
+  prestige (`floors._hold_floor`, log "prestige run: holding the climb floor
+  48"; re-tapped only when the floor reading shows another floor), instead
+  of following star floors. `final_stretch()` in prestige runs = climb floor
+  reached (was World 1 cleared).
+- run_tracker: a level-up dates from the first reading at the new level
+  (the median of three saw it one scan late, so every stall was ~1 scan
+  too long).
+- contracts_buy was switched off (no toggle left in the rotated logs; the
+  shipped default is on), so contracts bought nothing and the [RUN] contract
+  figures were stale. Switched on again (wf_auto:contracts_buy, 12:24).
+- Tests: test_autoplay test_prestige_run_holds_the_climb_floor,
+  test_prestige_run_final_stretch_waits_for_the_climb_floor,
+  test_levelup_dates_from_its_first_reading; floor/arbiter suites.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.STAR_CHASE_FROM_FLOOR` 60 -> 48 (backup .bak-20261208-hold48) |
+
 ## 2026-12-07
 
 ### Prestige runs: the Auto-catch buff no longer parks the progression climb

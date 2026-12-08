@@ -49,6 +49,12 @@ class RunTrackerTest(unittest.TestCase):
         self.assertGreater(run_tracker._run["run_start_ts"], 1000.0)
         self.assertLessEqual(run_tracker._run["run_start_ts"], last)
 
+    def test_levelup_dates_from_its_first_reading(self):
+        """2026-12-08 12:09: the median filter saw 125 one scan late."""
+        self.feed([124, 124, 124, 125, 125], start=1000.0, step=60.0)
+        self.assertEqual(run_tracker._run["best_level"], 125)
+        self.assertEqual(run_tracker._run["last_levelup_ts"], 1180.0)   # the first 125, not 1240
+
     def test_manual_prestige_resets_the_floor_state(self):
         """2026-12-07 20:47: a manual prestige (level drop) left the previous
         run's deepest floor in floors, so the climb counted as done."""
@@ -1208,6 +1214,33 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertIn("climbing on (prestige run)", self.run_once())
             self.assertEqual(self.taps, [])
             self.assertIn("moved to floor 29", self.run_once(mode="buff_only"))   # other modes unchanged
+
+    def test_prestige_run_holds_the_climb_floor(self):
+        """Owner 2026-12-08: prestige runs hold the climb floor (48) instead of following stars."""
+        from features import floors, detect_floor
+        floors._max_floor = 48
+        wf = {"auto_prestige": {"enabled": True}}
+        with mock.patch.object(state, "workflows", wf, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=48), \
+                mock.patch.object(floors, "_open_panel", return_value=np.zeros((1600, 900, 3), np.uint8)), \
+                mock.patch.object(detect_floor, "known_floor", return_value=49):
+            self.assertEqual(self.run_once(), "moved to floor 48")
+            self.assertTrue(state.star_floor_active)
+            self.assertIn(floors.floor_button(6), self.taps)          # World 2 tab, 6th floor = 48
+            self.assertTrue(floors.final_stretch())
+            with mock.patch.object(detect_floor, "known_floor", return_value=48):
+                self.taps.clear()
+                self.assertEqual(self.run_once(), "holding floor 48")
+                self.assertEqual(self.taps, [])
+        state.star_floor_active = False
+
+    def test_prestige_run_final_stretch_waits_for_the_climb_floor(self):
+        from features import floors
+        floors._world1_done, floors._max_floor = True, 44
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=48):
+            self.assertFalse(floors.final_stretch())
+        self.assertTrue(floors.final_stretch())                        # auto_prestige off: World 1 rule
 
     def test_after_world1_parks_for_the_rest_of_the_run(self):
         from features import floors
