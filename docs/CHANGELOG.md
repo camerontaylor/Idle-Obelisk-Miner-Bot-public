@@ -24,6 +24,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   seconds; save them only before a big multiplier (Fragment Gain gem upgrade, card gilds).
 - Recorded in [ARCHAEOLOGY.md](ARCHAEOLOGY.md). Engine matched in-game damage and stamina; the build's
   yield is simulated, not yet measured in game. Respec not applied (owner's call).
+- Follow-up: simulated the Archaeology gem upgrades (table in ARCHAEOLOGY.md): Fragment Gain 10 = +14% rare
+  for 6,285 gems; not worth it for Minos (saves under half a day), gems stay on Construct.
 
 ### Archaeology research notes (docs only)
 

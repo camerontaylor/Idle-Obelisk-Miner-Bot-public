@@ -215,6 +215,28 @@ rare/epic damage upgrades (stages 6, 9 and 13), and raises the banked seconds
 from lootbugs at Ascension 1 (`2 x Highest Stage + 6`; Ascension 0 gives 600
 for 25 gems).
 
+### Archaeology Gem Upgrades (simulated 2026-12-08)
+
+Same engine, 28 points re-split for each case (Str 11 or 14, grid over
+Agi/Per/Luck), 8,000 runs per finalist. Gem cost = sum of floor(base x
+1.05^n), max 1,000 per level (bases 300 stamina, 400 exp, 500 fragments).
+Gem income at the time: about 520/day (bot gem stats, 24 h).
+
+| Gem upgrades bought | Gems | Rare/min | vs none |
+| --- | --- | --- | --- |
+| none | 0 | 0.0422 | - |
+| Fragment Gain 1 / 5 / 10 / 25 | 500 / 2,761 / 6,285 / 20,782 | 0.0427 / 0.0454 / 0.0481 / 0.0583 | +1% / +7% / +14% / +38% |
+| Max Stamina 5 / 10 / 32 | 1,656 / 3,770 / 21,305 | 0.0435 / 0.0446 / 0.0502 | +3% / +6% / +19% |
+| Exp Gain 5 / 25 | 2,210 / 18,208 | 0.0422 | 0% (XP +20% / +100%) |
+| Fragment 10 + Stamina 10 | 10,055 | 0.0513 | +21% |
+
+Per gem, Fragment Gain is the best Archaeology buy (about +0.25% rare income
+per 100 gems), then Max Stamina (+0.15%); Exp Gain adds no fragments. For
+Minos alone they do not pay: Minos 5 is about 3.3 days at the best build, and
+Fragment Gain 10 (12 days of gem income) would shorten it by under half a
+day. Keep gems on Construct and gilds; buy these later as the guides advise
+(after the Plat Strat), and hold the banked seconds until right after.
+
 ## Pausing (Banked Seconds)
 
 - Gem Spending Guide (Archaeology row): buy Archaeology gem upgrades in the
