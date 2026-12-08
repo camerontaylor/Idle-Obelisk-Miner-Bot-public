@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Upgrade buying off for the "reach floor 46 without upgrades" challenge (local config)
+
+- Owner 2026-12-09: turn off the buying of upgrades again to complete the next challenge (reach 46
+  without upgrades). Local `CRAFT_BUY_UPGRADES` true -> **false** (craft_and_buy only crafts);
+  `level_up_early_game` (the other Upgrades buyer) never runs. Backup
+  `user_settings.json.bak-20261209-noupgrades`; restarted at level 130.
+- The current run already bought upgrades, so the challenge can only count from the next prestige
+  (assumed, like the floor-1 challenges). Turn the setting back on when the challenge is done.
+
 ### Veinmorpher target: Deepsea (local config)
 
 - Owner 2026-12-09: move the vein bomb (Veinmorpher) target to the Deepsea veins.
