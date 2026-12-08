@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### ws-scrcpy viewer: full-size, low-frame-rate defaults (owner)
+
+- The browser viewer on saturn:8000 fell back to 480 px / 512 kbit / 24 fps
+  (upstream player defaults) on every refresh without saved settings, too
+  small to read the game font. All six players' defaults are now bounds
+  1600x1600, 10 fps, 2 Mbit/s, matching `obelisk-bot screen`. The
+  ws-scrcpy checkout's diff (with the older localhost bind) is now in the
+  repo as `tools/ws-scrcpy/local-settings.patch`; AUTOPLAY.md "Remote
+  viewing" shows how to re-apply it.
+- Verified: rebuilt `dist` bundle carries the new defaults (no 480/720
+  defaults left), service restarted, 200 on 127.0.0.1:8000; the patch
+  reverse-applies cleanly to saturn's checkout. Not yet confirmed by
+  watching in a browser. Old dist backed up to
+  `/tmp/ws-scrcpy-dist.bak-20261208` on saturn.
+
 ### HUD XP is cumulative (correction); prestige at a target level picked offline
 
 - Correction: the HUD XP pair is cumulative within the run ("13.0e12 /

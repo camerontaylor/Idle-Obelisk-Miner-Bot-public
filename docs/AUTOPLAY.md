@@ -27,8 +27,18 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   like the LAN (`web/security.py`).
 - Live view and control in a browser: ws-scrcpy (NetrisTV/ws-scrcpy, clone in
   `~/apps/ws-scrcpy`, built with mise node 24; `node-pty` rebuilt with
-  `npm rebuild node-pty`). Local patch: `server.listen(port, "127.0.0.1", ...)`
-  in `src/server/services/HttpServer.ts`, so it is not on the LAN; exposed to
+  `npm rebuild node-pty`). Local patch
+  [`tools/ws-scrcpy/local-settings.patch`](../tools/ws-scrcpy/local-settings.patch)
+  (against upstream `cd6cea6`): `server.listen(port, "127.0.0.1", ...)` in
+  `src/server/services/HttpServer.ts`, and every player's default video
+  settings set to full size (bounds 1600x1600, so 900x1600 is not scaled),
+  10 fps and 2 Mbit/s like `obelisk-bot screen` (owner 2026-12-08: the
+  upstream 480 px / 512 kbit default was unreadable and came back on every
+  refresh without saved settings). A browser's saved settings (localStorage)
+  still override the defaults; leave "Fit to screen" off. Re-apply after an
+  upstream update with `git apply <repo>/tools/ws-scrcpy/local-settings.patch`,
+  then `npm run dist` (mise node 24 on PATH) and `launchctl kickstart -k
+  gui/$(id -u)/local.ws-scrcpy`. With the patch, it is not on the LAN; exposed to
   the tailnet only by `tailscale serve --bg --http 8000 http://127.0.0.1:8000`
   -> `http://saturn.<tailnet>.ts.net:8000/`. launchd agent
   `~/Library/LaunchAgents/local.ws-scrcpy.plist` (log

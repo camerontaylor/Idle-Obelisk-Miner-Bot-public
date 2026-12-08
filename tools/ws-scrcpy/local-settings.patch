@@ -1,0 +1,121 @@
+diff --git a/src/app/player/BasePlayer.ts b/src/app/player/BasePlayer.ts
+index db6f8b0..ea32a96 100644
+--- a/src/app/player/BasePlayer.ts
++++ b/src/app/player/BasePlayer.ts
+@@ -91,10 +91,10 @@ export abstract class BasePlayer extends TypedEmitter<PlayerEvents> {
+     public static playerCodeName = 'baseplayer';
+     public static preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 524288,
+-        maxFps: 24,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 5,
+-        bounds: new Size(480, 480),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+ 
+diff --git a/src/app/player/BroadwayPlayer.ts b/src/app/player/BroadwayPlayer.ts
+index abe24d6..fc35ba8 100644
+--- a/src/app/player/BroadwayPlayer.ts
++++ b/src/app/player/BroadwayPlayer.ts
+@@ -14,10 +14,10 @@ export class BroadwayPlayer extends BaseCanvasBasedPlayer {
+     public static readonly playerCodeName = 'broadway';
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 524288,
+-        maxFps: 24,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 5,
+-        bounds: new Size(480, 480),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+ 
+diff --git a/src/app/player/MsePlayer.ts b/src/app/player/MsePlayer.ts
+index 3f645ed..5c0991f 100644
+--- a/src/app/player/MsePlayer.ts
++++ b/src/app/player/MsePlayer.ts
+@@ -21,10 +21,10 @@ export class MsePlayer extends BasePlayer {
+     public static readonly playerCodeName = 'mse';
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 7340032,
+-        maxFps: 60,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 10,
+-        bounds: new Size(720, 720),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+     private static DEFAULT_FRAMES_PER_FRAGMENT = 1;
+diff --git a/src/app/player/MsePlayerForQVHack.ts b/src/app/player/MsePlayerForQVHack.ts
+index 9bfd9e0..92beab0 100644
+--- a/src/app/player/MsePlayerForQVHack.ts
++++ b/src/app/player/MsePlayerForQVHack.ts
+@@ -6,10 +6,10 @@ import { DisplayInfo } from '../DisplayInfo';
+ export class MsePlayerForQVHack extends MsePlayer {
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 8000000,
+-        maxFps: 30,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 10,
+-        bounds: new Size(720, 720),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+ 
+diff --git a/src/app/player/TinyH264Player.ts b/src/app/player/TinyH264Player.ts
+index 79fab94..565fb3a 100644
+--- a/src/app/player/TinyH264Player.ts
++++ b/src/app/player/TinyH264Player.ts
+@@ -21,10 +21,10 @@ export class TinyH264Player extends BaseCanvasBasedPlayer {
+     private static videoStreamId = 1;
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 524288,
+-        maxFps: 24,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 5,
+-        bounds: new Size(480, 480),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+ 
+diff --git a/src/app/player/WebCodecsPlayer.ts b/src/app/player/WebCodecsPlayer.ts
+index 6e942cf..440d5f3 100644
+--- a/src/app/player/WebCodecsPlayer.ts
++++ b/src/app/player/WebCodecsPlayer.ts
+@@ -24,10 +24,10 @@ export class WebCodecsPlayer extends BaseCanvasBasedPlayer {
+ 
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 524288,
+-        maxFps: 24,
++        bitrate: 2097152,
++        maxFps: 10,
+         iFrameInterval: 5,
+-        bounds: new Size(480, 480),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+ 
+diff --git a/src/server/services/HttpServer.ts b/src/server/services/HttpServer.ts
+index f941dfc..3300b27 100644
+--- a/src/server/services/HttpServer.ts
++++ b/src/server/services/HttpServer.ts
+@@ -127,7 +127,7 @@ export class HttpServer extends TypedEmitter<HttpServerEvents> implements Servic
+                 server = http.createServer(options, currentApp);
+             }
+             this.servers.push({ server, port });
+-            server.listen(port, () => {
++            server.listen(port, "127.0.0.1", () => {
+                 Utils.printListeningMsg(proto, port, PATHNAME);
+             });
+         });
