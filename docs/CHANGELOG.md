@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Max-damage estimate without prestiging (docs only)
+
+- Owner 2026-12-08: use a damage calculator to predict this build's pickaxe damage if it stopped
+  prestiging and bought all upgrades and contracts, with the item-box buffs and with the event Golden
+  Hamburger (3x). Used the Obelisk Ledger (wiki External Resources) with a fresh stats export (bot paused,
+  menus read only, nothing bought). Results and inputs in DEVELOPMENT_NOTES "Max-damage estimate".
+- Unverified: the x1.47 gap between the ledger and the in-game damage; the Golden Hamburger factor is the
+  owner's 3x, not measured; fight time with the hamburger (ledger cannot toggle it below Obelisk 37).
+
 ### Gem spending survey (docs only)
 
 - Owner 2026-12-08: research where to spend gems next (pets, skins and quests, the next pickaxe damage
