@@ -24,6 +24,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   watcher then collects the reward. New first step of `target_upgrade`: "Challenge: 666e6 Demonite
   Ore". Validation and the editor accept the page; `row_template` is optional.
 - Verified: tests.test_challenges (13), test_targets, test_arbiter, autoplay and the workflow suites.
+- Live: armed after the 09:11 restart, floor 18 from 09:12:15, `prestige_check: held - targeted upgrade
+  Challenge: 666e6 Demonite Ore`. Progress 238e3 (09:10) -> 25.9e6 (09:32), ~1.3e6/min, ~8 h left.
+  Plenty runs dry (69 left at 09:31): auto-fire alternates Plenty (when charged) / Transmuter (Plenty 0)
+  every minute. Whether Transmuter hits count as mined ore is unknown.
 
 ### Challenge claim: passive watcher + helper workflow
 
