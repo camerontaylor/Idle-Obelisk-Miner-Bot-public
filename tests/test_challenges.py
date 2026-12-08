@@ -93,3 +93,85 @@ class WorkflowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChallengeTargetTest(unittest.TestCase):
+    """Owner 2026-12-09: "Stay mining demonite until the challenge completes"."""
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        from features import floors, targets
+        self.targets, self.floors = targets, floors
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patches = [mock.patch.object(targets, "_progress_path",
+                                          return_value=Path(self.tmp.name) / "targets.json"),
+                        mock.patch.object(floors, "_max_floor", 54),
+                        mock.patch.object(targets, "move_to", side_effect=self.move)]
+        for p in self.patches:
+            p.start()
+        targets.release()
+        targets._last_check = 0.0
+        self.moves, self.logs = [], []
+        self.cfg = {"name": "Challenge: Demonite", "page": "challenge", "costs": ["Demonite"],
+                    "purchases": 1, "check_every_s": 300.0}
+
+    def tearDown(self):
+        self.targets.release()
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def move(self, _screen, _tap, _sleep, floor):
+        self.moves.append(floor)
+        return f"moved to floor {floor} (was 41)"
+
+    def tick(self, img):
+        return self.targets.tick(lambda: img, lambda x, y: None, lambda s: None, self.logs.append, self.cfg)
+
+    def test_arms_holds_and_farms_floor_18_with_plenty(self):
+        import config.app_state as state
+        from features import bomb_policy as bp
+        r = self.tick(frame("main_no_dot"))
+        self.assertIn("moved to floor 18", r)
+        self.assertEqual(self.moves, [18])
+        self.assertEqual(state.target_hold, "Challenge: Demonite")
+        self.assertEqual(state.target_floor, 18)
+        self.assertTrue(state.target_ore)
+        self.assertTrue(self.targets.holding_prestige())
+        # second tick within check_every_s: no new move
+        self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
+        self.assertEqual(self.moves, [18])
+        # ore challenge: Plenty even with the Transmuter stocked (bars do not count)
+        self.assertEqual(bp.farm_bomb({"plenty": 500, "transmuter": 900}, None, 1050, 100, ore=True), "plenty")
+        self.assertEqual(bp.farm_bomb({"plenty": 0, "transmuter": 900}, "plenty", 1050, 100, ore=True), "transmuter")
+        self.assertEqual(bp.farm_bomb({"plenty": 500, "transmuter": 900}, None, 1050, 100), "transmuter")
+
+    def test_yellow_dot_completes_and_releases(self):
+        import config.app_state as state
+        self.tick(frame("main_no_dot"))
+        self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
+        self.assertEqual(self.targets.bought("Challenge: Demonite"), 1)
+        self.assertEqual(state.target_hold, "")
+        self.assertIsNone(state.target_floor)
+        self.assertFalse(state.target_ore)
+        self.assertEqual(self.tick(frame("main_menu_dot")), "done (Challenge: Demonite)")
+
+    def test_a_dot_before_arming_does_not_complete(self):
+        """An uncollected earlier challenge must not finish a target that never farmed."""
+        r = self.tick(frame("main_menu_dot"))
+        self.assertNotEqual(r, "challenge complete")
+        self.assertEqual(self.targets.bought("Challenge: Demonite"), 0)
+
+    def test_workflow_step_is_first_and_valid(self):
+        steps = cw._DEFAULT_WORKFLOWS["target_upgrade"]["steps"]
+        first = steps[0]
+        self.assertEqual((first["page"], first["costs"]), ("challenge", "Demonite"))
+
+    def test_arbiter_mirrors_plenty_for_an_ore_target(self):
+        import test_arbiter as ta
+        from features import arbiter
+        from features.beliefs import Belief
+        b = ta.make(floor=18, target_floor=18, target_hold="Challenge: Demonite", plenty=600, transmuter=900)
+        b["target_ore"] = Belief(True, "state", ta.NOW)
+        self.assertEqual(ta.run(b).autofire, "plenty")

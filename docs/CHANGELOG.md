@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Challenge target: farm Demonite until Extreme Challenge 2 completes
+
+- Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme Challenge 2, "Mine
+  666e6 Demonite Ore", 238e3 at 09:10), "a targeted upgrade that happens to be on another page".
+- `target_upgrade` page **"challenge"** (`targets.challenge_tick`): no bomb bank and no row; arms at
+  once, holds prestige, farms the best floor of `costs` (Demonite: 18, 50%) through the floor panel, and
+  sets `state.target_ore` so the farm bomb is **Plenty** (ores; the Transmuter only while Plenty is
+  empty; `bomb_policy.farm_bomb(ore=True)`, mirrored in the arbiter). Done (saved like a purchase,
+  hold released) when the yellow dot shows on the menu button after arming; the challenge_ready
+  watcher then collects the reward. New first step of `target_upgrade`: "Challenge: 666e6 Demonite
+  Ore". Validation and the editor accept the page; `row_template` is optional.
+- Verified: tests.test_challenges (13), test_targets, test_arbiter, autoplay and the workflow suites.
+
 ### Challenge claim: passive watcher + helper workflow
 
 - Owner 2026-12-09: the yellow dot on the menu button (and the Challenges tile) means the challenge is

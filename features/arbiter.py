@@ -257,7 +257,7 @@ def decide(beliefs, intents, now):
         why.append(f"target farms floor {farming}: farm pulse")
     else:
         if farming:
-            want = bp.farm_bomb(early, applied, ex, ex_range)
+            want = bp.farm_bomb(early, applied, ex, ex_range, ore=bool(_v(beliefs, "target_ore", False)))
             why.append(f"target farms floor {farming}: {want} on auto-fire")
         if hunt and not farming and bp.star_exp(parked, f, exp_count, applied, cfg.get("star_exp_min_floor", 0),
                                                 ex, ex_range):

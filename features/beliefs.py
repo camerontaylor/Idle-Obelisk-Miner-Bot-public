@@ -129,7 +129,7 @@ def floor_beliefs(r):
 
 def flag_beliefs(r):
     out = {}
-    for name in ("star_floor_active", "target_hold", "target_floor", "target_veins", "target_saves_gems",
+    for name in ("star_floor_active", "target_hold", "target_floor", "target_veins", "target_saves_gems", "target_ore",
                  "smart_craft_trip", "automation_paused"):
         value = _get(name)
         if name == "smart_craft_trip":

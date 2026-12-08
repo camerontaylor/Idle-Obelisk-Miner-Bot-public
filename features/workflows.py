@@ -1314,7 +1314,7 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         # missing here until 2026-12-07, so neither ever ran from a workflow.
         "veins": str(step.get("veins") or ""),
     }
-    if cfg["page"] not in targets.LAYOUTS or not tpl:
+    if cfg["page"] != "challenge" and (cfg["page"] not in targets.LAYOUTS or not tpl):
         _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)
         return True
     # Several target steps run in order: wait while an earlier one is unfinished,

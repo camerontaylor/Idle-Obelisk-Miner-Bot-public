@@ -145,6 +145,7 @@ def release(log=None, why=""):
     state.target_floor = None
     state.target_veins = ""
     state.target_saves_gems = False
+    state.target_ore = False
 
 
 def armed_name():
@@ -455,6 +456,58 @@ def move_to(screen, tap, sleep, floor):
     return f"moved to floor {floor} (was {current})"
 
 
+def challenge_tick(screen, tap, sleep, log, cfg):
+    """A challenge that counts mined ore (page "challenge", owner 2026-12-09:
+    "Mine 666e6 Demonite Ore"; "a targeted upgrade that happens to be on
+    another page"): no bomb bank to wait for and no row to read. Holds
+    prestige and farms the best floor of the `costs` ore with Plenty on
+    auto-fire (`state.target_ore`) until the challenge is complete, seen as
+    the yellow dot on the menu button (features/challenges.py; the
+    challenge_ready watcher then collects it). Done is saved like a purchase."""
+    global _armed, _farm_floor, _last_check
+    from features import challenges
+    name = cfg["name"]
+    img = screen()
+    if img is None:
+        return "no screenshot"
+    if not floors.on_mine(_gray(img)):
+        return "skip (mine HUD not visible)"
+    if (_armed or _armed_saved() == name) and challenges.dot_pixels(img) >= challenges.DOT_MIN_PX:
+        count = _add_bought(name)
+        log(f"[TARGET] {name}: challenge complete (yellow dot on the menu button) ({count}/{cfg['purchases']})")
+        release(log, f"{name} done")
+        return "challenge complete"
+    if not _armed:
+        log(f"[TARGET] {name}: armed (challenge); prestige held until the challenge completes")
+        _last_check = 0.0
+    _armed = True
+    if _armed_saved() != name:
+        _set_armed_saved(name)
+    state.target_hold = name
+    state.target_saves_gems = False
+    state.target_ore = True
+    ores = [c for c in cfg["costs"] if c]
+    floor = ore_map.best_floor(ores)
+    if floor is None:
+        return f"armed; no floor known for {ores}"
+    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
+    if reached < floor:
+        state.target_floor = None
+        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor {floor} for {ores} not reached)"
+    due = time.time() - _last_check >= cfg["check_every_s"]
+    if floor != _farm_floor or due:
+        _last_check = time.time()
+        result = move_to(screen, tap, sleep, floor)
+        if result.startswith("moved") or result.startswith("on floor"):
+            if floor != _farm_floor:
+                log(f"[TARGET] {name}: farming floor {floor} for {ores} ({result})")
+            _farm_floor = floor
+            state.target_floor = floor
+            _set_saved("_farm_floor", floor)
+        return result
+    return f"farming floor {floor} for {ores} (challenge)"
+
+
 def tick(screen, tap, sleep, log, cfg):
     """One check; returns a short result."""
     global _armed, _farm_floor, _last_check, _unmet
@@ -465,6 +518,8 @@ def tick(screen, tap, sleep, log, cfg):
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         return f"done ({name})"
+    if cfg.get("page") == "challenge":
+        return challenge_tick(screen, tap, sleep, log, cfg)
     img = screen()
     if img is None:
         return "no screenshot"

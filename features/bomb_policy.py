@@ -122,10 +122,13 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
     return "exp" if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range) else rest
 
 
-def farm_bomb(early, applied, ex, ex_range):
+def farm_bomb(early, applied, ex, ex_range, ore=False):
     """While a target farms: the Transmuter, Plenty while Plenty is in excess
-    or the Transmuter is empty."""
+    or the Transmuter is empty. `ore` (a challenge counting mined ore, owner
+    2026-12-09): Plenty (ores), the Transmuter only while Plenty is empty."""
     plenty, trans = early.get("plenty"), early.get("transmuter")
+    if ore:
+        return "transmuter" if plenty == 0 and trans else "plenty"
     if trans == 0:
         return "plenty"
     if plenty is None:

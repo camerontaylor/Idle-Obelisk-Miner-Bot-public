@@ -500,6 +500,11 @@ WORKFLOWS = {
             # Owner 2026-12-03 20:55: bank a large stockpile before a farming task
             # starts (about 1700 Plenty+Transmuter; cap 1061 per bomb) - the Gild
             # armed at 1456 ran out of charges and farms slowly.
+            # Owner 2026-12-09: "Stay mining demonite until the challenge completes" (Extreme
+            # Challenge 2, Mine 666e6 Demonite Ore). A challenge target: holds prestige, farms
+            # Demonite's best floor (18, 50%) with Plenty, done at the yellow menu dot.
+            {'type': 'target_upgrade', 'name': 'Challenge: 666e6 Demonite Ore', 'page': 'challenge',
+             'costs': 'Demonite', 'purchases': 1, 'check_every_s': 300},
             {'type': 'target_upgrade', 'name': 'Transmuter Bomb Multi 9x>10x', 'page': 'workshop',
              'row_template': 'workflows/targets/workshop_transmuter_bomb_multi_tpl',
              'costs': 'Beepboopium,Radion-73,Cranium', 'purchases': 1, 'min_charges': 1200, 'check_every_s': 300},

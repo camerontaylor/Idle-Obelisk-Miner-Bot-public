@@ -813,7 +813,7 @@ def farm_bomb():
     except Plenty while Plenty is at the excess count (owner 2026-12-04: a
     capped Plenty wastes its recharge) - from BOMB_EXCESS down to excess -
     range - or while the Transmuter is empty."""
-    return bp.farm_bomb(_last_early, _applied, *excess())
+    return bp.farm_bomb(_last_early, _applied, *excess(), ore=bool(getattr(state, "target_ore", False)))
 
 
 def prestige_runs():
