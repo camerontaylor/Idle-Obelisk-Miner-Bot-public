@@ -638,6 +638,44 @@ class TapLitButtonsConfirmTest(unittest.TestCase):
         self.assertEqual(len(taps), 3)
 
 
+
+class FloorAutoStepTest(unittest.TestCase):
+    """Owner 2026-12-08: the prestige switches floor Auto on first."""
+
+    def run_step(self, reads):
+        from features import floor_auto
+        reads = list(reads)
+        taps, logs = [], []
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (object(), 900, 1600)), \
+                patch.object(floor_auto, "_read", side_effect=lambda img: reads.pop(0)), \
+                patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                patch.object(workflows.time, "sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_floor_auto({}, {}))
+        return taps, logs
+
+    def test_off_is_tapped_on_and_verified(self):
+        taps, logs = self.run_step([(False, (843, 867)), (True, (843, 867))])
+        self.assertEqual(taps, [(843, 867)])
+        self.assertIn("switched on", logs[-1])
+
+    def test_already_on_is_left_alone(self):
+        taps, _logs = self.run_step([(True, (843, 867))])
+        self.assertEqual(taps, [])
+
+    def test_hidden_toggle_never_fails_the_prestige(self):
+        taps, logs = self.run_step([(None, None)])
+        self.assertEqual(taps, [])
+        self.assertIn("skipped", logs[-1])
+
+    def test_prestige_switches_floor_auto_on_before_opening_the_menu(self):
+        from config import config_workflows as cw
+        types = [st["type"] for st in cw.WORKFLOWS["prestige"]["steps"]]
+        self.assertLess(types.index("floor_auto"), types.index("menu_open") if "menu_open" in types
+                        else [i for i, st in enumerate(cw.WORKFLOWS["prestige"]["steps"])
+                              if st.get("note") == "open the main menu"][0])
+        self.assertLess(types.index("floor_auto"), types.index("mark_prestige"))
+
 class BuyRowsTest(unittest.TestCase):
     """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
     C = "menu/this_prestige/contracts/"

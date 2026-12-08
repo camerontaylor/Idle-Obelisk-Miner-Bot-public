@@ -352,7 +352,7 @@ WORKFLOWS = {
         ],
     },
     'prestige': {
-        'description': 'Prestige page: scroll to the top, Prestige + Confirm, then buy every affordable PP upgrade',
+        'description': 'Floor Auto on first (owner 2026-12-08: the new run clears the early floors meanwhile), then the Prestige page: scroll to the top, Prestige + Confirm, then buy every affordable PP upgrade',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 60,
@@ -365,6 +365,9 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            # owner 2026-12-08: floor Auto on first, so the new run descends from
+            # floor 1 while the Prestige page is still buying PP upgrades
+            {'type': 'floor_auto', 'note': 'switch floor Auto on (the early floors clear during the rest of the flow)'},
             _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770]),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
              'roi': [10, 100, 890, 770], 'threshold': 0.9, 'sleep_after': 1.2},

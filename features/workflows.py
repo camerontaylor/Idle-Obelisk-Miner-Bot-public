@@ -1151,6 +1151,31 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_floor_auto(step: dict, wf: dict) -> bool:
+    """Switch the floor Auto toggle (auto-descend) on. Never fails the
+    workflow: a hidden toggle (menu open, not on the mine) is logged and
+    skipped. Owner 2026-12-08: first step of the prestige, so floor Auto is
+    already on when the new run starts on floor 1 and the early floors clear
+    while the Prestige page is still open buying PP upgrades."""
+    from features import floor_auto
+    img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+    on, pos = floor_auto._read(img)
+    if on is None:
+        _log_step("[WF] floor_auto: toggle not visible -> skipped", wf)
+        return True
+    if on:
+        _log_step("[WF] floor_auto: already on", wf)
+        return True
+    if not tap(int(pos[0]), int(pos[1]), jitter=3):
+        _log_step("[WF] floor_auto: tap failed", wf)
+        return True
+    time.sleep(0.8)
+    img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
+    after, _pos = floor_auto._read(img)
+    _log_step(f"[WF] floor_auto: switched on" if after else f"[WF] floor_auto: still not on after the tap (read: {after})", wf)
+    return True
+
+
 def _game_io():
     """screen / tap / sleep callables for the helpers in features/floors.py
     and features/catcher.py (fresh colour frames in the workflow slot)."""
@@ -1760,6 +1785,7 @@ _STEP_EXECUTORS = {
     "event_collect": _step_event_collect,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
+    "floor_auto": _step_floor_auto,
     "tap_lit_buttons": _step_tap_lit_buttons,
     "bomb_chain": _step_bomb_chain,
 }

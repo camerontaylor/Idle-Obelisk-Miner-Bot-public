@@ -51,6 +51,7 @@ const STEP_TYPES = [
   {value:'event_collect',   label:'Event: Collect Ores'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
+  {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
   {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
   {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
@@ -181,6 +182,9 @@ const STEP_FIELDS = {
     {k:'final_min_stall_s',   label:'Final-Stretch Min Stall (s)',    type:'num', step:30},
   ],
   'mark_prestige': [
+    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
+  ],
+  'floor_auto': [
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'bomb_chain': [

@@ -374,6 +374,7 @@ STEPS = {
                        "final_ratio": optional(N), "final_min_stall_s": optional(N),
                        "rule": optional(choice("stall", "xp"))},
     "mark_prestige": {},
+    "floor_auto": {},
     "tap_lit_buttons": {"roi": optional_roi, "max_taps": optional(number(1, 100, integer=True)),
                         "min_red": optional(number(1, 255, integer=True)), "wait_s": optional(N),
                         "confirm_roi": optional_roi},

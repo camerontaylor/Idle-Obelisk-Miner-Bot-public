@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Prestige switches floor Auto on first
+
+- Owner 2026-12-08: the `prestige` helper now starts (after closing a leftover menu) with a new step
+  type `floor_auto`, which switches the floor Auto toggle on before the Prestige menu opens. The new
+  run then descends from floor 1 while the Prestige page is still buying PP upgrades, instead of
+  waiting for the floor Auto guard (checks every 30 s) after the page closes.
+- `floor_auto` (features/workflows.py) reads the toggle with `floor_auto._read` on a fresh frame,
+  taps it when off and re-reads; a hidden toggle or a failed tap is logged (`[WF] floor_auto: ...`)
+  and never fails the workflow. Validation and the dashboard workflow editor know the step.
+- Verified: FloorAutoStepTest (off -> tap -> on, already on, hidden toggle, order in `prestige`);
+  test_autoplay, test_verified_taps, test_workflow_safety, test_workflow_engine and the dashboard
+  editor JS tests pass. Not yet seen in a live prestige.
+
 ### Bomb rotation: Chain after D20
 
 - Owner 2026-12-08: Chain moves from the first step of `bomb_rotation_fire` to right after the
