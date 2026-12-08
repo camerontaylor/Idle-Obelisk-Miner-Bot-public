@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Sandcasium: hold floor 49, prestige at 143; upgrade buying back on
+
+- Owner 2026-12-08: the challenge is done, upgrades back on (`floors.CRAFT_BUY_UPGRADES` = true,
+  backup `config/user_settings.json.bak-20261208-craftbuy-on`). Next goal: mine Sandcasium.
+- Sandcasium only drops on floors 49 (80%, Clamite 20%) and 50 (50/50) (`features/ore_map.py`), and
+  49 still insta-clears, so prestige runs now hold 49: `floors.STAR_CHASE_FROM_FLOOR` 54 -> 49.
+  `tools/prestige_target.py --base-dir ~/repos/Idle-Obelisk-Miner-Bot`: hold 49 best level 143
+  (33.7 min to it, PP/h index 2.94e3), hold 54 best 149 (3.32e3; the 152 in use was a little past it).
+  So `floors.PRESTIGE_TARGET_LEVEL` 152 -> 143 (152 on floor 49 would take ~4 h). Cost: ~10% PP/h
+  while farming Sandcasium. Backup `config/user_settings.json.bak-20261208-sandcasium`.
+- To undo after the Sandcasium goal: STAR_CHASE_FROM_FLOOR 54, PRESTIGE_TARGET_LEVEL 149 (re-run the
+  tool first), restart.
+- Verified: restart 16:51, `prestige_check: not due - target level 143 ... level 127`. Holding 49 not
+  yet seen in this run.
+
 ### Setting CRAFT_BUY_UPGRADES: Craft + Buy without the Buy (off for a challenge)
 
 - Owner 2026-12-08: a setting to switch off the Buy part of "Craft All + Buy All", off for now
