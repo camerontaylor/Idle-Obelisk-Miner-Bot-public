@@ -20,6 +20,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, the local early-game workflow setup, verification methods, and open items. Read it before game-facing work.
   - [docs/AUTOPLAY.md](docs/AUTOPLAY.md): the saturn deployment (Android Studio emulator), safe restarts, cloud-save recovery, the core-loop workflows, prestige timing and a map of the game screens.
   - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
+  - [docs/ARCHAEOLOGY.md](docs/ARCHAEOLOGY.md): Archaeology research (wiki, not automated): Minos idol path, Strength vs Luck for early fragment farming, pausing banked seconds.
   - [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the 2026-12-04/05 overnight improvement session (what is live, decisions pending).
   - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
 - Keep relevant documentation current when behavior or architecture changes. This file contains working instructions; technical details belong in `docs/`.

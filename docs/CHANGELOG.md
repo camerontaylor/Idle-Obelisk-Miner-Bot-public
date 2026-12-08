@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Archaeology research notes (docs only)
+
+- Owner 2026-12-08 asked how to get the Minos idol upgrade and whether Strength or Luck is better for
+  early idol fragment farming, given the flat damage upgrades and the "pause" advice.
+- New [ARCHAEOLOGY.md](ARCHAEOLOGY.md) (linked from AGENTS.md and the wiki table in
+  DEVELOPMENT_NOTES.md): Minos requirements and idol cost curve, early block stats, skill and flat
+  damage upgrade tables, the wiki's build advice with marked inferences, and the pausing advice.
+- Verified: wiki pages read via the MediaWiki API; links checked. Nothing verified in game; the bot does
+  not automate Archaeology.
+
 ### Star chasing follows the star generation buff; it beats the climb, the hold and delving
 
 - Owner 2026-12-08: base star chasing on the increased star generation buff (telescope icon), not
