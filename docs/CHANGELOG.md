@@ -24,7 +24,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: tests.test_challenges (8) plus verified_taps, workflow_safety, config_safety, autoplay,
   watchers, star_catcher, workflow_engine. `test_watch_display.test_check_steps_report_hits` fails on
   the unchanged commit too (pre-existing, KeyError 'last_hit').
-- Live: Extreme Challenge 1 was left ready at 08:30 for the first run.
+- Live 08:33 (restart 08:32:41): watcher hit -> trigger -> Challenges tile (label 0.997) -> Complete
+  Challenge tapped once (score 0.855) -> button gone on the second check (0.171) -> menu closed; the dot
+  is gone. One tap is enough. Threshold lowered 0.85 -> 0.7 (the button animates; others <= 0.17).
 
 ### Chain stays unpaused while upgrade buying is off; Veinmorpher target back to Cloud
 

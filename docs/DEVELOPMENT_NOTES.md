@@ -316,7 +316,7 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 
 - Owner: a yellow dot on the main-menu button, and the same dot on the menu's Challenges tile, means the current challenge can be collected. Seen 08:28 with "Extreme Challenge 1: Reach Floor 46 With No Upgrades (Contract Upgrades Are Allowed!)" at 1/1, reward 10 Extreme Challenge Coins, and a red **Complete Challenge** button at (450,606) on the Challenges page.
 - The dot: solid yellow disc, 20 px, at (405-424, 1472-1491) on the menu button and (605-624, 338-357) on the Challenges tile. It drops `challenges_tpl` to 0.855, so the claim uses `challenges_label_tpl` (the tile's text, 1.0 with or without the dot) and taps 64 px above it.
-- Unverified: whether Complete Challenge needs a confirming second tap (the workflow taps it up to twice) and whether the dot can mean anything else.
+- Live 08:33: one tap on Complete Challenge collects (no confirmation); the button then disappears and the dot goes. The button matched only 0.855 live (animated), so the threshold is 0.7. Unverified: whether the dot can mean anything else.
 
 ### BlueStacks memory leak (2026-11-29, Windows event log and process reads)
 - Windows System log event 2004 ("low virtual memory condition"): 36 events on

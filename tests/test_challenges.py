@@ -62,7 +62,10 @@ class TemplateTest(unittest.TestCase):
         self.assertGreater(score, 0.95)
         self.assertEqual((abs(x - 450) <= 3, abs(y - 606) <= 3), (True, True))
         none, _ = best(frame("main_no_dot"), "menu/permanent/challenges/complete_challenge_tpl", (250, 480, 650, 720))
-        self.assertLess(none, 0.85)
+        self.assertLess(none, 0.5)
+        for st in cw._DEFAULT_WORKFLOWS[challenges.TRIGGER]["steps"]:
+            if st.get("template", "").endswith("complete_challenge_tpl"):
+                self.assertLessEqual(st["threshold"], 0.75)   # live 08:33 scored 0.855
 
 
 class WorkflowTest(unittest.TestCase):
