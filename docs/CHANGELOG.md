@@ -31,7 +31,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: `_menu_open(..., retries=N)`; the prestige uses 4 retries (5 tries x 2 s, ~12 s). Other
   workflows keep 1. Test `test_prestige_menu_tap_outlasts_a_floor_climb`.
 - Verified: tests.test_verified_taps, test_workflow_safety, test_config_safety, test_autoplay (181 OK).
-  Unverified live: the next prestige during a climb.
+- Live 03:19 (with 5 tries): `floor_auto` had just switched Auto on after a contract moved the run to
+  floor 36; the climb to 54 dropped taps for ~12 s and only the 5th try worked. Widened to 6 tries x 3 s
+  (~18 s) in the follow-up commit; so `floor_auto` does cause a climb when a contract floor is active.
 
 ## 2026-12-08
 

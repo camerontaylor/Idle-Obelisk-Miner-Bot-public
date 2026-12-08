@@ -101,7 +101,7 @@ _AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:44,excess:38', '
                   'resource_min': 'excess'}
 
 
-def _menu_open(note, tile, tile_roi, retries=1):
+def _menu_open(note, tile, tile_roi, retries=1, timeout_s=2.0):
     """Main-menu tap verified by the tile the next step taps (verified taps,
     features/workflows.py `expect`): a dropped tap is tapped once more
     instead of sending the tile step to the mine (2026-12-05 01:04 incident).
@@ -110,7 +110,7 @@ def _menu_open(note, tile, tile_roi, retries=1):
     return {'type': 'click_template', 'note': note, 'template': 'menu/main_menu_tpl',
             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.4,
             'expect': {'kind': 'template_visible', 'template': tile, 'roi': list(tile_roi), 'threshold': 0.9},
-            'expect_timeout_s': 2.0, 'expect_retries': retries}
+            'expect_timeout_s': timeout_s, 'expect_retries': retries}
 
 
 PIN_ROI = [40, 1465, 360, 1560]     # features/pins.py: the three page pins left of the menu button
@@ -376,8 +376,10 @@ WORKFLOWS = {
             # watcher 2026-12-09: the prestige often starts while the run climbs back to
             # the hold floor with Auto on; a floor loads every ~0.5 s for ~8 s and the game
             # drops taps meanwhile (00:08, 00:47, 01:38: 2 tries in ~5 s both lost).
-            # 5 tries span ~12 s.
-            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770], retries=4),
+            # 03:19: floor_auto had just switched Auto on (a contract floor, 36) and the climb
+            # to 54 dropped taps for ~12 s; the 5th try of 5 x 2 s made it. 6 tries x 3 s = ~18 s.
+            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
+                       retries=5, timeout_s=3.0),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
              'roi': [10, 100, 890, 770], 'threshold': 0.9, 'sleep_after': 1.2},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin (a drag over the Prestige button arms it)',
