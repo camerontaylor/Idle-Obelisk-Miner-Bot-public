@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Chain stays unpaused while upgrade buying is off; Veinmorpher target back to Cloud
+
+- Owner 2026-12-09: keep the Chain bomb unpaused for the no-upgrades challenge; any check that pauses it
+  tests the same flag. `floors.chain_kept_running()` (= not `CRAFT_BUY_UPGRADES`): `manage_autofire`
+  wants Chain "running" on every floor, guessed floors included; the shadow arbiter mirrors it through
+  belief `cfg.chain_kept_running`. The legacy `manage_autofire` is the only Chain pauser
+  (`drone_pause.fix_toggles` is called only from there). Tests:
+  `test_chain_stays_running_while_upgrade_buying_is_off`, arbiter cases "upgrades off: ..." (196 OK).
+- Owner 2026-12-09: the Deepsea vein challenge is done; local `STAR_PREFER_ZONE` deepsea -> **cloud**,
+  `VEINMORPH_MIN_FLOOR` 43 -> **31**. Backup `user_settings.json.bak-20261209-cloud-again`.
+- Unverified live: the Chain toggle switching to running on a shallow floor (log "[GRAINBOW] Chain bomb
+  pause -> running").
+
 ### Upgrade buying off for the "reach floor 46 without upgrades" challenge (local config)
 
 - Owner 2026-12-09: turn off the buying of upgrades again to complete the next challenge (reach 46

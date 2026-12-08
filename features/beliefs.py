@@ -187,6 +187,8 @@ def config_belief(step=None):
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
+        # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge)
+        "chain_kept_running": not bool(getattr(s, "CRAFT_BUY_UPGRADES", True)),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

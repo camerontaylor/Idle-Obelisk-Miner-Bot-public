@@ -779,6 +779,13 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
         + ("" if ok else " NOT confirmed"))
 
 
+def chain_kept_running():
+    """Owner 2026-12-09: while upgrade buying is off (CRAFT_BUY_UPGRADES false,
+    the "reach floor 46 without upgrades" challenge) the Chain bomb stays
+    unpaused on every floor. Any check that pauses Chain tests this flag."""
+    return not bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
+
+
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
@@ -962,6 +969,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         # Chain: running deep or while hunting (owner: the pause stops it too).
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
+        if chain_kept_running():   # owner 2026-12-09: no-upgrades challenge
+            chain = "running"
         last_trace.update(chain=chain, hunting=hunting)
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
         fresh = screen()

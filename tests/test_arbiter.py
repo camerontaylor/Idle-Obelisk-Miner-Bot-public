@@ -156,6 +156,12 @@ CASES = [
      {"autofire": "transmuter"}),
     ("floor 31: not hunting", dict(floor=31, exp=500, wf={"grainbow_fire": True}),
      {"chain": "paused", "drone_mode": "off"}),
+    # owner 2026-12-09: upgrade buying off (no-upgrades challenge) keeps Chain unpaused everywhere
+    ("upgrades off: Chain kept running", dict(floor=31, exp=500, wf={"grainbow_fire": True},
+                                             cfg={"chain_kept_running": True}),
+     {"chain": "running", "drone_mode": "off"}),
+    ("upgrades off, guessed floor", dict(floor=None, exact=False, guess=20, cfg={"chain_kept_running": True}),
+     {"chain": "running"}),
     ("just released", dict(floor=5, release_until=NOW + 60, wf={"grainbow_fire": True}),
      {"drone_mode": "off", "chain": "paused"}),
     ("hunting unknown keeps", dict(floor=None, exact=False, guess=20, applied="transmuter",
