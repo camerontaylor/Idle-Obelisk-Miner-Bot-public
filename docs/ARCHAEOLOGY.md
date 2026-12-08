@@ -4,9 +4,10 @@ Research notes for the Archaeology menu, focused on getting the **Minos** idol
 to 5 (Gem Upgrade cap +5). The bot does not automate Archaeology; this file is
 for the owner's manual play and for any future feature.
 
-Source: the game wiki (<https://shminer.miraheze.org>), read 2026-12-08 via the
-MediaWiki API (`action=parse&prop=wikitext`), pages listed at the end. Nothing
-here is verified in game yet. Lines marked **inference** are conclusions drawn
+Sources: the game wiki (<https://shminer.miraheze.org>), read 2026-12-08 via the
+MediaWiki API (`action=parse&prop=wikitext`), pages listed at the end; the
+account's Archaeology screens and the IoM Arch Optimizer engine (2026-12-08,
+section "Account Snapshot and Optimizer Result"). Lines marked **inference** are conclusions drawn
 from wiki numbers, not wiki statements.
 
 ## Minos at a Glance
@@ -30,33 +31,69 @@ from wiki numbers, not wiki statements.
   last rare/epic fragment upgrade are maxed, farm fragments and buy rare and
   epic idols to max Minos and Dionysus.
 
-### Idols To Unlock and Idol Cost
+### Idols To Unlock and Idol Cost (verified in game 2026-12-08)
 
-- Idol cost (Archaeology/Costs): `108 * (1.1 - n/3250)^n`, capped at 999
-  fragments ("Idol fragment costs cap out at 999"). Rare tier unlock counts:
-  Apollo -, Iris 10, Minos 25, Leto 50, Poseidon 85, Chione 250.
-- **Inference:** "Idols To Unlock" is the number of idols already bought in
-  that tier (Apollo, the first rare idol, has none). The wiki does not say
-  whether `n` counts per tier or across all tiers. If per tier, with the
-  formula above:
-
-  | Rare idols bought | Cost of that idol | Cumulative |
-  | --- | --- | --- |
-  | 1 | 108 | 108 |
-  | 10 | 249 | 1,704 |
-  | 20 | 597 | 5,878 |
-  | 25 | 905 | 9,740 |
-  | 27+ | 999 (cap) | 11,721 at 27 |
-
-  So about 9.7k rare fragments for 25 Apollo/Iris idols, then about 5k more
-  for Minos 1-5 (~14.7k in total). Apollo (cap 500, Transmuter Bomb Multi
-  +0.20x) and Iris (cap 100, Golden Floor Multi) are the only rare idols
-  before Minos, so the first 25 are spent there. **Unverified:** the fragment
-  units. Blocks list "0.01" fragments each while idols cost 108+, so the game
-  may show fragments on a different scale. Check one real price in game.
+- Crafting buys **one random idol among the unlocked idols of that tier**
+  (Craft Idols tab: one button per tier). From 25 rare idols, each rare craft
+  is Apollo, Iris or Minos with equal chance (Leto joins at 50). Source: the
+  optimizer's `public/GameMechanics.md` section 7 (below); consistent with the
+  game UI, which has no per-idol buy button.
+- Cost per craft (displayed fragments) = `min(999, 0.005 L^2 + 0.085 L + 0.91)`,
+  where `L` is the number of idols of that tier bought with fragments (Idol
+  Tokens do not count). Verified: Common 2.31 at L = 10 (13 owned, 3 from
+  tokens), Rare 1.10 at L = 2 (Apollo 3, one from a token). The wiki formula
+  `108 * (1.1 - n/3250)^n` (Archaeology/Costs) does **not** match the game.
+- "Idols To Unlock" counts all idols owned in that tier, tokens included (the
+  game shows "13/25 Common Idols", "3/25 Rare Idols" for the Minos slot).
+- Fragments are shown with two decimals; a tier-1 block gives 0.01 (x1.1 with
+  its card), so 1.00 displayed is about 100 blocks.
+- Rare fragments to Minos 5 from today's state (Monte Carlo of the random
+  pick, 20k trials): 65.0 to reach 25 rare idols (22 crafts), then on average
+  200.8 in total (median 180, p90 285; 37 crafts, p90 44).
 - Idol Tokens give a random idol without raising idol costs (Rare 23%
   weight). They cannot be aimed at Minos.
 - Holding the idol buy button keeps buying and speeds up.
+
+## Account Snapshot and Optimizer Result (2026-12-08)
+
+Read in game (bot paused, screens only): Archaeology level 28, highest stage
+6, skills Str 3 / Luck 25 (28 points), stamina 118, damage 44, 6,822 banked
+seconds, fragments 5.56 common / 1.60 rare / 0.01 epic. Upgrades: gem rows
+0/0/0 (cap 32 = level + 4), Unlock New Ability 2/3, Flat Damage +1 22/25,
+Armor Penetration 11/25, Exp Gain 15/25, Crit 6/25, Max Stamina 9/20, Flat
+Damage +2 4/20, Loot Mod Gain 0/10; stage 7+ rows locked. Cards: Dirt,
+Common and Rare tier 1. Idols: Athena 11, Cassandra 2, Apollo 3. Stats export
+2026-12-06: Whale and Penguin pets level 10 (Minos and Iris quests met).
+
+Tool: [IoM Arch Optimizer](https://github.com/lobogrande/IoM-Arch-Optimizer-Web)
+(commit 7de0f2d), its pure-Python engine (`public/core`, `public/engine`)
+driven by a local script (`~/scratch/arch/sim/` on saturn: `archprof.py`
+profile, `search.py` full grid, `final.py`, `roi.py`). The engine reproduced
+the in-game damage (44) and stamina (118) exactly. It does not import the
+in-game stats export; inputs were typed from the screens.
+
+Full search of all 35,915 splits of 28 points (60 runs each, top 40
+re-run with 3,000), finalists with 20,000 runs:
+
+| Build (Str/Agi/Per/Int/Luck) | Rare/min | Common/min | XP/min | Avg stage |
+| --- | --- | --- | --- | --- |
+| 3/0/0/0/25 (current) | 0.0215 | 0.0693 | 3.39 | 3.9 |
+| 4/0/0/0/24 | 0.0239 | 0.0718 | 3.58 | 4.1 |
+| 11/0/0/0/17 | 0.0337 | 0.0812 | 4.32 | 4.7 |
+| 11/0/7/0/10 | 0.0377 | 0.1021 | 3.69 | 4.3 |
+| **11/6/7/0/4 (best)** | **0.0421** | 0.0929 | 3.59 | 5.0 |
+| 11/5/7/0/5 | 0.0419 | 0.0948 | 3.63 | 4.9 |
+
+- Why: damage 44 misses the 2-hit Dirt breakpoint (90 HP with the card) by 1;
+  Str 11 gives 57 damage, which also takes Common blocks (225 HP, armor fully
+  pierced) from 5 hits to 4. Perception adds fragment gain; a little Agility
+  reaches stages 5-7 where more rare blocks spawn. Luck matters much less at
+  this level than the guides suggest.
+- Rare income roughly doubles (about 61/day instead of 31): Minos unlocks in
+  about a day, Minos 5 in about 3-5 days instead of 6-9.
+- Next upgrade levels (one level each, best build): none changes rare income
+  by more than 1% (Loot Mod Gain +0.8%, Flat Damage +2 +0.4%), so rare
+  fragments go to idols. Re-run the search after a few levels or upgrades.
 
 ## Core Mechanics That Decide the Build
 
@@ -118,6 +155,12 @@ Damage, Crit Chance and Crit Damage from the Stats popup in the Archaeology
 menu.
 
 ## Strength vs Luck for Early Fragment Farming
+
+> **Superseded for this account by the optimizer run** (section "Account
+> Snapshot and Optimizer Result"): at level 28 the best rare-fragment build is
+> Str 11 / Agi 6 / Per 7 / Luck 4, not max Luck. The reasoning below is the
+> wiki-only first pass; its "no Agility" inference did not hold (a little
+> Agility to reach stages 5-7 helped).
 
 **What the wiki recommends.** Archaeology Guide, "Starting out: 1-hit-KO":
 put all points into Strength and buy Damage upgrades until 90-100 damage, so
@@ -193,14 +236,32 @@ for 25 gems).
   seconds scale with Highest Stage, and the guide advises a "Full Luck, Full
   Strength, rest Agility" push after each power-up to raise it.
 
+### Verdict for this account (2026-12-08)
+
+- The game never goes offline on the saturn emulator, so live Archaeology
+  already runs one attack per second all day; seconds bank only while the game
+  is closed (the in-game help: "While you're offline you bank one attack per
+  second"). The bot does not buy the lootbug "Archaeology Banked Seconds"
+  buff. The bank (6,822 s) only waits for the Digsite play (normal) or rabbit
+  (fast) button; it is not spent on its own (count unchanged across the visit).
+- Banking only moves the same attacks to a later time, so it pays only if
+  each attack will be worth clearly more later. The one big multiplier now is
+  the respec above (x1.96 rare per attack): **respec first, then spend the
+  bank**. At the best build the bank is worth about 4.8 rare, 10.5 common and
+  400 XP, about 2.3 rare crafts or 2.7 hours of farming toward Minos.
+- After the respec, per-attack value grows only slowly (a level takes about
+  9 hours at 3.6 XP/min; single upgrades add under 1%), so spending now beats
+  saving until Minos 5. Save the bank instead before a known large step: the
+  Fragment Gain gem upgrade (+2% fragments, +0.05% loot mod per level, from
+  500 gems; currently 0/25 and not in the owner's gem plan), gilding
+  Archaeology cards, or a later respec at a new breakpoint.
+
 ## Open Points
 
-- In game: base damage, crit damage, how armor is applied, and the
-  fragment display scale (0.01 per block vs idol prices of 108+).
-- Does "Idols To Unlock" (and `n` in the cost formula) count per tier?
-- Where the pause control is in the menu, and the two spend speeds.
-- Whale pet level 8: leveled by a chance per gem spent anywhere (Pets page;
-  pet unlock price 2000, `lvlreq=40` in the infobox).
+- Not checked in game: the two spend speeds (play vs rabbit), and whether live
+  mining continues while the bank is spent.
+- Re-optimize after level-ups and upgrades (respec is free; removing Agility
+  drains the stamina it gave).
 
 ## Wiki Pages Read (2026-12-08, MediaWiki API, wikitext)
 
@@ -215,3 +276,4 @@ for 25 gems).
 | [Pets](https://shminer.miraheze.org/wiki/Pets) | Whale pet (Minos quest), leveling by gems spent |
 | [Lootbugs](https://shminer.miraheze.org/wiki/Lootbugs) | Archaeology Banked Seconds gem buff (600 for 25 gems) |
 | [External Resources](https://shminer.miraheze.org/wiki/External_Resources) | Archaeology simulators |
+| [IoM Arch Optimizer source](https://github.com/lobogrande/IoM-Arch-Optimizer-Web) (commit 7de0f2d, cloned 2026-12-08) | Combat engine for the build search; `public/GameMechanics.md` for idol cost and random idol pick |

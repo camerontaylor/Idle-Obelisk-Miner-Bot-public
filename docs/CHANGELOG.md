@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Archaeology build for Minos: optimizer run on the account (docs only)
+
+- Owner 2026-12-08: use the IoM Arch Optimizer and the account's data to pick the best setup for the
+  Minos idol and decide whether to save banked seconds.
+- Read the Archaeology screens in game (bot paused via `g.sh pause`, no purchases or respec; resumed),
+  drove the optimizer's Python engine from `~/scratch/arch/sim/` on saturn; full grid of all 35,915
+  splits of 28 points. Best: Str 11 / Agi 6 / Per 7 / Luck 4, 0.0421 rare/min vs 0.0215 now (x1.96).
+  Verified the idol cost (`0.005 L^2 + 0.085 L + 0.91`, L = fragment-bought idols of the tier; the
+  wiki formula is wrong) and the random idol pick per tier. Verdict: respec, then spend the 6,822 banked
+  seconds; save them only before a big multiplier (Fragment Gain gem upgrade, card gilds).
+- Recorded in [ARCHAEOLOGY.md](ARCHAEOLOGY.md). Engine matched in-game damage and stamina; the build's
+  yield is simulated, not yet measured in game. Respec not applied (owner's call).
+
 ### Archaeology research notes (docs only)
 
 - Owner 2026-12-08 asked how to get the Minos idol upgrade and whether Strength or Luck is better for
