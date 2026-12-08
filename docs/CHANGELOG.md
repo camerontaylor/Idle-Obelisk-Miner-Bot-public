@@ -26,6 +26,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   yield is simulated, not yet measured in game. Respec not applied (owner's call).
 - Follow-up: simulated the Archaeology gem upgrades (table in ARCHAEOLOGY.md): Fragment Gain 10 = +14% rare
   for 6,285 gems; not worth it for Minos (saves under half a day), gems stay on Construct.
+- Follow-up: fragment upgrade packages (table in ARCHAEOLOGY.md): Flat Damage to 25 (100 common) = +5.2% rare
+  and frees 2 Str; rare upgrades wait until Minos 5 (best payback 4.5 days).
 
 ### Archaeology research notes (docs only)
 

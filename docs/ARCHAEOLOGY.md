@@ -215,6 +215,33 @@ rare/epic damage upgrades (stages 6, 9 and 13), and raises the banked seconds
 from lootbugs at Ascension 1 (`2 x Highest Stage + 6`; Ascension 0 gives 600
 for 25 gems).
 
+### Fragment Upgrades (simulated 2026-12-08)
+
+Packages priced from the in-game next-level costs (x1.2 per level), 28 points
+re-split for each (Str 8-14, grid over Agi/Per/Luck); script
+`~/scratch/arch/sim/frag_upg.py`. Common income at the best build is about
+134/day; rare about 61/day.
+
+| Package | Cost | Rare/min | vs none | Best split (Str/Agi/Per/Luck) |
+| --- | --- | --- | --- | --- |
+| none | - | 0.0422 | - | 11/6/7/4 |
+| Flat Damage +1 x3 (22 -> 25) | 100.5 common | 0.0444 | +5.2% | 9/6/7/6 |
+| Armor Penetration +3 | 20.3 common | 0.0422 | 0% | 11/6/7/4 |
+| Crit Chance/Damage +6 | 59.3 common | 0.0430 | +1.9% | 11/7/7/3 |
+| Exp Gain +5 | 114.7 common | 0.0422 | 0% (XP +8%) | 11/6/7/4 |
+| Flat 3 + Pen 3 + Crit 6 | 180 common | 0.0451 | +6.9% | 9/8/7/4 |
+| Loot Mod Gain +3 | 16.4 rare | 0.0433 | +2.6% (payback 10.4 d) | 11/6/7/4 |
+| Flat Damage +2 x3 (4 -> 7) | 22.6 rare | 0.0457 | +8.2% (payback 4.5 d) | 8/7/7/6 |
+| Max Stamina +2 | 22.7 rare | 0.0426 | +0.8% (payback 44 d) | 11/6/7/4 |
+
+- Commons do not compete with Minos: buy Flat Damage to 25 first (it frees
+  two Strength points for Luck, still 57 damage), then Crit. Armor
+  Penetration gains nothing until it reaches a block's armor (Rare 12, Epic
+  25). Exp Gain only adds XP.
+- Rare upgrades delay Minos: even the best one (Flat Damage +2) needs 4.5
+  days to repay its cost, longer than Minos 5 takes (about 3.3 days). Buy it
+  right after Minos 5; skip Loot Mod Gain and Max Stamina for now.
+
 ### Archaeology Gem Upgrades (simulated 2026-12-08)
 
 Same engine, 28 points re-split for each case (Str 11 or 14, grid over
