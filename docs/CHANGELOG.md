@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Gem spending survey (docs only)
+
+- Owner 2026-12-08: research where to spend gems next (pets, skins and quests, the next pickaxe damage
+  skill, card gilds). Read Pets/Skins/Quests, Skill-Tree, Store, Cards and Construct in game (bot paused,
+  no purchases; resumed) and the wiki Gem Spending Guide, Pets, Skins, Skill-Tree, Cards and Store.
+- Recorded the state in DEVELOPMENT_NOTES "Gem spending state". Recommendation given to the owner:
+  skill points for "Wait My Ultra Crits Can Crit?" first, then the Crab quest skin, then the Freebie card gild;
+  save for platinum statues (Obelisk 35).
+- Unverified: card gild gem costs (wiki only), whether skill bits convert to points, Totem unlock.
+
 ### Archaeology build for Minos: optimizer run on the account (docs only)
 
 - Owner 2026-12-08: use the IoM Arch Optimizer and the account's data to pick the best setup for the
