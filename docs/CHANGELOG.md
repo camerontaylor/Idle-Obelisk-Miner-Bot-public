@@ -22,15 +22,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_chain_stays_running_while_upgrade_buying_is_off`, arbiter cases "upgrades off: ..." (196 OK).
 - Owner 2026-12-09: the Deepsea vein challenge is done; local `STAR_PREFER_ZONE` deepsea -> **cloud**,
   `VEINMORPH_MIN_FLOOR` 43 -> **31**. Backup `user_settings.json.bak-20261209-cloud-again`.
-- Unverified live: the Chain toggle switching to running on a shallow floor (log "[GRAINBOW] Chain bomb
-  pause -> running").
+- Live 07:14 (restart 06:59): Chain toggle reads running on star floor 36; star floor 36 with
+  `prefer 31-36: STAR_PREFER_ZONE cloud`.
 
 ### Upgrade buying off for the "reach floor 46 without upgrades" challenge (local config)
 
 - Owner 2026-12-09: turn off the buying of upgrades again to complete the next challenge (reach 46
   without upgrades). Local `CRAFT_BUY_UPGRADES` true -> **false** (craft_and_buy only crafts);
   `level_up_early_game` (the other Upgrades buyer) never runs. Backup
-  `user_settings.json.bak-20261209-noupgrades`; restarted at level 130.
+  `user_settings.json.bak-20261209-noupgrades`; edited and restarted 06:48 (the run from the 06:33
+  prestige had bought upgrades at 06:44). Verified: craft_and_buy 06:53 and 06:58 skip the buy branch.
 - The current run already bought upgrades, so the challenge can only count from the next prestige
   (assumed, like the floor-1 challenges). Turn the setting back on when the challenge is done.
 
@@ -39,7 +40,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner 2026-12-09: move the vein bomb (Veinmorpher) target to the Deepsea veins.
 - Local `config/user_settings.json` "floors": `STAR_PREFER_ZONE` cloud -> **deepsea** (star floors 43-48
   first), `VEINMORPH_MIN_FLOOR` 31 -> **43** (no Veinmorpher auto-fire above Deepsea). Backup
-  `user_settings.json.bak-20261209-deepsea`. Applied with a restart after the next prestige.
+  `user_settings.json.bak-20261209-deepsea`. Edited 04:12, live after the restart at 04:47 (verified: `prefer 43-48`).
 - Unverified live: the first parking on a Deepsea star floor (`prefer 43-48: STAR_PREFER_ZONE deepsea`).
 
 ### Prestige: more tries for the main-menu tap
