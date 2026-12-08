@@ -12,6 +12,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### HUD XP is cumulative (correction); prestige at a target level picked offline
+
+- Correction: the HUD XP pair is cumulative within the run ("13.0e12 /
+  14.6e12" at level 136, 13:05; "14.6e12" at 136 -> "17.6e12" at 137). One
+  level costs ~1/6 of the second number. `tools/xp_rates.gain` and
+  `run_tracker._gain` added a whole level cost per level-up between two
+  readings, overstating XP/min ~15x across level-ups. Wrong as a result:
+  "3.4e13 XP/min on 48", "49 is 17-57x slower" (same level and bomb: 49
+  ~6e11, 47 ~5e11, 43 ~2e11; owner sees mostly instant clears on 49), and
+  the live predictor's rate. The x1.2 per level and the 8% optimum hold.
+  Exp on vs off at the same floor: 46 2.6e12 vs 43-47 2-5e11 (~5-10x).
+- Fixed: both gains are the plain cumulative difference; the projection
+  costs the next level threshold x 0.2 (then x1.2 per level); xp_rates
+  fractional level from the cumulative pair; `--until`.
+- Owner 13:15: real-time rates are unreliable with the bomb toggling; with
+  one clear per tick below 49, pick the level offline and prestige there, so
+  interruptions (manual play, star watching) do not matter. New setting
+  `PRESTIGE_TARGET_LEVEL` (floors, 0 = the XP-bar rule): due once the level
+  is reached (30 min without a level-up still prestiges). New read-only
+  `tools/prestige_target.py`: measures the hold floor's XP/min with/without
+  Exp, Exp recharge/burn and the arrival (minutes, level, XP, Exp stock),
+  simulates the hold and prints the level with the best 1.084^L / minutes.
+  First result (since 2026-12-07 21:18, 10 runs; no Exp-on sample on 47-49
+  yet): arrival ~28 min at level ~140, base 6e11; with an assumed Exp rate
+  of 2.6e12 -> 142, 4e12 -> 145. Interim local target 143.
+- The 48 hold re-tapped 48 at 13:06:45 while the owner had moved to 49 by
+  hand (automation was unpaused after a restart); the owner paused at
+  13:06:53.
+- Tests: test_target_level_ignores_the_rate; predictor/projection tests use
+  cumulative XP.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.PRESTIGE_TARGET_LEVEL` 143 (backup .bak-20261208-target) |
+
 ### A closed bomb panel is opened to read the counts
 
 - 12:42 (after a restart) to ~13:05 the bomb panel was closed (screenshot:

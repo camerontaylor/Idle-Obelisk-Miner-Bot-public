@@ -68,7 +68,7 @@ class RunTrackerTest(unittest.TestCase):
         self.assertFalse(floors._world1_done)
 
     def test_xp_predictor_knows_a_slow_level_at_its_start(self):
-        """Plateau at 1e13 XP/min: a level needing 3e13 more takes 3 min,
+        """HUD XP is cumulative: 5e11 XP/min and 6e12 still to go is 12 min,
         over 8% of a 30-min run, so it is due at once (the stall rule would
         wait 2.4 min); a bomb switch starts a new rate window."""
         run_tracker.mark_prestige()
@@ -76,22 +76,26 @@ class RunTrackerTest(unittest.TestCase):
         run_tracker._run.update(best_level=140, last_levelup_ts=start + 1790)
         t = start + 1740
         run_tracker.note_xp(139, 3.0e13, 3.04e13, "exp", ts=t)          # crosses a level-up
-        run_tracker.note_xp(140, 0.6e13 - 0.04e13, 3.65e13, "exp", ts=t + 60)
+        run_tracker.note_xp(140, 3.05e13, 3.65e13, "exp", ts=t + 60)
         due, why = run_tracker.predict_due(ratio=0.08, now=t + 60)
         self.assertIsNotNone(due, why)
         self.assertTrue(due, why)
         self.assertEqual(run_tracker._run["predict_first"][1], 140)
-        run_tracker.note_xp(140, 0.7e13, 3.65e13, "veinmorph", ts=t + 120)
+        run_tracker.note_xp(140, 3.1e13, 3.65e13, "veinmorph", ts=t + 120)
         due, why = run_tracker.predict_due(ratio=0.08, now=t + 120)
         self.assertIsNone(due, why)                                     # one reading under the new bomb
         self.assertIn("too few readings", why)
 
     def test_projection_at_a_fixed_rate(self):
-        """Floor 48 at 3.4e13 XP/min, level 142 after 30 min: the 8% rule stops near 145."""
-        need142 = 250 * (1.2 ** 142 - 1)
-        lv, t = run_tracker.project(142, need142 / 3.4e13, need142, 3.4e13, 30.0, 0.08)
-        self.assertIn(lv, (146, 147, 148))                 # T keeps growing too
-        self.assertGreater(t, 2.0)
+        """Cumulative HUD XP (2026-12-08): holding at level 136 after 30 min,
+        Exp on (2.6e12 XP/min, floor 46) keeps going to ~143; without Exp
+        (6e11) the next level already fails the 8% rule."""
+        thr = 250 * (1.2 ** 136 - 1)
+        left = thr * 0.2 / 1.2 / 2                       # half a level to go
+        lv, t = run_tracker.project(136, left / 2.6e12, thr, 2.6e12, 30.0, 0.08)
+        self.assertIn(lv, (142, 143, 144))
+        lv, _t = run_tracker.project(136, left / 6e11, thr, 6e11, 30.0, 0.08)
+        self.assertLessEqual(lv, 137)
 
     def test_xp_rule_step_uses_the_prediction_and_falls_back_to_the_stall(self):
         from features import workflows
@@ -109,12 +113,30 @@ class RunTrackerTest(unittest.TestCase):
                 workflows._step_prestige_check(step, {})
                 self.assertFalse(workflows._last_click_template_missed)   # due by the stall fallback
 
+    def test_target_level_ignores_the_rate(self):
+        """Owner 2026-12-08: PRESTIGE_TARGET_LEVEL set -> due exactly from that level."""
+        from features import workflows
+        step = {"type": "prestige_check", "rule": "xp", "min_run_s": 600}
+        snap = {"best_level": 142, "stall_s": 30.0, "run_s": 1800.0}
+        with patch.object(workflows, "_log_step"), patch.object(workflows, "_note_hit"), \
+                patch.object(workflows, "_saved_target_enabled", return_value=""), \
+                patch.object(workflows.s, "PRESTIGE_TARGET_LEVEL", 143, create=True), \
+                patch.object(run_tracker, "predict_due", return_value=(True, "rate says due")) as pred:
+            with patch.object(run_tracker, "snapshot", return_value=snap):
+                workflows._step_prestige_check(step, {})
+                self.assertTrue(workflows._last_click_template_missed)       # 142 < 143
+            with patch.object(run_tracker, "snapshot", return_value=dict(snap, best_level=143)):
+                workflows._last_click_template_missed = False
+                workflows._step_prestige_check(step, {})
+                self.assertFalse(workflows._last_click_template_missed)      # due at 143
+            pred.assert_not_called()
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
         run_tracker._run.update(best_level=120, last_levelup_ts=start + 1190)
-        run_tracker.note_xp(120, 1e11, 7.93e11, "exp", ts=start + 1140)
-        run_tracker.note_xp(122, 1e11, 1.14e12, "exp", ts=start + 1200)
+        run_tracker.note_xp(120, 7.0e11, 7.93e11, "exp", ts=start + 1140)
+        run_tracker.note_xp(122, 1.0e12, 1.14e12, "exp", ts=start + 1200)
         due, why = run_tracker.predict_due(ratio=0.08, now=start + 1200)
         self.assertFalse(due, why)
 

@@ -34,11 +34,12 @@ def _ts(text):
     return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").timestamp()
 
 
-def load(path, since=None):
+def load(path, since=None, until=None):
     """{key: [(ts, value), ...]} for the keys this tool uses."""
     keys = {"level", "xp", "xp_needed", "autofire_bomb", "floor", "xp_floor", "bombs.exp"}
     out = defaultdict(list)
     t0 = _ts(since) if since else None
+    t1 = _ts(until) if until else None
     with open(path, newline="") as f:
         for row in csv.reader(f):
             if len(row) < 3 or row[1] not in keys:
@@ -48,6 +49,8 @@ def load(path, since=None):
             except ValueError:
                 continue
             if t0 and ts < t0:
+                continue
+            if t1 and ts > t1:
                 continue
             out[row[1]].append((ts, row[2]))
     return out
@@ -62,23 +65,27 @@ def _at(series, ts, max_age):
     return series[i][1]
 
 
-def need(level):
-    """XP from `level` to the next (wiki Prestige page: 250 * (1.2^L - 1);
-    matches the HUD's xp_needed, e.g. 2.06e10 at level 100)."""
+def threshold(level):
+    """Cumulative XP to reach level + 1 (wiki Prestige page 250 * (1.2^L - 1)
+    = the sum of 50 * 1.2^(l-1)). The HUD shows cumulative XP: "13.0e12 /
+    14.6e12" at level 136 (2026-12-08 13:05), 2.06e10 at level 100. One level
+    costs threshold(L) - threshold(L-1), about 1/6 of the HUD's second number."""
     return 250.0 * (1.2 ** level - 1)
 
 
+def level_cost(level):
+    """XP for the level `level` -> level + 1 (50 * 1.2^(L-1) * 1.2 ...)."""
+    return threshold(level) - threshold(level - 1)
+
+
 def gain(a, b):
-    """XP earned between two samples (t, frac, xp, xp_needed, level, bomb),
-    across level-ups; None when unknown or negative."""
+    """XP earned between two samples (t, frac, xp, xp_needed, level, bomb):
+    the HUD XP is cumulative within the run, so it is the plain difference
+    (2026-12-08: adding whole level costs per level-up overstated XP/min ~15x
+    across level-ups). None when unknown or negative."""
     if a[2] is None or b[2] is None or b[4] < a[4]:
         return None
-    if b[4] == a[4]:
-        return b[2] - a[2] if b[2] >= a[2] else None
-    got = (a[3] or need(a[4])) - a[2]
-    for lv in range(a[4] + 1, b[4]):
-        got += need(lv)
-    return got + b[2]
+    return b[2] - a[2] if b[2] >= a[2] else None
 
 
 def samples(data):
@@ -90,7 +97,8 @@ def samples(data):
     for t, lv in data["level"]:
         lv = int(float(lv))
         x, n = xp.get(t), need.get(t)
-        frac = lv + (x / n if x is not None and n and 0 <= x <= n else 0.0)
+        lo = n / 1.2 if n else None          # cumulative XP at the start of this level
+        frac = lv + ((x - lo) / (n - lo) if x is not None and n and lo <= x <= n else 0.0)
         out.append((t, frac, x, n, lv, bomb.get(t, "?")))
     return out
 
@@ -219,6 +227,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base-dir", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--since", default=None, help='"YYYY-MM-DD HH:MM[:SS]"')
+    ap.add_argument("--until", default=None, help='"YYYY-MM-DD HH:MM[:SS]"')
     ap.add_argument("--band", type=int, default=10)
     ap.add_argument("--min-n", type=int, default=3)
     ap.add_argument("--runs", action="store_true")
@@ -226,7 +235,8 @@ def main(argv=None):
     ap.add_argument("--exp", action="store_true", help="per run: Exp charges spent per floor, time on 48+")
     args = ap.parse_args(argv)
     since = args.since + (":00" if args.since and args.since.count(":") == 1 else "") if args.since else None
-    data = load(os.path.join(args.base_dir, "temp", "metrics.csv"), since)
+    until = args.until + (":00" if args.until and args.until.count(":") == 1 else "") if args.until else None
+    data = load(os.path.join(args.base_dir, "temp", "metrics.csv"), since, until)
     if args.exp:
         for r, spent, mins, c0, c1 in exp_spend(data):
             s = datetime.fromtimestamp(r["start"]).strftime("%m-%d %H:%M")

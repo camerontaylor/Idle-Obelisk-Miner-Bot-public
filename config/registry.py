@@ -176,6 +176,13 @@ SETTINGS = (
                  'veinmorph: stars while the Veinmorpher Bomb is in excess (BOMB_EXCESS), else contracts '
                  '(delving floors with Deep Delve)',
             choices=("contracts", "stars", "leveling", "progression", "veinmorph")),
+    # Owner 2026-12-08: prestige at a level picked offline (tools/prestige_target.py: the hold
+    # floor's XP rate with/without Exp, Exp supply, arrival time), so interruptions do not move it.
+    Setting("PRESTIGE_TARGET_LEVEL", "floors", 0, "int",
+            hint='0: prestige by the XP-bar rule (auto_prestige rule "xp"). Otherwise prestige once this '
+                 'level is reached (30 min without a level-up still prestiges). Pick it with '
+                 'tools/prestige_target.py',
+            min=0, max=999),
     Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

@@ -242,16 +242,13 @@ def note_xp(level, xp, need, bomb, ts=None):
 
 
 def _gain(a, b):
-    """XP earned from reading a to reading b (levels in between from the x1.2 curve)."""
-    if b[1] == a[1]:
-        return b[2] - a[2]
-    if b[1] < a[1]:
+    """XP earned from reading a to reading b. The HUD XP is cumulative within
+    the run ("13.0e12 / 14.6e12" at level 136, 2026-12-08 13:05), so this is
+    the plain difference; adding level costs per level-up overstated the
+    rate ~15x across level-ups."""
+    if b[1] < a[1] or b[2] < a[2]:
         return None
-    got, need = a[3] - a[2], a[3]
-    for _lv in range(a[1] + 1, b[1]):
-        need *= XP_GROWTH
-        got += need
-    return got + b[2]
+    return b[2] - a[2]
 
 
 def xp_rate(now=None):
@@ -285,15 +282,17 @@ def project(level, left_min, need, rate, run_min, ratio, max_levels=40):
     the predictor will reach. None without a rate."""
     if not rate or rate <= 0:
         return None
+    # `need` is the HUD's cumulative threshold of the current level; the next
+    # level costs threshold x (1.2 - 1), then x1.2 per level.
     t, lv, step = 0.0, int(level), left_min
-    nxt = float(need)
+    cost = float(need) * (XP_GROWTH - 1)
     for _ in range(max_levels):
         if step >= float(ratio) * (run_min + t):
             return lv, t
         t += step
         lv += 1
-        nxt *= XP_GROWTH
-        step = nxt / rate
+        step = cost / rate
+        cost *= XP_GROWTH
     return lv, t
 
 

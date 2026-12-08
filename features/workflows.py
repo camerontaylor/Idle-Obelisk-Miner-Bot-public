@@ -1081,6 +1081,22 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     global _last_click_template_missed
     from features import run_tracker
     min_level, min_run = int(_opt("min_level", 50)), _opt("min_run_s", 600.0)
+    target = int(getattr(s, "PRESTIGE_TARGET_LEVEL", 0) or 0)
+    if target:
+        # Owner 2026-12-08: a level picked offline; the run's interruptions
+        # (manual play, star watching, bomb toggling) do not move it.
+        snap = run_tracker.snapshot()
+        best, stall = snap["best_level"], snap["stall_s"]
+        due = best >= target and (snap["run_s"] or 0) >= min_run
+        why = f"target level {target} (PRESTIGE_TARGET_LEVEL): level {best}"
+        if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
+            due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+        _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+        if not due:
+            _last_click_template_missed = True
+        else:
+            _note_hit("prestige due")
+        return True
     due, why = run_tracker.predict_due(ratio=ratio, min_level=min_level, min_run_s=min_run)
     if due is None:
         due, swhy = run_tracker.prestige_due(min_level=min_level, ratio=ratio, min_run_s=min_run,
