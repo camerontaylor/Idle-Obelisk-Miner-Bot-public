@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Sandcasium done: back to hold 54, prestige at 149
+
+- Owner 2026-12-08 ~17:10: "Finished sand" (it was Challenge 46, "Mine 5.00e6 Sandcasium Ore",
+  8.48e6 reached; reward 10 Challenge Coins). `floors.STAR_CHASE_FROM_FLOOR` 49 -> 54 and
+  `floors.PRESTIGE_TARGET_LEVEL` 143 -> 149 (`tools/prestige_target.py --hold 54` re-run: best 149 at
+  49.5 min, PP/h index 3.32e3; the 152 used before was a little past the optimum). Backup
+  `config/user_settings.json.bak-20261208-sand-done`.
+- The prestige at level 144 (17:06-17:09) aborted twice while the owner was playing unpaused (the
+  Challenges page, then the item bag over a Founder drop: Prestige / Confirm not found), then went
+  through at 17:09:17; the new `floor_auto` step logged "switched on" before it. The restart came
+  after it completed.
+
 ### Sandcasium: hold floor 49, prestige at 143; upgrade buying back on
 
 - Owner 2026-12-08: the challenge is done, upgrades back on (`floors.CRAFT_BUY_UPGRADES` = true,
