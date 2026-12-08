@@ -312,6 +312,12 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - `contracts_buy` buys only the first ("unlock") level of Pickaxe Damage per Contract; levels 2-3 would add +221% each at 221 contracts.
 - Stats export capture: `~/scratch/ledger/srv/paste.py` (127.0.0.1:8999 textarea that posts on paste) + `adb reverse tcp:8999 tcp:8999`, Chrome on the emulator via `am start -a android.intent.action.VIEW -d http://localhost:8999 com.android.chrome`, tap the box, `input keyevent 279`. The Stats tile is at (166,1195); Export is at (124,1064) after scrolling the list to the bottom (two taps).
 
+### Challenge ready indicator (2026-12-09, owner and live frames in `tests/data/challenges/`)
+
+- Owner: a yellow dot on the main-menu button, and the same dot on the menu's Challenges tile, means the current challenge can be collected. Seen 08:28 with "Extreme Challenge 1: Reach Floor 46 With No Upgrades (Contract Upgrades Are Allowed!)" at 1/1, reward 10 Extreme Challenge Coins, and a red **Complete Challenge** button at (450,606) on the Challenges page.
+- The dot: solid yellow disc, 20 px, at (405-424, 1472-1491) on the menu button and (605-624, 338-357) on the Challenges tile. It drops `challenges_tpl` to 0.855, so the claim uses `challenges_label_tpl` (the tile's text, 1.0 with or without the dot) and taps 64 px above it.
+- Unverified: whether Complete Challenge needs a confirming second tap (the workflow taps it up to twice) and whether the dot can mean anything else.
+
 ### BlueStacks memory leak (2026-11-29, Windows event log and process reads)
 - Windows System log event 2004 ("low virtual memory condition"): 36 events on
   2026-11-29 between about 11:00 and 12:10, HD-Player.exe (PID 570740) at

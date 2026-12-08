@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Challenge claim: passive watcher + helper workflow
+
+- Owner 2026-12-09: the yellow dot on the menu button (and the Challenges tile) means the challenge is
+  ready; set up a mechanism that marks it complete, checking passively on the mine frames.
+- New `features/challenges.py` (watcher `challenge_ready`, registered with the Stars worker's
+  watchers; yellow-pixel count in the dot box) triggering the new helper workflow `challenge_claim`
+  (menu -> Challenges -> Complete Challenge, optional, up to two taps -> close). New templates
+  `menu/permanent/challenges_label_tpl`, `menu/permanent/challenges/complete_challenge_tpl`,
+  `hud/menu_dot_tpl` (reference only); frames in `tests/data/challenges/`.
+- Verified: tests.test_challenges (8) plus verified_taps, workflow_safety, config_safety, autoplay,
+  watchers, star_catcher, workflow_engine. `test_watch_display.test_check_steps_report_hits` fails on
+  the unchanged commit too (pre-existing, KeyError 'last_hit').
+- Live: Extreme Challenge 1 was left ready at 08:30 for the first run.
+
 ### Chain stays unpaused while upgrade buying is off; Veinmorpher target back to Cloud
 
 - Owner 2026-12-09: keep the Chain bomb unpaused for the no-upgrades challenge; any check that pauses it

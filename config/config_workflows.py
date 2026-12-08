@@ -356,6 +356,39 @@ WORKFLOWS = {
                            'steps': [{'type': 'call_workflow', 'target': 'prestige'}]}]},
         ],
     },
+    # Owner 2026-12-09: the yellow dot on the menu button and on the Challenges tile
+    # means the current challenge is ready. Triggered by the challenge_ready watcher
+    # (features/challenges.py, passive on the mine frames); taps nothing unless the
+    # Complete Challenge button is on the page.
+    'challenge_claim': {
+        'description': 'Challenge ready (yellow dot on the menu button): menu -> Challenges -> Complete Challenge -> close. Triggered by the challenge_ready watcher',
+        'enabled_default': False,
+        'inactive': True,
+        'interval_s': 600,
+        'interval_variance_pct': None,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Challenge claim',
+        'order': 92,
+        'steps': [
+            {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
+             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            # the tile's label: the yellow dot covers the icon's corner (challenges_tpl 0.855 then)
+            _menu_open('open the main menu', 'menu/permanent/challenges_label_tpl', [10, 100, 890, 770]),
+            {'type': 'click_template', 'note': 'Challenges tile (icon above its label)',
+             'template': 'menu/permanent/challenges_label_tpl', 'roi': [10, 100, 890, 770],
+             'threshold': 0.9, 'offset_y': -64, 'sleep_after': 1.5},
+            {'type': 'click_template', 'note': 'Complete Challenge (missing: nothing to collect)',
+             'template': 'menu/permanent/challenges/complete_challenge_tpl', 'roi': [250, 480, 650, 720],
+             'threshold': 0.85, 'optional': True, 'sleep_after': 1.5},
+            {'type': 'click_template', 'note': 'again if the button asks for a confirming tap or the next challenge is ready too',
+             'template': 'menu/permanent/challenges/complete_challenge_tpl', 'roi': [250, 480, 650, 720],
+             'threshold': 0.85, 'optional': True, 'sleep_after': 1.5},
+            {'type': 'click_template', 'note': 'close the menu', 'template': 'menu/close_menu_tpl',
+             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.5},
+        ],
+    },
     'prestige': {
         'description': 'Floor Auto on first (owner 2026-12-08: the new run clears the early floors meanwhile), then the Prestige page: scroll to the top, Prestige + Confirm, then buy every affordable PP upgrade',
         'enabled_default': False,

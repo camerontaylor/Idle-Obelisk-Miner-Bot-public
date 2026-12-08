@@ -157,6 +157,9 @@ def register_watchers():
     # Act: _grainbow rate-limits to GRAINBOW_EVERY_S and logs the queue result.
     watchers.register(W("grainbow", grainbow_detect, act=lambda reason: _grainbow(reason),
                         error_log="[GRAINBOW] check error"))
+    # Owner 2026-12-09: yellow dot on the menu button = challenge ready -> claim it.
+    from features import challenges
+    challenges.register_watcher()
 
 
 def check_once() -> str:
