@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Docs: floor clear requirement and the account's multiplier
+
+- Question: how many clears each floor needs, with and without buffs.
+  Wiki (Floors, Stats/Prestige, Prestige, Skill-Tree, Pets, Skins, Construct):
+  floor x 5 / 15 / 35 / 105 by world, times the Floor Clear Requirement
+  multiplier, with its sources listed in the DEVELOPMENT_NOTES wiki table.
+- The 2026-12-06 stats export has `floor_clear_requirement_multi` 0.36, so the
+  real cost is about 1.8 x floor in World 1 and 5.4 x floor in World 2. Docs
+  only, no code change.
+- Unverified: the game's rounding, how the sources combine, and whether the
+  clear counter under the floor button counts down (it read 3 on floor 18).
+
 ### Floor survey 49-54; prestige runs hold 54, target level 152
 
 - Survey 13:20-13:35 with the owner's pause on (own taps: auto-fire to Exp,
