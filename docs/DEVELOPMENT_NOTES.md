@@ -1324,9 +1324,12 @@ grouped into tracks: tap on the first detection, retap a track still seen
   55 ~1e11 are slower. For the dive: Chain on from the super-crit floors
   (more crit chances), Exp kept in the slot, measure 49-53 with
   tools/xp_rates.py.
-- Exp on the hold floor (47-49) has no measurement yet (the Veinmorpher held
-  the slot); tools/prestige_target.py needs it (--exp-rate meanwhile; floor
-  46: 2.6e12 with Exp vs ~2-6e11 without).
+- Floor survey 2026-12-08 13:20-13:35 (bot paused, Exp on auto-fire, floor
+  Auto climbing): 49 7.4-8.4e12 XP/min with Exp (vs ~1e12 with the
+  Veinmorpher just before: Exp ~8x), 50-53 8.4-10e12, 54 1.0-1.3e13 (x1.5 of
+  49 = its XP per ore, so still insta-clear). Owner: no visible slowdown
+  until 55 (Valley, "Ultra crit+ only"), which needs a couple of ticks per
+  clear. Hold floor 54 for prestige runs.
 
 - Star stream shadow trial (2026-12-05, `exp/star-stream`): run
   `STAR_STREAM_MODE` shadow, then `tools/shadow_compare.py`; inspect every

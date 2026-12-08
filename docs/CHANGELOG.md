@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-08
 
+### Floor survey 49-54; prestige runs hold 54, target level 152
+
+- Survey 13:20-13:35 with the owner's pause on (own taps: auto-fire to Exp,
+  floor Auto on/off; the bot sends nothing while paused): XP/min 49 ~8e12
+  with Exp (~1e12 with the Veinmorpher), 50-53 8.4-10e12, 54 1.0-1.3e13;
+  level 140 -> 150 in 15 min. 54 still insta-clears (its rate is x1.5 of 49,
+  as its XP per ore); owner: the slowdown starts at 55 (next range).
+- Interim target 150 (unpause 13:37; prestige 13:38 at level 150 after 67
+  min, 8.62e5 PP/h).
+- Projection (`tools/prestige_target` simulate, 48 at ~28 min level ~140,
+  48 -> 54 in ~15.5 min at ~9e12, hold 54 at 1.15e13 with Exp / 1e12
+  without, Exp 17.5/min recharge, 48/min burn): arrive 54 at ~44 min level
+  ~150, best level 152-153 at 49-53 min, PP/h index ~4270 vs ~3415 for a
+  48 hold (+25%).
+- Local settings: `STAR_CHASE_FROM_FLOOR` 54 (hold floor), `PRESTIGE_TARGET_LEVEL`
+  152, `STAR_PREFER_ZONE` beach -> cloud: the Veinmorpher's preference zone
+  (fires from 100 charges, ahead of Exp) was Beach 49-54, i.e. the new climb
+  and hold floors, where Exp is worth ~8x; the owner lacks Cloud veins
+  (31-36). In excess (>= 1050) the Veinmorpher still fires anywhere from 31.
+
+| Local file | Change |
+|---|---|
+| config/user_settings.json | `floors.PRESTIGE_TARGET_LEVEL` 150 (13:37), then 152; `STAR_CHASE_FROM_FLOOR` 54; `STAR_PREFER_ZONE` cloud (backups .bak-20261208-target150, .bak-20261208-hold54) |
+
 ### ws-scrcpy viewer: full-size, low-frame-rate defaults (owner)
 
 - The browser viewer on saturn:8000 fell back to 480 px / 512 kbit / 24 fps
