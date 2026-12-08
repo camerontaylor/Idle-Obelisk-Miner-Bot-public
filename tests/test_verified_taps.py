@@ -267,9 +267,17 @@ class BuiltinWorkflowTests(unittest.TestCase):
                     nxt = steps[i + 1]
                     self.assertEqual(st["expect"]["template"], nxt["template"])
                     self.assertEqual(st["expect"]["roi"], nxt["roi"])
-                    self.assertEqual(st["expect_retries"], 1)
+                    # prestige: more tries, it often starts during the climb to the hold floor
+                    self.assertEqual(st["expect_retries"], 4 if slug == "prestige" else 1)
                     self.assertFalse(nxt.get("optional"))
         validate_workflows(self.cw._DEFAULT_WORKFLOWS)
+
+    def test_prestige_menu_tap_outlasts_a_floor_climb(self):
+        """Watcher 2026-12-09: during the climb back to the hold floor (Auto on) the game
+        drops taps for ~8 s; 2 tries in ~5 s failed at 00:08, 00:47 and 01:38."""
+        st = self.menu_steps("prestige")[0]
+        tries = st["expect_retries"] + 1
+        self.assertGreaterEqual(tries * st["expect_timeout_s"], 10.0)
 
     def test_only_main_menu_open_steps_have_expect(self):
         """No confirm or other destructive tap is ever re-tapped: in the

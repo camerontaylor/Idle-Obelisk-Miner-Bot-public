@@ -10,6 +10,21 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-09
+
+### Prestige: more tries for the main-menu tap
+
+- Watcher 02:00: the prestige failed its first attempt on 3 runs in a row (00:08, 00:47, 01:38; also
+  2026-12-08 17:06/17:08): "click_template 'menu/main_menu_tpl': tap not taken after 2 attempt(s)",
+  then step 3 aborts; the next attempt 1-2 min later succeeded, so no run was lost.
+- Cause (incident 20261209_013835390): the prestige started while the run climbed back to the hold floor
+  with Auto on (floor 39 -> 50 in ~6 s, a floor about every 0.5 s); the game drops taps while floors load.
+  The new `floor_auto` step was not involved (it found Auto already on).
+- Change: `_menu_open(..., retries=N)`; the prestige uses 4 retries (5 tries x 2 s, ~12 s). Other
+  workflows keep 1. Test `test_prestige_menu_tap_outlasts_a_floor_climb`.
+- Verified: tests.test_verified_taps, test_workflow_safety, test_config_safety, test_autoplay (181 OK).
+  Unverified live: the next prestige during a climb.
+
 ## 2026-12-08
 
 ### Max-damage estimate without prestiging (docs only)

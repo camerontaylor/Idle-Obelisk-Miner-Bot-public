@@ -101,15 +101,16 @@ _AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:44,excess:38', '
                   'resource_min': 'excess'}
 
 
-def _menu_open(note, tile, tile_roi):
+def _menu_open(note, tile, tile_roi, retries=1):
     """Main-menu tap verified by the tile the next step taps (verified taps,
     features/workflows.py `expect`): a dropped tap is tapped once more
     instead of sending the tile step to the mine (2026-12-05 01:04 incident).
-    The poll (>= 0.3 s + a capture) replaces most of the old 0.9 s sleep."""
+    The poll (>= 0.3 s + a capture) replaces most of the old 0.9 s sleep.
+    `retries` > 1 where taps are dropped for longer (prestige: see below)."""
     return {'type': 'click_template', 'note': note, 'template': 'menu/main_menu_tpl',
             'roi': [350, 1470, 550, 1560], 'threshold': 0.85, 'sleep_after': 0.4,
             'expect': {'kind': 'template_visible', 'template': tile, 'roi': list(tile_roi), 'threshold': 0.9},
-            'expect_timeout_s': 2.0, 'expect_retries': 1}
+            'expect_timeout_s': 2.0, 'expect_retries': retries}
 
 
 PIN_ROI = [40, 1465, 360, 1560]     # features/pins.py: the three page pins left of the menu button
@@ -372,7 +373,11 @@ WORKFLOWS = {
             # owner 2026-12-08: floor Auto on first, so the new run descends from
             # floor 1 while the Prestige page is still buying PP upgrades
             {'type': 'floor_auto', 'note': 'switch floor Auto on (the early floors clear during the rest of the flow)'},
-            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770]),
+            # watcher 2026-12-09: the prestige often starts while the run climbs back to
+            # the hold floor with Auto on; a floor loads every ~0.5 s for ~8 s and the game
+            # drops taps meanwhile (00:08, 00:47, 01:38: 2 tries in ~5 s both lost).
+            # 5 tries span ~12 s.
+            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770], retries=4),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
              'roi': [10, 100, 890, 770], 'threshold': 0.9, 'sleep_after': 1.2},
             {'type': 'swipe', 'note': 'scroll to the top in the right margin (a drag over the Prestige button arms it)',
