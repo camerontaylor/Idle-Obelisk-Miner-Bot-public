@@ -30,6 +30,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   had 102e6 Sandcasium bars and 840e9 gold at level 1.
 - Live 20:30:37, first surplus sale: Lapis, Quartz, Glacialite,
   Twinklestone, Clamite unlocked, Sell All, gold 262e9 -> 780e9 (+518e9).
+- Live 20:41: Exp Gain 1 -> 24 in 23 taps (`[ECON] Exp Gain level 24`);
+  the stuck guard (observe mode) flagged the 23 taps on one button as a
+  click loop, so each tap is now named by the level it buys.
 - Verified: test_econ (22, incl. the level-1 frame), test_autoplay,
   test_arbiter(+_cutover), test_veinmorph, test_targets,
   test_verified_taps, test_workflow_engine; workflows load.

@@ -1903,7 +1903,8 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         lit = _lit_buttons(img, (640, ly - 30, 870, ly + 75), 130)
         if not lit:
             break
-        tap(*lit[0], jitter=4, name="exp_gain:buy")
+        # one tap per level: name it by the level, or the stuck guard sees a click loop (20:41)
+        tap(*lit[0], jitter=4, name=f"exp_gain:buy_level_{level + 1}")
         taps += 1
         _interruptible_sleep(0.5)
         img, gray = _fresh_gray()
