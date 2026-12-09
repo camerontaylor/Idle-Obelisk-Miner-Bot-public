@@ -277,7 +277,10 @@ def decide(beliefs, intents, now):
     vein = bp.veinmorph(f, vein_count, applied, cfg.get("star_max_floor"), cfg.get("star_prefer"), ex, ex_range,
                         min_floor=cfg.get("veinmorph_min_floor", 0)) \
         if not farming else False
-    if vein:
+    if vein and bp.exp_over_vein(exp_count, vein_count, applied, ex, ex_range):
+        want = "exp"
+        why.append(f"Exp Bomb ahead of the Veinmorpher: Exp {exp_count} in excess, Veinmorpher {vein_count}")
+    elif vein:
         want = "veinmorph"
         pref = cfg.get("star_prefer")
         why.append(f"Veinmorpher on auto-fire: floor {f}, {vein_count} charges "

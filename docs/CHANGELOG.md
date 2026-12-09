@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Exp Bomb ahead of the Veinmorpher when Exp is in excess
+
+- Watcher 13:00: `bombs.exp` sat at ~2200 (the cap) from 11:56 for over an hour while the Veinmorpher
+  held the one auto-fire slot on the Cloud star floors (star preference; `STAR_EXP_MIN_FLOOR` 0 keeps
+  Exp off while parked). The Veinmorpher was in excess too (1533 at 12:13): both stocks grow faster than
+  one slot spends them, and Exp is the XP bomb (the run from 11:13 was still at level 146 at 12:56).
+- `bomb_policy.exp_over_vein`: Exp in excess takes the slot from the Veinmorpher unless the Veinmorpher
+  is in excess too and fuller; switching needs a lead of BOMB_EXCESS_RANGE. Used by the arbiter (live
+  auto-fire, `ARBITER_AUTOFIRE` on) and the legacy rule. Tests in tests.test_veinmorph.
+- The long run is also the Demonite challenge target (prestige held while farming floor 18, ~3-5 min
+  per Plenty cycle) - intended.
+
 ### Upgrade buying back on (local config)
 
 - Owner 2026-12-09 12:40: turn upgrade buying back on. Local `CRAFT_BUY_UPGRADES` false -> **true**

@@ -233,3 +233,30 @@ class VeinmorphPriorityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpOverVeinTest(unittest.TestCase):
+    """Watcher 2026-12-09: Exp sat at its cap (~2200) for an hour while the
+    Veinmorpher held the slot on the Cloud star floors."""
+
+    def test_rule(self):
+        f = lambda e, v, a=None: bp.exp_over_vein(e, v, a, 1050, 100)
+        self.assertTrue(f(2206, 600))                    # Veinmorpher only by preference: Exp wins
+        self.assertFalse(f(900, 600))                    # Exp not in excess
+        self.assertTrue(f(1000, 600, "exp"))             # hysteresis once firing
+        self.assertFalse(f(940, 600, "exp"))
+        self.assertTrue(f(2206, 1533))                   # both in excess: the fuller (lead >= range)
+        self.assertFalse(f(1600, 1533))                  # lead < range: Veinmorpher stays
+        self.assertTrue(f(1600, 1533, "exp"))            # once on Exp, kept until Vein leads by range
+        self.assertFalse(f(1400, 1533, "exp"))
+        self.assertFalse(f(None, 600))
+        self.assertTrue(f(2206, None))
+
+    def test_arbiter_and_legacy_pick_exp_on_a_cloud_star_floor(self):
+        b = vein(make(floor=33, exp=2206, star=True, parked=33), 600, cap=60, prefer=(31, 36))
+        d = run(b)
+        self.assertEqual(d.autofire, "exp", d.because)
+        b = vein(make(floor=33, exp=800, star=True, parked=33), 600, cap=60, prefer=(31, 36))
+        self.assertEqual(run(b).autofire, "veinmorph")
+        b = vein(make(floor=33, exp=1200, star=True, parked=33), 2100, cap=60, prefer=(31, 36))
+        self.assertEqual(run(b).autofire, "veinmorph")   # both in excess, Veinmorpher fuller

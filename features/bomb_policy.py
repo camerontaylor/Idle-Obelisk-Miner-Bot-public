@@ -24,6 +24,24 @@ def buffered(count, on, buf):
     return count > 0 if on else count >= buf
 
 
+def exp_over_vein(exp_count, vein_count, applied, ex, ex_range):
+    """Watcher 2026-12-09: Exp sat at its cap (~2200) for over an hour while
+    the Veinmorpher held the one auto-fire slot (star preference) - both
+    stocks grow faster than one slot spends them. True when the Exp Bomb
+    should take the slot instead of the Veinmorpher: Exp in excess (`ex`,
+    down to `ex` - `ex_range` once firing) and the Veinmorpher not in excess,
+    or both in excess and Exp the fuller (a switch needs a lead of
+    `ex_range`, so the slot does not flap)."""
+    if exp_count is None:
+        return False
+    exp_on, vein_on = applied == "exp", applied == "veinmorph"
+    if exp_count < (ex - ex_range if exp_on else ex):
+        return False
+    if vein_count is None or vein_count < (ex - ex_range if vein_on else ex):
+        return True
+    return exp_count + ex_range > vein_count if exp_on else exp_count >= vein_count + ex_range
+
+
 def vein_farm(count, applied, ex_range):
     """Owner 2026-12-07: while a target farms its veins, the Veinmorpher on
     auto-fire whenever it has the standard buffer (buffered); None while the
