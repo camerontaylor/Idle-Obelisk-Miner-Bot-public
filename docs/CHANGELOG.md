@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Prestige: 7 swipes to the drone exchange panel; gold after the exchange read later (owner)
+
+- Owner 21:05: the prestige's scroll to the top of the Drones Upgrades tab
+  stopped short of the Exchange button (lower suit rows), so they aborted
+  it (21:02:12), exchanged by hand and triggered another. Swipes 4 -> 7.
+- The gold read 1 s after the Exchange tap showed the old balance (5.18e12;
+  the next attempt started with 7.88e9): a 1.5 s wait before
+  `gold_after_exchange`.
+- First run at the new settings: level 162 after 73.6 min, base PP/h
+  2.07e6 (149-150 runs today 0.46-1.29e6); Exp Gain 1 -> 24 at 20:41, then
+  level 145 -> 158 in 8 min.
+
 ### Star floor parking: the Veinmorpher, never the Exp Bomb (owner)
 
 - Owner ~21:00: "when the star chaser switches floors it should immediately

@@ -465,9 +465,10 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Upgrades tab (the page reopens on the last tab)',
              'template': 'menu/permanent/drones/nav/Upgrades_tpl', 'roi': [130, 1360, 340, 1470],
              'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            # owner 2026-12-09 21:05: 4 swipes did not reach the exchange panel (more suit rows below)
             {'type': 'swipe', 'note': 'scroll to the exchange panel at the top (the page keeps its scroll position)',
              'direction': 'down', 'speed': 'fast', 'area': [80, 420, 820, 1350], 'duration_ms': 250,
-             'distance_px': 800, 'count': 4, 'count_interval_s': 0.4, 'sleep_after': 1.0},
+             'distance_px': 800, 'count': 7, 'count_interval_s': 0.4, 'sleep_after': 1.0},
             # Max stays selected (green, 0.79 on the 2026-12-09 frame; other pages <= 0.42)
             {'type': 'click_template', 'note': 'Max quantity', 'template': 'menu/permanent/drones/drone_max_tpl',
              'roi': [600, 200, 830, 300], 'threshold': 0.7, 'optional': True, 'sleep_after': 0.6},
