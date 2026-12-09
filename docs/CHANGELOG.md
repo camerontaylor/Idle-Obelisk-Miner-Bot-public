@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Star floor parking: the Veinmorpher, never the Exp Bomb (owner)
+
+- Owner ~21:00: "when the star chaser switches floors it should immediately
+  switch off exp bomb and turn on vein bomb. Saving exp for when it gets
+  back to deep". Seen 20:48:19: the move to star floor 34 left the Exp
+  Bomb firing (`exp_autofire: unchanged`: the floor right after a move is
+  guessed, and a guessed floor keeps what is applied).
+- `floors.star_park_bomb` (after every other rule): parked on a star floor
+  other than the climb / hold floor (`_parked_floor` != `climb_floor()`;
+  the deep hold also sets `star_floor_active`), the Veinmorpher while it
+  has charges, else off instead of Exp. Back on the hold floor the normal
+  rules (Exp) apply.
+- Verified: test_econ (star parking cases incl. the deep hold), test_autoplay,
+  test_arbiter(+_cutover), test_veinmorph, test_star_stream,
+  test_star_catcher, test_targets, test_verified_taps pass.
+
 ### Plenty while the Exp Bomb is held; Exp Gain label fix; Ore Sell Price 7; auto-fire every 30 s (owner)
 
 - Owner 20:35: "Yes, make that policy. Don't pre-empt veinmorpher ... Set

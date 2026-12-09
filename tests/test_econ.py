@@ -198,6 +198,20 @@ class AutofireOverrideTest(unittest.TestCase):
             floors._max_floor = 30
             self.assertEqual(self.override("off"), "off")                        # World 1: unchanged
 
+    def test_star_floor_parking_uses_the_veinmorpher(self):
+        # owner 2026-12-09 21:00: star chase to floor 34 kept the Exp Bomb firing
+        with mock.patch.object(floors, "climb_floor", return_value=54), \
+                mock.patch.object(floors, "_last_vein", 400):
+            with mock.patch.object(floors, "_parked_floor", 34):
+                self.assertEqual(floors.star_park_bomb("exp", True, None), "veinmorph")
+                self.assertEqual(floors.star_park_bomb("off", True, None), "veinmorph")
+                self.assertEqual(floors.star_park_bomb("exp", False, None), "exp")      # not parked
+                self.assertEqual(floors.star_park_bomb("exp", True, 18), "exp")         # target farming
+            with mock.patch.object(floors, "_parked_floor", 54):
+                self.assertEqual(floors.star_park_bomb("exp", True, None), "exp")       # the deep hold
+            with mock.patch.object(floors, "_parked_floor", 34), mock.patch.object(floors, "_last_vein", 0):
+                self.assertEqual(floors.star_park_bomb("exp", True, None), "off")       # no vein charges
+
     def test_transmuter_kept_on_world1_floors(self):
         with mock.patch.object(s, "PRESTIGE_TRANSMUTER", True, create=True), \
                 mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):

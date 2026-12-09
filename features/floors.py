@@ -910,6 +910,22 @@ _exp_held_logged = 0.0
 PLENTY_HELD_MIN = 300      # owner 2026-12-09: Plenty counts as "not empty" from 300 charges
 
 
+def star_park_bomb(want, parked, farming):
+    """Owner 2026-12-09 21:00: "when the star chaser switches floors it should
+    immediately switch off exp bomb and turn on vein bomb. Saving exp for
+    when it gets back to deep". While parked on a star floor: the
+    Veinmorpher whenever it has charges, never the Exp Bomb (off when the
+    Veinmorpher is empty). Runs after every other rule, so a guessed floor
+    right after the move (which keeps what is applied) cannot keep Exp on."""
+    # The deep hold ("prestige run: holding the climb floor 54") is also
+    # parked; only a star floor away from the climb / hold floor counts.
+    if not parked or farming or _parked_floor is None or _parked_floor == climb_floor():
+        return want
+    if _last_vein is None or _last_vein > 0:
+        return "veinmorph"
+    return "off" if want == "exp" else want
+
+
 def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
     """Owner 2026-12-09 20:15: "Plenty was at 2.3k. So it could switch
     directly to plenty instead of off." The off rule counts the resource bomb
@@ -1138,6 +1154,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
     want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
     want = econ_override(want, vein, farming, resource_bombs, log)
+    want = star_park_bomb(want, parked, farming)
     if force:
         want = force
     last_trace["autofire"] = want
