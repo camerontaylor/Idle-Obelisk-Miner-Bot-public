@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Contracts: Super Star Spawn no longer skipped as "hidden", so Base Game Speed unlocks (owner report)
+
+- Owner: "Contracts workflow appears to not be finding base game speed."
+  Live page 18:58: Base Game Speed shows "Need 1 of Previous Upgrade"; the
+  row above, Super Star Spawn Rate, was 0/7 (125 contract points, 4594
+  held). The log (17:45, 18:44, 18:54) had `super_star_spawn_tpl not shown
+  (maxed, hidden)` then `base_game_speed locked`: the row was seen too low
+  for its unlock check, one 350 px drag (it moves the list up to a screen)
+  carried it under the header, and with Base Game Speed visible the
+  `hidden_maxed` rule took it for a maxed row.
+- `buy_rows`: an entry seen in an earlier frame is never counted as hidden;
+  if it scrolled out of view the step drags back down (half distance), and
+  an entry seen too low gets a half-length scroll up.
+- Verified: new `test_row_scrolled_under_the_header_is_not_taken_for_hidden`
+  on the live frame (`tests/data/contracts/contracts_super_star_gate.png`,
+  shifted to reproduce the scroll), `test_autoplay`. Live: next
+  `contracts_buy` run.
+
 ### Game updated to v2.2.62 (owner)
 
 - Play Store showed an update; installed 18:23 (versionCode 2002062). The

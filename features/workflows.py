@@ -1592,7 +1592,12 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     `hidden_maxed`: the game can hide maxed rows. A row whose label is not on
     screen while a later entry's label is counts as maxed (rows keep their
     order), and at the end of the list the remaining entries do too.
-    Locked rows stay visible, so strict stops still work."""
+    Locked rows stay visible, so strict stops still work. A row already seen
+    in an earlier frame is never counted as hidden: a scroll that carried it
+    under the header (a 350 px drag can move the list almost a screen) is
+    undone with a drag back down (2026-12-09: Super Star Spawn 0/7 was
+    skipped that way, so Base Game Speed stayed locked behind it). A row
+    seen too low for its checks gets a half-length scroll."""
     global _last_click_template_missed
 
     def tpl(name):
@@ -1623,6 +1628,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     next_row = (60, 290)  # where the next row's button sits, relative to a row centre
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
+    seen = set()        # entries whose label was on screen in some frame
+    short = False       # the current entry was seen too low: next scroll is half length
     while i < len(entries) and not _cancelled():
         if img is None:  # a new frame only after a tap or a scroll
             img, _, _ = get_screen(slot, max_age=0.0, force=True, color=True)
@@ -1633,6 +1640,9 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
         name, unlock = entries[i]
         m = find_template(gray, tpl(name), roi=(rx1, ry1, rx2, ry2), threshold=thr)
         low = ry2 - (next_row[1] if unlock else 20)
+        if m["found"]:
+            seen.add(i)
+        short = bool(m["found"]) and m["cy"] > low
         if m["found"] and m["cy"] <= low:
             cy = m["cy"]
             state_ = _row_state(img, gray, cy, bx1, bx2, min_red, locked_path)
@@ -1660,6 +1670,15 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 _log_step(f"[WF] buy_rows: '{name}' {state_}", wf)
             i, row_taps = i + 1, 0
             continue
+        if not m["found"] and i in seen and scrolls < max_scrolls:
+            # seen before, now scrolled past (under the header): back down
+            _log_step(f"[WF] buy_rows: '{name}' scrolled out of view -> back down", wf)
+            scroll("down", area=area, distance=distance // 2, duration_ms=duration)
+            scrolls += 1
+            prev = None
+            _interruptible_sleep(0.8)
+            img = None
+            continue
         if hidden_maxed and not m["found"] and any(find_template(gray, tpl(later), roi=(rx1, ry1, rx2, ry2), threshold=thr)["found"]
                                 for later, _u in entries[i + 1:]):
             _log_step(f"[WF] buy_rows: '{name}' not shown (maxed, hidden)", wf)
@@ -1676,7 +1695,7 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
             stop = f"{max_scrolls} scrolls before '{name}'"
             break
         prev = band
-        scroll("up", area=area, distance=distance, duration_ms=duration)
+        scroll("up", area=area, distance=distance // 2 if short else distance, duration_ms=duration)
         scrolls += 1
         _interruptible_sleep(0.8)
         img = None

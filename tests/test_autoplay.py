@@ -825,6 +825,37 @@ class BuyRowsTest(unittest.TestCase):
         self.assertIn("locked", logs[-1])
         self.assertTrue(workflows._last_click_template_missed)  # gates the lower-priority pass
 
+    def test_row_scrolled_under_the_header_is_not_taken_for_hidden(self):
+        """2026-12-09: Super Star Spawn (0/7) was seen low, one 350 px drag carried
+        it under the header, and with Base Game Speed visible it was logged as
+        "maxed, hidden"; Base Game Speed then stayed locked behind it every run."""
+        base = cv2.imread(str(DATA / "contracts" / "contracts_super_star_gate.png"))   # star row cy ~531
+
+        def shifted(dy):
+            out = np.zeros_like(base)
+            if dy > 0:
+                out[dy:] = base[:-dy]
+            else:
+                out[:dy] = base[-dy:]
+            out[:410] = base[:410]                       # the fixed header stays put
+            return out
+        frames = [shifted(600), shifted(-120), base, base]
+        taps, logs, scrolls = [], [], []
+        step = {"templates": f"{self.C}super_star_spawn_tpl@unlock, {self.C}base_game_speed_tpl",
+                "wait_s": 0, "max_scrolls": 6, "strict_order": True, "hidden_maxed": True,
+                "locked_template": self.C + "need_previous_tpl"}
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                patch.object(workflows, "scroll", side_effect=lambda d, **k: scrolls.append((d, k["distance"])) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertFalse(any("not shown (maxed, hidden)" in m for m in logs), logs)
+        self.assertEqual(scrolls, [("up", 175), ("down", 175)])
+        self.assertEqual(len(taps), 1, logs)
+        x, y = taps[0]
+        self.assertTrue(720 <= x <= 830 and 500 <= y <= 570, taps)    # Super Star's buy button
+
     def test_finished_pass_reports_ok(self):
         workflows._last_click_template_missed = False
         self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])
