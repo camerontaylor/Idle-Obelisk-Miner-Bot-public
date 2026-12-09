@@ -1044,7 +1044,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     vein = veinmorph_wanted(floor) if not farming else False
     if vein and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
-        # Watcher 2026-12-09: Exp in excess (or the fuller of the two) takes the slot.
+        # Watcher 2026-12-09: Exp in excess takes the slot unless the Veinmorpher is in excess too (owner 17:45: vein first).
         want = "exp"
     elif vein:
         # Owner 2026-12-06: the Veinmorpher on auto-fire while it qualifies

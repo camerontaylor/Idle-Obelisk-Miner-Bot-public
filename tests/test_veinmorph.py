@@ -245,10 +245,12 @@ class ExpOverVeinTest(unittest.TestCase):
         self.assertFalse(f(900, 600))                    # Exp not in excess
         self.assertTrue(f(1000, 600, "exp"))             # hysteresis once firing
         self.assertFalse(f(940, 600, "exp"))
-        self.assertTrue(f(2206, 1533))                   # both in excess: the fuller (lead >= range)
-        self.assertFalse(f(1600, 1533))                  # lead < range: Veinmorpher stays
-        self.assertTrue(f(1600, 1533, "exp"))            # once on Exp, kept until Vein leads by range
-        self.assertFalse(f(1400, 1533, "exp"))
+        # owner 2026-12-09 17:45: both in excess -> the Veinmorpher, however full Exp is
+        self.assertFalse(f(2206, 1533))
+        self.assertFalse(f(2206, 1050, "exp"))           # Veinmorpher reached excess: it takes over
+        self.assertTrue(f(2206, 1000, "exp"))            # not yet in excess: Exp keeps the slot
+        self.assertFalse(f(2206, 960, "veinmorph"))      # Veinmorpher spends down to excess - range
+        self.assertTrue(f(2206, 940, "veinmorph"))       # then Exp
         self.assertFalse(f(None, 600))
         self.assertTrue(f(2206, None))
 
@@ -259,4 +261,4 @@ class ExpOverVeinTest(unittest.TestCase):
         b = vein(make(floor=33, exp=800, star=True, parked=33), 600, cap=60, prefer=(31, 36))
         self.assertEqual(run(b).autofire, "veinmorph")
         b = vein(make(floor=33, exp=1200, star=True, parked=33), 2100, cap=60, prefer=(31, 36))
-        self.assertEqual(run(b).autofire, "veinmorph")   # both in excess, Veinmorpher fuller
+        self.assertEqual(run(b).autofire, "veinmorph")   # both in excess: Veinmorpher first (owner 2026-12-09)

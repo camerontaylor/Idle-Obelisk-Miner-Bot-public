@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Veinmorpher first when both it and Exp are in excess; Demonite challenge done (owner)
+
+- Owner 17:45: "Ensure bomb policy makes full use of veinmorpher and exp
+  bombs (priority vein if both in excess)." `bomb_policy.exp_over_vein`:
+  Exp takes the auto-fire slot from the Veinmorpher only while the
+  Veinmorpher is not in excess (`BOMB_EXCESS` 1500, down to 1400 once it
+  fires); with both in excess the Veinmorpher fires (was: the fuller by
+  `BOMB_EXCESS_RANGE`). Arbiter and legacy rule share it.
+- Demonite challenge (Extreme Challenge 2, 666e6 Demonite Ore): the target
+  saw the yellow dot at 17:34:49, released the floor and recorded the
+  purchase; `challenge_claim` collected it at 17:34:59. The target entry
+  stays in the workflow as done (temp/targets.json), so it never re-arms.
+- Verified: `test_veinmorph` (rule cases updated), `test_arbiter`,
+  `test_arbiter_cutover`, `test_autoplay`, `test_challenges`.
+
 ### Veinseeker suit; the golden clear swaps Midas instead of Frogger (owner)
 
 - The owner bought the Veinseeker Suit (1.00e6 drone points; +14% vein
