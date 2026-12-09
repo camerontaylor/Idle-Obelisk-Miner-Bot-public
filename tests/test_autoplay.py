@@ -1,5 +1,6 @@
 """Core-loop helpers added 2026-12-02: run tracking and prestige timing,
 event ore slots on a live frame, and affordable-button detection."""
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -668,13 +669,66 @@ class FloorAutoStepTest(unittest.TestCase):
         self.assertEqual(taps, [])
         self.assertIn("skipped", logs[-1])
 
-    def test_prestige_switches_floor_auto_on_before_opening_the_menu(self):
+    def test_prestige_switches_floor_auto_on_last(self):
+        """Owner 2026-12-09: floor Auto first made the climb drop the menu taps
+        (16:04); it now comes after the prestige and the page close."""
         from config import config_workflows as cw
-        types = [st["type"] for st in cw.WORKFLOWS["prestige"]["steps"]]
-        self.assertLess(types.index("floor_auto"), types.index("menu_open") if "menu_open" in types
-                        else [i for i, st in enumerate(cw.WORKFLOWS["prestige"]["steps"])
-                              if st.get("note") == "open the main menu"][0])
-        self.assertLess(types.index("floor_auto"), types.index("mark_prestige"))
+        steps = cw.WORKFLOWS["prestige"]["steps"]
+        self.assertEqual(steps[-1]["type"], "floor_auto")
+        self.assertEqual([st["type"] for st in steps].count("floor_auto"), 1)
+
+    def test_prestige_sells_and_buys_drone_points_before_prestiging(self):
+        """Owner 2026-12-09: Sell All, then the drone point exchange, then the prestige."""
+        from config import config_workflows as cw
+        notes = [st.get("note", "") for st in cw.WORKFLOWS["prestige"]["steps"]]
+        tpls = [st.get("template", "") for st in cw.WORKFLOWS["prestige"]["steps"]]
+        arm = notes.index("Sell All (arm: the button turns orange)")
+        self.assertTrue(notes[arm + 1].startswith("Sell All (confirm"))
+        exchange = tpls.index("menu/permanent/drones/drone_exchange_tpl")
+        prestige = tpls.index("menu/permanent/prestige/prestige_btn_tpl")
+        self.assertLess(arm, exchange)
+        self.assertLess(exchange, prestige)
+        # nothing between the Sell tile and the Prestige page may block the prestige
+        sell_tile = tpls.index("menu/this_prestige/sell_tpl")
+        for st in cw.WORKFLOWS["prestige"]["steps"][sell_tile + 1:exchange + 1]:
+            if st["type"] == "click_template":
+                self.assertTrue(st.get("optional"), st["note"])
+
+
+class PrestigePrepTemplateTest(unittest.TestCase):
+    """Live frames 2026-12-09 (tests/data/prestige_prep)."""
+
+    def score(self, frame, tpl, roi):
+        import cv2
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        img = cv2.imread(os.path.join(root, "tests/data/prestige_prep", frame), cv2.IMREAD_GRAYSCALE)
+        t = cv2.imread(os.path.join(root, "images/workflows", tpl + ".png"), cv2.IMREAD_GRAYSCALE)
+        x1, y1, x2, y2 = roi
+        res = cv2.matchTemplate(img[y1:y2, x1:x2], t, cv2.TM_CCOEFF_NORMED)
+        _, best, _, loc = cv2.minMaxLoc(res)
+        return best, (x1 + loc[0] + t.shape[1] // 2, y1 + loc[1] + t.shape[0] // 2)
+
+    def test_sell_all_label_tap_lands_on_the_button(self):
+        for frame in ("sell_page.png", "sell_page_armed.png"):
+            best, (x, y) = self.score(frame, "menu/this_prestige/sell/sell_all_label_tpl", (380, 1380, 640, 1480))
+            self.assertGreater(best, 0.9)
+            # the Sell All button spans about x 612-755, y 1392-1458
+            self.assertTrue(612 < x + 170 < 755 and 1392 < y - 19 < 1458, (x, y))
+        best, _ = self.score("main_menu.png", "menu/this_prestige/sell/sell_all_label_tpl", (380, 1380, 640, 1480))
+        self.assertLess(best, 0.9)
+
+    def test_drone_exchange_templates(self):
+        best, _ = self.score("drone_upgrades.png", "menu/permanent/drones/drone_max_tpl", (600, 200, 830, 300))
+        self.assertGreater(best, 0.7)
+        best, _ = self.score("drone_upgrades.png", "menu/permanent/drones/drone_exchange_tpl", (140, 300, 760, 410))
+        self.assertGreater(best, 0.9)
+        best, _ = self.score("drones_fuel_tab.png", "menu/permanent/drones/nav/Upgrades_tpl", (130, 1360, 340, 1470))
+        self.assertGreater(best, 0.9)
+        best, _ = self.score("sell_page.png", "pins/drones_pin_tpl", (40, 1465, 360, 1560))
+        self.assertGreater(best, 0.9)
+        for frame in ("drones_fuel_tab.png", "sell_page.png"):
+            best, _ = self.score(frame, "menu/permanent/drones/drone_exchange_tpl", (140, 300, 760, 410))
+            self.assertLess(best, 0.9, frame)
 
 
 class CraftBuySettingTest(unittest.TestCase):

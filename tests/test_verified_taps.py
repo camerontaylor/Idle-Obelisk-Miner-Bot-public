@@ -296,8 +296,9 @@ class BuiltinWorkflowTests(unittest.TestCase):
                 if any(k.startswith("expect") for k in st):
                     with self.subTest(slug=slug, note=st.get("note")):
                         self.assertEqual(st.get("template"), "menu/main_menu_tpl")
+        # owner 2026-12-09: Sell -> Drones -> back to the main menu for the Prestige tile
         prestige = [st for st in walk(self.cw._DEFAULT_WORKFLOWS["prestige"]["steps"]) if "expect" in st]
-        self.assertEqual([st["note"] for st in prestige], ["open the main menu"])
+        self.assertEqual([st["note"] for st in prestige], ["open the main menu", "back to the main menu"])
 
     def test_deep_delve_has_no_hand_written_retry_branch(self):
         lists = list(self.step_lists(self.cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]))

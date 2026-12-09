@@ -185,6 +185,7 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 ### Sell page
 - A row's own **Sell** button sells **one** ore per tap.
 - **Sell All** sells every unlocked row; first tap arms it (orange), second tap sells.
+- 2026-12-09 (v2.2.61): the Sell All button (about 612-755 x 1392-1458) shows the total sale value ("$19.1e9", orange "$21.1e9" when armed); the "Toggle / Sell All:" label left of it is the stable template. Drones page Upgrades tab: "All Drone Upgrades Maxed!", 1.35e6 drone points held; drone suits below cost drone points (Veinseeker 1.00e6 affordable, Starburst 2.50e6, Elixir 5.00e6, Void 10.0e6); not bought by the bot.
 - The box left of each row locks it: row dimmed, Sell button dark (mean R about 51 vs 172). Locked rows are skipped by Sell All. Lock state persists.
 - The digit reader cannot read most multi-digit counts on this page (different glyph rendering); sales are verified by a change of the count box instead.
 

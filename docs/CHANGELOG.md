@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Prestige: Sell All and drone points first, floor Auto last (owner)
+
+- Problem: switching floor Auto on as the first prestige step (2026-12-08)
+  started a floor climb that dropped the menu taps (16:04: tries 1 and 2
+  lost). Owner: move it to the end, and sell all ore and buy drone points
+  before the prestige.
+- `prestige` now: main menu (6 tries x 3 s, verified by the Sell tile) ->
+  Sell -> Sell All (arm, confirm; new template
+  `menu/this_prestige/sell/sell_all_label_tpl`, tap 170 px right of the
+  label) -> Drones pin -> Upgrades tab -> scroll up -> Max -> Exchange ->
+  main menu (6 tries) -> Prestige as before -> close -> `floor_auto`.
+  Every step between the Sell tile and the second menu open is optional.
+- Seen in game 17:09: Sell All offered 19.1e9 gold with 3.7e9 in hand;
+  Max/Exchange showed 4.40e9 gold -> +6143 drone points (1.35e6 held, all
+  drone upgrades maxed).
+- Verified: template scores on live frames (new `tests/data/prestige_prep`,
+  `PrestigePrepTemplateTest`), workflow validation, tests
+  `test_autoplay`, `test_verified_taps`, `test_challenges`. The first live
+  prestige with the new steps is still to be watched.
+
 ### Screen viewers: bitrate measured, scrcpy client on neptune (owner)
 
 - No bot code or settings changed; the bot was not restarted.

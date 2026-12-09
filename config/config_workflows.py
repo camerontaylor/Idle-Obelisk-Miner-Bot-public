@@ -392,7 +392,7 @@ WORKFLOWS = {
         ],
     },
     'prestige': {
-        'description': 'Floor Auto on first (owner 2026-12-08: the new run clears the early floors meanwhile), then the Prestige page: scroll to the top, Prestige + Confirm, then buy every affordable PP upgrade',
+        'description': 'Sell All, gold -> drone points (Drones, Max, Exchange), then the Prestige page: scroll to the top, Prestige + Confirm, buy every affordable PP upgrade; floor Auto on at the end (owner 2026-12-09)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 60,
@@ -405,15 +405,40 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
-            # owner 2026-12-08: floor Auto on first, so the new run descends from
-            # floor 1 while the Prestige page is still buying PP upgrades
-            {'type': 'floor_auto', 'note': 'switch floor Auto on (the early floors clear during the rest of the flow)'},
             # watcher 2026-12-09: the prestige often starts while the run climbs back to
             # the hold floor with Auto on; a floor loads every ~0.5 s for ~8 s and the game
             # drops taps meanwhile (00:08, 00:47, 01:38: 2 tries in ~5 s both lost).
-            # 03:19: floor_auto had just switched Auto on (a contract floor, 36) and the climb
-            # to 54 dropped taps for ~12 s; the 5th try of 5 x 2 s made it. 6 tries x 3 s = ~18 s.
-            _menu_open('open the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
+            # 03:19 and 16:04: floor Auto switched on by this workflow (then its first step)
+            # started a climb that dropped taps for ~8-12 s. 6 tries x 3 s = ~18 s.
+            _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400],
+                       retries=5, timeout_s=3.0),
+            # owner 2026-12-09: Sell All, then gold -> drone points, before the prestige
+            # (ore and gold reset, drone points are kept). Owner-locked rows are skipped
+            # by the game. Everything after the Sell tile is optional: a miss never
+            # blocks the prestige.
+            {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
+             'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.2},
+            {'type': 'click_template', 'note': 'Sell All (arm: the button turns orange)',
+             'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
+             'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 0.8},
+            {'type': 'click_template', 'note': 'Sell All (confirm: sells every unlocked row)',
+             'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
+             'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 1.5},
+            {'type': 'click_template', 'note': 'Drones pin (bottom bar)', 'template': 'pins/drones_pin_tpl',
+             'roi': PIN_ROI, 'threshold': 0.9, 'optional': True, 'sleep_after': 1.2},
+            {'type': 'click_template', 'note': 'Upgrades tab (the page reopens on the last tab)',
+             'template': 'menu/permanent/drones/nav/Upgrades_tpl', 'roi': [130, 1360, 340, 1470],
+             'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            {'type': 'swipe', 'note': 'scroll to the exchange panel at the top (the page keeps its scroll position)',
+             'direction': 'down', 'speed': 'fast', 'area': [80, 420, 820, 1350], 'duration_ms': 250,
+             'distance_px': 800, 'count': 4, 'count_interval_s': 0.4, 'sleep_after': 1.0},
+            # Max stays selected (green, 0.79 on the 2026-12-09 frame; other pages <= 0.42)
+            {'type': 'click_template', 'note': 'Max quantity', 'template': 'menu/permanent/drones/drone_max_tpl',
+             'roi': [600, 200, 830, 300], 'threshold': 0.7, 'optional': True, 'sleep_after': 0.6},
+            {'type': 'click_template', 'note': 'Exchange gold for drone points',
+             'template': 'menu/permanent/drones/drone_exchange_tpl', 'roi': [140, 300, 760, 410],
+             'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            _menu_open('back to the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
                        retries=5, timeout_s=3.0),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',
              'roi': [10, 100, 890, 770], 'threshold': 0.9, 'sleep_after': 1.2},
@@ -448,7 +473,10 @@ WORKFLOWS = {
              'roi': [640, 150, 870, 1465], 'max_taps': 30, 'min_red': 130, 'wait_s': 0.7,
              'confirm_roi': [730, 180, 898, 220]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
-             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
+             'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            # owner 2026-12-09: floor Auto last (it was first from 2026-12-08; the climb it
+            # started dropped the menu taps). The toggle is only visible on the mine.
+            {'type': 'floor_auto', 'note': 'switch floor Auto on for the new run'},
         ],
     },
     'floor_manager': {
