@@ -1895,14 +1895,27 @@ def _exp_gain_level_at(img, ly):
     the row ("14/100"); 0 when no box is drawn (a row at level 0 has none);
     None when a box is there but unreadable."""
     from core.digit_reader import read_text
-    for dy in (64, 61, 67, 58):
-        text = read_text(img, (690, ly - dy, 815, ly - dy + 32), "hud")
-        if text and text.count("/") == 1 and text.split("/")[0].isdigit():
-            return int(text.split("/")[0])
+    # 2026-12-09 21:38: the box went unreadable around level 18; a looser
+    # glyph score is the fallback (the "/97" cap must still read as a number)
+    for min_score in (0.8, 0.6):
+        for dy in (64, 61, 67, 58):
+            text = read_text(img, (690, ly - dy, 815, ly - dy + 32), "hud", min_score=min_score)
+            if text and text.count("/") == 1 and text.split("/")[0].isdigit() \
+                    and text.split("/")[1].isdigit():
+                return int(text.split("/")[0])
     box = img[max(0, ly - 70):ly - 30, 690:815]
     if box.size and float((box.max(axis=2) < 40).mean()) > 0.95:
         return 0
     return None
+
+
+def _save_unread_frame(img):
+    """Keep the frame of an unreadable Exp Gain box for new digit templates."""
+    try:
+        path = str(Path(s.TEMP_DIR) / "exp_gain_unread.png")
+        cv2.imwrite(path, img)
+    except Exception:
+        pass
 
 
 def _step_exp_gain(step: dict, wf: dict) -> bool:
@@ -1937,7 +1950,10 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         return True
     ly = m["cy"]
     level = _exp_gain_level_at(img, ly)
-    taps = 0
+    if level is None:
+        _save_unread_frame(img)
+        econ.note_exp_gain(None)      # counts like a missing row: the gate opens after EXP_GAIN_GIVE_UP
+    taps, estimated = 0, False
     # owner 2026-12-09 20:45 ("Wasn't enough taps!"): EXP_GAIN_TARGET is the gate
     # (Exp Bomb, Buy All); the step buys every affordable level (lit Buy).
     while level is not None and taps < EXP_GAIN_MAX_TAPS and not _cancelled():
@@ -1955,11 +1971,16 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         if not m.get("found"):
             break
         ly = m["cy"]
-        level = _exp_gain_level_at(img, ly)
+        prev, level = level, _exp_gain_level_at(img, ly)
+        if level is None:
+            # a lit Buy was tapped: one level more (21:38: unread after 18 taps)
+            _save_unread_frame(img)
+            level, estimated = prev + 1, True
     if level is not None:
         econ.note_exp_gain(level)
         metrics.record("exp_gain_level", level, log=False)
-    _log_step(f"[ECON] Exp Gain level {level if level is not None else 'unread'} after {taps} buy tap(s), "
+    _log_step(f"[ECON] Exp Gain level {level if level is not None else 'unread'}"
+              f"{' (estimated: box unreadable)' if estimated else ''} after {taps} buy tap(s), "
               f"target {target} ({econ.summary()})", wf)
     return True
 
