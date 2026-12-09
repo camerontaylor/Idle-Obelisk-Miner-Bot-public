@@ -907,6 +907,7 @@ def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs
 
 
 _exp_held_logged = 0.0
+PLENTY_HELD_MIN = 300      # owner 2026-12-09: Plenty counts as "not empty" from 300 charges
 
 
 def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
@@ -949,6 +950,13 @@ def econ_override(want, vein, farming, resource_bombs, log):
     if getattr(s, "PRESTIGE_TRANSMUTER", False) and not econ.in_world2() and want in ("early", "off") \
             and _last_early.get("transmuter") != 0:
         want = "transmuter"
+    # Owner 2026-12-09 20:35: on World 2 floors, while the Exp Bomb is held,
+    # Plenty (10x ores: the ore that is sold) whenever it has PLENTY_HELD_MIN
+    # charges, ahead of the Transmuter (bars there are not the limit); never
+    # over the Veinmorpher.
+    if resource_bombs and econ.in_world2() and not econ.exp_gain_ready() \
+            and want in ("early", "off", "transmuter") and (_last_early.get("plenty") or 0) >= PLENTY_HELD_MIN:
+        want = "plenty"
     return want
 
 

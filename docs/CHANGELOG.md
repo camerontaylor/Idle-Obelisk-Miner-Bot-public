@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Plenty while the Exp Bomb is held; Exp Gain label fix; Ore Sell Price 7; auto-fire every 30 s (owner)
+
+- Owner 20:35: "Yes, make that policy. Don't pre-empt veinmorpher ... Set
+  300 as the 'not empty' threshold. Bump up the contract for ore sell price
+  to 7 levels. Increase the check frequency for bomb auto to per 30s".
+- `floors.econ_override`: on World 2 floors while the Exp Bomb is held
+  (Exp Gain below EXP_GAIN_TARGET) Plenty goes on auto-fire whenever it has
+  `PLENTY_HELD_MIN` (300) charges, instead of off / the Transmuter (Plenty
+  multiplies the ore that is sold; bars are not the limit); never over the
+  Veinmorpher, not with resource bombs off. `contracts_buy`:
+  `ore_sell_price_tpl@7`. `floor_manager` interval 60 -> 30 s.
+- Bug (live 20:31): `[ECON] Exp Gain row not found` after the 20:24 tap
+  bought level 1: the label template included "+0% > +15%". Two label
+  variants now ("Experience Gain" only, cut from level 0 and level 1
+  frames; 0.81 across, <= 0.57 on other rows), threshold 0.75. The row
+  had 102e6 Sandcasium bars and 840e9 gold at level 1.
+- Live 20:30:37, first surplus sale: Lapis, Quartz, Glacialite,
+  Twinklestone, Clamite unlocked, Sell All, gold 262e9 -> 780e9 (+518e9).
+- Verified: test_econ (22, incl. the level-1 frame), test_autoplay,
+  test_arbiter(+_cutover), test_veinmorph, test_targets,
+  test_verified_taps, test_workflow_engine; workflows load.
+
 ### Plenty straight after the Transmuter runs low; econ state survives restarts (owner)
 
 - Owner 20:15: auto-fire went off at 20:07 on floor 43 although Plenty had

@@ -165,7 +165,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   level reaches the target, then Buy All again. The Exp Bomb never goes on
   auto-fire before that in the run (`floors.econ_override`, after every
   other rule and the arbiter): the Veinmorpher where it qualifies, else
-  Plenty / Transmuter. If the row is not found 3 passes in a row the gate
+  Plenty / Transmuter; on World 2 floors Plenty whenever it has 300
+  charges (owner 20:35). If the row is not found 3 passes in a row the gate
   opens (`[ECON] Exp Gain row not found`).
 - **Sell surplus** (`SELL_SURPLUS`): each `craft_and_buy` pass opens Sell
   first; step `sell_surplus` taps **Lock All** (bottom left, closed padlock),
@@ -177,8 +178,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   The bot owns the row locks while this is on. Log `[SELL] unlocked ...;
   Sell All done; gold a -> b`, metric `gold_from_surplus`.
 - **Contracts**: `CONTRACT_FLOOR_FOLLOW` off skips the contract floor jump;
-  Ore Sell Price (+15 % per level) is bought to level 5 every run
-  (`buy_rows` entry `ore_sell_price_tpl@5`).
+  Ore Sell Price (+15 % per level) is bought to level 7 every run
+  (`buy_rows` entry `ore_sell_price_tpl@7`).
 - **Prestige**: `PRESTIGE_TRANSMUTER` puts the Transmuter on auto-fire right
   before prestiging and keeps it on World 1 floors (deepest floor < 43)
   wherever the policy would choose Plenty / Transmuter or nothing, so the

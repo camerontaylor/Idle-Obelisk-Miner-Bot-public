@@ -237,7 +237,7 @@ WORKFLOWS = {
                           'menu/this_prestige/contracts/prestige_point_gain_tpl, '
                           'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
-                          'menu/this_prestige/contracts/ore_sell_price_tpl@5, '
+                          'menu/this_prestige/contracts/ore_sell_price_tpl@7, '
                           'menu/this_prestige/contracts/vein_income_tpl@unlock, '
                           'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
@@ -521,7 +521,7 @@ WORKFLOWS = {
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,
-        'interval_s': 60,
+        'interval_s': 30,  # owner 2026-12-09: auto-fire checked every 30 s (was 60)
         'interval_variance_pct': 0,
         'log_level': 'TXT',
         'log_level_busy': None,

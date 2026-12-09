@@ -1757,7 +1757,11 @@ _SELL_TPL = "workflows/menu/this_prestige/sell/"
 _SELL_LIST_ROI = (40, 170, 860, 1380)
 _SELL_LOCK_DY = 19          # the row's lock box: x 80, 19 px below its "Sell <ore> for:" line
 _SELL_ALL = ("workflows/menu/this_prestige/sell/sell_all_label_tpl.png", (380, 1380, 640, 1480), 170, -19)
-_EXP_GAIN_TPL = "workflows/menu/this_prestige/upgrades/exp_gain_label_tpl.png"
+# Two variants: the centred label shifts with the "+15% > +30%" text and the
+# half-resolution glyphs render differently (0.81 across, <= 0.57 other rows).
+_EXP_GAIN_TPLS = ("workflows/menu/this_prestige/upgrades/exp_gain_label_tpl.png",
+                  "workflows/menu/this_prestige/upgrades/exp_gain_label_b_tpl.png")
+_EXP_GAIN_THR = 0.75
 _UPGRADES_LIST_ROI = (40, 170, 860, 1395)
 _UPGRADES_SCROLL_AREA = (850, 250, 900, 1350)
 
@@ -1837,6 +1841,16 @@ def _step_sell_surplus(step: dict, wf: dict) -> bool:
     return True
 
 
+def _find_exp_gain(gray):
+    """Best match of the Experience Gain label variants (found / cx / cy)."""
+    best = {"found": False, "score": 0.0}
+    for path in _EXP_GAIN_TPLS:
+        m = find_template(gray, path, roi=_UPGRADES_LIST_ROI, threshold=_EXP_GAIN_THR)
+        if m.get("found") and m.get("score", 0) > best.get("score", 0):
+            best = m
+    return best
+
+
 def _exp_gain_level_at(img, ly):
     """Level of the Exp Gain row whose label is at y=ly: its level box above
     the row ("14/100"); 0 when no box is drawn (a row at level 0 has none);
@@ -1870,7 +1884,7 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         img, gray = _fresh_gray()
         if gray is None:
             break
-        m = find_template(gray, _EXP_GAIN_TPL, roi=_UPGRADES_LIST_ROI, threshold=0.9)
+        m = _find_exp_gain(gray)
         if m.get("found") and 250 <= m["cy"] <= 1290:
             break
         m = {"found": False}
@@ -1895,7 +1909,7 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
         img, gray = _fresh_gray()
         if gray is None:
             break
-        m = find_template(gray, _EXP_GAIN_TPL, roi=_UPGRADES_LIST_ROI, threshold=0.9)
+        m = _find_exp_gain(gray)
         if not m.get("found"):
             break
         ly = m["cy"]

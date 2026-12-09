@@ -154,7 +154,7 @@ class AutofireOverrideTest(unittest.TestCase):
 
     def test_exp_held_until_exp_gain_target(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
-            self.assertEqual(self.override("exp"), "early")
+            self.assertEqual(self.override("exp"), "plenty")          # World 2: Plenty while held
             self.assertEqual(self.override("exp", vein=True), "veinmorph")
             self.assertEqual(self.override("exp", resource_bombs=False), "off")
             self.assertEqual(self.override("exp", farming=18), "exp")    # targets keep their bombs
@@ -181,6 +181,23 @@ class AutofireOverrideTest(unittest.TestCase):
             floors._last_early = {"plenty": 2311, "transmuter": 1450}
             self.assertEqual(swap("early"), "early")                       # still within its range
 
+    def test_plenty_on_world2_while_exp_is_held(self):
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            floors._max_floor = 45
+            floors._last_early = {"plenty": 2311, "transmuter": 1300}
+            self.assertEqual(self.override("off"), "plenty")
+            self.assertEqual(self.override("early"), "plenty")
+            self.assertEqual(self.override("transmuter"), "plenty")
+            self.assertEqual(self.override("exp", vein=True), "veinmorph")     # never over the Veinmorpher
+            floors._last_early = {"plenty": 299, "transmuter": 1300}
+            self.assertEqual(self.override("off"), "off")                        # below 300: empty
+            floors._last_early = {"plenty": 2311, "transmuter": 1300}
+            econ.note_exp_gain(24)
+            self.assertEqual(self.override("off"), "off")                        # Exp Gain done: normal rules
+            econ.reset_after_prestige()
+            floors._max_floor = 30
+            self.assertEqual(self.override("off"), "off")                        # World 1: unchanged
+
     def test_transmuter_kept_on_world1_floors(self):
         with mock.patch.object(s, "PRESTIGE_TRANSMUTER", True, create=True), \
                 mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
@@ -198,12 +215,21 @@ class AutofireOverrideTest(unittest.TestCase):
 class FramesTest(unittest.TestCase):
     def test_exp_gain_level_from_the_level_box(self):
         img = frame("metrics/upgrades_w2_rows_gold_1.33e9.png")
-        m = workflows.find_template(gray(img), workflows._EXP_GAIN_TPL, roi=workflows._UPGRADES_LIST_ROI,
-                                    threshold=0.9)
+        m = workflows._find_exp_gain(gray(img))
         self.assertTrue(m["found"])
         self.assertAlmostEqual(m["cy"], 517, delta=3)
         self.assertEqual(workflows._exp_gain_level_at(img, m["cy"]), 0)      # level 0: no box
         self.assertEqual(workflows._exp_gain_level_at(img, 341), 14)         # Statue row: "14/97"
+
+    def test_exp_gain_label_with_levels(self):
+        # 20:31 live: "Experience Gain - +15% > +30%" (level 1) no longer matched the level-0 label
+        img = frame("metrics/upgrades_w2_exp_gain_1_97.png")
+        m = workflows._find_exp_gain(gray(img))
+        self.assertTrue(m["found"])
+        self.assertAlmostEqual(m["cy"], 623, delta=3)
+        self.assertEqual(workflows._exp_gain_level_at(img, m["cy"]), 1)
+        self.assertTrue(workflows._find_exp_gain(gray(frame("metrics/upgrades_w2_rows_gold_1.33e9.png")))["found"])
+        self.assertFalse(workflows._find_exp_gain(gray(frame("sell/w2_rows_all_unlocked.png")))["found"])
 
     def test_box_nine_is_not_read_as_zero(self):
         from core.digit_reader import read_text
@@ -300,7 +326,7 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertEqual(cond["kind"], "all")
         self.assertIn({"kind": "contract_follow_on"}, cond["conditions"])
         rows = [st for st in self.walk(steps) if st.get("type") == "buy_rows"][0]["templates"]
-        self.assertIn("ore_sell_price_tpl@5", rows)
+        self.assertIn("ore_sell_price_tpl@7", rows)
 
     def test_prestige_transmuter_and_unlock_all(self):
         steps = list(self.walk(cw._DEFAULT_WORKFLOWS["prestige"]["steps"]))
