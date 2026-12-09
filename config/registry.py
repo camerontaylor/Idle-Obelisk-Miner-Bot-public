@@ -220,7 +220,7 @@ SETTINGS = (
             hint='Grainbow run on a golden (paused) rainbow floor: equip the Chain Bomber suit before Plenty '
                  'fires, in place of this suit, and put it back after the clear (fuel burns only while '
                  'equipped). off: no suit swap',
-            choices=("off", "frogger", "midas", "bombbear")),
+            choices=("off", "frogger", "midas", "bombbear", "veinseeker")),
     Setting("GRAINBOW_CHAIN_SUIT_RESTORE", "floors", "on", "choice",
             hint='on: put the replaced suit back after each golden clear; off: unequip only the Chain Bomber '
                  'and leave the slot free, so the next golden clear equips it at once',

@@ -21,6 +21,9 @@ class EquippedTest(unittest.TestCase):
         self.assertEqual(ds.equipped(frame("suits_midas_frogger_equipped")), {"midas", "frogger"})
         self.assertEqual(ds.equipped(frame("suits_midas_only_one_slot_free")), {"midas"})
         self.assertEqual(ds.equipped(frame("suits_chain_midas_equipped")), {"chain", "midas"})
+        # 2026-12-09: Veinseeker bought (5th tile, x 786), then swapped in for Frogger
+        self.assertEqual(ds.equipped(frame("suits_midas_frogger_veinseeker_owned")), {"midas", "frogger"})
+        self.assertEqual(ds.equipped(frame("suits_midas_veinseeker")), {"midas", "veinseeker"})
 
     def test_suits_page(self):
         self.assertTrue(ds.on_suits(frame("suits_midas_frogger_equipped")))
@@ -41,7 +44,8 @@ class EquippedTest(unittest.TestCase):
             self.assertFalse(ds.on_suits(frame(name)), name)
 
     def test_setting(self):
-        for value, want in (("frogger", "frogger"), ("off", None), ("chain", None), ("Midas", "midas")):
+        for value, want in (("frogger", "frogger"), ("off", None), ("chain", None), ("Midas", "midas"),
+                            ("veinseeker", "veinseeker")):
             with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", value, create=True):
                 self.assertEqual(ds.replaced_suit(), want, value)
 
@@ -141,6 +145,26 @@ class SwapTest(unittest.TestCase):
         with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "off", create=True):
             self.assertFalse(ds.chain_on(game.screen, game.tap, lambda s: None, lambda m: None))
         self.assertEqual(game.taps, [])
+
+
+    def test_midas_makes_way_for_chain_next_to_veinseeker(self):
+        """Owner 2026-12-09: Midas + Veinseeker equipped; the golden clear swaps
+        Midas (not Frogger) for the Chain Bomber and puts Midas back (restore on).
+        The tile state comes from the simulated game; the page frame is the live
+        Midas + Veinseeker one."""
+        game, logs = _Game({"midas", "veinseeker"}), []
+        real = frame("suits_midas_veinseeker")
+        orig_screen = game.screen
+        screen = lambda: real if game.page == "suits" else orig_screen()
+        with mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "midas", create=True), \
+                mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT_RESTORE", "on", create=True), \
+                mock.patch.object(ds, "equipped", lambda img, top=None: set(game.eq)):
+            self.assertTrue(ds.chain_on(screen, game.tap, lambda s: None, logs.append))
+            self.assertEqual((game.eq, game.page), ({"chain", "veinseeker"}, "mine"))
+            self.assertLess(game.taps.index(ds.tile("midas", ds.row_top(real))),
+                            game.taps.index(ds.tile("chain", ds.row_top(real))))
+            self.assertTrue(ds.chain_off(screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.eq, state.chain_suit_on, logs), ({"midas", "veinseeker"}, False, []))
 
 
 if __name__ == "__main__":

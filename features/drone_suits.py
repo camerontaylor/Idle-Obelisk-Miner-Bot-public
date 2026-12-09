@@ -2,7 +2,9 @@
 """Main menu -> Drones -> Suits tab (2026-12-06, live frames in
 tests/data/drones/). Two suits can be equipped at a time ("Drone Slots
 Available: N/2"); the grid's first row holds the unlocked suits at fixed
-places: #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger. An equipped
+places: #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger, #5 Veinseeker
+(bought 2026-12-09 for 1.00e6 drone points; +14% vein spawn rate, fuel
+effect +50% Golden Vein Multi). An equipped
 tile has a white border (about 560 px on its ring, 0 on any other tile).
 Tapping an equipped suit frees its slot; tapping another suit fills a free
 slot. With both slots full the others show "Capped!" and ignore taps.
@@ -21,7 +23,7 @@ import config.app_state as state
 import config.settings as s
 from features import floors, pins, ui_nav
 
-SUITS = ("bombbear", "chain", "midas", "frogger")      # grid order, first row
+SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker")   # grid order, first row (x 114..786)
 # The panel's height on the page varies (2026-12-06: row top y 398 until
 # ~18:00, then 197 with the panel drawn higher), so the row is found per
 # frame from an equipped tile's white border (row_top); only x is fixed.

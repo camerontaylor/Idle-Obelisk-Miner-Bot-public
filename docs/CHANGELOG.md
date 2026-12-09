@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Veinseeker suit; the golden clear swaps Midas instead of Frogger (owner)
+
+- The owner bought the Veinseeker Suit (1.00e6 drone points; +14% vein
+  spawn rate, fuel effect +50% Golden Vein Multi), the 5th tile of the
+  Suits grid (x 786). The bot swapped it in for Frogger at 17:24 (Midas +
+  Veinseeker equipped). Owner: Midas stays because its gold pays for the
+  auto upgrades without a conditional sell step.
+- `features/drone_suits.py`: `veinseeker` added to `SUITS`; setting
+  `GRAINBOW_CHAIN_SUIT` gains the choice `veinseeker`.
+- Local `user_settings.json` (backup `.bak-20261209-midas-swap`):
+  `GRAINBOW_CHAIN_SUIT` frogger -> **midas**, `GRAINBOW_CHAIN_SUIT_RESTORE`
+  off -> **on** (Midas goes back after each golden clear).
+- First live run of the new prestige steps (17:20): Sell All arm and
+  confirm, Drones pin, Upgrades tab, Max 0.79, Exchange 0.98, prestige
+  confirmed 17:21:08, `floor_auto: switched on` 17:21:19; no tap retries.
+- Verified: `test_drone_suits` on the two new live frames (Veinseeker
+  owned, Midas + Veinseeker equipped) and a Midas/Chain swap test with
+  restore on; `test_drone_pause`. A live golden clear with the Midas swap
+  is still to be seen.
+
 ### Prestige: Sell All and drone points first, floor Auto last (owner)
 
 - Problem: switching floor Auto on as the first prestige step (2026-12-08)
