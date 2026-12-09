@@ -219,6 +219,11 @@ SETTINGS = (
             hint='on: the prestige puts the Transmuter on auto-fire right before prestiging and keeps it on '
                  'World 1 floors wherever the policy would pick Plenty / Transmuter or nothing (bars for the '
                  'early contracts); the Veinmorpher and other rules still take the slot where they apply'),
+    # Owner 2026-12-09 21:50: no active "max depth" check for now.
+    Setting("FLOOR_PANEL_READ", "floors", False, "bool",
+            hint='on: the floor manager opens Floor Select every 1-2 min (until World 1 is cleared or the '
+                 'progression climb floor is reached) to read the deepest floor. Off (default): the deepest '
+                 'floor follows the exact floors seen passively (floor banners, floor taps)'),
     Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

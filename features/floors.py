@@ -382,6 +382,25 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     return value
 
 
+def sync_max_floor(log=lambda m: None):
+    """Passive deepest floor (FLOOR_PANEL_READ off): the deepest exact floor
+    of this run (floor banners, Floor Select reads by other steps, floor taps;
+    features/econ.py keeps it with the run, so it survives a restart)."""
+    global _max_floor
+    try:
+        from features import econ
+        deepest = int(econ.deepest_floor() or 0)
+    except Exception:
+        return _max_floor
+    if deepest > (_max_floor or 0):
+        _max_floor = deepest
+        if _max_floor >= WORLD1_LAST and not _world1_done:
+            _mark_world1_done(log)
+        if climb_done() and not _climb_logged:
+            _note_climb_done(log)
+    return _max_floor
+
+
 def slot_bomb(gray):
     """The bomb shown in the auto-fire slot: the best-scoring slot template
     at AF_SLOT_THR or above, else None (the Exp template also scores 0.78 on
@@ -997,13 +1016,16 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
-    # Keep reading the deepest floor until World 2 is reached: it gates star
-    # parking (floor 19) and marks "World 1 cleared" (a floor above 42).
+    # The deepest floor gates star parking (floor 19), marks "World 1 cleared"
+    # (a floor above 42) and the progression climb (STAR_CHASE_FROM_FLOOR).
+    # Owner 2026-12-09 21:50: no Floor Select opening for it (FLOOR_PANEL_READ
+    # off): it follows the exact floors seen passively instead.
+    if not getattr(s, "FLOOR_PANEL_READ", False):
+        sync_max_floor(log)
     recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
-    # Progression mode keeps reading until its climb floor (STAR_CHASE_FROM_FLOOR).
     climbing = active_priority() == "progression" and not climb_done()
-    if not getattr(state, "star_floor_active", False) and (not _world1_done or climbing) \
-            and time.time() - _floor_checked >= recheck:
+    if getattr(s, "FLOOR_PANEL_READ", False) and not getattr(state, "star_floor_active", False) \
+            and (not _world1_done or climbing) and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
         img = screen()

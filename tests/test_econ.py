@@ -358,6 +358,45 @@ class FloorSelectLeftOpenTest(unittest.TestCase):
         self.assertEqual(taps, [])
 
 
+class PassiveMaxFloorTest(unittest.TestCase):
+    """Owner 2026-12-09 21:50: no Floor Select opening for the deepest floor
+    (FLOOR_PANEL_READ off); it follows the exact floors seen passively."""
+    def setUp(self):
+        scratch_state(self)
+        econ.reset_after_prestige()
+        self.addCleanup(econ.reset_after_prestige)
+        for name, value in (("_max_floor", None), ("_world1_done", False), ("_climb_logged", False),
+                            ("_floor_checked", 0.0)):
+            p = mock.patch.object(floors, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_deepest_floor_follows_exact_floors(self):
+        logs = []
+        with mock.patch("features.run_tracker.snapshot", return_value={"run_s": 1200.0}), \
+                mock.patch("features.metrics.record"):
+            econ.note_floor(30)
+            self.assertEqual(floors.sync_max_floor(logs.append), 30)
+            self.assertFalse(floors._world1_done)
+            econ.note_floor(43)
+            econ.note_floor(41)                                   # a contract jump back up: still 43
+            self.assertEqual(floors.sync_max_floor(logs.append), 43)
+        self.assertTrue(floors._world1_done)
+        self.assertTrue(any("World 1 floor 42 reached" in m for m in logs))
+
+    def test_manage_autofire_does_not_open_floor_select(self):
+        img = frame("floors/mine_after_floor_select_closed.png")
+        with mock.patch.object(s, "FLOOR_PANEL_READ", False, create=True), \
+                mock.patch.object(floors, "_read_max_floor") as read:
+            floors.manage_autofire(lambda: img, lambda *a, **k: None, lambda t: None, lambda m: None)
+        read.assert_not_called()
+        with mock.patch.object(s, "FLOOR_PANEL_READ", True, create=True), \
+                mock.patch.object(floors, "_read_max_floor", return_value=None) as read:
+            self.assertEqual(floors.manage_autofire(lambda: img, lambda *a, **k: None, lambda t: None,
+                                                    lambda m: None), "floor panel unreadable")
+        read.assert_called_once()
+
+
 class WorkflowWiringTest(unittest.TestCase):
     def walk(self, steps):
         for st in steps or []:

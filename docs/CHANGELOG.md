@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Deepest floor read passively; no Floor Select "max depth" check (owner)
+
+- Problem: the floor manager opened Floor Select every 1-2 min (until World 1
+  was cleared or the progression climb floor was reached) only to read the
+  deepest floor. Owner 21:50: deactivate this active check for now.
+- Change: new setting `FLOOR_PANEL_READ` (floors, default off). Off, the
+  auto-fire check no longer opens the panel; `floors.sync_max_floor` takes the
+  deepest floor from `econ.deepest_floor()` (the deepest exact floor of the run:
+  floor banners, floor taps, other steps' Floor Select reads; saved with the
+  run, so a restart keeps it). World 1 cleared, the climb floor, star parking
+  and the economy gates keep working from it. On restores the old panel read.
+- Verified: `tests.test_econ` (new `PassiveMaxFloorTest`), `test_autoplay`,
+  `test_arbiter`, `test_arbiter_cutover`, `test_targets`, `test_veinmorph`.
+  `test_watch_display.test_check_steps_report_hits` fails on clean HEAD too
+  (not this change).
+- Unverified: a floor passed between two exact readings (banner missed and the
+  floor left again) is not counted; floor Auto climbs one floor at a time, so
+  the next banner catches up.
+
 ### Exp Gain rush: Craft + Buy every 2 min from floor 49 to the target; unreadable level box (owner)
 
 - Owner 21:45: "Increasing the frequency of the check to buy exp upgrade
