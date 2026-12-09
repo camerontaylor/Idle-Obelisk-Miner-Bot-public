@@ -474,6 +474,8 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Exchange gold for drone points',
              'template': 'menu/permanent/drones/drone_exchange_tpl', 'roi': [140, 300, 760, 410],
              'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            # 2026-12-09 21:02: read 1 s after the tap the HUD still showed the old balance
+            {'type': 'wait', 'note': 'let the HUD gold update', 'seconds': 1.5},
             {'type': 'read_metrics', 'note': 'HUD gold left after the exchange (metrics)', 'kind': 'gold', 'label': 'after_exchange'},
             _menu_open('back to the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
                        retries=5, timeout_s=3.0),
