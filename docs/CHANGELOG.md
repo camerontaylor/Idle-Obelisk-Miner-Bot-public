@@ -32,7 +32,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   Twinklestone, Clamite unlocked, Sell All, gold 262e9 -> 780e9 (+518e9).
 - Live 20:41: Exp Gain 1 -> 24 in 23 taps (`[ECON] Exp Gain level 24`);
   the stuck guard (observe mode) flagged the 23 taps on one button as a
-  click loop, so each tap is now named by the level it buys.
+  click loop, so each tap is now named by the level it buys. Owner 20:45
+  "Wasn't enough taps!": the row then showed 24/97, next level 11.1e9 gold
+  with 5.26e12 held and 97e6 Sandcasium bars; the step now buys every
+  affordable level (Buy lit, at most 100 taps); EXP_GAIN_TARGET stays the
+  gate for the Exp Bomb and Buy All.
 - Verified: test_econ (22, incl. the level-1 frame), test_autoplay,
   test_arbiter(+_cutover), test_veinmorph, test_targets,
   test_verified_taps, test_workflow_engine; workflows load.

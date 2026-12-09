@@ -161,8 +161,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
 - **Exp Gain first** (`EXP_GAIN_TARGET`, 0 = off): once the run has reached
   floor 43, `craft_and_buy` buys only the Upgrade Pickaxe (20 taps at the
   top) and Experience Gain (step `exp_gain`: scroll to the bottom, find the
-  row, read its level box, tap Buy while lit up to the target) until the
-  level reaches the target, then Buy All again. The Exp Bomb never goes on
+  row, read its level box, tap Buy while lit: every affordable level, owner
+  20:45) until the level reaches the target, then Buy All again. The Exp Bomb never goes on
   auto-fire before that in the run (`floors.econ_override`, after every
   other rule and the arbiter): the Veinmorpher where it qualifies, else
   Plenty / Transmuter; on World 2 floors Plenty whenever it has 300

@@ -1762,6 +1762,7 @@ _SELL_ALL = ("workflows/menu/this_prestige/sell/sell_all_label_tpl.png", (380, 1
 _EXP_GAIN_TPLS = ("workflows/menu/this_prestige/upgrades/exp_gain_label_tpl.png",
                   "workflows/menu/this_prestige/upgrades/exp_gain_label_b_tpl.png")
 _EXP_GAIN_THR = 0.75
+EXP_GAIN_MAX_TAPS = 100
 _UPGRADES_LIST_ROI = (40, 170, 860, 1395)
 _UPGRADES_SCROLL_AREA = (850, 250, 900, 1350)
 
@@ -1869,7 +1870,7 @@ def _exp_gain_level_at(img, ly):
 def _step_exp_gain(step: dict, wf: dict) -> bool:
     """Upgrades page open (settings EXP_GAIN_TARGET): scroll to the bottom,
     find the Experience Gain row (scrolling back up), read its level and tap
-    its Buy while lit until the target level. The level goes to
+    its Buy while lit (every affordable level, at most EXP_GAIN_MAX_TAPS). The level goes to
     features/econ.py (Exp Bomb gate, Buy All) and metrics exp_gain_level.
     Never fails."""
     from features import econ, metrics
@@ -1899,7 +1900,9 @@ def _step_exp_gain(step: dict, wf: dict) -> bool:
     ly = m["cy"]
     level = _exp_gain_level_at(img, ly)
     taps = 0
-    while level is not None and level < target and taps < target + 5 and not _cancelled():
+    # owner 2026-12-09 20:45 ("Wasn't enough taps!"): EXP_GAIN_TARGET is the gate
+    # (Exp Bomb, Buy All); the step buys every affordable level (lit Buy).
+    while level is not None and taps < EXP_GAIN_MAX_TAPS and not _cancelled():
         lit = _lit_buttons(img, (640, ly - 30, 870, ly + 75), 130)
         if not lit:
             break
