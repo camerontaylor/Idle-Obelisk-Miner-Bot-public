@@ -1625,7 +1625,10 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     under the header (a 350 px drag can move the list almost a screen) is
     undone with a drag back down (2026-12-09: Super Star Spawn 0/7 was
     skipped that way, so Base Game Speed stayed locked behind it). A row
-    seen too low for its checks gets a half-length scroll."""
+    seen too low for its checks gets a half-length scroll. A row that vanishes
+    right after our own tap was bought to its max (2026-12-09 20:09: Exp Gain
+    maxed, then 15 drags back down looking for it), and a row gets at most
+    two drags back."""
     global _last_click_template_missed
 
     def tpl(name):
@@ -1658,7 +1661,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     next_row = (60, 290)  # where the next row's button sits, relative to a row centre
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     i, taps, row_taps, scrolls, prev, stop, img = 0, 0, 0, 0, None, "", None
-    seen = set()        # entries whose label was on screen in some frame
+    seen = set()        # entries whose label was on screen since the last scroll-free tap
+    backs = {}          # entry -> drags back down so far (at most 2)
     short = False       # the current entry was seen too low: next scroll is half length
     while i < len(entries) and not _cancelled():
         if img is None:  # a new frame only after a tap or a scroll
@@ -1696,6 +1700,9 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 if tap(x, y, jitter=4, name=f"buy_rows:{name}"):
                     taps += 1
                 row_taps += 1
+                # 2026-12-09 20:09: a row bought to its max vanishes at once
+                # (hidden maxed); gone after our own tap is not "scrolled past"
+                seen.discard(i)
                 _interruptible_sleep(wait_s)
                 img = None
                 continue
@@ -1708,7 +1715,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                 _log_step(f"[WF] buy_rows: '{name}' {state_}", wf)
             i, row_taps = i + 1, 0
             continue
-        if not m["found"] and i in seen and scrolls < max_scrolls:
+        if not m["found"] and i in seen and backs.get(i, 0) < 2 and scrolls < max_scrolls:
+            backs[i] = backs.get(i, 0) + 1
             # seen before, now scrolled past (under the header): back down
             _log_step(f"[WF] buy_rows: '{name}' scrolled out of view -> back down", wf)
             scroll("down", area=area, distance=distance // 2, duration_ms=duration)

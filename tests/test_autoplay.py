@@ -887,6 +887,27 @@ class BuyRowsTest(unittest.TestCase):
         x, y = taps[0]
         self.assertTrue(720 <= x <= 830 and 500 <= y <= 570, taps)    # Super Star's buy button
 
+    def test_row_that_vanishes_after_its_last_purchase_is_maxed(self):
+        """2026-12-09 20:09: Exp Gain bought to its max disappears at once (hidden
+        maxed rows); the step dragged back down 15 times looking for it."""
+        base = cv2.imread(str(DATA / "contracts" / "contracts_super_star_gate.png"))
+        gone = base.copy()
+        gone[500:600, 60:860] = gone[700:800, 60:860]        # Super Star's row replaced
+        frames = [base, gone, gone]
+        taps, logs, scrolls = [], [], []
+        step = {"templates": f"{self.C}super_star_spawn_tpl, {self.C}base_game_speed_tpl",
+                "wait_s": 0, "max_scrolls": 6, "strict_order": True, "hidden_maxed": True,
+                "locked_template": self.C + "need_previous_tpl"}
+        with patch.object(workflows, "get_screen", side_effect=lambda *a, **k: (frames.pop(0), 900, 1600)), \
+                patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                patch.object(workflows, "scroll", side_effect=lambda d, **k: scrolls.append(d) or True), \
+                patch.object(workflows, "_interruptible_sleep", lambda *_: None), \
+                patch.object(workflows, "_log_step", lambda msg, wf: logs.append(msg)):
+            self.assertTrue(workflows._step_buy_rows(step, {}))
+        self.assertEqual(len(taps), 1, logs)
+        self.assertNotIn("down", scrolls, logs)
+        self.assertTrue(any("not shown (maxed, hidden)" in m for m in logs), logs)
+
     def test_finished_pass_reports_ok(self):
         workflows._last_click_template_missed = False
         self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])

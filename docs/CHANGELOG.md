@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Contracts: a row bought to its max is not searched for (owner report, fixes 5cd6db3)
+
+- Owner: "Seems to get stuck after exp [gain] and scrolls up?" 20:09: Exp
+  Gain was bought up (7 taps) and, maxed, vanished from the list (hidden
+  maxed rows). 5cd6db3's rule "a row seen before is never hidden" then
+  dragged back down 15 times looking for it; the run ended "15 scrolls
+  before exp_gain_tpl" and the rows below were not bought.
+- `buy_rows`: a tap on a row clears it from the seen set (a row gone after
+  our own tap was bought to its max), and a row gets at most two drags
+  back down.
+- Verified: new `test_row_that_vanishes_after_its_last_purchase_is_maxed`,
+  `test_autoplay` (incl. the 5cd6db3 scroll-past test), `test_econ`,
+  `test_verified_taps`. Live: next `contracts_buy` run.
+
 ### Floor Select left open: closed by the auto-fire check (owner report)
 
 - Owner ~19:58: "Something appears to have left it on the floor select
