@@ -215,12 +215,11 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
     hit kills an ore: the screen is always full.") True / False, or None when
     the floor is not read exactly (keep what is applied). `min_floor`
     (settings VEINMORPH_MIN_FLOOR, owner 2026-12-07: 31, Cloud veins are
-    short): never above that floor, also not in excess."""
+    short): below that floor only in excess (owner 2026-12-09 17:55: "inefficient
+    vs useless" - above `cap` it stays off, also in excess)."""
     if floor is None:
         return None
     if cap is not None and floor > cap:
-        return False
-    if min_floor and floor < min_floor:
         return False
     on = applied == "veinmorph"
     if count is None:
@@ -229,6 +228,8 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
         return False
     if count >= (ex - ex_range if on else ex):
         return True
+    if min_floor and floor < min_floor:
+        return False
     return bool(prefer) and prefer[0] <= floor <= prefer[1] and buffered(count, on, ex_range)
 
 

@@ -199,8 +199,8 @@ SETTINGS = (
     # Owner 2026-12-07: back to prestige runs, the Veinmorpher only from the Cloud zone on
     # (Cloud veins are short); shallower veins are plentiful.
     Setting("VEINMORPH_MIN_FLOOR", "floors", 0, "int",
-            hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire only from this floor '
-                 '(also in excess); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
+            hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire below this floor only '
+                 'while in excess (BOMB_EXCESS); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
             min=0, max=1000),
     # Owner 2026-12-06: Exp charges in excess may fire while star hunting (Grainbow
     # hunting or not) from this floor; raise it as deeper floors become the norm.

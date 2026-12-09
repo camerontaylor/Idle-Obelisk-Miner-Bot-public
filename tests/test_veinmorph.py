@@ -40,10 +40,13 @@ class RuleTest(unittest.TestCase):
         self.assertTrue(rule(70, 1740, cap=None))     # STAR_MAX_FLOOR 0 = no limit
 
     def test_min_floor_cloud(self):
-        """Owner 2026-12-07: from Cloud (31) only, also in excess."""
-        self.assertFalse(bp.veinmorph(5, 1740, None, 60, None, 1050, 100, min_floor=31))
-        self.assertFalse(bp.veinmorph(30, 1000, "veinmorph", 60, None, 1050, 100, min_floor=31))
+        """Owner 2026-12-07: from Cloud (31) only; owner 2026-12-09: below it in excess."""
+        self.assertTrue(bp.veinmorph(5, 1740, None, 60, None, 1050, 100, min_floor=31))
+        self.assertTrue(bp.veinmorph(30, 1000, "veinmorph", 60, None, 1050, 100, min_floor=31))   # hysteresis
+        self.assertFalse(bp.veinmorph(30, 900, "veinmorph", 60, None, 1050, 100, min_floor=31))
+        self.assertFalse(bp.veinmorph(20, 1000, None, 60, (19, 24), 1050, 100, min_floor=31))  # preference needs 31+
         self.assertTrue(bp.veinmorph(31, 1740, None, 60, None, 1050, 100, min_floor=31))
+        self.assertFalse(bp.veinmorph(61, 5000, None, 60, None, 1050, 100, min_floor=31))   # never above the cap
         self.assertTrue(rule(5, 1050))                 # 0 = no minimum
 
     def test_unknown_floor_or_count(self):
@@ -98,9 +101,12 @@ class ArbiterTest(unittest.TestCase):
         self.assertNotEqual(d.autofire, "veinmorph")
 
     def test_min_floor_setting_reaches_the_arbiter(self):
-        b = vein(make(floor=20, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740)
+        b = vein(make(floor=20, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 900)
         b["cfg"].value.update(veinmorph_min_floor=31)
         self.assertNotEqual(run(b).autofire, "veinmorph")
+        b = vein(make(floor=20, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740)
+        b["cfg"].value.update(veinmorph_min_floor=31)
+        self.assertEqual(run(b).autofire, "veinmorph")      # owner 2026-12-09: in excess below 31
         b = vein(make(floor=33, plenty=1200, transmuter=1100, exp=50, cfg={"resource_min": "excess"}), 1740)
         b["cfg"].value.update(veinmorph_min_floor=31)
         self.assertEqual(run(b).autofire, "veinmorph")

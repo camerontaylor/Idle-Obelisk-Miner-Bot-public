@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Veinmorpher below floor 31 in excess; no snowflake taps (owner)
+
+- Owner ~17:55: "Allow vein to fire < 31 when in excess. (But not above 60.
+  Inefficient vs useless.)" `bomb_policy.veinmorph`: `VEINMORPH_MIN_FLOOR`
+  (31) now limits only the below-excess (star preference) firing; in excess
+  (`BOMB_EXCESS` 1500, down to 1400) the Veinmorpher fires on any floor up
+  to `STAR_MAX_FLOOR` (60). Registry hint updated.
+- Owner: "disable the section of the event clicking that clicks on
+  snowflakes (100% autocollect now purchased)." New `event_collect` step
+  option `snowflakes` (default true, validation, workflow editor field "Tap
+  Snowflakes"); the built-in `event_collect` workflow sets it false, so a
+  visit taps only the ores (no flake taps, no last look for flakes).
+- Verified: `test_veinmorph` (excess below 31, hysteresis, preference still
+  31+, never above 60; arbiter), `test_arbiter`, `test_arbiter_cutover`,
+  `test_autoplay` (new `test_snowflakes_off_taps_no_flake`),
+  `test_verified_taps`, `node --test tests/test_dashboard_editors.cjs`,
+  workflow validation.
+
 ### Veinmorpher first when both it and Exp are in excess; Demonite challenge done (owner)
 
 - Owner 17:45: "Ensure bomb policy makes full use of veinmorpher and exp

@@ -632,8 +632,9 @@ def hold_duration(n, hold_ms, max_hold_ms):
 
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             cancelled=lambda: False, log=print, mode="hold", dwell_ms=260,
-            max_holds=6, max_hold_ms=2000):
-    """Run collection passes. Returns (ok, held): ok is False when the Fight
+            max_holds=6, max_hold_ms=2000, snowflakes=True):
+    """Run collection passes. `snowflakes` False: no snowflake taps (owner
+    2026-12-09: the event's 100% auto-collect was bought). Returns (ok, held): ok is False when the Fight
     page was not visible or a screenshot failed. mode "path" walks each
     column with one finger in short segments (RISKY_SLOTS still get single
     holds); "hold" holds every occupied slot. A held slot that still shows
@@ -704,7 +705,7 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
                 if not page:
                     break
                 win.add(img, ts)
-                flakes += _tap_flakes(win, tally)
+                flakes += _tap_flakes(win, tally) if snowflakes else 0
                 continue
             xy = (pts[0][0], pts[0][1])
             while holds.get(xy, 0) < max_holds and not out_of_time():
@@ -728,7 +729,7 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
                 if not page:
                     break
                 win.add(img, ts)
-                flakes += _tap_flakes(win, tally)
+                flakes += _tap_flakes(win, tally) if snowflakes else 0
                 if not ok or xy not in occupied_slots(img, threshold):
                     break
             if not page:
@@ -744,12 +745,12 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             log("[EVENT] left the Fight page during collection -> stopping")
             break
         win.add(img, ts)
-        flakes += _tap_flakes(win, tally)
+        flakes += _tap_flakes(win, tally) if snowflakes else 0
         log(f"[EVENT] pass {p + 1}: {len(targets)} target(s), {held} hold(s) so far, "
             f"{len(occupied_slots(img, threshold))} occupied, {time.time() - started:.1f}s")
         if out_of_time():
             break
-    if page and not cancelled():
+    if page and not cancelled() and snowflakes:
         flakes += _catch_flakes(win, tally)  # one more look before leaving the event
     final = occupied_slots(img, threshold) if img is not None else None
     left = len(final) if final is not None else -1

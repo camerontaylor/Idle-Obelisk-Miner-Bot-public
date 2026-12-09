@@ -329,8 +329,9 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Fight tab (the event remembers its last tab)',
              'template': 'event/event_fight_tab_tpl', 'roi': [20, 1415, 175, 1475], 'threshold': 0.85,
              'optional': True, 'sleep_after': 1.0},
+            # owner 2026-12-09: the event's 100% auto-collect was bought -> no snowflake taps
             {'type': 'event_collect', 'mode': 'path', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
-             'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True},
+             'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True, 'snowflakes': False},
             {'type': 'click_template', 'note': 'back to the mine', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],

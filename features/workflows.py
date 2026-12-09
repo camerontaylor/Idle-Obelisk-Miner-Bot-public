@@ -1019,7 +1019,8 @@ def _step_event_collect(step: dict, wf: dict) -> bool:
         max_seconds=float(_opt("max_seconds", 45.0)), threshold=float(_opt("threshold", 0.3)),
         cancelled=_cancelled, log=lambda m: _log_step(f"[WF] {m}", wf),
         mode=str(_opt("mode", "hold")), dwell_ms=int(_opt("dwell_ms", 260)),
-        max_holds=int(_opt("max_holds", 6)), max_hold_ms=int(_opt("max_hold_ms", 2000)))
+        max_holds=int(_opt("max_holds", 6)), max_hold_ms=int(_opt("max_hold_ms", 2000)),
+        snowflakes=bool(_opt("snowflakes", True)))
     if ok:
         return True
     if bool(step.get("optional", False)):

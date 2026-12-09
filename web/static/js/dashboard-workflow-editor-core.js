@@ -168,6 +168,7 @@ const STEP_FIELDS = {
     {k:'dwell_ms',            label:'Dwell per Ore (ms, path)',       type:'num', step:10, hint:'Path mode: rest per plain Bauble. A held finger hits about every 200-250 ms; 260 broke 4/4 in a live test.'},
     {k:'max_passes',          label:'Max Passes',                     type:'num', step:1, hint:'Fresh-screenshot passes over the occupied slots.'},
     {k:'max_seconds',         label:'Max Seconds',                    type:'num', step:5},
+    {k:'snowflakes',          label:'Tap Snowflakes',                 type:'bool', hint:'Tap falling snowflakes between holds. Off once the event auto-collect is at 100% (owner 2026-12-09).'},
     {k:'threshold',           label:'Occupied Threshold',             type:'num', step:0.05, hint:'Share of a slot box that differs from the ground colour, measured per frame (snow and the corrupted pink: occupied 0.49-0.76, empty below 0.15).'},
     {k:'optional',            label:'Optional (no fail if missing)',  type:'bool', hint:'When the event Fight page is not visible, skip instead of aborting.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},

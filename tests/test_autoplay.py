@@ -232,6 +232,22 @@ class EventSlotsTest(unittest.TestCase):
         self.assertIn("16 hold(s) on 16 slot(s)", lines[-1])
         self.assertIn("0 cleared, 16 still occupied (16 after 1 holds)", lines[-1])
 
+    def test_snowflakes_off_taps_no_flake(self):
+        """Owner 2026-12-09: the event's 100% auto-collect was bought; the built-in
+        step has snowflakes False and collect() then never looks for flakes."""
+        from config import config_workflows as cw
+        step = [st for st in cw.WORKFLOWS["event_collect"]["steps"] if st["type"] == "event_collect"][0]
+        self.assertIs(step["snowflakes"], False)
+        event = cv2.imread(str(DATA / "event/event_fight_16_ores.png"))
+        with mock.patch.object(event_collect, "_screen", return_value=event), \
+                mock.patch.object(event_collect, "tap", return_value=True), \
+                mock.patch.object(event_collect, "CAPTURE_S", 1.0), \
+                mock.patch.object(event_collect, "_tap_flakes", side_effect=AssertionError("flake tap")), \
+                mock.patch.object(event_collect, "_catch_flakes", side_effect=AssertionError("flake look")):
+            ok, _held = event_collect.collect(hold_ms=1, max_passes=1, max_holds=1, log=lambda m: None,
+                                              snowflakes=False)
+        self.assertTrue(ok)
+
 
 class EventCorruptedStageTest(unittest.TestCase):
     """2026-12-05 05:56: the event's "corrupted" stage tinted the field pink
