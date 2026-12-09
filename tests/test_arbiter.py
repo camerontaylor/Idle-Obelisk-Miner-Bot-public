@@ -97,6 +97,13 @@ CASES = [
     ("excess not reached", dict(floor=30, exp=0, plenty=1040, **EX), {"autofire": "off"}),
     ("excess reached", dict(floor=30, exp=0, plenty=1055, **EX), {"autofire": "early"}),
     ("excess hysteresis", dict(floor=30, exp=0, plenty=951, applied="plenty", **EX), {"autofire": "early"}),
+    # owner 2026-12-09: the Exp Bomb ahead of the Transmuter (marginal ore), not ahead of Plenty
+    ("Transmuter fuller: Exp instead", dict(floor=9, exp=500, plenty=300, transmuter=900), {"autofire": "exp"}),
+    ("Plenty fuller: Plenty stays", dict(floor=9, exp=500, plenty=900, transmuter=300), {"autofire": "early"}),
+    ("Transmuter applied: Exp takes over", dict(floor=9, exp=500, plenty=900, transmuter=300, applied="transmuter"),
+     {"autofire": "exp"}),
+    ("Exp below its buffer: Transmuter", dict(floor=9, exp=50, plenty=300, transmuter=900), {"autofire": "early"}),
+    ("Exp on, down to 0", dict(floor=9, exp=5, plenty=300, transmuter=900, applied="exp"), {"autofire": "exp"}),
     # --- test_delve_keeps_resource_bombs
     ("delve on", dict(floor=59, exp=1300, plenty=1100, transmuter=200, wf={"contracts_delve": True}, **EX),
      {"autofire": "early"}),

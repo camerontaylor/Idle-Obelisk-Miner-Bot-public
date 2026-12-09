@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Exp Bomb ahead of the Transmuter; BOMB_EXCESS 1500
+
+- Owner 2026-12-09 ~13:15: bombs were boosted overall, so Exp, Plenty, Veinmorpher and Transmuter are
+  all in surplus; "raise exp bomb priority over transmuter" (the Transmuter adds little ore: only its
+  secondary chance of a Plenty proc applies) and "update excess to 1500, tracking growth" (so the
+  excess mechanisms do not take over bulk handling).
+- `bomb_policy.early_or_exp` (used by `wanted`, so arbiter and legacy): where "early" would put the
+  Transmuter on auto-fire (the fuller early stock, or already applied), the Exp Bomb goes instead while
+  it has charges (from BOMB_EXCESS_RANGE, once on down to 0). Plenty, contract holds, target farming and
+  Grainbow hunting keep their rules. Arbiter cases "Transmuter fuller: Exp instead" etc.
+- Local `config/user_settings.json` "bombs": `BOMB_EXCESS` 1050 (default) -> **1500** (backup
+  `user_settings.json.bak-20261209-excess1500`). Affects every excess rule (Exp anywhere, Veinmorpher,
+  rotation Basic/Chain clears, delve, Exp-over-Veinmorpher).
+
 ### Exp Bomb ahead of the Veinmorpher when Exp is in excess
 
 - Watcher 13:00: `bombs.exp` sat at ~2200 (the cap) from 11:56 for over an hour while the Veinmorpher

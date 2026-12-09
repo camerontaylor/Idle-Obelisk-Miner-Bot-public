@@ -114,6 +114,24 @@ def deep_early(enabled, applied, early, mn):
     return max(known) >= (mn // 2 if applied in EARLY else mn)
 
 
+def early_or_exp(early, applied, exp_count, ex_range):
+    """Owner 2026-12-09: "raise Exp bomb priority over the Transmuter" - the
+    Transmuter adds little ore (only its secondary chance of a Plenty proc
+    applies), and with boosted bomb supply every stock is in surplus. Where
+    'early' would put the Transmuter on auto-fire (it is the fuller early
+    stock, or already applied), the Exp Bomb goes instead while it has
+    charges (buffered: from `ex_range`, once on down to 0). Plenty stays."""
+    if exp_count is None or not buffered(exp_count, applied == "exp", ex_range):
+        return "early"
+    if applied in EARLY:
+        pick = applied
+    else:
+        plenty, trans = early.get("plenty"), early.get("transmuter")
+        pick = "transmuter" if (trans if trans is not None else -1) > (plenty if plenty is not None else -1) \
+            else "plenty"
+    return "exp" if pick == "transmuter" else "early"
+
+
 def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_min, saving, delve,
            prefer, parked, ex, ex_range, destruct_floor, contract=False, deep_resource=False):
     """'exp', 'early', 'destruct', 'off', or None when nothing is known.
@@ -128,7 +146,7 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
         # resource bomb marks the rocks; Mega / Infinity when the stock is low
         return "early" if deep_resource else "destruct"
     if prefer and rest == "early":
-        return "early"
+        return early_or_exp(early, applied, exp_count, ex_range)
     if floor is None or exp_count is None:
         if applied is not None:
             if applied in DESTRUCT + ("founders",):
@@ -137,7 +155,9 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
         return None
     hyst = EXP_TIER_HYST if applied == "exp" else 0
     enough = buffered(exp_count, applied == "exp", ex_range)   # was EXP_START_MIN 100
-    return "exp" if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range) else rest
+    if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range):
+        return "exp"
+    return early_or_exp(early, applied, exp_count, ex_range) if rest == "early" else rest
 
 
 def farm_bomb(early, applied, ex, ex_range, ore=False):
