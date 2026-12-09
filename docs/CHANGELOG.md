@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Event: v2.2.62 moved the ore field 70 px down (owner report)
+
+- Owner: "the event resource workflow appears to have periods of
+  inactivity after the game update." Visits since the update (18:23) took
+  a median 25 s instead of 7 s and every one ended "2 still occupied (2
+  after 6 holds)". Cause: v2.2.62 moved the "Seasonal (Christmas)" bar
+  above the field, and the field outline moved from y 303-1187 to 373-1257.
+  The fixed slot grid (rows from y 357) now sat 70 px above the ores: holds
+  landed at the top edge of each ore, and the empty top row (it reads the
+  bar's edge) got 6 escalating holds per slot (~17 s per visit).
+- `features/event_collect.py`: `_sync_layout()` reads the field outline
+  of each frame (y 373 v2.2.62, else y 303) and shifts the slot rows, lane
+  sample, field border, field rect, outline and no-tap boxes; old saved
+  frames keep the old layout. Risky slots (over mine HUD controls when the
+  page closes) are now fixed screen rows from y ~1062 (v2.2.62: 1067, 1147,
+  1227).
+- Verified: `EventLayoutV2262Test` on two live v2.2.62 frames (every slot
+  found is a visible ore: 3 of 3 and 7 of 7) and an old frame (unchanged),
+  `test_autoplay`, `test_replay`, `test_detect_floor`, `test_star_catcher`,
+  `test_drone_pause`. Live: the next visits after the restart.
+
 ### Gold economy data: HUD gold per minute, gold sold at prestige
 
 - Problem: the owner wants a gold strategy (gold -> drone points and World 2

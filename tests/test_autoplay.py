@@ -249,6 +249,37 @@ class EventSlotsTest(unittest.TestCase):
         self.assertTrue(ok)
 
 
+class EventLayoutV2262Test(unittest.TestCase):
+    """v2.2.62 (2026-12-06) moved the Seasonal bar above the field and the field
+    70 px down; the bot held 70 px above every ore and two empty top-row slots
+    6 times per visit (owner 2026-12-09: "periods of inactivity")."""
+
+    def slots(self, name):
+        img = cv2.imread(str(DATA / "event" / name))
+        self.assertTrue(event_collect.on_fight_page(img), name)
+        return event_collect.layout_dy, sorted(event_collect.occupied_slots(img, 0.3))
+
+    def tearDown(self):
+        event_collect._set_layout(0)
+
+    def test_new_layout_slots_are_the_visible_ores(self):
+        # gingerbread and sleigh bell beside the player, one bauble bottom left
+        self.assertEqual(self.slots("event_fight_v2_2_62_three_ores.png"),
+                         (70, [(250, 667), (250, 1227), (650, 667)]))
+        # gold ore, holly, two cookies, gingerbread, two baubles
+        self.assertEqual(self.slots("event_fight_v2_2_62_seven_ores.png"),
+                         (70, [(250, 747), (250, 907), (250, 1227), (650, 507), (650, 587), (650, 1147), (650, 1227)]))
+        self.assertEqual(sorted(event_collect.RISKY_SLOTS),
+                         [(250, 1067), (250, 1147), (250, 1227), (650, 1067), (650, 1147), (650, 1227)])
+
+    def test_old_frames_keep_the_old_layout(self):
+        self.slots("event_fight_v2_2_62_three_ores.png")
+        dy, found = self.slots("event_fight_16_ores.png")
+        self.assertEqual((dy, len(found)), (0, 16))
+        self.assertIn((650, 357), found)
+        self.assertEqual(event_collect.RISKY_SLOTS, frozenset({(250, 1077), (650, 1077), (250, 1157), (650, 1157)}))
+
+
 class EventCorruptedStageTest(unittest.TestCase):
     """2026-12-05 05:56: the event's "corrupted" stage tinted the field pink
     (every pixel saturation ~107) and reset the click damage. The snow rule

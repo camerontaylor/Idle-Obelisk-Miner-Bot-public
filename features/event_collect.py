@@ -4,7 +4,7 @@ Collects the ores of the seasonal event's Fight page by tapping them.
 
 Event ores spawn on a fixed grid beside the miner's path (Christmas event,
 game v2.2.61, 900 x 1600, measured 2026-12-02): two columns at x 250 and
-650, eleven rows from y 357 every 80 px. A full field holds 22; new ores
+650, eleven rows from y 357 every 80 px (v2.2.62: 427, see _set_layout). A full field holds 22; new ores
 spawn about every 10 s and, once the field is full, replace the oldest
 (wiki Events page). Ores have hit points (wiki: Bauble 10, Cookies 40,
 Gingerbread 70, Sleigh Bells 110); holding a finger on an ore keeps hitting
@@ -118,6 +118,54 @@ SEGMENT_MAX_SLOTS = 4
 SEGMENT_MAX_MS = 1000     # dwell per gesture; with shell overhead ~1.2 s
 _last_visit_end = None    # time the previous collect() finished
 
+# Page layouts (v2.2.62, 2026-12-06): the "Seasonal (Christmas)" bar moved from
+# below the field to above it and the whole field moved 70 px down (outline
+# top y 303 -> 373, bottom 1187 -> 1257). The constants above are the old
+# layout; _sync_layout() picks the offset from each frame's field outline, so
+# old saved frames keep working. Before this, the v2.2.62 visits held 70 px
+# above every ore and held two empty top-row slots 6 times each (~17 s).
+_BASE = dict(ROW_FIRST=ROW_FIRST, LANE_Y=LANE_Y, FIELD_BORDER_Y=FIELD_BORDER_Y, FIELD_RECT=FIELD_RECT,
+             FIELD_EDGES=FIELD_EDGES, NO_TAP=NO_TAP, RISKY_SLOTS=RISKY_SLOTS)
+LAYOUT_DYS = (70, 0)          # v2.2.62 first: its Seasonal bar border is dark at the old outline row
+_OUTLINE_TOP = 303            # old layout's field outline (top edge row)
+layout_dy = 0
+
+
+def _set_layout(dy):
+    """Shift every field coordinate by dy (0 = the old layout)."""
+    global ROW_FIRST, LANE_Y, FIELD_BORDER_Y, FIELD_RECT, FIELD_EDGES, NO_TAP, RISKY_SLOTS, layout_dy
+    if dy == layout_dy:
+        return
+    b = _BASE
+    ROW_FIRST = b["ROW_FIRST"] + dy
+    LANE_Y = (b["LANE_Y"][0] + dy, b["LANE_Y"][1] + dy)
+    FIELD_BORDER_Y = (b["FIELD_BORDER_Y"][0] + dy, b["FIELD_BORDER_Y"][1] + dy)
+    FIELD_RECT = (b["FIELD_RECT"][0], b["FIELD_RECT"][1] + dy, b["FIELD_RECT"][2], b["FIELD_RECT"][3] + dy)
+    FIELD_EDGES = tuple((x1, y1 + dy, x2, y2 + dy) for x1, y1, x2, y2 in b["FIELD_EDGES"])
+    if dy:
+        # the boxes above the field now end at its outline; nothing but the
+        # outline below it (the Seasonal bar moved up)
+        NO_TAP = ((120, 160, 780, b["NO_TAP"][0][3] + dy), (120, FIELD_RECT[3] - 4, 780, FIELD_RECT[3] + 8))
+    else:
+        NO_TAP = b["NO_TAP"]
+    # slots over mine HUD controls if the page closes (drone toggle ~(650,1077),
+    # bomb panel rows 1077-1231): those controls do not move, so every slot
+    # from screen y ~1062 down (old layout 1077/1157; v2.2.62 1067/1147/1227)
+    first_risky = min(y for _x, y in b["RISKY_SLOTS"]) - 15
+    RISKY_SLOTS = frozenset((x, ROW_FIRST + ROW_PITCH * k) for k in range(ROWS) for x in COLUMNS
+                            if ROW_FIRST + ROW_PITCH * k >= first_risky)
+    layout_dy = dy
+
+
+def _sync_layout(gray):
+    """Pick the layout whose field outline (a dark full-width row) the frame shows."""
+    for dy in LAYOUT_DYS:
+        y = _OUTLINE_TOP + dy
+        if float((gray[y:y + 2, 140:760] < 70).mean()) > 0.8:
+            _set_layout(dy)
+            return dy
+    return None
+
 
 def slots():
     return [(x, ROW_FIRST + ROW_PITCH * k) for k in range(ROWS) for x in COLUMNS]
@@ -161,6 +209,7 @@ def occupied_slots(img_bgr, threshold=0.3):
     working under the corrupted stage's pink tint, where every pixel has
     saturation ~107 and every slot read as occupied. Thorn-cluster scenery
     (_scenery) is not an ore."""
+    _sync_layout(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY))
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV).astype(np.int16)
     gh, gs, gv = _ground(hsv)
     dh = np.abs(hsv[..., 0] - int(gh))
@@ -189,7 +238,7 @@ def _field_visible(gray):
 
 def on_fight_page(img_bgr):
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-    if not _field_visible(gray):
+    if _sync_layout(gray) is None or not _field_visible(gray):
         return False
     return bool(find_template(gray, FIGHT_TAB_TPL, roi=FIGHT_TAB_ROI, threshold=0.85).get("found"))
 
