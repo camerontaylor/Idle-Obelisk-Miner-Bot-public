@@ -286,7 +286,7 @@ def decide(beliefs, intents, now):
         why.append(f"Veinmorpher on auto-fire: floor {f}, {vein_count} charges "
                    + (f"(excess {ex})" if vein_count is not None and vein_count >= ex - ex_range
                       and (applied == "veinmorph" or vein_count >= ex)
-                      else f"(star preference {pref[0]}-{pref[1]})" if pref else ""))
+                      else f"(star preference {bp.prefer_text(pref)})" if pref else ""))
     elif vein is None and applied == "veinmorph":
         want = applied
         why.append("Veinmorpher kept: floor not read")

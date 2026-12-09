@@ -206,6 +206,24 @@ def pick_destruct(applied, destruct, mn):
     return best if counts[best] >= need else "founders"
 
 
+def prefer_ranges(prefer):
+    """The star preference as a list of (first, last) ranges: None, one range
+    or several (owner 2026-12-09: STAR_PREFER_ZONE "virtual+cloud")."""
+    if not prefer:
+        return []
+    if isinstance(prefer[0], (tuple, list)):
+        return [tuple(r) for r in prefer]
+    return [tuple(prefer)]
+
+
+def in_prefer(prefer, floor):
+    return floor is not None and any(a <= floor <= b for a, b in prefer_ranges(prefer))
+
+
+def prefer_text(prefer):
+    return "+".join(f"{a}-{b}" for a, b in prefer_ranges(prefer))
+
+
 def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
     """Owner 2026-12-06: the Veinmorpher Bomb on auto-fire on floors with
     veins (up to `cap`, settings STAR_MAX_FLOOR; None = no limit): always
@@ -230,7 +248,7 @@ def veinmorph(floor, count, applied, cap, prefer, ex, ex_range, min_floor=0):
         return True
     if min_floor and floor < min_floor:
         return False
-    return bool(prefer) and prefer[0] <= floor <= prefer[1] and buffered(count, on, ex_range)
+    return in_prefer(prefer, floor) and buffered(count, on, ex_range)
 
 
 def hunting(enabled, released, exact_floor, max_floor):

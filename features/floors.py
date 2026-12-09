@@ -1307,9 +1307,10 @@ def parse_range(text):
 def pick_sign(usable, prefer=None):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
-    deepest."""
+    deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
+    inside any of them."""
     if prefer:
-        inside = [f for f in usable if prefer[0] <= f <= prefer[1]]
+        inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
             return inside[-1]
     return usable[-1]
@@ -1333,9 +1334,10 @@ def star_prefer(default=None):
     zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
     if zone != "auto":
         from features import ore_map
-        rng = ore_map.zone_floors(zone)
-        if rng:
-            prefer, note = rng, f" (prefer {rng[0]}-{rng[1]}: STAR_PREFER_ZONE {zone})"
+        rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
+        if rngs and all(rngs):
+            rng = rngs[0] if len(rngs) == 1 else tuple(sorted(rngs))
+            prefer, note = rng, f" (prefer {bp.prefer_text(rng)}: STAR_PREFER_ZONE {zone})"
     return prefer, note
 
 

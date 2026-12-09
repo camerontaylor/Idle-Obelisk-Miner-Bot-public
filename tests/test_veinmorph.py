@@ -241,6 +241,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TwoZonePreferenceTest(unittest.TestCase):
+    """Owner 2026-12-09: VEINMORPH_MIN_FLOOR 19 and STAR_PREFER_ZONE "virtual+cloud"."""
+
+    def test_ranges(self):
+        both = ((19, 24), (31, 36))
+        self.assertEqual(bp.prefer_ranges((31, 36)), [(31, 36)])
+        self.assertEqual(bp.prefer_ranges(both), [(19, 24), (31, 36)])
+        self.assertEqual(bp.prefer_ranges(None), [])
+        for f, want in ((19, True), (24, True), (27, False), (33, True), (37, False)):
+            self.assertEqual(bp.in_prefer(both, f), want, f)
+        self.assertEqual(bp.prefer_text(both), "19-24+31-36")
+
+    def test_veinmorph_inside_either_zone_below_excess(self):
+        both = ((19, 24), (31, 36))
+        self.assertTrue(bp.veinmorph(21, 200, None, 60, both, 1500, 100, min_floor=19))
+        self.assertTrue(bp.veinmorph(34, 200, None, 60, both, 1500, 100, min_floor=19))
+        self.assertFalse(bp.veinmorph(27, 200, None, 60, both, 1500, 100, min_floor=19))   # Space: excess only
+        self.assertTrue(bp.veinmorph(27, 1600, None, 60, both, 1500, 100, min_floor=19))
+
+    def test_setting_and_star_floor_pick(self):
+        from features import floors
+        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "virtual+cloud", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, note = floors.star_prefer("19-24")
+        self.assertEqual(prefer, ((19, 24), (31, 36)))
+        self.assertIn("19-24+31-36", note)
+        self.assertEqual(floors.pick_sign([3, 22, 28, 33, 40], prefer), 33)
+        self.assertEqual(floors.pick_sign([3, 22, 28, 40], prefer), 22)
+        self.assertEqual(floors.pick_sign([3, 28, 40], prefer), 40)
+
+
 class ExpOverVeinTest(unittest.TestCase):
     """Watcher 2026-12-09: Exp sat at its cap (~2200) for an hour while the
     Veinmorpher held the slot on the Cloud star floors."""

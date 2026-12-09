@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Veinmorpher from floor 19; star preference Virtual + Cloud (owner)
+
+- Owner ~18:05: "Switch the min for veinseeker to 19 (virtual) and add
+  virtual as a priority range." Local `user_settings.json` (backup
+  `.bak-20261209-virtual-cloud`): `VEINMORPH_MIN_FLOOR` 31 -> **19**,
+  `STAR_PREFER_ZONE` cloud -> **virtual+cloud**.
+- Code: the star preference may now hold several ranges
+  (`bomb_policy.prefer_ranges` / `in_prefer` / `prefer_text`);
+  `STAR_PREFER_ZONE` gains the choice `virtual+cloud` (19-24 and 31-36).
+  The star floor pick takes the deepest sign floor inside either zone (so
+  Cloud before Virtual when both have one), and the Veinmorpher's
+  below-excess firing applies inside either zone.
+- Seen live after the 18:03 restart: event visits tap no snowflakes
+  (18:04:16, 0 taps); Veinmorpher on auto-fire in excess on floor 50
+  (1501 charges, 18:04:24).
+- Verified: `test_veinmorph` (new `TwoZonePreferenceTest`), `test_arbiter`,
+  `test_arbiter_cutover`, `test_autoplay`, `test_challenges`.
+
 ### Veinmorpher below floor 31 in excess; no snowflake taps (owner)
 
 - Owner ~17:55: "Allow vein to fire < 31 when in excess. (But not above 60.
