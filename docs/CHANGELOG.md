@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Floor Select left open: closed by the auto-fire check (owner report)
+
+- Owner ~19:58: "Something appears to have left it on the floor select
+  page." Frame 19:56 (`tests/data/floors/floor_select_left_open_19_56.png`):
+  Floor Select over the open bomb panel at level 116 while floor Auto
+  climbed; from 19:56:07 every floor manager run logged `skip (mine HUD not
+  visible)` and nothing closed it (closed by hand 19:58). No logged tap
+  opened it; the floor manager's deepest-floor read (`_read_max_floor`)
+  closes the panel with one unverified tap, and the climb drops taps.
+- `floors.close_floor_select`: when the auto-fire check finds the mine HUD
+  hidden and the Floor Select title shown, tap its X (one retry) and log
+  `[FLOORS] Floor Select was left open -> closed`; `_read_max_floor`
+  checks its own close the same way.
+- Verified: `FloorSelectLeftOpenTest` (test_econ.py) on the live frames;
+  test_autoplay, test_detect_floor, test_veinmorph, test_arbiter_cutover,
+  test_targets, test_verified_taps pass.
+
 ### Gold economy: Exp Gain first, sell surplus, no contract floor jumps, Transmuter before prestige (owner)
 
 - Owner ~19:15: "Set target 162 ... Set exp to only fire after exp gain is

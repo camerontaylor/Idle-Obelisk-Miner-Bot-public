@@ -208,6 +208,24 @@ class FramesTest(unittest.TestCase):
         self.assertAlmostEqual(taps[4][1], 1422, delta=5)
 
 
+class FloorSelectLeftOpenTest(unittest.TestCase):
+    """Owner 2026-12-09 19:56: Floor Select stayed open over the mine; the
+    auto-fire check now closes it instead of skipping every minute."""
+    def test_manage_autofire_closes_floor_select(self):
+        frames = [frame("floors/floor_select_left_open_19_56.png"), frame("floors/mine_after_floor_select_closed.png")]
+        taps, logs = [], []
+        result = floors.manage_autofire(lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+                                        lambda x, y, *a, **k: taps.append((x, y)), lambda t: None, logs.append)
+        self.assertEqual(result, "closed Floor Select left open")
+        self.assertEqual(taps, [floors.PANEL_CLOSE])
+
+    def test_mine_is_left_alone(self):
+        taps = []
+        g = gray(frame("floors/mine_after_floor_select_closed.png"))
+        self.assertFalse(floors.close_floor_select(g, lambda: None, lambda x, y: taps.append((x, y)), lambda t: None))
+        self.assertEqual(taps, [])
+
+
 class WorkflowWiringTest(unittest.TestCase):
     def walk(self, steps):
         for st in steps or []:

@@ -368,6 +368,11 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     value = panel_max_floor(img)
     tap(*PANEL_CLOSE)
     sleep(0.6)
+    # owner 2026-12-09 19:56: Floor Select stayed open (a tap dropped during the
+    # floor Auto climb); check and close once more.
+    again = screen()
+    if again is not None:
+        close_floor_select(cv2.cvtColor(again, cv2.COLOR_BGR2GRAY), screen, tap, sleep)
     if value is not None:
         _max_floor = max(_max_floor or 0, value)
         if _max_floor >= WORLD1_LAST and not _world1_done:
@@ -944,6 +949,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
+        if close_floor_select(gray, screen, tap, sleep):
+            log("[FLOORS] Floor Select was left open -> closed")
+            return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
     # Keep reading the deepest floor until World 2 is reached: it gates star
     # parking (floor 19) and marks "World 1 cleared" (a floor above 42).
@@ -1273,6 +1281,21 @@ def _auto_fire_off(screen, tap, sleep):
             return True
         tap(stop["cx"], stop["cy"])
         sleep(0.7)
+    return False
+
+
+def close_floor_select(gray, screen, tap, sleep):
+    """Floor Select open (its title at the top): tap its X; True when it
+    was open and is closed now (one retry for a dropped tap)."""
+    if gray is None or not _found(gray, PANEL_TITLE, PANEL_TITLE_ROI, 0.85)["found"]:
+        return False
+    for _ in range(2):
+        tap(*PANEL_CLOSE)
+        sleep(0.8)
+        img = screen()
+        if img is not None and not _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), PANEL_TITLE,
+                                          PANEL_TITLE_ROI, 0.85)["found"]:
+            return True
     return False
 
 
