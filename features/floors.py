@@ -901,12 +901,41 @@ def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs
     return decision.autofire
 
 
-def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None):
+_exp_held_logged = 0.0
+
+
+def econ_override(want, vein, farming, resource_bombs, log):
+    """Owner 2026-12-09 (features/econ.py), after every other rule:
+    - EXP_GAIN_TARGET: no Exp Bomb until this run's Exp Gain reached the
+      target ("override previous behaviour"): the Veinmorpher where it
+      qualifies, else Plenty / Transmuter (or off without resource bombs);
+    - PRESTIGE_TRANSMUTER: on World 1 floors (deepest floor < 43) the
+      Transmuter instead of Plenty / Transmuter / off, so the early contracts
+      get bars (the prestige switched it on)."""
+    global _exp_held_logged
+    if farming:
+        return want
+    from features import econ
+    if want == "exp" and not econ.exp_gain_ready():
+        want = "veinmorph" if vein else ("early" if resource_bombs else "off")
+        if time.time() - _exp_held_logged > 600:
+            _exp_held_logged = time.time()
+            log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} ({econ.summary()}) -> {want}")
+    if getattr(s, "PRESTIGE_TRANSMUTER", False) and not econ.in_world2() and want in ("early", "off") \
+            and _last_early.get("transmuter") != 0:
+        want = "transmuter"
+    return want
+
+
+def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
+                    force=None):
     """One check of the auto-fire slot; returns a short result. The Bomb of
     Plenty or the Transmuter Bomb (whichever has more charges) helps
     contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
     Also reads the deepest floor (floor panel) until World 1 is cleared and
-    records the Exp charge count whenever the bomb panel is open."""
+    records the Exp charge count whenever the bomb panel is open.
+    `force`: put that bomb on auto-fire whatever the policy says (the
+    prestige's Transmuter, settings PRESTIGE_TRANSMUTER)."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, _last_vein
     last_trace.clear()
     last_decision = None
@@ -1071,6 +1100,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # arbiter.shadow_check). Observation and actuation stay here.
         last_trace["legacy_autofire"] = want
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
+    want = econ_override(want, vein, farming, resource_bombs, log)
+    if force:
+        want = force
     last_trace["autofire"] = want
     if want is None:
         return "floor or Exp charges unknown"

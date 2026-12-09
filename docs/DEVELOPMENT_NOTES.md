@@ -189,6 +189,8 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - **Sell All** sells every unlocked row; first tap arms it (orange), second tap sells.
 - 2026-12-09 (v2.2.61): the Sell All button (about 612-755 x 1392-1458) shows the total sale value ("$19.1e9", orange "$21.1e9" when armed); the "Toggle / Sell All:" label left of it is the stable template. Drones page Upgrades tab: "All Drone Upgrades Maxed!", 1.35e6 drone points held; drone suits below cost drone points (Veinseeker 1.00e6 affordable, Starburst 2.50e6, Elixir 5.00e6, Void 10.0e6); not bought by the bot.
 - The box left of each row locks it: row dimmed, Sell button dark (mean R about 51 vs 172). Locked rows are skipped by Sell All. Lock state persists.
+- 2026-12-09 19:20 (v2.2.62, tried with the bot paused, state restored): the two buttons bottom left are **Lock All** (closed padlock, about (166,1425); Sell All then shows "$0") and **Unlock All** (open chest, (266,1425)); one tap on a row's lock box (x 80, 19 px below its "Sell <ore> for:" line) toggles that row. **Quick Jump** (top) second button (538,135) scrolls to the "World 2 Ores" header: Lapis to Crabrock visible, Hailstone and Frostbite after one scroll (rows exist up to the deepest ore seen). The row labels match dimmed (locked) and normal alike (scores 0.91-1.00 own row, <= 0.77 others). The owner had locked Sandcasium (restored). A row's count box shows the ore count and its value ("84" / "1.83e6"); after a Craft All only remainders are left. Measured: the Sell All total on a World 1 star floor at level 158 grew ~2e9 per minute ($6.30e9 -> $8.38e9 in ~1 min), against ~0.3e9 per minute of HUD (Midas) gold.
+- Contracts page 2026-12-09 19:25: Ore Sell Price +15 % was 5/12 (+75 %, next 174 contract points; the owner bought it by hand); the current contract wanted 4.16e6 Meteorite bars (contract 469, 545 points).
 - The digit reader cannot read most multi-digit counts on this page (different glyph rendering); sales are verified by a change of the count box instead.
 
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
@@ -1375,6 +1377,12 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Gold economy live since 2026-12-09 evening (AUTOPLAY "Gold economy"):
+  check the first runs at PRESTIGE_TARGET_LEVEL 162: `[ECON]` lines (Exp
+  Gain read and bought to 24 soon after floor 49), `[SELL]` lines (rows
+  unlocked, Sell All done, gold gained), no Exp Bomb before Exp Gain 24,
+  the Transmuter on after the prestige, run time to 162 (projection: ~60
+  min with Exp saved). Then re-fit the target with the gold/XP logs.
 - Gold strategy and a new prestige target (owner 2026-12-09, auto prestige
   off meanwhile): Exp Gain (x(1 + 0.15 L), floors 49-50, gold-limited) makes
   the deep floors several times faster, so the efficient prestige level is

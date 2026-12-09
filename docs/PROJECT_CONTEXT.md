@@ -721,6 +721,22 @@ rationale is not documented:
     reads gold before and after Sell All and after the exchange). The level
     scan (`features/detect_level.py`) records the HUD `gold` with each XP
     reading.
+  - `sell_surplus` and `exp_gain` (owner 2026-12-09, `features/econ.py`,
+    settings `SELL_SURPLUS` / `EXP_GAIN_TARGET` in the Floors section): on
+    the Sell page, Lock All, unlock the World 2 rows of
+    `econ.surplus_for_pass()` (row label templates
+    `menu/this_prestige/sell/row_<ore>_tpl`, lock box at x 80, 19 px below
+    the label), Sell All; on the Upgrades page, find the Experience Gain row
+    from the bottom of the list, read its level box (no box = level 0) and
+    tap Buy while lit up to the target (`econ.note_exp_gain`). Both never
+    fail. Conditions `exp_gain_pending`, `sell_surplus_on`,
+    `contract_follow_on`, `prestige_transmuter_on`. `exp_autofire` takes
+    `bomb` to force a bomb (the prestige's Transmuter); `floors.econ_override`
+    holds the Exp Bomb until Exp Gain reached the target and keeps the
+    Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. `buy_rows`
+    entries ending in `@N` stop at level N. Per-run state (Exp Gain level,
+    deepest floor from the exact floor readings, the previous sell pass's
+    floor) resets with the prestige.
   - `exp_autofire` (`exp_floor_tiers` with an "excess" tier, `resource_bombs`,
     `resource_min` a count or "excess", with `targets.saving()`; settings
     `BOMB_EXCESS` / `BOMB_EXCESS_RANGE`, also the default of

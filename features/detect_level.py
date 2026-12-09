@@ -129,6 +129,9 @@ def _record_xp(level, img):
     floor = getattr(state, "current_floor", None)
     stale = getattr(state, "current_floor_stale", False)
     metrics.record("xp_floor", "" if floor is None or stale else int(floor), log=False)
+    if floor is not None and not stale:
+        from features import econ
+        econ.note_floor(floor)   # the run's deepest floor (features/econ.py)
     if time.time() - _xp_logged >= XP_LOG_INTERVAL_S:
         _xp_logged = time.time()
         shown = f"{xp[0]:.3g}/{xp[1]:.3g}" if xp else "unread"

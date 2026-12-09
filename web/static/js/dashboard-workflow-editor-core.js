@@ -54,7 +54,9 @@ const STEP_TYPES = [
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
   {value:'tap_lit_buttons', label:'Tap Lit Buttons (affordable)'},
   {value:'buy_rows',        label:'Buy Rows (scroll list, buy by label)'},
-  {value:'read_metrics',    label:'Read Metrics (gems, bombs, pickaxe)'},
+  {value:'sell_surplus',    label:'Sell Surplus (Sell page: lock all, unlock crafted World 2 ores, Sell All)'},
+  {value:'exp_gain',        label:'Exp Gain (Upgrades page: buy Experience Gain to EXP_GAIN_TARGET)'},
+  {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe)'},
   {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
   {value:'farm_pulse',      label:'Fire Transmuter + Plenty once (Grainbow)'},
   {value:'grainbow',        label:'Grainbow: mark a paused rainbow floor, then finish'},
@@ -182,6 +184,12 @@ const STEP_FIELDS = {
     {k:'final_ratio',         label:'Final-Stretch Ratio',            type:'num', step:0.01, hint:'Used instead of Stall Ratio once the final stretch runs (Exp Bomb on auto-fire on the deepest floor, or parked on a star floor). Lower = earlier prestige. Empty = off.'},
     {k:'final_min_stall_s',   label:'Final-Stretch Min Stall (s)',    type:'num', step:30},
   ],
+  'sell_surplus': [
+    {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
+  ],
+  'exp_gain': [
+    {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
+  ],
   'mark_prestige': [
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
@@ -224,6 +232,7 @@ const STEP_FIELDS = {
     {k:'exp_floor_tiers',     label:'Exp Bomb Floor Tiers',           type:'text', hint:'charges:floor pairs, e.g. 0:38 or 0:38,300:19,excess:1 (excess = the Bomb Stock setting BOMB_EXCESS; that tier stays on until BOMB_EXCESS - BOMB_EXCESS_RANGE) = with fewer than 300 Exp charges fire only from floor 38, with 300+ from floor 19, with 900+ anywhere. Keeps firing until 200 below the tier. Otherwise Plenty/Transmuter (off while parked on a star floor).'},
     {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
     {k:'resource_min',        label:'Resource Bomb Min Charges',      type:'text', hint:'Blank: Plenty/Transmuter fire whenever the Exp Bomb is not wanted. "excess": from the Bomb Stock setting BOMB_EXCESS (off below BOMB_EXCESS - BOMB_EXCESS_RANGE). A number: from that many charges (off BOMB_EXCESS_RANGE below it). Never while a targeted upgrade saves them (target_upgrade on with a purchase still to make).'},
+    {k:'bomb',                label:'Force Bomb',                     type:'text', hint:'Blank: the policy picks. exp / plenty / transmuter / veinmorph: put that bomb on auto-fire (the prestige\'s Transmuter, settings PRESTIGE_TRANSMUTER).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'floor_confirm': [

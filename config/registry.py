@@ -187,6 +187,26 @@ SETTINGS = (
             hint='on (default): "Craft All + Buy All" also opens the Upgrades page and buys (Buy All, or the '
                  'pickaxe while a target farms World 2). Off: it only crafts (owner 2026-12-08: off for a '
                  'challenge run)'),
+    # Owner 2026-12-09: Exp Gain (World 2 row, x(1 + 0.15 L) on all XP) first; 24 is the owner value.
+    Setting("EXP_GAIN_TARGET", "floors", 0, "int",
+            hint='0: off. Otherwise, from the first World 2 floor until the Experience Gain upgrade reaches '
+                 'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again), and the '
+                 'Exp Bomb never goes on auto-fire before that (overrides the floor tiers and excess rules)',
+            min=0, max=100),
+    # Owner 2026-12-09: "Implement the sell surplus system" (features/econ.py).
+    Setting("SELL_SURPLUS", "floors", False, "bool",
+            hint='on: each Craft + Buy pass first sells (Sell page: lock all, unlock, Sell All) the World 2 '
+                 'ores an earlier pass of this run already crafted; Sandcasium is kept until EXP_GAIN_TARGET '
+                 'is reached and World 1 ores stay locked (contract bars). The prestige unlocks every row '
+                 'before its Sell All. Off: the game\'s row locks are left alone'),
+    # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
+    Setting("CONTRACT_FLOOR_FOLLOW", "floors", True, "bool",
+            hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
+                 'the floor whose bars the contract needs). Off: no floor jumps'),
+    Setting("PRESTIGE_TRANSMUTER", "floors", False, "bool",
+            hint='on: the prestige puts the Transmuter on auto-fire right before prestiging and keeps it on '
+                 'World 1 floors wherever the policy would pick Plenty / Transmuter or nothing (bars for the '
+                 'early contracts); the Veinmorpher and other rules still take the slot where they apply'),
     Setting("STAR_CHASE_FROM_FLOOR", "floors", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

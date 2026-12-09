@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Gold economy: Exp Gain first, sell surplus, no contract floor jumps, Transmuter before prestige (owner)
+
+- Owner ~19:15: "Set target 162 ... Set exp to only fire after exp gain is
+  bought. Override previous behaviour. 24 is suitable. Buy just pick and exp
+  buff upgrades in W2. Until 24 is bought. Then the cheap levels of the
+  others can be bought. Implement the sell surplus system. Via a new setting
+  in the contracts workflow, set the floor following part as disabled. To
+  offset this, immediately before prestige set transmute bomb on"; then
+  "also set the contract for plus sell price to be purchased. To 5 levels."
+- Code: `features/econ.py` (per-run state); settings `EXP_GAIN_TARGET`,
+  `SELL_SURPLUS`, `CONTRACT_FLOOR_FOLLOW`, `PRESTIGE_TRANSMUTER` (Floors
+  section, registry); steps `exp_gain` and `sell_surplus`; conditions
+  `exp_gain_pending`, `sell_surplus_on`, `contract_follow_on`,
+  `prestige_transmuter_on`; `floors.econ_override` (Exp Bomb gate, World 1
+  Transmuter) after the arbiter; `exp_autofire` `bomb` (forced bomb);
+  `buy_rows` `@N` entries (Ore Sell Price `@5`, was `@unlock`); the run's
+  deepest floor also from exact floor readings (the floor panel stops after
+  World 1). New templates: Sell page Lock All / Unlock All / Quick Jump
+  World 2 / ten `row_<ore>_tpl` labels, Upgrades `exp_gain_label_tpl`;
+  glyph `images/digits/hud/9_box.png` (the level box "97" read as "07").
+  Workflows: `craft_and_buy` (sell first, Exp Gain branch), `contracts_buy`,
+  `prestige` (Transmuter first, Unlock All before Sell All). Details:
+  AUTOPLAY "Gold economy".
+- Verified: `tests/test_econ.py` (16: econ state, gate, Transmuter rule,
+  deepest floor, the lock regression, frames for the level box, contract
+  level, row labels locked/unlocked/after the quick jump, the whole
+  `sell_surplus` step against live frames with mocked taps, workflow
+  wiring); `test_autoplay`, `test_verified_taps`, `test_workflow_engine`,
+  `test_registry`, `test_config_safety`, `test_challenges`, `test_arbiter`,
+  `test_arbiter_cutover`, dashboard editor/condition tests pass; workflows
+  load with warnings as errors. Lock All / Unlock All / quick jump / row
+  lock tap tried by hand in game (bot paused, owner's Sandcasium lock
+  restored). Not yet seen in a bot run.
+
 ### Event: v2.2.62 moved the ore field 70 px down (owner report)
 
 - Owner: "the event resource workflow appears to have periods of

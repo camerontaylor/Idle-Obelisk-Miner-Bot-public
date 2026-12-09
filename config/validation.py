@@ -388,7 +388,8 @@ STEPS = {
                  "duration_ms": optional(number(1, integer=True)), "wait_s": optional(N),
                  "strict_order": boolean, "hidden_maxed": boolean, "locked_template": text,
                  "max_taps_per_row": optional(number(1, 100, integer=True))},
-    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min)},
+    "exp_autofire": {"exp_floor_tiers": text, "resource_bombs": boolean, "resource_min": optional(_resource_min),
+                     "bomb": optional(choice("exp", "plenty", "transmuter", "veinmorph"))},
     "farm_pulse": {},
     "grainbow": {},
     "floor_confirm": {"min_stale_s": optional(POS)},
@@ -404,6 +405,8 @@ STEPS = {
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
     "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe"), "label": text},
+    "sell_surplus": {},
+    "exp_gain": {},
     "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
         "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
     "if": {"on_missing_template": choice("false", "fail_wf"),
@@ -420,7 +423,8 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
     "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2",
-    "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off")
+    "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
+    "exp_gain_pending", "sell_surplus_on", "contract_follow_on", "prestige_transmuter_on")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH

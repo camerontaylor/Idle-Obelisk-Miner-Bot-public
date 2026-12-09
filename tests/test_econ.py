@@ -1,0 +1,246 @@
+"""Gold economy (owner 2026-12-09): Exp Gain first, sell surplus, contract
+floor follow, Transmuter before prestige (features/econ.py).
+
+Frames are live saturn frames of 2026-12-09: the Sell page with Sandcasium
+locked by the owner (18:58), after Unlock All, after Lock All, after the
+World 2 quick jump; the Upgrades page at level 148 (Statue 14/97, Exp Gain
+level 0, no level box); the Contracts page with Ore Sell Price 5/12.
+"""
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+
+import config.settings as s
+from config import config_workflows as cw
+from features import econ, floors, workflows
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "tests/data"
+SELL = "workflows/menu/this_prestige/sell/"
+
+
+def frame(rel):
+    img = cv2.imread(str(DATA / rel))
+    assert img is not None, rel
+    return img
+
+
+def gray(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+class EconStateTest(unittest.TestCase):
+    def setUp(self):
+        econ.reset_after_prestige()
+        self.addCleanup(econ.reset_after_prestige)
+        patcher = mock.patch.object(floors, "_max_floor", None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_world2_ores_by_floor(self):
+        self.assertEqual(econ.world2_ores_up_to(42), [])
+        self.assertEqual(econ.world2_ores_up_to(44), ["Lapis", "Quartz"])
+        self.assertEqual(econ.world2_ores_up_to(50)[-2:], ["Sandcasium", "Clamite"])
+
+    def test_surplus_is_what_the_previous_pass_reached(self):
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            floors._max_floor = 44
+            self.assertEqual(econ.surplus_for_pass(), [])          # first pass: craft
+            floors._max_floor = 50
+            self.assertEqual(econ.surplus_for_pass(), ["Lapis", "Quartz"])
+            # Sandcasium kept while Exp Gain is below target
+            self.assertNotIn("Sandcasium", econ.surplus_for_pass())
+            econ.note_exp_gain(24)
+            self.assertIn("Sandcasium", econ.surplus_for_pass())
+            econ.reset_after_prestige()
+            self.assertEqual(econ.surplus_for_pass(), [])
+
+    def test_exp_gain_gate(self):
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            self.assertTrue(econ.exp_gain_ready())
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            floors._max_floor = 40
+            self.assertFalse(econ.exp_gain_ready())
+            self.assertFalse(econ.exp_gain_pending())                # World 1: Buy All
+            floors._max_floor = 43
+            self.assertTrue(econ.exp_gain_pending())
+            econ.note_exp_gain(23)
+            self.assertTrue(econ.exp_gain_pending())
+            econ.note_exp_gain(24)
+            self.assertFalse(econ.exp_gain_pending())
+            self.assertTrue(econ.exp_gain_ready())
+
+    def test_deepest_floor_follows_exact_floor_readings(self):
+        # the floor panel stops reading the deepest floor after World 1 (floors._max_floor)
+        floors._max_floor = 43
+        with mock.patch("config.app_state.current_floor", 52, create=True), \
+                mock.patch("config.app_state.current_floor_stale", False, create=True):
+            self.assertEqual(econ.deepest_floor(), 52)
+        with mock.patch("config.app_state.current_floor", 18, create=True), \
+                mock.patch("config.app_state.current_floor_stale", False, create=True):
+            self.assertEqual(econ.deepest_floor(), 52)          # a trip up keeps the deepest
+        econ.reset_after_prestige()
+        floors._max_floor = None
+        with mock.patch("config.app_state.current_floor", 52, create=True), \
+                mock.patch("config.app_state.current_floor_stale", True, create=True):
+            self.assertEqual(econ.deepest_floor(), 0)           # stale readings do not count
+
+    def test_surplus_with_a_live_floor_reading(self):
+        # regression: surplus_for_pass must not hold the lock while deepest_floor() notes a floor
+        floors._max_floor = 43
+        with mock.patch("config.app_state.current_floor", 50, create=True), \
+                mock.patch("config.app_state.current_floor_stale", False, create=True):
+            self.assertEqual(econ.surplus_for_pass(), [])
+            self.assertIn("Clamite", econ.surplus_for_pass())
+
+    def test_gate_released_when_the_row_is_never_found(self):
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            floors._max_floor = 50
+            for _ in range(econ.EXP_GAIN_GIVE_UP - 1):
+                econ.note_exp_gain(None)
+            self.assertTrue(econ.exp_gain_pending())
+            econ.note_exp_gain(None)
+            self.assertTrue(econ.exp_gain_ready())
+            self.assertTrue(econ.released())
+
+
+class AutofireOverrideTest(unittest.TestCase):
+    def setUp(self):
+        econ.reset_after_prestige()
+        self.addCleanup(econ.reset_after_prestige)
+        for name, value in (("_max_floor", 50), ("_last_early", {"plenty": 900, "transmuter": 900})):
+            p = mock.patch.object(floors, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.log = []
+
+    def override(self, want, vein=False, farming=None, resource_bombs=True):
+        return floors.econ_override(want, vein, farming, resource_bombs, self.log.append)
+
+    def test_exp_held_until_exp_gain_target(self):
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            self.assertEqual(self.override("exp"), "early")
+            self.assertEqual(self.override("exp", vein=True), "veinmorph")
+            self.assertEqual(self.override("exp", resource_bombs=False), "off")
+            self.assertEqual(self.override("exp", farming=18), "exp")    # targets keep their bombs
+            econ.note_exp_gain(24)
+            self.assertEqual(self.override("exp"), "exp")
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            econ.reset_after_prestige()
+            self.assertEqual(self.override("exp"), "exp")
+
+    def test_transmuter_kept_on_world1_floors(self):
+        with mock.patch.object(s, "PRESTIGE_TRANSMUTER", True, create=True), \
+                mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            floors._max_floor = 12
+            self.assertEqual(self.override("early"), "transmuter")
+            self.assertEqual(self.override("off"), "transmuter")
+            self.assertEqual(self.override("veinmorph"), "veinmorph")
+            floors._last_early = {"plenty": 900, "transmuter": 0}
+            self.assertEqual(self.override("early"), "early")             # empty: the other stock
+            floors._last_early = {"plenty": 900, "transmuter": 900}
+            floors._max_floor = 43
+            self.assertEqual(self.override("early"), "early")
+
+
+class FramesTest(unittest.TestCase):
+    def test_exp_gain_level_from_the_level_box(self):
+        img = frame("metrics/upgrades_w2_rows_gold_1.33e9.png")
+        m = workflows.find_template(gray(img), workflows._EXP_GAIN_TPL, roi=workflows._UPGRADES_LIST_ROI,
+                                    threshold=0.9)
+        self.assertTrue(m["found"])
+        self.assertAlmostEqual(m["cy"], 517, delta=3)
+        self.assertEqual(workflows._exp_gain_level_at(img, m["cy"]), 0)      # level 0: no box
+        self.assertEqual(workflows._exp_gain_level_at(img, 341), 14)         # Statue row: "14/97"
+
+    def test_box_nine_is_not_read_as_zero(self):
+        from core.digit_reader import read_text
+        img = frame("metrics/upgrades_w2_rows_gold_1.33e9.png")
+        self.assertEqual(read_text(img, (690, 277, 815, 309), "hud"), "14/97")
+
+    def test_contract_row_level(self):
+        img = frame("contracts/contracts_ore_sell_price_5_12.png")
+        m = workflows.find_template(gray(img), "workflows/menu/this_prestige/contracts/ore_sell_price_tpl.png",
+                                    roi=(0, 400, 900, 1390), threshold=0.85)
+        self.assertTrue(m["found"])
+        self.assertEqual(workflows._row_level(img, m["cy"]), 5)
+
+    def test_sell_row_labels_match_locked_and_unlocked(self):
+        cases = {"sell/w2_rows_all_unlocked.png": {"glacialite": 251, "sandcasium": 518, "frostbite": 1185},
+                 "sell/w2_rows_all_locked.png": {"clamite": 309, "hailstone": 710},
+                 "sell/after_quick_jump_w2.png": {"lapis": 309, "sandcasium": 842, "crabrock": 1242}}
+        for rel, rows in cases.items():
+            g = gray(frame(rel))
+            for ore, y in rows.items():
+                m = workflows.find_template(g, f"{SELL}row_{ore}_tpl.png", roi=workflows._SELL_LIST_ROI,
+                                            threshold=0.88)
+                self.assertTrue(m["found"], (rel, ore))
+                self.assertAlmostEqual(m["cy"], y, delta=4, msg=(rel, ore))
+        # Twinklestone's label must not take the dimmed Thunderstone row
+        m = workflows.find_template(gray(frame("sell/w2_rows_all_locked.png")), f"{SELL}row_twinklestone_tpl.png",
+                                    roi=workflows._SELL_LIST_ROI, threshold=0.88)
+        self.assertFalse(m["found"])
+
+    def test_sell_surplus_step_taps(self):
+        frames = [frame("sell/w2_rows_sandcasium_locked.png"),   # lock all
+                  frame("sell/w2_rows_all_locked.png"),          # quick jump button
+                  frame("sell/after_quick_jump_w2.png"),         # page 1: Clamite
+                  frame("sell/w2_rows_all_unlocked.png"),        # page 2: Frostbite
+                  frame("sell/w2_rows_all_unlocked.png"),        # gold before, Sell All arm
+                  frame("sell/w2_rows_all_unlocked.png"),        # confirm
+                  frame("sell/w2_rows_all_unlocked.png")]        # gold after
+        taps = []
+        with mock.patch.object(econ, "surplus_for_pass", return_value=["Clamite", "Frostbite"]), \
+                mock.patch.object(workflows, "get_screen", side_effect=[(f, 900, 1600) for f in frames]), \
+                mock.patch.object(workflows, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "scroll", return_value=True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch("features.metrics.record"):
+            self.assertTrue(workflows._step_sell_surplus({}, {}))
+        self.assertAlmostEqual(taps[0][0], 167, delta=5)                    # Lock All
+        self.assertAlmostEqual(taps[1][0], 538, delta=5)                    # quick jump World 2
+        for tap_, y in ((taps[2], 975), (taps[3], 1185)):                  # Clamite, Frostbite lock boxes
+            self.assertEqual(tap_[0], 80)
+            self.assertAlmostEqual(tap_[1], y + workflows._SELL_LOCK_DY, delta=3)
+        self.assertEqual(len(taps), 6)                                      # + Sell All arm and confirm
+        self.assertAlmostEqual(taps[4][1], 1422, delta=5)
+
+
+class WorkflowWiringTest(unittest.TestCase):
+    def walk(self, steps):
+        for st in steps or []:
+            yield st
+            if st.get("type") == "if":
+                for br in st.get("branches") or []:
+                    yield from self.walk(br.get("steps"))
+                yield from self.walk(st.get("else_steps"))
+
+    def test_craft_and_buy_sells_before_crafting_and_buys_exp_gain(self):
+        steps = cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"]
+        kinds = [st.get("type") for st in self.walk(steps)]
+        self.assertLess(kinds.index("sell_surplus"), kinds.index("click_template", kinds.index("sell_surplus")))
+        self.assertIn("exp_gain", kinds)
+
+    def test_contracts_floor_jump_needs_the_setting(self):
+        steps = cw._DEFAULT_WORKFLOWS["contracts_buy"]["steps"]
+        jump = [st for st in steps if st.get("type") == "if"
+                and any("contract_floor_btn" in (x.get("template") or "") for br in st["branches"] for x in br["steps"])]
+        self.assertEqual(len(jump), 1)
+        cond = jump[0]["branches"][0]["condition"]
+        self.assertEqual(cond["kind"], "all")
+        self.assertIn({"kind": "contract_follow_on"}, cond["conditions"])
+        rows = [st for st in self.walk(steps) if st.get("type") == "buy_rows"][0]["templates"]
+        self.assertIn("ore_sell_price_tpl@5", rows)
+
+    def test_prestige_transmuter_and_unlock_all(self):
+        steps = list(self.walk(cw._DEFAULT_WORKFLOWS["prestige"]["steps"]))
+        forced = [st for st in steps if st.get("type") == "exp_autofire"]
+        self.assertEqual([st.get("bomb") for st in forced], ["transmuter"])
+        notes = [st.get("note") for st in steps]
+        self.assertLess(notes.index("Unlock All"), notes.index("Sell All (arm: the button turns orange)"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -148,6 +148,42 @@ verified or dropped.
 | `target_upgrade` | 60 s | **Targeted upgrade** (`features/targets.py`, owner 2026-12-03). One row of the Workshop, the Construct Research page or the Construct Statues page (Gild Statue; anchored on the gem icon of its cost box, a purchase counts only when the button goes dark), named by a label template, with the bar behind each cost (`costs`, "-" for veins/gems). Waits until Plenty + Transmuter charges reach `min_charges` (owner 2026-12-03 20:55: about 1700 before any farming task, default 1700; the Gild armed at 1456, ran out of charges and farms slowly; the cap is 1061 per bomb, was 1029) and every non-bar cost is met; then **holds prestige** (any duration; the owner accepts it, only a scheduled check that judges it impossible should stop it) and star following pauses; the climb keeps Buy All (pickaxe damage etc.). Once the farm floor is reached the miner is held there (floor Auto guard and contract floor taps blocked) with the Transmuter (else Plenty) on auto-fire, and Craft + Buy switches to pickaxe-only on World 2 farm floors (`target_farming_w2`; World 1 keeps Buy All; verified 2026-12-03 19:13: the Upgrade Pickaxe Buy sits at (752,400) at the top of the list at level 98). The farm floor comes from `features/ore_map.py` (wiki pairs + 80/20 / 50/50 rule): most unmet bars on one floor, then the best share of the scarcest. Every 5 min the page is opened: the row crop goes to `temp/targets/`, each cost is classified by colour (grey 128 = short, white = met), the floor is re-picked and a lit Buy (mean red >= 125) is tapped; a purchase is confirmed by the Buy going dark or the level box changing and counted in `temp/targets.json`. Logs `[TARGET] ...`. First target: Workshop "Transmuter Bomb Multi 9x > 10x" (Beepboopium 4.96m, Radion-73 3.86m, Cranium 2.75m: floor 40, then 42). | first target bought live 2026-12-03 19:53: armed 19:10 (level ~91, floor 23), farm floor 40 reached 19:35, Radion-73 met by 19:42 (-> floor 39), Beepboopium by 19:47 (-> 42), all three met and bought 19:53 (bars then 38.9m / 35.7m / 27.6m of 4.96m / 3.86m / 2.75m); prestige held about 30 min (run 55 min instead of about 25) |
 | `grainbow_fire` | helper (queued) | **Grainbow** (owner 2026-12-04). The game's drone pause mode (bomb panel top-middle button, now set to *Drones Paused on G.Rainbow Floors*) stops the drones on a Golden Rainbow floor (×250 ore) until the floor clears. The Stars worker queues this helper when the pause button looks different from all four modes (the lasting-rainbow trigger was removed 00:58: the drone's shower fooled it): it fires one Transmuter and one Plenty (`farm_pulse`, force). Logs `[GRAINBOW] ...`. Mode changes are logged as `[GRAINBOW] drone pause mode: X`; an unknown button look saves `temp/catch_debug/dronepause_*.png`. Since 2026-12-05 the run does no rainbow re-check (owner: the response is cheap); on the frame it reads the bomb panel from it only checks that the green drone pause is on (`drone pause not on` otherwise). With `STAR_STREAM_MODE` on, the star stream holds the action lock from the first rainbow frame and hands it to this run (`features/action_hold.py`). | not seen live yet |
 
+### Gold economy (owner 2026-12-09, settings in the Floors section)
+
+The World 2 upgrade **Experience Gain** multiplies all XP by (1 + 0.15 L)
+(Sandcasium bars, floors 49-50; gold limits it, not bars), so the runs now
+go for it first and sell the ore they do not need
+(`features/econ.py`; research in DEVELOPMENT_NOTES "Gold economy and Exp
+Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
+162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off,
+`PRESTIGE_TRANSMUTER` on.
+
+- **Exp Gain first** (`EXP_GAIN_TARGET`, 0 = off): once the run has reached
+  floor 43, `craft_and_buy` buys only the Upgrade Pickaxe (20 taps at the
+  top) and Experience Gain (step `exp_gain`: scroll to the bottom, find the
+  row, read its level box, tap Buy while lit up to the target) until the
+  level reaches the target, then Buy All again. The Exp Bomb never goes on
+  auto-fire before that in the run (`floors.econ_override`, after every
+  other rule and the arbiter): the Veinmorpher where it qualifies, else
+  Plenty / Transmuter. If the row is not found 3 passes in a row the gate
+  opens (`[ECON] Exp Gain row not found`).
+- **Sell surplus** (`SELL_SURPLUS`): each `craft_and_buy` pass opens Sell
+  first; step `sell_surplus` taps **Lock All** (bottom left, closed padlock),
+  jumps to the World 2 rows (Quick Jump, second button) and unlocks the rows
+  of the World 2 ores up to the deepest floor of the previous pass (that
+  pass's Craft All crafted them once), Sandcasium only once Exp Gain reached
+  its target, then **Sell All** (arm + confirm). World 1 rows stay locked
+  (contract bars). The prestige taps **Unlock All** before its Sell All.
+  The bot owns the row locks while this is on. Log `[SELL] unlocked ...;
+  Sell All done; gold a -> b`, metric `gold_from_surplus`.
+- **Contracts**: `CONTRACT_FLOOR_FOLLOW` off skips the contract floor jump;
+  Ore Sell Price (+15 % per level) is bought to level 5 every run
+  (`buy_rows` entry `ore_sell_price_tpl@5`).
+- **Prestige**: `PRESTIGE_TRANSMUTER` puts the Transmuter on auto-fire right
+  before prestiging and keeps it on World 1 floors (deepest floor < 43)
+  wherever the policy would choose Plenty / Transmuter or nothing, so the
+  early contracts get bars without floor jumps.
+
 ### Setting up the next target (for agents)
 
 1. Pause the bot (`~/scratch/obs/g.sh pause`), open Menu -> Workshop (or Construct -> Research), screenshot. Maxed rows are hidden; rows that need two resources from one floor are cheapest to farm.

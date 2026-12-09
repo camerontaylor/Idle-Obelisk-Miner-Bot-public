@@ -198,10 +198,11 @@ def reset_features(why):
     (72), took the climb to 48 as done and parked on star floors 13-22 for
     the whole run (best level 108 instead of climbing)."""
     try:
-        from features import detect_floor, floors, targets
+        from features import detect_floor, econ, floors, targets
         floors.reset_after_prestige()
         targets.reset_after_prestige()
         detect_floor.reset_after_prestige()
+        econ.reset_after_prestige()   # after detect_floor: floor 1 is the new run's deepest
         _log(f"[RUN] per-run floor/target state reset ({why})")
     except Exception as exc:
         _log(f"[RUN] per-run state reset failed ({why}): {exc}")

@@ -1146,6 +1146,8 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
         targets.reset_after_prestige()
         from features import detect_floor
         detect_floor.reset_after_prestige()
+        from features import econ
+        econ.reset_after_prestige()
     except Exception as exc:
         _log_step(f"[WF] mark_prestige: floors reset failed: {exc}", wf)
     _log_step("[WF] mark_prestige: new run started", wf)
@@ -1193,7 +1195,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     that depends on its charge count (`exp_floor_tiers`, "0:38,300:19,900:1"),
     otherwise Plenty or Transmuter (off while parked, or always with
     `resource_bombs` false; with `resource_min` only from that many charges
-    and never while a target saves them, features/targets.saving). Never fails."""
+    and never while a target saves them, features/targets.saving). `bomb`
+    (exp / plenty / transmuter / veinmorph) forces that bomb. Never fails."""
     from features import floors
     screen, tap_, sleep = _game_io()
     tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
@@ -1206,8 +1209,9 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
         pre = beliefs.snapshot(step=params)
     except Exception:
         pre = None
+    force = str(step.get("bomb") or "").strip() or None   # e.g. the prestige's Transmuter
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
-                                    resource_bombs=resource_bombs, resource_min=resource_min)
+                                    resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
     if pre is not None:
         try:  # the step never fails because of the shadow check
@@ -1509,6 +1513,15 @@ def _row_state(img, gray, cy, bx1, bx2, min_red, locked_path):
     return "unaffordable" if dim >= 3000 else "maxed"
 
 
+def _row_level(img, cy):
+    """The level ("4" of "4/11") in the level box of the row centred at cy, or None."""
+    from core.digit_reader import read_text
+    text = read_text(img, (590, cy - 34, 708, cy - 4), "hud")
+    if text and text.count("/") == 1 and text.split("/")[0].isdigit():
+        return int(text.split("/")[0])
+    return None
+
+
 def _record_row_level(name, img, cy, row_state):
     """Metric `contract.<row>` = its level box ("4/11") or the row state."""
     try:
@@ -1593,7 +1606,8 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
 
     `templates` is comma-separated and must follow the on-screen order. A plain
     entry is bought up: tapped while its button stays lit (Buy 1 mode), at most
-    `max_taps_per_row` times. An entry ending in "@unlock" gets one level, and
+    `max_taps_per_row` times; an entry ending in "@5" only up to level 5 (its
+    level box, read before each tap). An entry ending in "@unlock" gets one level, and
     only while the row below it shows `locked_template` (the Contracts page
     unlocks each row after one level of the row above; 2026-12-03). With
     `strict_order` the step ends at the first row that cannot be bought yet
@@ -1620,11 +1634,13 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
 
     raw = step.get("templates") or ""
     raw = raw.split(",") if isinstance(raw, str) else raw
-    entries = []
+    entries, caps = [], {}   # caps: entry index -> level to stop at ("@5", owner 2026-12-09)
     for item in (str(t).strip() for t in raw):
         if item:
             name, _, mode = item.partition("@")
-            entries.append((name.strip(), mode.strip().lower() == "unlock"))
+            mode = mode.strip().lower()
+            caps[len(entries)] = int(mode) if mode.isdigit() else None
+            entries.append((name.strip(), mode == "unlock"))
     locked_name = str(step.get("locked_template") or "").strip()
     locked_path = tpl(locked_name) if locked_name else None
     rx1, ry1, rx2, ry2 = (int(v) for v in (step.get("roi") or (0, 500, 900, 1390)))
@@ -1665,6 +1681,14 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
                                       threshold=0.85)["found"] if locked_path else False
                 if not below or row_taps >= 1:
                     i, row_taps = i + 1, 0  # the next row is open already
+                    continue
+            cap = caps.get(i)
+            if cap is not None and state_ == "lit":
+                level = _row_level(img, cy)
+                if level is not None and level >= cap:
+                    _record_row_level(name, img, cy, state_)
+                    _log_step(f"[WF] buy_rows: '{name}' at level {level} (>= {cap})", wf)
+                    i, row_taps = i + 1, 0
                     continue
             if state_ == "lit" and row_taps < max_taps:
                 _log_step(f"[WF] buy_rows: '{name}'{' (unlock)' if unlock else ''} -> tap", wf)
@@ -1717,6 +1741,162 @@ def _step_buy_rows(step: dict, wf: dict) -> bool:
     _log_step(f"[WF] buy_rows: {taps} purchase(s), {scrolls} scroll(s){tail}", wf)
     if stop or _cancelled():
         _last_click_template_missed = True
+    return True
+
+
+# ---- Gold economy (owner 2026-12-09, features/econ.py) ----
+_SELL_TPL = "workflows/menu/this_prestige/sell/"
+_SELL_LIST_ROI = (40, 170, 860, 1380)
+_SELL_LOCK_DY = 19          # the row's lock box: x 80, 19 px below its "Sell <ore> for:" line
+_SELL_ALL = ("workflows/menu/this_prestige/sell/sell_all_label_tpl.png", (380, 1380, 640, 1480), 170, -19)
+_EXP_GAIN_TPL = "workflows/menu/this_prestige/upgrades/exp_gain_label_tpl.png"
+_UPGRADES_LIST_ROI = (40, 170, 860, 1395)
+_UPGRADES_SCROLL_AREA = (850, 250, 900, 1350)
+
+
+def _fresh_gray(slot=None):
+    img, _, _ = get_screen(slot or getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True,
+                           color=True)
+    return img, (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None)
+
+
+def _tap_template(gray, path, roi, thr, name, dx=0, dy=0):
+    m = find_template(gray, path, roi=roi, threshold=thr) if gray is not None else {"found": False}
+    if not m.get("found"):
+        return False
+    return bool(tap(m["cx"] + dx, m["cy"] + dy, jitter=3, name=name))
+
+
+def _step_sell_surplus(step: dict, wf: dict) -> bool:
+    """Sell page open (settings SELL_SURPLUS): lock every row, unlock the
+    World 2 rows of econ.surplus_for_pass() (one tap on each row's lock box;
+    the World 2 quick jump first, one scroll for the lower rows), then Sell
+    All (arm + confirm) when a row was unlocked. Locked rows (World 1:
+    contract bars; rows still to craft) keep their ore for the Craft All
+    that follows. Records gold_from_surplus. Never fails."""
+    from core.digit_reader import read_gold
+    from features import econ, metrics
+    ores = econ.surplus_for_pass()
+    img, gray = _fresh_gray()
+    if gray is None:
+        _log_step("[SELL] no screenshot", wf)
+        return True
+    if not _tap_template(gray, _SELL_TPL + "lock_all_tpl.png", (100, 1380, 330, 1470), 0.85, "sell:lock_all"):
+        _log_step("[SELL] Lock All button not found: nothing sold", wf)
+        return True
+    _interruptible_sleep(0.8)
+    if not ores:
+        _log_step(f"[SELL] rows locked; nothing to sell yet ({econ.summary()})", wf)
+        return True
+    img, gray = _fresh_gray()
+    if _tap_template(gray, _SELL_TPL + "quick_jump_w2_tpl.png", (420, 95, 600, 175), 0.85, "sell:quick_jump_w2"):
+        _interruptible_sleep(1.0)
+    todo, unlocked = list(ores), []
+    for page in range(3):
+        img, gray = _fresh_gray()
+        if gray is None:
+            break
+        for ore in list(todo):
+            m = find_template(gray, f"{_SELL_TPL}row_{ore.lower()}_tpl.png", roi=_SELL_LIST_ROI, threshold=0.88)
+            if m.get("found") and m["cy"] + _SELL_LOCK_DY < _SELL_LIST_ROI[3] - 10:
+                tap(80, m["cy"] + _SELL_LOCK_DY, jitter=3, name=f"sell:unlock_{ore.lower()}")
+                todo.remove(ore)
+                unlocked.append(ore)
+                _interruptible_sleep(0.4)
+        if not todo or _cancelled():
+            break
+        scroll("up", area=(850, 420, 900, 1350), distance=500, duration_ms=600)
+        _interruptible_sleep(0.9)
+    if not unlocked:
+        _log_step(f"[SELL] no surplus row found ({', '.join(ores)})", wf)
+        return True
+    img, gray = _fresh_gray()
+    before = read_gold(img) if img is not None else None
+    path, roi, dx, dy = _SELL_ALL
+    armed = _tap_template(gray, path, roi, 0.9, "sell:sell_all", dx, dy)
+    _interruptible_sleep(0.8)
+    img, gray = _fresh_gray()
+    sold = armed and _tap_template(gray, path, roi, 0.9, "sell:sell_all", dx, dy)
+    _interruptible_sleep(1.2)
+    img, _gray = _fresh_gray()
+    after = read_gold(img) if img is not None else None
+    gain = (after - before) if before is not None and after is not None else None
+    if gain is not None:
+        metrics.record("gold_from_surplus", gain, log=False)
+    _log_step(f"[SELL] unlocked {', '.join(unlocked)}"
+              f"{' (not found: ' + ', '.join(todo) + ')' if todo else ''}; Sell All "
+              f"{'done' if sold else 'NOT confirmed'}; gold {before} -> {after}", wf)
+    return True
+
+
+def _exp_gain_level_at(img, ly):
+    """Level of the Exp Gain row whose label is at y=ly: its level box above
+    the row ("14/100"); 0 when no box is drawn (a row at level 0 has none);
+    None when a box is there but unreadable."""
+    from core.digit_reader import read_text
+    for dy in (64, 61, 67, 58):
+        text = read_text(img, (690, ly - dy, 815, ly - dy + 32), "hud")
+        if text and text.count("/") == 1 and text.split("/")[0].isdigit():
+            return int(text.split("/")[0])
+    box = img[max(0, ly - 70):ly - 30, 690:815]
+    if box.size and float((box.max(axis=2) < 40).mean()) > 0.95:
+        return 0
+    return None
+
+
+def _step_exp_gain(step: dict, wf: dict) -> bool:
+    """Upgrades page open (settings EXP_GAIN_TARGET): scroll to the bottom,
+    find the Experience Gain row (scrolling back up), read its level and tap
+    its Buy while lit until the target level. The level goes to
+    features/econ.py (Exp Bomb gate, Buy All) and metrics exp_gain_level.
+    Never fails."""
+    from features import econ, metrics
+    target = econ.target()
+    scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+    for _ in range(3):
+        _interruptible_sleep(0.3)
+        scroll("up", area=_UPGRADES_SCROLL_AREA, distance=1000, duration_ms=300)
+    _interruptible_sleep(1.0)
+    m, img = {"found": False}, None
+    for _ in range(7):
+        img, gray = _fresh_gray()
+        if gray is None:
+            break
+        m = find_template(gray, _EXP_GAIN_TPL, roi=_UPGRADES_LIST_ROI, threshold=0.9)
+        if m.get("found") and 250 <= m["cy"] <= 1290:
+            break
+        m = {"found": False}
+        if _cancelled():
+            break
+        scroll("down", area=_UPGRADES_SCROLL_AREA, distance=600, duration_ms=600)
+        _interruptible_sleep(0.9)
+    if not m.get("found") or img is None:
+        econ.note_exp_gain(None)
+        _log_step(f"[ECON] Exp Gain row not found ({econ.summary()})", wf)
+        return True
+    ly = m["cy"]
+    level = _exp_gain_level_at(img, ly)
+    taps = 0
+    while level is not None and level < target and taps < target + 5 and not _cancelled():
+        lit = _lit_buttons(img, (640, ly - 30, 870, ly + 75), 130)
+        if not lit:
+            break
+        tap(*lit[0], jitter=4, name="exp_gain:buy")
+        taps += 1
+        _interruptible_sleep(0.5)
+        img, gray = _fresh_gray()
+        if gray is None:
+            break
+        m = find_template(gray, _EXP_GAIN_TPL, roi=_UPGRADES_LIST_ROI, threshold=0.9)
+        if not m.get("found"):
+            break
+        ly = m["cy"]
+        level = _exp_gain_level_at(img, ly)
+    if level is not None:
+        econ.note_exp_gain(level)
+        metrics.record("exp_gain_level", level, log=False)
+    _log_step(f"[ECON] Exp Gain level {level if level is not None else 'unread'} after {taps} buy tap(s), "
+              f"target {target} ({econ.summary()})", wf)
     return True
 
 
@@ -1793,6 +1973,8 @@ def _step_bomb_chain(step: dict, wf: dict) -> bool:
 
 _STEP_EXECUTORS = {
     "buy_rows": _step_buy_rows,
+    "sell_surplus": _step_sell_surplus,
+    "exp_gain": _step_exp_gain,
     "read_metrics": _step_read_metrics,
     "exp_autofire": _step_exp_autofire,
     "star_floor": _step_star_floor,
@@ -1923,6 +2105,28 @@ def _cond_upgrades_buy(cond, kind, ctx):
     # settings CRAFT_BUY_UPGRADES (owner 2026-12-08): the Buy part of Craft + Buy.
     on = bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
     return (on if kind == "upgrades_buy_on" else not on), False
+
+
+@condition("exp_gain_pending")
+def _cond_exp_gain_pending(cond, kind, ctx):
+    # settings EXP_GAIN_TARGET (owner 2026-12-09): World 2 reached, Exp Gain below target.
+    from features import econ
+    return econ.exp_gain_pending(), False
+
+
+@condition("sell_surplus_on")
+def _cond_sell_surplus(cond, kind, ctx):
+    return bool(getattr(s, "SELL_SURPLUS", False)), False
+
+
+@condition("contract_follow_on")
+def _cond_contract_follow(cond, kind, ctx):
+    return bool(getattr(s, "CONTRACT_FLOOR_FOLLOW", True)), False
+
+
+@condition("prestige_transmuter_on")
+def _cond_prestige_transmuter(cond, kind, ctx):
+    return bool(getattr(s, "PRESTIGE_TRANSMUTER", False)), False
 
 
 @condition("delve_on")

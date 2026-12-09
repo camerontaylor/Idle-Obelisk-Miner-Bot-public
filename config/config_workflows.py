@@ -150,6 +150,18 @@ WORKFLOWS = {
         'steps': [
             {'type': 'click_template', 'note': 'close a menu left open', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings SELL_SURPLUS (owner 2026-12-09): sell the World 2 ores the previous pass crafted, before Craft All',
+             'branches': [{'condition': {'kind': 'sell_surplus_on'}, 'steps': [
+                 _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400]),
+                 {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.2},
+                 {'type': 'if', 'on_missing_template': 'false', 'note': 'only on the Sell page',
+                  'branches': [{'condition': {'kind': 'template_visible', 'template': 'menu/this_prestige/sell/sell_all_label_tpl',
+                                              'roi': [380, 1380, 640, 1480], 'threshold': 0.9}, 'steps': [
+                      {'type': 'sell_surplus', 'note': 'lock all, unlock the surplus World 2 rows, Sell All'},
+                  ]}]},
+             ]}]},
             _open_page('craft', 'open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400], 'Craft tile'),
             {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
@@ -167,6 +179,15 @@ WORKFLOWS = {
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
                          {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
                           'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+                     ]}, {'condition': {'kind': 'exp_gain_pending'}, 'steps': [
+                         # owner 2026-12-09: in World 2 only the pickaxe and Exp Gain until EXP_GAIN_TARGET
+                         {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
+                          'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
+                          'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
+                         {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list)',
+                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+                         {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
+                         {'type': 'exp_gain', 'note': 'Experience Gain up to EXP_GAIN_TARGET (reads its level)'},
                      ]}],
                      'else_steps': [
                          {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
@@ -216,7 +237,7 @@ WORKFLOWS = {
                           'menu/this_prestige/contracts/prestige_point_gain_tpl, '
                           'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
-                          'menu/this_prestige/contracts/ore_sell_price_tpl@unlock, '
+                          'menu/this_prestige/contracts/ore_sell_price_tpl@5, '
                           'menu/this_prestige/contracts/vein_income_tpl@unlock, '
                           'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
                           'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
@@ -256,8 +277,8 @@ WORKFLOWS = {
                   'strict_order': False},
              ]}]},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it',
-             'branches': [{'condition': {'kind': 'floor_free'}, 'steps': [
+             'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it; settings CONTRACT_FLOOR_FOLLOW off: never (owner 2026-12-09)',
+             'branches': [{'condition': {'kind': 'all', 'conditions': [{'kind': 'floor_free'}, {'kind': 'contract_follow_on'}]}, 'steps': [
                  {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto then descends again',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
                   'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
@@ -411,6 +432,11 @@ WORKFLOWS = {
             # drops taps meanwhile (00:08, 00:47, 01:38: 2 tries in ~5 s both lost).
             # 03:19 and 16:04: floor Auto switched on by this workflow (then its first step)
             # started a climb that dropped taps for ~8-12 s. 6 tries x 3 s = ~18 s.
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings PRESTIGE_TRANSMUTER (owner 2026-12-09): the Transmuter on auto-fire before prestiging (bars for the early contracts)',
+             'branches': [{'condition': {'kind': 'prestige_transmuter_on'}, 'steps': [
+                 dict(_AUTOFIRE_STEP, bomb='transmuter', note='Transmuter on auto-fire'),
+             ]}]},
             _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400],
                        retries=5, timeout_s=3.0),
             # owner 2026-12-09: Sell All, then gold -> drone points, before the prestige
@@ -421,6 +447,12 @@ WORKFLOWS = {
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.2},
             # 2026-12-09: gold before and after Sell All (metrics gold_from_sell = ore value sold)
             {'type': 'read_metrics', 'note': 'HUD gold before Sell All (metrics)', 'kind': 'gold', 'label': 'before_sell'},
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings SELL_SURPLUS: the bot manages the row locks, so unlock every row before the last Sell All',
+             'branches': [{'condition': {'kind': 'sell_surplus_on'}, 'steps': [
+                 {'type': 'click_template', 'note': 'Unlock All', 'template': 'menu/this_prestige/sell/unlock_all_tpl',
+                  'roi': [100, 1380, 330, 1470], 'threshold': 0.85, 'optional': True, 'sleep_after': 0.8},
+             ]}]},
             {'type': 'click_template', 'note': 'Sell All (arm: the button turns orange)',
              'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
              'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 0.8},
