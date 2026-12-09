@@ -179,8 +179,12 @@ WORKFLOWS = {
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
                          {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
                           'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
-                     ]}, {'condition': {'kind': 'exp_gain_pending'}, 'steps': [
-                         # owner 2026-12-09: in World 2 only the pickaxe and Exp Gain until EXP_GAIN_TARGET
+                     ]}, {'condition': {'kind': 'any', 'conditions': [{'kind': 'exp_gain_pending'},
+                                                                         {'kind': 'buy_all_spent'}]}, 'steps': [
+                         # owner 2026-12-09: in World 2 only the pickaxe and Exp Gain until EXP_GAIN_TARGET,
+                         # and again once BUY_ALL_PASSES Buy All passes ran
+                         {'type': 'read_metrics', 'note': 'HUD gold before the pickaxe and Exp Gain (metrics)',
+                          'kind': 'gold', 'label': 'before_exp_gain'},
                          {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                           'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
@@ -188,11 +192,19 @@ WORKFLOWS = {
                           'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
                          {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
                          {'type': 'exp_gain', 'note': 'Experience Gain up to EXP_GAIN_TARGET (reads its level)'},
+                         {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
+                         {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_exp_gain)',
+                          'kind': 'gold', 'label': 'after_exp_gain'},
                      ]}],
                      'else_steps': [
+                         {'type': 'read_metrics', 'note': 'HUD gold before Buy All (metrics)', 'kind': 'gold',
+                          'label': 'before_buy_all'},
                          {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
                           'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
                           'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
+                         {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
+                         {'type': 'read_metrics', 'note': 'HUD gold after Buy All (metrics gold_spent_buy_all; counts the pass for BUY_ALL_PASSES)',
+                          'kind': 'gold', 'label': 'after_buy_all'},
                      ]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
              ]}]},

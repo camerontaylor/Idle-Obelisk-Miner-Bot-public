@@ -1547,8 +1547,9 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
     "before_bombs"), "bombs" (bomb panel open: charge counts of the bombs in
     _BOMB_SLOTS; Plenty, Mega and Transmute sit at their cap and their art
     hides the digits), "gold" (HUD gold balance; `label` records
-    gold_<label>, and label "after_sell" also records gold_from_sell against
-    the last "before_sell"), "pickaxe" (Upgrades page scrolled to the top:
+    gold_<label>; label "after_X" also records against the last "before_X"
+    gold_from_sell (X sell) or gold_spent_X, and "after_buy_all" counts a
+    Buy All pass for BUY_ALL_PASSES), "pickaxe" (Upgrades page scrolled to the top:
     the Upgrade Pickaxe level box). Never fails; unreadable values are
     skipped."""
     from core.digit_reader import read_fraction, read_gold, read_int
@@ -1580,16 +1581,26 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
                 metrics.record(f"bombs.{name}", value, log=False)
         _log_step("[METRIC] bombs " + (" ".join(f"{k}={v}" for k, v in found.items()) or "unreadable"), wf)
     elif kind == "gold":
+        if str(step.get("label") or "").strip() == "after_buy_all":
+            from features import econ
+            econ.note_buy_all()          # BUY_ALL_PASSES counts the passes here
+            _log_step(f"[ECON] Buy All pass done ({econ.summary()})", wf)
         gold = read_gold(img)
         if gold is None:
             _log_step("[WF] read_metrics: gold unreadable", wf)
             return True
         label = str(step.get("label") or "").strip()
         metrics.record(f"gold_{label}" if label else "gold", gold)
-        if label == "after_sell":
-            before = metrics.latest("gold_before_sell", max_age_s=120)
+        if label.startswith("after_"):
+            # "after_X" against the last "before_X": gold_from_sell for the sale,
+            # gold_spent_X for purchases (owner 2026-12-09: Buy All spend vs prestige sale)
+            key = label[len("after_"):]
+            before = metrics.latest(f"gold_before_{key}", max_age_s=120)
             if isinstance(before, (int, float)):
-                metrics.record("gold_from_sell", gold - before)
+                if key == "sell":
+                    metrics.record("gold_from_sell", gold - before)
+                else:
+                    metrics.record(f"gold_spent_{key}", before - gold)
     elif kind == "pickaxe":
         level = read_fraction(img, (690, 312, 815, 342), "hud")
         if level is None:
@@ -2138,6 +2149,13 @@ def _cond_exp_gain_pending(cond, kind, ctx):
     # settings EXP_GAIN_TARGET (owner 2026-12-09): World 2 reached, Exp Gain below target.
     from features import econ
     return econ.exp_gain_pending(), False
+
+
+@condition("buy_all_spent")
+def _cond_buy_all_spent(cond, kind, ctx):
+    # settings BUY_ALL_PASSES (owner 2026-12-09 21:15): World 2 Buy All passes used up.
+    from features import econ
+    return econ.buy_all_spent(), False
 
 
 @condition("sell_surplus_on")

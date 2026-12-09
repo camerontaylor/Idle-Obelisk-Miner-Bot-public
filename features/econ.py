@@ -11,7 +11,12 @@ gold, floors 49-50) multiplies all XP by (1 + 0.15 L), so
     of the floors the previous pass had reached: that pass's Craft All
     crafted them once (their rows got their bars; gold, not bars, limits the
     World 2 rows). Sandcasium is kept while Exp Gain is below the target.
-    World 1 ores stay locked (contract bars).
+    World 1 ores stay locked (contract bars);
+  - with BUY_ALL_PASSES > 0, Buy All runs that many Craft + Buy passes on
+    World 2 floors (after the Exp Gain gate); later passes buy only the
+    pickaxe and Exp Gain (owner 2026-12-09 21:15: "Set the buy all to 2
+    passes"). The workflow reads the HUD gold around each Buy All
+    (metrics gold_spent_buy_all).
 
 State is per run: a prestige clears it; it is kept in temp/econ_state.json
 with the run's start time, so a bot restart within the run restores it.
@@ -33,6 +38,7 @@ _exp_gain_misses = 0
 _released = False           # row not found EXP_GAIN_GIVE_UP times: gate released
 _prev_pass_floor = 0        # deepest floor at the previous sell pass (a Craft All followed it)
 _run_deepest = 0            # deepest exact floor seen this run (state.current_floor)
+_buy_all_passes = 0         # Buy All passes on World 2 floors this run
 _loaded = False             # temp/econ_state.json checked in this process
 _PATH = None                # tests set a scratch path
 
@@ -53,6 +59,7 @@ def _ensure_loaded():
     """2026-12-09: the bot restarts often (deploys); restore this run's
     state from temp/econ_state.json when it belongs to the current run."""
     global _loaded, _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest
+    global _buy_all_passes
     if _loaded:
         return
     _loaded = True
@@ -68,6 +75,7 @@ def _ensure_loaded():
             _released = bool(data.get("released"))
             _prev_pass_floor = int(data.get("prev_pass_floor") or 0)
             _run_deepest = max(_run_deepest, int(data.get("run_deepest") or 0))
+            _buy_all_passes = int(data.get("buy_all_passes") or 0)
     except Exception:
         pass
 
@@ -76,14 +84,17 @@ def _save():
     try:
         atomic_write_json(_path(), {"run_start_ts": _run_start(), "exp_gain_level": _exp_gain_level,
                                     "exp_gain_misses": _exp_gain_misses, "released": _released,
-                                    "prev_pass_floor": _prev_pass_floor, "run_deepest": _run_deepest})
+                                    "prev_pass_floor": _prev_pass_floor, "run_deepest": _run_deepest,
+                                    "buy_all_passes": _buy_all_passes})
     except Exception:
         pass
 
 
 def reset_after_prestige():
     global _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest, _loaded
+    global _buy_all_passes
     with _lock:
+        _buy_all_passes = 0
         _exp_gain_level = None
         _exp_gain_misses = 0
         _released = False
@@ -172,6 +183,35 @@ def exp_gain_pending():
     return target() > 0 and in_world2() and not exp_gain_ready()
 
 
+def buy_all_limit():
+    try:
+        return max(0, int(getattr(s, "BUY_ALL_PASSES", 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def note_buy_all():
+    """A Buy All pass ran; only World 2 passes count toward BUY_ALL_PASSES."""
+    global _buy_all_passes
+    if not in_world2():
+        return
+    with _lock:
+        _buy_all_passes += 1
+    _save()
+
+
+def buy_all_passes():
+    _ensure_loaded()
+    return _buy_all_passes
+
+
+def buy_all_spent():
+    """Craft + Buy should buy only the pickaxe and Exp Gain: BUY_ALL_PASSES
+    World 2 Buy All passes already ran this run."""
+    limit = buy_all_limit()
+    return limit > 0 and in_world2() and buy_all_passes() >= limit
+
+
 def world2_ores_up_to(floor):
     """World 2 ores that drop on floors 43..floor (features/ore_map.PAIRS)."""
     out = []
@@ -200,4 +240,5 @@ def surplus_for_pass():
 def summary():
     lvl = "unread" if _exp_gain_level is None else _exp_gain_level
     return (f"Exp Gain {lvl}/{target()}{' (released)' if _released else ''}, "
-            f"deepest floor {deepest_floor()} (previous sell pass {_prev_pass_floor})")
+            f"deepest floor {deepest_floor()} (previous sell pass {_prev_pass_floor}), "
+            f"World 2 Buy All passes {_buy_all_passes}/{buy_all_limit() or 'unlimited'}")

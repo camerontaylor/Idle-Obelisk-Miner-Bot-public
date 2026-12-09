@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Buy All limited to 2 World 2 passes; gold read around each purchase (owner)
+
+- Owner 21:15: "Set the buy all to 2 passes. Include before and after gold
+  check in the logs so we see how much is spent." New setting
+  `BUY_ALL_PASSES` (Floors, 0 = no limit; saturn 2): after that many Buy
+  All passes on World 2 floors in a run (World 1 passes do not count;
+  per-run state in `features/econ.py`, kept over restarts), `craft_and_buy`
+  buys only the pickaxe and Exp Gain (the Exp Gain branch, condition
+  `any` of `exp_gain_pending`, `buy_all_spent`).
+- `read_metrics` kind gold: label `after_X` records `gold_spent_X` against
+  the last `before_X` (the sale keeps `gold_from_sell`). Buy All logs
+  `[METRIC] gold_spent_buy_all` and `[ECON] Buy All pass done (... World 2
+  Buy All passes n/2)`; the pickaxe + Exp Gain branch logs
+  `gold_spent_exp_gain`. 1.5 s wait before each after-read (HUD lag).
+- Verified: tests/test_econ.py (limit, World 1 passes ignored, reset, spend
+  metric), test_workflow_engine, test_workflow_safety, test_config_safety,
+  test_verified_taps, test_challenges, workflow definitions load. Live
+  passes unverified at commit time.
+- Local `config/user_settings.json` floors: `BUY_ALL_PASSES` 2.
+
 ### Prestige: 7 swipes to the drone exchange panel; gold after the exchange read later (owner)
 
 - Owner 21:05: the prestige's scroll to the top of the Drones Upgrades tab

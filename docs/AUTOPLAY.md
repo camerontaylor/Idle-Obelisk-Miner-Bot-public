@@ -156,7 +156,7 @@ go for it first and sell the ore they do not need
 (`features/econ.py`; research in DEVELOPMENT_NOTES "Gold economy and Exp
 Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
 162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off,
-`PRESTIGE_TRANSMUTER` on.
+`PRESTIGE_TRANSMUTER` on, `BUY_ALL_PASSES` 2.
 
 - **Exp Gain first** (`EXP_GAIN_TARGET`, 0 = off): once the run has reached
   floor 43, `craft_and_buy` buys only the Upgrade Pickaxe (20 taps at the
@@ -168,6 +168,12 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   Plenty / Transmuter; on World 2 floors Plenty whenever it has 300
   charges (owner 20:35). If the row is not found 3 passes in a row the gate
   opens (`[ECON] Exp Gain row not found`).
+- **Buy All passes** (`BUY_ALL_PASSES`, 0 = no limit; owner 21:15: 2):
+  after that many Buy All passes on World 2 floors in a run, `craft_and_buy`
+  goes back to the pickaxe + Exp Gain branch. Gold is read before and after
+  each Buy All (`gold_spent_buy_all`) and each pickaxe + Exp Gain visit
+  (`gold_spent_exp_gain`) to compare against the prestige sale
+  (`gold_from_sell`).
 - **Sell surplus** (`SELL_SURPLUS`): each `craft_and_buy` pass opens Sell
   first; step `sell_surplus` taps **Lock All** (bottom left, closed padlock),
   jumps to the World 2 rows (Quick Jump, second button) and unlocks the rows

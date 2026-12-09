@@ -193,6 +193,12 @@ SETTINGS = (
                  'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again), and the '
                  'Exp Bomb never goes on auto-fire before that (overrides the floor tiers and excess rules)',
             min=0, max=100),
+    # Owner 2026-12-09 21:15: "Set the buy all to 2 passes".
+    Setting("BUY_ALL_PASSES", "floors", 0, "int",
+            hint='0: no limit. Otherwise Craft + Buy runs Buy All this many passes per run on World 2 floors '
+                 '(after the Exp Gain gate), then buys only the pickaxe and Exp Gain. The HUD gold is read '
+                 'around each Buy All (metrics gold_spent_buy_all)',
+            min=0, max=1000),
     # Owner 2026-12-09: "Implement the sell surplus system" (features/econ.py).
     Setting("SELL_SURPLUS", "floors", False, "bool",
             hint='on: each Craft + Buy pass first sells (Sell page: lock all, unlock, Sell All) the World 2 '

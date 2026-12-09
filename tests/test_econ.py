@@ -127,6 +127,34 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
+    def test_buy_all_passes_limit(self):
+        # owner 2026-12-09 21:15: "Set the buy all to 2 passes" (World 2 passes only)
+        with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True):
+            floors._max_floor = 30
+            econ.note_buy_all()                       # World 1 passes do not count
+            self.assertEqual(econ.buy_all_passes(), 0)
+            floors._max_floor = 50
+            econ.note_buy_all()
+            self.assertFalse(econ.buy_all_spent())
+            econ.note_buy_all()
+            self.assertTrue(econ.buy_all_spent())
+        with mock.patch.object(s, "BUY_ALL_PASSES", 0, create=True):
+            self.assertFalse(econ.buy_all_spent())      # 0: no limit
+        econ.reset_after_prestige()
+        self.assertEqual(econ.buy_all_passes(), 0)
+
+    def test_buy_all_spend_metrics(self):
+        from features import metrics, workflows
+        recorded = {}
+        with mock.patch.object(metrics, "record", side_effect=lambda k, v, **kw: recorded.__setitem__(k, v)), \
+                mock.patch.object(metrics, "latest", return_value=5.0e11), \
+                mock.patch.object(workflows, "get_screen", return_value=(object(), None, None)), \
+                mock.patch("core.digit_reader.read_gold", return_value=1.0e11), \
+                mock.patch.object(econ, "note_buy_all") as note:
+            workflows._step_read_metrics({"kind": "gold", "label": "after_buy_all"}, {"name": "t"})
+        self.assertEqual(recorded["gold_spent_buy_all"], 4.0e11)
+        note.assert_called_once()
+
     def test_gate_released_when_the_row_is_never_found(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
             floors._max_floor = 50
