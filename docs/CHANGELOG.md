@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Upgrade buying back on (local config)
+
+- Owner 2026-12-09 12:40: turn upgrade buying back on. Local `CRAFT_BUY_UPGRADES` false -> **true**
+  (backup `user_settings.json.bak-20261209-upgrades-on`), restarted 12:40. With it the Chain bomb is
+  back to its normal pause rules (`floors.chain_kept_running` is false again).
+
 ### Demonite challenge: farm only while Plenty has charges
 
 - Owner 2026-12-09 ~09:40: "Switch to staying on this floor only when there are plenty charges."
