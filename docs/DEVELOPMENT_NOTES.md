@@ -193,6 +193,33 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - Contracts page 2026-12-09 19:25: Ore Sell Price +15 % was 5/12 (+75 %, next 174 contract points; the owner bought it by hand); the current contract wanted 4.16e6 Meteorite bars (contract 469, 545 points).
 - The digit reader cannot read most multi-digit counts on this page (different glyph rendering); sales are verified by a change of the count box instead.
 
+### Prestige buffer: the Exp hold model (2026-12-09, saturn)
+
+Measured on the level-162 run (prestige 19:47:30, manual by the owner;
+temp/metrics.csv, bot.log), model in `tools/prestige_hold.py`:
+
+- Exp Gain 24 at 20:41:38 (54 min). The gate could have opened at 20:24-20:31
+  (one level bought 20:24; the 20:31 pass missed the row, template fixed
+  ~20:35), so ~42-44 min is the normal arrival.
+- Floor 54 with the Exp Bomb: ~88e12 XP/min at Exp Gain 24, ~118e12 after a
+  Buy All took it to ~33 (20:54-21:02; ratio 1.29 = 5.95 / 4.60). Without
+  the Exp Bomb on 54 at Exp Gain 0: 2.8e12 (20:34-20:41), so ~7x less.
+  Floor 34 star park with the Veinmorpher: ~3e12.
+- XP per level: cumulative XP to leave level L is 250 x 1.2^L (163 reached at
+  1.70e15). PP grows 1.084^L, so PP ~ XP^0.442.
+- Exp supply: regen 12.7-14.5 charges/min (held, no rotation); the
+  battery/D20 rotation (`bomb_basic_rotation_all`, every 19-33 min) adds
+  ~220-380 each (20:10 +~376, 20:30 +354, 20:55 +~223, 21:26 +244), ~11/min.
+  Firing burns ~85/min gross (net -72 between rotations).
+- Results (arrive 42 min): with unlimited Exp the best level is 166-168
+  (flat to 170, -5 % at 172, x1.37 vs the 162 run); with a stock S at
+  arrival the best level is where the charges run out (S 1000 -> 162,
+  1460 -> 164, 1823 -> 165-166, 2500 -> 167); two levels past that cost
+  ~10 %. Steady state (no carry-over): a run makes ~24.5/min x run length,
+  which lasts ~17 min of hold, about level 162-163.
+- Inference: the remaining lever is the arrival time (54 -> 42 min is worth
+  ~17 %); gold income was inflated by the owner's Midas drone fuel.
+
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
 
 - **Exp Gain (World 2 row, Sandcasium bars + gold, unlocks at level 125, cap 100) is a separate multiplier, x(1 + 0.15 L)** (owner, Stats page): total Exp Gain 1452x with L0, 2324x with L4 (x1.60), 6683x a couple of minutes later (x4.60 = L24). Sandcasium drops only on floors 49 (80 %) and 50 (50 %), so runs that prestige at 149-150 around floor 48-50 bought it late or never; the 2026-12-08 prestige target (149) was fitted to XP rates without it. Same run after the buys (18:40-18:48): 33-44e12 XP/min on 49-51 with the Exp Bomb, 7-10e12 on 52 without (old model: 5.65e12 / 2.4e12 on 52). Level 153 came 38 min into the run.

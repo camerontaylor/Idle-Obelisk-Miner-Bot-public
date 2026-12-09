@@ -1073,6 +1073,19 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     return True
 
 
+PRESTIGE_EXP_OUT = 60        # Exp charges below this count as out (~45 s of auto-fire)
+
+
+def _exp_stock():
+    """Latest Exp Bomb charge count (floor manager reads, at most 5 min old)."""
+    from features import metrics
+    v = metrics.latest("bombs.exp", max_age_s=300)
+    try:
+        return None if v is None else int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     """Owner 2026-12-08: prestige by the XP bar (run_tracker.predict_due):
     due once the next level is further away than ratio x run time at the
@@ -1090,6 +1103,20 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
         best, stall = snap["best_level"], snap["stall_s"]
         due = best >= target and (snap["run_s"] or 0) >= min_run
         why = f"target level {target} (PRESTIGE_TARGET_LEVEL): level {best}"
+        top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
+        if due and top > target:
+            # Owner 2026-12-09 21:40: between the target and PRESTIGE_MAX_LEVEL keep
+            # levelling while the Exp Bomb has charges (the hold's XP rate drops ~7x
+            # without it); the cap splits a stockpile over several runs.
+            exp = _exp_stock()
+            if best >= top:
+                why = f"{why}, max level {top} (PRESTIGE_MAX_LEVEL)"
+            elif exp is not None and exp < PRESTIGE_EXP_OUT:
+                why = f"{why}, Exp Bomb out ({exp} charges < {PRESTIGE_EXP_OUT})"
+            else:
+                due = False
+                why = (f"{why}, buffer to {top} while the Exp Bomb lasts "
+                       f"({'unread' if exp is None else exp} charges)")
         if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)

@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Prestige buffer: from level 162, prestige when the Exp Bomb is out; 170 max (owner)
+
+- Owner 21:40: almost all XP comes at the end with Exp Gain and the Exp Bomb;
+  prestige at a buffer level once out of Exp bombs, capped at a level
+  distinctly past the diminishing returns so a stockpile is split over
+  runs; the current target is the lower bound.
+- New setting `PRESTIGE_MAX_LEVEL` (Floors, 0 = off). `prestige_check` with
+  `PRESTIGE_TARGET_LEVEL`: from the target up to the max, due only when the
+  latest `bombs.exp` (<= 5 min old) is under 60 (`PRESTIGE_EXP_OUT`); at the
+  max, due regardless. New `tools/prestige_hold.py` (model, numbers in
+  DEVELOPMENT_NOTES "Prestige buffer").
+- Verified: tests/test_autoplay.py (buffer cases), test_econ,
+  test_config_safety, test_workflow_engine. Live behaviour unverified at
+  commit time.
+- Local `config/user_settings.json` floors: `PRESTIGE_MAX_LEVEL` 170
+  (`PRESTIGE_TARGET_LEVEL` stays 162).
+
 ### Buy All limited to 2 World 2 passes; gold read around each purchase (owner)
 
 - Owner 21:15: "Set the buy all to 2 passes. Include before and after gold

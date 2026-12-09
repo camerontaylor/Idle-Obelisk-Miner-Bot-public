@@ -132,6 +132,32 @@ class RunTrackerTest(unittest.TestCase):
                 self.assertFalse(workflows._last_click_template_missed)      # due at 143
             pred.assert_not_called()
 
+    def test_max_level_buffer_waits_for_the_exp_bomb(self):
+        """Owner 2026-12-09 21:40: from the target to PRESTIGE_MAX_LEVEL, prestige once
+        the Exp Bomb is out; at the max regardless."""
+        from features import workflows
+        step = {"type": "prestige_check", "rule": "xp", "min_run_s": 600}
+        snap = {"best_level": 164, "stall_s": 30.0, "run_s": 4000.0}
+
+        def check(level, exp):
+            workflows._last_click_template_missed = False
+            with patch.object(run_tracker, "snapshot", return_value=dict(snap, best_level=level)), \
+                    patch.object(workflows, "_exp_stock", return_value=exp):
+                workflows._step_prestige_check(step, {})
+            return not workflows._last_click_template_missed
+
+        with patch.object(workflows, "_log_step"), patch.object(workflows, "_note_hit"), \
+                patch.object(workflows, "_saved_target_enabled", return_value=""), \
+                patch.object(workflows.s, "PRESTIGE_TARGET_LEVEL", 162, create=True), \
+                patch.object(workflows.s, "PRESTIGE_MAX_LEVEL", 170, create=True):
+            self.assertFalse(check(161, 0))            # below the target: never
+            self.assertFalse(check(164, 900))          # Exp left: keep levelling
+            self.assertFalse(check(164, None))         # unread: keep levelling
+            self.assertTrue(check(164, 12))            # Exp out
+            self.assertTrue(check(170, 900))           # the max
+            with patch.object(workflows.s, "PRESTIGE_MAX_LEVEL", 0, create=True):
+                self.assertTrue(check(162, 900))       # off: the target alone
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]

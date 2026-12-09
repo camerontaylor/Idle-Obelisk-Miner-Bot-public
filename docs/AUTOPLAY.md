@@ -224,6 +224,19 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
 
 ## Prestige timing
 
+### Buffer: prestige when the Exp Bomb runs out (owner 2026-12-09 21:40)
+
+With Exp Gain bought, almost all of a run's XP comes in the hold on floor
+54 with the Exp Bomb firing (level-162 run: 96 % of the XP in its last 20
+of 75 minutes). Without the Exp Bomb that rate drops ~7x, so the best level
+is where the charges run out (`tools/prestige_hold.py`). Settings:
+`PRESTIGE_TARGET_LEVEL` is the lower bound (162), `PRESTIGE_MAX_LEVEL` the
+upper (170). From the target to the max, `prestige_check` (every 60 s)
+prestiges once the latest `bombs.exp` reading (at most 5 min old) is under
+60; at the max it prestiges regardless, so a large stockpile is split over
+several runs. An unread stock keeps levelling. With the max at 0 the target
+alone decides, as before.
+
 ### The rule
 
 Prestige Points depend only on the level reached in a run (wiki, Prestige

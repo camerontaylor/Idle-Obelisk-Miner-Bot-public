@@ -183,6 +183,12 @@ SETTINGS = (
                  'level is reached (30 min without a level-up still prestiges). Pick it with '
                  'tools/prestige_target.py',
             min=0, max=999),
+    # Owner 2026-12-09 21:40: a buffer above the target, ended by the Exp Bomb running out.
+    Setting("PRESTIGE_MAX_LEVEL", "floors", 0, "int",
+            hint='0: off. Above PRESTIGE_TARGET_LEVEL: from the target up to this level the prestige waits '
+                 'while the Exp Bomb has charges (prestige once it is out, under 60), and prestiges at this '
+                 'level regardless, keeping a large stockpile for the next runs',
+            min=0, max=999),
     Setting("CRAFT_BUY_UPGRADES", "floors", True, "bool",
             hint='on (default): "Craft All + Buy All" also opens the Upgrades page and buys (Buy All, or the '
                  'pickaxe while a target farms World 2). Off: it only crafts (owner 2026-12-08: off for a '
