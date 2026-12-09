@@ -1548,7 +1548,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 | Local file | Change |
 | --- | --- |
 | `config/user_settings.json` (saturn) | `floors.FLOOR_PRIORITY` "leveling" (rollback: "contracts" and restart); backup `config/user_settings.json.bak-20261205-leveling` |
-||||||| parent of 0d05c3d (Grainbow: no rainbow re-check; the star stream holds the action lock for it)
 
 ### Star catcher: skip every Founders crate, not only the best one
 
