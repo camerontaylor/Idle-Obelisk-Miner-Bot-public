@@ -712,10 +712,15 @@ rationale is not documented:
     of the list (a drag that changes nothing). Never fails; no purchase ->
     `last_step_failed`. Used by `contracts_buy`. last_step_ok is true when
     every entry was handled (no strict stop), which gates its second pass.
-  - `read_metrics` (`kind` gems / bombs / pickaxe, `label`): reads numbers
-    with `core/digit_reader.py` (glyph templates in `images/digits/hud`
-    and `cnt`) and records them via `features/metrics.py` (`[METRIC]` log
-    lines, `temp/metrics.csv`, `temp/metrics_latest.json`). Never fails.
+  - `read_metrics` (`kind` gems / bombs / gold / pickaxe, `label`): reads
+    numbers with `core/digit_reader.py` (glyph templates in
+    `images/digits/hud`, `cnt` and `xp`) and records them via
+    `features/metrics.py` (`[METRIC]` log lines, `temp/metrics.csv`,
+    `temp/metrics_latest.json`). Never fails. `gold` with label
+    `after_sell` also records `gold_from_sell` (the `prestige` workflow
+    reads gold before and after Sell All and after the exchange). The level
+    scan (`features/detect_level.py`) records the HUD `gold` with each XP
+    reading.
   - `exp_autofire` (`exp_floor_tiers` with an "excess" tier, `resource_bombs`,
     `resource_min` a count or "excess", with `targets.saving()`; settings
     `BOMB_EXCESS` / `BOMB_EXCESS_RANGE`, also the default of

@@ -989,6 +989,38 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertAlmostEqual(xp / 4.94e15, 1.0)
         self.assertAlmostEqual(need / 5.01e15, 1.0)
 
+    def test_hud_gold(self):
+        # 2026-12-09: the gold balance uses the XP font with a lower "e" (xp/e_gold.png)
+        from core.digit_reader import read_gold
+        for path, value in (("prestige_prep/sell_page.png", 3.74e9), ("prestige_prep/drone_upgrades.png", 4.40e9),
+                            ("metrics/upgrades_w2_rows_gold_1.33e9.png", 1.33e9),
+                            ("metrics/event_page_gold_170e6.png", 170e6)):
+            gold = read_gold(cv2.imread(str(DATA / path)))
+            self.assertIsNotNone(gold, path)
+            self.assertAlmostEqual(gold / value, 1.0, msg=path)
+        # the XP line is not mistaken for gold
+        self.assertIsNone(read_gold(cv2.imread(str(DATA / "metrics/xp_4.94e15.png")), roi=(118, 40, 360, 80)))
+
+    def test_read_metrics_gold_from_sell(self):
+        import tempfile
+        from unittest import mock
+        from features import metrics, workflows
+        frames = [cv2.imread(str(DATA / "prestige_prep/drone_upgrades.png")),
+                  cv2.imread(str(DATA / "metrics/upgrades_w2_rows_gold_1.33e9.png"))]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(metrics, "_dir", lambda: Path(tmp)):
+            metrics.reset_for_tests()
+            try:
+                with mock.patch.object(workflows, "get_screen", side_effect=[(f, 900, 1600) for f in frames]):
+                    workflows._step_read_metrics({"kind": "gold", "label": "before_sell"}, {})
+                    workflows._step_read_metrics({"kind": "gold", "label": "after_sell"}, {})
+                self.assertAlmostEqual(metrics.latest("gold_before_sell"), 4.40e9)
+                self.assertAlmostEqual(metrics.latest("gold_from_sell"), 1.33e9 - 4.40e9)
+                # a stale "before" value is not used
+                metrics.record("gold_before_sell", 1.0, ts=time.time() - 600)
+                self.assertIsNone(metrics.latest("gold_before_sell", max_age_s=120))
+            finally:
+                metrics.reset_for_tests()
+
     def test_parse_amount(self):
         from core.digit_reader import parse_amount
         for text, value in (("6.72t", 6.72e12), ("378k", 3.78e5), ("12", 12.0), ("4.94e15", 4.94e15),

@@ -419,12 +419,15 @@ WORKFLOWS = {
             # blocks the prestige.
             {'type': 'click_template', 'note': 'Sell tile', 'template': 'menu/this_prestige/sell_tpl',
              'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'sleep_after': 1.2},
+            # 2026-12-09: gold before and after Sell All (metrics gold_from_sell = ore value sold)
+            {'type': 'read_metrics', 'note': 'HUD gold before Sell All (metrics)', 'kind': 'gold', 'label': 'before_sell'},
             {'type': 'click_template', 'note': 'Sell All (arm: the button turns orange)',
              'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
              'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 0.8},
             {'type': 'click_template', 'note': 'Sell All (confirm: sells every unlocked row)',
              'template': 'menu/this_prestige/sell/sell_all_label_tpl', 'roi': [380, 1380, 640, 1480],
              'threshold': 0.9, 'offset_x': 170, 'offset_y': -19, 'optional': True, 'sleep_after': 1.5},
+            {'type': 'read_metrics', 'note': 'HUD gold after Sell All (metrics)', 'kind': 'gold', 'label': 'after_sell'},
             {'type': 'click_template', 'note': 'Drones pin (bottom bar)', 'template': 'pins/drones_pin_tpl',
              'roi': PIN_ROI, 'threshold': 0.9, 'optional': True, 'sleep_after': 1.2},
             {'type': 'click_template', 'note': 'Upgrades tab (the page reopens on the last tab)',
@@ -439,6 +442,7 @@ WORKFLOWS = {
             {'type': 'click_template', 'note': 'Exchange gold for drone points',
              'template': 'menu/permanent/drones/drone_exchange_tpl', 'roi': [140, 300, 760, 410],
              'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+            {'type': 'read_metrics', 'note': 'HUD gold left after the exchange (metrics)', 'kind': 'gold', 'label': 'after_exchange'},
             _menu_open('back to the main menu', 'menu/permanent/prestige_tpl', [10, 100, 890, 770],
                        retries=5, timeout_s=3.0),
             {'type': 'click_template', 'note': 'Prestige tile', 'template': 'menu/permanent/prestige_tpl',

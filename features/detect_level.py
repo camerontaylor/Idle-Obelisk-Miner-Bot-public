@@ -105,7 +105,7 @@ def _record_xp(level, img):
     exp per level (e.g. what star chasing costs). Rows go to
     temp/metrics.csv only; a compact [XP] line is logged every 5 min."""
     global _xp_logged
-    from core.digit_reader import read_xp
+    from core.digit_reader import read_gold, read_xp
     from features import floors, metrics
     xp = read_xp(img) if img is not None and getattr(img, "ndim", 0) in (2, 3) else None
     bomb = floors._applied or "unknown"
@@ -114,6 +114,11 @@ def _record_xp(level, img):
     if xp:
         metrics.record("xp", xp[0], log=False)
         metrics.record("xp_needed", xp[1], log=False)
+        # 2026-12-09: the HUD gold balance with each scan, for the gold
+        # economy (Midas income, Buy All spending, Exp Gain on floors 49+).
+        gold = read_gold(img)
+        if gold is not None:
+            metrics.record("gold", gold, log=False)
     metrics.record("autofire_bomb", bomb, log=False)
     if xp:
         from features import run_tracker

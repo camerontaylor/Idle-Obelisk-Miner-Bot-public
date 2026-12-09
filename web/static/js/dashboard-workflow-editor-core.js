@@ -255,7 +255,7 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'read_metrics': [
-    {k:'kind',                label:'Kind',                           type:'select', options:['gems','bombs','pickaxe'], hint:'gems: HUD gem count; bombs: charge counts (bomb panel open); pickaxe: Upgrade Pickaxe level (Upgrades page at the top). Logged as [METRIC] and saved to temp/metrics.csv.'},
+    {k:'kind',                label:'Kind',                           type:'select', options:['gems','bombs','gold','pickaxe'], hint:'gems: HUD gem count; bombs: charge counts (bomb panel open); gold: HUD gold balance (label after_sell also records gold_from_sell); pickaxe: Upgrade Pickaxe level (Upgrades page at the top). Logged as [METRIC] and saved to temp/metrics.csv.'},
     {k:'label',               label:'Label',                          type:'text', hint:'Optional; gems only. "before_bombs" / "after_bombs" also record the gems the bombs produced.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],

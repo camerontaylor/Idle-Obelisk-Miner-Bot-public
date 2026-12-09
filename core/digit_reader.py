@@ -209,6 +209,19 @@ def parse_amount(text):
         return None
 
 
+GOLD_ROI = (540, 6, 670, 38)   # HUD gold balance "3.74e9" / "170e6" (left of the coin)
+
+
+def read_gold(img_bgr, roi=GOLD_ROI):
+    """The HUD gold balance as a float, or None (2026-12-09, gold economy
+    data). Same pixel font as the XP text; its "e" sits one pixel lower in
+    the doubled rows, hence the xp/e_gold.png variant."""
+    text = read_xp_text(img_bgr, roi)
+    if not text or "/" in text:
+        return None
+    return parse_amount(text)
+
+
 def read_xp(img_bgr, roi=XP_ROI):
     """(xp, xp_needed) as floats from the HUD, or None."""
     text = read_xp_text(img_bgr, roi)

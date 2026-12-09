@@ -59,6 +59,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [External Resources](https://shminer.miraheze.org/wiki/External_Resources) (read 2026-12-08 via the MediaWiki API) -> [Obelisk Ledger](https://idle-obelisk-ledger.vercel.app/) (damage calculator and Obelisk fight calc, v2.2.61) | Pickaxe damage from a stats export plus config (artifact levels, cards owned, challenges and contracts done, Alex card, Founders, worlds), per-menu current and max, active items (Rock Cake +30%, Primal Meat +100%, Hamburger (3 + 0.12 x workshop level) x, doubled by the Golden Hamburger tribute; Hamburger gated at Obelisk 37), armour check and fights needed. Used for the 2026-12-08 "no-prestige max damage" estimate below. Driven headless with playwright-core from `~/scratch/ledger/pw/scen.js` on saturn. |
 | [Guides/Gem Spending Guide](https://shminer.miraheze.org/wiki/Guides/Gem_Spending_Guide) (rev 34786, 2026-12-07, WIP), [Pets](https://shminer.miraheze.org/wiki/Pets) (34723), [Skins](https://shminer.miraheze.org/wiki/Skins) (34119), [Skill-Tree](https://shminer.miraheze.org/wiki/Skill-Tree) (34190), [Cards](https://shminer.miraheze.org/wiki/Cards) (34730), [Store](https://shminer.miraheze.org/wiki/Store) (34189) (read 2026-12-08 via the MediaWiki API by a research agent) | Gem priorities for Obelisk 30-36 (gild all statues, Crab quest skin "the only relevant quest", Elixir drone card, Tons of Damage chain, Plat Strat ~32.5k) and card gild gem prices (ore/bar 50-230+, bomb 100-400, drone 1000, pet 750+, misc 1500). Wrong for this game version (seen in game 2026-12-08): skins do have gem prices in Pets -> Skins, and the Prestige/Stonks misc cards do not exist (Stonks is a skill-tree node). Used for "Gem spending state" below. |
 | [IoM Arch Optimizer](https://github.com/lobogrande/IoM-Arch-Optimizer-Web) (source, commit 7de0f2d, cloned 2026-12-08) | Python combat engine used for the 2026-12-08 build search on the account (ARCHAEOLOGY.md); `public/GameMechanics.md` gave the idol cost formula (verified in game; the wiki formula is wrong) and the random idol pick per tier. |
+| [Sell](https://shminer.miraheze.org/wiki/Sell), [Craft](https://shminer.miraheze.org/wiki/Craft), [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Drones](https://shminer.miraheze.org/wiki/Drones), [Drones/Costs](https://shminer.miraheze.org/wiki/Drones/Costs), [Calculator:DronePoints](https://shminer.miraheze.org/wiki/Calculator:DronePoints), [Contracts](https://shminer.miraheze.org/wiki/Contracts), [Pets](https://shminer.miraheze.org/wiki/Pets), [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-09 via the MediaWiki API) | Gold economy: base sell price and ore per bar of every World 1/2 ore (bars cannot be sold), World 2 upgrade rows (bar + gold, unlock level, cap), upgrade cost formula (base x N to level 10, then x 1.3^(N-10) x N), drone point gold n (c + n/4), suit prices, contracts want World 1 bars until 2500, Dwarf quest bonus (no XP table on the wiki). See "Gold economy and Exp Gain". |
 
 Wiki pages were last read 2026-11-23 (game v2.2.52 on the Prestige, Drones and
 Upgrades pages). Add every newly used page to this table with what it was used for.
@@ -189,6 +190,15 @@ Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only 
 - 2026-12-09 (v2.2.61): the Sell All button (about 612-755 x 1392-1458) shows the total sale value ("$19.1e9", orange "$21.1e9" when armed); the "Toggle / Sell All:" label left of it is the stable template. Drones page Upgrades tab: "All Drone Upgrades Maxed!", 1.35e6 drone points held; drone suits below cost drone points (Veinseeker 1.00e6 affordable, Starburst 2.50e6, Elixir 5.00e6, Void 10.0e6); not bought by the bot.
 - The box left of each row locks it: row dimmed, Sell button dark (mean R about 51 vs 172). Locked rows are skipped by Sell All. Lock state persists.
 - The digit reader cannot read most multi-digit counts on this page (different glyph rendering); sales are verified by a change of the count box instead.
+
+### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
+
+- **Exp Gain (World 2 row, Sandcasium bars + gold, unlocks at level 125, cap 100) is a separate multiplier, x(1 + 0.15 L)** (owner, Stats page): total Exp Gain 1452x with L0, 2324x with L4 (x1.60), 6683x a couple of minutes later (x4.60 = L24). Sandcasium drops only on floors 49 (80 %) and 50 (50 %), so runs that prestige at 149-150 around floor 48-50 bought it late or never; the 2026-12-08 prestige target (149) was fitted to XP rates without it. Same run after the buys (18:40-18:48): 33-44e12 XP/min on 49-51 with the Exp Bomb, 7-10e12 on 52 without (old model: 5.65e12 / 2.4e12 on 52). Level 153 came 38 min into the run.
+- World 2 Upgrades at level 148, floor 48 (frame `tests/data/metrics/upgrades_w2_rows_gold_1.33e9.png`, HUD gold 1.33e9): Bomb Damage (Lapis) L25, next 1.39e6 bars / 3.02e9 gold, 13.1e6 bars held (gold-blocked); P.Dmg Per Statue (Twinklestone) L14, next 101e3 / 350e6, 3.04e6 held; level-1 costs (bars / gold): Exp Gain 1615 / 8.75e6, Ultra Crit (Clamite) 6460 / 47.2e6, Bar Output (Thunderstone) 8075 / 50.7e6, Omega Crit (Crabrock) 9690 / 54.2e6, Bomb Ultra Crit (Hailstone) 11305 / 68.2e6. **Gold, not bars, limits the World 2 rows.** Wiki cost formula (Upgrades page): base x N up to level 10, base x 1.3^(N-10) x N after; it gives Exp Gain cumulative ~1.65e6 bars / 8.9e9 gold for L20, 7.8e6 / 42e9 for L25, 36e6 / 190e9 for L30. Inference (unverified): Midas income on floors 49-51 is of the order 1e10 gold/min, from the owner's L0 -> L24 in a couple of minutes.
+- Early in a run (level 95, frame at 18:08) World 1 rows cost 22-36 bars and 150-625 gold against 0.6-20e6 bars held per type: the row caps bind, not the bars. 2026-12-06 stats export (a deeper run): every capped World 2 row was maxed; the uncapped rows were Bomb Damage 37/50, Statue 37/100, Exp Gain 32/100, Statue 2 34/100.
+- Drone points: 4.40e9 gold bought +6143 points (frame `tests/data/prestige_prep/drone_upgrades.png`), about 716k gold per point; the wiki calculator charges n (c + n/4) gold for n points at price c (+1 gold per 2 points bought). Starburst Suit (2.50e6 points) needs ~2.15e6 more, about 2.7e12 gold.
+- Contracts ask for World 1 bars until 2500 contracts are done (wiki). Contract upgrade levels stopped changing after level ~145 in the 2026-12-09 runs (metrics `contract.*`); contract floor trips still ran late (18:34 and 18:44 to floor 5, 17:56 to 42).
+- Ore value: price per ore (wiki Sell, x `ore_sell_price_multi` 747 for this account) rises ~15 % per ore in World 2 (Lapis 5.30 ... Hailstone 19.39; World 1 ends at Cranium 3.80); ore per bar 100 (Lapis) + 10 per ore. Every rock drops the same base amount, and below floor 55 floors clear once per tick, so gold per minute during the climb follows the price. The "$19.1e9" Sell All seen at 17:09 was ~4 min of Demonite challenge farming on floor 18 with Plenty, not a deep-floor rate.
 
 ### Floors
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
@@ -1365,6 +1375,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Gold strategy and a new prestige target (owner 2026-12-09, auto prestige
+  off meanwhile): Exp Gain (x(1 + 0.15 L), floors 49-50, gold-limited) makes
+  the deep floors several times faster, so the efficient prestige level is
+  well above 149. Next: collect `gold` per minute and `gold_from_sell` (live
+  since the gold-logging commit), then extend `tools/prestige_target.py`
+  with the Exp Gain multiplier (level from gold supply and the cost
+  formula) and with saving Exp Bomb charges for after the Exp Gain buys.
+  Selling plan agreed in principle (owner: "really minimal"): before each
+  Craft All, sell the ores whose upgrade rows are at their target, so
+  Craft All only crafts World 1 ore (contracts) and the rows still below
+  target; capped rows count as done once a pass has crafted their ore.
+  Buy All's spending order (Bomb Damage above Exp Gain) is unknown.
 - Deep dive past floor 48 (owner 2026-12-08: later, once the upgrades are
   bought). The "49 is 17-57x slower" figure of 2026-12-07 was wrong (XP/min
   across level-ups was overstated ~15x, see CHANGELOG 2026-12-08). Corrected,

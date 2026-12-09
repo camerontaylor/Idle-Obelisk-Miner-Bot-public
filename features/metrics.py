@@ -56,9 +56,13 @@ def record(key, value, ts=None, log=True):
     return previous
 
 
-def latest(key, default=None):
+def latest(key, default=None, max_age_s=None):
+    """Latest value of key; with max_age_s, default when it is older."""
     with _lock:
-        return _load().get(key, {}).get("value", default)
+        entry = _load().get(key, {})
+    if max_age_s is not None and time.time() - float(entry.get("ts") or 0) > max_age_s:
+        return default
+    return entry.get("value", default)
 
 
 def summary(keys):

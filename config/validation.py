@@ -403,7 +403,7 @@ STEPS = {
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
                    "prefer_floors": optional(text)}, "catch_moving": {"kind": choice("stars", "flakes")},
-    "read_metrics": {"kind": choice("gems", "bombs", "pickaxe"), "label": text},
+    "read_metrics": {"kind": choice("gems", "bombs", "gold", "pickaxe"), "label": text},
     "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
         "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
     "if": {"on_missing_template": choice("false", "fail_wf"),

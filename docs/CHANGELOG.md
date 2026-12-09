@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Gold economy data: HUD gold per minute, gold sold at prestige
+
+- Problem: the owner wants a gold strategy (gold -> drone points and World 2
+  upgrades, above all Exp Gain) and a new prestige target, but the bot
+  recorded no gold at all.
+- Change: `core.digit_reader.read_gold` reads the HUD gold balance (the XP
+  text reader on (540,6,670,38); new glyph `images/digits/xp/e_gold.png`,
+  because the gold "e" scored exactly 0.80 against the XP "e"). The level
+  scan records `gold` with every XP reading (about once a minute,
+  `temp/metrics.csv`). `read_metrics` gains kind `gold` (label `after_sell`
+  also records `gold_from_sell`, against a `before_sell` value at most
+  120 s old; `metrics.latest(..., max_age_s=)`), and the `prestige` workflow
+  reads gold before and after Sell All and after the drone point exchange
+  (`gold_before_sell`, `gold_after_sell`, `gold_from_sell`,
+  `gold_after_exchange`). Validation and the workflow editor accept the kind.
+- Verified: new tests read 3.74e9, 4.40e9, 1.33e9 and 170e6 from four saved
+  frames and check the before/after difference and the stale guard
+  (`AutofireAndXpTest`); `test_autoplay`, `test_registry`,
+  `test_config_safety`, `test_challenges` and `test_dashboard_editors.cjs`
+  pass; the workflow set loads with warnings as errors. Not yet seen live.
+- Research behind it (Exp Gain, drone point price, World 2 row costs): see
+  DEVELOPMENT_NOTES "Gold economy and Exp Gain".
+
 ### Contracts: Super Star Spawn no longer skipped as "hidden", so Base Game Speed unlocks (owner report)
 
 - Owner: "Contracts workflow appears to not be finding base game speed."

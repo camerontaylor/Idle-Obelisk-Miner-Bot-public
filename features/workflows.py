@@ -1533,9 +1533,12 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
     and label "after_bombs" also records gems_from_bombs against the last
     "before_bombs"), "bombs" (bomb panel open: charge counts of the bombs in
     _BOMB_SLOTS; Plenty, Mega and Transmute sit at their cap and their art
-    hides the digits), "pickaxe" (Upgrades page scrolled to the top: the
-    Upgrade Pickaxe level box). Never fails; unreadable values are skipped."""
-    from core.digit_reader import read_fraction, read_int
+    hides the digits), "gold" (HUD gold balance; `label` records
+    gold_<label>, and label "after_sell" also records gold_from_sell against
+    the last "before_sell"), "pickaxe" (Upgrades page scrolled to the top:
+    the Upgrade Pickaxe level box). Never fails; unreadable values are
+    skipped."""
+    from core.digit_reader import read_fraction, read_gold, read_int
     from features import metrics
     kind = str(step.get("kind") or "gems")
     img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
@@ -1563,6 +1566,17 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
                 found[name] = value
                 metrics.record(f"bombs.{name}", value, log=False)
         _log_step("[METRIC] bombs " + (" ".join(f"{k}={v}" for k, v in found.items()) or "unreadable"), wf)
+    elif kind == "gold":
+        gold = read_gold(img)
+        if gold is None:
+            _log_step("[WF] read_metrics: gold unreadable", wf)
+            return True
+        label = str(step.get("label") or "").strip()
+        metrics.record(f"gold_{label}" if label else "gold", gold)
+        if label == "after_sell":
+            before = metrics.latest("gold_before_sell", max_age_s=120)
+            if isinstance(before, (int, float)):
+                metrics.record("gold_from_sell", gold - before)
     elif kind == "pickaxe":
         level = read_fraction(img, (690, 312, 815, 342), "hud")
         if level is None:
