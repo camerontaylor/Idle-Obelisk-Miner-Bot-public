@@ -204,6 +204,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   for 6,285 gems; not worth it for Minos (saves under half a day), gems stay on Construct.
 - Follow-up: fragment upgrade packages (table in ARCHAEOLOGY.md): Flat Damage to 25 (100 common) = +5.2% rare
   and frees 2 Str; rare upgrades wait until Minos 5 (best payback 4.5 days).
+- 2026-12-09 re-run at level 30 from the owner's screens: best Str 8 / Agi 6 / Per 8 / Luck 8 (+5% rare vs
+  9/6/9/6); engine fix: pet skins not owned (rows 5-7 = -1), which removed a uniform +3% fragment error.
 
 ### Archaeology research notes (docs only)
 

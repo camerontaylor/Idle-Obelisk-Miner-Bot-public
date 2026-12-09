@@ -215,6 +215,28 @@ rare/epic damage upgrades (stages 6, 9 and 13), and raises the banked seconds
 from lootbugs at Ascension 1 (`2 x Highest Stage + 6`; Ascension 0 gives 600
 for 25 gems).
 
+### Re-run 2026-12-09 (level 30, after the owner's upgrades)
+
+Owner's screens: level 30, highest stage 6, Str 9 / Agi 6 / Per 9 / Int 0 /
+Luck 6, Flat Damage +1 25/25, Armor Pen 11, Exp Gain 16, Crit 8, Max Stamina
+9, Flat Damage +2 5/20, Loot Mod Gain 0, gem rows 0; same cards. The engine
+matched every stats-panel value after marking the Axolotl and Dino pet skins
+as not owned (external rows 5-7 = -1; the engine default adds +3% fragment
+gain, so the 12-08 figures were about 3% high for every build alike).
+
+Full grid of 46,166 splits, finalists with 20,000 runs:
+
+| Build (Str/Agi/Per/Luck) | Damage | Rare/min | Common/min | XP/min |
+| --- | --- | --- | --- | --- |
+| 9/6/9/6 (current) | 59 | 0.0451 | 0.0964 | 3.84 |
+| 8/6/15/1 | 57 | 0.0475 | 0.1097 | 3.42 |
+| **8/6/8/8** | 57 | 0.0474 | 0.0985 | 4.00 |
+| 8/5/13/4 | 57 | 0.0471 | 0.1082 | 3.62 |
+
+Flat Damage +2 level 5 lets Str 8 reach the 57 breakpoint, freeing a point
+(+5% rare). 8/6/8/8 and 8/6/15/1 tie on rare; the first gives more XP, the
+second more commons.
+
 ### Fragment Upgrades (simulated 2026-12-08)
 
 Packages priced from the in-game next-level costs (x1.2 per level), 28 points
