@@ -51,6 +51,21 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   (quaoar: `~/bin/saturn-scrcpy`). Never let a remote client run
   `adb kill-server` or use a mismatched adb version against the tunnel: it
   stops saturn's adb server and with it the bot.
+- From neptune (iMac, Retina 5K): `obelisk-screen` (infra `bin/obelisk-screen`,
+  linked into `~/.local/bin`; since 2026-12-09). Same idea as quaoar: an ssh
+  tunnel to saturn's adb server (local 5038 -> saturn 5037) plus scrcpy's
+  socket on 27184 (`--force-adb-forward`; 27184 so it cannot collide with
+  quaoar's 27183). Full 900x1600, 10 fps, 8 Mbit/s, input on (`--no-control`
+  for view-only; `OBELISK_SCREEN_BITRATE` overrides the bitrate). It refuses
+  to start unless `adb version` matches on both ends. scrcpy there is the
+  official macOS x86_64 v5.0.1 release in `~/.local/opt` (Homebrew has no
+  Intel bottle and compiles ffmpeg from source).
+- Bitrate: at full size and 10 fps, 2 Mbit/s smears small and moving text
+  (bomb counts, ore rates, the `Auto` label) for a moment after every scene
+  change; 8 Mbit/s keeps it legible. Measured 2026-12-09: 8 Mbit/s costs about
+  +7 points of the emulator's software encoder (`media.swcodec`, of 400%) and
+  no change in bot capture time. `obelisk-bot screen` and ws-scrcpy still use
+  2 Mbit/s.
 
 ### Restarting safely
 

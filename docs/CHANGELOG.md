@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Screen viewers: bitrate measured, scrcpy client on neptune (owner)
+
+- No bot code or settings changed; the bot was not restarted.
+- Measured `obelisk-bot screen` (full 900x1600, 10 fps) for 60 s each at
+  2 and 8 Mbit/s while the bot played. 2 -> 8 Mbit/s: emulator
+  `media.swcodec` 19.9% -> 27.3% (of 400%), emulator busy 192% -> 206%,
+  host qemu 188.5% -> 196.7%, scrcpy client 2.5% -> 6.2%; the game (~60%)
+  and bot capture time (median 0.20 s, p90 0.22 s) unchanged. Two owner
+  screenshots compared: at 2 Mbit/s, small and moving text (ore rate rows,
+  bomb counts, red timer, `Auto`) smeared or vanished just after a scene
+  change; 8 Mbit/s stayed legible. One frame each; image quality otherwise
+  not measured. The desktop viewer is back on 2 Mbit/s.
+- Correction: the 2026-12-06 note below ("the infra script now asks for
+  800 px at 15 fps") is outdated; since 2026-12-07 `obelisk-bot screen` is
+  full size at 10 fps and 2 Mbit/s.
+- New (infra repo, commits `b84504b`, `1e3d825`): `obelisk-screen` on
+  neptune views and controls the emulator through an ssh tunnel to saturn's
+  adb server at 8 Mbit/s; see AUTOPLAY.md "Remote viewing". Verified:
+  launched twice from neptune and streamed; saturn's adb server (up since
+  2026-11-13) and the bot stayed connected. Window appearance on neptune's
+  display not yet confirmed by the owner.
+
 ### Exp Bomb ahead of the Transmuter; BOMB_EXCESS 1500
 
 - Owner 2026-12-09 ~13:15: bombs were boosted overall, so Exp, Plenty, Veinmorpher and Transmuter are
