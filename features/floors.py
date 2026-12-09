@@ -909,6 +909,26 @@ def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs
 _exp_held_logged = 0.0
 
 
+def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
+    """Owner 2026-12-09 20:15: "Plenty was at 2.3k. So it could switch
+    directly to plenty instead of off." The off rule counts the resource bomb
+    on auto-fire (Transmuter 1294 < BOMB_EXCESS), the on rule the larger
+    stock, so a minute passed with nothing firing. When the applied
+    Plenty / Transmuter is below its start count and the other one is at
+    it, take the other one at once."""
+    if want not in ("off", "early") or _applied not in EARLY_BOMBS or parked or saving or farming \
+            or not resource_bombs or resource_min is None:
+        return want
+    ex, ex_range = excess()
+    start = ex if resource_min == EXCESS else int(resource_min)
+    mine = _last_early.get(_applied)
+    other = next(b for b in EARLY_BOMBS if b != _applied)
+    theirs = _last_early.get(other)
+    if mine is not None and mine < start - ex_range and theirs is not None and theirs >= start:
+        return other
+    return want
+
+
 def econ_override(want, vein, farming, resource_bombs, log):
     """Owner 2026-12-09 (features/econ.py), after every other rule:
     - EXP_GAIN_TARGET: no Exp Bomb until this run's Exp Gain reached the
@@ -1108,6 +1128,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # arbiter.shadow_check). Observation and actuation stay here.
         last_trace["legacy_autofire"] = want
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
+    want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
     want = econ_override(want, vein, farming, resource_bombs, log)
     if force:
         want = force

@@ -217,6 +217,13 @@ def mark_prestige():
         _start_run(time.time(), "prestige confirmed by workflow")
 
 
+def run_start_ts():
+    """Start of the current run (0.0 when unknown); persisted across restarts."""
+    with _LOCK:
+        _load()
+        return float(_run["run_start_ts"] or 0.0)
+
+
 def snapshot():
     with _LOCK:
         _load()

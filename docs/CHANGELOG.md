@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Plenty straight after the Transmuter runs low; econ state survives restarts (owner)
+
+- Owner 20:15: auto-fire went off at 20:07 on floor 43 although Plenty had
+  2311 charges ("it could switch directly to plenty instead of off"). The
+  off rule counts the resource bomb on auto-fire (Transmuter 1294, below
+  BOMB_EXCESS 1500), the on rule the larger stock, so one check passed with
+  nothing firing; the Exp Bomb that used to take the slot is held by the
+  Exp Gain gate. `floors.early_swap` (after the arbiter): the applied
+  Plenty / Transmuter below its start count and the other at it -> the
+  other at once (not while parked, saving for a target or farming).
+- Three restarts in 15 minutes (deploys) cleared `features/econ.py`'s
+  per-run state (20:12: Exp Gain 0/24 -> unread, previous sell pass 44 ->
+  0). It is now kept in `temp/econ_state.json` with the run's start time
+  (`run_tracker.run_start_ts`) and restored when the bot restarts within
+  the same run; the floor panel's deepest floor is folded into it.
+- Verified: test_econ (swap cases, restart within / after a run),
+  test_autoplay, test_arbiter(+_cutover), test_veinmorph, test_targets,
+  test_verified_taps, test_detect_floor, test_mine_holds pass.
+
 ### Contracts: a row bought to its max is not searched for (owner report, fixes 5cd6db3)
 
 - Owner: "Seems to get stuck after exp [gain] and scrolls up?" 20:09: Exp

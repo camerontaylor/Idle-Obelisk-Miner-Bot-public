@@ -13,12 +13,14 @@ gold, floors 49-50) multiplies all XP by (1 + 0.15 L), so
     World 2 rows). Sandcasium is kept while Exp Gain is below the target.
     World 1 ores stay locked (contract bars).
 
-State is per run and in memory: a prestige or a bot restart clears it, and
-the next Craft + Buy pass reads Exp Gain again.
+State is per run: a prestige clears it; it is kept in temp/econ_state.json
+with the run's start time, so a bot restart within the run restores it.
 """
 import threading
+from pathlib import Path
 
 import config.settings as s
+from config.json_store import atomic_write_json, read_json
 from features import ore_map
 
 WORLD2_FIRST_FLOOR = 43
@@ -31,16 +33,64 @@ _exp_gain_misses = 0
 _released = False           # row not found EXP_GAIN_GIVE_UP times: gate released
 _prev_pass_floor = 0        # deepest floor at the previous sell pass (a Craft All followed it)
 _run_deepest = 0            # deepest exact floor seen this run (state.current_floor)
+_loaded = False             # temp/econ_state.json checked in this process
+_PATH = None                # tests set a scratch path
+
+
+def _path():
+    return Path(_PATH) if _PATH is not None else Path(s.TEMP_DIR) / "econ_state.json"
+
+
+def _run_start():
+    try:
+        from features import run_tracker
+        return run_tracker.run_start_ts()
+    except Exception:
+        return 0.0
+
+
+def _ensure_loaded():
+    """2026-12-09: the bot restarts often (deploys); restore this run's
+    state from temp/econ_state.json when it belongs to the current run."""
+    global _loaded, _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest
+    if _loaded:
+        return
+    _loaded = True
+    try:
+        data = read_json(_path()) or {}
+        start = _run_start()
+        if not start or float(data.get("run_start_ts") or 0) != start:
+            return
+        with _lock:
+            lvl = data.get("exp_gain_level")
+            _exp_gain_level = None if lvl is None else int(lvl)
+            _exp_gain_misses = int(data.get("exp_gain_misses") or 0)
+            _released = bool(data.get("released"))
+            _prev_pass_floor = int(data.get("prev_pass_floor") or 0)
+            _run_deepest = max(_run_deepest, int(data.get("run_deepest") or 0))
+    except Exception:
+        pass
+
+
+def _save():
+    try:
+        atomic_write_json(_path(), {"run_start_ts": _run_start(), "exp_gain_level": _exp_gain_level,
+                                    "exp_gain_misses": _exp_gain_misses, "released": _released,
+                                    "prev_pass_floor": _prev_pass_floor, "run_deepest": _run_deepest})
+    except Exception:
+        pass
 
 
 def reset_after_prestige():
-    global _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest
+    global _exp_gain_level, _exp_gain_misses, _released, _prev_pass_floor, _run_deepest, _loaded
     with _lock:
         _exp_gain_level = None
         _exp_gain_misses = 0
         _released = False
         _prev_pass_floor = 0
         _run_deepest = 0
+        _loaded = True
+    _save()
 
 
 def target():
@@ -53,21 +103,25 @@ def target():
 def note_exp_gain(level):
     """A level read on the Upgrades page (None: row not found)."""
     global _exp_gain_level, _exp_gain_misses, _released
+    _ensure_loaded()
     with _lock:
         if level is None:
             _exp_gain_misses += 1
             if _exp_gain_misses >= EXP_GAIN_GIVE_UP:
                 _released = True
-            return
-        _exp_gain_misses = 0
-        _exp_gain_level = int(level)
+        else:
+            _exp_gain_misses = 0
+            _exp_gain_level = int(level)
+    _save()
 
 
 def exp_gain_level():
+    _ensure_loaded()
     return _exp_gain_level
 
 
 def released():
+    _ensure_loaded()
     return _released
 
 
@@ -75,6 +129,7 @@ def exp_gain_ready():
     """True when the Exp Gain gate is open: no target, the target reached
     this run, or the row could not be found EXP_GAIN_GIVE_UP times."""
     t = target()
+    _ensure_loaded()
     if t <= 0 or _released:
         return True
     return _exp_gain_level is not None and _exp_gain_level >= t
@@ -87,8 +142,12 @@ def note_floor(floor):
         f = int(floor)
     except (TypeError, ValueError):
         return
+    _ensure_loaded()
     with _lock:
+        changed = f > _run_deepest
         _run_deepest = max(_run_deepest, f)
+    if changed:
+        _save()
 
 
 def deepest_floor():
@@ -96,9 +155,12 @@ def deepest_floor():
     until World 1 is cleared) or the deepest exact floor seen since."""
     import config.app_state as state
     from features import floors
+    _ensure_loaded()
     if getattr(state, "current_floor", None) is not None and not getattr(state, "current_floor_stale", False):
         note_floor(state.current_floor)
-    return max(getattr(floors, "_max_floor", None) or 0, _run_deepest)
+    if getattr(floors, "_max_floor", None):
+        note_floor(floors._max_floor)     # saved with the run (the panel read is memory only)
+    return _run_deepest
 
 
 def in_world2():
@@ -130,6 +192,7 @@ def surplus_for_pass():
     deepest = deepest_floor()          # outside the lock: it updates _run_deepest
     with _lock:
         prev, _prev_pass_floor = _prev_pass_floor, deepest
+    _save()
     keep = set() if exp_gain_ready() else {EXP_GAIN_ORE}
     return [o for o in world2_ores_up_to(prev) if o not in keep]
 

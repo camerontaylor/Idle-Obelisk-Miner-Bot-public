@@ -31,8 +31,20 @@ def gray(img):
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
 
+def scratch_state(test):
+    """Point econ's state file at a scratch file for the test."""
+    import tempfile
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    p = mock.patch.object(econ, "_PATH", Path(tmp.name) / "econ_state.json")
+    p.start()
+    test.addCleanup(p.stop)
+    return Path(tmp.name) / "econ_state.json"
+
+
 class EconStateTest(unittest.TestCase):
     def setUp(self):
+        self.state_file = scratch_state(self)
         econ.reset_after_prestige()
         self.addCleanup(econ.reset_after_prestige)
         patcher = mock.patch.object(floors, "_max_floor", None)
@@ -95,6 +107,26 @@ class EconStateTest(unittest.TestCase):
             self.assertEqual(econ.surplus_for_pass(), [])
             self.assertIn("Clamite", econ.surplus_for_pass())
 
+    def test_state_survives_a_restart_within_the_run(self):
+        with mock.patch("features.run_tracker.run_start_ts", return_value=1000.0), \
+                mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            econ.reset_after_prestige()
+            floors._max_floor = 50
+            econ.note_exp_gain(24)
+            econ.surplus_for_pass()
+            # a restart: memory cleared, the file is read again for the same run
+            econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
+            floors._max_floor = None
+            self.assertTrue(econ.exp_gain_ready())
+            self.assertEqual(econ.exp_gain_level(), 24)
+            self.assertEqual(econ.deepest_floor(), 50)
+            self.assertIn("Clamite", econ.surplus_for_pass())
+        with mock.patch("features.run_tracker.run_start_ts", return_value=2000.0), \
+                mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            # a new run (another start time): the saved state is ignored
+            econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
+            self.assertIsNone(econ.exp_gain_level())
+
     def test_gate_released_when_the_row_is_never_found(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
             floors._max_floor = 50
@@ -108,6 +140,7 @@ class EconStateTest(unittest.TestCase):
 
 class AutofireOverrideTest(unittest.TestCase):
     def setUp(self):
+        scratch_state(self)
         econ.reset_after_prestige()
         self.addCleanup(econ.reset_after_prestige)
         for name, value in (("_max_floor", 50), ("_last_early", {"plenty": 900, "transmuter": 900})):
@@ -130,6 +163,23 @@ class AutofireOverrideTest(unittest.TestCase):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
             econ.reset_after_prestige()
             self.assertEqual(self.override("exp"), "exp")
+
+    def test_low_resource_bomb_swaps_to_the_other_in_excess(self):
+        # owner 2026-12-09 20:15: Transmuter 1294 (below 1500) went off while Plenty had 2311
+        with mock.patch.object(s, "BOMB_EXCESS", 1500, create=True), \
+                mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
+                mock.patch.object(floors, "_applied", "transmuter"):
+            floors._last_early = {"plenty": 2311, "transmuter": 1294}
+            swap = lambda want, **k: floors.early_swap(want, k.get("parked", False), k.get("saving", ""), None,
+                                                       True, floors.EXCESS)
+            self.assertEqual(swap("off"), "plenty")
+            self.assertEqual(swap("early"), "plenty")
+            self.assertEqual(swap("off", parked=True), "off")              # parked on a star floor: off
+            self.assertEqual(swap("off", saving="target x"), "off")        # a target saves them
+            floors._last_early = {"plenty": 1200, "transmuter": 1294}
+            self.assertEqual(swap("off"), "off")                           # neither in excess
+            floors._last_early = {"plenty": 2311, "transmuter": 1450}
+            self.assertEqual(swap("early"), "early")                       # still within its range
 
     def test_transmuter_kept_on_world1_floors(self):
         with mock.patch.object(s, "PRESTIGE_TRANSMUTER", True, create=True), \
