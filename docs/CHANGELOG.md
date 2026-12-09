@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Game updated to v2.2.62 (owner)
+
+- Play Store showed an update; installed 18:23 (versionCode 2002062). The
+  game came back on the mine at level 141 ("Progress saved by Play Games").
+- Patch notes (official site; the wiki stops at 2.2.61): see the wiki table
+  in DEVELOPMENT_NOTES. Relevant to the bot: the event Fight page now has
+  a snowball button with an `Auto` toggle (green, on, at about (818,1114);
+  frame `tests/data/event/event_fight_v2_2_62.png`) and the "Seasonal
+  (Christmas)" snowflake stats row under the player/enemy bars. Fire/Use
+  buttons need a press before a hold: the bot never holds them.
+- Verified: after the update every workflow completed (event visits
+  18:24/18:26, floor manager, contracts, auto prestige); the Event page
+  opened by hand matched the notes. Prestige and the Sell/Drones pages on
+  2.2.62 not yet seen.
+
 ### Veinmorpher from floor 19; star preference Virtual + Cloud (owner)
 
 - Owner ~18:05: "Switch the min for veinseeker to 19 (virtual) and add
