@@ -23,16 +23,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   screenshots compared: at 2 Mbit/s, small and moving text (ore rate rows,
   bomb counts, red timer, `Auto`) smeared or vanished just after a scene
   change; 8 Mbit/s stayed legible. One frame each; image quality otherwise
-  not measured. The desktop viewer is back on 2 Mbit/s.
+  not measured.
 - Correction: the 2026-12-06 note below ("the infra script now asks for
-  800 px at 15 fps") is outdated; since 2026-12-07 `obelisk-bot screen` is
-  full size at 10 fps and 2 Mbit/s.
-- New (infra repo, commits `b84504b`, `1e3d825`): `obelisk-screen` on
-  neptune views and controls the emulator through an ssh tunnel to saturn's
-  adb server at 8 Mbit/s; see AUTOPLAY.md "Remote viewing". Verified:
-  launched twice from neptune and streamed; saturn's adb server (up since
-  2026-11-13) and the bot stayed connected. Window appearance on neptune's
-  display not yet confirmed by the owner.
+  800 px at 15 fps") is outdated; from 2026-12-07 `obelisk-bot screen` was
+  full size at 10 fps and 2 Mbit/s (8 Mbit/s since today, below).
+- New (infra repo, commits `b84504b`, `1e3d825`, `ef634f7`, `ae778fe`):
+  `obelisk-screen` on neptune views and controls the emulator through an ssh
+  tunnel to saturn's adb server at 8 Mbit/s; on saturn it uses the local adb
+  server. `ae778fe` binds the tunnel to 127.0.0.1: the first version listened
+  on all interfaces (neptune's ssh config has GatewayPorts yes for saturn),
+  so saturn's adb server was reachable from the LAN through neptune while a
+  window was open. See AUTOPLAY.md "Remote viewing". Verified: streams from
+  neptune and on saturn; lsof shows the forwards on 127.0.0.1 only; saturn's
+  adb server (up since 2026-11-13) and the bot stayed connected. The owner
+  reports the neptune view looks better.
+- 8 Mbit/s everywhere (owner, after seeing the neptune view): infra `3dfacc4`
+  sets `obelisk-bot screen` to `--video-bit-rate=8M`;
+  `tools/ws-scrcpy/local-settings.patch` sets every ws-scrcpy player's
+  default bitrate to 8388608 (was 2097152). Saturn's ws-scrcpy checkout
+  matches the patch (`git apply -R --check`), `dist` rebuilt (all player
+  defaults 8388608 in the bundle), service restarted, 200 on
+  127.0.0.1:8000; old dist in `/tmp/ws-scrcpy-dist.bak-20261209`.
+  `obelisk-bot screen` verified streaming at 8M; ws-scrcpy not yet watched
+  in a browser (saved browser settings still override the defaults).
 
 ### Exp Bomb ahead of the Transmuter; BOMB_EXCESS 1500
 
