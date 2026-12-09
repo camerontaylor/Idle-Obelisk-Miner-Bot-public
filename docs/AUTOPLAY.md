@@ -168,6 +168,9 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   Plenty / Transmuter; on World 2 floors Plenty whenever it has 300
   charges (owner 20:35). If the row is not found 3 passes in a row the gate
   opens (`[ECON] Exp Gain row not found`).
+- **Exp Gain rush** (workflow `exp_gain_rush`, every 120 s): from floor 49
+  (Sandcasium) until Exp Gain reaches the target it calls `craft_and_buy`,
+  so the bars are crafted and bought within minutes (owner 21:45).
 - **Buy All passes** (`BUY_ALL_PASSES`, 0 = no limit; owner 21:15: 2):
   after that many Buy All passes on World 2 floors in a run, `craft_and_buy`
   goes back to the pickaxe + Exp Gain branch. Gold is read before and after

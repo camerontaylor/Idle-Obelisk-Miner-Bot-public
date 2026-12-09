@@ -183,6 +183,16 @@ def exp_gain_pending():
     return target() > 0 and in_world2() and not exp_gain_ready()
 
 
+EXP_GAIN_FIRST_FLOOR = 49   # Sandcasium drops on 49 (80 %) and 50 (50 %)
+
+
+def exp_gain_rush():
+    """Owner 2026-12-09 21:45: Exp Gain drives the run's speed, so from the
+    first Sandcasium floor until the target, Craft + Buy runs every couple
+    of minutes (workflow exp_gain_rush)."""
+    return exp_gain_pending() and deepest_floor() >= EXP_GAIN_FIRST_FLOOR
+
+
 def buy_all_limit():
     try:
         return max(0, int(getattr(s, "BUY_ALL_PASSES", 0) or 0))

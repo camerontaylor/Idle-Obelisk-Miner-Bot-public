@@ -212,6 +212,25 @@ WORKFLOWS = {
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
     },
+    'exp_gain_rush': {
+        'description': 'From floor 49 (Sandcasium) until Experience Gain reaches EXP_GAIN_TARGET, run Craft + Buy every 2 minutes (owner 2026-12-09: Exp Gain drives the run speed)',
+        'enabled_default': True,
+        'inactive': False,
+        'interval_s': 120,
+        'interval_variance_pct': 0,
+        'log_level': None,
+        'log_level_busy': None,
+        'log_level_step': None,
+        'name': 'Exp Gain rush',
+        'order': 6,
+        'steps': [
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'Exp Gain below target and a Sandcasium floor reached (features/econ.exp_gain_rush)',
+             'branches': [{'condition': {'kind': 'exp_gain_rush'}, 'steps': [
+                 {'type': 'call_workflow', 'target': 'craft_and_buy'},
+             ]}]},
+        ],
+    },
     'contracts_buy': {
         'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them',
         'enabled_default': True,

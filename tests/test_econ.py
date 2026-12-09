@@ -127,6 +127,20 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
+    def test_exp_gain_rush_from_the_sandcasium_floors(self):
+        # owner 2026-12-09 21:45: Craft + Buy every 2 min from floor 49 until the target
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
+            floors._max_floor = 47
+            self.assertFalse(econ.exp_gain_rush())
+            floors._max_floor = 49
+            self.assertTrue(econ.exp_gain_rush())
+            econ.note_exp_gain(24)
+            self.assertFalse(econ.exp_gain_rush())
+        from config.config_workflows import WORKFLOWS as W
+        wf = W["exp_gain_rush"]
+        self.assertEqual(wf["interval_s"], 120)
+        self.assertEqual(wf["steps"][0]["branches"][0]["steps"][0]["target"], "craft_and_buy")
+
     def test_buy_all_passes_limit(self):
         # owner 2026-12-09 21:15: "Set the buy all to 2 passes" (World 2 passes only)
         with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True):

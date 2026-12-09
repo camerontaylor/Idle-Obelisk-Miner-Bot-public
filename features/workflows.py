@@ -2199,6 +2199,13 @@ def _cond_exp_gain_pending(cond, kind, ctx):
     return econ.exp_gain_pending(), False
 
 
+@condition("exp_gain_rush")
+def _cond_exp_gain_rush(cond, kind, ctx):
+    # Owner 2026-12-09 21:45: Exp Gain pending and Sandcasium floors reached.
+    from features import econ
+    return econ.exp_gain_rush(), False
+
+
 @condition("buy_all_spent")
 def _cond_buy_all_spent(cond, kind, ctx):
     # settings BUY_ALL_PASSES (owner 2026-12-09 21:15): World 2 Buy All passes used up.

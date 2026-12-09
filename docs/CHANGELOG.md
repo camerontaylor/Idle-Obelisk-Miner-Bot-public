@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-09
 
+### Exp Gain rush: Craft + Buy every 2 min from floor 49 to the target; unreadable level box (owner)
+
+- Owner 21:45: "Increasing the frequency of the check to buy exp upgrade
+  seems practical now that it drives run speed." New workflow
+  `exp_gain_rush` (120 s): while `econ.exp_gain_rush()` (Exp Gain below
+  EXP_GAIN_TARGET and the run reached floor 49, the first Sandcasium floor)
+  it calls `craft_and_buy` (sell, Craft All for the bars, pickaxe + Exp
+  Gain). `craft_and_buy` keeps its own 300 s interval.
+- fd093fd: 21:38 the Exp Gain level box read nothing after 18 buy taps (the
+  level never reached econ, so the gate stayed shut). Fallbacks: a looser
+  glyph score (0.6, the cap must still read), then the previous level + 1
+  after a lit Buy tap; an unreadable box at the start of a visit counts as a
+  miss (gate opens after 3). The frame goes to `temp/exp_gain_unread.png`
+  for a new digit template.
+- Verified: test_econ (rush condition, workflow wiring), test_autoplay,
+  test_config_safety, test_workflow_engine, test_workflow_safety,
+  test_verified_taps; definitions load. Live unverified at commit time.
+
 ### Prestige buffer: from level 162, prestige when the Exp Bomb is out; 170 max (owner)
 
 - Owner 21:40: almost all XP comes at the end with Exp Gain and the Exp Bomb;
