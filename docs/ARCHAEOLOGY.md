@@ -237,6 +237,30 @@ Flat Damage +2 level 5 lets Str 8 reach the 57 breakpoint, freeing a point
 (+5% rare). 8/6/8/8 and 8/6/15/1 tie on rare; the first gives more XP, the
 second more commons.
 
+### How Reliable the Simulations Are (measured 2026-12-09)
+
+`variance.py`: 20 independent batches of 5,000 runs per build.
+
+| Build | Rare/min | Batch sd (5k runs) | One real day |
+| --- | --- | --- | --- |
+| 9/6/9/6 | 0.04516 | 0.4% | 65.1 +- 0.7 rare |
+| 8/6/8/8 | 0.04736 | 0.3% | 68.2 +- 0.7 rare |
+| 8/6/15/1 | 0.04752 | 0.3% | 68.4 +- 0.8 rare |
+
+- Sampling noise is small: a 20,000-run figure is within about 0.2%. The 5%
+  gap between 9/6/9/6 and 8/6/8/8 is about 25 standard errors (real); the
+  0.3% gap between the two top builds is a tie.
+- The search's first pass (60 runs per build, about 3-4% noise) can misorder
+  builds on the flat top plateau, but those are all within about 1% of each
+  other, and the top 40 were re-run with 3,000 runs.
+- A real day (about 620 runs) varies by only about 1% in rare fragments. The
+  large randomness is the idol pick (Minos 5 at 130-285 rare, 10th-90th
+  percentile).
+- Not measured: model error. The engine reproduces the stats panel, but block
+  spawns, mods, abilities and crosshairs (manual taps are not modelled) are
+  the optimizer author's reconstruction. Check it by comparing the predicted
+  ~68 rare/day with the real count over 24 hours.
+
 ### Fragment Upgrades (simulated 2026-12-08)
 
 Packages priced from the in-game next-level costs (x1.2 per level), 28 points
