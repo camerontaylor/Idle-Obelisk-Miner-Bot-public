@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Buff zone: first Chaos Totem used live; multiplication confirmed
+
+- 2026-12-11 00:26:25 Bomb Recharge buff seen; 00:26:29 one Chaos Totem used
+  (held 130 -> 129, active), bag read correct after 85c9413. Bomb charges per
+  20 s about x2.2 against the 10x buff alone, so the buffs multiply (details in
+  DEVELOPMENT_NOTES "Chaos Totem multiplies").
+
 ### Item bag: 3-digit counts misread (Chaos Totem 130 read as 0)
 
 - Problem (owner 2026-12-10 23:20): the first live Bomb Recharge reaction read

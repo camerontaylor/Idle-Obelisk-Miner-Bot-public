@@ -402,6 +402,17 @@ permanent features that cannot be had otherwise preferred over buying time
 - `contracts_buy` buys only the first ("unlock") level of Pickaxe Damage per Contract; levels 2-3 would add +221% each at 221 contracts.
 - Stats export capture: `~/scratch/ledger/srv/paste.py` (127.0.0.1:8999 textarea that posts on paste) + `adb reverse tcp:8999 tcp:8999`, Chrome on the emulator via `am start -a android.intent.action.VIEW -d http://localhost:8999 com.android.chrome`, tap the box, `input keyevent 279`. The Stats tile is at (166,1195); Export is at (124,1064) after scrolling the list to the bottom (two taps).
 
+### Chaos Totem multiplies the Elixir 10x Bomb Recharge (verified 2026-12-11)
+
+- Bomb charges gained in 20 s, read by the `buff_totem` workflow (bomb panel
+  counts, `[BUFFZONE]` lines). Elixir 10x alone (2026-12-10 23:15, totem not
+  used): gem +22, cherry +22, battery +20, d20 +18, exp +45, chain +87. Elixir
+  10x plus one Chaos Totem (2026-12-11 00:26, used 4 s after the buff showed):
+  gem +48, cherry +46, battery +46, d20 +40, exp +96, chain +185, so x2.1-2.3
+  for every bomb: the totem's 2x multiplies the Elixir's 10x (about 20x), it
+  does not add (10x + 2x would be x1.1). One run each, measured with auto-fire
+  on, so the counts are net of firing.
+
 ### Plat Strat readiness (2026-12-10 ~21:25, saturn, read-only menu visit with the bot paused)
 
 - Gems 1165. Skill-Tree: **25 skill points**, 24 skill bits. "Who's Asking For All These Bars?" shows cost 32. "This Is Gonna Take A While.." and "Three's A Crowd" show an empty cost box (prerequisites not met). Tons Of Damage, Ctrl+F 'Stars', Saving For A Rainy Day, I'm Running Out Of Creative Names, Block Bonker and Avada Keda- are not owned (dark frames; owned nodes have gold frames).
