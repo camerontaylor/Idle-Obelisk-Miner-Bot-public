@@ -14,6 +14,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Buff zone detector built (watchers on the star stream, Chaos Totem reaction, fast star buff edges)
 
+- Live 2026-12-10 22:35 (b9a36f3). Star buff start parked on a star floor 7 s
+  and 31 s after the buff appeared (22:43, 22:56); the end was caught at once
+  (23:05, 537 s buff). 23:10: Bomb Recharge template cut from a read-only
+  screencap (`images/workflows/hud/bomb_recharge_buff_tpl.png`, Elixir 10x row,
+  0:57 left); scores on 579 frames: the buff 0.85 (dimmed under a menu) to
+  0.999, everything else <= 0.38; threshold 0.75. Fixtures
+  `tests/data/hud/bomb_recharge_buff_{active,absent}.png`. The Chaos Totem
+  reaction is active from this commit. The capture watcher stops in act mode
+  now that the template exists.
+
 - Owner decisions 2026-12-10 (docs/BUFF_ZONE_DETECTOR.md, last section): use
   exactly one Chaos Totem on any Bomb Recharge buff (Elixir 10x, lootbug),
   with ITEMS_ENABLED off and past the item throttle; start and finish star

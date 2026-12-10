@@ -41,7 +41,7 @@ from core.vision import IMG_DIR, find_template
 
 RECHARGE_TPL = "workflows/hud/bomb_recharge_buff_tpl.png"   # missing until cut from a real frame
 RECHARGE_ROI = (0, 500, 150, 1000)
-RECHARGE_THR = 0.85
+RECHARGE_THR = 0.75   # real frames 2026-12-10: buff 0.85 (dimmed under a menu) to 0.999, other HUD frames <= 0.38
 TOTEM_WORKFLOW = "buff_totem"
 FLOOR_WORKFLOW = "floor_manager"
 
@@ -192,8 +192,11 @@ def star_buff_start_detect(img, gray=None, now=None):
         return None
     if edge == "fall":
         lasted = now - _zone["rise_ts"] if _zone["rise_ts"] else 0.0
-        _log(f"star buff ended after {lasted:.0f}s; zodiac box "
-             f"{'was seen' if _zone['box_seen'] else 'never seen'}")
+        if _zone["rise_ts"]:
+            _log(f"star buff ended after {lasted:.0f}s; zodiac box "
+                 f"{'was seen' if _zone['box_seen'] else 'never seen'}")
+        else:
+            _log("star buff ended (it was already running when tracking started)")
         try:
             from features import metrics
             metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)

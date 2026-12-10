@@ -309,5 +309,20 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual(getattr(s, "BUFF_ZONE_MODE"), "act")
 
 
+class RechargeTemplateTests(unittest.TestCase):
+    """Real frames 2026-12-10 22:58 on saturn: the 10x Bomb Recharge row (Elixir,
+    0:57 left) and the same column a minute later without it (2x Exp, star)."""
+
+    def test_template_exists_and_matches_the_buff_row(self):
+        self.assertTrue(os.path.exists(os.path.join(buff_zone.IMG_DIR, buff_zone.RECHARGE_TPL)))
+        gray = cv2.cvtColor(frame("bomb_recharge_buff_active.png"), cv2.COLOR_BGR2GRAY)
+        self.assertTrue(buff_zone.recharge_visible(gray))
+
+    def test_template_ignores_other_buff_rows(self):
+        for name in ("bomb_recharge_buff_absent.png", "star_gen_buff_active.png", "no_star_gen_buff.png"):
+            gray = cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
+            self.assertFalse(buff_zone.recharge_visible(gray), name)
+
+
 if __name__ == "__main__":
     unittest.main()
