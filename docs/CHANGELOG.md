@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Floor mode "pets": short runs for Happy-Bot and the Dwarf quest (owner)
+
+- Owner 17:20: "a new variant strategy ... to optimise levelling dwarf quest
+  and happy-bot pet by building upgrades and levels in W2 and L100+ ... a
+  faster cycle. And perhaps an additional purchase of upgrades prior to
+  prestige. Otherwise it uses the progression mode."
+- Game facts (wiki Pets, read 2026-12-10, unverified in game): any level-up at
+  level 100+ may level Happy-Bot (its quest wants level-ups at 225+, out of
+  reach); the Dwarf quest counts "Buy a World 2+ Base Upgrade" (350 quest XP
+  for rank 1; the account was at 337 on 2026-12-08).
+- Measured (temp/metrics.csv, 12 runs 2026-12-09/10): level 100 at ~5-6 min,
+  120 at ~10, 130 at ~18, 140 at ~34, 150 at ~38, 160 at ~48, 180 at ~176;
+  floor 48 at ~30 min. Level-ups at 100+ per minute (1.5 min prestige
+  overhead): 1.7 at a prestige at 120, 1.5 at 130, 1.3 at 150, 1.2 at 160-162.
+  A run ending before ~35 min never reaches World 2 rows (the Dwarf quest), so
+  the default is 150.
+- Change: `FLOOR_PRIORITY` choice `pets` (floors exactly as `progression`,
+  `floors.active_priority()` resolves it). In that mode the prestige check uses
+  the new setting `PETS_PRESTIGE_LEVEL` (default 150, live, on the Run
+  settings card; 0 = the usual target) with no `PRESTIGE_MAX_LEVEL` Exp
+  buffer; `econ.buy_all_spent()` ignores `BUY_ALL_PASSES` (the Exp Gain gate
+  stays); the `prestige` workflow runs Craft All + Buy All before its Sell All
+  (condition `pets_mode`, every tap optional, gold logged as
+  `gold_spent_prestige_buy`).
+- Verified: tests test_autoplay (pets prestige level, mode map), test_econ (no
+  Buy All limit, prestige step order and the condition), test_registry,
+  test_config_safety, test_settings_patch_api, test_workflow_engine,
+  test_floor_priority_api, test_veinmorph, test_arbiter, the dashboard JS
+  tests; `load_workflow_definitions()` accepts the prestige workflow.
+  Unverified live: the pre-prestige Craft + Buy taps (same templates as Craft
+  + Buy) and the real cycle length. The local setting is still `progression`.
+
 ### Exp Bomb over the Veinmorpher after Exp Gain; star target "deepest" (owner)
 
 - Owner 16:45: Veinmorpher income outruns its use ("more income than we can

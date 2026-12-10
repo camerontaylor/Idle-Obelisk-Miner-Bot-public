@@ -158,6 +158,32 @@ class RunTrackerTest(unittest.TestCase):
             with patch.object(workflows.s, "PRESTIGE_MAX_LEVEL", 0, create=True):
                 self.assertTrue(check(162, 900))       # off: the target alone
 
+    def test_pets_mode_prestiges_at_its_own_level_without_the_buffer(self):
+        """Owner 2026-12-10, FLOOR_PRIORITY pets: a faster cycle at PETS_PRESTIGE_LEVEL;
+        PRESTIGE_TARGET_LEVEL and the PRESTIGE_MAX_LEVEL Exp buffer do not apply."""
+        from features import floors, workflows
+        step = {"type": "prestige_check", "rule": "xp", "min_run_s": 600}
+        snap = {"best_level": 150, "stall_s": 30.0, "run_s": 2300.0}
+
+        def check(level, mode="pets", pets=150):
+            workflows._last_click_template_missed = False
+            with patch.object(run_tracker, "snapshot", return_value=dict(snap, best_level=level)), \
+                    patch.object(workflows, "_exp_stock", return_value=900), \
+                    patch.object(floors.s, "FLOOR_PRIORITY", mode, create=True), \
+                    patch.object(workflows.s, "PETS_PRESTIGE_LEVEL", pets, create=True):
+                workflows._step_prestige_check(step, {})
+            return not workflows._last_click_template_missed
+
+        with patch.object(workflows, "_log_step"), patch.object(workflows, "_note_hit"), \
+                patch.object(workflows, "_saved_target_enabled", return_value=""), \
+                patch.object(workflows.s, "PRESTIGE_TARGET_LEVEL", 162, create=True), \
+                patch.object(workflows.s, "PRESTIGE_MAX_LEVEL", 185, create=True):
+            self.assertFalse(check(149))                       # below the pets level
+            self.assertTrue(check(150))                        # due, 900 Exp charges or not
+            self.assertFalse(check(150, mode="progression"))   # other modes: 162, then the buffer
+            self.assertFalse(check(170, pets=0))               # 0: the usual target + buffer
+            self.assertTrue(check(185, pets=0))
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
@@ -1760,7 +1786,7 @@ class StarFloorModeTest(unittest.TestCase):
         from features import floors, workflows
         seen = []
         for value, mode in (("contracts", "buff_only"), ("stars", "always"), ("leveling", "off"),
-                            ("progression", "after_world1"), ("bogus", "buff_only")):
+                            ("progression", "after_world1"), ("pets", "after_world1"), ("bogus", "buff_only")):
             with mock.patch.object(floors.s, "FLOOR_PRIORITY", value, create=True), \
                     mock.patch.object(floors, "manage_star_floor",
                                       side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \

@@ -172,6 +172,35 @@ class EconStateTest(unittest.TestCase):
             self.assertTrue(econ.buy_all_spent())
         econ.reset_after_prestige()
 
+    def test_pets_mode_has_no_buy_all_limit(self):
+        # owner 2026-12-10, FLOOR_PRIORITY pets: every World 2 row feeds the Dwarf quest
+        with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True), \
+                mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 60, create=True), \
+                mock.patch.object(s, "FLOOR_PRIORITY", "pets", create=True):
+            floors._max_floor = 60
+            econ.note_buy_all()
+            econ.note_buy_all()
+            self.assertFalse(econ.buy_all_spent())
+            with mock.patch.object(s, "FLOOR_PRIORITY", "progression", create=True):
+                self.assertTrue(econ.buy_all_spent())
+        econ.reset_after_prestige()
+
+    def test_prestige_buys_upgrades_first_in_pets_mode_only(self):
+        steps = cw.WORKFLOWS["prestige"]["steps"]
+        kinds = [st.get("note", "") for st in steps]
+        pets = next(i for i, st in enumerate(steps) if st.get("type") == "if"
+                    and st["branches"][0]["condition"] == {"kind": "pets_mode"})
+        sell = kinds.index("Sell tile")
+        self.assertLess(pets, sell)
+        inner = steps[pets]["branches"][0]["steps"]
+        self.assertEqual([st.get("label") for st in inner if st.get("type") == "read_metrics"],
+                         ["before_prestige_buy", "after_prestige_buy"])
+        self.assertTrue(all(st.get("optional") for st in inner if st.get("type") == "click_template"))
+        for mode, want in (("pets", True), ("progression", False)):
+            with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
+                self.assertEqual(workflows._cond_pets_mode({}, "pets_mode", None), (want, False))
+                self.assertEqual(floors.active_priority(), "progression")
+
     def test_buy_all_spend_metrics(self):
         from features import metrics, workflows
         recorded = {}

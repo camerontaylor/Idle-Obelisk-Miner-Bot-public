@@ -175,8 +175,18 @@ SETTINGS = (
                  'stars: always follow star floors; leveling: floor Auto climbs (no star floors, no contract jumps); '
                  'progression: climb to the climb floor, then follow star floors; '
                  'veinmorph: stars while the Veinmorpher Bomb is in excess (BOMB_EXCESS), else contracts '
-                 '(delving floors with Deep Delve)',
-            choices=("contracts", "stars", "leveling", "progression", "veinmorph")),
+                 '(delving floors with Deep Delve); '
+                 'pets: progression floors with short runs for the Happy-Bot pet (level-ups at 100+) and the '
+                 'Dwarf quest (World 2 upgrade buys): prestige at PETS_PRESTIGE_LEVEL, Buy All without the '
+                 'BUY_ALL_PASSES limit and once more right before the prestige',
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets")),
+    # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
+    # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
+    # into a run; level 150 is reached at ~38 min (temp/metrics.csv, the 12 runs of 2026-12-09/10).
+    Setting("PETS_PRESTIGE_LEVEL", "floors", 150, "int",
+            hint='FLOOR_PRIORITY pets: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without a '
+                 'level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL as in the other modes',
+            min=0, max=999),
     # Owner 2026-12-08: prestige at a level picked offline (tools/prestige_target.py: the hold
     # floor's XP rate with/without Exp, Exp supply, arrival time), so interruptions do not move it.
     Setting("PRESTIGE_TARGET_LEVEL", "floors", 0, "int",
@@ -304,7 +314,7 @@ LIVE_KEYS = frozenset({
     "BOMB_EXCESS", "BOMB_EXCESS_RANGE", "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
     "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
-    "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "CRAFT_BUY_UPGRADES",
+    "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
@@ -319,6 +329,7 @@ QUICK = (
     ("STAR_PREFER_ZONE", "Star zone"),
     ("PRESTIGE_TARGET_LEVEL", "Prestige at level"),
     ("PRESTIGE_MAX_LEVEL", "Prestige at the latest"),
+    ("PETS_PRESTIGE_LEVEL", "Pets mode prestige"),
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("STAR_MAX_FLOOR", "Deepest star floor"),
     ("BUY_ALL_PASSES", "Buy All passes"),

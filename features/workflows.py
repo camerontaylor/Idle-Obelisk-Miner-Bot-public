@@ -1095,15 +1095,23 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     global _last_click_template_missed
     from features import run_tracker
     min_level, min_run = int(_opt("min_level", 50)), _opt("min_run_s", 600.0)
+    from features import floors
     target = int(getattr(s, "PRESTIGE_TARGET_LEVEL", 0) or 0)
+    top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
+    source = "PRESTIGE_TARGET_LEVEL"
+    pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0) if floors.pets_mode() else 0
+    if pets:
+        # Owner 2026-12-10, floor mode pets: a faster cycle (more level-ups at
+        # 100+ for Happy-Bot, more cheap World 2 rows for the Dwarf quest), no
+        # Exp buffer.
+        target, top, source = pets, 0, "PETS_PRESTIGE_LEVEL, floor mode pets"
     if target:
         # Owner 2026-12-08: a level picked offline; the run's interruptions
         # (manual play, star watching, bomb toggling) do not move it.
         snap = run_tracker.snapshot()
         best, stall = snap["best_level"], snap["stall_s"]
         due = best >= target and (snap["run_s"] or 0) >= min_run
-        why = f"target level {target} (PRESTIGE_TARGET_LEVEL): level {best}"
-        top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
+        why = f"target level {target} ({source}): level {best}"
         if due and top > target:
             # Owner 2026-12-09 21:40: between the target and PRESTIGE_MAX_LEVEL keep
             # levelling while the Exp Bomb has charges (the hold's XP rate drops ~7x
@@ -2226,6 +2234,13 @@ def _cond_contract_follow(cond, kind, ctx):
 @condition("prestige_transmuter_on")
 def _cond_prestige_transmuter(cond, kind, ctx):
     return bool(getattr(s, "PRESTIGE_TRANSMUTER", False)), False
+
+
+@condition("pets_mode")
+def _cond_pets_mode(cond, kind, ctx):
+    # settings FLOOR_PRIORITY "pets" (owner 2026-12-10): Buy All once more before the prestige.
+    from features import floors
+    return floors.pets_mode(), False
 
 
 @condition("delve_on")

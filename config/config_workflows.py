@@ -445,7 +445,7 @@ WORKFLOWS = {
         ],
     },
     'prestige': {
-        'description': 'Sell All, gold -> drone points (Drones, Max, Exchange), then the Prestige page: scroll to the top, Prestige + Confirm, buy every affordable PP upgrade; floor Auto on at the end (owner 2026-12-09)',
+        'description': 'Floor mode pets only: Craft All + Buy All first. Sell All, gold -> drone points (Drones, Max, Exchange), then the Prestige page: scroll to the top, Prestige + Confirm, buy every affordable PP upgrade; floor Auto on at the end (owner 2026-12-09)',
         'enabled_default': False,
         'inactive': True,
         'interval_s': 60,
@@ -467,6 +467,35 @@ WORKFLOWS = {
              'note': 'settings PRESTIGE_TRANSMUTER (owner 2026-12-09): the Transmuter on auto-fire before prestiging (bars for the early contracts)',
              'branches': [{'condition': {'kind': 'prestige_transmuter_on'}, 'steps': [
                  dict(_AUTOFIRE_STEP, bomb='transmuter', note='Transmuter on auto-fire'),
+             ]}]},
+            # owner 2026-12-10, floor mode pets: the upgrades reset with the prestige, so
+            # craft the run's ore and buy every affordable row first (World 2 rows level
+            # the Dwarf pet quest). Ignores EXP_GAIN_TARGET and BUY_ALL_PASSES; optional
+            # steps, a miss never blocks the prestige.
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings FLOOR_PRIORITY pets (owner 2026-12-10): Craft All + Buy All before the Sell All',
+             'branches': [{'condition': {'kind': 'pets_mode'}, 'steps': [
+                 dict(_menu_open('open the main menu', 'menu/this_prestige/craft_tpl', [10, 769, 890, 1400],
+                                 retries=5, timeout_s=3.0), optional=True),
+                 {'type': 'click_template', 'note': 'Craft tile', 'template': 'menu/this_prestige/craft_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+                 {'type': 'click_template', 'note': 'Craft All: first tap arms (orange), second crafts',
+                  'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
+                 dict(_menu_open('back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
+                                 retries=3, timeout_s=3.0), optional=True),
+                 {'type': 'click_template', 'note': 'Upgrades tile', 'template': 'menu/this_prestige/upgrades_tpl',
+                  'roi': [10, 769, 890, 1400], 'threshold': 0.9, 'optional': True, 'sleep_after': 1.0},
+                 {'type': 'read_metrics', 'note': 'HUD gold before the last Buy All (metrics)', 'kind': 'gold',
+                  'label': 'before_prestige_buy'},
+                 {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
+                  'template': 'menu/this_prestige/upgrades/buy_all_tpl', 'roi': [600, 1395, 880, 1470],
+                  'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'optional': True, 'sleep_after': 0.8},
+                 {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
+                 {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_prestige_buy)',
+                  'kind': 'gold', 'label': 'after_prestige_buy'},
+                 {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
+                  'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.8},
              ]}]},
             _menu_open('open the main menu', 'menu/this_prestige/sell_tpl', [10, 769, 890, 1400],
                        retries=5, timeout_s=3.0),

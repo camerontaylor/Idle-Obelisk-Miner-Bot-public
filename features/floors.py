@@ -139,15 +139,26 @@ WORLD1_LAST = 42
 # step's internal mode for each setting value.
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
-                        "leveling": "off", "veinmorph": None}
+                        "leveling": "off", "veinmorph": None, "pets": "after_world1"}
 _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
 def floor_priority():
     """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling |
-    veinmorph (the setting as chosen; active_priority() resolves veinmorph)."""
+    veinmorph | pets (the setting as chosen; active_priority() resolves
+    veinmorph and pets)."""
     value = str(getattr(s, "FLOOR_PRIORITY", "contracts")).strip().lower()
     return value if value in FLOOR_PRIORITY_MODES else "contracts"
+
+
+def pets_mode():
+    """Owner 2026-12-10, FLOOR_PRIORITY "pets": progression floors with short
+    runs that level the Happy-Bot pet (any level-up at level 100+ may level
+    it) and the Dwarf pet quest (World 2+ base upgrade buys): the prestige at
+    PETS_PRESTIGE_LEVEL (features/workflows._prestige_check_xp), Buy All
+    without the BUY_ALL_PASSES limit (features/econ.buy_all_spent) and once
+    more before the prestige (workflow prestige, condition pets_mode)."""
+    return floor_priority() == "pets"
 
 
 def active_priority(log=None):
@@ -158,6 +169,8 @@ def active_priority(log=None):
     An unread count keeps the last choice."""
     global _vein_stars
     mode = floor_priority()
+    if mode == "pets":
+        return "progression"    # pets differs only in the prestige and the upgrade buys
     if mode != "veinmorph":
         return mode
     ex, ex_range = excess()

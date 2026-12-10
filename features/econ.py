@@ -224,9 +224,10 @@ def buy_all_spent():
     later ores (54-60) never got bought; the last pass now waits for the hold
     floor (floors.climb_floor(), STAR_CHASE_FROM_FLOOR), where every World 2
     row up to it has its bars."""
+    from features import floors
     limit = buy_all_limit()
-    if limit <= 0 or not in_world2():
-        return False
+    if limit <= 0 or not in_world2() or floors.pets_mode():
+        return False    # floor mode pets (owner 2026-12-10): every World 2 row bought feeds the Dwarf quest
     done = buy_all_passes()
     if done >= limit:
         return True
