@@ -270,6 +270,12 @@ SETTINGS = (
                  'destruct floor, whenever nothing else needs the game; a resource bomb replaces Mega / '
                  'Infinity there while its stock lasts',
             choices=("off", "on")),
+    # Owner 2026-12-10: holds on the slow floors from 55 up to the floor-60 hold.
+    Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
+            hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
+                 'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
+                 'blocks while Grainbow hunts',
+            min=0, max=1000),
     Setting("MINE_HOLDS_MS", "floors", 500, "int",
             hint='length of one hold; another feature waits at most this long for the screen',
             unit="ms", min=100, max=2000),

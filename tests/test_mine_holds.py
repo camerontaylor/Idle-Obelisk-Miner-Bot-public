@@ -57,6 +57,20 @@ class BlockedTest(unittest.TestCase):
         self.assertLess(wait, 0.5)
         self.assertEqual(logs, ["[MINE_HOLDS] holding the mine field"])
 
+    def test_min_floor_holds_from_55(self):
+        """Owner 2026-12-10: MINE_HOLDS_MIN_FLOOR 55 holds on 55-60 (inside the
+        Grainbow range and above the destruct floor) unless Grainbow hunts."""
+        with _Env(), mock.patch.object(mh.s, "MINE_HOLDS_MIN_FLOOR", 55, create=True), \
+                mock.patch.object(mh.s, "BOMB_GRAINBOW_MAX_FLOOR", 60, create=True), \
+                mock.patch.object(mh.s, "BOMB_DESTRUCT_FLOOR", 60, create=True), \
+                mock.patch("features.floors.grainbow_hunting", return_value=False) as hunting:
+            self.assertEqual(mh.blocked(55), "")
+            self.assertEqual(mh.blocked(60), "")
+            self.assertEqual(mh.blocked(54), "floor 54 above MINE_HOLDS_MIN_FLOOR 55")
+            hunting.return_value = True
+            self.assertIn("while Grainbow hunts", mh.blocked(58))
+            self.assertEqual(mh.blocked(61), "")
+
     def test_off_by_default(self):
         with _Env(MINE_HOLDS="off"):
             _w, sent, logs, _ = _run()

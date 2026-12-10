@@ -600,6 +600,9 @@ are also a different colour now."
     its row text buy nothing; the bottom X closes it).
   - Positions since 2026-12-10: (420, 590) and (440, 1025) (mine holds and
     Grainbow clean-up holds); before: (450, 480) / (450, 820).
+  - Floors: since 2026-12-10 12:45 the mine holds run from floor 55
+    (`MINE_HOLDS_MIN_FLOOR`) up to the floor-60 hold; before they started at
+    61 (past BOMB_GRAINBOW_MAX_FLOOR 60 and from BOMB_DESTRUCT_FLOOR 60).
 - Owner strategy 2026-12-04: "get gud" - buy expensive upgrades where they
   are cheap to farm; Grainbow only on cheap floors (deep Grainbow is not
   practical: auto-fire cannot stop in time). Deferred idea (may be needed to

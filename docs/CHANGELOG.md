@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Hold floor 60 again; mine holds from floor 55 (owner)
+
+- Owner 12:40: floors past 60 are visibly slow now that the bomb damage
+  (Mega / Infinity) is off, so 60 is the maximum again; the click mining must
+  run on the floors above 54.
+- Local settings (saturn `config/user_settings.json`, floors; backup
+  `temp/user_settings.bak-20261210-hold60`): `STAR_CHASE_FROM_FLOOR` 1000 -> 60
+  (prestige runs hold floor 60 again), new `MINE_HOLDS_MIN_FLOOR` 55.
+- Change: setting `MINE_HOLDS_MIN_FLOOR` (floors, default 0 = old rule: past
+  the Grainbow range and from the destruct floor, which meant 61+ here). When
+  set, mine holds run from that floor on; the Grainbow range blocks only while
+  Grainbow hunts.
+- Verified: `tests.test_mine_holds` (new `test_min_floor_holds_from_55`),
+  `test_registry`, `test_config_safety`; live check in the commit's follow-up
+  log lines (`[MINE_HOLDS] holding the mine field` on floors 55-60).
+
 ### Mine holds aimed at the rocks (owner)
 
 - Problem: owner 12:00: the manual mine holds looked misaligned. Measured

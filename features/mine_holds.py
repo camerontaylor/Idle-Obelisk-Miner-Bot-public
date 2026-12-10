@@ -8,7 +8,9 @@ in the background:
 
   - only on floors past the Grainbow range (BOMB_GRAINBOW_MAX_FLOOR) and from
     the destruct floor (BOMB_DESTRUCT_FLOOR), where the Megabomb strategy
-    applies; never with an unknown floor;
+    applies, or (MINE_HOLDS_MIN_FLOOR > 0, owner 2026-12-10) from that floor,
+    the Grainbow range then only while Grainbow hunts; never with an unknown
+    floor;
   - never while the action lock is held or a workflow waits for it, while
     "Pause after current" is set, or while any frame shows a rainbow floor
     (a tap would end a drone pause);
@@ -78,6 +80,16 @@ def blocked(floor=None):
         return "floor unknown"
     floor = int(floor)
     grainbow_max = int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
+    lowest = int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)
+    if lowest > 0:
+        # Owner 2026-12-10: holds from this floor on (55: the slow floors up to the
+        # floor-60 hold); the Grainbow range only matters while Grainbow hunts.
+        if floor < lowest:
+            return f"floor {floor} above MINE_HOLDS_MIN_FLOOR {lowest}"
+        from features import floors
+        if floor <= grainbow_max and floors.grainbow_hunting(floor):
+            return f"floor {floor} in the Grainbow range (<= {grainbow_max}) while Grainbow hunts"
+        return busy()
     if floor <= grainbow_max:
         return f"floor {floor} in the Grainbow range (<= {grainbow_max})"
     destruct = int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
