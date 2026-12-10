@@ -59,7 +59,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [External Resources](https://shminer.miraheze.org/wiki/External_Resources) (read 2026-12-08 via the MediaWiki API) -> [Obelisk Ledger](https://idle-obelisk-ledger.vercel.app/) (damage calculator and Obelisk fight calc, v2.2.61) | Pickaxe damage from a stats export plus config (artifact levels, cards owned, challenges and contracts done, Alex card, Founders, worlds), per-menu current and max, active items (Rock Cake +30%, Primal Meat +100%, Hamburger (3 + 0.12 x workshop level) x, doubled by the Golden Hamburger tribute; Hamburger gated at Obelisk 37), armour check and fights needed. Used for the 2026-12-08 "no-prestige max damage" estimate below. Driven headless with playwright-core from `~/scratch/ledger/pw/scen.js` on saturn. |
 | [Guides/Gem Spending Guide](https://shminer.miraheze.org/wiki/Guides/Gem_Spending_Guide) (rev 34786, 2026-12-07, WIP), [Pets](https://shminer.miraheze.org/wiki/Pets) (34723), [Skins](https://shminer.miraheze.org/wiki/Skins) (34119), [Skill-Tree](https://shminer.miraheze.org/wiki/Skill-Tree) (34190), [Cards](https://shminer.miraheze.org/wiki/Cards) (34730), [Store](https://shminer.miraheze.org/wiki/Store) (34189) (read 2026-12-08 via the MediaWiki API by a research agent) | Gem priorities for Obelisk 30-36 (gild all statues, Crab quest skin "the only relevant quest", Elixir drone card, Tons of Damage chain, Plat Strat ~32.5k) and card gild gem prices (ore/bar 50-230+, bomb 100-400, drone 1000, pet 750+, misc 1500). Wrong for this game version (seen in game 2026-12-08): skins do have gem prices in Pets -> Skins, and the Prestige/Stonks misc cards do not exist (Stonks is a skill-tree node). Used for "Gem spending state" below. |
 | [IoM Arch Optimizer](https://github.com/lobogrande/IoM-Arch-Optimizer-Web) (source, commit 7de0f2d, cloned 2026-12-08) | Python combat engine used for the 2026-12-08 build search on the account (ARCHAEOLOGY.md); `public/GameMechanics.md` gave the idol cost formula (verified in game; the wiki formula is wrong) and the random idol pick per tier. |
-| [Pets](https://shminer.miraheze.org/wiki/Pets) (v2.2.61 header; read 2026-12-10 by a fetch agent, the rank tables from its summary) | Happy-Bot: "Any level up at level 100 or greater has the chance to level up Happy-Bot"; quest "Level Up at Level 225+" (rank XP 150, 225, 335, ...; Poly Ore/Star/Vein multis +2% and banked freebies +1 per rank). Dwarf quest "Buy a World 2+ Base Upgrade" (rank XP 350, 630, 1135, ...; PP gain +12%, floor clear requirement -2% per rank). The wiki does not say how a multi-level Buy All counts; owner observation 2026-12-10: it counts fully (every level bought). Used for floor mode `pets` (CHANGELOG 2026-12-10). |
+| [Pets](https://shminer.miraheze.org/wiki/Pets) (v2.2.61 header; read 2026-12-10 by a fetch agent, the rank tables from its summary) | Happy-Bot: "Any level up at level 100 or greater has the chance to level up Happy-Bot"; quest "Level Up at Level 225+" (rank XP 150, 225, 335, ...; Poly Ore/Star/Vein multis +2% and banked freebies +1 per rank). Dwarf quest "Buy a World 2+ Base Upgrade" (rank XP 350, 630, 1135, ...; PP gain +12%, floor clear requirement -2% per rank). The wiki does not say how a multi-level Buy All counts; owner observation 2026-12-10: it counts fully (every level bought). Used for floor mode `pets` (CHANGELOG 2026-12-10). Re-read 2026-12-11 (with [Bombs](https://shminer.miraheze.org/wiki/Bombs), which gives no Exp Bomb XP formula, and [Experience](https://shminer.miraheze.org/wiki/Experience), a redirect to Prestige): Happy-Bot chance table 1/400 ... 1/7600 for levels 2-20, T4 Artifact Cap +1 per level, Unhappy-Bot skin +15 % chance; used for "Happy-Bot level-ups and surplus Exp". |
 | [Sell](https://shminer.miraheze.org/wiki/Sell), [Craft](https://shminer.miraheze.org/wiki/Craft), [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Drones](https://shminer.miraheze.org/wiki/Drones), [Drones/Costs](https://shminer.miraheze.org/wiki/Drones/Costs), [Calculator:DronePoints](https://shminer.miraheze.org/wiki/Calculator:DronePoints), [Contracts](https://shminer.miraheze.org/wiki/Contracts), [Pets](https://shminer.miraheze.org/wiki/Pets), [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-09 via the MediaWiki API) | Gold economy: base sell price and ore per bar of every World 1/2 ore (bars cannot be sold), World 2 upgrade rows (bar + gold, unlock level, cap), upgrade cost formula (base x N to level 10, then x 1.3^(N-10) x N), drone point gold n (c + n/4), suit prices, contracts want World 1 bars until 2500, Dwarf quest bonus (no XP table on the wiki). See "Gold economy and Exp Gain". |
 | [Contracts](https://shminer.miraheze.org/wiki/Contracts) (cost tables), [Construct](https://shminer.miraheze.org/wiki/Construct) (Platinized statue and monument costs), [Craft](https://shminer.miraheze.org/wiki/Craft) (craft chances), [Skill-Tree](https://shminer.miraheze.org/wiki/Skill-Tree) ("Who's Asking For All These Bars?": Obelisk 20, 32 points, Contract Points Earned +2, Triple Contract Point Chance +8%, +1 refund per prestige; "Please Sir Don't Make Me Prestige Again": Obelisk 43, +1 refund per level) (read 2026-12-10 via the MediaWiki API); [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) (World 2 rows: Golden Vein Chance +0.5% x16 at level 115, Rainbow Vein Chance +0.25% x30 at level 195, Bar Output +1% x16 at level 135), [Drones](https://shminer.miraheze.org/wiki/Drones) (Veinseeker fuel: Golden Vein Multi +50% +10% per grade, fuel 2:40 +0:08 per grade, base grade cap 10; grade XP per fuelled second, scaled by game speed), [Veins](https://shminer.miraheze.org/wiki/Veins) (rainbow x20 multiplies the golden multi) | Contract resource build in [CONTRACTS.md](CONTRACTS.md): every row's base cost and scale (cost = base x 1.3^level x `contract_upgrade_cost_reduction` 0.632, checked against the frames to within 1 point; Pickaxe/Bomb Damage Per Contract are linear, 10 + 490n and 100 + 400n), maxing every row costs ~53.5k points against ~8k per long run; the costs "get more expensive per upgrade purchased" (per row). Platinized statues (Obelisk 35): 100k-850k veins + four bar types at 2.5-18e12 + 2500-4500 gems each; World 3 monument 750k Valley/Jungle/Volcano veins + 7500 gems. Craft chances multiply independently (expected 1 + (k-1)p per tier). |
 | [Store](https://shminer.miraheze.org/wiki/Store) (Value Packs, Perks, Founders Bundle, Resource Packs, Gem Packs; version header 2.2.23; read 2026-12-10 via the MediaWiki API), [Founder](https://shminer.miraheze.org/wiki/Founder) (VIP Lounge tiers, supply drops; read 2026-12-10) | Real-money purchase evaluation ("Real-money store evaluation" below): value pack contents and Obelisk requirements, VIP points per pack (Skill Surge 160, Investment 320, others 560), VIP tier thresholds and effects, the codes `MOREVP` / `MOREVPS` / `CHOICEPARALYSIS` (wiki: show 30 value packs; not tried in game). |
@@ -223,6 +223,39 @@ temp/metrics.csv, bot.log), model in `tools/prestige_hold.py`:
   which lasts ~17 min of hold, about level 162-163.
 - Inference: the remaining lever is the arrival time (54 -> 42 min is worth
   ~17 %); gold income was inflated by the owner's Midas drone fuel.
+
+### Happy-Bot level-ups and surplus Exp (analysis 2026-12-11, saturn)
+
+Owner 2026-12-11: the Exp Bomb sits at its cap and pets-mode runs waste it;
+spend surplus charges on short World 1 runs for Happy-Bot, accepting fewer
+prestige points. Model: `tools/happybot_model.py`.
+
+- Wiki Pets (read 2026-12-11): every level-up at level 100+ rolls for a
+  Happy-Bot level; the chance table lists 1/400, 1/800, 1/1200 ... 1/7600 for
+  pet levels 2-20 (1/(400 x (n - 1)); the page does not say whether the value
+  is for reaching or leaving that level). Effect: T4 Artifact Cap +1 per
+  level. The Unhappy-Bot skin (pet level 5, 1800 gems) adds +15 % chance and
+  Contract Upgrade Cap +1. The account had Happy-Bot 3 on 2026-12-10, so
+  levels 4-10 need ~14,000-16,800 level-ups at 100+.
+- Exp cap: the stock read 2573 from 07:24 to 07:37 (metrics `bombs.exp`), and
+  pets runs (prestige 163, ~50 min) end with ~2000 charges left.
+- Pets runs now give ~1.2 level-ups at 100+ per minute (63 per ~51.5 min;
+  `tools/xp_rates.py --runs`, 13 runs 2026-12-10/11). A run to 163 spends
+  ~91 % of its XP from level 100 on levels 150-163, and the Exp Bomb only fires
+  after Exp Gain (floor 49+, `floors.econ_override`).
+- Model result (unverified): fire the Exp Bomb on World 1 floors and hold
+  floor 42, prestige ~130-140 (runs of 9-15 min) gives ~2.3-3.2 level-ups per
+  minute, about 2-2.6x now. Firing from level 120 roughly pays for itself
+  (charges fired <= supply per run); firing from level 100 uses ~1.5-2x the
+  supply, which the surplus pays for a few hours. Pushing the prestige level up
+  with surplus charges lowers the rate (each level costs x1.2).
+- Main unknown: the Exp Bomb multiplier on floors 20-42 (measured 10-30x at
+  35-44 on 2026-12-03, ~40x on floor 42 at 140-149 on 2026-12-10, n = 4; none
+  below 35). It moves the best prestige level between ~130 (10x) and ~140 (30x).
+- Costs: prestige points per hour ~40-50 % of now (PP x1.084 per level); no
+  World 2 bars, so the Dwarf quest (World 2 base upgrades) stops.
+- Needs a code change: in pets mode `PETS_PRESTIGE_LEVEL` alone would not fire
+  any Exp (the Exp Gain gate never opens before floor 49).
 
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
 

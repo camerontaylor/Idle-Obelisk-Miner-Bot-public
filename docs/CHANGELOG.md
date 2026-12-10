@@ -10,6 +10,19 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-11
+
+### Analysis: surplus Exp for Happy-Bot level-ups (no behavior change)
+
+- Owner: Exp Bomb at its cap in pets runs; spend surplus on short runs for
+  Happy-Bot. Added the offline model `tools/happybot_model.py` and the
+  findings in DEVELOPMENT_NOTES "Happy-Bot level-ups and surplus Exp":
+  short World 1 runs (prestige ~130-140, Exp Bomb from level 100-120, hold
+  floor 42) model at ~2.3-3.2 level-ups at 100+ per minute against ~1.2 now.
+- Verified: the model's no-bomb curve against the measured runs (level 130 at
+  ~18 min); the Exp cap 2573 and run timings from saturn `temp/metrics.csv`.
+  Unverified: the Exp Bomb multiplier on floors below 35; nothing was built.
+
 ## 2026-12-10
 
 ### Buff zone: first Chaos Totem used live; multiplication confirmed
