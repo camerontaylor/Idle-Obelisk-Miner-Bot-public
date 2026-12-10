@@ -12,6 +12,61 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Dashboard redesign: phone first, docked pause, live run settings (owner)
+
+- Problem (owner ~15:40): "Redesign the bot UI. Maximise usability. It should
+  be responsive and simple to manage from a phone." Pause/unpause is the most
+  common action, the Why? section is seldom read, and changing targets, modes
+  or priorities needed a restart. Found on the way: the pause command was a
+  toggle (a double tap undid itself); the Incident viewer card was never
+  closed in the template, so the Recognition inspector and the Notices inbox
+  sat inside it and were hidden while it was collapsed; tooltips (`title`)
+  carried the scan details but cannot be opened on a touch screen; the Why?
+  belief table could make the page 2100 px wide; settings saves wrote every
+  field of the form, so a stale form reverted values changed elsewhere.
+- Change, layout: a top bar with the run state (Running, Pausing…, Paused,
+  Game not running, Offline), level and floor, and five views (Home,
+  Workflows, Log, Settings, More), one at a time on a phone; from 1100 px
+  Home, Workflows and Log are side by side. The pause button is docked at the
+  bottom of every view on phones (top bar on wide screens), sends
+  `automation_pause` / `automation_resume` (new, idempotent; the toggle
+  command stays for scripts), shows a pending state until the bot confirms
+  and "Offline" while disconnected. Status tiles and control buttons merged
+  into a Features list (state, countdown, switch per row). Why?, Morning
+  report, Incident viewer and Recognition inspector moved to More, collapsed;
+  Restart and Save incident moved there too. Tapping a tile or row shows its
+  tooltip as a toast. Controls are at least 40 px high, form fields 16 px on
+  phones (no focus zoom on iOS), safe-area insets are respected, and asset
+  URLs carry a version so an update never runs cached scripts.
+- Change, settings without a restart: `config/registry.py` `LIVE_KEYS` (all
+  `floors`, `bombs` and `arbiter` settings; each is read with `getattr(s, KEY)`
+  at use) and `QUICK` (the Home card "Run settings": floor mode, star zone,
+  prestige target and max level, Exp Gain target, deepest star floor, Buy All
+  passes, bomb excess count, buy upgrades, sell surplus, mine holds). New
+  routes: `POST /api/config/settings/patch` (saves only the posted keys,
+  validates the merged file first, applies live keys to the settings module,
+  reports live and restart keys), `GET /api/config/live`,
+  `GET /api/config/pending`. The Settings form posts only changed fields,
+  marks live fields, shows hints as text, has a search box and lists what is
+  saved but still needs a restart. `STAR_STREAM_MODE` and every hand-written
+  section still need a restart. `/api/floor_priority` and the whole-document
+  `POST /api/config/settings` are unchanged for scripts.
+- Tools: `tools/dashboard_preview.py` (the web app with a replayed state, no
+  bot, no ADB) and `tools/dashboard_shots.mjs` (phone-emulated screenshots).
+- Verified: `node --test tests/*.cjs` (59 pass; new
+  `tests/test_dashboard_shell.cjs`), `tools/run_tests.sh` full suite (1082
+  pass; new `tests/test_settings_patch_api.py`). In the preview with the live
+  state snapshot, at 320, 390, 820 (portrait), 844x390 (landscape), 1280 and
+  1440 px: no view wider than the screen; pause -> pausing -> paused -> resume
+  with one command per double tap; two stepper taps saved once
+  (`PRESTIGE_TARGET_LEVEL` 162 -> 164 in the preview's copy of the settings,
+  module value changed, only that key written); a form save of one live and
+  one restart key reported both correctly and `/api/config/pending` listed
+  the restart key. `pending_restart()` against the real local settings: empty.
+- Unverified: a real phone browser (only Chrome's phone emulation was used);
+  iOS Safari home-screen mode; the README screenshot still shows the old
+  layout.
+
 ### Star buff end seen by a watcher, not only the 30 s floor manager (owner)
 
 - Problem (owner ~14:45): the star floor was left slowly after the star

@@ -12,6 +12,9 @@ function toggleScreenshotLoad(on){
 
 function refreshScreenshot(){
   if(!scrAutoLoad)return;
+  /* no downloads while the card's view is hidden or the tab is in the background */
+  const box=document.getElementById('scr-container');
+  if(document.hidden||(box&&box.offsetParent===null))return;
   const img=document.getElementById('scr-image');
   const ph=document.getElementById('scr-placeholder');
   const newImg=new Image();

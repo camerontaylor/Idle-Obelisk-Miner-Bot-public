@@ -128,8 +128,14 @@ def run():
             detect_floor_feature.trigger_now()
         elif c == "auto_global":
             workflows_feature.toggle_master()
-        elif c == "automation_pause_toggle":
-            state.automation_paused = not state.automation_paused
+        elif c in ("automation_pause_toggle", "automation_pause", "automation_resume"):
+            # The dashboard sends the explicit commands: a toggle sent twice (double tap,
+            # two browsers, a buffered resend after a reconnect) would undo itself.
+            want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"
+            if want == state.automation_paused:
+                bot_log("[PAUSE] already " + ("paused" if want else "running"))
+                return
+            state.automation_paused = want
             bot_log("[PAUSE] " + ("automation paused after the current action"
                                   if state.automation_paused else "automation resumed"))
             if not state.automation_paused:

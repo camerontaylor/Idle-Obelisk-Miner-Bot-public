@@ -125,6 +125,10 @@ test('Notices settings render and save numbers, ROI, paths and startup independe
     renderSettings(settingsData);saveSettings();`,context);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_CHECK_INTERVAL_S/);
   assert.match(container.innerHTML,/multiple masked frame variants/);
-  assert.deepEqual(saved,{notices:{NOTICES_CHECK_INTERVAL_S:2700,NOTICES_INTERVAL_VARIANCE_PCT:15.5,
-    NOTICES_DETECT_ROI:[0,740,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*_frame.png'},startup_defaults:{NOTICES_ENABLED:true}});
+  // Only changed fields are posted (patch): the interval, ROI and glob keep their loaded values.
+  assert.deepEqual(saved,{notices:{NOTICES_INTERVAL_VARIANCE_PCT:15.5},startup_defaults:{NOTICES_ENABLED:true}});
+  inputs[0].value='3000';inputs[2].value='0, 700, 390, 925';inputs[3].value='Notices/*.png';
+  vm.runInContext('saveSettings()',context);
+  assert.deepEqual(saved,{notices:{NOTICES_CHECK_INTERVAL_S:3000,NOTICES_INTERVAL_VARIANCE_PCT:15.5,
+    NOTICES_DETECT_ROI:[0,700,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*.png'},startup_defaults:{NOTICES_ENABLED:true}});
 });

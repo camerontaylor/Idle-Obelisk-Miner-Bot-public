@@ -2,6 +2,7 @@
 """
 /api/config/* endpoints for settings and workflows.
 """
+import threading
 from pathlib import Path
 
 from flask import Blueprint, request, jsonify
@@ -14,6 +15,9 @@ from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 config_bp = Blueprint("config_api", __name__)
+
+# Serialises every read-modify-write of user_settings.json (Flask serves requests on threads).
+_settings_file_lock = threading.Lock()
 
 
 def _push_log(msg):
@@ -260,24 +264,41 @@ def settings_defaults():
     return defaults
 
 
+def _settings_path():
+    return BASE_DIR / "config" / "user_settings.json"
+
+
+def _saved_overrides():
+    """The normalized content of user_settings.json ({} when the file is missing)."""
+    path = _settings_path()
+    return normalize_user_settings(read_json(path)) if path.exists() else {}
+
+
+def _effective(overrides):
+    """What the Settings form shows: settings-module values with `overrides` on top."""
+    result = settings_defaults()
+    for section, vals in overrides.items():
+        if section in result and isinstance(result[section], dict):
+            result[section].update(vals)
+        else:
+            result[section] = vals
+    return result
+
+
+def _same(a, b):
+    """Equal as JSON values (a saved list equals the module's tuple; 165.0 equals 165)."""
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    return a == b
+
+
 @config_bp.route("/api/config/settings", methods=["GET"])
 def settings_get():
     """Return editable settings as JSON."""
     try:
-        override_path = BASE_DIR / "config" / "user_settings.json"
-        if override_path.exists():
-            overrides = normalize_user_settings(read_json(override_path))
-        else:
-            overrides = {}
-
-        result = settings_defaults().copy()
-        for section, vals in overrides.items():
-            if section in result and isinstance(result[section], dict):
-                result[section].update(vals)
-            else:
-                result[section] = vals
-
-        return jsonify(result)
+        return jsonify(_effective(_saved_overrides()))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -290,11 +311,12 @@ def settings_schema():
 
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
-    """Save settings to user_settings.json."""
+    """Replace user_settings.json with the posted document (nothing is applied live;
+    the dashboard form uses /api/config/settings/patch)."""
     try:
         data = normalize_user_settings(request.json)
-        override_path = BASE_DIR / "config" / "user_settings.json"
-        atomic_write_json(override_path, data)
+        with _settings_file_lock:
+            atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
@@ -303,10 +325,100 @@ def settings_save():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-# ============ FLOOR PRIORITY (dashboard mode drop-down) ============
+# ============ PATCH + LIVE SETTINGS ============
+
+def patch_settings(patch):
+    """Merge `patch` ({section: {key: value}}) into user_settings.json and apply the
+    changed live settings (config/registry.py LIVE_KEYS) to the settings module at once.
+
+    Only the posted keys are touched, so a form loaded before another change (a second
+    browser, the Home card, a hand edit of the file) cannot write its stale values back.
+    The merged document is validated as a whole before anything is written or applied.
+    Returns {"live": [{"key", "old", "new"}], "restart": [key, ...]}: what changed.
+    """
+    from config import settings as s
+    if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
+        raise ValueError("settings: expected {section: {key: value}}")
+    with _settings_file_lock:
+        saved = _saved_overrides()
+        before = _effective(saved)
+        merged = {section: dict(vals) for section, vals in saved.items()}
+        for section, vals in patch.items():
+            merged.setdefault(section, {}).update(vals)
+        merged = normalize_user_settings(merged)
+        live, restart = [], []
+        for section, vals in patch.items():
+            for key in vals:
+                if key not in merged.get(section, {}):
+                    continue            # dropped or moved by a migration in normalize_user_settings
+                setting = registry.by_key(key)
+                if setting is not None and setting.section != section:
+                    setting = None
+                if setting is not None and setting.kind == "int":
+                    merged[section][key] = int(merged[section][key])
+                new = merged[section][key]
+                if setting is not None and not setting.restart_required:
+                    old = getattr(s, setting.name, None)
+                    if not _same(old, new):
+                        live.append({"key": key, "old": old, "new": new, "name": setting.name})
+                elif not _same(before.get(section, {}).get(key), new):
+                    restart.append(key)
+        atomic_write_json(_settings_path(), merged)
+        for change in live:
+            setattr(s, change.pop("name"), change["new"])
+    for change in live:
+        _push_log(f"[CONFIG] {change['key']} {change['old']} -> {change['new']} (live, saved)")
+    if restart:
+        _push_log(f"[CONFIG] saved, restart the bot to apply: {', '.join(restart)}")
+    return {"live": live, "restart": restart}
+
+
+@config_bp.route("/api/config/settings/patch", methods=["POST"])
+def settings_patch():
+    """Save only the posted settings; live ones apply at once, the rest after a restart."""
+    try:
+        result = patch_settings(request.get_json(silent=True))
+        apply = ("mixed" if result["live"] and result["restart"] else "live" if result["live"]
+                 else "restart" if result["restart"] else "none")
+        return jsonify({"ok": True, "apply": apply, **result})
+    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+def pending_restart():
+    """Saved settings the running bot does not use yet: keys whose value in
+    user_settings.json differs from the settings module (live keys never do for long)."""
+    saved = _saved_overrides()
+    current = settings_defaults()
+    return [key for section, vals in saved.items() for key, value in vals.items()
+            if key in current.get(section, {}) and not _same(current[section][key], value)]
+
+
+@config_bp.route("/api/config/pending", methods=["GET"])
+def settings_pending():
+    """What a restart would change: {"restart": [key, ...]}."""
+    try:
+        return jsonify({"restart": pending_restart()})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@config_bp.route("/api/config/live", methods=["GET"])
+def settings_live():
+    """Home card "Run settings": the quick fields (registry.QUICK_KEYS) with the values in use."""
+    from config import settings as s
+    try:
+        return jsonify({"fields": registry.quick(s)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ============ FLOOR PRIORITY (kept for scripts; the dashboard uses the patch route) ============
 
 def _floor_priority_setting():
-    return next(x for x in registry.SETTINGS if x.key == "FLOOR_PRIORITY")
+    return registry.by_key("FLOOR_PRIORITY")
 
 
 @config_bp.route("/api/floor_priority", methods=["GET"])
@@ -322,20 +434,13 @@ def floor_priority_set():
     """Set FLOOR_PRIORITY live and save it to user_settings.json (floors section).
     The floor manager reads the setting on every run (features/floors.py
     floor_priority), so no restart is needed."""
-    from config import settings as s
     try:
         body = request.get_json(silent=True) or {}
         mode = str(body.get("mode", "")).strip().lower()
         choices = _floor_priority_setting().choices
         if mode not in choices:
             return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
-        path = BASE_DIR / "config" / "user_settings.json"
-        data = normalize_user_settings(read_json(path)) if path.exists() else {}
-        old = (data.get("floors") or {}).get("FLOOR_PRIORITY", getattr(s, "FLOOR_PRIORITY", None))
-        data.setdefault("floors", {})["FLOOR_PRIORITY"] = mode
-        atomic_write_json(path, normalize_user_settings(data))
-        s.FLOOR_PRIORITY = mode
-        _push_log(f"[CONFIG] floor priority {old} -> {mode} (live, saved)")
+        patch_settings({"floors": {"FLOOR_PRIORITY": mode}})
         return jsonify({"ok": True, "mode": mode, "apply": "live"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
         return jsonify({"ok": False, "error": str(e)}), 400

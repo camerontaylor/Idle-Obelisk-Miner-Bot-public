@@ -666,6 +666,28 @@ Pitfalls:
 - Offline scripts that call Smart Craft readers with the real settings must disable `_debug_dump` (`sc._debug_dump = lambda *a, **k: None`); otherwise they write into `temp/smart_craft_debug/` and rotate the real dumps out (happened 2026-11-24 13:13).
 - Workflow matching is grayscale; a step cannot tell a green toggle from a red one (a 1x/5x button matched both states at 0.95+).
 
+## Dashboard work (verification method)
+
+- Preview without the bot: `python tools/dashboard_preview.py --from http://127.0.0.1:6001`
+  copies `/api/state` and `/api/logs` once (read-only) and serves this
+  checkout's dashboard on port 6099 with that state. Commands only edit the
+  snapshot (pause takes 4 s of "Pausing..."), settings are saved to a temporary
+  copy, live settings change only the preview process. Templates reload on
+  each request.
+- Phone screenshots: `node tools/dashboard_shots.mjs <dir> '<steps>'` (Chrome
+  DevTools protocol, no packages). Pitfall (2026-12-10): headless Chrome's
+  `--window-size` has a 500 px minimum on macOS, so `--screenshot` at 390 px
+  crops a 500 px layout and shows overflow that does not exist. A step can
+  print `document.documentElement.scrollWidth` per view; it must equal the
+  viewport width. A URL that differs only in its hash does not reload the page.
+- Pitfall: Flask's `jsonify` sorts keys, so `/api/config/settings` is in
+  alphabetical order; the form restores the registry order itself.
+- Pitfall: test objects created inside `vm.runInContext` fail
+  `assert.deepEqual` against outer objects (different prototypes); compare a
+  JSON round trip.
+- Never test controls on the live dashboard (port 6001): the pause button, the
+  switches and Run settings act on the running bot at once.
+
 ## Adding a setting
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
@@ -685,6 +707,14 @@ Migrated sections: `bombs` (`BOMB_*`) and `arbiter` (`ARBITER_AUTOFIRE`).
      (`dashboard-settings.js`: label, note, hint, unit, select for choices).
 3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
    validation and API dicts for a migrated section.
+3a. Live or restart (2026-12-10): a row needs a restart unless its key is in
+   `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
+   function (the dashboard then applies it at once through
+   `/api/config/settings/patch`); a value read at import time or once when a
+   worker starts (as `STAR_STREAM_MODE` in `star_catcher.start`) must stay out.
+   `tests/test_settings_patch_api.py` fails on a module-level read of a live
+   key. For the Home card "Run settings" add `(key, label)` to `QUICK` (live
+   keys only).
 4. Check with `tests/test_registry.py`. Its golden file
    `tests/golden/bombs_section.json` was captured from the hand-written code
    before the migration and proves identical validation messages, API defaults

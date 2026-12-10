@@ -38,10 +38,11 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
 | `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry (experiment, `bombs` and `arbiter` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. |
+| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings". |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow it, legacy then the shadow. See DEVELOPMENT_NOTES.md "Arbiter experiment". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
-| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without an apparent frontend build step. The workflow editor comprises six scripts loaded together. |
+| `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
+| `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
 
 **Data flow:** Browser -> HTTP/Socket.IO command -> `command_queue` ->
 `bot_app.py` -> feature control. Feature -> screenshot/image detection ->
@@ -457,6 +458,55 @@ Upgrades/Contracts and Rainbow Floor Bombs. The inspected local
 `user_workflows.json` also contains a Stargazing Collector. Definitions document
 the available flow, not its current reliability in the game.
 
+## Dashboard Layout and Live Settings
+
+Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
+action, "Why?" is seldom read, targets/modes/priorities without a restart).
+
+- **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
+  bar with the run state, level, floor and five view tabs; one view at a time
+  below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
+  from 1100 px Home, Workflows and Log are a three-column grid and their tabs
+  collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
+  Views: **Home** (status tiles, Run settings, Features, Game screen),
+  **Workflows** (Watchers, Workflows, Reload), **Log**, **Settings** (settings
+  form with search, workflow editor), **More** (Notices, Statistics, Morning
+  report, Why?, Incident viewer, Recognition inspector, Restart bot, Save
+  incident). Touch screens have no hover: tapping an element marked
+  `data-tip` shows its `title` texts as a toast.
+- **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
+  `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
+  in the top bar on wide screens (`#btn-pause-top`). States: running (Pause),
+  pausing (an action still holds the lock), paused (Resume), offline. It sends
+  `automation_pause` / `automation_resume`, never the toggle, and ignores taps
+  until the pushed state confirms the change (6 s limit, then a toast).
+- **Features**: one row per feature with value, countdown and a switch
+  (`#btn-*`, class `switch`; `setBtn` sets on/off and `aria-checked`). A
+  switch ignores taps for 1.5 s after one, because feature commands are toggles.
+- **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
+  `QUICK` settings with the value in use. Selects and switches apply on
+  change, steppers 0.7 s after the last tap, through
+  `POST /api/config/settings/patch`; a failed save restores the control. The
+  card refreshes every 30 s unless a number is being edited.
+- **Settings form** (`dashboard-settings.js`): sections with live fields first,
+  registry sections in registry order, a `live` badge per field, hints as a
+  second line (tap to expand), search. Save posts only the fields changed
+  since the form was loaded to the patch route and reports what was applied
+  and what needs a restart; `GET /api/config/pending` feeds the "saved but not
+  applied yet" note with its Restart button. Opening the view reloads an
+  untouched form.
+- **Live settings**: every `floors`, `bombs` and `arbiter` key is read with
+  `getattr(s, KEY)` at use, so setting the module attribute is enough.
+  `STAR_STREAM_MODE` is not live (`star_catcher.start` picks the worker once).
+  Hand-written sections are not live: several are copied into `app_state` or
+  read once when a worker starts.
+
+Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
+`tests/test_dashboard_status.cjs` (run state, pause, switches),
+`tests/test_dashboard_editors.cjs` (patch save, live badges),
+`tests/test_settings_patch_api.py` (patch, live, pending routes; live keys are
+never read at import time).
+
 ## Dashboard Scan Countdowns
 
 The Freebie, Lootbug, Founders, Level and Notices status tiles use a fixed,
@@ -567,7 +617,8 @@ rationale is not documented:
   lock and takes it only when a lootbug is visible, waiting up to
   `LOOTBUG_LOCK_WAIT_S` (listed in `state.workflows_waiting`, so Smart Craft
   yields) and re-detecting on a fresh frame after a wait.
-- Global pause ("Pause after current", command `automation_pause_toggle`,
+- Global pause ("Pause after current", commands `automation_pause` and
+  `automation_resume` from the dashboard, `automation_pause_toggle` for scripts;
   runtime flag `state.automation_paused`, not persisted): every feature checks
   the flag right before it takes `state.ingame_action_lock` for new work and
   takes its postpone path instead (Workflows: the scheduler starts nothing and
@@ -798,8 +849,8 @@ These observations are not failure reports reproduced in the running bot:
 | Statistics tracking/card and screenshot visibility startup options are applied by the override loader and bot startup. | General settings still require restart; level startup enablement has one canonical field with legacy migration. |
 
 Other details: many current ROIs target **900 x 1600**; automatic adaptation to
-arbitrary resolutions is not implemented. The WebUI explicitly distinguishes settings
-restart from safe workflow reload. Dependencies are mostly unpinned. Frequent
+arbitrary resolutions is not implemented. The WebUI explicitly distinguishes live
+settings, settings that need a restart, and safe workflow reload. Dependencies are mostly unpinned. Frequent
 exception suppression makes troubleshooting harder.
 
 ## Guidance for Future Development and Verification

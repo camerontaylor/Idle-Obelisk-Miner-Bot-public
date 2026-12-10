@@ -1,5 +1,5 @@
 /* ============================================================
-   dashboard-core.js — Socket, state, helpers, tabs
+   dashboard-core.js — Socket, state, views, helpers, tabs
    ============================================================ */
 
 // Connect only after all dashboard modules have registered their handlers.
@@ -8,19 +8,12 @@ const socket = io({autoConnect:false,reconnection:true,reconnectionDelay:1000});
 let botState = {};
 let connected = false;
 
-/* Safari HTTPS-Only detection: if we can't connect after 4s, show hint */
-let _safariHintTimer = setTimeout(()=>{
-  const hint = document.getElementById('safari-hint');
-  if(hint && !connected) hint.style.display = '';
-}, 4000);
-
 function updateConnectionStatus(isConnected){
   connected=isConnected;
-  if(isConnected) clearTimeout(_safariHintTimer);
-  const hint = document.getElementById('safari-hint');
-  if(hint && isConnected) hint.style.display = 'none';
   document.getElementById('conn-dot').classList.toggle('on',isConnected);
   document.getElementById('conn-text').textContent=isConnected?'connected':'disconnected';
+  // The pause button and the run state must not look usable while offline.
+  if(!isConnected && typeof updateRunState==='function') updateRunState(botState);
 }
 socket.on('connect',()=>updateConnectionStatus(true));
 socket.on('disconnect',()=>updateConnectionStatus(false));
@@ -29,8 +22,39 @@ socket.on('toast',(d)=>{if(d&&d.msg)showToast(d.msg,!!d.error);});
 
 function cmd(c){socket.emit('command',{cmd:c})}
 
+/* ============ VIEWS ============
+   One view at a time on phones (tabs in the top bar); from 1100 px the
+   stylesheet shows Home, Workflows and Log together. The choice is kept in
+   localStorage and in the URL hash, so a home-screen bookmark opens on it. */
+const VIEWS=['home','workflows','log','settings','more'];
+const VIEW_STORAGE_KEY='obeliskbot_view';
+const viewListeners=[];
+function onViewChange(fn){viewListeners.push(fn);}
+function currentView(){return (document.body&&document.body.dataset.view)||'home';}
+function showView(view,options){
+  if(!VIEWS.includes(view)) view='home';
+  const changed=currentView()!==view;
+  document.body.dataset.view=view;
+  document.querySelectorAll('#tabs .tab').forEach(tab=>tab.setAttribute('aria-selected',tab.dataset.view===view?'true':'false'));
+  try{localStorage.setItem(VIEW_STORAGE_KEY,view);}catch(e){}
+  if(!(options&&options.keepHash)){
+    try{history.replaceState(null,'','#'+view);}catch(e){}
+  }
+  if(changed) window.scrollTo(0,0);
+  if(view==='log'){const panel=document.getElementById('log-panel');if(panel) panel.scrollTop=panel.scrollHeight;}
+  viewListeners.forEach(fn=>{try{fn(view);}catch(e){}});
+}
+function initViews(){
+  let view=(location.hash||'').slice(1);
+  if(!VIEWS.includes(view)){
+    try{view=localStorage.getItem(VIEW_STORAGE_KEY);}catch(e){view=null;}
+  }
+  showView(view||'home',{keepHash:true});
+  window.addEventListener('hashchange',()=>showView((location.hash||'').slice(1),{keepHash:true}));
+}
+
 /* ============ COLLAPSE CARDS ============ */
-const CARD_STORAGE_KEY = 'obeliskbot_card_states';
+const CARD_STORAGE_KEY = 'obeliskbot_card_states_v2';
 const cardStates = {};
 
 function loadCardStates() {
@@ -46,8 +70,6 @@ function loadCardStates() {
           body.classList.toggle('collapsed', collapsed);
           tog.textContent = collapsed ? '+' : '−';
         }
-        const card = document.getElementById('card-'+id);
-        if(card && collapsed) card.classList.add('log-collapsed');
       }
     }
   } catch(e) { /* localStorage not available or corrupted – ignore */ }
@@ -65,14 +87,26 @@ function toggleCard(id) {
   tog.textContent = collapsed ? '+' : '−';
   cardStates[id] = collapsed;
   saveCardStates();
-  // sync collapsed class on card element (used by log-filter hide)
-  const card = document.getElementById('card-'+id);
-  if(card) card.classList.toggle('log-collapsed', collapsed);
-  /* Adjust sidebar width when Configuration opens or closes. */
-  if(id==='config'){
-    var grid=document.querySelector('.grid-main');
-    if(grid) grid.classList.toggle('config-open',!collapsed);
-  }
+}
+
+/* Touch screens have no hover: tapping a status tile or row shows its tooltip.
+   Feature switches send toggle commands and the new state arrives about a second
+   later, so a switch ignores further taps for that long (a double tap would undo itself). */
+function initTips(){
+  document.addEventListener('click',event=>{
+    const toggle=event.target.closest&&event.target.closest('.feat .switch');
+    if(toggle){toggle.disabled=true;setTimeout(()=>{toggle.disabled=false;},1500);}
+  });
+  document.addEventListener('click',event=>{
+    const host=event.target.closest&&event.target.closest('[data-tip]');
+    if(!host) return;
+    /* its own tooltip and those inside it (value, countdown), else the enclosing row's */
+    const texts=[host,...host.querySelectorAll('[title]')].map(el=>el.title).filter(Boolean);
+    const outer=host.parentElement&&host.parentElement.closest('[title]');
+    if(!texts.length&&outer) texts.push(outer.title);
+    else if(outer&&outer.title&&!host.title) texts.unshift(outer.title);
+    if(texts.length) showToast([...new Set(texts)].join('\n'),false,{kind:'info',ms:7000});
+  });
 }
 
 /* Restore card states on page load */
@@ -83,9 +117,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';
     var vt=document.getElementById('gs-vis-toggles');if(vt)vt.style.display='none';
   }
-  /* Restore the wider sidebar when Configuration starts open. */
-  var grid=document.querySelector('.grid-main');
-  if(grid && !cardStates['config']) grid.classList.add('config-open');
+  if(document.body&&typeof window!=='undefined'){initViews();initTips();}
   socket.connect();
 });
 
@@ -94,16 +126,24 @@ socket.on('bot_state', (data) => {
   // Live state also repairs a stale badge if a connect notification was missed.
   updateConnectionStatus(true);
   botState = data;
+  if(typeof updateRunState==='function') updateRunState(data);
   if (!data.started) return;
   updateStatus(data);
   updateButtons(data);
   updateWorkflows(data);
   if(typeof updateGemStatsCard==='function') updateGemStatsCard(data);
-  /* Hide/show sidebar cards based on startup_defaults visibility flags */
+  /* Hide/show cards based on startup_defaults visibility flags */
   var gsCard = document.getElementById('card-gem-stats');
   if(gsCard) gsCard.style.display = data.gem_statistics_enabled === false ? 'none' : '';
   var scrCard = document.getElementById('card-screenshot');
   if(scrCard) scrCard.style.display = data.screenshot_visible === false ? 'none' : '';
+  /* Unread notices on the More tab */
+  var badge = document.getElementById('tab-notices'), count = document.getElementById('notices-count');
+  if(badge && count){
+    var unread = parseInt(count.textContent, 10) || 0;
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.hidden = unread === 0;
+  }
 });
 
 /* ============ TABS ============ */
@@ -128,7 +168,13 @@ function switchTab(tab,btnEl){
 }
 
 /* ============ HELPERS ============ */
-function fmtSec(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60);const sec=s%60;return`${m}m${String(sec).padStart(2,'0')}s`}
+function fmtSec(s){
+  s=Math.max(0,Math.round(s));
+  const two=n=>String(n).padStart(2,'0');
+  if(s>=86400)return`${Math.floor(s/86400)}d${two(Math.floor(s/3600)%24)}h`;
+  if(s>=3600)return`${Math.floor(s/3600)}h${two(Math.floor(s/60)%60)}m`;
+  return`${Math.floor(s/60)}m${two(s%60)}s`;
+}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 // HTML encoding alone cannot protect a JavaScript string inside an event attribute.
 function jsArg(value){return esc(JSON.stringify(String(value)))}
@@ -153,4 +199,14 @@ function saveIncident(){
   }).catch(e=>showToast('Incident error: '+e,true));
 }
 
-function showToast(msg,isErr){const el=document.createElement('div');el.style.cssText=`position:fixed;bottom:20px;right:20px;padding:10px 18px;border-radius:8px;font-family:var(--font);font-size:.8rem;z-index:9999;color:#fff;background:${isErr?'var(--red)':'var(--green)'};box-shadow:0 4px 20px rgba(0,0,0,.4);animation:slideIn .2s ease-out`;el.textContent=msg;document.body.appendChild(el);setTimeout(()=>el.remove(),3500)}
+/* Toasts stack above the pause dock; a tap dismisses one. options: {kind:'info', ms} */
+function showToast(msg,isErr,options){
+  const host=document.getElementById('toasts')||document.body;
+  const el=document.createElement('div');
+  el.className='toast'+(isErr?' err':(options&&options.kind==='info'?' info':''));
+  el.textContent=msg;
+  el.addEventListener('click',()=>el.remove());
+  while(host.children.length>2&&host.id==='toasts') host.firstChild.remove();
+  host.appendChild(el);
+  setTimeout(()=>el.remove(),(options&&options.ms)||(isErr?6000:3500));
+}

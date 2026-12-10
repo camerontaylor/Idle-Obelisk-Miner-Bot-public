@@ -2,169 +2,216 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0e12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="IOM Bot">
 <title>IOM:Bot &#x2014; WebUI</title>
 <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">&#x26CF;</text></svg>'>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js" integrity="sha384-2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="/static/css/dashboard.css">
+<link rel="stylesheet" href="/static/css/dashboard.css?v={{ v }}">
 </head>
-<body>
-<div class="app">
+<body data-view="home">
 
-<header>
-  <a href="/" class="header-logo-link">
-    <img src="/static/images/header-web.png" alt="IOM-Bot:WebUI" class="header-logo">
-  </a>
-  <div style="display:flex;align-items:center;gap:8px">
-    <button class="conn-badge" id="btn-incident" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/" style="cursor:pointer;color:var(--yellow)">Save incident</button>
-    <button class="conn-badge" id="btn-restart" onclick="restartBot()" title="Restart Bot Process" style="cursor:pointer;color:var(--green)">Restart</button>
-    <div class="conn-badge"><div class="conn-dot" id="conn-dot"></div><span id="conn-text">connecting&#x2026;</span></div>
+<!-- TOP BAR: run state, level and floor, view tabs; on wide screens also the pause button -->
+<header class="topbar">
+  <a href="/" class="brand"><img src="/static/images/header-web.png" alt="IOM-Bot:WebUI" class="brand-logo"></a>
+  <div class="run-state" id="run-state" data-state="offline" role="status">
+    <span class="run-dot" id="status-dot"></span><span id="run-state-text">Connecting&#x2026;</span>
   </div>
+  <div class="top-chips">
+    <span class="chip" title="Detected in-game level">Lv <b id="top-level">&#x2014;</b></span>
+    <span class="chip" title="Tracked floor">Floor <b id="top-floor">&#x2014;</b></span>
+  </div>
+  <div class="conn-badge" title="Connection to the bot"><div class="conn-dot" id="conn-dot"></div><span id="conn-text">connecting&#x2026;</span></div>
+  <button class="pause-btn pause-top" id="btn-pause-top" type="button" data-state="offline" onclick="pauseTap()">
+    <span class="pause-label">Offline</span><span class="pause-sub"></span>
+  </button>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard views">
+    <button class="tab" type="button" role="tab" data-view="home" onclick="showView('home')">Home</button>
+    <button class="tab" type="button" role="tab" data-view="workflows" onclick="showView('workflows')">Workflows</button>
+    <button class="tab" type="button" role="tab" data-view="log" onclick="showView('log')">Log</button>
+    <button class="tab" type="button" role="tab" data-view="settings" onclick="showView('settings')">Settings</button>
+    <button class="tab" type="button" role="tab" data-view="more" onclick="showView('more')">More<span class="tab-badge" id="tab-notices" hidden></span></button>
+  </nav>
 </header>
 
-<div class="grid-main">
-<div class="col-main">
+<main class="app">
 
-  <!-- BOT STATUS -->
+<!-- ============ HOME ============ -->
+<section class="view view-home" data-view="home">
+
+  <!-- STATUS -->
   <div class="card" id="card-status">
-    <div class="card-hdr" onclick="toggleCard('status')">
-      <div class="card-title"><div class="dot" id="status-dot" style="background:var(--text-dim)"></div> Bot Status</div>
-      <span class="card-toggle" id="tog-status">&#x2212;</span>
+    <div class="hero">
+      <div class="hero-title" id="hero-title">Connecting&#x2026;</div>
+      <div class="hero-sub" id="hero-sub">Waiting for the bot</div>
     </div>
-    <div class="card-body" id="body-status">
-      <div class="status-grid">
-        <div class="stat"><div class="stat-label">Game</div><div class="stat-value" id="s-game">&#x2014;</div><div class="stat-sub" id="s-action-lock"></div></div>
-        <div class="stat"><div class="stat-label">Freebie-Gems</div><div class="stat-value accent" id="s-gem-val">0<span class="ico">&#x1F48E;</span></div><div class="stat-sub" id="s-gem-next"></div></div>
-        <div class="stat"><div class="stat-label">Lootbug</div><div class="stat-value" id="s-lootbug-val">&#x2014;</div><div class="stat-sub" id="s-lootbug-next"></div></div>
-        <div class="stat" id="s-stars"><div class="stat-label">&#x2B50; Stars</div><div class="stat-value" id="s-stars-val">&#x2014;</div><div class="stat-sub" id="s-stars-next"></div></div>
-        <div class="stat"><div class="stat-label">FOUNDERS BUNDLE</div><div class="stat-value" id="s-founders-val">&#x2014;</div><div class="stat-sub" id="s-founders-next"></div></div>
-        <div class="stat" title="Detected in-game level (images/level/digit_*_tpl.png)"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
-        <div class="stat" id="s-floor" title="Tracked floor: Floor Select reads, floor taps, prestiges, and a colour match of the mine between them (features/detect_floor.py)"><div class="stat-label">Floor</div><div class="stat-value" id="s-floor-val">&#x2014;</div><div class="stat-sub" id="s-floor-next"></div></div>
-        <div class="stat" id="s-smart-craft"><div class="stat-label">&#x2692;&#xFE0F; Smart Craft</div><div class="stat-value" id="s-smart-craft-val">&#x2014;</div><div class="stat-sub" id="s-smart-craft-next"></div></div>
-        <div class="stat" id="s-emulator"><div class="stat-label">&#x1F5A5;&#xFE0F; Emulator</div><div class="stat-value" id="s-emulator-val">&#x2014;</div><div class="stat-sub" id="s-emulator-next"></div></div>
-        <div class="stat" title="Unacknowledged saved notices"><div class="stat-label">&#x1F4E5; NOTICES</div><div class="stat-value" id="s-notices-val">&#x2014;</div><div class="stat-sub" id="s-notices-next"></div></div>
+    <div class="status-grid">
+      <div class="stat" data-tip><div class="stat-label">Game</div><div class="stat-value" id="s-game">&#x2014;</div><div class="stat-sub" id="s-action-lock"></div></div>
+      <div class="stat" data-tip title="Detected in-game level (images/level/digit_*_tpl.png)"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
+      <div class="stat" data-tip id="s-floor" title="Tracked floor: Floor Select reads, floor taps, prestiges, and a colour match of the mine between them (features/detect_floor.py)"><div class="stat-label">Floor</div><div class="stat-value" id="s-floor-val">&#x2014;</div><div class="stat-sub" id="s-floor-next"></div></div>
+      <div class="stat" data-tip id="s-emulator"><div class="stat-label">Emulator</div><div class="stat-value" id="s-emulator-val">&#x2014;</div><div class="stat-sub" id="s-emulator-next"></div></div>
+    </div>
+  </div>
+
+  <!-- RUN SETTINGS: targets, modes and priorities, applied live (dashboard-run.js) -->
+  <div class="card" id="card-run">
+    <div class="card-hdr" onclick="toggleCard('run')">
+      <div class="card-title">Run settings <span class="why-sub">applied at once, no restart</span></div>
+      <span class="card-toggle" id="tog-run">&#x2212;</span>
+    </div>
+    <div class="card-body" id="body-run">
+      <div id="run-rows"><div class="scr-placeholder">Loading&#x2026;</div></div>
+    </div>
+  </div>
+
+  <!-- FEATURES: state and switch per feature -->
+  <div class="card" id="card-features">
+    <div class="card-hdr static"><div class="card-title">Features</div></div>
+    <div class="feat-list">
+      <div class="feat">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Workflows</span><span class="stat-value" id="s-wf-val">&#x2014;</span></div>
+          
+        </div>
+        <button class="switch" id="btn-auto" type="button" role="switch" onclick="cmd('auto_global')" title="Workflow scheduler: off stops all scheduled workflows and blocks manual runs">Workflows</button>
+      </div>
+      <div class="feat">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Freebies</span><span class="stat-value" id="s-gem-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-gem-next"></div>
+        </div>
+        <button class="switch" id="btn-freebies" type="button" role="switch" onclick="cmd('freebies_toggle')" title="Auto-claim freebies">Freebies</button>
+      </div>
+      <div class="feat">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Lootbug</span><span class="stat-value" id="s-lootbug-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-lootbug-next"></div>
+        </div>
+        <button class="switch" id="btn-lootbug" type="button" role="switch" onclick="cmd('lootbug_toggle')" title="Auto-click the in-game Lootbug">Lootbug</button>
+      </div>
+      <div class="feat" id="s-stars">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Stars</span><span class="stat-value" id="s-stars-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-stars-next"></div>
+        </div>
+        <button class="switch" id="btn-stars" type="button" role="switch" onclick="cmd('star_catcher_toggle')" title="Tap moving zodiac stars on the mine (no action lock; runs beside workflows)">Stars</button>
+      </div>
+      <div class="feat">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Founders Bundle</span><span class="stat-value" id="s-founders-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-founders-next"></div>
+        </div>
+        <button class="switch" id="btn-founders" type="button" role="switch" onclick="cmd('founders_toggle')" title="Auto-claim Founders Bundle lootboxes">Founders Bundle</button>
+      </div>
+      <div class="feat" id="s-smart-craft">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Smart Craft</span><span class="stat-value" id="s-smart-craft-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-smart-craft-next"></div>
+        </div>
+        <button class="switch" id="btn-smart-craft" type="button" role="switch" onclick="cmd('smart_craft_toggle')" title="Craft the bars that buyable upgrades still need, then buy those upgrades">Smart Craft</button>
+      </div>
+      <div class="feat">
+        <div class="feat-info" data-tip>
+          <div class="feat-line"><span class="feat-name">Notices</span><span class="stat-value" id="s-notices-val">&#x2014;</span></div>
+          <div class="stat-sub" id="s-notices-next"></div>
+        </div>
+        <button class="switch" id="btn-notices" type="button" role="switch" onclick="cmd('notices_toggle')" title="Save and dismiss game notices">Notices</button>
       </div>
     </div>
   </div>
 
-  <!-- CONTROLS -->
-  <div class="card" id="card-controls">
-    <div class="card-hdr" onclick="toggleCard('controls')">
-      <div class="card-title">&#x2699;&#xFE0F; Controls</div>
-      <span class="card-toggle" id="tog-controls">&#x2212;</span>
+  <!-- LAST SCREENSHOT -->
+  <div class="card" id="card-screenshot">
+    <div class="card-hdr" onclick="toggleCard('screenshot')">
+      <div class="card-title">Game screen</div>
+      <span class="card-toggle" id="tog-screenshot">+</span>
     </div>
-    <div class="card-body" id="body-controls">
-      <div class="ctrl-bar">
-        <button class="btn" id="btn-auto" onclick="cmd('auto_global')">&#x26A1; Workflows</button>
-        <button class="btn" id="btn-freebies" onclick="cmd('freebies_toggle')" title="Auto-claim freebies">&#x1F381; Freebies</button>
-        <button class="btn" id="btn-lootbug" onclick="cmd('lootbug_toggle')" title="Auto-click in-game Lootbug">&#x1F41B; Lootbug</button>
-        <button class="btn" id="btn-stars" onclick="cmd('star_catcher_toggle')" title="Tap moving zodiac stars on the mine (no action lock; runs beside workflows)">&#x2B50; Stars</button>
-        <button class="btn" id="btn-founders" onclick="cmd('founders_toggle')" title="Auto-claim Founders Bundle lootboxes">&#x1F4E6; FOUNDERS BUNDLE</button>
-        <button class="btn" id="btn-smart-craft" onclick="cmd('smart_craft_toggle')" title="Craft the bars that buyable upgrades still need, then buy those upgrades">&#x2692;&#xFE0F; Smart Craft</button>
-        <button class="btn" id="btn-notices" onclick="cmd('notices_toggle')" title="Save and dismiss game notices">&#x1F4E5; Notices</button>
-        <label class="btn" id="floor-priority-box" title="Floor priority (setting FLOOR_PRIORITY), applied at once and saved">&#x1F3AF; Mode
-          <select id="floor-priority" onchange="setFloorPriority(this.value)" style="margin-left:4px"></select></label>
-        <button class="btn" id="btn-pause" onclick="cmd('automation_pause_toggle')" title="Let the running automation finish, then start nothing new (workflows, Smart Craft, Lootbug, Freebies, Founders, Notices, Stars) until Resume. Not kept across restarts.">&#x23F8;&#xFE0F; Pause after current</button>
-        <div class="ctrl-spacer"></div>
-        <button class="btn primary" onclick="cmd('reload_cfg')">&#x1F504; Reload</button>
+    <div class="card-body collapsed" id="body-screenshot">
+      <div class="scr-toggle">
+        <input type="checkbox" id="scr-auto-load" onchange="toggleScreenshotLoad(this.checked)">
+        <label for="scr-auto-load">Show the newest screenshot (uses bandwidth when not on the local network)</label>
       </div>
+      <div id="scr-container">
+        <div class="scr-placeholder" id="scr-placeholder">Tick the box to view the latest screenshot</div>
+        <img class="scr-img" id="scr-image" style="display:none" onclick="refreshScreenshot()" title="Tap to refresh" alt="Latest game screenshot">
+      </div>
+      <div class="card-note">Newest matching .png from <code>./temp/</code>; no new capture is taken. Configure in Settings &rarr; screenshot_viewer.</div>
     </div>
   </div>
+
+</section>
+
+<!-- ============ WORKFLOWS ============ -->
+<section class="view view-workflows" data-view="workflows">
 
   <!-- WATCHERS: check-first workflows shown as a schedule (no countdown) -->
   <div class="card" id="card-watch" style="display:none">
-    <div class="card-hdr" onclick="toggleCard('watch')">
-      <div class="card-title">&#x1F441;&#xFE0F; Watchers</div>
-      <span class="card-toggle" id="tog-watch">&#x2212;</span>
-    </div>
+    <div class="card-hdr static"><div class="card-title">Watchers</div></div>
     <div class="card-body" id="body-watch">
       <div id="watch-rows"></div>
     </div>
   </div>
 
-  <!-- WHY? Arbiter experiment (shadow mode): latest decision, reasons, belief ages -->
-  <div class="card" id="card-why">
-    <div class="card-hdr" onclick="toggleCard('why')">
-      <div class="card-title">&#x2753; Why? <span class="why-sub">arbiter, shadow</span></div>
-      <span class="card-toggle" id="tog-why">+</span>
-    </div>
-    <div class="card-body collapsed" id="body-why">
-      <div id="why-panel" class="why-panel">no decision yet</div>
-    </div>
-  </div>
-
-  <!-- MORNING REPORT: last N hours from the bot's own logs and files (features/report.py) -->
-  <div class="card" id="card-report">
-    <div class="card-hdr" onclick="toggleCard('report')">
-      <div class="card-title">&#x1F305; Morning report <span class="why-sub">read-only summary</span></div>
-      <span class="card-toggle" id="tog-report">+</span>
-    </div>
-    <div class="card-body collapsed" id="body-report">
-      <div class="report-bar">
-        <label>Last <select id="report-hours">
-          <option value="4">4 h</option><option value="8">8 h</option>
-          <option value="12" selected>12 h</option><option value="24">24 h</option>
-          <option value="72">72 h</option></select></label>
-        <button class="btn" id="report-refresh">Refresh</button>
-      </div>
-      <div id="report-panel" class="why-panel">open the card to load</div>
-    </div>
-  </div>
-
   <!-- WORKFLOWS -->
   <div class="card" id="card-wf">
-    <div class="card-hdr" onclick="toggleCard('wf')">
-      <div class="card-title">&#x26D3;&#xFE0F; Workflows</div>
-      <span class="card-toggle" id="tog-wf">&#x2212;</span>
+    <div class="card-hdr static">
+      <div class="card-title">Workflows</div>
+      <button class="btn primary" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
     </div>
     <div class="card-body" id="body-wf">
       <div id="wf-rows"></div>
     </div>
   </div>
 
-  <!-- LOG STREAM -->
+</section>
+
+<!-- ============ LOG ============ -->
+<section class="view view-log" data-view="log">
   <div class="card" id="card-log">
-    <div class="card-hdr" onclick="toggleCard('log')">
-      <div class="card-title">&#x1F4CB; Log Stream</div>
-      <span class="card-toggle" id="tog-log">&#x2212;</span>
+    <div class="card-hdr static">
+      <div class="card-title">Log</div>
     </div>
     <div class="card-body" id="body-log">
       <div id="log-panel"></div>
     </div>
   </div>
+</section>
 
-</div>
-
-<!-- SIDEBAR -->
-<div class="col-side">
-<div class="card" id="card-config" style="padding:10px">
-  <div class="card-hdr" onclick="toggleCard('config')">
-    <div class="card-title">&#x1F6E0;&#xFE0F; Configuration</div>
-    <span class="card-toggle" id="tog-config">+</span>
-  </div>
-  <div class="card-body collapsed" id="body-config" style="max-height:calc(100vh - 24px);overflow-y:auto">
+<!-- ============ SETTINGS ============ -->
+<section class="view view-settings" data-view="settings">
+<div class="card" id="card-config">
+  <div class="card-body" id="body-config">
     <div class="tab-bar">
       <div class="tab-btn active" onclick="switchTab('settings',this)">Settings</div>
-      <div class="tab-btn" onclick="switchTab('workflows',this)">Workflows</div>
+      <div class="tab-btn" onclick="switchTab('workflows',this)">Workflow editor</div>
     </div>
 
     <div class="tab-content active" id="tab-settings">
+      <input type="search" id="cfg-search" class="cfg-search" placeholder="Search settings&#x2026;" autocomplete="off" aria-label="Search settings" oninput="filterSettings(this.value)">
+      <div class="card-note"><span class="cfg-badge live">live</span> settings apply as soon as they are saved. Everything else is saved to <code>user_settings.json</code> and needs a bot restart.</div>
       <div id="cfg-container"></div>
-      <div class="btn-row" style="margin-top:10px">
-        <button class="btn primary" onclick="saveSettings()">&#x1F4BE; Save Settings</button>
+      <div class="save-bar">
+        <button class="btn primary" type="button" onclick="saveSettings()">Save settings</button>
+        <span id="cfg-save-status" role="status"></span>
       </div>
-      <div style="font-size:.6rem;color:var(--text-dim);margin-top:4px">
-        Saves to user_settings.json &#x2192; Restart the bot to apply settings.
+      <div id="cfg-restart-note" class="restart-note" role="status" hidden>
+        <span id="cfg-restart-text"></span>
+        <button class="btn warn" type="button" onclick="restartBot()">Restart bot</button>
       </div>
     </div>
 
     <div class="tab-content" id="tab-workflows">
       <div id="wfe-container"><div class="scr-placeholder">Loading workflows&#x2026;</div></div>
-      <div class="btn-row" style="margin-top:10px">
-        <button class="btn primary" onclick="saveWorkflows()">&#x1F4BE; Save Workflows</button>
+      <div class="save-bar">
+        <button class="btn primary" type="button" onclick="saveWorkflows()">Save workflows</button>
+        <button class="btn" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
       </div>
-      <div style="font-size:.6rem;color:var(--text-dim);margin-top:4px">
-        Saves to <code>user_workflows.json</code> &#x2192; Use "&#x1F504; Reload" to apply after the running workflow finishes.
+      <div class="card-note">
+        Saves to <code>user_workflows.json</code>. Use Reload to apply after the running workflow finishes.
         <span id="workflow-reload-status" role="status"></span>
         Templates for <b>click_template</b> are picked from <code>./images/workflows/</code>.
       </div>
@@ -172,11 +219,33 @@
 
   </div>
 </div>
+</section>
+
+<!-- ============ MORE: statistics, notices and diagnostics ============ -->
+<section class="view view-more" data-view="more">
+
+<!-- NOTICES INBOX -->
+<div class="card" id="card-notices">
+  <div class="card-hdr" onclick="toggleCard('notices')">
+    <div class="card-title">Notices <span id="notices-count" class="notice-count">0</span></div>
+    <span class="card-toggle" id="tog-notices">&#x2212;</span>
+  </div>
+  <div class="card-body" id="body-notices">
+    <div class="notice-toolbar"><span id="notices-status" role="status">Waiting for status</span><button class="btn" id="notices-test" type="button">Test detection</button></div>
+    <div id="notices-error" role="alert" hidden></div>
+    <div id="notices-test-result" role="status"></div>
+    <p class="notice-help">Saved before tapping. Images stay here until acknowledged.</p>
+    <div id="notices-list"></div>
+    <div id="notices-empty" class="scr-placeholder">No unread notices</div>
+    <button class="btn" id="notices-more" type="button" hidden>Show more</button>
+  </div>
+</div>
+<dialog id="notice-preview"><button class="btn" id="notice-preview-close" type="button">Close</button><img id="notice-preview-image" alt="Saved game notice"></dialog>
 
 <!-- GEM STATISTICS -->
-<div class="card" id="card-gem-stats" style="padding:10px">
+<div class="card" id="card-gem-stats">
   <div class="card-hdr" onclick="toggleCard('gem-stats')">
-    <div class="card-title">&#x1F4C8; Statistics</div>
+    <div class="card-title">Statistics</div>
     <div style="display:flex;align-items:center;gap:6px">
       <div class="gs-vis-toggles" id="gs-vis-toggles" onclick="event.stopPropagation()">
         <button class="gs-vis-btn on" id="gs-vis-gem" onclick="toggleGsVisibility('gem')" title="Show/hide Gem section">Gem</button>
@@ -187,7 +256,7 @@
     </div>
   </div>
   <div class="card-body" id="body-gem-stats">
-    <div style="font-size:.6rem;color:var(--text-dim);padding:4px 0">Gem totals are calculated from claim taps and configured amounts; in-game rewards are not verified.</div>
+    <div class="card-note">Gem totals are calculated from claim taps and configured amounts; in-game rewards are not verified.</div>
     <div id="gs-inactive" class="gs-inactive" role="status" hidden>Freebies inactive</div>
     <div id="gs-legacy" class="gs-legacy" hidden>Historical All-Time uptime is unavailable. Gem totals are preserved; reset statistics to start complete uptime tracking.</div>
     <div id="gs-content" class="gs-container">
@@ -195,33 +264,44 @@
     </div>
     <div class="gs-action-row">
       <button id="gs-add" class="btn gs-add-btn" onclick="manualAddGem('gem')" title="Add one Freebie-Gem claim to statistics (no cooldown)">+ add freebie-gem &#x1F48E;</button>
-      <button class="btn danger" style="font-size:.62rem;padding:4px 12px" onclick="resetGemStats()">Reset all Statistics</button>
+      <button class="btn danger" onclick="resetGemStats()">Reset all Statistics</button>
     </div>
   </div>
 </div>
 
-<!-- LAST SCREENSHOT -->
-<div class="card" id="card-screenshot" style="padding:10px">
-  <div class="card-hdr" onclick="toggleCard('screenshot')">
-    <div class="card-title">&#x1F4F7; Last Screenshot</div>
-    <span class="card-toggle" id="tog-screenshot">+</span>
-  </div>
-  <div class="card-body collapsed" id="body-screenshot">
-    <div class="scr-toggle">
-      <input type="checkbox" id="scr-auto-load" onchange="toggleScreenshotLoad(this.checked)">
-      <label for="scr-auto-load">Show newest screenshot (may use internet bandwidth if not local)</label>
+  <!-- MORNING REPORT: last N hours from the bot's own logs and files (features/report.py) -->
+  <div class="card" id="card-report">
+    <div class="card-hdr" onclick="toggleCard('report')">
+      <div class="card-title">Morning report <span class="why-sub">read-only summary</span></div>
+      <span class="card-toggle" id="tog-report">+</span>
     </div>
-    <div id="scr-container">
-      <div class="scr-placeholder" id="scr-placeholder">Toggle upper checkbox to view the latest screenshot</div>
-      <img class="scr-img" id="scr-image" style="display:none" onclick="refreshScreenshot()" title="Click to refresh">
+    <div class="card-body collapsed" id="body-report">
+      <div class="report-bar">
+        <label>Last <select id="report-hours">
+          <option value="4">4 h</option><option value="8">8 h</option>
+          <option value="12" selected>12 h</option><option value="24">24 h</option>
+          <option value="72">72 h</option></select></label>
+        <button class="btn" id="report-refresh" type="button">Refresh</button>
+      </div>
+      <div id="report-panel" class="why-panel">open the card to load</div>
     </div>
-    <div style="font-size:.58rem;color:var(--text-dim);margin-top:6px">Shows newest matching .png from <code>./temp/</code> &mdash; configure in Settings &rarr; screenshot_viewer</div>
   </div>
-</div>
+
+  <!-- WHY? Arbiter experiment (shadow mode): latest decision, reasons, belief ages -->
+  <div class="card" id="card-why">
+    <div class="card-hdr" onclick="toggleCard('why')">
+      <div class="card-title">Why? <span class="why-sub">arbiter, shadow</span></div>
+      <span class="card-toggle" id="tog-why">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-why">
+      <div id="why-panel" class="why-panel">no decision yet</div>
+    </div>
+  </div>
+
 <!-- INCIDENT VIEWER (experiment) -->
-<div class="card" id="card-incidents" style="padding:10px">
+<div class="card" id="card-incidents">
   <div class="card-hdr" onclick="toggleCard('incidents')">
-    <div class="card-title">&#x1F50D; Incident viewer</div>
+    <div class="card-title">Incident viewer</div>
     <span class="card-toggle" id="tog-incidents">+</span>
   </div>
   <div class="card-body collapsed" id="body-incidents">
@@ -243,11 +323,14 @@
         <div id="inc-log" aria-label="Log lines near the current frame"></div>
       </div>
     </div>
-    <div style="font-size:.58rem;color:var(--text-dim);margin-top:6px">Bundles from <code>./temp/incidents/</code>. Red markers are bot inputs, fading over 1 s.</div>
+    <div class="card-note">Bundles from <code>./temp/incidents/</code>. Red markers are bot inputs, fading over 1 s.</div>
+  </div>
+</div>
+
 <!-- RECOGNITION INSPECTOR -->
-<div class="card" id="card-inspector" style="padding:10px">
+<div class="card" id="card-inspector">
   <div class="card-hdr" onclick="toggleCard('inspector')">
-    <div class="card-title">&#x1F50E; Recognition Inspector</div>
+    <div class="card-title">Recognition Inspector</div>
     <span class="card-toggle" id="tog-inspector">+</span>
   </div>
   <div class="card-body collapsed" id="body-inspector">
@@ -264,51 +347,56 @@
       <input id="insp-file" type="file" accept="image/png" style="display:none">
       <button class="btn" id="insp-run" type="button">Run (no device capture)</button>
     </div>
-    <div id="insp-result" role="status" style="font-size:.7rem;margin-top:6px"></div>
+    <div id="insp-result" role="status" class="card-note"></div>
     <img class="scr-img" id="insp-image" alt="Annotated match" style="display:none">
-    <div style="font-size:.58rem;color:var(--text-dim);margin-top:6px">Runs on the cached screenshot or an upload; it never captures a new frame. Blue = ROI, green/red = best match (found / below threshold), yellow = second candidate.</div>
+    <div class="card-note">Runs on the cached screenshot or an upload; it never captures a new frame. Blue = ROI, green/red = best match (found / below threshold), yellow = second candidate.</div>
   </div>
 </div>
-<!-- NOTICES INBOX -->
-<div class="card" id="card-notices" style="padding:10px">
-  <div class="card-hdr" onclick="toggleCard('notices')">
-    <div class="card-title">&#x1F4E5; Notices <span id="notices-count" class="notice-count">0</span></div>
-    <span class="card-toggle" id="tog-notices">&#x2212;</span>
-  </div>
-  <div class="card-body" id="body-notices">
-    <div class="notice-toolbar"><span id="notices-status" role="status">Waiting for status</span><button class="btn" id="notices-test" type="button">Test detection</button></div>
-    <div id="notices-error" role="alert" hidden></div>
-    <div id="notices-test-result" role="status"></div>
-    <p class="notice-help">Saved before tapping. Images stay here until acknowledged.</p>
-    <div id="notices-list"></div>
-    <div id="notices-empty" class="scr-placeholder">No unread notices</div>
-    <button class="btn" id="notices-more" type="button" hidden>Show more</button>
-  </div>
-</div>
-<dialog id="notice-preview"><button class="btn" id="notice-preview-close" type="button">Close</button><img id="notice-preview-image" alt="Saved game notice"></dialog>
-</div><!-- /col-side -->
 
-</div><!-- /grid-main -->
-</div><!-- /app -->
+  <!-- BOT PROCESS -->
+  <div class="card" id="card-process">
+    <div class="card-hdr static"><div class="card-title">Bot process</div></div>
+    <div class="card-body">
+      <div class="btn-row">
+        <button class="btn warn" id="btn-restart" type="button" onclick="restartBot()" title="Restart the bot process (applies saved settings)">Restart bot</button>
+        <button class="btn" id="btn-incident" type="button" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/">Save incident</button>
+      </div>
+      <div class="card-note">A restart applies saved settings that are not live. The game keeps running.</div>
+    </div>
+  </div>
+
+</section>
+
+</main>
+
+<!-- DOCK (phones): the pause button, always in reach -->
+<div class="dock">
+  <button class="pause-btn" id="btn-pause" type="button" data-state="offline" onclick="pauseTap()">
+    <span class="pause-label">Offline</span><span class="pause-sub"></span>
+  </button>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
 
 <!-- Dashboard modules -->
-<script src="/static/js/dashboard-core.js"></script>
-<script src="/static/js/dashboard-log.js"></script>
-<script src="/static/js/dashboard-status.js"></script>
-<script src="/static/js/dashboard-settings.js"></script>
-<script src="/static/js/dashboard-workflow-editor-core.js"></script>
-<script src="/static/js/dashboard-workflow-editor-tpl.js"></script>
-<script src="/static/js/dashboard-workflow-editor-if.js"></script>
-<script src="/static/js/dashboard-workflow-editor-render.js"></script>
-<script src="/static/js/dashboard-workflow-editor-dnd.js"></script>
-<script src="/static/js/dashboard-workflow-editor-mutations.js"></script>
-<script src="/static/js/dashboard-screenshot.js"></script>
-<script src="/static/js/dashboard-inspector.js"></script>
-<script src="/static/js/dashboard-notices.js"></script>
-<script src="/static/js/incident-timeline.js"></script>
-<script src="/static/js/dashboard-incidents.js"></script>
-<script src="/static/js/dashboard-gem-stats.js"></script>
-<script src="/static/js/dashboard-why.js"></script>
-<script src="/static/js/dashboard-report.js"></script>
+<script src="/static/js/dashboard-core.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-log.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-status.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-run.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-render.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-dnd.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflow-editor-mutations.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-screenshot.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-inspector.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-notices.js?v={{ v }}"></script>
+<script src="/static/js/incident-timeline.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-incidents.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-gem-stats.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-why.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-report.js?v={{ v }}"></script>
 </body>
 </html>

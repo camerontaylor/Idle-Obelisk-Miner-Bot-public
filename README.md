@@ -58,11 +58,15 @@ Screenshots below show a running local installation. Workflow names, enabled fea
 
 ![Dashboard with bot status, controls, workflows, live logs, statistics and Notices](images/assets/readme-dashboard.jpg)
 
-### Bot Status
+The image shows the layout before the 2026-12-10 redesign.
 
-Tiles show game detection, the current action-lock state, estimated Freebie-Gems, Lootbug and Founders action counts, the detected level and unread notices.
+The dashboard is built for a phone first. A top bar shows the run state (**Running**, **Pausing…**, **Paused**, **Game not running** or **Offline**), the level and the floor, with five views below it: **Home**, **Workflows**, **Log**, **Settings** and **More**. The **Pause** button is docked at the bottom of every view. From 1100 px width Home, Workflows and Log are shown side by side and the pause button moves into the top bar. The chosen view is kept in the URL (`#home`, `#log`, ...), so a home-screen bookmark opens on it.
 
-Freebie, Lootbug, Founders, Level and Notices scans have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Hover a countdown for scan ages or error details. Countdowns reflect actual schedules, including applicable variance and retries; they do not predict reward availability.
+### Home
+
+The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. Level, floor and the feature rows have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a feature row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
+
+**Run settings** lists the targets, modes and priorities that change between runs (floor mode, star zone, prestige levels, Exp Gain target, Buy All passes, bomb excess count and a few switches). A change is saved and applied at once, without a restart; tap a label for its description. **Features** has one row per feature with its state and a switch. **Game screen** shows the newest cached screenshot on request.
 
 ### Controls
 
@@ -77,11 +81,11 @@ Freebie, Lootbug, Founders, Level and Notices scans have progress bars and count
 | *(setting)* Emulator restart | With `EMULATOR_RESTART_ENABLED` (Settings -> Emulator Restart, off by default; restart): restarts the BlueStacks instance the bot is connected to when it has run `EMULATOR_RESTART_INTERVAL_H` hours (6) or uses `EMULATOR_RESTART_MEMORY_GB` private memory (40), waiting for the current action first, then relaunches the game. One retry; after a second failure it switches itself off. The dashboard "Emulator" tile shows uptime, memory and the last result. |
 | *(setting)* Items | With `ITEMS_ENABLED` (Settings -> Items, off by default; restart): keeps Bread, Drone Juice, Banana Coffee and Eye of Newt running while more than `ITEMS_RESERVE` (2) are held, Strawberries while not Level Capped, Blue Cow at once; opens item chests and relic chests every 30 min (never Reroll) and records counts and chest yields in `item_record.json`; combines 10 Skill Bits into a Skill Point (`ITEMS_COMBINE_SKILL_BITS`). With `ITEMS_SKILL_TREE` it also spends Skill Points in the Skill Tree, top-down and left to right over the nodes that can be bought; `ITEMS_SKILL_TREE_DRY_RUN` (on by default) only logs what it would buy. Workflows can use items with the `use_items` step (obelisk fight, bombs). |
 | *(automatic)* Floor Auto guard | When the floor **Auto** toggle (auto-descend) is found off, it is switched back on (`FLOOR_AUTO_GUARD`, on by default; not during Smart Craft floor trips). |
-| **Pause after current** | Lets whatever currently drives the game (a workflow, a Smart Craft cycle, a Lootbug or Freebies run) finish, then starts nothing new: no workflow (queued manual runs wait), Smart Craft cycle, Lootbug, Freebies, Founders or Notices run until **Resume**. The button shows *Pausing…* while the last action finishes and *Paused – Resume* afterwards. Level detection keeps reading. Not kept across restarts. |
+| **Pause** (docked button) | Lets whatever currently drives the game (a workflow, a Smart Craft cycle, a Lootbug or Freebies run) finish, then starts nothing new: no workflow (queued manual runs wait), Smart Craft cycle, Lootbug, Freebies, Founders or Notices run until **Resume**. The button shows *Pausing…* while the last action finishes and *Paused – Resume* afterwards. Level detection keeps reading. Not kept across restarts. |
 | **Reload** | Requests application of saved workflow definitions after the current execution finishes. |
-| **Restart** | Restarts the process to apply general settings and startup defaults. |
+| **Restart bot** (More) | Restarts the process to apply saved settings that are not live, and startup defaults. |
 
-Feature switches affect the running session. Set their initial states separately in **Configuration → Settings → Startup Defaults**.
+The pause button sends an explicit pause or resume, so a double tap or a second browser cannot undo it; it shows *Offline* while the bot cannot be reached. Feature switches affect the running session. Set their initial states separately in **Settings → Startup Defaults**. **Reload** is on the Workflows view and beside **Save workflows**.
 
 ### Workflow panel
 
@@ -97,7 +101,7 @@ Scroll up to inspect earlier messages; return to the bottom to resume automatic 
 
 ## Configuration: Settings
 
-Expand **Configuration** and select **Settings**. Sections open independently. Fields provide descriptions and units where available; hover truncated labels for their hints.
+Open the **Settings** view. Sections open independently and the search box filters by name or description. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
 
 <img src="images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 
@@ -119,7 +123,7 @@ Expand **Configuration** and select **Settings**. Sections open independently. F
 | **Humanized Taps** | Default press duration, bounded duration variation and global position jitter. |
 | **workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
 
-**Save Settings** validates and writes `config/user_settings.json`. **Restart** applies the saved values. Browser refresh and **Reload** do not apply general settings.
+**Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Floor priority, Bomb Stock and Arbiter sections) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
 
 ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match scores from 0 to 1; higher means stricter, not a probability. Timings are seconds unless explicitly marked milliseconds.
 
@@ -283,8 +287,9 @@ There is **no user authentication**: trusted LAN clients can control the bot. HT
 
 | Change | Save with | Apply with |
 | --- | --- | --- |
-| General settings, ROIs, timing or Startup Defaults | **Save Settings** | **Restart** the process. |
-| Workflow steps, names, ordering or definitions | **Save Workflows** | **Reload**, after the running workflow and its subworkflows finish. |
+| Targets, modes and priorities marked **live** (Home → Run settings; Settings: Floor priority, Bomb Stock, Arbiter) | Changing the control on Home, or **Save settings** | At once, no restart. |
+| Other general settings, ROIs, timing or Startup Defaults | **Save settings** | **Restart bot** (More, or the note under the Save button). |
+| Workflow steps, names, ordering or definitions | **Save workflows** | **Reload**, after the running workflow and its subworkflows finish. |
 | Runtime feature switches or per-workflow Auto | Dashboard controls | Current session; configure startup behavior separately. |
 | Browser display/filter controls | Panel controls | No process restart. |
 

@@ -14,7 +14,7 @@ validation, the API and the tests can all import it without cycles or side
 effects. Sections not listed here still use the hand-written path; see
 "Adding a setting" in docs/DEVELOPMENT_NOTES.md.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 KINDS = ("int", "float", "bool", "choice")
 
@@ -30,7 +30,8 @@ class Setting:
     choices: tuple = ()           # allowed strings (choice)
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
-    restart_required: bool = True  # general settings need a process restart
+    restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
+    quick: bool = False           # shown on the dashboard Home card "Run settings" (QUICK_KEYS below)
     attr: str = ""                # name in config.settings when it differs from `key`
                                   # (e.g. JSON "screenshot_visible" -> SCREENSHOT_VISIBLE_DEFAULT)
 
@@ -62,11 +63,11 @@ class Section:
 _BOMB_NOTE = ('<b>Bomb Stock</b>: one "we have excess" charge count used by the bomb rotation '
               '(bomb_count_gt without a value), the Plenty/Transmuter contract auto-fire '
               '(resource_min "excess") and the Exp Bomb tier "excess:1"; auto-fire stops at '
-              'excess minus the range. Settings require a bot restart.')
+              'excess minus the range. Saved changes apply at once, no restart.')
 
 _ARBITER_NOTE = ('<b>Arbiter</b> (experiment, features/arbiter.py): "on" lets the auto-fire slot follow the '
                  'arbiter\'s decision; the legacy rules still run beside it and are journaled when they would '
-                 'differ (<code>temp/decisions.jsonl</code>). Rollback: "off". Settings require a bot restart.')
+                 'differ (<code>temp/decisions.jsonl</code>). Rollback: "off". Saved changes apply at once, no restart.')
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): a rolling star and rainbow '
                      'tracker on one frame every ~0.43 s, compared over the last three frames. "shadow" runs it '
@@ -81,7 +82,7 @@ _FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor
                 '<code>leveling</code>: no star floors, no contract jumps, floor Auto climbs; '
                 '<code>progression</code> (after a prestige): climb to the climb floor (star parking only with the '
                 'buff), then follow the star floors. <b>Mine holds</b>: background holds on the deep floors '
-                '(features/mine_holds.py). Settings require a bot restart.')
+                '(features/mine_holds.py). Saved changes apply at once, no restart.')
 
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
@@ -293,6 +294,44 @@ SETTINGS = (
 )
 
 
+# Applied by the dashboard without a restart (owner 2026-12-10). A key belongs here only
+# when every use reads it from the settings module at call time (`getattr(s, KEY)` inside a
+# function), never at import time or once when a worker starts. Checked for each key below on
+# 2026-12-10. Not live: STAR_STREAM_MODE (features/star_catcher.start picks the worker once).
+# A setting that is not listed stays restart_required, which is always safe.
+LIVE_KEYS = frozenset({
+    "BOMB_EXCESS", "BOMB_EXCESS_RANGE", "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
+    "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
+    "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
+    "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "CRAFT_BUY_UPGRADES",
+    "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW",
+    "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "MINE_HOLDS_BOMB_MIN",
+})
+
+# The targets, modes and priorities changed most often: (key, label), in the order of the
+# Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.
+QUICK = (
+    ("FLOOR_PRIORITY", "Floor mode"),
+    ("STAR_PREFER_ZONE", "Star zone"),
+    ("PRESTIGE_TARGET_LEVEL", "Prestige at level"),
+    ("PRESTIGE_MAX_LEVEL", "Prestige at the latest"),
+    ("EXP_GAIN_TARGET", "Exp Gain target"),
+    ("STAR_MAX_FLOOR", "Deepest star floor"),
+    ("BUY_ALL_PASSES", "Buy All passes"),
+    ("BOMB_EXCESS", "Bomb excess count"),
+    ("CRAFT_BUY_UPGRADES", "Buy upgrades"),
+    ("SELL_SURPLUS", "Sell surplus ore"),
+    ("MINE_HOLDS", "Mine holds"),
+)
+QUICK_KEYS = tuple(key for key, _label in QUICK)
+
+SETTINGS = tuple(replace(_s, restart_required=_s.key not in LIVE_KEYS, quick=_s.key in QUICK_KEYS)
+                 for _s in SETTINGS)
+
+
 def check_unique(settings=SETTINGS):
     seen = set()
     for setting in settings:
@@ -303,6 +342,11 @@ def check_unique(settings=SETTINGS):
     for setting in settings:
         if setting.section not in sections:
             raise ValueError(f"{setting.key}: section {setting.section!r} not declared in SECTIONS")
+    unknown = (LIVE_KEYS | set(QUICK_KEYS)) - seen
+    if unknown:
+        raise ValueError(f"LIVE_KEYS / QUICK_KEYS name unknown settings: {sorted(unknown)}")
+    if set(QUICK_KEYS) - LIVE_KEYS:
+        raise ValueError(f"QUICK_KEYS must be live: {sorted(set(QUICK_KEYS) - LIVE_KEYS)}")
 
 
 check_unique()
@@ -338,19 +382,37 @@ def api_defaults(settings_module):
             for name in section_names()}
 
 
+def by_key(key):
+    """The registered Setting named `key`, or None."""
+    return next((s for s in SETTINGS if s.key == key), None)
+
+
+def field(s):
+    """JSON-serialisable description of one Setting (schema and quick-settings rows)."""
+    out = {"key": s.key, "kind": s.kind, "default": s.default, "hint": s.hint,
+           "unit": s.unit, "restart_required": s.restart_required}
+    if s.kind in ("int", "float"):
+        out["min"], out["max"] = s.min, s.max
+    if s.kind == "choice":
+        out["choices"] = list(s.choices)
+    return out
+
+
+def quick(settings_module):
+    """Home card rows: the QUICK_KEYS fields with section and the value in use right now."""
+    rows = []
+    for key, label in QUICK:
+        s = by_key(key)
+        rows.append({**field(s), "label": label, "section": s.section,
+                     "value": getattr(settings_module, s.name)})
+    return rows
+
+
 def schema():
     """JSON-serialisable description for /api/config/schema and the dashboard form."""
     out = {}
     for section in SECTIONS:
-        fields = []
-        for s in for_section(section.name):
-            field = {"key": s.key, "kind": s.kind, "default": s.default, "hint": s.hint,
-                     "unit": s.unit, "restart_required": s.restart_required}
-            if s.kind in ("int", "float"):
-                field["min"], field["max"] = s.min, s.max
-            if s.kind == "choice":
-                field["choices"] = list(s.choices)
-            fields.append(field)
+        fields = [field(s) for s in for_section(section.name)]
         out[section.name] = {"label": section.label, "note": section.note,
                              "restart_required": any(f["restart_required"] for f in fields),
                              "fields": fields}

@@ -88,7 +88,7 @@ class RegistryShape(unittest.TestCase):
         for field in schema["fields"]:
             self.assertTrue(field["hint"], field["key"])
             self.assertIn("default", field)
-            self.assertTrue(field["restart_required"])
+            self.assertFalse(field["restart_required"])    # live since 2026-12-10 (registry.LIVE_KEYS)
         mode = next(f for f in schema["fields"] if f["key"] == "BOMB_GRAINBOW_PAUSE_MODE")
         self.assertEqual(mode["kind"], "choice")
         self.assertEqual(mode["choices"], ["grainbow", "rainbow", "golden"])

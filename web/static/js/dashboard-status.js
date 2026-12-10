@@ -1,15 +1,17 @@
 /* ============================================================
-   dashboard-status.js — Status panel, buttons, Workflows
+   dashboard-status.js — Run state, pause button, status, switches, Workflows
    ============================================================ */
 
 /* ============ TAB TITLE SYNC (status -> after "WebUI") ============ */
 let _ttbBaseTitle = null;
 let _ttbLastTitleDot = null;
 
-function _ttb_syncTabTitleAfterWebUI(isRunning){
+function _ttb_syncTabTitleAfterWebUI(state){
+  if(typeof document==='undefined'||typeof document.title!=='string') return;
   if(_ttbBaseTitle === null) _ttbBaseTitle = document.title || '';
 
-  const dot = isRunning ? '\uD83D\uDFE2' : '\uD83D\uDD34';
+  // green: running, yellow: pausing or paused, red: game not running
+  const dot = state==='running' ? '\uD83D\uDFE2' : (state==='paused'||state==='pausing') ? '\uD83D\uDFE1' : '\uD83D\uDD34';
   if(dot === _ttbLastTitleDot) return;
   _ttbLastTitleDot = dot;
 
@@ -103,12 +105,17 @@ function updateStatus(d) {
   const g = d.gems||{}, cd = d.cooldowns||{};
 
   const gameEl = document.getElementById('s-game');
-  const dot = document.getElementById('status-dot');
-  if(d.game_running){gameEl.textContent='ACTIVE';gameEl.className='stat-value green';dot.style.background='var(--green)'}
-  else{gameEl.textContent='STOPPED';gameEl.className='stat-value red';dot.style.background='var(--red)'}
+  if(d.game_running){gameEl.textContent='ACTIVE';gameEl.className='stat-value green'}
+  else{gameEl.textContent='STOPPED';gameEl.className='stat-value red'}
 
-  // Sync tab favicon with the already-rendered status indicator (status-dot)
-  _ttb_syncTabTitleAfterWebUI(!!d.game_running);
+  /* Workflows row: the running workflow, or the scheduler state */
+  const wfVal = document.getElementById('s-wf-val');
+  if(wfVal){
+    const running = runningWorkflowName(d);
+    setStatusMarkup(wfVal, !d.workflows_master_enabled ? `<span style="color:var(--text-dim)">Off</span>`
+      : running ? `<span style="color:var(--orange)">${escText(running)}</span>`
+      : `<span style="color:var(--green)">Active</span>`);
+  }
 
   const fb = d.freebies||{};
   const claims = fb.claimed||0;
@@ -159,6 +166,9 @@ function updateStatus(d) {
 
   /* Floor tile (features/detect_floor.py) */
   const df = d.detect_floor||{};
+  const topLevel = document.getElementById('top-level'), topFloor = document.getElementById('top-floor');
+  if(topLevel) topLevel.textContent = dl.enabled && dl.current!=null ? dl.current : '\u2014';
+  if(topFloor) topFloor.textContent = df.enabled && df.current!=null ? df.current+(df.stale?'?':'') : '\u2014';
   const flVal = document.getElementById('s-floor-val');
   if(flVal && document.getElementById('s-floor-next')){
     const age = (typeof df.last_age === 'number') ? df.last_age : null;
@@ -187,7 +197,7 @@ function updateStatus(d) {
   if(lbVal && lbNext){
     const clicks = lb.clicked||0;
     if(!lb.enabled){
-      setStatusMarkup(lbVal, `<span style="color:var(--red)">Off</span>`);
+      setStatusMarkup(lbVal, `<span style="color:var(--text-dim)">Off</span>`);
       lbVal.className = 'stat-value';
       updateScanCountdown('s-lootbug-next',lb);
     } else {
@@ -204,7 +214,7 @@ function updateStatus(d) {
   if(stVal && stNext){
     setStatusMarkup(stVal, st.enabled
       ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(st.taps)||0}x)</span>`
-      : `<span style="color:var(--red)">Off</span>`);
+      : `<span style="color:var(--text-dim)">Off</span>`);
     const lastTap = Number(st.last_tap_ts)||0;
     const caught = lastTap ? 'last catch '+fmtSec(Date.now()/1000-lastTap)+' ago' : 'no catch yet';
     stNext.textContent = st.enabled ? `every ${Number(st.interval_s)||0} s \u00B7 ${caught}` : '';
@@ -221,7 +231,7 @@ function updateStatus(d) {
   if(foundersVal && foundersNext){
     setStatusMarkup(foundersVal, founders.enabled
       ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${founders.clicked||0}x)</span>`
-      : `<span style="color:var(--red)">Off</span>`);
+      : `<span style="color:var(--text-dim)">Off</span>`);
     updateScanCountdown('s-founders-next',founders);
   }
 
@@ -231,7 +241,7 @@ function updateStatus(d) {
   if(scVal && document.getElementById('s-smart-craft-next')){
     setStatusMarkup(scVal, sc.enabled
       ? `<span style="color:var(--green)">Active</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(sc.crafted)||0} bars, ${Number(sc.bought)||0} buys)</span>`
-      : `<span style="color:var(--red)">Off</span>`);
+      : `<span style="color:var(--text-dim)">Off</span>`);
     const tile = document.getElementById('s-smart-craft');
     const trip = sc.trip ? ' · floor trip '+sc.trip.origin+' → '+sc.trip.floor : '';
     if(tile) tile.title = (sc.status ? 'Last cycle: '+sc.status : 'No cycle yet')+trip;
@@ -247,7 +257,7 @@ function updateStatus(d) {
       ? `<span style="color:var(--yellow)">Restarting\u2026</span>`
       : emu.enabled
         ? `<span style="color:var(--green)">${usage}</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(emu.restarts)||0}x)</span>`
-        : `<span style="color:var(--red)">Off</span>`);
+        : `<span style="color:var(--text-dim)">Off</span>`);
     const tile = document.getElementById('s-emulator');
     if(tile) tile.title = `Restart at ${Number(emu.limit_h)||0} h or ${Number(emu.limit_gb)||0} GB private memory`
       + (emu.status ? '\nLast check: '+emu.status : '')
@@ -258,50 +268,90 @@ function updateStatus(d) {
 
 
 function updateButtons(d) {
-  setBtn('btn-auto',d.workflows_master_enabled,'\u26D3\uFE0F Workflows');
+  setBtn('btn-auto',d.workflows_master_enabled,'Workflows');
   const fb=d.freebies||{};
-  setBtn('btn-freebies',fb.enabled,'\uD83C\uDF81 Freebies');
+  setBtn('btn-freebies',fb.enabled,'Freebies');
   const lb=d.lootbug||{};
-  setBtn('btn-lootbug',lb.enabled,'\uD83D\uDC1B Lootbug');
-  setBtn('btn-stars',(d.star_catcher||{}).enabled,'\u2B50 Stars');
-  setBtn('btn-founders',(d.founders||{}).enabled,'\uD83D\uDCE6 FOUNDERS BUNDLE');
-  setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'\u2692\uFE0F Smart Craft');
-  setBtn('btn-pause',!!d.automation_paused,pauseLabel(d));
+  setBtn('btn-lootbug',lb.enabled,'Lootbug');
+  setBtn('btn-stars',(d.star_catcher||{}).enabled,'Stars');
+  setBtn('btn-founders',(d.founders||{}).enabled,'Founders Bundle');
+  setBtn('btn-smart-craft',(d.smart_craft||{}).enabled,'Smart Craft');
 }
 
-/* Floor priority drop-down (owner 2026-12-06): GET/POST /api/floor_priority. */
-const FLOOR_PRIORITY_LABELS={contracts:'Contracts (star floor only with the buff)',stars:'Stars (follow star floors)',
-  leveling:'Leveling (floor Auto climbs)',progression:'Progression (climb, then stars)',
-  veinmorph:'Veinmorpher (stars in excess, else delve)'};
-function loadFloorPriority(){
-  const sel=document.getElementById('floor-priority');
-  if(!sel) return;
-  fetch('/api/floor_priority').then(r=>r.json()).then(d=>{
-    if(!d||!Array.isArray(d.choices)) return;
-    sel.textContent='';
-    for(const c of d.choices){
-      const o=document.createElement('option');
-      o.value=c; o.textContent=FLOOR_PRIORITY_LABELS[c]||c;
-      sel.appendChild(o);
-    }
-    sel.value=d.mode;
-    if(d.hint) document.getElementById('floor-priority-box').title=d.hint;
-  }).catch(()=>{});
-}
-function setFloorPriority(mode){
-  fetch('/api/floor_priority',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})})
-    .then(r=>r.json()).then(r=>{ if(!r.ok) alert('Floor priority not changed: '+(r.error||'error')); loadFloorPriority(); })
-    .catch(()=>loadFloorPriority());
-}
-if(typeof document!=='undefined'&&document.addEventListener) document.addEventListener('DOMContentLoaded',loadFloorPriority);
-
-/* "Pause after current": running -> pausing (an action still holds the lock) -> paused. */
-function pauseLabel(d){
-  if(!d.automation_paused) return '\u23F8\uFE0F Pause after current';
-  return (d.action_lock||{}).locked ? '\u23F3 Pausing\u2026 (finishing current)' : '\u25B6\uFE0F Paused \u2013 Resume';
+/* Feature switches: the label is the accessible name (the stylesheet draws the switch). */
+function setBtn(id,isOn,label){
+  const el=document.getElementById(id);if(!el)return;
+  el.textContent=label;el.classList.toggle('on',!!isOn);el.classList.toggle('off',!isOn);
+  if(el.setAttribute)el.setAttribute('aria-checked',isOn?'true':'false');
 }
 
-function setBtn(id,isOn,label){const el=document.getElementById(id);if(!el)return;el.textContent=label;el.classList.toggle('on',!!isOn);el.classList.toggle('off',!isOn)}
+function escText(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function runningWorkflowName(d){
+  const wf=(d.workflows||[]).find(w=>w.running);
+  return wf ? (wf.name||wf.slug) : (d.workflows_running||'');
+}
+
+/* ============ RUN STATE + PAUSE ============
+   "Pause after current": running -> pausing (an action still holds the lock) -> paused.
+   runState and pauseView are pure; updateRunState writes them to the top bar,
+   the Home headline and both pause buttons (dock on phones, top bar on wide screens). */
+function runState(d,isConnected){
+  if(!isConnected) return {state:'offline',title:'Offline',sub:'No connection to the bot'};
+  if(!d||!d.started) return {state:'offline',title:'Starting\u2026',sub:(d&&d.error)||'Waiting for the bot'};
+  const busy=!!(d.action_lock||{}).locked, wf=runningWorkflowName(d);
+  if(d.automation_paused){
+    return busy ? {state:'pausing',title:'Pausing\u2026',sub:'Finishing '+(wf||'the current action')}
+                : {state:'paused',title:'Paused',sub:'Nothing new starts until you resume'};
+  }
+  if(!d.game_running) return {state:'stopped',title:'Game not running',sub:'The game was not seen on the screen'};
+  return {state:'running',title:'Running',sub:wf?'Now: '+wf:(busy?'An action is running':'Idle until the next check')};
+}
+function pauseView(run){
+  if(run.state==='offline') return {state:'offline',label:run.title,sub:'Pause is not available'};
+  if(run.state==='pausing') return {state:'pausing',label:'Pausing\u2026',sub:'Finishing the current action \u00B7 tap to resume'};
+  if(run.state==='paused') return {state:'paused',label:'Resume',sub:'Automation is paused'};
+  return {state:'running',label:'Pause',sub:'after the current action'};
+}
+
+let pausePending=null;   /* {want, until}: a tap the bot has not confirmed yet */
+function updateRunState(d){
+  const run=runState(d,typeof connected==='undefined'?true:connected);
+  if(pausePending && (!!(d&&d.automation_paused)===pausePending.want || Date.now()>pausePending.until)){
+    if(!!(d&&d.automation_paused)!==pausePending.want && run.state!=='offline') showToast('The bot did not confirm the '+(pausePending.want?'pause':'resume')+' yet',true);
+    pausePending=null;
+  }
+  const badge=document.getElementById('run-state'), text=document.getElementById('run-state-text');
+  if(badge&&badge.dataset) badge.dataset.state=run.state;
+  if(text&&text.textContent!==run.title) text.textContent=run.title;
+  const title=document.getElementById('hero-title'), sub=document.getElementById('hero-sub');
+  if(title&&title.textContent!==run.title) title.textContent=run.title;
+  if(sub&&sub.textContent!==run.sub) sub.textContent=run.sub;
+  if(document.body&&document.body.dataset) document.body.dataset.run=run.state;
+  let view=pauseView(run);
+  if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:'Sent to the bot'};
+  for(const id of ['btn-pause','btn-pause-top']){
+    const btn=document.getElementById(id);
+    if(!btn) continue;
+    if(btn.dataset){btn.dataset.state=view.state;if(pausePending)btn.dataset.pending='1';else delete btn.dataset.pending;}
+    const label=btn.querySelector&&btn.querySelector('.pause-label'), small=btn.querySelector&&btn.querySelector('.pause-sub');
+    if(label&&label.textContent!==view.label) label.textContent=view.label;
+    if(small&&small.textContent!==view.sub) small.textContent=view.sub;
+    if(btn.setAttribute) btn.setAttribute('aria-label',view.label+(view.sub?': '+view.sub:''));
+  }
+  if(d&&d.started) _ttb_syncTabTitleAfterWebUI(run.state);
+}
+
+/* Sends the explicit command for the state the button shows, never a toggle: a
+   double tap or a second browser cannot undo it. Ignored while a tap is pending. */
+function pauseTap(){
+  if(!connected||!botState||!botState.started){showToast('Offline: the bot cannot be reached',true);return;}
+  if(pausePending) return;
+  const want=!botState.automation_paused;
+  pausePending={want,until:Date.now()+6000};
+  cmd(want?'automation_pause':'automation_resume');
+  if(typeof navigator!=='undefined'&&navigator.vibrate) navigator.vibrate(12);
+  updateRunState(botState);
+}
 
 /* Trigger queue (stage 1): "on trigger: <source>" in place of the interval,
    with the last wait for the lock and the last outcome. Null when the
@@ -342,10 +392,10 @@ function updateWatchers(list, masterOn){
     else if(on)rowCls+=' src-manual';
     else rowCls+=' inactive';
     html+=`<div class="${rowCls}">
-      <div class="wf-info"><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
-      <div class="wf-eta-box" title="${esc(title)}"><div class="wf-eta-sub">${esc(sub)}</div></div>
-      <button class="btn warn" style="padding:4px 10px;font-size:.68rem" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Check now">&#x25B6;</button>
-      <button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})">Auto</button>
+      <div class="wf-info"${wf.description?` data-tip title="${esc(wf.description)}"`:''}><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
+      <div class="wf-eta-box" data-tip title="${esc(title)}"><div class="wf-eta-sub">${esc(sub)}</div></div>
+      <button class="btn warn wf-run" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Check now" aria-label="Check now">&#x25B6;&#xFE0E;</button>
+      <button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}">Auto</button>
     </div>`;
   }
   container.innerHTML = html;
@@ -358,12 +408,13 @@ function updateWorkflows(d) {
   const list = d.workflows||[];
   const masterOn = !!d.workflows_master_enabled;
   updateWatchers(list, masterOn);
-  const card = document.getElementById('card-wf');
-  if(card) card.style.display = masterOn ? '' : 'none';
-  if(!masterOn){ container.innerHTML = ''; return; }
+  if(!masterOn){
+    container.innerHTML = `<div class="wf-empty">The workflow scheduler is off. Switch on <b>Workflows</b> under Home &rarr; Features to schedule and run workflows.</div>`;
+    return;
+  }
 
   if(list.length===0){
-    container.innerHTML = `<div style="font-size:.65rem;color:var(--text-dim);padding:6px 4px">No workflows defined. Add one in the Configuration &rarr; Workflows tab.</div>`;
+    container.innerHTML = `<div class="wf-empty">No workflows defined. Add one under Settings &rarr; Workflow editor.</div>`;
     return;
   }
   let html='';
@@ -380,16 +431,16 @@ function updateWorkflows(d) {
     else rowCls+=' inactive';
     const dis = masterOn ? '' : 'disabled';
     const sub = trig ? trig.sub : `${wf.step_count} step(s) \u00B7 ${Math.round(wf.interval_s)}s`;
-    const auto = wf.inactive ? '' : `<button class="btn ${on?'on':'off'}" style="padding:4px 8px;font-size:.62rem;min-width:38px" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" ${dis}>Auto</button>`;
+    const auto = wf.inactive ? '' : `<button class="btn wf-auto ${on?'on':'off'}" onclick="cmd(${jsArg('wf_auto:'+wf.slug)})" aria-pressed="${on?'true':'false'}" ${dis}>Auto</button>`;
     html+=`<div class="${rowCls}">
-      <div class="wf-info"><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
-      <div class="wf-eta-box"${trig?` title="${esc(trig.title)}"`:''}><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${esc(sub)}</div></div>
-      <button class="btn warn" style="padding:4px 10px;font-size:.68rem" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" ${dis} title="Run once">&#x25B6;</button>
+      <div class="wf-info"${wf.description?` data-tip title="${esc(wf.description)}"`:''}><div class="wf-name">${esc(wf.name)}</div>${wf.description?`<div class="wf-desc">${esc(wf.description)}</div>`:''}</div>
+      <div class="wf-eta-box"${trig?` data-tip title="${esc(trig.title)}"`:''}><div class="wf-eta">${eta}</div><div class="wf-eta-sub">${esc(sub)}</div></div>
+      <button class="btn warn wf-run" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" ${dis} title="Run once" aria-label="Run once">&#x25B6;&#xFE0E;</button>
       ${auto}
     </div>`;
   }
   if(!html){
-    html = `<div style="font-size:.65rem;color:var(--text-dim);padding:6px 4px">All workflows are marked inactive.</div>`;
+    html = `<div class="wf-empty">All workflows are marked inactive.</div>`;
   }
   container.innerHTML = html;
 }

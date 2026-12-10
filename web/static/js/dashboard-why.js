@@ -59,7 +59,8 @@ function renderWhy(data) {
 
 function refreshWhy(force) {
   const body = document.getElementById('body-why');
-  if (!force && (!body || body.classList.contains('collapsed') || document.hidden)) return;
+  /* not while the card is collapsed, its view (More) is hidden, or the tab is in the background */
+  if (!force && (!body || body.classList.contains('collapsed') || body.offsetParent === null || document.hidden)) return;
   fetch('/api/arbiter', {cache: 'no-store'})
     .then(r => r.json())
     .then(renderWhy)

@@ -287,7 +287,7 @@ const SECTION_NOTES={
 function loadSettings(){
   fetch('/api/config/schema').then(r=>r.ok?r.json():{}).catch(()=>({})).then(schema=>{
     settingsSchema=schema&&typeof schema==='object'?schema:{};
-    return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data)});
+    return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data);loadPendingRestart()});
   }).catch(()=>{});
 }
 
@@ -296,60 +296,116 @@ function schemaField(section,key){
   return s&&s.fields?s.fields.find(f=>f.key===key):undefined;
 }
 
+/* A row: key (tooltip = hint), optional "live" badge, the hint as a second line
+   (two lines, tap to read all of it: touch screens have no tooltips), control, unit. */
+function cfgLabel(keyHtml,tooltip,hintHtml,live){
+  return `<div class="cfg-label" onclick="toggleCfgHint(this)"><span class="cfg-key" title="${tooltip}">${keyHtml}</span>`
+    +(live?'<span class="cfg-badge live" title="Applies as soon as it is saved">live</span>':'')
+    +(hintHtml?`<span class="cfg-hint">${hintHtml}</span>`:'')+'</div>';
+}
+function boolInput(id,tooltip,val,meta){
+  return `<input class="cfg-val bool" id="${id}" title="${tooltip}" type="text" value="${esc(val)}" data-on="${esc(val)}" readonly inputmode="none" role="switch" aria-checked="${esc(val)}" onclick="toggleBool(this)" ${meta}>`;
+}
+
 function schemaRow(section,field,val){
   const id=`cfg-${section}-${field.key}`;
   const key=field.key,hint=esc(field.hint||key);
   const meta=`data-section="${esc(section)}" data-key="${esc(key)}"`;
-  const label=`<span class="cfg-key" title="${hint}">${esc(key)}</span>`;
+  const live=field.restart_required===false;
   if(field.kind==='bool'){
-    return `<div class="cfg-row">${label}<input class="cfg-val bool" id="${id}" title="${hint}" type="text" value="${esc(val)}" readonly onclick="toggleBool(this)" ${meta}><span class="cfg-unit"></span></div>`;
+    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
   }
   if(field.kind==='choice'){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
-    return `<div class="cfg-row">${label}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
-  return `<div class="cfg-row"><span class="cfg-key" title="${hint}">${esc(key)} <span style="color:var(--text-dim);font-size:.55rem">(${esc(field.hint||'')}${esc(range)})</span></span><input class="cfg-val" id="${id}" type="text" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
 }
 
 function renderSettings(data){
   const c=document.getElementById('cfg-container');
   let h='';
-  for(const[section,vals]of Object.entries(data)){
+  /* Sections with live fields (targets, modes, priorities) first; the rest keep their order. */
+  const hasLive=section=>!!(settingsSchema[section]&&(settingsSchema[section].fields||[]).some(f=>f.restart_required===false));
+  const sections=Object.entries(data).sort((a,b)=>Number(hasLive(b[0]))-Number(hasLive(a[0])));
+  for(const[section,vals]of sections){
     if(typeof vals!=='object'||vals===null)continue;
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
     const label=sch?esc(sch.label):sectionLabel;
-    h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}</div><div class="cfg-fields">`;
+    h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;
     const note=sch?sch.note:SECTION_NOTES[section];
     if(note){
-      h+=`<div style="font-size:.58rem;color:var(--text-dim);padding:4px 0 6px;line-height:1.4">${note}</div>`;
+      h+=`<div class="cfg-note">${note}</div>`;
     }
-    for(const[key,val]of Object.entries(vals)){
+    /* Registry sections keep the registry's field order (the API sorts keys by name). */
+    const order=sch&&sch.fields?sch.fields.map(f=>f.key):[];
+    const entries=Object.entries(vals).sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
+    for(const[key,val]of entries){
       const field=schemaField(section,key);
       if(field){h+=schemaRow(section,field,val);continue}
       const id=`cfg-${section}-${key}`;
       const unit=FIELD_UNITS[key]||'';
+      const hint=FIELD_HINTS[key]||'';
+      const tooltip=esc(hint||key);
+      const meta=`data-section="${section}" data-key="${key}"`;
 
       if(typeof val==='boolean'){
-        const tooltip=esc(FIELD_HINTS[key]||key);
-        h+=`<div class="cfg-row"><span class="cfg-key" title="${tooltip}">${key}</span><input class="cfg-val bool" id="${id}" title="${tooltip}" type="text" value="${esc(val)}" readonly onclick="toggleBool(this)" data-section="${section}" data-key="${key}"><span class="cfg-unit"></span></div>`;
+        h+=`<div class="cfg-row">${cfgLabel(key,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
       }else if(Array.isArray(val)){
-        h+=`<div class="cfg-row"><span class="cfg-key" title="${key}">${key}</span><input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" data-section="${section}" data-key="${key}" data-ftype="array"><span class="cfg-unit"></span></div>`;
+        h+=`<div class="cfg-row wide">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
       }else{
-        const hint=FIELD_HINTS[key]||'';
-        h+=`<div class="cfg-row"><span class="cfg-key" title="${hint||key}">${key}${hint?' <span style="color:var(--text-dim);font-size:.55rem">('+hint+')</span>':''}</span><input class="cfg-val" id="${id}" type="text" value="${esc(val)}" data-section="${section}" data-key="${key}"><span class="cfg-unit">${unit}</span></div>`;
+        const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
+        h+=`<div class="cfg-row${wide?' wide':''}">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
       }
     }
     h+='</div></div>';
   }
   c.innerHTML=h;
+  const search=document.getElementById('cfg-search');
+  if(search&&search.value&&typeof filterSettings==='function')filterSettings(search.value);
 }
 
 function toggleCfgSection(el){el.classList.toggle('open');el.nextElementSibling.classList.toggle('open')}
-function toggleBool(el){el.value=el.value==='true'?'false':'true'}
+function toggleCfgHint(el){el.parentElement.classList.toggle('open')}
+function toggleBool(el){
+  el.value=el.value==='true'?'false':'true';
+  if(el.dataset)el.dataset.on=el.value;
+  if(el.setAttribute)el.setAttribute('aria-checked',el.value);
+}
 
-function saveSettings(){
+/* Search: show only rows whose key or hint contains every word; open their sections. */
+function filterSettings(query){
+  const words=String(query||'').toLowerCase().split(/\s+/).filter(Boolean);
+  const container=document.getElementById('cfg-container');
+  let shown=0;
+  container.querySelectorAll('.cfg-section').forEach(section=>{
+    const title=section.querySelector('.cfg-section-title'), fields=section.querySelector('.cfg-fields');
+    const inTitle=words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
+    let hits=0;
+    section.querySelectorAll('.cfg-row').forEach(row=>{
+      const match=!words.length||inTitle||words.every(w=>row.textContent.toLowerCase().includes(w));
+      row.hidden=!match;
+      if(match)hits++;
+    });
+    section.hidden=words.length>0&&!hits;
+    const note=section.querySelector('.cfg-note');
+    if(note)note.hidden=words.length>0;
+    if(words.length){title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);}
+    shown+=hits;
+  });
+  let empty=document.getElementById('cfg-empty');
+  if(!empty){
+    empty=document.createElement('div');empty.id='cfg-empty';empty.className='cfg-empty';
+    container.after(empty);
+  }
+  empty.textContent=shown?'':'No setting matches "'+query+'".';
+  empty.hidden=shown>0;
+}
+
+/* Typed form values: {section:{key:value}} for every field. */
+function collectSettings(){
   const inputs=document.querySelectorAll('#cfg-container .cfg-val');
   const data={};
   inputs.forEach(inp=>{
@@ -365,7 +421,85 @@ function saveSettings(){
 
     data[s][k]=v;
   });
-  fetch('/api/config/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(r=>r.json()).then(r=>{if(r.ok)showToast('Settings saved \u2705 — restart the bot to apply');else showToast('Save failed: '+(r.error||''),true)}).catch(e=>showToast('Save error: '+e,true));
+  return data;
+}
+
+function sameSetting(a,b){
+  if(Array.isArray(a)||Array.isArray(b))return JSON.stringify(a)===JSON.stringify(b);
+  if((b===null||b===undefined)&&a==='')return true;
+  return a===b;
+}
+
+/* Only the fields changed since the form was loaded: a value changed elsewhere
+   in the meantime (another browser, Home > Run settings) is never written back. */
+function settingsChanges(){
+  const all=collectSettings(), changes={};
+  for(const[s,vals]of Object.entries(all)){
+    for(const[k,v]of Object.entries(vals)){
+      if(sameSetting(v,settingsData[s]?.[k]))continue;
+      if(!changes[s])changes[s]={};
+      changes[s][k]=v;
+    }
+  }
+  return changes;
+}
+
+/* Values saved elsewhere (or just now): make the form and its baseline agree. */
+function settingsApplied(patch){
+  for(const[s,vals]of Object.entries(patch||{})){
+    for(const[k,v]of Object.entries(vals)){
+      if(settingsData[s])settingsData[s][k]=v;
+      const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(`cfg-${s}-${k}`):null;
+      if(!el||!el.dataset||el.dataset.key!==k)continue;
+      el.value=Array.isArray(v)?v.join(', '):String(v);
+      if(typeof v==='boolean'){el.dataset.on=String(v);if(el.setAttribute)el.setAttribute('aria-checked',String(v));}
+    }
+  }
+}
+
+function setSaveStatus(text){
+  const el=typeof document!=='undefined'&&document.getElementById?document.getElementById('cfg-save-status'):null;
+  if(el)el.textContent=text;
+}
+
+function saveSettings(){
+  const changes=settingsChanges();
+  const count=Object.values(changes).reduce((n,vals)=>n+Object.keys(vals).length,0);
+  if(!count){showToast('No changes to save');return;}
+  fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)}).then(r=>r.json()).then(r=>{
+    if(!r.ok){showToast('Save failed: '+(r.error||''),true);return;}
+    settingsApplied(changes);
+    const live=(r.live||[]).map(c=>c.key), restart=r.restart||[];
+    const parts=[];
+    if(live.length)parts.push('Applied now: '+live.join(', '));
+    if(restart.length)parts.push('Saved, restart to apply: '+restart.join(', '));
+    showToast(parts.join('\n')||'Saved (no value changed)',false,{ms:restart.length?7000:4000});
+    setSaveStatus(count+' change'+(count===1?'':'s')+' saved');
+    loadPendingRestart();
+    if(live.length&&typeof loadRunSettings==='function')loadRunSettings();
+  }).catch(e=>showToast('Save error: '+e,true));
+}
+
+/* Saved settings the running bot has not picked up (they need a restart). */
+function loadPendingRestart(){
+  if(typeof document==='undefined'||!document.getElementById)return;
+  const note=document.getElementById('cfg-restart-note'), text=document.getElementById('cfg-restart-text');
+  if(!note||!text||note===text)return;
+  fetch('/api/config/pending',{cache:'no-store'}).then(r=>r.json()).then(r=>{
+    const keys=(r&&r.restart)||[];
+    text.textContent=keys.length?'Saved but not applied yet: '+keys.slice(0,6).join(', ')+(keys.length>6?' and '+(keys.length-6)+' more':'')+'.':'';
+    note.hidden=!keys.length;
+  }).catch(()=>{});
+}
+
+if(typeof onViewChange==='function'){
+  /* Opening Settings with an untouched form reloads it, so it never shows stale values. */
+  onViewChange(view=>{
+    if(view!=='settings')return;
+    let dirty=false;
+    try{dirty=Object.keys(settingsChanges()).length>0;}catch(e){}
+    if(dirty)loadPendingRestart();else loadSettings();
+  });
 }
 
 loadSettings();

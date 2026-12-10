@@ -1,0 +1,172 @@
+"""Dashboard settings without a restart (owner 2026-12-10): POST /api/config/settings/patch
+saves only the posted keys and applies the live ones (config/registry.py LIVE_KEYS) to the
+settings module; GET /api/config/live feeds the Home card; GET /api/config/pending lists
+what still needs a restart."""
+import ast
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+
+import config.settings as s
+from config import registry
+from web import config_api as api
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class SettingsPatchApiTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(self.folder.cleanup)
+        root = Path(self.folder.name)
+        (root / "config").mkdir()
+        self.path = root / "config/user_settings.json"
+        self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars", "STAR_MAX_FLOOR": 48},
+                                         "bombs": {"BOMB_EXCESS": 1050}}), encoding="utf-8")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        self.client = app.test_client()
+        self.logs = []
+        for target, name, value in ((api, "BASE_DIR", root), (s, "FLOOR_PRIORITY", "stars"),
+                                    (s, "STAR_MAX_FLOOR", 48), (s, "BOMB_EXCESS", 1050),
+                                    (s, "PRESTIGE_TARGET_LEVEL", 0), (s, "STAR_STREAM_MODE", "off"),
+                                    (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
+            patcher = patch.object(target, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(api, "_push_log", self.logs.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def saved(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def post(self, body):
+        return self.client.post("/api/config/settings/patch", json=body)
+
+    def test_live_key_is_applied_saved_and_logged_and_nothing_else_is_touched(self):
+        r = self.post({"floors": {"PRESTIGE_TARGET_LEVEL": 165}})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["apply"], "live")
+        self.assertEqual(body["live"], [{"key": "PRESTIGE_TARGET_LEVEL", "old": 0, "new": 165}])
+        self.assertEqual(body["restart"], [])
+        self.assertEqual(s.PRESTIGE_TARGET_LEVEL, 165)
+        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "stars", "STAR_MAX_FLOOR": 48,
+                                                   "PRESTIGE_TARGET_LEVEL": 165},
+                                        "bombs": {"BOMB_EXCESS": 1050}})     # no defaults pinned
+        self.assertEqual(self.logs, ["[CONFIG] PRESTIGE_TARGET_LEVEL 0 -> 165 (live, saved)"])
+
+    def test_mixed_patch_reports_restart_keys_and_leaves_them_unapplied(self):
+        r = self.post({"floors": {"STAR_MAX_FLOOR": 54}, "star_stream": {"STAR_STREAM_MODE": "shadow"},
+                       "lootbug": {"LOOTBUG_CHECK_INTERVAL_S": 20}})
+        body = r.get_json()
+        self.assertEqual(body["apply"], "mixed")
+        self.assertEqual([c["key"] for c in body["live"]], ["STAR_MAX_FLOOR"])
+        self.assertEqual(sorted(body["restart"]), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_STREAM_MODE"])
+        self.assertEqual(s.STAR_MAX_FLOOR, 54)
+        self.assertEqual(s.STAR_STREAM_MODE, "off")              # read once at worker start: restart
+        self.assertEqual(s.LOOTBUG_CHECK_INTERVAL_S, 15.0)
+        self.assertEqual(self.saved()["star_stream"], {"STAR_STREAM_MODE": "shadow"})
+        pending = self.client.get("/api/config/pending").get_json()["restart"]
+        self.assertEqual(sorted(pending), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_STREAM_MODE"])
+        self.assertIn("restart the bot to apply", self.logs[-1])
+
+    def test_unchanged_values_report_nothing(self):
+        body = self.post({"floors": {"FLOOR_PRIORITY": "stars"}, "bombs": {"BOMB_EXCESS": 1050}}).get_json()
+        self.assertEqual((body["apply"], body["live"], body["restart"]), ("none", [], []))
+        self.assertEqual(self.logs, [])
+        self.assertEqual(self.client.get("/api/config/pending").get_json(), {"restart": []})
+
+    def test_invalid_patch_changes_neither_the_file_nor_the_module(self):
+        before = self.path.read_text(encoding="utf-8")
+        for bad in ({"floors": {"PRESTIGE_TARGET_LEVEL": 1000, "FLOOR_PRIORITY": "contracts"}},
+                    {"floors": {"PRESTIGE_TARGET_LEVEL": "165"}}, {"floors": {"NOPE": 1}},
+                    {"nope": {"X": 1}}, {"floors": 3}, [1, 2], None):
+            r = self.post(bad)
+            self.assertEqual(r.status_code, 400, bad)
+            self.assertFalse(r.get_json()["ok"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual((s.FLOOR_PRIORITY, s.PRESTIGE_TARGET_LEVEL), ("stars", 0))
+
+    def test_whole_number_floats_are_stored_and_applied_as_integers(self):
+        self.post({"bombs": {"BOMB_EXCESS": 1500.0}})
+        self.assertIs(type(s.BOMB_EXCESS), int)
+        self.assertEqual(s.BOMB_EXCESS, 1500)
+        self.assertIs(type(self.saved()["bombs"]["BOMB_EXCESS"]), int)
+
+    def test_a_missing_file_is_created_with_only_the_patch(self):
+        self.path.unlink()
+        self.assertEqual(self.post({"floors": {"FLOOR_PRIORITY": "veinmorph"}}).status_code, 200)
+        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "veinmorph"}})
+        self.assertEqual(s.FLOOR_PRIORITY, "veinmorph")
+
+    def test_live_endpoint_lists_the_quick_fields_with_the_values_in_use(self):
+        self.post({"floors": {"FLOOR_PRIORITY": "contracts"}})
+        fields = self.client.get("/api/config/live").get_json()["fields"]
+        self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
+        mode = fields[0]
+        self.assertEqual((mode["key"], mode["label"], mode["section"], mode["value"]),
+                         ("FLOOR_PRIORITY", "Floor mode", "floors", "contracts"))
+        self.assertIn("progression", mode["choices"])
+        level = next(f for f in fields if f["key"] == "PRESTIGE_TARGET_LEVEL")
+        self.assertEqual((level["kind"], level["min"], level["max"]), ("int", 0, 999))
+        self.assertTrue(all(f["restart_required"] is False and f["hint"] for f in fields))
+
+    def test_full_document_route_still_replaces_the_file_without_applying(self):
+        r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
+        self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})
+        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "leveling"}})
+        self.assertEqual(s.FLOOR_PRIORITY, "stars")
+
+
+class LiveKeysTest(unittest.TestCase):
+    def test_schema_marks_live_and_restart_fields(self):
+        schema = registry.schema()
+        self.assertFalse(any(f["restart_required"] for f in schema["floors"]["fields"]))
+        self.assertFalse(schema["floors"]["restart_required"])
+        self.assertTrue(schema["star_stream"]["fields"][0]["restart_required"])
+        self.assertTrue(set(registry.QUICK_KEYS) <= registry.LIVE_KEYS)
+        self.assertEqual(len(set(registry.QUICK_KEYS)), len(registry.QUICK_KEYS))
+
+    def test_live_keys_are_never_read_at_import_time(self):
+        """A live key must be read from the settings module inside a function (at use).
+        A module-level read, or `from config.settings import KEY`, would copy the value
+        once and make the dashboard's "applied at once" untrue."""
+        names = {registry.by_key(key).name for key in registry.LIVE_KEYS}
+        offenders = []
+        for path in sorted(ROOT.glob("*.py")) + sorted((ROOT / "features").glob("*.py")) \
+                + sorted((ROOT / "core").glob("*.py")) + sorted((ROOT / "web").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module == "config.settings":
+                    offenders += [f"{path.name}: from config.settings import {a.name}"
+                                  for a in node.names if a.name in names]
+            for node in tree.body:                      # module level only: not inside def/class
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                for sub in ast.walk(node):
+                    if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        break
+                    if isinstance(sub, ast.Attribute) and sub.attr in names:
+                        offenders.append(f"{path.name}:{sub.lineno}: module-level read of {sub.attr}")
+                    if isinstance(sub, ast.Constant) and sub.value in names and isinstance(node, (ast.Assign, ast.AnnAssign)) \
+                            and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "getattr" for c in ast.walk(node)):
+                        offenders.append(f"{path.name}:{sub.lineno}: module-level getattr of {sub.value}")
+        self.assertEqual(offenders, [])
+
+
+class PauseCommandTest(unittest.TestCase):
+    def test_dispatch_handles_explicit_pause_and_resume(self):
+        source = (ROOT / "bot_app.py").read_text(encoding="utf-8")
+        self.assertIn('c in ("automation_pause_toggle", "automation_pause", "automation_resume")', source)
+        self.assertIn('want = (not state.automation_paused) if c == "automation_pause_toggle" else c == "automation_pause"',
+                      source)
+
+
+if __name__ == "__main__":
+    unittest.main()

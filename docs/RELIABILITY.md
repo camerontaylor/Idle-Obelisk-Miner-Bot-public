@@ -90,6 +90,28 @@ action lock but also stops checking while paused. Tests:
 `test_workflow_safety.py` (queue kept, running flow finishes, resume continues)
 and the per-feature pause tests.
 
+The dashboard button sends `automation_pause` or `automation_resume`, whichever
+the shown state calls for; both are idempotent (`[PAUSE] already paused`).
+`automation_pause_toggle` still works for scripts. A toggle sent twice (double
+tap, two browsers, a resend after a reconnect) would undo itself, so the
+dashboard never sends it; it also ignores further taps until the bot confirms
+the change in its state, and shows *Offline* instead of a usable button while
+disconnected.
+
+## Settings Without a Restart
+
+`POST /api/config/settings/patch` takes `{section: {key: value}}` with only the
+keys to change. Under one lock it merges them into `user_settings.json`,
+validates the merged document as a whole (nothing is written or applied when
+any value is invalid), writes it atomically and then sets the changed
+**live** settings (`config/registry.py` `LIVE_KEYS`) on the settings module.
+The response lists `live` (key, old, new) and `restart` (keys saved but not in
+use). Because only posted keys are touched, a form loaded earlier cannot write
+stale values over a change made elsewhere (the Home card, a second browser, a
+hand edit). `GET /api/config/pending` compares the file with the settings
+module and lists what a restart would change. `POST /api/config/settings`
+(whole document, nothing applied) is unchanged for scripts.
+
 ## Configuration Protection
 
 `config/validation.py` validates API input and loaded local settings: object

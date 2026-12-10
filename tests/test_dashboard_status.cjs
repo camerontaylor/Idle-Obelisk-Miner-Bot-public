@@ -67,20 +67,70 @@ test('status updates retain unchanged value markup and countdown nodes across al
   assert.equal(h.elements.get('s-level-next').querySelector('.scan-time').textContent,'Setup');
 });
 
-test('pause button shows pause, pausing while an action runs, then paused/resume',()=>{
-  const elements=new Map();
-  const context=vm.createContext({document:{getElementById(id){
-    if(!elements.has(id)){const classes=new Set();elements.set(id,{textContent:'',
-      classList:{toggle(n,on){on?classes.add(n):classes.delete(n);},contains:n=>classes.has(n)}});}
-    return elements.get(id);}}});
+function pauseHarness(){
+  const elements=new Map(),sent=[],toasts=[];
+  function element(){const classes=new Set(),parts={'.pause-label':{textContent:''},'.pause-sub':{textContent:''}};
+    return {textContent:'',dataset:{},setAttribute(k,v){this[k]=v;},querySelector:s=>parts[s]||null,
+      classList:{toggle(n,on){on?classes.add(n):classes.delete(n);},contains:n=>classes.has(n)}};}
+  const context=vm.createContext({connected:true,botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
+    document:{title:'IOM:Bot - WebUI',body:{dataset:{}},getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
-  const btn=()=>elements.get('btn-pause');
-  context.updateButtons({automation_paused:false,action_lock:{locked:true}});
-  assert.match(btn().textContent,/Pause after current/);assert.equal(btn().classList.contains('on'),false);
-  context.updateButtons({automation_paused:true,action_lock:{locked:true}});
-  assert.match(btn().textContent,/Pausing/);assert.equal(btn().classList.contains('on'),true);
-  context.updateButtons({automation_paused:true,action_lock:{locked:false}});
-  assert.match(btn().textContent,/Paused .* Resume/);
+  const btn=id=>elements.get(id||'btn-pause');
+  const label=id=>btn(id).querySelector('.pause-label').textContent;
+  const state=d=>{context.botState=d;context.updateRunState(d);};
+  return {context,elements,sent,toasts,btn,label,state};
+}
+
+test('run state and pause button: running, pausing while an action runs, paused, game stopped, offline',()=>{
+  const h=pauseHarness(),base={started:true,game_running:true,workflows:[{slug:'craft',name:'Craft All',running:true}]};
+  h.state({...base,automation_paused:false,action_lock:{locked:true}});
+  assert.equal(h.btn().dataset.state,'running');assert.equal(h.label(),'Pause');
+  assert.equal(h.label('btn-pause-top'),'Pause');                     // the top-bar button mirrors the dock
+  assert.equal(h.elements.get('hero-title').textContent,'Running');
+  assert.equal(h.elements.get('hero-sub').textContent,'Now: Craft All');
+  assert.match(h.context.document.title,/WebUI \u{1F7E2}/u);
+  h.state({...base,automation_paused:true,action_lock:{locked:true}});
+  assert.equal(h.btn().dataset.state,'pausing');assert.match(h.label(),/Pausing/);
+  assert.equal(h.elements.get('hero-sub').textContent,'Finishing Craft All');
+  h.state({...base,workflows:[],automation_paused:true,action_lock:{locked:false}});
+  assert.equal(h.btn().dataset.state,'paused');assert.equal(h.label(),'Resume');
+  assert.equal(h.context.document.body.dataset.run,'paused');
+  assert.equal(h.elements.get('run-state').dataset.state,'paused');
+  assert.match(h.context.document.title,/WebUI \u{1F7E1}/u);
+  h.state({...base,workflows:[],game_running:false,automation_paused:false,action_lock:{locked:false}});
+  assert.equal(h.elements.get('hero-title').textContent,'Game not running');
+  assert.equal(h.btn().dataset.state,'running');                       // pausing stays possible
+  h.context.connected=false;
+  h.state({...base,automation_paused:false});
+  assert.equal(h.btn().dataset.state,'offline');assert.equal(h.label(),'Offline');
+  h.context.pauseTap();
+  assert.deepEqual(h.sent,[]);assert.match(h.toasts[0][0],/Offline/);
+});
+
+test('a pause tap sends the explicit command once, shows it as pending and clears on confirmation',()=>{
+  const h=pauseHarness(),running={started:true,game_running:true,automation_paused:false,action_lock:{locked:false}};
+  h.state(running);
+  h.context.pauseTap();h.context.pauseTap();                           // double tap
+  assert.deepEqual(h.sent,['automation_pause']);                       // never a toggle, never twice
+  assert.equal(h.btn().dataset.pending,'1');assert.match(h.label(),/Pausing/);
+  h.state(running);                                                    // a state pushed before the bot handled it
+  assert.equal(h.btn().dataset.pending,'1');
+  h.state({...running,automation_paused:true});
+  assert.equal(h.btn().dataset.pending,undefined);assert.equal(h.label(),'Resume');
+  h.context.pauseTap();
+  assert.deepEqual(h.sent,['automation_pause','automation_resume']);
+  assert.match(h.label(),/Resuming/);
+  assert.equal(h.toasts.length,0);
+});
+
+test('feature switches carry on/off classes, the label as accessible name and aria-checked',()=>{
+  const h=pauseHarness();
+  h.context.updateButtons({workflows_master_enabled:true,lootbug:{enabled:false},freebies:{enabled:true}});
+  assert.equal(h.elements.get('btn-auto').classList.contains('on'),true);
+  assert.equal(h.elements.get('btn-auto')['aria-checked'],'true');
+  assert.equal(h.elements.get('btn-lootbug').classList.contains('off'),true);
+  assert.equal(h.elements.get('btn-lootbug')['aria-checked'],'false');
+  assert.equal(h.elements.get('btn-freebies').textContent,'Freebies');
 });
 
 test('emulator tile shows usage, restarting and off, with limits and last result in the tooltip',()=>{
@@ -146,6 +196,7 @@ test('watch workflows show a schedule in the Watchers section, not a countdown',
   assert.match(wf,/Craft and Buy[\s\S]*42s/);
   context.updateWorkflows({workflows_master_enabled:false,workflows:list});
   assert.equal(elements.get('card-watch').style.display,'none');
+  assert.match(elements.get('wf-rows').innerHTML,/scheduler is off/);   // says why the list is empty
 });
 
 test('stars tile tooltip lists each watcher with last hit, hits per hour and last error',()=>{

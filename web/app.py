@@ -83,9 +83,20 @@ def push_toast(msg: str, error: bool = False):
 
 # ============ ROUTES ============
 
+def _asset_version():
+    """Newest modification time of the dashboard's scripts and stylesheet. It is appended
+    to their URLs so a phone or home-screen app never pairs a new page with cached old
+    scripts after an update."""
+    static = BASE_DIR / "web" / "static"
+    try:
+        return int(max(p.stat().st_mtime for folder in ("js", "css") for p in (static / folder).glob("*")))
+    except (OSError, ValueError):
+        return 0
+
+
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", v=_asset_version())
 
 
 @app.route("/api/state")

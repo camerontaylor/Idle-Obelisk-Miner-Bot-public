@@ -58,8 +58,8 @@ test('Freebie-Gems FIRST and SLOW controls explain phases and save numeric secon
   assert.match(container.innerHTML,/Store visits requested by the shop-button gauge/);
   assert.match(container.innerHTML,/claims every banked pack/);
   assert.match(container.innerHTML,/No periodic visits/);
-  assert.deepEqual(saved.freebies,{FREEBIES_CHECK_INTERVAL_S_FIRST:90,
-    FREEBIES_CHECK_INTERVAL_S_SLOW:2700});
+  // Only changed fields are posted (patch): SLOW still holds its loaded value.
+  assert.deepEqual(saved.freebies,{FREEBIES_CHECK_INTERVAL_S_FIRST:90});
 });
 
 test('Founders FIRST and SLOW intervals render with descriptions and save as numbers', () => {
@@ -157,4 +157,59 @@ test('workflow editor saves blank areas as empty arrays and preserves valid coor
   assert.deepEqual(collect().wf.steps[0].area, [0,102,900,1457]);
   area.value='0, invalid, 900, 1457';
   assert.deepEqual(collect().wf.steps[0].area, [0,null,900,1457]);
+});
+
+test('settings form posts only changed fields to the patch route and reports live and restart keys', async () => {
+  const container = {innerHTML:''};
+  const inputs = [
+    ['floors','PRESTIGE_TARGET_LEVEL','165'], ['floors','FLOOR_PRIORITY','stars'],
+    ['floors','CRAFT_BUY_UPGRADES','true'], ['lootbug','LOOTBUG_CHECK_INTERVAL_S','20'],
+    ['adb','ADB_SCAN_PORTS','5555, 5557','array'], ['adb','DEVICE','emulator-5554'],
+  ].map(([section,key,value,ftype])=>({dataset:{section,key,ftype},value}));
+  const posts=[], toasts=[];
+  const context = vm.createContext({esc,
+    document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
+    fetch(url,options){
+      if(options&&options.method==='POST'){posts.push({url,body:JSON.parse(options.body)});
+        return Promise.resolve({json:()=>({ok:true,apply:'mixed',live:[{key:'PRESTIGE_TARGET_LEVEL',old:162,new:165}],restart:['LOOTBUG_CHECK_INTERVAL_S']})});}
+      return Promise.resolve({json:()=>({restart:[]})});
+    },
+    showToast(msg,isErr){toasts.push([msg,!!isErr]);},
+  });
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  vm.runInContext(`settingsData={floors:{PRESTIGE_TARGET_LEVEL:162,FLOOR_PRIORITY:'stars',CRAFT_BUY_UPGRADES:true},
+    lootbug:{LOOTBUG_CHECK_INTERVAL_S:15},adb:{ADB_SCAN_PORTS:[5555,5557],DEVICE:'emulator-5554'}};saveSettings();`,context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].url,'/api/config/settings/patch');
+  assert.deepEqual(posts[0].body,{floors:{PRESTIGE_TARGET_LEVEL:165},lootbug:{LOOTBUG_CHECK_INTERVAL_S:20}});
+  assert.match(toasts[0][0],/Applied now: PRESTIGE_TARGET_LEVEL/);
+  assert.match(toasts[0][0],/restart to apply: LOOTBUG_CHECK_INTERVAL_S/);
+  // The saved values are the new baseline: saving again posts nothing.
+  vm.runInContext('saveSettings()',context);
+  assert.equal(posts.length,1);
+  assert.match(toasts[1][0],/No changes/);
+  // A value applied elsewhere (Home > Run settings) updates the baseline too.
+  vm.runInContext("settingsApplied({floors:{FLOOR_PRIORITY:'contracts'}})",context);
+  assert.equal(vm.runInContext('settingsData.floors.FLOOR_PRIORITY',context),'contracts');
+});
+
+test('live registry fields carry a live badge; sections with live fields come first in registry order', () => {
+  const container = {innerHTML:''};
+  const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  context.schema={floors:{label:'Floor priority',note:'',fields:[
+    {key:'FLOOR_PRIORITY',kind:'choice',choices:['stars','contracts'],hint:'who decides',restart_required:false},
+    {key:'BUY_ALL_PASSES',kind:'int',min:0,max:1000,hint:'passes',restart_required:false}]},
+    star_stream:{label:'Star stream',note:'',fields:[{key:'STAR_STREAM_MODE',kind:'choice',choices:['off','on'],hint:'mode',restart_required:true}]}};
+  vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},star_stream:{STAR_STREAM_MODE:'off'},
+    floors:{BUY_ALL_PASSES:2,FLOOR_PRIORITY:'stars'}})`,context);
+  const html=container.innerHTML;
+  assert.ok(html.indexOf('Floor priority')<html.indexOf('>adb<'));
+  assert.ok(html.indexOf('cfg-floors-FLOOR_PRIORITY')<html.indexOf('cfg-floors-BUY_ALL_PASSES'));
+  assert.match(html,/FLOOR_PRIORITY<\/span><span class="cfg-badge live"/);
+  assert.doesNotMatch(html,/STAR_STREAM_MODE<\/span><span class="cfg-badge live"/);
+  assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
