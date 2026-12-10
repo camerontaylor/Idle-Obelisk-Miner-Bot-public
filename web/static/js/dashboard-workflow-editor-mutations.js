@@ -201,7 +201,7 @@ function _defaultStep(type){
   if(type==='wait')            Object.assign(s, {seconds:1.0});
   if(type==='wait_stable')     Object.assign(s, {roi:[], threshold:2.0, stable_s:0.5, timeout_s:5, interval_s:0.2, required:false});
   if(type==='defer')           Object.assign(s, {seconds:900});
-  if(type==='use_items')       Object.assign(s, {items:'', reserve:0, cooldown_key:''});
+  if(type==='use_items')       Object.assign(s, {items:'', reserve:0, cooldown_key:'', ignore_items_enabled:false, ignore_throttle:false});
   if(type==='item_cooldown')   Object.assign(s, {key:'', seconds:7200});
   if(type==='read_number')     Object.assign(s, {roi:[0,0,900,1600], key:'value', expect:'store', optional:false, use_prev_screenshot:false});
   if(type==='rainbow_check')   Object.assign(s, {roi:[115,269,813,1041], sat_min:180, val_min:150, min_sat_pixels:40000, min_hue_buckets:5, min_pixels_per_bucket:200, hue_buckets:12, min_hue_entropy:1.5, optional:false, use_prev_screenshot:false});

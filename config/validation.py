@@ -202,6 +202,7 @@ SETTINGS = {
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "arbiter": registry_rules("arbiter"),
     "star_stream": registry_rules("star_stream"),
+    "buff_zone": registry_rules("buff_zone"),
     "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
@@ -350,7 +351,7 @@ STEPS = {
                     "interval_s": optional(number(0.02, 10)), "required": boolean},
     "defer": {"seconds": POS},
     "use_items": {"items": item_list, "reserve": optional(number(0, 100000, integer=True)),
-                  "cooldown_key": text},
+                  "cooldown_key": text, "ignore_items_enabled": boolean, "ignore_throttle": boolean},
     "item_cooldown": {"key": text, "seconds": POS},
     "read_number": {"roi": roi, "key": text, "expect": choice("store", "increased", "changed"),
                     "optional": boolean, "use_prev_screenshot": boolean},

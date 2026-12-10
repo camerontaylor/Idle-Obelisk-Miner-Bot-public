@@ -160,6 +160,8 @@ const STEP_FIELDS = {
     {k:'items',               label:'Items',                          type:'text', hint:'Comma-separated: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit. Each is used when held above Reserve and its buff is not running. Needs ITEMS_ENABLED.'},
     {k:'reserve',             label:'Reserve',                        type:'num', step:1, hint:'Keep at least this many of each item (0 = use the last one).'},
     {k:'cooldown_key',        label:'Cooldown Key',                   type:'text', hint:'Optional. An Item Cooldown step with the same key blocks this step for a while.'},
+    {k:'ignore_items_enabled', label:'Ignore ITEMS_ENABLED',          type:'bool', hint:'Use the items even while ITEMS_ENABLED is off (for example the Chaos Totem reaction to a Bomb Recharge buff).'},
+    {k:'ignore_throttle',     label:'Ignore Item Throttle',           type:'bool', hint:'Skip the per-item wait between bag checks. A running buff is still never reused.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'event_collect': [

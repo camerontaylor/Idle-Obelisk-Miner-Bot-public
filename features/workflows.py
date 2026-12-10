@@ -655,17 +655,19 @@ def _step_use_items(step: dict, wf: dict) -> bool:
     """Use items from the item bag (features/items.py) while the workflow holds
     the action lock: each listed item that is held above `reserve` and whose
     buff is not running. Does nothing while ITEMS_ENABLED is off or the
-    `cooldown_key` is blocked. Never fails the workflow; when no item was used,
+    `cooldown_key` is blocked; the step flag `ignore_items_enabled` overrides
+    the master switch and `ignore_throttle` the per-item check wait. Never fails the workflow; when no item was used,
     last_step_failed is true."""
     global _last_click_template_missed
     from features import items  # lazy: cv2 templates are loaded on first use
     keys = items.item_keys(step.get("items", ""))
     used = []
-    if not getattr(s, "ITEMS_ENABLED", False):
+    if not getattr(s, "ITEMS_ENABLED", False) and not step.get("ignore_items_enabled"):
         _log_step("[WF] use_items: ITEMS_ENABLED is off -> skipped", wf)
     elif keys:
         used = items.use_items(keys, int(step.get("reserve") or 0), reason=f"workflow {wf.get('name', '?')}",
-                               cooldown_key=str(step.get("cooldown_key") or "") or None)
+                               cooldown_key=str(step.get("cooldown_key") or "") or None,
+                               ignore_throttle=bool(step.get("ignore_throttle")))
         _log_step(f"[WF] use_items {', '.join(keys)}: used {', '.join(used) or 'none'}", wf)
     if not used:
         _last_click_template_missed = True
@@ -1613,8 +1615,11 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
             value = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
             if value is not None:
                 found[name] = value
-                metrics.record(f"bombs.{name}", value, log=False)
-        _log_step("[METRIC] bombs " + (" ".join(f"{k}={v}" for k, v in found.items()) or "unreadable"), wf)
+                label = str(step.get("label") or "").strip()
+                metrics.record(f"bombs_{label}.{name}" if label else f"bombs.{name}", value, log=False)
+        _log_step(("[BUFFZONE] " if str(step.get("label") or "").startswith("buffzone") else "[METRIC] ")
+                  + "bombs " + (str(step.get("label") or "") + " " if str(step.get("label") or "").startswith("buffzone") else "")
+                  + (" ".join(f"{k}={v}" for k, v in found.items()) or "unreadable"), wf)
     elif kind == "gold":
         if str(step.get("label") or "").strip() == "after_buy_all":
             from features import econ

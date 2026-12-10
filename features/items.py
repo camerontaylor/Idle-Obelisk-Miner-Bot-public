@@ -402,9 +402,11 @@ def _run_uses(keys, reserve, reason, img, gray):
     return used, bag
 
 
-def use_items(keys, reserve=0, reason="workflow", cooldown_key=None) -> list:
+def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_throttle=False) -> list:
     """For the `use_items` workflow step (the workflow holds the action lock).
-    Opens the bag only when one of the items may need it. Returns used keys."""
+    Opens the bag only when one of the items may need it (`ignore_throttle`
+    skips the per-item _next_check wait; a running buff is still not reused).
+    Returns used keys."""
     keys = [k for k in keys if k in ITEMS]
     if cooldown_key and time.time() < _blocked_until.get(cooldown_key, 0.0):
         _log(f"[ITEMS] {reason}: items blocked ({cooldown_key}) until "
@@ -412,7 +414,7 @@ def use_items(keys, reserve=0, reason="workflow", cooldown_key=None) -> list:
         return []
     if not _templates:
         load_templates()
-    if not _due(keys, time.time()):
+    if not ignore_throttle and not _due(keys, time.time()):
         return []
     try:
         img, gray = _open_bag()
