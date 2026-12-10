@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Analysis: Archaeology build at level 33 (docs only)
+
+- Owner: two level-ups and an Exp buff; where should the points go. Read the
+  Archaeology screens (bot paused briefly, then resumed) and re-ran the full
+  optimizer grid; results in docs/ARCHAEOLOGY.md "Re-run 2026-12-11".
+- Result: Str 27 / Agi 0 / Per 6 / Luck 0 one-shots dirt (91 damage vs 90 HP)
+  for 0.0547 rare/min, +14% over the current build; the safe alternative is
+  the spare point into Perception (+7%).
+- Verified: engine damage and fragment gain against the game screens.
+  Unverified: the one-shot breakpoint in game (Str 26 is 28% worse).
+
 ### Analysis: surplus Exp for Happy-Bot level-ups (no behavior change)
 
 - Owner: Exp Bomb at its cap in pets runs; spend surplus on short runs for

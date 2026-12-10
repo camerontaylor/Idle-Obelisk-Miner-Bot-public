@@ -237,6 +237,32 @@ Flat Damage +2 level 5 lets Str 8 reach the 57 breakpoint, freeing a point
 (+5% rare). 8/6/8/8 and 8/6/15/1 tie on rare; the first gives more XP, the
 second more commons.
 
+### Re-run 2026-12-11 (level 33): the dirt one-shot is now reachable
+
+Screens (bot paused, read only): level 33, highest stage 7, Str 8 / Agi 6 /
+Per 10 / Int 0 / Luck 8 with 1 point unspent, Exp Gain 19, Crit 11, other
+rows as on 12-09, Enrage 0/15 unlocked; 41.8 common, 23.4 rare fragments,
+2,927 banked seconds. Engine stats match the game (damage 57, fragment gain
++40%).
+
+Full grid of 65,055 splits, finalists with 20,000 runs:
+
+| Build (Str/Agi/Per/Luck) | Damage | Rare/min | Common/min | XP/min |
+| --- | --- | --- | --- | --- |
+| 8/6/10/8 + 1 unspent (current) | 57 | 0.0480 | 0.0997 | 4.20 |
+| 8/6/11/8 (spare point to Per) | 57 | 0.0513 | 0.1066 | 4.20 |
+| 8/6/15/4 | 57 | 0.0524 | 0.1151 | 3.84 |
+| **27/0/6/0** | 91 | 0.0547 | 0.1115 | 5.09 |
+| 27/0/4/2 | 91 | 0.0538 | 0.1063 | 5.38 |
+| 26/0/5/2 | 89 | 0.0393 | 0.0937 | 4.29 |
+
+Str 27 reaches 91 damage, one hit on dirt (90 HP with the card). This is the
+community "Strength to one-shot, then Luck" advice; at level 33 it finally
+leaves enough points over. It is a knife edge: Str 26 (89 damage) is 28%
+worse than Str 27. After a respec, check that the stats panel shows damage 91
+or more and a dirt block 90 HP; if not, go back to 8/6/11/8. Further points
+go to Perception (up to 25) on top of Str 27, then Luck.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
