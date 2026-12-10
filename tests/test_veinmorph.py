@@ -299,3 +299,32 @@ class ExpOverVeinTest(unittest.TestCase):
         self.assertEqual(run(b).autofire, "veinmorph")
         b = vein(make(floor=33, exp=1200, star=True, parked=33), 2100, cap=60, prefer=(31, 36))
         self.assertEqual(run(b).autofire, "veinmorph")   # both in excess: Veinmorpher first (owner 2026-12-09)
+
+
+class ExpAfterGainTest(unittest.TestCase):
+    """Owner 2026-12-10: after the Exp Gain target the Exp Bomb replaces the
+    Veinmorpher unless the Exp Bomb is depleted; star target "deepest"."""
+
+    def _rule(self, want, parked=False, farming=None, ready=True, count=1500, applied="veinmorph"):
+        return bp.exp_after_gain(want, parked=parked, farming=farming, gain_ready=ready, exp_count=count,
+                                 applied=applied, ex_range=100)
+
+    def test_exp_replaces_the_veinmorpher(self):
+        self.assertEqual(self._rule("veinmorph"), ("exp", True))                  # floor 60, vein in excess
+        self.assertEqual(self._rule("veinmorph", parked=True), ("exp", True))     # star park
+        self.assertEqual(self._rule("off", parked=True), ("exp", True))           # star park, vein empty
+        self.assertEqual(self._rule("early"), ("early", True))                    # other choices stay
+
+    def test_veinmorpher_while_exp_held_depleted_or_farming(self):
+        self.assertEqual(self._rule("veinmorph", ready=False), ("veinmorph", False))   # before Exp Gain
+        self.assertEqual(self._rule("veinmorph", count=50), ("veinmorph", False))      # below the start buffer
+        self.assertEqual(self._rule("veinmorph", count=0, applied="exp"), ("veinmorph", False))  # depleted
+        self.assertEqual(self._rule("veinmorph", count=50, applied="exp"), ("exp", True))       # firing down to 0
+        self.assertEqual(self._rule("veinmorph", farming=31), ("veinmorph", False))
+        self.assertEqual(self._rule("veinmorph", count=None), ("veinmorph", False))
+
+    def test_star_prefer_deepest(self):
+        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "deepest", create=True):
+            prefer, note = floors.star_prefer("19-24")
+        self.assertIsNone(prefer)
+        self.assertIn("deepest", note)

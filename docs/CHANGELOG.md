@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Exp Bomb over the Veinmorpher after Exp Gain; star target "deepest" (owner)
+
+- Owner 16:45: Veinmorpher income outruns its use ("more income than we can
+  spend"); "Suspend switching to veinmorpher after exp threshold reached
+  unless exp bomb is depleted"; "Set star chasing target to simply the
+  highest". Measured: the last run spent 49 of 208 min (24%) parked on star
+  floors, 35 of its 121 min on the floor-60 hold (29%), each park on the
+  Veinmorpher with Exp off; Exp supply ~17.6/min passive (panel countdown to
+  full) plus ~5.6/min bursts.
+- Change: `bomb_policy.exp_after_gain` (applied last, after the arbiter and
+  `econ_override`): once Exp Gain reached EXP_GAIN_TARGET and the Exp Bomb has
+  charges (start buffer 100, then down to 0), a Veinmorpher choice becomes the
+  Exp Bomb, on the hold floor and on star parks (the star-park "Veinmorpher,
+  never Exp" rule is skipped then). Target farming keeps its own bomb.
+- New `STAR_PREFER_ZONE` choice `deepest`: no zone or target preference, the
+  deepest star floor up to STAR_MAX_FLOOR. Local setting "space" -> "deepest"
+  (backup `temp/user_settings.bak-20261210-deepest`).
+- Verified: `tests.test_veinmorph` (new `ExpAfterGainTest`), `test_arbiter`,
+  `test_arbiter_cutover`, `test_autoplay`, `test_econ`, `test_registry`,
+  `test_config_safety`, `test_bomb_chain`.
+
 ### Dashboard redesign: phone first, docked pause, live run settings (owner)
 
 - Problem (owner ~15:40): "Redesign the bot UI. Maximise usability. It should

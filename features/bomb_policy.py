@@ -274,3 +274,20 @@ def hunting(enabled, released, exact_floor, max_floor):
     if exact_floor is None:
         return None
     return exact_floor <= max_floor
+
+
+def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_range):
+    """Owner 2026-12-10: "Suspend switching to veinmorpher after exp threshold
+    reached unless exp bomb is depleted" (Veinmorpher income outruns its use).
+    Once Exp Gain reached its target (`gain_ready`) and the Exp Bomb has
+    charges (buffered: from `ex_range`, once firing down to 0), the Exp Bomb
+    replaces the Veinmorpher everywhere, and the star-park "off" (Veinmorpher
+    empty) too. A target farming its floor keeps its own bomb. Returns the
+    bomb and whether the rule applied (the star-park Veinmorpher rule is then
+    skipped)."""
+    if farming or not gain_ready or exp_count is None \
+            or not buffered(exp_count, applied == "exp", ex_range):
+        return want, False
+    if want == "veinmorph" or (parked and want in ("off", None)):
+        return "exp", True
+    return want, True

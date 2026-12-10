@@ -1177,7 +1177,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
     want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
     want = econ_override(want, vein, farming, resource_bombs, log)
-    want = star_park_bomb(want, parked, farming)
+    from features import econ
+    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming, gain_ready=econ.exp_gain_ready(),
+                                        exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
+    if not exp_rules:
+        want = star_park_bomb(want, parked, farming)
     if force:
         want = force
     last_trace["autofire"] = want
@@ -1456,6 +1460,10 @@ def star_prefer(default=None):
     except Exception:
         pass
     zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone == "deepest":
+        # Owner 2026-12-10: "Set star chasing target to simply the highest":
+        # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
+        return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
     if zone != "auto":
         from features import ore_map
         rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
