@@ -186,8 +186,10 @@ SETTINGS = (
                  '(delving floors with Deep Delve); '
                  'pets: progression floors with short runs for the Happy-Bot pet (level-ups at 100+) and the '
                  'Dwarf quest (World 2 upgrade buys): prestige at PETS_PRESTIGE_LEVEL, Buy All without the '
-                 'BUY_ALL_PASSES limit and once more right before the prestige',
-            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets")),
+                 'BUY_ALL_PASSES limit and once more right before the prestige; '
+                 'happybot: pets with shorter runs for Happy-Bot: prestige at HAPPYBOT_PRESTIGE_LEVEL, the Exp '
+                 'Bomb from HAPPYBOT_EXP_FLOOR (HAPPYBOT_EXP_EXCESS_FLOOR while in excess) instead of after Exp Gain',
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot")),
     # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
     # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
     # into a run. 160 (owner 2026-12-10, from the ore timing: ~49 min, through Crabrock on 53 and
@@ -196,6 +198,22 @@ SETTINGS = (
             hint='FLOOR_PRIORITY pets: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without a '
                  'level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL as in the other modes',
             min=0, max=999),
+    # Owner 2026-12-11, floor mode happybot: tools/happybot_model.py puts the most level-ups at
+    # 100+ per minute at a prestige around 130-140 with the Exp Bomb on World 1 floors (~2.3-3.2
+    # per minute against ~1.2 in pets runs); tuned per run from the prestige reviews.
+    Setting("HAPPYBOT_PRESTIGE_LEVEL", "floors", 135, "int",
+            hint='FLOOR_PRIORITY happybot: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without '
+                 'a level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL',
+            min=0, max=999),
+    # A charge adds XP in proportion to the floor's own XP, so a short stock waits for deeper
+    # floors and a surplus starts earlier (floor 30 ~ level 120 at ~9 min, 22 ~ level 100).
+    Setting("HAPPYBOT_EXP_FLOOR", "floors", 30, "int",
+            hint='FLOOR_PRIORITY happybot: the Exp Bomb fires from this floor (with the BOMB_EXCESS_RANGE buffer)',
+            min=1, max=200),
+    Setting("HAPPYBOT_EXP_EXCESS_FLOOR", "floors", 22, "int",
+            hint='FLOOR_PRIORITY happybot: the Exp Bomb fires from this floor while its stock is in excess '
+                 '(BOMB_EXCESS, down to BOMB_EXCESS - BOMB_EXCESS_RANGE)',
+            min=1, max=200),
     # Owner 2026-12-08: prestige at a level picked offline (tools/prestige_target.py: the hold
     # floor's XP rate with/without Exp, Exp supply, arrival time), so interruptions do not move it.
     Setting("PRESTIGE_TARGET_LEVEL", "floors", 0, "int",
@@ -331,6 +349,7 @@ LIVE_KEYS = frozenset({
     "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
     "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
+    "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",

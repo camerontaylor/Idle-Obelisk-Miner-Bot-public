@@ -184,6 +184,68 @@ class RunTrackerTest(unittest.TestCase):
             self.assertFalse(check(170, pets=0))               # 0: the usual target + buffer
             self.assertTrue(check(185, pets=0))
 
+    def test_happybot_mode_prestiges_at_its_own_level(self):
+        """Owner 2026-12-11, FLOOR_PRIORITY happybot: HAPPYBOT_PRESTIGE_LEVEL, not the pets level."""
+        from features import floors, workflows
+        step = {"type": "prestige_check", "rule": "xp", "min_run_s": 600}
+        snap = {"best_level": 135, "stall_s": 30.0, "run_s": 800.0}
+
+        def check(level, mode="happybot", hb=135):
+            workflows._last_click_template_missed = False
+            with patch.object(run_tracker, "snapshot", return_value=dict(snap, best_level=level)), \
+                    patch.object(workflows, "_exp_stock", return_value=2000), \
+                    patch.object(floors.s, "FLOOR_PRIORITY", mode, create=True), \
+                    patch.object(workflows.s, "HAPPYBOT_PRESTIGE_LEVEL", hb, create=True), \
+                    patch.object(workflows.s, "PETS_PRESTIGE_LEVEL", 163, create=True):
+                workflows._step_prestige_check(step, {})
+            return not workflows._last_click_template_missed
+
+        with patch.object(workflows, "_log_step"), patch.object(workflows, "_note_hit"), \
+                patch.object(workflows, "_saved_target_enabled", return_value=""), \
+                patch.object(workflows.s, "PRESTIGE_TARGET_LEVEL", 162, create=True), \
+                patch.object(workflows.s, "PRESTIGE_MAX_LEVEL", 185, create=True):
+            self.assertFalse(check(134))
+            self.assertTrue(check(135))                        # 2000 Exp charges left or not
+            self.assertFalse(check(135, mode="pets"))          # pets: 163
+            self.assertFalse(check(150, hb=0))                 # 0: the usual target + buffer
+            self.assertTrue(floors.pets_mode() is False)       # outside the patch: default mode
+
+    def test_happybot_exp_gate_follows_floor_tiers(self):
+        """Owner 2026-12-11: in happybot mode the Exp Bomb fires from HAPPYBOT_EXP_FLOOR (from
+        HAPPYBOT_EXP_EXCESS_FLOOR in excess) instead of waiting for Exp Gain."""
+        from features import econ, floors
+        saved = floors._last_exp_count, floors._applied
+        try:
+            with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
+                    patch.object(floors.s, "HAPPYBOT_EXP_FLOOR", 30, create=True), \
+                    patch.object(floors.s, "HAPPYBOT_EXP_EXCESS_FLOOR", 22, create=True), \
+                    patch.object(floors, "excess", return_value=(1500, 100)), \
+                    patch.object(econ, "exp_gain_ready", return_value=False):
+                self.assertTrue(floors.pets_mode())
+                self.assertEqual(floors.active_priority(), "progression")
+                floors._applied = "veinmorph"
+                floors._last_exp_count = 800
+                self.assertFalse(floors.exp_gate_open(29))
+                self.assertTrue(floors.exp_gate_open(30))
+                self.assertTrue(floors.exp_gate_open(50))       # no floor cap: World 2 too
+                floors._last_exp_count = 2500
+                self.assertTrue(floors.exp_gate_open(22))
+                self.assertFalse(floors.exp_gate_open(21))
+                self.assertFalse(floors.exp_gate_open(None))    # guessed floor: keep (not applied)
+                floors._applied = "exp"
+                self.assertTrue(floors.exp_gate_open(None))     # guessed floor: keep (applied)
+                want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
+                self.assertEqual(want, "exp")
+                floors._last_exp_count, floors._applied = 800, "transmuter"
+                want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
+                self.assertNotEqual(want, "exp")                # below floor 30 with a normal stock
+            with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True), \
+                    patch.object(econ, "exp_gain_ready", return_value=False):
+                floors._last_exp_count = 2500
+                self.assertFalse(floors.exp_gate_open(40))      # pets: the Exp Gain gate
+        finally:
+            floors._last_exp_count, floors._applied = saved
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
@@ -1787,7 +1849,8 @@ class StarFloorModeTest(unittest.TestCase):
         from features import floors, workflows
         seen = []
         for value, mode in (("contracts", "buff_only"), ("stars", "always"), ("leveling", "off"),
-                            ("progression", "after_world1"), ("pets", "after_world1"), ("bogus", "buff_only")):
+                            ("progression", "after_world1"), ("pets", "after_world1"),
+                            ("happybot", "after_world1"), ("bogus", "buff_only")):
             with mock.patch.object(floors.s, "FLOOR_PRIORITY", value, create=True), \
                     mock.patch.object(floors, "manage_star_floor",
                                       side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \

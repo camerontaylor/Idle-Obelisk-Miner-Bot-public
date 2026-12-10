@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Floor mode "happybot": short runs with the Exp Bomb on World 1 (owner)
+
+- Owner: "Make an alternate mode with this goal" (Happy-Bot level-ups from
+  surplus Exp); no stop on floor 42 ("any incidental W2 progression that
+  happens to be efficient gets faster exp and a few dwarf xp").
+- Change: `FLOOR_PRIORITY` choice `happybot`: progression floors, pets-mode
+  buys (`pets_mode()` is true), prestige at the new live setting
+  `HAPPYBOT_PRESTIGE_LEVEL` (135); the Exp Bomb fires from floor
+  `HAPPYBOT_EXP_FLOOR` (30), from `HAPPYBOT_EXP_EXCESS_FLOOR` (22) while its
+  stock is in excess, instead of waiting for Exp Gain (`floors.exp_gate_open`
+  replaces the Exp Gain gate in `econ_override` and `exp_after_gain` in this
+  mode; the auto-fire step uses `floors.happybot_tiers()`). New read-only
+  `tools/run_review.py` (per run: level-ups at 100+ per minute, level times,
+  Exp fired / gained / time at the cap, first Exp floor). Baseline from it,
+  pets runs 2026-12-11 05:31-08:06: 1.24, 1.36, 1.09 per minute; 0-19 min of
+  each run at the Exp cap (2573).
+- Verified: test_autoplay (happybot prestige level, the Exp gate by floor and
+  stock, the mode map), test_econ, test_registry, test_config_safety,
+  test_settings_patch_api, test_arbiter, test_floor_priority_api,
+  test_veinmorph, test_workflow_engine, the dashboard JS tests. Unverified
+  live: the real run length and the Exp Bomb's XP on floors 22-35.
+
 ### Analysis: Archaeology build at level 33 (docs only)
 
 - Owner: two level-ups and an Exp buff; where should the points go. Read the

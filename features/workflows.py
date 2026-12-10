@@ -1101,12 +1101,17 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     target = int(getattr(s, "PRESTIGE_TARGET_LEVEL", 0) or 0)
     top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
     source = "PRESTIGE_TARGET_LEVEL"
-    pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0) if floors.pets_mode() else 0
+    if floors.happybot_mode():
+        pets, source_pets = int(getattr(s, "HAPPYBOT_PRESTIGE_LEVEL", 0) or 0), "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
+    elif floors.pets_mode():
+        pets, source_pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0), "PETS_PRESTIGE_LEVEL, floor mode pets"
+    else:
+        pets, source_pets = 0, ""
     if pets:
         # Owner 2026-12-10, floor mode pets: a faster cycle (more level-ups at
         # 100+ for Happy-Bot, more cheap World 2 rows for the Dwarf quest), no
-        # Exp buffer.
-        target, top, source = pets, 0, "PETS_PRESTIGE_LEVEL, floor mode pets"
+        # Exp buffer. Owner 2026-12-11, happybot: shorter still (~130-140).
+        target, top, source = pets, 0, source_pets
     if target:
         # Owner 2026-12-08: a level picked offline; the run's interruptions
         # (manual play, star watching, bomb toggling) do not move it.
@@ -1237,6 +1242,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     from features import floors
     screen, tap_, sleep = _game_io()
     tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
+    if floors.happybot_mode():
+        tiers = floors.happybot_tiers()   # owner 2026-12-11: the Exp Bomb from a World 1 floor
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
     resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)

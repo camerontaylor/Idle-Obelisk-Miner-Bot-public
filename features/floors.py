@@ -139,14 +139,15 @@ WORLD1_LAST = 42
 # step's internal mode for each setting value.
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
-                        "leveling": "off", "veinmorph": None, "pets": "after_world1"}
+                        "leveling": "off", "veinmorph": None, "pets": "after_world1",
+                        "happybot": "after_world1"}
 _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
 def floor_priority():
     """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling |
-    veinmorph | pets (the setting as chosen; active_priority() resolves
-    veinmorph and pets)."""
+    veinmorph | pets | happybot (the setting as chosen; active_priority()
+    resolves veinmorph, pets and happybot)."""
     value = str(getattr(s, "FLOOR_PRIORITY", "contracts")).strip().lower()
     return value if value in FLOOR_PRIORITY_MODES else "contracts"
 
@@ -157,8 +158,45 @@ def pets_mode():
     it) and the Dwarf pet quest (World 2+ base upgrade buys): the prestige at
     PETS_PRESTIGE_LEVEL (features/workflows._prestige_check_xp), Buy All
     without the BUY_ALL_PASSES limit (features/econ.buy_all_spent) and once
-    more before the prestige (workflow prestige, condition pets_mode)."""
-    return floor_priority() == "pets"
+    more before the prestige (workflow prestige, condition pets_mode).
+    True in happybot mode too (its runs buy the same way)."""
+    return floor_priority() in ("pets", "happybot")
+
+
+def happybot_mode():
+    """Owner 2026-12-11, FLOOR_PRIORITY "happybot": pets mode tuned for
+    Happy-Bot level-ups at 100+ (tools/happybot_model.py): progression floors
+    (no floor cap: World 2 is reached when the run gets there), the prestige
+    at HAPPYBOT_PRESTIGE_LEVEL, and the Exp Bomb from a World 1 floor
+    (happybot_tiers) instead of after Exp Gain."""
+    return floor_priority() == "happybot"
+
+
+def happybot_tiers():
+    """Exp tiers in happybot mode: from HAPPYBOT_EXP_FLOOR with the standard
+    buffer, from HAPPYBOT_EXP_EXCESS_FLOOR while the stock is in excess
+    (BOMB_EXCESS). A charge's extra XP grows with the floor's own XP, so
+    a short stock waits for deeper floors; a surplus starts earlier."""
+    def _int(key, default):
+        try:
+            return max(1, int(getattr(s, key, default)))
+        except (TypeError, ValueError):
+            return default
+    return ((0, _int("HAPPYBOT_EXP_FLOOR", 30)), (EXCESS, _int("HAPPYBOT_EXP_EXCESS_FLOOR", 22)))
+
+
+def exp_gate_open(floor):
+    """May the Exp Bomb fire now? Happybot mode: on a floor at least the
+    stock's happybot tier floor (floor or charges unknown: only if the Exp
+    Bomb is already applied). Every other mode: the
+    Exp Gain gate (features/econ.exp_gain_ready, owner 2026-12-09)."""
+    if happybot_mode():
+        if floor is None or _last_exp_count is None:
+            return _applied == "exp"    # a guessed floor or unread count: keep what is applied
+        hyst = bp.EXP_TIER_HYST if _applied == "exp" else 0
+        return floor >= exp_min_floor(_last_exp_count, happybot_tiers(), hyst)
+    from features import econ
+    return econ.exp_gain_ready()
 
 
 def active_priority(log=None):
@@ -169,8 +207,8 @@ def active_priority(log=None):
     An unread count keeps the last choice."""
     global _vein_stars
     mode = floor_priority()
-    if mode == "pets":
-        return "progression"    # pets differs only in the prestige and the upgrade buys
+    if mode in ("pets", "happybot"):
+        return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
     if mode != "veinmorph":
         return mode
     ex, ex_range = excess()
@@ -979,7 +1017,7 @@ def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
     return want
 
 
-def econ_override(want, vein, farming, resource_bombs, log):
+def econ_override(want, vein, farming, resource_bombs, log, floor=None):
     """Owner 2026-12-09 (features/econ.py), after every other rule:
     - EXP_GAIN_TARGET: no Exp Bomb until this run's Exp Gain reached the
       target ("override previous behaviour"): the Veinmorpher where it
@@ -991,11 +1029,16 @@ def econ_override(want, vein, farming, resource_bombs, log):
     if farming:
         return want
     from features import econ
-    if want == "exp" and not econ.exp_gain_ready():
+    gate = exp_gate_open(floor)
+    if want == "exp" and not gate:
         want = "veinmorph" if vein else ("early" if resource_bombs else "off")
         if time.time() - _exp_held_logged > 600:
             _exp_held_logged = time.time()
-            log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} ({econ.summary()}) -> {want}")
+            if happybot_mode():
+                log(f"[FLOORS] Exp Bomb held below floor {exp_min_floor(_last_exp_count or 0, happybot_tiers())} "
+                    f"(floor mode happybot, {_last_exp_count} charges, floor {floor}) -> {want}")
+            else:
+                log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} ({econ.summary()}) -> {want}")
     if getattr(s, "PRESTIGE_TRANSMUTER", False) and not econ.in_world2() and want in ("early", "off") \
             and _last_early.get("transmuter") != 0:
         want = "transmuter"
@@ -1003,7 +1046,7 @@ def econ_override(want, vein, farming, resource_bombs, log):
     # Plenty (10x ores: the ore that is sold) whenever it has PLENTY_HELD_MIN
     # charges, ahead of the Transmuter (bars there are not the limit); never
     # over the Veinmorpher.
-    if resource_bombs and econ.in_world2() and not econ.exp_gain_ready() \
+    if resource_bombs and econ.in_world2() and not gate \
             and want in ("early", "off", "transmuter") and (_last_early.get("plenty") or 0) >= PLENTY_HELD_MIN:
         want = "plenty"
     return want
@@ -1189,9 +1232,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         last_trace["legacy_autofire"] = want
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
     want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
-    want = econ_override(want, vein, farming, resource_bombs, log)
-    from features import econ
-    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming, gain_ready=econ.exp_gain_ready(),
+    want = econ_override(want, vein, farming, resource_bombs, log, floor=floor)
+    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming, gain_ready=exp_gate_open(floor),
                                         exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
     if not exp_rules:
         want = star_park_bomb(want, parked, farming)

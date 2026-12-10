@@ -256,6 +256,18 @@ prestige points. Model: `tools/happybot_model.py`.
   World 2 bars, so the Dwarf quest (World 2 base upgrades) stops.
 - Needs a code change: in pets mode `PETS_PRESTIGE_LEVEL` alone would not fire
   any Exp (the Exp Gain gate never opens before floor 49).
+- Owner 2026-12-11: built as floor mode `happybot` (no floor cap; World 2 when
+  the run gets there, for faster Exp and some Dwarf XP). Pure or hybrid: the
+  pets runs give ~1.1-1.4 level-ups per minute, while the same runs' own
+  curves give ~1.7 for a prestige at 120 and ~1.5 at 130 without any World 1
+  Exp (level 120 at ~9 min, 130 at ~12-16; CHANGELOG 2026-12-10), so short
+  runs win even when Exp runs low; the mode is pure, and the stock only moves where the bomb starts.
+  A charge's extra XP scales with the floor's own XP (~2e10/min on 22, ~9e11
+  on 42), so a short stock waits for floor 30 (`HAPPYBOT_EXP_FLOOR`) and a
+  surplus (>= `BOMB_EXCESS`) starts on 22 (`HAPPYBOT_EXP_EXCESS_FLOOR`). Each
+  prestige is reviewed with `tools/run_review.py`; going back to pets while
+  the stock rebuilds is only worth it if the reviews show bomb-less short runs
+  below the pets rate.
 
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
 
