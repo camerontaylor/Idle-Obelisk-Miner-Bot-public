@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Drone suits: Elixir equipped with Midas (game state, owner)
+
+- Owner ~21:45: "Equip elixir." The Suits tab at ~21:50 already showed Midas +
+  Elixir (Veinseeker off; the owner had swapped). Elixir gives a random buff
+  every 145.83 s while equipped; it is not fuelled (fuel = 50 coal + 5 gems and
+  only lengthens buffs, +72% at grade 2). The golden clear's Midas -> Chain swap
+  is unchanged. Analysis: fuelling Frogger or Elixir loses gems now (Frogger
+  ~5 gems/h back for ~150/h of fuel, break-even near grade 35 of cap 10; gem
+  chains ~52 gems/h, 94 chains 01:00-21:35). Not yet measured: XP and vein
+  rates with Elixir vs Veinseeker.
+
 ### ws-scrcpy (saturn:8000) stream stuck at low resolution
 
 - Owner: the saturn:8000 view kept a terrible resolution even after setting
