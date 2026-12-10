@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Item bag: 3-digit counts misread (Chaos Totem 130 read as 0)
+
+- Problem (owner 2026-12-10 23:20): the first live Bomb Recharge reaction read
+  "Chaos Totem 0" and used nothing; the bag holds 130. Bag frame 23:50
+  (read-only open with the bot paused): Bread 741 -> 41, Charge Magnet 814 -> 14,
+  Drone Juice 321 -> 21, Juicy Plums 170 -> 0, Primal Meat 298 -> 8. Causes: no
+  "9" digit template; the count font is proportional (a narrow "1" moves the
+  next digit off the 12 px grid; those cells scored 0.54-0.66); and an unknown
+  digit returned the digits right of it as the whole count.
+- Change (`features/items.py` `read_count`): +-3 px search per digit; new
+  digit variants cut from the frame (`9`, `3_live1/2`, `7_live1/2`,
+  `8_live1`); a cell scoring < 0.45 is item art and ends the number, a cell at
+  0.45-0.7 is an unknown digit and makes the count unreadable (None) instead of
+  a partial number. `_run_uses`: an unreadable count with reserve 0 still uses
+  one (the slot proves at least one is held; the use is confirmed by the timer
+  or the slot going); with a reserve it is still skipped.
+- Verified: the new fixture `tests/data/items/bag_three_digit_counts.png` reads
+  all 11 counts right; the four older bag fixtures read exactly as before
+  (art cells <= 0.35, digits >= 0.79). Tests: `tests.test_items` (3 new),
+  `test_buff_zone`, `test_workflow_engine`, `test_autoplay`.
+- Not covered: the bag's new top row (Lollipop etc., y ~1035) is not read;
+  `_SLOT_ROWS` still holds the two rows the item keys live in.
+
 ### Buff zone detector built (watchers on the star stream, Chaos Totem reaction, fast star buff edges)
 
 - Live 2026-12-10 22:35 (b9a36f3). Star buff start parked on a star floor 7 s

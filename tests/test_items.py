@@ -45,7 +45,7 @@ class ItemsBase(unittest.TestCase):
                                             strftime=lambda *a: "", localtime=lambda *a: None)
         module.tap = lambda x, y, jitter=0: self.taps.append((x, y)) or True
         module._RECORD_FILE = Path(tempfile.mkdtemp()) / "item_record.json"
-        self.assertEqual(module.load_templates(), (14, 9))
+        self.assertEqual(module.load_templates(), (14, 10))
         self.m = module
 
     def play(self, *names):
@@ -67,6 +67,37 @@ class BagReadingTests(ItemsBase):
         active = self.m.read_bag(*frame("bag_bread_active.png"))
         self.assertEqual((active["bread"]["count"], active["bread"]["active"]), (20, True))
         self.assertEqual([k for k, v in active.items() if v["active"]], ["bread"])
+
+    def test_three_digit_counts_off_the_grid(self):
+        # 2026-12-10 bag (three rows, 3-digit counts; a narrow "1" moves digits off the
+        # 12 px grid, and "9" had no template): Chaos Totem 130 was read as 0.
+        bag = self.m.read_bag(*frame("bag_three_digit_counts.png"))
+        self.assertEqual({k: v["count"] for k, v in bag.items()},
+                         {"primal_meat": 298, "strawberries": 4, "charge_magnet": 814, "skill_bit": 7,
+                          "apple": 281, "bread": 741, "drone_juice": 321, "pike": 60, "rock_cake": 185,
+                          "juicy_plums": 170, "chaos_totem": 130})
+
+    def test_unknown_digit_is_unreadable_not_a_partial_count(self):
+        img, gray = frame("bag_three_digit_counts.png")
+        saved = dict(self.m._digits)
+        try:
+            self.m._digits.pop("3")                 # "130" now has an unknown middle digit
+            self.assertIsNone(self.m.read_bag(img, gray)["chaos_totem"]["count"])
+        finally:
+            self.m._digits.clear()
+            self.m._digits.update(saved)
+
+    def test_unreadable_count_still_uses_one_without_reserve(self):
+        img, gray = frame("bag_three_digit_counts.png")
+        self.m._fresh = lambda: (img, gray)
+        self.m._use_one = Mock(return_value=True)
+        bag = self.m.read_bag(img, gray)
+        bag["chaos_totem"]["count"] = None
+        self.m.read_bag = Mock(return_value=bag)
+        used, _ = self.m._run_uses(["chaos_totem"], 0, "test", img, gray)
+        self.assertEqual(used, ["chaos_totem"])
+        used, _ = self.m._run_uses(["chaos_totem"], 3, "test", img, gray)
+        self.assertEqual(used, [])
 
     def test_bag_open_is_not_fooled_by_a_dimmed_menu(self):
         for name, expected in (("bag.png", True), ("chests_page.png", False), ("relics_page.png", False)):

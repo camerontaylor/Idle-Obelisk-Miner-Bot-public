@@ -81,6 +81,7 @@ ITEMS = {
 _SLOT_X0, _SLOT_PITCH, _SLOT_ROWS, _SLOT_COLS, _SLOT_SIZE = 102, 90, (1123, 1210), 7, 80
 _ITEM_THRESHOLD = 0.9          # own slot 0.97-0.998, any other slot <= 0.77 (2026-11-25 bag)
 _DIGIT_MIN_SCORE = 0.7
+_ICON_MAX_SCORE = 0.45         # item art in a digit cell scores <= 0.35, digits >= 0.79, unknown digits 0.54-0.66 (2026-12-10)
 _BAG_BUTTON_ROI = (735, 1289, 890, 1491)
 _SELECTED_ICON_ROI = (100, 1295, 195, 1385)
 _USE_ROI = (600, 1375, 725, 1455)
@@ -181,14 +182,23 @@ def read_count(gray, row, col):
         cell = gray[y0 + 51:y0 + 70, x:x + 11]
         if cell.shape != (19, 11) or int((cell > 150).sum()) < 6:
             break
+        # The font is proportional (a narrow "1" moves its neighbours off the
+        # 12 px grid), so each digit may sit a few pixels off: search +-3 px.
+        win = gray[max(0, y0 + 50):y0 + 71, max(0, x - 3):x + 14]
         best, score = None, -1.0
         for d, refs in _digits.items():
             for ref in refs:
-                sc = float(cv2.matchTemplate(cell, ref, cv2.TM_CCOEFF_NORMED)[0][0])
+                if win.shape[0] < ref.shape[0] or win.shape[1] < ref.shape[1]:
+                    continue
+                sc = float(cv2.matchTemplate(win, ref, cv2.TM_CCOEFF_NORMED).max())
                 if sc > score:
                     best, score = d, sc
+        if score < _ICON_MAX_SCORE and text:
+            break                                   # item art left of the number, not a digit
         if score < _DIGIT_MIN_SCORE:
-            return None if not text else int(text)  # an unknown glyph left of known digits
+            # An unknown digit: never return the digits right of it as the count
+            # (2026-12-10: Chaos Totem 130 was read as 0 and never used).
+            return None
         text = best + text
     return int(text) if text else None
 
@@ -382,11 +392,15 @@ def _run_uses(keys, reserve, reason, img, gray):
         if info["active"]:
             _next_check[key] = now + 30
             continue
-        if info["count"] is None:
-            _log(f"[ITEMS] {name}: count unreadable -> not used")
+        if info["count"] is None and reserve > 0:
+            _log(f"[ITEMS] {name}: count unreadable -> not used (reserve {reserve})")
             _next_check[key] = now + 300
             continue
-        if info["count"] <= reserve:
+        if info["count"] is None:
+            # The slot is there, so at least one is held; _use_one confirms by
+            # the timer or the slot disappearing.
+            _log(f"[ITEMS] {name}: count unreadable, slot present -> using one")
+        if info["count"] is not None and info["count"] <= reserve:
             _next_check[key] = now + 300
             continue
         if _use_one(key, info, bag):
