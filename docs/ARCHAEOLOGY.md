@@ -263,6 +263,10 @@ worse than Str 27. After a respec, check that the stats panel shows damage 91
 or more and a dirt block 90 HP; if not, go back to 8/6/11/8. Further points
 go to Perception (up to 25) on top of Str 27, then Luck.
 
+Third ability (Unlock New Ability 3/3, 1.50 epic fragments): +9% rare in
+the engine for either build (27/0/6/0: 0.0547 to 0.0594 rare/min). Epic
+fragments drop at about 1 a day here; spend the first 1.5 on it.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
