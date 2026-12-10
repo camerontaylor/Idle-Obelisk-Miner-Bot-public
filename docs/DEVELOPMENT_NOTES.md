@@ -576,6 +576,30 @@ are also a different colour now."
   Megabomb (HP slabs) + Chain (more crit chances) solved most of the
   slowness. A centre hold shows the pickaxe radius (faint white circle,
   ~330 px). Saturn ~/scratch/mining_ab.
+- Hold geometry (measured 2026-12-10 on floors 63, 60 and 30, drones
+  ("right" toggle), Chain and auto-fire paused; saturn ~/scratch/mine_holds,
+  script mh.py + union.py):
+  - A hold works a disc centred **140 px above the finger**, radius
+    ~375-385 px (the faint circle; the pickaxe sprite is drawn there too).
+  - An 80 ms tap often does nothing: the pickaxe swings on a timer, so a
+    touch must last through a swing (a 1.5 s hold always worked).
+  - Hit proof: rocks carrying an Exp mark show an HP label when damaged
+    (white text ~60 px above the rock, fades in ~1-2 s; record with adb
+    screenrecord). On "Ultra crit+ only" floors the crit-gated rocks only
+    label on an ultra crit, so use the other rock type. Every marked rock
+    inside a disc was labelled; a rock ~420 px out was labelled once
+    (crit/chain effects reach a little further).
+  - Rock layout on these floors: a 3 x 5 diagonal lattice, rock (i, j) ~
+    (215 + 117.5 i, 295 + 61 i + 305 j); row 3 runs under the bomb panel.
+    A 2026-12-04 floor 64 frame showed 2 rows ~405 px apart with an 80 px
+    step; the mine-hold positions cover that layout too.
+  - Floor 30 (insta-clear): one swing replaced the whole field within one
+    frame, rocks far outside the disc included, so shallow floors cannot
+    show the reach (the floor clears as a whole).
+  - A hold that lands on a lootbug opens the Lootbug loot dialog (taps on
+    its row text buy nothing; the bottom X closes it).
+  - Positions since 2026-12-10: (420, 590) and (440, 1025) (mine holds and
+    Grainbow clean-up holds); before: (450, 480) / (450, 820).
 - Owner strategy 2026-12-04: "get gud" - buy expensive upgrades where they
   are cheap to farm; Grainbow only on cheap floors (deep Grainbow is not
   practical: auto-fire cannot stop in time). Deferred idea (may be needed to

@@ -489,7 +489,7 @@ def delve_on():
 
 
 GRAINBOW_WORKFLOW = "grainbow_fire"
-GRAINBOW_HOLDS = ((450, 480), (450, 820))   # two centre holds cover the field (radius ~330 px)
+GRAINBOW_HOLDS = ((420, 590), (440, 1025))   # as mine_holds.HOLDS: the disc sits 140 px above the finger
 GRAINBOW_HOLD_MS = 600
 GRAINBOW_RELEASE_S = 180.0  # pause mode left off this long after a forced release
 

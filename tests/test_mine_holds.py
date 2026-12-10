@@ -53,7 +53,7 @@ class BlockedTest(unittest.TestCase):
     def test_holds_both_points_on_a_deep_floor(self):
         with _Env():
             wait, sent, logs, _ = _run()
-        self.assertEqual(sent, [(450, 480, 500), (450, 820, 500)])
+        self.assertEqual(sent, [(420, 590, 500), (440, 1025, 500)])
         self.assertLess(wait, 0.5)
         self.assertEqual(logs, ["[MINE_HOLDS] holding the mine field"])
 

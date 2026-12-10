@@ -31,7 +31,15 @@ import config.settings as s
 from core.file_logger import bot_log
 
 SLOT = "mine_holds_scr"
-HOLDS = ((450, 480), (450, 820))   # two centre holds cover the field (as Grainbow's)
+# Owner 2026-12-10 (measured on floor 63 with drones, Chain and auto-fire paused,
+# rocks Exp-marked so hits show HP labels): a hold works a disc centred 140 px
+# ABOVE the finger, radius ~375-385 px. The rocks sit on a 3 x 5 diagonal lattice,
+# rock (i, j) ~ (215 + 117.5 i, 295 + 61 i + 305 j); the third row runs under the
+# bomb panel. Two holds cover all 15 within 360 px (20 px margin): (420, 590)
+# works row 1 and B1-B4, (440, 1025) B2-B5 and row 3 (the finger stays just above
+# the panel's top bar). The old (450, 480) / (450, 820) worked y ~340 / ~680:
+# the top disc lit the HUD and row 3 was mostly missed.
+HOLDS = ((420, 590), (440, 1025))
 IDLE_S = 2.0                       # wait while blocked
 SETTLE_S = 0.6
 SUMMARY_EVERY_S = 300.0

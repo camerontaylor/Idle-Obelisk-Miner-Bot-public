@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Mine holds aimed at the rocks (owner)
+
+- Problem: owner 12:00: the manual mine holds looked misaligned. Measured
+  with drones, Chain and auto-fire paused: a hold works a disc 140 px above
+  the finger (radius ~380 px), so (450, 480) / (450, 820) worked y ~340 and
+  ~680: the top disc lit the HUD and the third rock row (y ~900-1150, partly
+  under the bomb panel) was mostly missed.
+- Change: `mine_holds.HOLDS` and `floors.GRAINBOW_HOLDS` -> (420, 590) and
+  (440, 1025): each disc covers 9 of the 15 lattice rocks within 360 px, all
+  15 covered (details: DEVELOPMENT_NOTES "Hold geometry").
+- Verified live on floor 63 (Exp-marked rocks show HP labels when hit):
+  labels on the marked rocks in each new disc (A2, A5 from the upper hold;
+  B5, C2 from the lower). `tests.test_mine_holds`, `test_drone_pause`.
+- Unverified: rocks under the bomb panel cannot be seen; other floor layouts
+  than the 3 x 5 lattice and the 2-row floor 64 frame.
+- Side effect of the experiment: the game sat on floors 30/60/63 with floor
+  Auto off for ~20 min (bot paused); the bot's floor Auto guard restores it.
+
+### Prestige runs: the Exp Bomb keeps firing past floor 60 (owner)
+
+- Problem: with no hold floor the climb passed BOMB_DESTRUCT_FLOOR (60),
+  where the destruct rule (Plenty with mine holds on, else Mega / Infinity)
+  replaced the Exp Bomb (11:55-12:14 Plenty on floors 61-63). Owner: "Exp
+  bomb should start spending once exp buff had been purchased."
+- Change: `bomb_policy.wanted(exp_first=...)`, passed in prestige runs by both
+  the legacy path and the arbiter: while the Exp Bomb's own rule wants it, the
+  destruct floor does not apply (Deep Delve, contracts and the Exp Gain hold
+  unchanged).
+- Verified: `test_arbiter` (new cases), `test_arbiter_cutover`,
+  `test_autoplay`, `test_econ`, `test_bomb_chain`, `test_veinmorph`; live
+  12:14:45 `auto-fire: Exp Bomb (floor 63, Exp charges 1866)`.
+
 ### Local settings: floor 60 trial, then no hold floor; prestige cap 185 (owner)
 
 | Time | Setting (saturn `config/user_settings.json`, floors) | Change | Backup |
