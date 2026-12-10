@@ -407,6 +407,15 @@ common / epic / XP per minute; base 0.0594 / 0.1158 / 0.00099 / 5.43):
   quest "Gain Relic Chests" needs 250 XP per rank; relic chests come mainly
   from Freebie packs (32% each, about 29 packs a day here, so about 9 a day).
   **Inference:** at one XP per chest a rank takes about 4 weeks; unverified.
+- Owner 2026-12-11: buy the Axolotl quest skin early anyway. Quest XP only
+  counts once the skin is owned, ranks are permanent, and event relic
+  chests can add to the Freebie rate while the main Archaeology spending
+  waits weeks. Agreed: the gem cost is the only cost, and the clock is what
+  matters.
+- Banked seconds also arrive without going offline (owner observation
+  2026-12-11). **Inference:** Founder supply drops (the bot collects them;
+  wiki: they include banked seconds scaling with Highest Stage) or lootbug
+  rewards; not checked which.
 - Gem costs: floor(base x 1.05^n), bases 300 / 400 / 500; owner's gem plan
   puts Construct first.
 
