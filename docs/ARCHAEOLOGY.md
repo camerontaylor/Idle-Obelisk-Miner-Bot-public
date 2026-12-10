@@ -265,7 +265,8 @@ go to Perception (up to 25) on top of Str 27, then Luck.
 
 Third ability (Unlock New Ability 3/3, 1.50 epic fragments): +9% rare in
 the engine for either build (27/0/6/0: 0.0547 to 0.0594 rare/min). Epic
-fragments drop at about 1 a day here; spend the first 1.5 on it.
+fragments drop at about 0.45 a day with the current build and 0.75 with
+27/0/6/0 (20,000 runs); spend the first 1.5 on it.
 
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
@@ -380,6 +381,48 @@ day. Keep gems on Construct and gilds; buy these later as the guides advise
   Fragment Gain gem upgrade (+2% fragments, +0.05% loot mod per level, from
   500 gems; currently 0/25 and not in the owner's gem plan), gilding
   Archaeology cards, or a later respec at a new breakpoint.
+
+## How to Re-run the Optimization
+
+Use this after level-ups, fragment upgrades, new cards or a damage change.
+About 15 minutes; the tool is `tools/arch_optimizer.py`.
+
+1. **Engine.** Clone <https://github.com/lobogrande/IoM-Arch-Optimizer-Web>
+   to `~/scratch/IoM-Arch-Optimizer-Web` (or pass `--engine` / set
+   `ARCH_OPTIMIZER`). Pure Python, no install. Last used at commit 7de0f2d;
+   after a `git pull`, re-check step 4.
+2. **Read the game** (owner asks, or the owner sends screenshots). On saturn,
+   pause the bot first (dashboard "Pause after current", or
+   `POST /api/command {"cmd": "automation_pause_toggle"}`), wait until
+   `/api/state` shows `automation_paused` true and the action lock free, then
+   navigate with adb taps on `emulator-5554` and capture with
+   `adb exec-out screencap -p`. Resume the bot afterwards. Path (900x1600):
+   bottom menu grid (450,1512) -> Archaeology (168,690) -> tabs at y 1400:
+   Digsite x 236, Upgrades x 375, Idols x 525.
+   - Digsite: small number left of "Stage:" = highest stage; small number
+     left of the XP bar = Archaeology level; fragments in the header.
+   - Upgrades tab, top: Stat Points left, Str/Agi/Per/Int/Luck. Scroll down:
+     gem rows (x/level+4), Unlock New Ability, then the fragment rows.
+     Flat Damage +1 (common) disappears once it is 25/25.
+3. **Update the profile** block at the top of `tools/arch_optimizer.py`:
+   `ARCH_LEVEL`, `MAX_FLOOR`, `UPGRADES` (row numbers are commented),
+   `CARDS`, `CURRENT`, `READ_ON`.
+4. **Check** `python3 tools/arch_optimizer.py check`: damage, max stamina,
+   crit, fragment gain (1 + 4% per Perception) and exp gain must match the
+   game's numbers. If fragment gain is 3% high, the pet-skin rows (5-7) are
+   wrong; if damage differs, an upgrade row is wrong.
+5. **Search** `nice python3 tools/arch_optimizer.py search --jobs 6` (estimated
+   5-6 minutes with 6 jobs, 28 minutes measured single-threaded; `--target common|epic|xp` for other goals).
+   It runs every split at 60 runs, then the top 40 at 3,000 runs.
+6. **Confirm** the leaders and the current build at 20,000 runs:
+   `python3 tools/arch_optimizer.py compare 27/0/6/0/0 8/6/10/0/8`. Builds
+   are Str/Agi/Per/Int/Luck. `--set 8=3` tries an upgrade first (here the
+   third ability).
+7. **Read the result.** Differences under about 1% are ties (section "How
+   Reliable"). Look for breakpoints: one Strength point can move dirt from 2
+   hits to 1 (Str 26 vs 27 on 2026-12-11), so check the neighbours of a
+   winner and, after a respec, the in-game damage. Record the run in a
+   dated "Re-run" section above and in the changelog.
 
 ## Open Points
 

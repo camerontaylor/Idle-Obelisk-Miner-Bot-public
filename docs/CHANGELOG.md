@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Tool: Archaeology optimizer wrapper (tools only)
+
+- Owner: make the stat-split optimization easy to repeat from a fresh
+  context. Moved the scratch scripts into `tools/arch_optimizer.py`
+  (`check`, `search`, `compare`; account profile at the top; multiprocessing)
+  and added "How to Re-run the Optimization" to docs/ARCHAEOLOGY.md (screens
+  to read, adb path, checks).
+- Verified: `check` reproduces damage 57 / fragment gain x1.40; `compare`
+  reproduces 0.0547 and 0.0480 rare/min; a reduced `search` ran. Not run: a
+  full-size search with the new tool. Corrected the epic rate in the doc
+  (about 0.45-0.75 a day, not 1).
+
 ### Floor mode "happybot": short runs with the Exp Bomb on World 1 (owner)
 
 - Owner: "Make an alternate mode with this goal" (Happy-Bot level-ups from
