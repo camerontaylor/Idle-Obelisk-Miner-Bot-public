@@ -468,6 +468,10 @@ def step(host, screen=None, tap=None):
         host.last_tick = time.time()
         sc.register_watchers()
         watchers.tick(img, r["gray"], on_mine=r["on_mine"])
+    elif live and r["on_mine"]:
+        # Buff zone edges (docs/BUFF_ZONE_DETECTOR.md) look at every frame.
+        sc.register_watchers()
+        watchers.tick(img, r["gray"], on_mine=True, fast_only=True)
     if not r["on_mine"]:
         if live:
             _status("not on the mine")

@@ -47,6 +47,7 @@ class Watcher:
     expires_s: Optional[float] = None
     cooldown_s: float = 0.0           # minimum time between two acts/triggers
     observe_only: bool = False
+    fast: bool = False                # also runs on the star stream's in-between frames (tick fast_only)
     error_log: str = ""               # log text before ": <error>"; default "[WATCH] <name> error"
     # runtime
     last_run_ts: float = 0.0
@@ -120,16 +121,20 @@ def _fire(w: Watcher, hit, now: float) -> None:
                 f"{'queued' if queued else 'not queued'}", "TXT")
 
 
-def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None) -> dict:
+def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None,
+         fast_only: bool = False) -> dict:
     """Run every due watcher on one shared frame. `on_mine` may be a bool
     (already known to the host), a callable (evaluated at most once, only if
     a due watcher needs it) or None (computed from `gray` through
-    floors.on_mine). Returns {name: hit} for the watchers that hit."""
+    floors.on_mine). `fast_only` runs only the watchers flagged `fast` (the
+    star stream calls it on every frame between the regular ticks). Returns {name: hit} for the watchers that hit."""
     now = time.time() if now is None else now
     hits = {}
     mine_known = isinstance(on_mine, bool)
     mine = on_mine if mine_known else None
     for w in registered():
+        if fast_only and not w.fast:
+            continue
         if not w.due(now):
             continue
         if w.needs_mine:
@@ -161,7 +166,8 @@ def tick(frame, gray, now: Optional[float] = None, on_mine: Optional[Any] = None
             w.last_error = f"{type(exc).__name__}: {exc}"
             w.last_error_ts = now
             bot_log(f"{w.error_log or f'[WATCH] {w.name} error'}: {w.last_error}", "FULL")
-    publish(now)
+    if not fast_only:
+        publish(now)
     return hits
 
 

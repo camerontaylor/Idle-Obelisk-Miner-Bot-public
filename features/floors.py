@@ -1590,8 +1590,12 @@ def star_buff(gray):
     return _found(gray, STAR_BUFF, STAR_BUFF_ROI, STAR_BUFF_THR)["found"]
 
 
-BUFF_WATCH_EVERY_S = 4.0   # star_buff_end watcher cadence (Stars worker frames)
-BUFF_WATCH_MISSES = 3      # misses in a row (>= 8 s) before it queues the floor manager
+BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)
+BUFF_WATCH_MISSES = 3      # legacy: misses in a row (>= 8 s) before it queues the floor manager
+BUFF_FAST_MISSES = 4       # BUFF_ZONE_MODE observe/act: stream frames without the icon ...
+BUFF_FAST_MIN_S = 1.5      # ... spanning at least this long (a banner hides it for a frame or two)
+_buff_miss_since = 0.0
+_buff_eval_ts = 0.0
 
 
 def buff_parked():
@@ -1604,17 +1608,32 @@ def star_buff_end_detect(img, gray=None, _now=None):
     """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
     30 s floor manager): while parked for the buff, a frame without the buff
     icon counts as a miss (shared with the floor manager's count, so the
-    triggered run leaves at once); BUFF_WATCH_MISSES in a row is a hit."""
-    global _buff_misses
+    triggered run leaves at once). It runs on every star stream frame
+    (Watcher.fast): BUFF_FAST_MISSES misses spanning BUFF_FAST_MIN_S is a hit.
+    BUFF_ZONE_MODE off keeps the old pace: one look per BUFF_WATCH_EVERY_S,
+    BUFF_WATCH_MISSES in a row."""
+    global _buff_misses, _buff_miss_since, _buff_eval_ts
+    now = time.time() if _now is None else _now
     if not buff_parked():
+        _buff_miss_since = 0.0
         return None
+    fast = str(getattr(s, "BUFF_ZONE_MODE", "act")).strip().lower() != "off"
+    if not fast and now - _buff_eval_ts < BUFF_WATCH_EVERY_S:
+        return None
+    _buff_eval_ts = now
     if gray is None:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if star_buff(gray):
         _buff_misses = 0
+        _buff_miss_since = 0.0
         return None
+    if not _buff_miss_since:
+        _buff_miss_since = now
     _buff_misses += 1
-    return f"star buff gone ({_buff_misses} checks)" if _buff_misses >= BUFF_WATCH_MISSES else None
+    need = BUFF_FAST_MISSES if fast else BUFF_WATCH_MISSES
+    if _buff_misses < need or (fast and now - _buff_miss_since < BUFF_FAST_MIN_S):
+        return None
+    return f"star buff gone ({_buff_misses} checks)"
 
 
 def _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer):

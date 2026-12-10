@@ -1667,11 +1667,12 @@ class StarFloorModeTest(unittest.TestCase):
             self.buff = True
             self.assertEqual(self.run_once(), "moved to floor 29")
             self.on_sign = True
-            self.assertIsNone(floors.star_buff_end_detect(img))
+            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
             self.buff = False
-            self.assertIsNone(floors.star_buff_end_detect(img))   # banner-length gaps are no hit
-            self.assertIsNone(floors.star_buff_end_detect(img))
-            self.assertIn("star buff gone", floors.star_buff_end_detect(img))
+            # banner-length gaps are no hit: it takes 4 misses spanning 1.5 s on stream frames
+            for k in range(3):
+                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
+            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
             self.assertEqual(self.run_once(), "climbing (prestige run)")   # triggered run: ended at once
             self.assertFalse(state.star_floor_active)
             self.assertIsNone(floors.star_buff_end_detect(img))   # left: the watcher is idle again
@@ -1679,7 +1680,7 @@ class StarFloorModeTest(unittest.TestCase):
         star_catcher._watchers_registered = False
         star_catcher.register_watchers()
         w = watchers.get("star_buff_end")
-        self.assertEqual((w.trigger, w.priority, w.every_s), ("floor_manager", "urgent", floors.BUFF_WATCH_EVERY_S))
+        self.assertEqual((w.trigger, w.priority, w.every_s, w.fast), ("floor_manager", "urgent", 0.0, True))
 
     def test_prestige_run_star_buff_beats_the_hold_then_returns(self):
         from features import floors, detect_floor
