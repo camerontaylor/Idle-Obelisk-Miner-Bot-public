@@ -1,7 +1,9 @@
 # Contracts: a resource build for a long World 2 run
 
 Design written 2026-12-10 for the owner's request: a World 2 run that collects
-and builds a lot of statue resources. Veins and bars come first; cheap,
+and builds a lot of statue resources. Extended the same day to a plan up to
+contract 800 (about what the 2026-12-09/10 long run reached), assuming the
+skill "Who's Asking For All These Bars?" is bought. Veins and bars come first; cheap,
 efficient damage is included; prestige points and expensive damage wait for the
 respec at the end of the run. **Not implemented in the bot yet.** The
 `contracts_buy` workflow still uses the prestige-run order. See "Bot
@@ -34,14 +36,29 @@ levels) and the Contracts page frames in `tests/data/contracts/` and
 ## How the contract system works (facts this design relies on)
 
 - Contract upgrades, the contract counter and the points all reset on
-  prestige. A run starts at about contract 26 with 250 points. Each contract
-  pays `contract_points_rewarded` 12, with a 4% chance of double points
-  (2026-12-08 export), so about 12.5 points per contract. Observed: 221
-  contracts gave ~2770 points, and a long run reached contract 685.
-  **Budget: about 4,000 points by contract ~330 and about 8,000-8,500 by
-  contract ~685.** Contracts ask for World 1 bars until contract 2500, so on
-  World 2 floors they advance only from stocked World 1 bars and the contract
-  floor trips.
+  prestige. A run starts at about contract 26 with 250 points. Without the
+  skill, each contract pays `contract_points_rewarded` 12 with a 4% chance of
+  double points (2026-12-08 export), about 12.5 points per contract. Observed:
+  221 contracts gave ~2770 points.
+- The skill **"Who's Asking For All These Bars?"** (Skill Tree, Obelisk 20,
+  32 skill points; wiki Skill-Tree, read 2026-12-10) gives Contract Points
+  Earned +2, Triple Contract Point Chance +8% and **+1 Contract Upgrade Refund
+  per prestige**. The account did not have it on 2026-12-08 (triple chance 0).
+  With it a contract pays 14 x (1.04 x 1.16) = **about 16.9 points**, whether
+  the chances multiply or the highest roll wins.
+- **Budget to contract 800 with the skill** (250 + 16.9 per contract after
+  26):
+
+  | Contract | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Points earned | 1,500 | 3,190 | 4,880 | 6,570 | 8,260 | 9,950 | 11,630 | **13,320** |
+
+  Without the skill, contract 800 gives about 9,900. The Reward box on the
+  Contracts page read 10, 12 and 11 at different times (contracts 317, 469 and
+  685), so check it after buying the skill and scale the table by Reward / 14.
+  Contracts ask for World 1 bars until contract 2500, so on World 2 floors
+  they advance only from stocked World 1 bars and the contract floor trips.
+  Expect the late contracts to come slowly.
 - Rows unlock in screen order: every row shows "Need 1 of Previous Upgrade"
   until the row above it has one level. That makes some levels pure gates.
 - Cost of the next level = base x scale^level x `contract_upgrade_cost_reduction`
@@ -51,9 +68,11 @@ levels) and the Contracts page frames in `tests/data/contracts/` and
   run's income. Base Game Speed (11,750), Rainbow Floor Multi (12,450) and
   Supernova (13,160) are most of that, so **the order of purchases decides the
   build.**
-- One **Respec** per prestige refunds every point spent (the counter resets to
-  its maximum on prestige). Respec before the obelisk fight and the prestige,
-  then rebuy for damage and prestige points.
+- **Respec** refunds every point spent; the counter resets to its maximum on
+  prestige and does not stack. The account has 1 (13th Obelisk reward); with
+  the skill it has **2 per prestige**. Refunded points rebuy at the same level
+  costs, so a respec loses nothing. That makes purchases that only pay for
+  part of the run free over the run as a whole.
 
 ### Cost table (account multiplier 0.632; caps include +2)
 
@@ -128,62 +147,99 @@ values as a ranking, not a forecast.
   That is the best expensive damage row, but its worth depends on the size of
   the pickaxe-damage bucket. Ultra Crit (1,392) and Bomb Damage Per Contract
   (949) are the expensive ones.
-- **Not wanted during the resource phase**: Exp Gain (the level caps at 195 in
-  a long run), Prestige Point Gain (counts at prestige; respec into it),
-  Upgrade Bar Cost (it saves bars on Upgrades, and the uncapped World 2 rows
-  are gold-limited, so very few bars), Super Star Spawn, Supernova and Ore Sell
-  Price. Buy each of these to level 1 only, because it is a gate.
-  - Ore Sell Price exception: if gold blocks World 2 rows that matter here
-    (Bar Output, Pickaxe Damage Per Statue), levels 2-4 cost 62 + 81 + 105.
+- **Not wanted for resources**: Exp Gain (it only raises the level, which pays
+  prestige points at the end; the long run reached level 170 at contract 685),
+  Prestige Point Gain (counts at prestige; respec into it), Upgrade Bar Cost
+  (it saves bars on Upgrades, and the uncapped World 2 rows are gold-limited,
+  so very few bars), Super Star Spawn and Supernova. Buy each of these to level
+  1 only, because it is a gate.
+- **Ore Sell Price** is worth levels while the World 2 upgrade rows are
+  gold-limited (Bar Output, Pickaxe Damage Per Statue, Exp Gain), which
+  happens during the climb. The owner kept it at 7 by hand. The plan buys it
+  in the climb build and drops it at the first respec.
 
-## The build: purchase order
+## The plan to contract 800 (two respecs)
 
-Buy in this order. A step whose row is still locked buys the gates above it
-first. Cumulative cost is in brackets.
+The run has three parts. Each starts with a build of its own, and the two
+respecs switch between them:
 
-1. **Opening (crafting core)** [~440, within the first minutes of the run]
-   Pickaxe Damage Per Contract 1 (gate), **Triple Craft 7/7**, Super Crit 1,
-   **Bomb Recharge 3**, then Exp Gain 1, Crit Damage 1, Pickaxe Damage 1,
-   Upgrade Bar Cost 1, Prestige Point Gain 1 (gates), **10x Craft 1**.
-2. **Vein core** [~1,560] Bomb Damage Per Contract 1 and Ore Sell 1 (gates),
-   **Vein Income 4/7**, Ultra Crit 1 and Golden Floor 1 (gates), **Golden Vein
-   3/7**.
-3. **Veins and bars to the high-value cap** [~3,000] **10x Craft 2**, **Vein
-   Income 7/7**, **Golden Vein 5/7**.
-4. **Cheap damage, once the run works floors 55+** [~3,680] Pickaxe Damage 5/5,
-   Super Crit 7/7, Crit Damage 7/7 (684). While the run is still on
-   tick-bound floors (up to ~54), move this step after step 6.
-5. **Finish the cheap multipliers** [~4,110] **10x Craft 3/3**, Bomb Recharge
-   7/7.
-6. **Last vein levels** [~5,060] **Golden Vein 7/7** (411 + 534).
-7. **Speed** [~6,160] Super Star 1 (gate), **Base Game Speed 4** (158, 206,
-   268, 348). Golden Vein 6-7 and the first Game Speed levels are close per
-   point. Veins go first here because the owner asked for veins first.
-8. **Situational** [~8,200, the end of a long run]
-   - Grainbow farming on: **Rainbow Floor Multi 3** (670), then Golden Floor
-     2-4 (494).
-   - Floors 55+ and slow, more than ~300 contracts done: **Pickaxe Damage Per
-     Contract 2** (316), 3 later (626).
-   - Otherwise: **Base Game Speed 5-6** (452 + 587).
-9. Points left over: more Base Game Speed. Never Supernova or Super Star
-   beyond the gate.
+1. **Climb** (prestige to the deep farm floor): floors up to ~54 clear once
+   per tick, so damage does nothing. Crafting, veins, gold for the World 2
+   upgrade rows and Game Speed pay.
+2. **Deep farm** (parked on floors 55+ for the Valley/Jungle/Volcano veins and
+   World 2 bars): damage sets the clear rate, so it joins veins and crafting.
+   Ore Sell goes back to its gate level.
+3. **End** (obelisk fight, then prestige): prestige points and every damage
+   row.
 
-## End-of-run respec (before the obelisk fight and the prestige)
+Contract numbers below assume 16.9 points per contract (no point stays
+unspent). A step whose row is locked buys the gate levels above it first.
 
-Respec refunds everything. Then rebuy in this order, about 5,000 points with
-the gates:
+### Build 1: climb (from the prestige)
 
-1. **Prestige Point Gain 5/5** (242). Also **Exp Gain 7/7** (293) if the level
-   is below its cap.
-2. Cheap damage: Pickaxe Damage 5/5, Super Crit 7/7, Crit Damage 7/7 (737).
-3. **Pickaxe Damage Per Contract 3/3** (949). It is worth most at the end,
-   when the contract count is highest.
-4. Ultra Crit 7/7 (1,392) and Bomb Damage Per Contract 3/3 (949), to whatever
-   the fight needs. The [Obelisk Ledger](https://idle-obelisk-ledger.vercel.app/)
-   takes the contract levels and gives the damage.
+| Step | Buy | Cumulative | About contract |
+| --- | --- | --- | --- |
+| C1 | Gates down to 10x Craft, **Triple Craft 7/7**, **Bomb Recharge 3**, **10x Craft 1** | 439 | 37 |
+| C2 | Gates (Bomb Damage Per Contract 1, Ore Sell 1, Ultra Crit 1, Golden Floor 1), **Vein Income 4/7**, **Golden Vein 3/7** | 1,560 | 104 |
+| C3 | **10x Craft 2**, **Vein Income 7/7**, **Golden Vein 5/7** | 2,993 | 188 |
+| C4 | **Ore Sell 7/12** (gold for the World 2 rows as they unlock: Bar Output, Pickaxe Damage Per Statue, Exp Gain) | 3,782 | 235 |
+| C5 | Super Star 1 (gate), **Base Game Speed 4/12** | 4,889 | 301 |
+| C6 | **10x Craft 3/3**, **Golden Vein 7/7** | 6,077 | 371 |
+| C7 | **Base Game Speed 6/12** | 7,116 | 433 |
 
-There is one respec per prestige, so do not spend it mid-run (for example to
-switch between the vein and damage builds). The end of the run needs it.
+### Respec 1: on arrival at the deep farm floor
+
+Respec once the run parks on floors 55+ (clears there no longer come one per
+tick). Refund everything and rebuy Build 2 from the top with all the points
+earned so far. If gold still limits World 2 rows that matter at that point,
+keep Ore Sell at 3-4 (62 + 81 + 105 for levels 2-4).
+
+### Build 2: deep farm (to contract 800)
+
+| Step | Buy | Cumulative | About contract |
+| --- | --- | --- | --- |
+| D1 | Crafting, bombs and cheap damage: **Triple Craft 7/7, 10x Craft 3/3, Bomb Recharge 7/7, Super Crit 7/7, Crit Damage 7/7, Pickaxe Damage 5/5**, plus the gates | 1,709 | (rebuy) |
+| D2 | **Vein Income 7/7**, **Golden Vein 7/7** and the gates | 5,056 | 311 |
+| D3 | **Pickaxe Damage Per Contract 2/3** (+1% x contracts done, so +300% or more by now) | 5,372 | 329 |
+| D4 | Super Star 1 (gate), **Base Game Speed 4/12** | 6,479 | 395 |
+| D5 | **Base Game Speed 6/12** | 7,518 | 456 |
+| D6 | **Rainbow Floor Multi 3/12**, only with Grainbow farming on | 8,188 | 496 |
+| D7 | **Pickaxe Damage Per Contract 3/3** | 8,814 | 533 |
+| D8 | **Base Game Speed 8/12** | 10,569 | 637 |
+| D9 | **Golden Floor 4/7** and **Rainbow Floor Multi 5/12**, only with Grainbow farming on | 11,910 | 716 |
+| D10 | **Base Game Speed 9/12** | 13,199 | 793 |
+
+- With Grainbow farming off, skip D6 and D9. Each later step then comes ~40
+  and ~80 contracts sooner, and the spare ~2,000 points buy Base Game Speed 10
+  (1,676) instead.
+- Exp Gain stays at its gate level. Final level is what pays prestige points,
+  so if the level is far below its cap late in the run, Exp Gain 7/7 costs
+  only 276 more. That is the owner's call: it spends deep-farm points on
+  prestige points.
+- If the run parks deep early (before contract ~300), D2 is not complete at the
+  respec. Finish it before D3.
+- If the run never parks deep, skip Respec 1. Continue Build 1 with C7, then
+  Rainbow Floor Multi (Grainbow) or Game Speed.
+
+### Respec 2: end of the run (before the obelisk fight and the prestige)
+
+Refund everything and rebuy in this order (cumulative, gates included):
+
+| Step | Buy | Cumulative |
+| --- | --- | --- |
+| E1 | **Prestige Point Gain 5/5** | 367 |
+| E2 | **Exp Gain 7/7**, if the level is below its cap | 643 |
+| E3 | Cheap damage: Super Crit 7/7, Crit Damage 7/7, Pickaxe Damage 5/5 | 1,327 |
+| E4 | **Pickaxe Damage Per Contract 3/3**: +2,400% at contract 800 | 2,269 |
+| E5 | **Bomb Damage Per Contract 3/3** | 3,313 |
+| E6 | **Ultra Crit 7/7** | 4,817 |
+
+About 8,500 points are left after E6. A fight build does not need them, so
+rebuy Build 2's vein and crafting rows (D1-D2) for any farming between the
+fight and the prestige. Or try Base Game Speed for the fight, if the fight
+timer runs on game time (not checked). Before the fight, enter the levels in
+the [Obelisk Ledger](https://idle-obelisk-ledger.vercel.app/), which takes
+contract levels and the contract count.
 
 ## Bot implementation (not done; proposal)
 

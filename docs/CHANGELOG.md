@@ -39,6 +39,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   before the vein rows. A long run earns about 8,000 points, so on a resource
   run Vein Income and Golden Vein would stay at about level 1. Bot change
   proposed in the doc, not made.
+- Extended (owner, same day): plan to contract 800, assuming the skill "Who's
+  Asking For All These Bars?" (+2 points per contract, 8% triple points, a
+  second refund). About 16.9 points per contract, about 13,300 by contract 800.
+  The plan has three builds with a respec between each: climb (crafting,
+  veins, Ore Sell 7, Game Speed), deep farm from floors 55+ (veins, crafting,
+  cheap damage, Pickaxe Damage Per Contract, Game Speed to 9) and end
+  (Prestige Point Gain, all damage rows).
 - Verified: cost formula against `tests/data/contracts/*.png` and
   `tests/data/pins/contracts_page_pins_craft_upgrades_drones.png` (within 1
   point). Unverified: the per-level values (how the game's multipliers stack),
