@@ -158,6 +158,46 @@ values as a ranking, not a forecast.
   happens during the climb. The owner kept it at 7 by hand. The plan buys it
   in the climb build and drops it at the first respec.
 
+## Vein value now against a built run (owner's Stats page, 2026-12-10)
+
+The owner's Stats page with 0 contract levels and no World 2 upgrades: Vein
+Spawn Rate 4.72x, Vein Income Multi 1.25x, Golden Chance 20%, Golden Multi
+6.77x, Rainbow Chance 2%, Rainbow Multi 20x. Crafting: Bar Output 2.23x, Triple
+44%, 5x 100%, 10x 6%, 20x 34%. The owner confirmed that Golden Vein Chance
+applies to Veinmorpher veins.
+
+Veins per vein node (wiki Veins: the rainbow ×20 multiplies the golden
+multiplier, and only golden veins can turn rainbow) = Vein Income x ((1 - pg)
++ pg x golden multi x ((1 - pr) + pr x 20)). Vein spawn rate is the same in
+every row below, so this ratio is the vein income ratio.
+
+| State | Golden chance / multi | Veins per node | Against now |
+| --- | --- | --- | --- |
+| Now | 20% / 6.77 | 3.34 | x1.00 |
+| + World 2 row Golden Vein Chance 16/16 (+0.5% per level) | 28% | 4.17 | x1.25 |
+| + contracts only (Vein Income 7/7, Golden Vein 7/7) | 27% | 4.98 | x1.49 |
+| + both | 35% | 6.00 | **x1.80** (x1.88 if Vein Income multiplies) |
+| + both + Veinseeker fuel, grade 0 (+50% Golden Vein Multi) | 35% / 9.3-10.2 | 7.8-8.5 | **x2.35-2.55** |
+| + both + fuel at grade 10 (+150%; the account's grade cap is presumably the base 10) | 35% / 14.3-16.9 | 11.5-13.5 | x3.5-4.1 |
+| + both + World 2 row Rainbow Vein Chance 30/30 (+7.5%; needs player level 195) | 35%, rainbow 9.5% | 11.2 | x3.35 |
+
+The two figures in the fuel rows depend on whether the fuel's +50% adds to the
+existing Golden Multi bonus (5 x 1.354 -> 5 x 1.854) or multiplies the total.
+
+- Mining veins now yields about **56%** of what the same node pays with the
+  contracts and the World 2 Golden Vein row, and about **40%** of that with
+  the Veinseeker fuelled.
+- Fuel timing: the fuel adds about 0.86 veins per node now and about 1.85 in
+  the built run (x2.1). The golden share is larger in the built run, and
+  Vein Income multiplies it too. Grade XP accrues per fuelled second, so it
+  grows the same whichever time the fuel is spent. The fuel also pays in
+  proportion to vein nodes per second. On damage-bound deep floors (55+),
+  clears are slower than one per tick, so the best time to spend fuel is the
+  built run on the fastest floor of the vein zone that is needed.
+- Bars: the contract craft rows (Triple 7/7, 10x 3/3; 5x is already at 100%)
+  give x1.26. The World 2 Bar Output row 16/16 gives x1.07 (if it adds to
+  2.23) to x1.16.
+
 ## The plan to contract 800 (two respecs)
 
 The run has three parts. Each starts with a build of its own, and the two
