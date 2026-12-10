@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Obelisk progression plan to Obelisk 37 (research, docs only)
+
+- Owner: research the upcoming obelisk unlocks and plan progression to
+  Obelisk 37, including priority gem purchases.
+- docs/OBELISK_PLAN.md: current obelisk level 33 (from the 2026-12-08 stats
+  export, assumed unchanged), fights 34-37 with armour/HP and rewards, staged
+  plan, ranked gem purchases (most are owner PROPOSALS beyond today's
+  Construct/gilds policy), proposed bot changes (obelisk fight at run end,
+  fight-run mode, obelisk level in /api/state). Nothing bought or built.
+- Unverified: current obelisk level, Tier 2 items gated at 37 (affects the
+  Golden Hamburger), fights needed to beat Obelisk 34.
+
 ### Contracts: resource build for a long World 2 run (design, docs only)
 
 - Owner: design an efficient contract build for a World 2 run that collects

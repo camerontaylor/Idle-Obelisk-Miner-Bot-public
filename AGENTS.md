@@ -21,6 +21,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/AUTOPLAY.md](docs/AUTOPLAY.md): the saturn deployment (Android Studio emulator), safe restarts, cloud-save recovery, the core-loop workflows, prestige timing and a map of the game screens.
   - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
   - [docs/CONTRACTS.md](docs/CONTRACTS.md): contract upgrade costs and values, the resource build for a long World 2 run (veins and bars first, respec at the end), and the proposed bot change (not built).
+  - [docs/OBELISK_PLAN.md](docs/OBELISK_PLAN.md): research plan from Obelisk 33 to 37 (unlocks, fight thresholds, ranked gem purchases, proposed bot changes; nothing built).
   - [docs/ARCHAEOLOGY.md](docs/ARCHAEOLOGY.md): Archaeology research (wiki, not automated): Minos idol path, Strength vs Luck for early fragment farming, pausing banked seconds.
   - [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the 2026-12-04/05 overnight improvement session (what is live, decisions pending).
   - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
