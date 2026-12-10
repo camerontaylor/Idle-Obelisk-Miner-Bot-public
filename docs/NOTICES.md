@@ -6,7 +6,8 @@ the feature is off, and survives browser reloads and bot restarts. No OCR.
 Startup is disabled by default. All operational defaults live in
 `config/notice_defaults.py` and appear under Settings > notices; activation at
 startup is under Startup Defaults. Save settings and restart to apply them.
-The compact **NOTICES** tile in Bot Status shows the unacknowledged inbox count,
+The **Notices** row under Home → Features shows the unacknowledged inbox count
+(also as a badge on the **More** tab, where the inbox card is),
 last successful detection scan age (including checks without a match), and next
 scan countdown. Timing uses one muted gray line, matching the Level tile:
 `next 38m22s · 1m22s ago`. A timestamp tooltip gives the last scan's local date/time.

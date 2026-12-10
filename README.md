@@ -352,7 +352,7 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 | Feature ON but waiting | Countdown and logs: action-lock waits, game-detection retries or the long-term interval may explain it. |
 | Lootbug dialog stays open | Remembered selection, confirmation setting, Buy ROI/template and bounded retry logs. By default the bot does not close it; enable *LOOTBUG_CLOSE_POPUP* to tap its X. |
 | Manual workflow rejected | Enable the master switch and wait for the current workflow. Check rejection messages and lock waits. |
-| Saved settings unchanged | Save Settings and restart. Reload applies workflows only. |
+| Saved settings unchanged | Save settings; fields not marked **live** also need **Restart bot** (the Settings view lists what is saved but not applied yet). Reload applies workflows only. |
 | Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state. |
 | Level conditions unavailable | Enable/configure level detection, save and restart; check digit ROI/templates. |
 | Statistics grey or unavailable | Enable Freebies for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |

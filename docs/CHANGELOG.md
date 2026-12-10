@@ -63,9 +63,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   module value changed, only that key written); a form save of one live and
   one restart key reported both correctly and `/api/config/pending` listed
   the restart key. `pending_restart()` against the real local settings: empty.
+- Commit `a14c735`, agreed with the automator before the push. Deployed
+  16:20 (`obelisk-bot restart`, bot only). Live check, read-only: not paused,
+  the seven Stars-worker watchers and the eight workflow Auto switches as
+  before the restart, `/api/config/live` showing the values in use,
+  `/api/config/pending` empty, the page 390 px wide in phone emulation with
+  the run state "Running".
+- CI (Windows, Python 3.10 / 3.13 / 3.14) green on `a14c735` on
+  `saturn-autoplay`. The first run on the feature branch had one error on
+  3.10 only, `test_secret_key` concurrent starts (a read still denied after
+  the loader's seven retries; `web/secret_key.py` is not touched by this
+  change); the re-run of that job passed.
 - Unverified: a real phone browser (only Chrome's phone emulation was used);
-  iOS Safari home-screen mode; the README screenshot still shows the old
-  layout.
+  iOS Safari home-screen mode; pause, switches and Run settings were tried in
+  the preview only, not clicked on the live dashboard; the README screenshot
+  still shows the old layout.
 
 ### Star buff end seen by a watcher, not only the 30 s floor manager (owner)
 
