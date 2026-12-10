@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Happybot runs 1-2; prestige level 140 (local); run_review reads the rotated log
+
+- Run 09:17 (paused 10 min by a menu visit): 2.14 level-ups at 100+ per
+  minute. Run 09:35 (clean): 138 in 12.2 min, **3.10 per minute**, deepest
+  floor 34, Exp Bomb from minute 5 (floor 26, in excess), Exp 1996 -> 1877.
+  Pets runs before: 0.9-1.4. Last levels 125 -> 138 took ~3 min (~4 per
+  minute, above the run average), so `HAPPYBOT_PRESTIGE_LEVEL` 135 -> 140
+  (local setting, live; local `FLOOR_PRIORITY` pets -> happybot since the
+  09:18 restart). A star buff park (09:40-09:43, floor 26) held the
+  climb for 3 min.
+- `tools/run_review.py` also reads `bot.log.1` (the log rotates at 5 MB; the
+  09:47 review found no previous start).
+- The gold-star row seen in the buff column captures (2026-12-10 22:52 on)
+  is the Auto-catch buff (`autocatch_buff_tpl.png` 0.74 at that row), not the
+  3x Super Star; the super star template is still pending.
+
 ### Happybot: the Veinmorpher on every vein floor; prestige watcher (owner)
 
 - Owner: "ensure exp bombs and vein bombs are both being maximally utilised

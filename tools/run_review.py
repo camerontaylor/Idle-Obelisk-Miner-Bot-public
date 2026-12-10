@@ -115,7 +115,12 @@ def main():
     ap.add_argument("--base-dir", default=root)
     ap.add_argument("--last", type=int, default=3)
     a = ap.parse_args()
-    starts = run_starts(os.path.join(a.base_dir, "bot.log"))
+    starts = []
+    for name in ("bot.log.1", "bot.log"):   # the log rotates at 5 MB: the previous run may start in .1
+        path = os.path.join(a.base_dir, name)
+        if os.path.exists(path):
+            starts += run_starts(path)
+    starts = sorted(set(starts))
     if len(starts) < 2:
         print("fewer than two run starts in bot.log")
         return
