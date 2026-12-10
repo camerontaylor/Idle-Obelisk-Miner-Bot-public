@@ -177,6 +177,36 @@ Platinizing (wiki Construct):
   Upgrade cap +4 (two more Pickaxe Damage gem levels). Slaying Prestige Point
   Gain 3x to 5x is the biggest prestige gain.
 
+World 1 statue bonuses, gilded -> platinized (wiki Construct rev 33964, read
+2026-12-10; the statue names are the wiki's and do not match the game's):
+
+| Statue | Gilded | Platinized |
+|---|---|---|
+| Rhythm | Pickaxe Damage 5x, Vein Income +15% | 8x, +20%, **new** Floor Clear Requirement -25% |
+| Awareness | Bomb Damage 5x, Transmuter Multi +2x | 8x, +4x, **new** Bomb Ultra Crit Chance +20% |
+| Slaying | Prestige Points 3x, Artifact Cap +2 | 5x, +3, **new** Pet Level Cap +1 |
+| Appetite | Bomb Cap 1.5x, Banked Freebie Cap +2 | 1.75x, +3, **new** Fuel Duration +15% |
+| Friendship | Freebie Gems +2, Golden Floor Multi +15% | +4, +20%, **new** Freebie Skill Bit Chance +1% |
+| Hygiene | Workshop Cap +3, Gem Upgrade Cap +2 | +4, +4 |
+| Artistry | 5x Jackpot +5%, Rainbow Floor +1% | +8%, +1.5%, **new** Freebie Instant Refresh +1% |
+| Randomness | Vein Spawn +50%, Golden Vein +5% | +75%, +10%, **new** Rainbow Vein Chance +5% |
+| Childhood | Contract Upgrade Cap +2, Ore Sell +20% | +4, +25%, **new** Rainbow Floor +1% |
+
+Platinize costs in wiki order (veins; four bars; gems): 1 Stone 100k; Tin 18t,
+Copper 10.8t, Mithril 7.2t, Adamant 6.3t; 2500. 2 Magma 150k; Amethyst 7.8t,
+Topaz 6.17t, Obsidian 5.65t, Demonite 4.5t; 2750. 3 Virtual 200k; VR-Tin 6.8t,
+VR-Amethyst 5.76t, VR-Demonite 4.91t, VR-ERROR 3.86t; 3000. 4 Space 250k;
+Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t; 3250.
+5 Cloud 325k; Halium 6.36t, Blasphemite 5.47t, Angelite 4.92t, Elysium 4.46t;
+3500. 6 Atomic 400k; Enemite 4.9t, Beepboopium 4.09t, Radion-73 3.5t,
+Cranium 3.02t; 3750. 7 Deepsea 500k; Lapis 3.6t, Quartz 3.19t, Glacialite
+2.85t, Twinklestone 2.58t; 4000. 8 Beach 650k; Sandcasium 3.18t, Clamite
+2.92t, Thunderstone 2.66t, Crabrock 2.48t; 4250. 9 Valley 850k; Tin "10.00q"
+(probably a wiki typo for t), Frostbite 3.47t, Icebloom 3.33t, Pinguinus 3.08t;
+4500. Totals: 3.43m veins, 36 bar types, 31,500 gems. Row 9 needs World 3
+(Valley) veins. Gild costs were 5.3k-43k veins + 0.28-5.5b of one bar, so a
+platinize is roughly 10-20x the veins and about 1000x the bars of a gild.
+
 The wiki "Plat Strat" needs, before starting:
 
 - a Void drone, preferably level 10;
