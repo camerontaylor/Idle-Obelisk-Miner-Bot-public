@@ -14,6 +14,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Happybot runs 1-2; prestige level 140 (local); run_review reads the rotated log
 
+- Runs 3-5 (09:47, 10:00, 10:12): 3.28, 3.87, 2.67 level-ups per minute;
+  deepest floors 43, 40, 43; Exp from floor 23-29, the stock steady around
+  1450-1640 (fired ~ gained below excess); slot checks since 10:00: Exp 6,
+  Veinmorpher 5, Transmuter 1. Levels 130/135 -> 140 came at ~1-2.5 per
+  minute (floors 38-43), below every run's average, and the prestige check
+  reads the level ~1 min late, so `HAPPYBOT_PRESTIGE_LEVEL` 140 -> 137
+  (local, live, 10:30).
+
 - Run 09:17 (paused 10 min by a menu visit): 2.14 level-ups at 100+ per
   minute. Run 09:35 (clean): 138 in 12.2 min, **3.10 per minute**, deepest
   floor 34, Exp Bomb from minute 5 (floor 26, in excess), Exp 1996 -> 1877.
