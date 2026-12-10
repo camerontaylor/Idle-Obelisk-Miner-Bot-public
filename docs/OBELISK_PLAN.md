@@ -201,11 +201,20 @@ Lunarium 8.22t, Earth-C-137 6.97t, Meteorite 6t, Singularity 5.22t; 3250.
 3500. 6 Atomic 400k; Enemite 4.9t, Beepboopium 4.09t, Radion-73 3.5t,
 Cranium 3.02t; 3750. 7 Deepsea 500k; Lapis 3.6t, Quartz 3.19t, Glacialite
 2.85t, Twinklestone 2.58t; 4000. 8 Beach 650k; Sandcasium 3.18t, Clamite
-2.92t, Thunderstone 2.66t, Crabrock 2.48t; 4250. 9 Valley 850k; Tin "10.00q"
-(probably a wiki typo for t), Frostbite 3.47t, Icebloom 3.33t, Pinguinus 3.08t;
+2.92t, Thunderstone 2.66t, Crabrock 2.48t; 4250. 9 Valley 850k; Tin 10q
+(10 quadrillion, not a typo: the Plat Strat guide farms it last, on floor 1), Frostbite 3.47t, Icebloom 3.33t, Pinguinus 3.08t;
 4500. Totals: 3.43m veins, 36 bar types, 31,500 gems. Row 9 needs World 3
 (Valley) veins. Gild costs were 5.3k-43k veins + 0.28-5.5b of one bar, so a
 platinize is roughly 10-20x the veins and about 1000x the bars of a gild.
+
+World 3 (wiki Construct Monuments, read 2026-12-10): the World 3 Monument costs
+7,500 gems + 750k each of Valley, Jungle and Volcano veins; the game shows
+"Build World 3 Monument To Unlock (Ob42)" (seen 2026-12-07), so it also needs
+Obelisk 42. The game's own World 3 recommendations (since v2.2.20): all 9
+statues platinized, 68 challenges (Extreme 19; we have 53), Pisces Star 4,
+Elixir Grade 25, Fuel Generator 20. So the expectation is to finish
+platinizing before World 3; Obelisks 35-42 are the time to do it. The guide
+advises platinizing as bars allow rather than hoarding for all nine.
 
 The wiki "Plat Strat" needs, before starting:
 
