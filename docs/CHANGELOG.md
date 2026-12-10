@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Star buff end seen by a watcher, not only the 30 s floor manager (owner)
+
+- Problem (owner ~14:45): the star floor was left slowly after the star
+  generation buff ended. Only the floor manager's star_floor step (every
+  30 s) checked the buff, and it needs two misses: log 2026-12-10 first miss
+  -> "star buff ended" took 35 s, 76 s and 33 s, plus up to 30 s before the
+  first miss.
+- Change: new watcher `star_buff_end` on the Stars worker's frames (every
+  `floors.BUFF_WATCH_EVERY_S` 4 s, mine HUD only, template match only, no
+  taps). It looks only while parked for the buff (`floors.buff_parked()`:
+  prestige-run buff park or the buff_only/immediate modes, not the final
+  follow/hold). Its misses share `floors._buff_misses`; after
+  `BUFF_WATCH_MISSES` (3, >= 8 s, longer than a notice banner) it queues
+  `floor_manager` (urgent, expires 60 s, cooldown 30 s), whose star_floor step
+  then leaves at once. The floor manager's own two-miss rule is unchanged.
+- Verified: `tests.test_autoplay` (new
+  `test_buff_end_watcher_leaves_on_the_triggered_run`), `test_star_catcher`
+  (stub updated, watcher order), `test_watchers`, `test_star_stream`,
+  `test_challenges`, `test_watch_display`, `test_econ`.
+- Unverified live: the first buff end after the deploy.
+
 ### Freebies: Store swipes start below the new "Loot Tables" button (owner)
 
 - Problem (owner ~14:30): after v2.2.62 the freebie visit opened and closed

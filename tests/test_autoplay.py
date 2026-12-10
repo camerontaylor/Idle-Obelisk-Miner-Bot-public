@@ -1626,6 +1626,35 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertEqual(self.run_once(), "climbing (prestige run)")   # second miss: ended
             self.assertFalse(state.star_floor_active)
 
+    def test_buff_end_watcher_leaves_on_the_triggered_run(self):
+        """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
+        manager, two misses). The star_buff_end watcher (Stars worker frames)
+        counts misses while parked for the buff and queues the floor manager,
+        which then leaves at once."""
+        from features import floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        floors._max_floor = 30
+        self.assertIsNone(floors.star_buff_end_detect(img))      # not parked: no look
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=54), \
+                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+            self.buff = True
+            self.assertEqual(self.run_once(), "moved to floor 29")
+            self.on_sign = True
+            self.assertIsNone(floors.star_buff_end_detect(img))
+            self.buff = False
+            self.assertIsNone(floors.star_buff_end_detect(img))   # banner-length gaps are no hit
+            self.assertIsNone(floors.star_buff_end_detect(img))
+            self.assertIn("star buff gone", floors.star_buff_end_detect(img))
+            self.assertEqual(self.run_once(), "climbing (prestige run)")   # triggered run: ended at once
+            self.assertFalse(state.star_floor_active)
+            self.assertIsNone(floors.star_buff_end_detect(img))   # left: the watcher is idle again
+        from features import star_catcher, watchers
+        star_catcher._watchers_registered = False
+        star_catcher.register_watchers()
+        w = watchers.get("star_buff_end")
+        self.assertEqual((w.trigger, w.priority, w.every_s), ("floor_manager", "urgent", floors.BUFF_WATCH_EVERY_S))
+
     def test_prestige_run_star_buff_beats_the_hold_then_returns(self):
         from features import floors, detect_floor
         floors._max_floor = 54

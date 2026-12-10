@@ -1569,6 +1569,33 @@ def star_buff(gray):
     return _found(gray, STAR_BUFF, STAR_BUFF_ROI, STAR_BUFF_THR)["found"]
 
 
+BUFF_WATCH_EVERY_S = 4.0   # star_buff_end watcher cadence (Stars worker frames)
+BUFF_WATCH_MISSES = 3      # misses in a row (>= 8 s) before it queues the floor manager
+
+
+def buff_parked():
+    """Parked on a star floor only because of the star buff (prestige-run
+    buff park, or the buff_only / immediate modes); not the final follow."""
+    return bool(_buff_parked) or (bool(getattr(state, "star_floor_active", False)) and not _parked_final)
+
+
+def star_buff_end_detect(img, gray=None, _now=None):
+    """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
+    30 s floor manager): while parked for the buff, a frame without the buff
+    icon counts as a miss (shared with the floor manager's count, so the
+    triggered run leaves at once); BUFF_WATCH_MISSES in a row is a hit."""
+    global _buff_misses
+    if not buff_parked():
+        return None
+    if gray is None:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if star_buff(gray):
+        _buff_misses = 0
+        return None
+    _buff_misses += 1
+    return f"star buff gone ({_buff_misses} checks)" if _buff_misses >= BUFF_WATCH_MISSES else None
+
+
 def _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer):
     """Prestige runs (owner 2026-12-08): while the star generation buff runs,
     park on the deepest star floor reached (>= min_sign_floor, `prefer` zone

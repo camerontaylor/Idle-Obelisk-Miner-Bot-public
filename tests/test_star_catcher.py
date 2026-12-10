@@ -89,7 +89,8 @@ class WorkerTests(unittest.TestCase):
         self.screen = Mock(return_value=(frame, 900, 1600))
         self.passive = Mock(return_value="tapped")
         self.catcher = types.SimpleNamespace(STAR={}, STAR_EXCLUDE=[], observe=Mock(return_value=([], None)))
-        self.floors = types.SimpleNamespace(on_mine=Mock(return_value=True))
+        self.floors = types.SimpleNamespace(on_mine=Mock(return_value=True), BUFF_WATCH_EVERY_S=4.0,
+                                            star_buff_end_detect=Mock(return_value=None))
         self.drone_pause = types.SimpleNamespace(watch=Mock(return_value="off"))
         stubs = {
             "config.app_state": self.state, "config.settings": self.settings,
@@ -135,7 +136,8 @@ class WorkerTests(unittest.TestCase):
         self.assertIs(calls[3][1], frame)                       # the shared (first) frame
         self.assertEqual(self.catcher.log_super_candidates.call_args.kwargs, {"exclude": []})
         names = [w["name"] for w in self.state.watcher_status]
-        self.assertEqual(names, ["super_star_log", "rainbow_burst_log", "drone_pause", "grainbow"])
+        self.assertEqual(names, ["super_star_log", "rainbow_burst_log", "drone_pause", "grainbow",
+                                 "star_buff_end"])
         self.w.check_once()
         self.assertEqual(self.catcher.log_rainbow_burst.call_count, 2)   # every check, as before
 
