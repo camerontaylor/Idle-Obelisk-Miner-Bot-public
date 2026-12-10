@@ -25,8 +25,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `floors.star_buff_end_detect` now fast (4 misses spanning 1.5 s; the old
   4 s / 3 misses pace with mode off), `use_items` step flags
   `ignore_items_enabled` and `ignore_throttle` (validation, editor),
-  helper workflow `buff_totem` (bomb counts before, one totem, counts 20 s
-  later, `[BUFFZONE]` logs, metrics `bombs_buffzone_before.*` and
+  helper workflow `buff_totem` (one totem first, then bomb counts at t0 and
+  20 s later, `[BUFFZONE]` logs, metrics `bombs_buffzone_before.*` and
   `bombs_buffzone_after.*`), setting `BUFF_ZONE_MODE` off / observe / act
   (default act, live, WebUI section "Buff zone").
 - The "7 / All" red-bomb row is the lootbug bank counter: the existing

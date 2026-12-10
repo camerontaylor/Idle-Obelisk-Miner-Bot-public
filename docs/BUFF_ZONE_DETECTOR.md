@@ -325,9 +325,9 @@ after, `use_items` step flags, and `BUFF_ZONE_MODE` (default act).
   `features/lootbug.py` (template score 0.93); no new detector.
 - Still missing: the Bomb Recharge icon template and its negatives. The
   reaction is inert without `images/workflows/hud/bomb_recharge_buff_tpl.png`;
-  while it is missing the capture watcher saves `column_*.png` and `full_*.png`
+  while it is missing the capture watcher saves `column_*.png` and `full_*.jpg`
   to `temp/buffzone/` on every change of the buff rows (min 20 s apart, at most
-  60 saves, 40 MB). Cut the template from a frame that shows the 10x recharge
+  300 saves, 150 MB, full frames as JPEG). Cut the template from a frame that shows the 10x recharge
   icon, then check it against the negatives. The Chaos Totem row is the thing
   to rule out (the totem already running is also never reused by use_items).
 - Unverified live: edge timing on saturn, the totem use with ITEMS_ENABLED off,

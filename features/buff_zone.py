@@ -56,8 +56,8 @@ SIG_X = (2, 6)                       # dark chip margin, left of the icons
 SIG_BAND = 12
 CAPTURE_DIR = "buffzone"
 CAPTURE_MIN_GAP_S = 20.0
-CAPTURE_MAX_FILES = 60
-CAPTURE_MAX_BYTES = 40 * 1024 * 1024
+CAPTURE_MAX_FILES = 300            # saves (column PNG + full-frame JPEG each)
+CAPTURE_MAX_BYTES = 150 * 1024 * 1024
 
 
 def mode() -> str:
@@ -302,10 +302,10 @@ def capture_detect(img, gray=None, now=None):
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now))
         x1, y1, x2, y2 = COLUMN_ROI
         cv2.imwrite(os.path.join(path, f"column_{stamp}.png"), img[y1:y2, x1:x2])
-        cv2.imwrite(os.path.join(path, f"full_{stamp}.png"), img)
+        cv2.imwrite(os.path.join(path, f"full_{stamp}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         _cap["last_saved"] = now
         _cap["saved"] += 1
-        _log(f"buff rows changed -> saved temp/{CAPTURE_DIR}/*_{stamp}.png", "FULL")
+        _log(f"buff rows changed -> saved temp/{CAPTURE_DIR}/*_{stamp}.*", "FULL")
     except OSError as exc:
         _log(f"capture failed: {exc}", "FULL")
     return None
