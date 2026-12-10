@@ -35,7 +35,12 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   10 fps and 8 Mbit/s like `obelisk-bot screen` (owner 2026-12-08: the
   upstream 480 px / 512 kbit default was unreadable and came back on every
   refresh without saved settings). A browser's saved settings (localStorage)
-  still override the defaults; leave "Fit to screen" off. Re-apply after an
+  still override the defaults. All viewers of a device share one stream, and
+  upstream "Fit to screen" (on by default for device-list links) re-encoded it
+  at the viewer's window size, also on every window resize, and a smaller
+  joining viewer shrank it for everyone (288x528 seen 2026-12-10). The patch
+  makes "Fit to screen" only scale the picture locally
+  (`StreamClientScrcpy.ts`), and a joining viewer adopts the running stream. Re-apply after an
   upstream update with `git apply <repo>/tools/ws-scrcpy/local-settings.patch`,
   then `npm run dist` (mise node 24 on PATH) and `launchctl kickstart -k
   gui/$(id -u)/local.ws-scrcpy`. With the patch, it is not on the LAN; exposed to

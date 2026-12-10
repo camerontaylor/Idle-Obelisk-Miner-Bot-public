@@ -1,7 +1,73 @@
-diff --git a/src/app/player/BasePlayer.ts b/src/app/player/BasePlayer.ts
-index db6f8b0..ea32a96 100644
---- a/src/app/player/BasePlayer.ts
-+++ b/src/app/player/BasePlayer.ts
+diff --git i/src/app/googDevice/client/StreamClientScrcpy.ts w/src/app/googDevice/client/StreamClientScrcpy.ts
+index ba13d4b..58958b1 100644
+--- i/src/app/googDevice/client/StreamClientScrcpy.ts
++++ w/src/app/googDevice/client/StreamClientScrcpy.ts
+@@ -214,13 +214,10 @@ export class StreamClientScrcpy
+         if (typeof this.fitToScreen !== 'boolean') {
+             this.fitToScreen = this.player.getFitToScreenStatus();
+         }
+-        if (this.fitToScreen) {
+-            const newBounds = this.getMaxSize();
+-            if (newBounds) {
+-                currentSettings = StreamClientScrcpy.createVideoSettingsWithBounds(currentSettings, newBounds);
+-                this.player.setVideoSettings(currentSettings, this.fitToScreen, false);
+-            }
+-        }
++        // Local (saturn): "fit to screen" only scales the picture in this
++        // browser. Every viewer of a device shares one stream, so encoding at
++        // the window size (e.g. 288x528 from a phone) blurred it for everyone.
++        // The stream keeps the configured bounds (default 1600x1600).
+         if (!videoSettings || !screenInfo) {
+             this.joinedStream = true;
+             this.sendMessage(CommandControlMessage.createSetVideoSettingsCommand(currentSettings));
+@@ -238,17 +235,12 @@ export class StreamClientScrcpy
+             this.applyNewVideoSettings(videoSettings, videoSettings.equals(this.requestedVideoSettings));
+         }
+         if (!oldInfo) {
+-            const bounds = currentSettings.bounds;
+-            const videoSize: Size = screenInfo.videoSize;
+             const onlyOneClient = this.clientsCount === 0;
+-            const smallerThenCurrent = bounds && (bounds.width < videoSize.width || bounds.height < videoSize.height);
+-            if (onlyOneClient || smallerThenCurrent) {
++            // Local (saturn): a viewer joining a running stream adopts it; a
++            // smaller viewer no longer shrinks the shared stream for everyone.
++            if (onlyOneClient) {
+                 min = currentSettings;
+             }
+-            const minBounds = currentSettings.bounds?.intersect(min.bounds);
+-            if (minBounds && !minBounds.equals(min.bounds)) {
+-                min = StreamClientScrcpy.createVideoSettingsWithBounds(min, minBounds);
+-            }
+         }
+         if (!min.equals(videoSettings) || !this.joinedStream) {
+             this.joinedStream = true;
+@@ -341,12 +333,7 @@ export class StreamClientScrcpy
+         player.pause();
+ 
+         document.body.appendChild(deviceView);
+-        if (fitToScreen) {
+-            const newBounds = this.getMaxSize();
+-            if (newBounds) {
+-                videoSettings = StreamClientScrcpy.createVideoSettingsWithBounds(videoSettings, newBounds);
+-            }
+-        }
++        // Local (saturn): fit to screen does not set the stream size (see onDisplayInfo).
+         this.applyNewVideoSettings(videoSettings, false);
+         const element = player.getTouchableElement();
+         const logger = new DragAndPushLogger(element);
+@@ -365,7 +352,7 @@ export class StreamClientScrcpy
+         // new container size on window resize (debounced) so it stays crisp
+         // instead of being CSS-scaled. Inert when the user picked a fixed
+         // resolution.
+-        window.addEventListener('resize', this.onWindowResize);
++        // Local (saturn): no window-size re-encode of the shared stream.
+     }
+ 
+     private resizeTimeoutId?: ReturnType<typeof setTimeout>;
+diff --git i/src/app/player/BasePlayer.ts w/src/app/player/BasePlayer.ts
+index db6f8b0..3c85289 100644
+--- i/src/app/player/BasePlayer.ts
++++ w/src/app/player/BasePlayer.ts
 @@ -91,10 +91,10 @@ export abstract class BasePlayer extends TypedEmitter<PlayerEvents> {
      public static playerCodeName = 'baseplayer';
      public static preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -16,10 +82,10 @@ index db6f8b0..ea32a96 100644
          sendFrameMeta: false,
      });
  
-diff --git a/src/app/player/BroadwayPlayer.ts b/src/app/player/BroadwayPlayer.ts
-index abe24d6..fc35ba8 100644
---- a/src/app/player/BroadwayPlayer.ts
-+++ b/src/app/player/BroadwayPlayer.ts
+diff --git i/src/app/player/BroadwayPlayer.ts w/src/app/player/BroadwayPlayer.ts
+index abe24d6..60de790 100644
+--- i/src/app/player/BroadwayPlayer.ts
++++ w/src/app/player/BroadwayPlayer.ts
 @@ -14,10 +14,10 @@ export class BroadwayPlayer extends BaseCanvasBasedPlayer {
      public static readonly playerCodeName = 'broadway';
      public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -34,10 +100,10 @@ index abe24d6..fc35ba8 100644
          sendFrameMeta: false,
      });
  
-diff --git a/src/app/player/MsePlayer.ts b/src/app/player/MsePlayer.ts
-index 3f645ed..5c0991f 100644
---- a/src/app/player/MsePlayer.ts
-+++ b/src/app/player/MsePlayer.ts
+diff --git i/src/app/player/MsePlayer.ts w/src/app/player/MsePlayer.ts
+index 3f645ed..4467f1f 100644
+--- i/src/app/player/MsePlayer.ts
++++ w/src/app/player/MsePlayer.ts
 @@ -21,10 +21,10 @@ export class MsePlayer extends BasePlayer {
      public static readonly playerCodeName = 'mse';
      public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -52,10 +118,10 @@ index 3f645ed..5c0991f 100644
          sendFrameMeta: false,
      });
      private static DEFAULT_FRAMES_PER_FRAGMENT = 1;
-diff --git a/src/app/player/MsePlayerForQVHack.ts b/src/app/player/MsePlayerForQVHack.ts
-index 9bfd9e0..92beab0 100644
---- a/src/app/player/MsePlayerForQVHack.ts
-+++ b/src/app/player/MsePlayerForQVHack.ts
+diff --git i/src/app/player/MsePlayerForQVHack.ts w/src/app/player/MsePlayerForQVHack.ts
+index 9bfd9e0..dad8412 100644
+--- i/src/app/player/MsePlayerForQVHack.ts
++++ w/src/app/player/MsePlayerForQVHack.ts
 @@ -6,10 +6,10 @@ import { DisplayInfo } from '../DisplayInfo';
  export class MsePlayerForQVHack extends MsePlayer {
      public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -70,10 +136,10 @@ index 9bfd9e0..92beab0 100644
          sendFrameMeta: false,
      });
  
-diff --git a/src/app/player/TinyH264Player.ts b/src/app/player/TinyH264Player.ts
-index 79fab94..565fb3a 100644
---- a/src/app/player/TinyH264Player.ts
-+++ b/src/app/player/TinyH264Player.ts
+diff --git i/src/app/player/TinyH264Player.ts w/src/app/player/TinyH264Player.ts
+index 79fab94..4fcaf31 100644
+--- i/src/app/player/TinyH264Player.ts
++++ w/src/app/player/TinyH264Player.ts
 @@ -21,10 +21,10 @@ export class TinyH264Player extends BaseCanvasBasedPlayer {
      private static videoStreamId = 1;
      public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -88,10 +154,10 @@ index 79fab94..565fb3a 100644
          sendFrameMeta: false,
      });
  
-diff --git a/src/app/player/WebCodecsPlayer.ts b/src/app/player/WebCodecsPlayer.ts
-index 6e942cf..440d5f3 100644
---- a/src/app/player/WebCodecsPlayer.ts
-+++ b/src/app/player/WebCodecsPlayer.ts
+diff --git i/src/app/player/WebCodecsPlayer.ts w/src/app/player/WebCodecsPlayer.ts
+index 6e942cf..8fceba9 100644
+--- i/src/app/player/WebCodecsPlayer.ts
++++ w/src/app/player/WebCodecsPlayer.ts
 @@ -24,10 +24,10 @@ export class WebCodecsPlayer extends BaseCanvasBasedPlayer {
  
      public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
@@ -106,10 +172,10 @@ index 6e942cf..440d5f3 100644
          sendFrameMeta: false,
      });
  
-diff --git a/src/server/services/HttpServer.ts b/src/server/services/HttpServer.ts
+diff --git i/src/server/services/HttpServer.ts w/src/server/services/HttpServer.ts
 index f941dfc..3300b27 100644
---- a/src/server/services/HttpServer.ts
-+++ b/src/server/services/HttpServer.ts
+--- i/src/server/services/HttpServer.ts
++++ w/src/server/services/HttpServer.ts
 @@ -127,7 +127,7 @@ export class HttpServer extends TypedEmitter<HttpServerEvents> implements Servic
                  server = http.createServer(options, currentApp);
              }

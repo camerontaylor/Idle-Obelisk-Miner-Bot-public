@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### ws-scrcpy (saturn:8000) stream stuck at low resolution
+
+- Owner: the saturn:8000 view kept a terrible resolution even after setting
+  900x1600, on both device entries (`emulator-5554` and `127.0.0.1:5555` are
+  the same emulator, both on one ws-scrcpy server on the device).
+- Cause (upstream ws-scrcpy): one shared stream per device; "Fit to screen"
+  (default for device-list links) re-encoded it at the viewer's window size at
+  start and on every resize, and a smaller joining viewer shrank it for all.
+  Measured: the live stream was 288x528.
+- Change: `tools/ws-scrcpy/local-settings.patch` now also makes "Fit to
+  screen" display-only and stops joining viewers from shrinking the stream.
+  Rebuilt and restarted ws-scrcpy.
+- Verified with headless Chrome: a 1400x1000 viewer and a 390x780 fit-to-
+  screen viewer both receive 896x1600 (900 rounded to 16), and the phone view
+  is scaled to fit. Unverified: the owner's own browsers (saved settings in
+  localStorage win; re-save 900x1600 once if a view is still small).
+
 ### Obelisk progression plan to Obelisk 37 (research, docs only)
 
 - Owner: research the upcoming obelisk unlocks and plan progression to
