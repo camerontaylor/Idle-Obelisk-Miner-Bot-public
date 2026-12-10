@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Star hunting / Veinmorpher target: Space zone (owner, local config)
+
+- Owner ~13:30: "Switch star hunting / vein priority target to space zone."
+  Local `user_settings.json` "floors" (backup `.bak-20261210-space`):
+  `STAR_PREFER_ZONE` virtual+cloud -> **space** (floors 25-30). No code
+  change. `VEINMORPH_MIN_FLOOR` 19 and `STAR_MAX_FLOOR` 60 unchanged.
+- Verified: bot restarted 13:34:05; log 13:34:36 `prefer 25-30:
+  STAR_PREFER_ZONE space`.
+
 ### Hold floor 60 again; mine holds from floor 55 (owner)
 
 - Owner 12:40: floors past 60 are visibly slow now that the bomb damage
