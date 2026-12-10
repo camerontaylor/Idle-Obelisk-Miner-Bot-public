@@ -159,12 +159,14 @@ def register_watchers():
                         error_log="[GRAINBOW] check error"))
     # Owner 2026-12-10: leave the star floor as soon as the star buff ends
     # (the floor manager alone noticed it 1-2 min late).
-    watchers.register(W("star_buff_end", floors.star_buff_end_detect, every_s=floors.BUFF_WATCH_EVERY_S,
+    watchers.register(W("star_buff_end", floors.star_buff_end_detect,
                         trigger="floor_manager", priority="urgent", expires_s=60.0, cooldown_s=30.0,
-                        error_log="[FLOORS] star buff watcher error"))
+                        fast=True, error_log="[FLOORS] star buff watcher error"))
     # Owner 2026-12-09: yellow dot on the menu button = challenge ready -> claim it.
     from features import challenges
     challenges.register_watcher()
+    from features import buff_zone
+    buff_zone.register_watchers()
 
 
 def check_once() -> str:

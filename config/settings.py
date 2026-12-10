@@ -230,6 +230,9 @@ _registry.install_defaults(globals(), "arbiter")
 # --- Star stream (features/star_stream.py; experiment) ------------------------------
 # STAR_STREAM_MODE ("off" | "shadow" | "on") is declared in config/registry.py.
 _registry.install_defaults(globals(), "star_stream")
+# --- Buff zone (features/buff_zone.py) -----------------------------------------------
+# BUFF_ZONE_MODE ("off" | "observe" | "act") is declared in config/registry.py.
+_registry.install_defaults(globals(), "buff_zone")
 # FLOOR_PRIORITY and STAR_CHASE_FROM_FLOOR (floor priority modes) are declared in config/registry.py.
 _registry.install_defaults(globals(), "floors")
 

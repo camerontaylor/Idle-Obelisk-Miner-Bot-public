@@ -677,6 +677,14 @@ are also a different colour now."
   or Basic/Founders in a timed Fire press (fires ~20 at a time; worked
   manually, also with the gem rotation bombs in bursts to rush levels).
 
+- Left HUD column (verified on saved frames 2026-12-10): the red-bomb row
+  "7 / All" is the banked-lootbug counter, matched by the existing
+  `Lootbug/lootbug_bank_all.png` (0.93 on `tests/data/targets/mine_bombs_1029.png`,
+  0.44-0.45 elsewhere); it is not a recharge indicator. A zodiac floor adds a
+  telescope + zodiac glyph box at about (12, 524) and shifts the buff rows
+  about 45 px down. Bomb Recharge buff icon: no frame captured yet (see
+  BUFF_ZONE_DETECTOR.md).
+
 ## Local Workflow Setup (not versioned)
 
 `config/user_workflows.json` is git-ignored (all `*.json` are) and fully

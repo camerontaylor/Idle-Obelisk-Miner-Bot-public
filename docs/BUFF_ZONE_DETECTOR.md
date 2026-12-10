@@ -308,3 +308,28 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
   and a one-frame occlusion.
 - Whether lootbug "Buy Checked" buys a recharge buff itself (that event could
   queue the totem without vision).
+
+### Built 2026-12-10 (local commits, not yet deployed)
+
+Implemented as the owner decisions of 2026-12-10 specify (see the changelog
+entry for the file list): `features/buff_zone.py`, the `fast` watcher flag and
+`tick(fast_only=True)` on every live star stream frame, a faster debounced
+`star_buff_end` (4 misses over 1.5 s), the `star_buff_start` watcher
+(urgent `floor_manager`, cooldown 30 s, not when already parked, baseline so a
+buff active at start causes nothing), zodiac box confirmation (`[BUFFZONE]`
+log at the rise, "box seen N s after", `MISMATCH` after 45 s without it,
+`state.buff_zone`), the `buff_totem` workflow with bomb counts before and 20 s
+after, `use_items` step flags, and `BUFF_ZONE_MODE` (default act).
+
+- The "7 / All" row is the lootbug bank counter, already detected by
+  `features/lootbug.py` (template score 0.93); no new detector.
+- Still missing: the Bomb Recharge icon template and its negatives. The
+  reaction is inert without `images/workflows/hud/bomb_recharge_buff_tpl.png`;
+  while it is missing the capture watcher saves `column_*.png` and `full_*.png`
+  to `temp/buffzone/` on every change of the buff rows (min 20 s apart, at most
+  60 saves, 40 MB). Cut the template from a frame that shows the 10x recharge
+  icon, then check it against the negatives. The Chaos Totem row is the thing
+  to rule out (the totem already running is also never reused by use_items).
+- Unverified live: edge timing on saturn, the totem use with ITEMS_ENABLED off,
+  and whether the totem multiplies the Elixir recharge (the bomb counts in
+  `[BUFFZONE]` log lines and the `bombs_buffzone_*` metrics answer that).

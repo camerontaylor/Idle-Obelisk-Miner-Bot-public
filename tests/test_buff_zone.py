@@ -1,0 +1,313 @@
+"""Buff zone detector (features/buff_zone.py, docs/BUFF_ZONE_DETECTOR.md): the
+debounced edges, the star buff start watcher, the Bomb Recharge reaction
+(inert without its template), the fast star buff end, the observe capture,
+the use_items step flags and the registry setting."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+import config.settings as s
+from config import config_workflows as cw
+from config import registry
+from features import buff_zone, floors, items, watchers, workflows
+
+ROOT = Path(__file__).resolve().parents[1]
+HUD = ROOT / "tests/data/hud"
+
+
+def frame(name):
+    img = cv2.imread(str(HUD / name))
+    assert img is not None, name
+    return img
+
+
+class EdgeTests(unittest.TestCase):
+    def test_already_active_at_start_is_only_a_baseline(self):
+        e = buff_zone.Edge()
+        self.assertIsNone(e.update(True, 100.0))
+        self.assertTrue(e.present)
+        self.assertIsNone(e.update(True, 100.5))
+
+    def test_rise_needs_two_frames_and_one_occluded_frame_is_no_edge(self):
+        e = buff_zone.Edge()
+        e.update(False, 0.0)
+        self.assertIsNone(e.update(True, 1.0))        # one hit: not yet
+        self.assertIsNone(e.update(False, 1.5))
+        self.assertIsNone(e.update(True, 2.0))
+        self.assertEqual(e.update(True, 2.5), "rise")
+        self.assertIsNone(e.update(False, 3.0))       # a banner hides the icon for a frame
+        self.assertIsNone(e.update(True, 3.5))
+        self.assertTrue(e.present)
+
+    def test_fall_needs_misses_over_time(self):
+        e = buff_zone.Edge()
+        e.update(True, 0.0)
+        for t in (1.0, 1.2, 1.4, 1.6):                # 4 misses within 0.6 s: too fast
+            self.assertIsNone(e.update(False, t))
+        self.assertEqual(e.update(False, 2.6), "fall")
+        self.assertFalse(e.present)
+
+    def test_a_gap_restarts_the_baseline(self):
+        e = buff_zone.Edge()
+        e.update(False, 0.0)
+        self.assertIsNone(e.update(True, 200.0))      # 200 s later: baseline, no rise
+        self.assertTrue(e.present)
+
+
+class StarBuffStartTests(unittest.TestCase):
+    def setUp(self):
+        buff_zone.reset()
+        self.on = frame("star_gen_buff_active.png")
+        self.off = frame("no_star_gen_buff.png")
+        self.patches = [mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
+                        mock.patch.object(floors, "buff_parked", return_value=False),
+                        mock.patch.object(buff_zone, "bot_log")]
+        self.log = [p.start() for p in self.patches][-1]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    def run_frames(self, imgs, t0=1000.0, dt=0.5):
+        return [buff_zone.star_buff_start_detect(i, None, t0 + k * dt) for k, i in enumerate(imgs)]
+
+    def test_rising_edge_hits_once_in_act_mode(self):
+        out = self.run_frames([self.off, self.off, self.on, self.on, self.on])
+        self.assertEqual(out[:3], [None, None, None])
+        self.assertEqual(out[3], "star buff started")
+        self.assertIsNone(out[4])
+
+    def test_already_active_at_start_does_not_hit(self):
+        self.assertEqual(self.run_frames([self.on, self.on, self.on]), [None, None, None])
+
+    def test_no_hit_when_already_parked_or_observing(self):
+        with mock.patch.object(floors, "buff_parked", return_value=True):
+            self.assertNotIn("star buff started", self.run_frames([self.off, self.on, self.on]))
+        buff_zone.reset()
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True):
+            self.assertNotIn("star buff started", self.run_frames([self.off, self.on, self.on]))
+        buff_zone.reset()
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
+            self.assertEqual(self.run_frames([self.off, self.on, self.on]), [None] * 3)
+
+    def test_zodiac_mismatch_is_logged_not_acted_on(self):
+        with mock.patch.object(floors, "on_star_floor", return_value=False):
+            self.run_frames([self.off, self.on, self.on])
+            self.assertIsNone(buff_zone.star_buff_start_detect(self.on, None, 1000.0 + 60.0))
+        texts = " ".join(str(c.args[0]) for c in self.log.call_args_list)
+        self.assertIn("zodiac box not seen", texts)
+        self.assertIn("MISMATCH", texts)
+        self.assertTrue(state.buff_zone["mismatch"])
+
+    def test_zodiac_box_seen_confirms(self):
+        with mock.patch.object(floors, "on_star_floor", return_value=True):
+            self.run_frames([self.off, self.on, self.on])
+        texts = " ".join(str(c.args[0]) for c in self.log.call_args_list)
+        self.assertIn("zodiac box seen", texts)
+        self.assertTrue(state.buff_zone["box"])
+
+
+class RechargeTests(unittest.TestCase):
+    def setUp(self):
+        buff_zone.reset()
+        self.gray = np.zeros((1600, 900), np.uint8)
+        self.patches = [mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
+                        mock.patch.object(buff_zone, "bot_log")]
+        [p.start() for p in self.patches]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    def test_inert_without_the_template(self):
+        with mock.patch.object(buff_zone, "recharge_template_exists", return_value=False), \
+                mock.patch.object(buff_zone, "recharge_visible", return_value=True) as vis:
+            for k in range(4):
+                self.assertIsNone(buff_zone.recharge_detect(None, self.gray, 10.0 + k))
+            vis.assert_not_called()
+
+    def test_hits_on_rise_with_a_template(self):
+        seq = iter([False, True, True, True])
+        with mock.patch.object(buff_zone, "recharge_template_exists", return_value=True), \
+                mock.patch.object(buff_zone, "recharge_visible", side_effect=lambda g: next(seq)):
+            out = [buff_zone.recharge_detect(None, self.gray, 10.0 + k) for k in range(4)]
+        self.assertEqual(out, [None, None, "bomb recharge buff", None])
+
+    def test_observe_mode_never_hits(self):
+        seq = iter([False, True, True])
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True), \
+                mock.patch.object(buff_zone, "recharge_template_exists", return_value=True), \
+                mock.patch.object(buff_zone, "recharge_visible", side_effect=lambda g: next(seq)):
+            out = [buff_zone.recharge_detect(None, self.gray, 10.0 + k) for k in range(3)]
+        self.assertEqual(out, [None, None, None])
+
+
+class FastBuffEndTests(unittest.TestCase):
+    def setUp(self):
+        self.buff = True
+        self.patches = [mock.patch.object(floors, "buff_parked", return_value=True),
+                        mock.patch.object(floors, "star_buff", side_effect=lambda g: self.buff),
+                        mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True)]
+        [p.start() for p in self.patches]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+        floors._buff_misses = 0
+        floors._buff_miss_since = 0.0
+        floors._buff_eval_ts = 0.0
+        self.gray = np.zeros((10, 10), np.uint8)
+
+    def test_fast_hit_after_four_misses_over_1_5_s(self):
+        self.assertIsNone(floors.star_buff_end_detect(None, self.gray, 100.0))
+        self.buff = False
+        out = [floors.star_buff_end_detect(None, self.gray, 101.0 + 0.5 * k) for k in range(4)]
+        self.assertEqual(out[:3], [None, None, None])
+        self.assertIn("star buff gone", out[3])
+
+    def test_a_returning_icon_resets_the_count(self):
+        self.buff = False
+        floors.star_buff_end_detect(None, self.gray, 100.0)
+        floors.star_buff_end_detect(None, self.gray, 100.5)
+        self.buff = True
+        floors.star_buff_end_detect(None, self.gray, 101.0)
+        self.assertEqual(floors._buff_misses, 0)
+
+    def test_mode_off_keeps_the_old_pace(self):
+        self.buff = False
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
+            out = [floors.star_buff_end_detect(None, self.gray, 100.0 + 4.0 * k) for k in range(3)]
+            self.assertEqual(out[:2], [None, None])
+            self.assertIn("star buff gone", out[2])
+            floors._buff_misses = 0
+            self.assertIsNone(floors.star_buff_end_detect(None, self.gray, 112.5))   # < 4 s after the last look
+
+
+class WatcherWiringTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = list(watchers.registered())
+        for w in self.saved:
+            watchers.unregister(w.name)
+        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
+                        or [watchers.register(w) for w in self.saved])
+
+    def test_registration_and_flags(self):
+        buff_zone.register_watchers()
+        start = watchers.get("star_buff_start")
+        self.assertEqual((start.trigger, start.priority, start.cooldown_s, start.fast),
+                         ("floor_manager", "urgent", 30.0, True))
+        rech = watchers.get("buff_bomb_recharge")
+        self.assertEqual((rech.trigger, rech.priority, rech.fast), ("buff_totem", "urgent", True))
+        self.assertTrue(watchers.get("buff_zone_capture").fast)
+
+    def test_fast_only_runs_only_fast_watchers(self):
+        seen = []
+        watchers.register(watchers.Watcher("slow", lambda f, g, n: seen.append("slow"), needs_mine=False))
+        watchers.register(watchers.Watcher("quick", lambda f, g, n: seen.append("quick"),
+                                           needs_mine=False, fast=True))
+        watchers.tick(None, None, now=1.0, on_mine=True, fast_only=True)
+        self.assertEqual(seen, ["quick"])
+        watchers.tick(None, None, now=2.0, on_mine=True)
+        self.assertEqual(seen, ["quick", "slow", "quick"])
+
+    def test_rising_edge_queues_the_floor_manager(self):
+        buff_zone.reset()
+        buff_zone.register_watchers()
+        on, off = frame("star_gen_buff_active.png"), frame("no_star_gen_buff.png")
+        queued = []
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True), \
+                mock.patch.object(floors, "buff_parked", return_value=False), \
+                mock.patch.object(buff_zone, "bot_log"), mock.patch("features.watchers.bot_log"), \
+                mock.patch.object(workflows, "queue_run", side_effect=lambda *a, **k: queued.append((a, k)) or True):
+            for k, img in enumerate([off, on, on, on, on]):
+                watchers.tick(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), now=500.0 + k, on_mine=True, fast_only=True)
+        self.assertEqual([a[0] for a, _ in queued], ["floor_manager"])   # cooldown: once
+
+
+class CaptureTests(unittest.TestCase):
+    def setUp(self):
+        buff_zone.reset()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.patches = [mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True),
+                        mock.patch.object(s, "TEMP_DIR", Path(self.tmp.name), create=True),
+                        mock.patch.object(buff_zone, "bot_log")]
+        [p.start() for p in self.patches]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    @staticmethod
+    def column(rows):
+        img = np.full((1600, 900, 3), 120, np.uint8)
+        for y in rows:
+            img[y:y + 36, 0:60] = (25, 20, 15)
+        return img
+
+    def test_saves_on_a_changed_row_set_only(self):
+        a, b = self.column([620, 670]), self.column([620, 670, 720])
+        t = 1000.0
+        for img in (a, a, b, b, b):
+            buff_zone.capture_detect(img, None, t)
+            t += 2.0
+        files = sorted(os.listdir(os.path.join(self.tmp.name, "buffzone")))
+        self.assertEqual(len(files), 2)
+        self.assertTrue(files[0].startswith("column_") and files[1].startswith("full_"))
+
+    def test_a_single_flicker_saves_nothing(self):
+        a, b = self.column([620]), self.column([620, 670])
+        t = 1000.0
+        for img in (a, a, b, a, a):
+            buff_zone.capture_detect(img, None, t)
+            t += 2.0
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "buffzone")))
+
+    def test_off_mode_does_nothing(self):
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
+            buff_zone.capture_detect(self.column([620]), None, 1.0)
+        self.assertIsNone(buff_zone._cap["sig"])
+
+
+class UseItemsFlagsTests(unittest.TestCase):
+    def test_step_flags_override_items_enabled_and_throttle(self):
+        wf = {"name": "t"}
+        with mock.patch.object(s, "ITEMS_ENABLED", False, create=True), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(items, "use_items", return_value=["chaos_totem"]) as use:
+            workflows._step_use_items({"items": "chaos_totem"}, wf)
+            use.assert_not_called()
+            workflows._step_use_items({"items": "chaos_totem", "ignore_items_enabled": True,
+                                       "ignore_throttle": True}, wf)
+            self.assertTrue(use.call_args.kwargs["ignore_throttle"])
+
+    def test_ignore_throttle_skips_the_due_filter(self):
+        with mock.patch.object(items, "_due", return_value=[]) as due, \
+                mock.patch.object(items, "_templates", {"x": 1}), \
+                mock.patch.object(items, "_open_bag", side_effect=items._Abort("stop")) as opened, \
+                mock.patch.object(items, "_close_bag"), mock.patch.object(items, "_log"):
+            self.assertEqual(items.use_items(["chaos_totem"], ignore_throttle=False), [])
+            opened.assert_not_called()
+            items.use_items(["chaos_totem"], ignore_throttle=True)
+            opened.assert_called_once()
+            self.assertEqual(due.call_count, 1)
+
+
+class DefinitionTests(unittest.TestCase):
+    def test_buff_totem_workflow_validates_and_uses_one_totem(self):
+        defs = cw.load_workflow_definitions()
+        wf = defs["buff_totem"] if "buff_totem" in defs else cw.WORKFLOWS["buff_totem"]
+        self.assertTrue(wf["inactive"])
+        use = [st for st in wf["steps"] if st["type"] == "use_items"]
+        self.assertEqual(len(use), 1)
+        self.assertEqual(use[0]["items"], "chaos_totem")
+        self.assertTrue(use[0]["ignore_items_enabled"] and use[0]["ignore_throttle"])
+        labels = [st.get("label") for st in wf["steps"] if st["type"] == "read_metrics"]
+        self.assertEqual(labels, ["buffzone_before", "buffzone_after"])
+
+    def test_setting_is_registered_live_and_acting_by_default(self):
+        setting = next(x for x in registry.SETTINGS if x.key == "BUFF_ZONE_MODE") \
+            if hasattr(registry, "SETTINGS") else None
+        if setting is not None:
+            self.assertEqual(setting.default, "act")
+            self.assertEqual(tuple(setting.choices), ("off", "observe", "act"))
+        self.assertIn("BUFF_ZONE_MODE", registry.LIVE_KEYS)
+        self.assertEqual(getattr(s, "BUFF_ZONE_MODE"), "act")
+
+
+if __name__ == "__main__":
+    unittest.main()

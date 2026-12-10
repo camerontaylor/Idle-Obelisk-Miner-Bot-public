@@ -84,11 +84,19 @@ _FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor
                 'buff), then follow the star floors. <b>Mine holds</b>: background holds on the deep floors '
                 '(features/mine_holds.py). Saved changes apply at once, no restart.')
 
+_BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): watchers on the Stars worker / '
+                   'star stream frames that read the left buff column. "act": the star buff start queues the floor '
+                   'manager at once, the star buff end is noticed faster, and a Bomb Recharge buff (Elixir, lootbug) '
+                   'queues one Chaos Totem use (works with Items off; needs <code>images/workflows/hud/'
+                   'bomb_recharge_buff_tpl.png</code>, inert until it exists). "observe": detect, log and save '
+                   'fixtures under <code>temp/buffzone/</code>, react to nothing. Saved changes apply at once.')
+
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("arbiter", "Arbiter", _ARBITER_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
+    Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -303,6 +311,13 @@ SETTINGS = (
                  'shadow: the stream also runs and logs what it would tap (no taps, screenshots in temp/shadow); '
                  'on: the stream replaces the bursts and taps. Rollback: off',
             choices=("off", "shadow", "on")),
+    # Owner 2026-12-10: react to the left buff column (star buff start/end, Bomb Recharge buff).
+    Setting("BUFF_ZONE_MODE", "buff_zone", "act", "choice",
+            hint='act (default): star buff start queues the floor manager, the star buff end is noticed '
+                 'faster, a Bomb Recharge buff queues one Chaos Totem use; observe: detect, log ([BUFFZONE]) and '
+                 'save buff column fixtures to temp/buffzone/, no reaction; off: nothing '
+                 '(the star buff end watcher keeps its old 4 s cadence)',
+            choices=("off", "observe", "act")),
 )
 
 
@@ -320,7 +335,7 @@ LIVE_KEYS = frozenset({
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
-    "MINE_HOLDS_BOMB_MIN",
+    "MINE_HOLDS_BOMB_MIN", "BUFF_ZONE_MODE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Buff zone detector built (watchers on the star stream, Chaos Totem reaction, fast star buff edges)
+
+- Owner decisions 2026-12-10 (docs/BUFF_ZONE_DETECTOR.md, last section): use
+  exactly one Chaos Totem on any Bomb Recharge buff (Elixir 10x, lootbug),
+  with ITEMS_ENABLED off and past the item throttle; start and finish star
+  tracking faster; confirm the telescope+zodiac floor with the zodiac box.
+- Change (local commits, not pushed): `features/buff_zone.py` (debounced
+  edge tracker, `star_buff_start`, `buff_bomb_recharge` and a capture
+  watcher), watcher flag `fast` plus `tick(fast_only=True)` called by
+  `star_stream.step` on every live mine frame between the regular ticks,
+  `floors.star_buff_end_detect` now fast (4 misses spanning 1.5 s; the old
+  4 s / 3 misses pace with mode off), `use_items` step flags
+  `ignore_items_enabled` and `ignore_throttle` (validation, editor),
+  helper workflow `buff_totem` (bomb counts before, one totem, counts 20 s
+  later, `[BUFFZONE]` logs, metrics `bombs_buffzone_before.*` and
+  `bombs_buffzone_after.*`), setting `BUFF_ZONE_MODE` off / observe / act
+  (default act, live, WebUI section "Buff zone").
+- The "7 / All" red-bomb row is the lootbug bank counter: the existing
+  `Lootbug/lootbug_bank_all.png` matches it at 0.93 (`mine_bombs_1029.png`),
+  so `features/lootbug.py` already detects it; nothing added.
+- The Bomb Recharge icon template does not exist yet (no 10x buff appeared in
+  a 13 min read-only poll), so the totem reaction is inert until
+  `images/workflows/hud/bomb_recharge_buff_tpl.png` is cut. Observe capture
+  saves the left column and full frame to `temp/buffzone/` when the buff rows
+  change (rate limited, capped) while the template is missing.
+- Verified: `tests/test_buff_zone.py` (25), test_star_catcher, test_watchers,
+  test_star_stream, test_settings_patch_api, test_registry, test_items,
+  test_autoplay (updated buff end test), test_workflow_engine,
+  test_workflow_safety, test_config_safety, node test_dashboard_editors;
+  `load_workflow_definitions()` loads 24. Not verified in the real game: any
+  live edge, the totem use, the recharge multiplication, the capture.
+- Deploy: fast-forward saturn and restart the bot (a new workflow and watcher
+  need it); `BUFF_ZONE_MODE` is live afterwards.
+
 ### Real-money store evaluation; push coordination narrowed (docs only)
 
 - Owner: look up which in-app purchases are the best value (minimal budget,

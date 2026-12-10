@@ -1,0 +1,325 @@
+# features/buff_zone.py - passive buff / star zone detector on the star stream frames
+"""Owner 2026-12-10 (docs/BUFF_ZONE_DETECTOR.md): the left buff column of the
+mine HUD tells us two things the bot used to learn late or never.
+
+1. The star generation (telescope) buff. `star_buff_start` fires the floor
+   manager urgently on the rising edge (cooldown 30 s, not when already
+   parked for the buff); the falling edge is `floors.star_buff_end_detect`
+   (fast, debounced). The zodiac box (telescope plus zodiac glyph, about
+   (12, 524)) confirms that we are on a telescope+zodiac floor: with the buff
+   but no box the buff is running and we are not parked on a star floor yet.
+   That is logged, never acted on.
+2. A Bomb Recharge buff (Elixir 10x, lootbug, anything else): the watcher
+   `buff_bomb_recharge` queues the helper workflow `buff_totem`, which uses
+   exactly one Chaos Totem (ITEMS_ENABLED and the item throttle ignored, a
+   running totem is never reused) and logs the bomb charge counts before and
+   20 s after with the [BUFFZONE] prefix. The icon template
+   `images/workflows/hud/bomb_recharge_buff_tpl.png` does not exist until a
+   real frame is cut (the observe capture below saves the fixtures), and the
+   reaction stays inert without it.
+
+Detectors run on every star stream frame (Watcher.fast) and on the regular
+ticks; they hold no lock and send nothing. An edge is debounced: the first
+frame after start (or after a gap over GAP_S) is only a baseline, so a buff
+that was already active at start causes no reaction; a rise needs RISE_FRAMES
+hits in a row, a fall FALL_MISSES misses spanning FALL_MIN_S (a notice banner
+hides the column for a frame or two).
+
+BUFF_ZONE_MODE (registry, live): off (nothing here, the old slow buff end
+watcher), observe (log, metrics and capture only), act (default).
+"""
+import os
+import time
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+import config.settings as s
+from core.file_logger import bot_log
+from core.vision import IMG_DIR, find_template
+
+RECHARGE_TPL = "workflows/hud/bomb_recharge_buff_tpl.png"   # missing until cut from a real frame
+RECHARGE_ROI = (0, 500, 150, 1000)
+RECHARGE_THR = 0.85
+TOTEM_WORKFLOW = "buff_totem"
+FLOOR_WORKFLOW = "floor_manager"
+
+GAP_S = 60.0           # frames further apart than this restart the baseline
+RISE_FRAMES = 2
+FALL_MISSES = 4
+FALL_MIN_S = 1.5
+MISMATCH_S = 45.0      # buff this long without ever seeing the zodiac box = mismatch
+
+COLUMN_ROI = (0, 380, 160, 1000)    # left column crop saved by the capture
+SIG_X = (2, 6)                       # dark chip margin, left of the icons
+SIG_BAND = 12
+CAPTURE_DIR = "buffzone"
+CAPTURE_MIN_GAP_S = 20.0
+CAPTURE_MAX_FILES = 60
+CAPTURE_MAX_BYTES = 40 * 1024 * 1024
+
+
+def mode() -> str:
+    """off | observe | act, read at call time (the key is live)."""
+    value = str(getattr(s, "BUFF_ZONE_MODE", "act")).strip().lower()
+    return value if value in ("off", "observe", "act") else "act"
+
+
+class Edge:
+    """Debounced edge tracker for one icon. update(raw, now) returns "rise",
+    "fall" or None; `present` is the debounced state."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.present = False
+        self.started = False       # the baseline frame was taken
+        self.last_ts = 0.0
+        self.hits = 0
+        self.misses = 0
+        self.miss_since = 0.0
+
+    def update(self, raw: bool, now: float):
+        if not self.started or now - self.last_ts > GAP_S:
+            self.reset()
+            self.started = True
+            self.last_ts = now
+            self.present = bool(raw)
+            return None
+        self.last_ts = now
+        if raw:
+            self.misses = 0
+            self.miss_since = 0.0
+            if self.present:
+                return None
+            self.hits += 1
+            if self.hits >= RISE_FRAMES:
+                self.present = True
+                self.hits = 0
+                return "rise"
+            return None
+        self.hits = 0
+        if not self.present:
+            return None
+        if not self.miss_since:
+            self.miss_since = now
+        self.misses += 1
+        if self.misses >= FALL_MISSES and now - self.miss_since >= FALL_MIN_S:
+            self.present = False
+            self.misses = 0
+            self.miss_since = 0.0
+            return "fall"
+        return None
+
+
+_star = Edge()
+_recharge = Edge()
+_zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None}
+_tpl_state = {"ts": 0.0, "exists": False}
+_cap = {"sig": None, "pending": None, "last_eval": 0.0, "last_saved": 0.0, "saved": 0}
+
+
+def reset() -> None:
+    """Forget every edge (tests, restarts)."""
+    _star.reset()
+    _recharge.reset()
+    _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None)
+    _tpl_state.update(ts=0.0, exists=False)
+    _cap.update(sig=None, pending=None, last_eval=0.0, last_saved=0.0, saved=0)
+
+
+def _log(text: str, level: str = "TXT") -> None:
+    bot_log(f"[BUFFZONE] {text}", level)
+
+
+def _publish(**extra) -> None:
+    info = dict(getattr(state, "buff_zone", None) or {})
+    info.update(star_buff=_star.present, recharge=_recharge.present, box=_zone["box"],
+                mismatch=_zone["mismatch"], mode=mode())
+    info.update(extra)
+    state.buff_zone = info
+
+
+def _gray(img, gray):
+    if gray is not None:
+        return gray
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
+
+
+def recharge_template_exists(now: float = None) -> bool:
+    """True when the Bomb Recharge icon template is on disk (re-checked once a minute)."""
+    now = time.time() if now is None else now
+    if now - _tpl_state["ts"] > 60.0 or not _tpl_state["ts"]:
+        _tpl_state["ts"] = now
+        _tpl_state["exists"] = os.path.exists(os.path.join(IMG_DIR, RECHARGE_TPL))
+    return bool(_tpl_state["exists"])
+
+
+def recharge_visible(gray) -> bool:
+    return bool(find_template(gray, RECHARGE_TPL, roi=RECHARGE_ROI, threshold=RECHARGE_THR)["found"])
+
+
+# ---------- star buff ----------
+
+def star_buff_start_detect(img, gray=None, now=None):
+    """Watcher detect: a hit on the rising edge of the star buff when the
+    floor manager should move to a star floor (mode act, not parked for the
+    buff already). Also keeps the zodiac box / mismatch bookkeeping."""
+    now = time.time() if now is None else now
+    m = mode()
+    if m == "off":
+        return None
+    from features import floors
+    gray = _gray(img, gray)
+    if gray is None:
+        return None
+    edge = _star.update(floors.star_buff(gray), now)
+    box = None
+    if _star.present or edge:
+        box = bool(floors.on_star_floor(gray))
+        _zone["box"] = box
+    if edge == "rise":
+        _zone.update(rise_ts=now, box_seen=box, box_ts=now if box else 0.0, mismatch=False)
+        parked = bool(floors.buff_parked())
+        _log(f"star buff started; zodiac box {'seen' if box else 'not seen'}; "
+             f"{'already parked' if parked else 'not parked'}"
+             + (" (observe only)" if m == "observe" else ""))
+        _publish(star_start_ts=now)
+        if m == "act" and not parked:
+            return "star buff started"
+        return None
+    if edge == "fall":
+        lasted = now - _zone["rise_ts"] if _zone["rise_ts"] else 0.0
+        _log(f"star buff ended after {lasted:.0f}s; zodiac box "
+             f"{'was seen' if _zone['box_seen'] else 'never seen'}")
+        try:
+            from features import metrics
+            metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)
+        except Exception:
+            pass
+        _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False)
+        _publish(star_end_ts=now)
+        return None
+    if _star.present and _zone["rise_ts"]:
+        if box and not _zone["box_seen"]:
+            _zone["box_seen"] = True
+            _zone["box_ts"] = now
+            _log(f"zodiac box seen {now - _zone['rise_ts']:.0f}s after the star buff started (parked)")
+            _publish()
+        elif (not _zone["box_seen"] and not _zone["mismatch"]
+              and now - _zone["rise_ts"] >= MISMATCH_S):
+            _zone["mismatch"] = True
+            _log(f"MISMATCH: star buff running {now - _zone['rise_ts']:.0f}s but no telescope+zodiac "
+                 f"box (not parked on a star floor)")
+            _publish()
+    return None
+
+
+# ---------- Bomb Recharge ----------
+
+def recharge_detect(img, gray=None, now=None):
+    """Watcher detect: a hit on the rising edge of a Bomb Recharge buff
+    (inert while the template is missing, in observe mode only logs)."""
+    now = time.time() if now is None else now
+    m = mode()
+    if m == "off" or not recharge_template_exists(now):
+        return None
+    gray = _gray(img, gray)
+    if gray is None:
+        return None
+    edge = _recharge.update(recharge_visible(gray), now)
+    if edge == "rise":
+        _log("Bomb Recharge buff appeared" + (" (observe only)" if m == "observe" else " -> Chaos Totem"))
+        _publish(recharge_ts=now)
+        return "bomb recharge buff" if m == "act" else None
+    if edge == "fall":
+        _log("Bomb Recharge buff gone")
+        _publish()
+    return None
+
+
+# ---------- observe capture (fixtures for the recharge template) ----------
+
+def _signature(img):
+    """Which 12 px bands of the left column have a dark chip row (the margin
+    left of the icons is chip background). Timer digits are further right."""
+    x1, x2 = SIG_X
+    strip = img[COLUMN_ROI[1]:COLUMN_ROI[3], x1:x2]
+    if strip.size == 0:
+        return None
+    dark = (strip.astype(np.int32).sum(axis=2) < 120).mean(axis=1)
+    n = len(dark) // SIG_BAND
+    bands = dark[:n * SIG_BAND].reshape(n, SIG_BAND).mean(axis=1) >= 0.7
+    return tuple(bool(b) for b in bands)
+
+
+def _capture_dir():
+    return os.path.join(str(s.TEMP_DIR), CAPTURE_DIR)
+
+
+def _dir_state(path):
+    try:
+        files = [os.path.join(path, f) for f in os.listdir(path)]
+    except OSError:
+        return 0, 0
+    return len(files), sum(os.path.getsize(f) for f in files if os.path.isfile(f))
+
+
+def capture_detect(img, gray=None, now=None):
+    """Watcher detect (never a hit): while observing, or while the recharge
+    template is missing, save the left column crop and the full frame to
+    temp/buffzone/ when the set of buff rows changes (rate limited, capped)."""
+    now = time.time() if now is None else now
+    m = mode()
+    if m == "off" or img is None or (m == "act" and recharge_template_exists(now)):
+        return None
+    if now - _cap["last_eval"] < 1.0:
+        return None
+    _cap["last_eval"] = now
+    sig = _signature(img)
+    if sig is None:
+        return None
+    if _cap["sig"] is None:
+        _cap["sig"] = sig
+        return None
+    if sig == _cap["sig"]:
+        _cap["pending"] = None
+        return None
+    if _cap["pending"] != sig:          # must hold for two looks (a banner flickers)
+        _cap["pending"] = sig
+        return None
+    _cap["sig"], _cap["pending"] = sig, None
+    if now - _cap["last_saved"] < CAPTURE_MIN_GAP_S or _cap["saved"] >= CAPTURE_MAX_FILES:
+        return None
+    path = _capture_dir()
+    try:
+        os.makedirs(path, exist_ok=True)
+        count, size = _dir_state(path)
+        if count >= CAPTURE_MAX_FILES * 2 or size >= CAPTURE_MAX_BYTES:
+            return None
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now))
+        x1, y1, x2, y2 = COLUMN_ROI
+        cv2.imwrite(os.path.join(path, f"column_{stamp}.png"), img[y1:y2, x1:x2])
+        cv2.imwrite(os.path.join(path, f"full_{stamp}.png"), img)
+        _cap["last_saved"] = now
+        _cap["saved"] += 1
+        _log(f"buff rows changed -> saved temp/{CAPTURE_DIR}/*_{stamp}.png", "FULL")
+    except OSError as exc:
+        _log(f"capture failed: {exc}", "FULL")
+    return None
+
+
+def register_watchers() -> None:
+    """Register the watchers (idempotent; replaces by name)."""
+    from features import watchers
+    W = watchers.Watcher
+    watchers.register(W("star_buff_start", star_buff_start_detect, trigger=FLOOR_WORKFLOW,
+                        priority="urgent", expires_s=60.0, cooldown_s=30.0, fast=True,
+                        error_log="[BUFFZONE] star buff watcher error"))
+    watchers.register(W("buff_bomb_recharge", recharge_detect, trigger=TOTEM_WORKFLOW,
+                        priority="urgent", expires_s=45.0, cooldown_s=30.0, fast=True,
+                        error_log="[BUFFZONE] recharge watcher error"))
+    watchers.register(W("buff_zone_capture", capture_detect, every_s=1.0, fast=True,
+                        error_log="[BUFFZONE] capture error"))
