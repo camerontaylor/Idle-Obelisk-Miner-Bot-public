@@ -333,3 +333,26 @@ after, `use_items` step flags, and `BUFF_ZONE_MODE` (default act).
 - Unverified live: edge timing on saturn, the totem use with ITEMS_ENABLED off,
   and whether the totem multiplies the Elixir recharge (the bomb counts in
   `[BUFFZONE]` log lines and the `bombs_buffzone_*` metrics answer that).
+
+### 3x Super Star buff (owner 2026-12-11)
+
+The star buff means "telescope 2x OR 3x Super Star". `floors.star_buff(gray)`
+is `telescope_buff(gray) or super_star_buff(gray)`; every consumer (the
+`star_buff_start` watcher and its debounced `Edge`, the fast
+`star_buff_end_detect`, `_star_buff_park`, `manage_star_floor`) goes through it,
+so star chasing and star-floor parking run while either icon shows and stop
+only when both are absent (same debounce: rise 2 frames, fall 4 misses over
+1.5 s).
+
+- Template: `floors.SUPER_STAR_BUFF` = `images/workflows/hud/super_star_buff_tpl.png`
+  (ROI and threshold 0.8 as the telescope buff). The file is not in the
+  repository yet because no saved frame showed the icon (checked
+  `temp/buffzone/` on saturn and the fixtures). Until it exists the super star
+  counts as absent, `[FLOORS] super star buff template missing` is logged once,
+  and the telescope behaviour is unchanged.
+- Capture: `buff_zone.capture_detect` keeps saving `column_*.png` and
+  `full_*.jpg` to `temp/buffzone/` (act mode too) while this template or the
+  recharge template is missing; a new buff row changes the row signature, so the
+  first frame with the super star row is saved. Cut the 3x icon from it, check it
+  against the telescope, auto-catch and other rows (see the recharge cut), then
+  commit the PNG.

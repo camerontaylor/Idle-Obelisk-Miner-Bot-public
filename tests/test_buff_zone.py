@@ -180,6 +180,98 @@ class FastBuffEndTests(unittest.TestCase):
             self.assertIsNone(floors.star_buff_end_detect(None, self.gray, 112.5))   # < 4 s after the last look
 
 
+REAL_SUPER_STAR_BUFF = floors.super_star_buff
+
+
+class SuperStarBuffTests(unittest.TestCase):
+    """Owner 2026-12-11: the 3x Super Star buff counts as the star buff: either
+    icon is "on", both absent is "off" (with the usual debounce)."""
+
+    def setUp(self):
+        buff_zone.reset()
+        self.tele = False
+        self.sup = False
+        self.gray = np.zeros((1600, 900), np.uint8)
+        self.patches = [mock.patch.object(floors, "telescope_buff", side_effect=lambda g: self.tele),
+                        mock.patch.object(floors, "super_star_buff", side_effect=lambda g: self.sup),
+                        mock.patch.object(floors, "on_star_floor", return_value=True),
+                        mock.patch.object(floors, "buff_parked", return_value=False),
+                        mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
+                        mock.patch.object(buff_zone, "bot_log")]
+        [p.start() for p in self.patches]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+        floors._buff_misses = 0
+        floors._buff_miss_since = 0.0
+        floors._buff_eval_ts = 0.0
+
+    def test_star_buff_is_either_icon(self):
+        for tele, sup, want in ((False, False, False), (True, False, True),
+                                (False, True, True), (True, True, True)):
+            self.tele, self.sup = tele, sup
+            self.assertEqual(floors.star_buff(self.gray), want, (tele, sup))
+
+    def test_super_star_alone_starts_the_buff(self):
+        out = []
+        for k, sup in enumerate((False, False, True, True, True)):
+            self.sup = sup
+            out.append(buff_zone.star_buff_start_detect(None, self.gray, 1000.0 + 0.5 * k))
+        self.assertEqual(out, [None, None, None, "star buff started", None])
+
+    def test_buff_stays_on_while_either_remains_and_falls_when_both_are_gone(self):
+        self.tele = True
+        buff_zone.star_buff_start_detect(None, self.gray, 1000.0)      # baseline: on
+        self.tele, self.sup = False, True                              # telescope ends, super star runs
+        for k in range(8):
+            buff_zone.star_buff_start_detect(None, self.gray, 1001.0 + 0.5 * k)
+        self.assertTrue(buff_zone._star.present)
+        self.sup = False                                               # both absent now
+        for k in range(3):
+            buff_zone.star_buff_start_detect(None, self.gray, 1010.0 + 0.5 * k)
+        self.assertTrue(buff_zone._star.present)                       # debounce: 4 misses over 1.5 s
+        buff_zone.star_buff_start_detect(None, self.gray, 1012.0)
+        self.assertFalse(buff_zone._star.present)
+
+    def test_fast_end_waits_for_both_icons_to_go(self):
+        with mock.patch.object(floors, "buff_parked", return_value=True):
+            self.tele, self.sup = False, True                          # only the super star shows
+            out = [floors.star_buff_end_detect(None, self.gray, 100.0 + 0.5 * k) for k in range(8)]
+            self.assertEqual(out, [None] * 8)
+            self.sup = False
+            out = [floors.star_buff_end_detect(None, self.gray, 110.0 + 0.5 * k) for k in range(4)]
+            self.assertEqual(out[:3], [None, None, None])
+            self.assertIn("star buff gone", out[3])
+
+    def test_missing_template_is_absent_and_logged_once(self):
+        floors._super_tpl.update(ts=0.0, exists=False, warned=False)
+        self.addCleanup(lambda: floors._super_tpl.update(ts=0.0, exists=False, warned=False))
+        with mock.patch.object(floors.os.path, "exists", return_value=False), \
+                mock.patch.object(floors, "bot_log") as log, \
+                mock.patch.object(floors, "_found", return_value={"found": True}) as found:
+            self.assertFalse(REAL_SUPER_STAR_BUFF(self.gray))
+            self.assertFalse(REAL_SUPER_STAR_BUFF(self.gray))
+            found.assert_not_called()
+            self.assertEqual(log.call_count, 1)
+            self.assertIn("super star", str(log.call_args.args[0]))
+
+    def test_template_present_uses_the_match(self):
+        floors._super_tpl.update(ts=0.0, exists=False, warned=False)
+        self.addCleanup(lambda: floors._super_tpl.update(ts=0.0, exists=False, warned=False))
+        with mock.patch.object(floors.os.path, "exists", return_value=True), \
+                mock.patch.object(floors, "_found", return_value={"found": True}) as found:
+            self.assertTrue(REAL_SUPER_STAR_BUFF(self.gray))
+            self.assertEqual(found.call_args.args[1], floors.SUPER_STAR_BUFF)
+
+    def test_telescope_frames_unchanged(self):
+        """Real frames: the telescope behaviour is the same with the super star template missing."""
+        for p in self.patches[:2]:
+            p.stop()
+        self.addCleanup(lambda: [p.start() for p in self.patches[:2]])
+        with mock.patch.object(floors, "super_star_template_exists", return_value=False):
+            for name, want in (("star_gen_buff_active.png", True), ("no_star_gen_buff.png", False)):
+                gray = cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
+                self.assertEqual(floors.star_buff(gray), want, name)
+
+
 class WatcherWiringTests(unittest.TestCase):
     def setUp(self):
         self.saved = list(watchers.registered())

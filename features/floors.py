@@ -36,6 +36,7 @@ World 1 cleared
     prestige). (Until 2026-12-03 15:00 a separate check opened the World 2
     tab every 3 min, which the owner saw as a blank page during the climb.)
 """
+import os
 import time
 
 import cv2
@@ -45,7 +46,7 @@ import config.app_state as state
 import config.settings as s
 from core import stuck_guard
 from core.file_logger import bot_log
-from core.vision import find_template
+from core.vision import IMG_DIR, find_template
 from features import bomb_policy as bp
 
 HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
@@ -66,6 +67,13 @@ AUTOCATCH = "workflows/hud/autocatch_buff_tpl.png"  # no longer used for parking
 STAR_BUFF = "workflows/hud/star_gen_buff_tpl.png"
 STAR_BUFF_ROI = (0, 600, 150, 1000)
 STAR_BUFF_THR = 0.8
+# Owner 2026-12-11: the "3x Super Star" buff (another star buff in the same
+# column) counts as the star buff too: star chasing runs while EITHER icon
+# shows. The template is cut from a real frame; until it exists the super star
+# counts as absent (logged once), see super_star_buff().
+SUPER_STAR_BUFF = "workflows/hud/super_star_buff_tpl.png"
+SUPER_STAR_BUFF_ROI = STAR_BUFF_ROI
+SUPER_STAR_BUFF_THR = 0.8
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
 PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
@@ -1627,9 +1635,38 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     return f"moved to floor {target}", target
 
 
-def star_buff(gray):
-    """The star generation buff shows in the HUD buff column."""
+_super_tpl = {"ts": 0.0, "exists": False, "warned": False}
+
+
+def super_star_template_exists(now=None):
+    """True when the 3x Super Star icon template is on disk (re-checked once a
+    minute). Logs once while it is missing; the super star then counts as absent."""
+    now = time.time() if now is None else now
+    if not _super_tpl["ts"] or now - _super_tpl["ts"] > 60.0:
+        _super_tpl["ts"] = now
+        _super_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, SUPER_STAR_BUFF))
+    if not _super_tpl["exists"] and not _super_tpl["warned"]:
+        _super_tpl["warned"] = True
+        bot_log(f"[FLOORS] super star buff template missing ({SUPER_STAR_BUFF}); "
+                "only the telescope buff counts as the star buff until it is cut", "TXT")
+    return bool(_super_tpl["exists"])
+
+
+def telescope_buff(gray):
+    """The star generation (telescope "2x") buff shows in the HUD buff column."""
     return _found(gray, STAR_BUFF, STAR_BUFF_ROI, STAR_BUFF_THR)["found"]
+
+
+def super_star_buff(gray):
+    """The 3x Super Star buff shows in the HUD buff column (False without its template)."""
+    if not super_star_template_exists():
+        return False
+    return _found(gray, SUPER_STAR_BUFF, SUPER_STAR_BUFF_ROI, SUPER_STAR_BUFF_THR)["found"]
+
+
+def star_buff(gray):
+    """A star buff is on: the telescope 2x OR the 3x Super Star icon."""
+    return bool(telescope_buff(gray) or super_star_buff(gray))
 
 
 BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)

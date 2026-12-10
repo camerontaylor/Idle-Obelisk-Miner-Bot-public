@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Star buff: the 3x Super Star buff counts like the telescope buff (code ready, template pending)
+
+- Owner: the buff column also shows a "3x Super Star" buff; star chasing and
+  star-floor parking must run while either star buff is present and stop only
+  when both are gone.
+- Change: `floors.star_buff()` is now `telescope_buff() or super_star_buff()`,
+  so the start watcher, the fast end watcher, the buff park and the floor
+  manager all follow either icon. `super_star_buff()` needs
+  `images/workflows/hud/super_star_buff_tpl.png`; without it the super star counts
+  as absent (logged once). `buff_zone.capture_detect` keeps capturing buff
+  column frames while that template is missing.
+- Verified: tests/test_buff_zone.py (either icon on, both absent off with the
+  debounce, fast end, missing-template guard, telescope fixtures unchanged),
+  tests/test_autoplay.py and tests/test_star_catcher.py pass. Unverified: no
+  frame with the super star icon was available, so there is no template yet
+  and nothing was matched against a real super star icon.
+
 ### Tool: Archaeology optimizer wrapper (tools only)
 
 - Owner: make the stat-split optimization easy to repeat from a fresh

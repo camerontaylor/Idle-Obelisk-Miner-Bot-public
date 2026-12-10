@@ -18,6 +18,14 @@ mine HUD tells us two things the bot used to learn late or never.
    real frame is cut (the observe capture below saves the fixtures), and the
    reaction stays inert without it.
 
+3. The 3x Super Star buff (owner 2026-12-11). `floors.star_buff()` is true
+   when the telescope 2x icon OR the super star icon
+   (`floors.SUPER_STAR_BUFF`) shows, so the start watcher, the fast end
+   watcher, the floor manager and the buff park all treat either as "the star
+   buff on" and stop only when both are gone. Without the template file the
+   super star counts as absent (logged once) and the capture below keeps
+   saving frames when a buff row appears.
+
 Detectors run on every star stream frame (Watcher.fast) and on the regular
 ticks; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
@@ -271,13 +279,18 @@ def _dir_state(path):
 
 
 def capture_detect(img, gray=None, now=None):
-    """Watcher detect (never a hit): while observing, or while the recharge
-    template is missing, save the left column crop and the full frame to
+    """Watcher detect (never a hit): while observing, or while the recharge or
+    the 3x Super Star template is missing (a new row, such as the super star
+    icon, changes the row signature), save the left column crop and the full frame to
     temp/buffzone/ when the set of buff rows changes (rate limited, capped)."""
     now = time.time() if now is None else now
     m = mode()
-    if m == "off" or img is None or (m == "act" and recharge_template_exists(now)):
+    if m == "off" or img is None:
         return None
+    if m == "act":
+        from features import floors
+        if recharge_template_exists(now) and floors.super_star_template_exists(now):
+            return None
     if now - _cap["last_eval"] < 1.0:
         return None
     _cap["last_eval"] = now
