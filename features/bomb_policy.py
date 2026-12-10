@@ -131,16 +131,33 @@ def early_or_exp(early, applied, exp_count, ex_range):
     return "exp" if pick == "transmuter" else "early"
 
 
+def _exp_due(floor, exp_count, applied, tiers, ex, ex_range):
+    """The Exp Bomb's own rule: enough charges (buffered) and a floor at
+    least the stock's tier floor."""
+    hyst = EXP_TIER_HYST if applied == "exp" else 0
+    enough = buffered(exp_count, applied == "exp", ex_range)   # was EXP_START_MIN 100
+    return enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range)
+
+
 def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_min, saving, delve,
-           prefer, parked, ex, ex_range, destruct_floor, contract=False, deep_resource=False):
+           prefer, parked, ex, ex_range, destruct_floor, contract=False, deep_resource=False,
+           exp_first=False):
     """'exp', 'early', 'destruct', 'off', or None when nothing is known.
     `contract`: a contract floor hold runs (owner 2026-12-05: on a contract
     floor Plenty / Transmuter in excess replace Mega / Infinity).
-    `deep_resource`: see deep_early()."""
+    `deep_resource`: see deep_early().
+    `exp_first` (prestige runs, owner 2026-12-10: "Exp bomb should start
+    spending once exp buff had been purchased"): while the Exp Bomb's own
+    rule wants it, the destruct floor does not apply, so a climb past
+    BOMB_DESTRUCT_FLOOR keeps it firing (Deep Delve and contracts still
+    decide as on shallower floors; the Exp Gain hold is
+    floors.econ_override, applied afterwards)."""
     rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
     if contract and rest == "early":
         return "early"
-    if not parked and floor is not None and floor >= destruct_floor:
+    exp_past_destruct = exp_first and floor is not None and exp_count is not None \
+        and _exp_due(floor, exp_count, applied, tiers, ex, ex_range)
+    if not parked and floor is not None and floor >= destruct_floor and not exp_past_destruct:
         # `deep_resource` (deep_early()): mine holds clear these floors, the
         # resource bomb marks the rocks; Mega / Infinity when the stock is low
         return "early" if deep_resource else "destruct"
@@ -152,9 +169,7 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
                 return "destruct"
             return applied if applied in ("exp", "off") else rest
         return None
-    hyst = EXP_TIER_HYST if applied == "exp" else 0
-    enough = buffered(exp_count, applied == "exp", ex_range)   # was EXP_START_MIN 100
-    if enough and floor >= exp_min_floor(exp_count, tiers, hyst, ex, ex_range):
+    if _exp_due(floor, exp_count, applied, tiers, ex, ex_range):
         return "exp"
     return early_or_exp(early, applied, exp_count, ex_range) if rest == "early" else rest
 

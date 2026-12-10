@@ -116,7 +116,11 @@ CASES = [
     ("delve, both empty", dict(floor=59, exp=1300, plenty=0, transmuter=0, delve_live=True,
                                wf={"contracts_delve": True}, **EX), {"autofire": "exp"}),
     # --- test_destructive_bombs_from_floor_60 / test_guessed_deep_floor_changes_nothing
-    ("floor 60: destructive", dict(floor=60, exp=1300), {"autofire": "mega", "chain": "running"}),
+    ("floor 60: destructive", dict(floor=60, exp=1300, wf={"auto_prestige": False}), {"autofire": "mega", "chain": "running"}),
+    # owner 2026-12-10: in prestige runs the Exp Bomb comes before the destruct floor
+    ("prestige run, floor 61: Exp", dict(floor=61, exp=1300), {"autofire": "exp"}),
+    ("prestige run, floor 61, Exp empty: destructive", dict(floor=61, exp=0, mega=500),
+     {"autofire": "mega"}),
     ("floor 59: Exp", dict(floor=59, exp=1300), {"autofire": "exp"}),
     ("parked deep: off", dict(floor=64, exp=0, star=True, parked=64), {"autofire": "off"}),
     ("more Infinity", dict(floor=64, mega=1370, infinity=1380), {"autofire": "infinity"}),
@@ -127,7 +131,8 @@ CASES = [
     ("back from Founders", dict(floor=64, applied="founders", mega=150, infinity=40), {"autofire": "mega"}),
     ("guessed 64 keeps applied bomb", dict(floor=64, exact=False, guess=64, applied="exp", exp=500),
      {"autofire": "exp", "chain": None, "drone_mode": "off"}),   # Grainbow off: no pause wanted
-    ("exact 64 switches", dict(floor=64, applied="exp", exp=500, wf={"grainbow_fire": False}),
+    ("exact 64 switches", dict(floor=64, applied="exp", exp=500, wf={"grainbow_fire": False,
+                                                                     "auto_prestige": False}),
      {"autofire": "mega", "chain": "running", "drone_mode": "off"}),
     ("guessed 64, destructive kept", dict(floor=64, exact=False, guess=64, applied="mega"), {"autofire": "mega"}),
     # --- guessed floors: unknown, as legacy since 0c39cd6 (the applied bomb or its slot stays)
@@ -417,6 +422,7 @@ class ShadowTest(unittest.TestCase):
             state.star_floor_active, state.target_floor, state.target_hold = False, None, ""
             floors._applied = "mega"
             floors._last_destruct.update(mega=500, infinity=100)
+            floors._last_exp_count = 0   # Exp empty: Mega is right in a prestige run too (exp_first)
             floors._panel_read_ts = NOW - 1
             pre = beliefs.snapshot(NOW)
             with tempfile.TemporaryDirectory() as tmp, \
@@ -492,3 +498,15 @@ class ContractBombTest(unittest.TestCase):
         low = {"plenty": 100, "transmuter": 100}                 # not in excess (Deep Delve off): Mega stays
         kw["delve"] = lambda: False
         self.assertEqual(bp.wanted(65, 500, "mega", low, contract=True, **kw), "destruct")
+
+    def test_prestige_runs_fire_exp_past_the_destruct_floor(self):
+        """Owner 2026-12-10: no hold floor, the climb passes floor 60; the
+        Exp Bomb keeps firing there (exp_first) and Mega comes only when
+        the Exp Bomb's own rule says no."""
+        from features import bomb_policy as bp
+        kw = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
+                  delve=lambda: False, prefer=False, parked=False, ex=1050, ex_range=100, destruct_floor=60)
+        early = {"plenty": 2400, "transmuter": 2400}
+        self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, **kw), "early")
+        self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, exp_first=True, **kw), "exp")
+        self.assertEqual(bp.wanted(61, 0, "exp", early, deep_resource=True, exp_first=True, **kw), "early")

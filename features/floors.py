@@ -875,7 +875,8 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
                      destruct_floor=destruct_floor(),
                      contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
                      deep_resource=bp.deep_early(mine_holds_on(), _applied, _last_early,
-                                                 int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300))))
+                                                 int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300))),
+                     exp_first=prestige_runs())
 
 
 def mine_holds_on():
