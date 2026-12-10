@@ -10,6 +10,33 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-10
+
+### Local settings: floor 60 trial, then no hold floor; prestige cap 185 (owner)
+
+| Time | Setting (saturn `config/user_settings.json`, floors) | Change | Backup |
+|---|---|---|---|
+| 11:10 | `STAR_CHASE_FROM_FLOOR` | 54 -> 60 (hold floor 60 to measure its XP) | `temp/user_settings.bak-20261210-floor60` |
+| 11:54 | `PRESTIGE_MAX_LEVEL` | 170 -> 185 | `temp/user_settings.bak-20261210-max185` |
+| 11:54 | `STAR_CHASE_FROM_FLOOR` | 60 -> 1000 (never reached: no hold floor, floor Auto keeps climbing) | same |
+
+- Floor 60 measured 11:23-11:31 (levels 163-167, Exp Gain 31, Exp Bomb on):
+  ~1.18e14 XP/min for the first 4 minutes, the same as floor 54 at levels
+  160-164 (1.2e14). That is ~4.1e7 ore kills/min against ~8.1e7 on 54, and
+  each ore is worth ~2.08x the XP (3.07e6 vs 1.48e6). The next 3 minutes rose
+  to 2.4-4.3e14 XP/min for no reason the log shows (super stars were caught just
+  before). Star-buff parks (floors 22 and 51) cut the sample short.
+- With no hold floor, a star-buff park drops to the star floor and floor Auto
+  climbs back from there when the buff ends (existing behaviour during climbs).
+  `STAR_MAX_FLOOR` 60 still limits which star floors are parked on.
+- The prestige check's 30-minute stall safety net and the "Exp Bomb out"
+  rule (< 60 charges) still apply past level 162, so a run may end before 185.
+- Exp Gain unchanged: the `exp_gain_rush` workflow buys every affordable
+  level as soon as floor 49 (Sandcasium) is seen (last run: floor 49 at
+  10:32:40, 31 levels bought at 10:34).
+- Verified live: `prestige_check: not due ... level 170, buffer to 185 while
+  the Exp Bomb lasts (1298 charges)`; `star_floor: climbing (prestige run)`.
+
 ## 2026-12-09
 
 ### Deepest floor read passively; no Floor Select "max depth" check (owner)
