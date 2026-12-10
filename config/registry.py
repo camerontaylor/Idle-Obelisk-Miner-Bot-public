@@ -182,8 +182,9 @@ SETTINGS = (
             choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets")),
     # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
     # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
-    # into a run; level 150 is reached at ~38 min (temp/metrics.csv, the 12 runs of 2026-12-09/10).
-    Setting("PETS_PRESTIGE_LEVEL", "floors", 150, "int",
+    # into a run. 160 (owner 2026-12-10, from the ore timing: ~49 min, through Crabrock on 53 and
+    # arriving at Hailstone/Frostbite on 55; 150 at ~40 min ended on floor 51; temp/metrics.csv, 11 runs).
+    Setting("PETS_PRESTIGE_LEVEL", "floors", 160, "int",
             hint='FLOOR_PRIORITY pets: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without a '
                  'level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL as in the other modes',
             min=0, max=999),

@@ -14,6 +14,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Floor mode "pets": short runs for Happy-Bot and the Dwarf quest (owner)
 
+- Update (owner, same evening): Buy All counts every level bought toward the
+  Dwarf quest. First arrival on the World 2 ore floors (median of 11 runs,
+  minutes after the prestige / level): 43 Lapis+Quartz 18 / 130, 45
+  Glacialite 22 / 132, 47 Twinklestone 28 / 135, 49 Sandcasium+Clamite 32 /
+  137, 51 Thunderstone 38 / 148, 53 Crabrock 43 / 157, 55 Hailstone+Frostbite
+  50 / 160, 57 Icebloom 58 / 162, 59 Pinguinus 64 / 164. A prestige at 150
+  (~40 min) ended on floor 51, so `PETS_PRESTIGE_LEVEL` default 150 -> 160
+  (~49 min; adds Crabrock and reaches 55 for the pre-prestige Buy All); set
+  locally too.
+
 - Owner 17:20: "a new variant strategy ... to optimise levelling dwarf quest
   and happy-bot pet by building upgrades and levels in W2 and L100+ ... a
   faster cycle. And perhaps an additional purchase of upgrades prior to
