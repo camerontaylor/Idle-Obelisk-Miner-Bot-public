@@ -62,6 +62,8 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Pets](https://shminer.miraheze.org/wiki/Pets) (v2.2.61 header; read 2026-12-10 by a fetch agent, the rank tables from its summary) | Happy-Bot: "Any level up at level 100 or greater has the chance to level up Happy-Bot"; quest "Level Up at Level 225+" (rank XP 150, 225, 335, ...; Poly Ore/Star/Vein multis +2% and banked freebies +1 per rank). Dwarf quest "Buy a World 2+ Base Upgrade" (rank XP 350, 630, 1135, ...; PP gain +12%, floor clear requirement -2% per rank). The wiki does not say how a multi-level Buy All counts; owner observation 2026-12-10: it counts fully (every level bought). Used for floor mode `pets` (CHANGELOG 2026-12-10). |
 | [Sell](https://shminer.miraheze.org/wiki/Sell), [Craft](https://shminer.miraheze.org/wiki/Craft), [Upgrades](https://shminer.miraheze.org/wiki/Upgrades), [Drones](https://shminer.miraheze.org/wiki/Drones), [Drones/Costs](https://shminer.miraheze.org/wiki/Drones/Costs), [Calculator:DronePoints](https://shminer.miraheze.org/wiki/Calculator:DronePoints), [Contracts](https://shminer.miraheze.org/wiki/Contracts), [Pets](https://shminer.miraheze.org/wiki/Pets), [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-09 via the MediaWiki API) | Gold economy: base sell price and ore per bar of every World 1/2 ore (bars cannot be sold), World 2 upgrade rows (bar + gold, unlock level, cap), upgrade cost formula (base x N to level 10, then x 1.3^(N-10) x N), drone point gold n (c + n/4), suit prices, contracts want World 1 bars until 2500, Dwarf quest bonus (no XP table on the wiki). See "Gold economy and Exp Gain". |
 | [Contracts](https://shminer.miraheze.org/wiki/Contracts) (cost tables), [Construct](https://shminer.miraheze.org/wiki/Construct) (Platinized statue and monument costs), [Craft](https://shminer.miraheze.org/wiki/Craft) (craft chances), [Skill-Tree](https://shminer.miraheze.org/wiki/Skill-Tree) ("Who's Asking For All These Bars?": Obelisk 20, 32 points, Contract Points Earned +2, Triple Contract Point Chance +8%, +1 refund per prestige; "Please Sir Don't Make Me Prestige Again": Obelisk 43, +1 refund per level) (read 2026-12-10 via the MediaWiki API); [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) (World 2 rows: Golden Vein Chance +0.5% x16 at level 115, Rainbow Vein Chance +0.25% x30 at level 195, Bar Output +1% x16 at level 135), [Drones](https://shminer.miraheze.org/wiki/Drones) (Veinseeker fuel: Golden Vein Multi +50% +10% per grade, fuel 2:40 +0:08 per grade, base grade cap 10; grade XP per fuelled second, scaled by game speed), [Veins](https://shminer.miraheze.org/wiki/Veins) (rainbow x20 multiplies the golden multi) | Contract resource build in [CONTRACTS.md](CONTRACTS.md): every row's base cost and scale (cost = base x 1.3^level x `contract_upgrade_cost_reduction` 0.632, checked against the frames to within 1 point; Pickaxe/Bomb Damage Per Contract are linear, 10 + 490n and 100 + 400n), maxing every row costs ~53.5k points against ~8k per long run; the costs "get more expensive per upgrade purchased" (per row). Platinized statues (Obelisk 35): 100k-850k veins + four bar types at 2.5-18e12 + 2500-4500 gems each; World 3 monument 750k Valley/Jungle/Volcano veins + 7500 gems. Craft chances multiply independently (expected 1 + (k-1)p per tier). |
+| [Store](https://shminer.miraheze.org/wiki/Store) (Value Packs, Perks, Founders Bundle, Resource Packs, Gem Packs; version header 2.2.23; read 2026-12-10 via the MediaWiki API), [Founder](https://shminer.miraheze.org/wiki/Founder) (VIP Lounge tiers, supply drops; read 2026-12-10) | Real-money purchase evaluation ("Real-money store evaluation" below): value pack contents and Obelisk requirements, VIP points per pack (Skill Surge 160, Investment 320, others 560), VIP tier thresholds and effects, the codes `MOREVP` / `MOREVPS` / `CHOICEPARALYSIS` (wiki: show 30 value packs; not tried in game). |
+| [App Store listing](https://apps.apple.com/us/app/idle-obelisk-miner/id6448125670) (read 2026-12-10) | US IAP prices: value packs and Founders Bundle $24.99, Investment Package and 2x Ore + PP perk $12.99, 2x Bar + 3x Bomb perk $9.99, Skill Surge and Mythic Gift Pack $6.99, Megabomb $1.99, Transmuter $2.99, Drone Value Pack $0.99. Gem pack prices are not listed. A web search found no community (Reddit, Discord) purchase guide. |
 
 Wiki pages were last read 2026-11-23 (game v2.2.52 on the Prestige, Drones and
 Upgrades pages). Add every newly used page to this table with what it was used for.
@@ -345,6 +347,51 @@ temp/metrics.csv, bot.log), model in `tools/prestige_hold.py`:
 - Skill tree: 6 skill points and 15 skill bits unspent. Next pickaxe node "Wait My Ultra Crits Can Crit?" costs 12 points (pickaxe damage +200%, omega crit chance +10%). Nearby locked nodes: Optical Phenomenon (rainbow floor chance +1%), Stonks (freebie +200 gems / +20 items / +10 relics chance +1% each), "Who's Asking For All These Bars?" (32 points), "I'm Running Out Of Creative Names", "I Have Wares, If You Have Coin". Maxed: Swing Harder, Ultra Crit node, Demolition Expert, Hefty Hammers, Relic Rampage (+596%), Mechanical Evolution, Treasure Hunter, Chronokeeper, Gem Bomb.
 - Cards: gilded are the Gem, Cherry, Battery and D20 bomb cards and the Pet misc card. Misc cards in this version: Lootbug, Freebie (gems +1 -> +2), Contract, World 1, World 2, Blue Cow, Alex (pickaxe damage +10% -> +20%), Pet, Code; one drone card (Chain Drone). Swiping across the card grid selects a card (and shows Gild); swipe at x 870. The Gild cost was not probed.
 - Construct -> Statues: all nine World 1 statues gilded; "Obelisk 35 To Unlock Platinum Statues!".
+
+### Real-money store evaluation (2026-12-10, research only, nothing bought)
+
+Owner: which in-app purchases are the best value, on a minimal budget, with
+permanent features that cannot be had otherwise preferred over buying time
+(gems, relics).
+
+- Account state (Store frame `tests/data/freebies/store_row_cut_full_13.png`,
+  2026-12-05): Founder, VIP Lounge Tier 4 at 2880 points (the Tier 4
+  threshold), "All Perks Owned!", all gem unlocks owned. Value packs on offer:
+  Progression Booster and Gotta Go Fast, 40.99 in local currency (US $24.99),
+  +560 VIP each, labelled "746% Value". Founders see the next two packs of a
+  fixed order; the wiki's codes `MOREVP`, `MOREVPS` and `CHOICEPARALYSIS`
+  show 30 (not tried in game).
+- The gems in a pack (3,250-5,250) are under a day of gem income (about 7k a
+  day, [OBELISK_PLAN.md](OBELISK_PLAN.md)), so a pack's value is its permanent
+  effects. Gem packs and the Mythic Gift Pack (relics, gifts, one mythic
+  chest) are time purchases only. Banker's, Bigger Banker's, Capitalist and
+  Golden Lootbug mostly duplicate what the bot already does (it claims freebies
+  and lootbugs) or add gem income.
+- Recommendation, in order (all US $24.99, requirements met):
+  1. **Vein Extractor** (Obelisk 19): 1.15x vein income, +5% Golden Vein
+     chance, +2% Rainbow Vein chance, 1.25x Golden Vein multi. Inference from
+     Golden 20% x6.77 and Rainbow 2% x20 (Stats 2026-12-10), with the effects
+     multiplying independently: (1 + 0.20 x 5.77)(1 + 0.02 x 19) = 2.97 now,
+     (1 + 0.25 x 7.46)(1 + 0.04 x 19) x 1.15 = 5.80 after, about 1.9x vein
+     income. Veins gate the platinized statues (100k-850k each) and the World 3
+     monument (750k each of three zones).
+  2. **Bomber Extraordinaire** (Obelisk 30): +10x Transmuter multi, +5x Plenty
+     multi, 1.10x bomb recharge and capacity. Bars for targets and
+     platinizing; more Exp Bomb charges.
+  3. **Pet Trainer** (Obelisk 17): 2.00x Exp gain (stacks with Founder 1.25x),
+     1.2x pet level-up chance, 1.1x vein spawn, +1% rainbow floor chance.
+  4. Progression Booster (on offer): 1.15x veins, 1.2x golden floor, 1.10x
+     recharge, +5% triple star. 5. Gotta Go Fast (on offer): +10% game speed.
+- Two packs reach VIP Tier 5 (3920; +1040): supply drops 2 min sooner, +6%
+  double drop, +1% 10x craft, +1x Plenty multi, Golden Lootbug +6%.
+- Time purchase worth knowing: Skill Points Galore (Obelisk 4): 100 skill
+  points + 3,550 gems, enough for Tons Of Damage (36), "Who's Asking For All
+  These Bars?" (32) and "Wait My Ultra Crits Can Crit?" (12) at once; about
+  two days of gems at 125 per point.
+- Later: Insider Trading (Obelisk 34 + Stonks), Craftmaster and Drone Catalyst
+  (Obelisk 35), fishing bundles (37+).
+- Unverified: the codes, which packs were bought after 2026-12-05, the vein
+  formula (independence assumed), the wiki's version header (2.2.23).
 
 ### Max-damage estimate without prestiging (2026-12-08 20:33 export, Obelisk Ledger)
 

@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Real-money store evaluation; push coordination narrowed (docs only)
+
+- Owner: look up which in-app purchases are the best value (minimal budget,
+  permanent features preferred over gems and relics) and evaluate them.
+  Read the wiki Store and Founder pages and the App Store IAP list; a web
+  search found no community purchase guide. Account state from the
+  2026-12-05 Store frame (Founder, VIP Tier 4, all perks). Result in
+  DEVELOPMENT_NOTES "Real-money store evaluation": Vein Extractor first
+  (about 1.9x veins, inferred), then Bomber Extraordinaire or Pet Trainer;
+  skip gem packs and the Mythic Gift Pack.
+- Owner: messaging the automator before a push now applies only to pushes
+  that change the bot (restart and activity coordination); docs, tools and
+  tests pushes need no message. Recorded in AGENTS.md.
+- Verified: content and link review only. Unverified: the value pack codes,
+  packs bought after 2026-12-05, the vein estimate.
+
 ### Drone suits: Elixir equipped with Midas (game state, owner)
 
 - Owner ~21:45: "Equip elixir." The Suits tab at ~21:50 already showed Midas +
