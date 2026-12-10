@@ -382,6 +382,34 @@ day. Keep gems on Construct and gilds; buy these later as the guides advise
   500 gems; currently 0/25 and not in the owner's gem plan), gilding
   Archaeology cards, or a later respec at a new breakpoint.
 
+### Before Spending a Saved Bank (simulated 2026-12-11)
+
+Engine, build 27/0/6/0/0 with the third ability, 20,000 runs each (rare /
+common / epic / XP per minute; base 0.0594 / 0.1158 / 0.00099 / 5.43):
+
+| Change | Gems | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- | --- |
+| Fragment Gain gem 5 levels | ~2,760 | +7% | +7% | +9% | 0 |
+| Fragment Gain gem 10 levels | ~6,290 | +15% | +15% | +17% | 0 |
+| Stamina gem 10 levels | ~3,770 | +2% | -8% | x4.7 | +4% |
+| Exp gem 10 levels | ~5,030 | 0 | 0 | 0 | +38% |
+| Axolotl quest skin, rank 0 | 4,000 | 0 | 0 | +9% | 0 |
+| Axolotl rank 5 / 10 | + quest | +14% / +28% | +14% / +29% | +25% / +42% | 0 |
+
+- Order before spending: third ability (1.5 epic), the rare fragment rows
+  held back until after Minos 5 (Flat Damage +2 moves the dirt one-shot
+  point, so re-run the search after it), Fragment Gain gem levels, then a
+  re-run for the next goal and a respec, then spend.
+- Stamina gem levels reach deeper stages: little for rare, but epic x4.7,
+  so they matter once epic fragments are the goal.
+- Axolotl: the engine shows no rare or common gain at rank 0 (the fragment
+  multiplier rises 1.24 to 1.28, apparently lost to rounding of drops). The
+  quest "Gain Relic Chests" needs 250 XP per rank; relic chests come mainly
+  from Freebie packs (32% each, about 29 packs a day here, so about 9 a day).
+  **Inference:** at one XP per chest a rank takes about 4 weeks; unverified.
+- Gem costs: floor(base x 1.05^n), bases 300 / 400 / 500; owner's gem plan
+  puts Construct first.
+
 ## How to Re-run the Optimization
 
 Use this after level-ups, fragment upgrades, new cards or a damage change.
