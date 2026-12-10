@@ -18,6 +18,20 @@ Beating fight N raises the obelisk level to N, raises the level cap to
 30 + 5N and grants reward row N. The game's text "Obelisk 35 To Unlock
 Platinum Statues", shown at level 33, fits this.
 
+## Owner corrections (2026-12-10, override the plan below)
+
+- Obelisk level 33 is confirmed.
+- The obelisk is a **stat check** on base pickaxe damage versus armour.
+  Fighting at the end of a short prestige run is useless: damage there is
+  orders of magnitude below the armour. Stage A's "fight every run" is
+  dropped; fights belong only in a dedicated long push run.
+- Crit chance and damage do not help pass the armour. Crits only decide
+  whether the HP falls within one Hamburger buff (10 min) or needs several.
+- Event Tier 2 items (Hamburger) are usable before Obelisk 37; see section 5.
+- Gems: save toward the Obelisk 34 skills and prompt the owner when there are
+  enough (the Paseo watcher flags 8,150 and 9,650). Nothing is bought
+  automatically.
+
 ## 1. Current Position
 
 | Item | Value | Source |
@@ -230,10 +244,11 @@ Gem rewards from fights 34-37 add 3,950 gems (wiki). The Obelisk 36 reward's
 - **Tons Of Damage's parent node** is inferred from the wiki tree layout
   ("Who's Asking..." sits directly above it). The guide's "4,200 for the
   previous skill" does not equal 32 x 125 = 4,000. Check in game.
-- **Hamburger before Obelisk 37** (wiki Obelisk: "Tier 2 Items" unlock at
-  37; ledger locks it below 37). This probably means the event Golden
-  Hamburger cannot help in fights 34-37. That contradicts the 2026-12-08 "x3
-  with Hamburger" estimate. Unverified.
+- ~~Hamburger before Obelisk 37~~ **Resolved (owner 2026-12-10):** the
+  wiki's "Tier 2 Items at 37" means they start dropping from item chests.
+  The held event Tier 2 items can be used now (Use button active; the owner
+  ate the pizza one for a permanent buff). The held Hamburgers are the key
+  boost for fights 34-37.
 - **The 32.5k (guide) vs 31.5k (Construct cost table) gem total** for the
   plats. The cost table is more specific.
 - **Whether "Pickaxe Damage +200%" stacks additively** with other percentage
