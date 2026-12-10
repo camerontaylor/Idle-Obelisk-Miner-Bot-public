@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Last World 2 Buy All pass waits for the hold floor (owner)
+
+- Problem: owner 13:55 "I think we skip the later ones". Both BUY_ALL_PASSES
+  (2) passes ran as soon as the climb reached World 2 (10:34 / 10:40 on floors
+  49 / 51, 13:40 / 13:45 on 51 / 53); afterwards Craft + Buy only buys the
+  pickaxe and Exp Gain, so the rows of the ores from floors 54-60 were never
+  bought (their bars exist: Craft All crafts each new ore once before the
+  surplus sale).
+- Change: `econ.buy_all_spent()` holds the last pass until the deepest floor
+  reaches the climb / hold floor (`floors.climb_floor()`, STAR_CHASE_FROM_FLOOR
+  60): pass 1 with the Exp Gain rush on floor 49, pass 2 on floor 60.
+- Live: the current run's counter was set back to 1 in temp/econ_state.json
+  so its last pass runs on floor 60 now.
+- Verified: `tests.test_econ` (new `test_last_buy_all_pass_waits_for_the_hold_floor`),
+  `test_autoplay`.
+
 ### Star hunting / Veinmorpher target: Space zone (owner, local config)
 
 - Owner ~13:30: "Switch star hunting / vein priority target to space zone."

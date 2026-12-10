@@ -15,7 +15,8 @@ gold, floors 49-50) multiplies all XP by (1 + 0.15 L), so
   - with BUY_ALL_PASSES > 0, Buy All runs that many Craft + Buy passes on
     World 2 floors (after the Exp Gain gate); later passes buy only the
     pickaxe and Exp Gain (owner 2026-12-09 21:15: "Set the buy all to 2
-    passes"). The workflow reads the HUD gold around each Buy All
+    passes"). The last pass waits for the climb (hold) floor (owner
+    2026-12-10), so the later ores' rows get bought too. The workflow reads the HUD gold around each Buy All
     (metrics gold_spent_buy_all).
 
 State is per run: a prestige clears it; it is kept in temp/econ_state.json
@@ -217,9 +218,24 @@ def buy_all_passes():
 
 def buy_all_spent():
     """Craft + Buy should buy only the pickaxe and Exp Gain: BUY_ALL_PASSES
-    World 2 Buy All passes already ran this run."""
+    World 2 Buy All passes already ran this run, or all but the last and the
+    climb (hold) floor is not reached yet. Owner 2026-12-10 ("I think we skip
+    the later ones"): both passes ran on floors 49-53, so the rows of the
+    later ores (54-60) never got bought; the last pass now waits for the hold
+    floor (floors.climb_floor(), STAR_CHASE_FROM_FLOOR), where every World 2
+    row up to it has its bars."""
     limit = buy_all_limit()
-    return limit > 0 and in_world2() and buy_all_passes() >= limit
+    if limit <= 0 or not in_world2():
+        return False
+    done = buy_all_passes()
+    if done >= limit:
+        return True
+    return done >= limit - 1 and deepest_floor() < _hold_floor()
+
+
+def _hold_floor():
+    from features import floors
+    return floors.climb_floor()
 
 
 def world2_ores_up_to(floor):

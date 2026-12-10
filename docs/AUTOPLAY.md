@@ -173,7 +173,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   so the bars are crafted and bought within minutes (owner 21:45).
 - **Buy All passes** (`BUY_ALL_PASSES`, 0 = no limit; owner 21:15: 2):
   after that many Buy All passes on World 2 floors in a run, `craft_and_buy`
-  goes back to the pickaxe + Exp Gain branch. Gold is read before and after
+  goes back to the pickaxe + Exp Gain branch. The last pass waits for the
+  climb / hold floor (owner 2026-12-10), so the later ores' rows get bought. Gold is read before and after
   each Buy All (`gold_spent_buy_all`) and each pickaxe + Exp Gain visit
   (`gold_spent_exp_gain`) to compare against the prestige sale
   (`gold_from_sell`).

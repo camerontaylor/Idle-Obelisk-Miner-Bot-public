@@ -157,6 +157,21 @@ class EconStateTest(unittest.TestCase):
         econ.reset_after_prestige()
         self.assertEqual(econ.buy_all_passes(), 0)
 
+    def test_last_buy_all_pass_waits_for_the_hold_floor(self):
+        # owner 2026-12-10: "I think we skip the later ones" (passes ran on 49-53)
+        with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True), \
+                mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 60, create=True):
+            floors._max_floor = 49
+            self.assertFalse(econ.buy_all_spent())     # first pass: at once
+            econ.note_buy_all()
+            floors._max_floor = 53
+            self.assertTrue(econ.buy_all_spent())      # last pass held back
+            floors._max_floor = 60
+            self.assertFalse(econ.buy_all_spent())     # hold floor: last pass
+            econ.note_buy_all()
+            self.assertTrue(econ.buy_all_spent())
+        econ.reset_after_prestige()
+
     def test_buy_all_spend_metrics(self):
         from features import metrics, workflows
         recorded = {}
