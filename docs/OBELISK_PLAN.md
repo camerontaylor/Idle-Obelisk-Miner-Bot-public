@@ -216,6 +216,13 @@ Elixir Grade 25, Fuel Generator 20. So the expectation is to finish
 platinizing before World 3; Obelisks 35-42 are the time to do it. The guide
 advises platinizing as bars allow rather than hoarding for all nine.
 
+Readiness check 2026-12-10 21:25 (details in DEVELOPMENT_NOTES "Plat Strat
+readiness"): 25 skill points held; ore cards 1/41 gilded, bar cards 0/~46;
+no Void Suit (10e6 drone points, gold-bought, not gems; 1.02e6 held); Elixir
+drone owned (grade 2/10) but no Elixir card; Leprechaun slot at 82/90 total pet
+levels (Totem 9 -> 10 and Happy-Bot 3 -> 10 would make exactly 90), then 2750
+gems; Generator 17 of the 20 the game recommends for World 3.
+
 The wiki "Plat Strat" needs, before starting:
 
 - a Void drone, preferably level 10;

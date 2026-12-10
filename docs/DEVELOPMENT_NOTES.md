@@ -355,6 +355,15 @@ temp/metrics.csv, bot.log), model in `tools/prestige_hold.py`:
 - `contracts_buy` buys only the first ("unlock") level of Pickaxe Damage per Contract; levels 2-3 would add +221% each at 221 contracts.
 - Stats export capture: `~/scratch/ledger/srv/paste.py` (127.0.0.1:8999 textarea that posts on paste) + `adb reverse tcp:8999 tcp:8999`, Chrome on the emulator via `am start -a android.intent.action.VIEW -d http://localhost:8999 com.android.chrome`, tap the box, `input keyevent 279`. The Stats tile is at (166,1195); Export is at (124,1064) after scrolling the list to the bottom (two taps).
 
+### Plat Strat readiness (2026-12-10 ~21:25, saturn, read-only menu visit with the bot paused)
+
+- Gems 1165. Skill-Tree: **25 skill points**, 24 skill bits. "Who's Asking For All These Bars?" shows cost 32. "This Is Gonna Take A While.." and "Three's A Crowd" show an empty cost box (prerequisites not met). Tons Of Damage, Ctrl+F 'Stars', Saving For A Rainy Day, I'm Running Out Of Creative Names, Block Bonker and Avada Keda- are not owned (dark frames; owned nodes have gold frames).
+- Cards: ores 41 owned, 1 gilded (Tin ore, the first); bars about 46 owned, 0 gilded; bombs 13 owned, 4 gilded; misc 11 owned (Lootbug, Freebie, Contract, Contract Point gain +1, World 1 golden floor +6%, World 2 rainbow floor +6%, Golden Vein Multi +8%, Drone Experience +5%, Alex, Pet (gilded), Item Duration +1%); no Void misc card; one drone card (Chain, grade cap +2, gilded +5); 7 pet cards (no Leprechaun/Happy-Bot/Totem cards); 9 vein cards; 3 archaeology cards. The Gild button was not pressed and the gild cost was not read.
+- Drones: owned Midas (grade 6/10), Elixir (2/10), Bomb Bear (0/10), Chain (7/12), Frogger (0/10), Veinseeker (0/10). **No Void Suit**: Drone Suits page, 10.0e6 drone points (we have 1.02e6; Starburst 2.50e6 also unbought). All Drone Upgrades maxed. Generator level 17 (coal 17,111, fuel 395). Gold -> drone points at the time: 25.9e9 gold -> +3551 points.
+- Pets: Total Pet Levels 82 (seven pets at 10, Totem 9, Happy-Bot 3/10, "1/745 chance on level up at Level 100+"). Next pet slot (Leprechaun per the wiki: 90 levels, 2750 gems) shows "82/90 Total Pet Levels To Unlock"; later slots at 100, 140, 180, 235, 310, 340.
+- Stargazing: 8 stars discovered (Aries, Taurus, Gemini, Cancer, Libra, Sagittarius, Capricorn, Aquarius); Telescope 8/23, level 9 costs 100 super stars (6 held). Star Spawn Rate 7/20 was affordable (45,141 of 30,994 of a vein currency); not bought.
+- Pet quest page (Whale): Gem Bomb Gem Chance +0.20%, Banked Lootbugs +2.
+
 ### Max-damage estimate, 2026-12-10 19:14 export (Obelisk Ledger v2.2.62)
 
 - Export `~/scratch/ledger/export/stats_20261210_191402.json`, taken at player level 152 on floor 61 in a prestige run. Stats showed Pickaxe 39.5e12 at level 151, the same as the export's `pickaxe_damage` 3.952e13. Manual ledger config, read in game: contracts done 414 (Contracts page "Contract 415"), challenges done 53 (Stats "Challenges: 53/100"), cards owned 136 (Stats "Cards: 136/1631"; assumed to be the owned count), artifacts maxed (Stats 460/460), Founder. Obelisk level 33 (Stats).
