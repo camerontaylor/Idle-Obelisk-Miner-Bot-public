@@ -234,3 +234,77 @@ Wiki sources (shminer.miraheze.org, read 2026-12-10): Items, Stats, Lootbugs,
 Drones, Bombs pages. Code references: `features/star_stream.py`,
 `features/floors.py`, `features/items.py`, `features/watchers.py`,
 `features/lootbug.py`, `features/action_hold.py`.
+
+## Review and revised design (2026-12-10, Opus review; supersedes the sections above where they differ)
+
+An independent review checked the design against the code and re-measured the
+timings (578 frames, neptune, one thread; within 2% of the figures above). The
+detection is sound and cheap; the wiring is replaced as follows.
+
+Facts checked after the review (live checkout, 2026-12-10 22:30):
+`STAR_STREAM_MODE` is `on` on saturn; `ITEMS_ENABLED` is not set locally, so
+the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
+`chaos_totem` (`features/items.py:72`, 150 s).
+
+### Revised design
+
+1. **Watchers, not a new hook.** Register `buff_bomb_recharge` and
+   `star_buff_start` in `star_catcher.register_watchers()`
+   (`features/star_catcher.py:145`), next to `star_buff_end`. The stream calls
+   `watchers.tick` only when live (`star_stream.py:466`), the burst path every
+   check, so one host serves both modes, shadow mode does not detect twice, and
+   status, `cooldown_s`, `observe_only` and error isolation come from
+   `features/watchers.py`. Latency rises from ~0.43 s to at most 2 s
+   (`STAR_CATCHER_INTERVAL_S`), small against the several seconds of taps the
+   reaction needs. If every-frame checks are wanted later: a `fast` flag on
+   `Watcher` and `watchers.tick(..., fast_only=True)` per live stream frame.
+2. **React by queueing a workflow.** New inactive helper workflow
+   `buff_totem` with one step `{'type': 'use_items', 'items': 'chaos_totem'}`,
+   fired with `workflows.queue_run(trigger="buff_totem", priority="urgent",
+   expires_s=<buff window>)` (`features/workflows.py:3317-3355`). That already
+   waits through a busy lock, honours pause, coalesces duplicates and lists the
+   slug in `workflows_waiting(_urgent)` so Smart Craft yields (Grainbow uses the
+   same pattern, `star_catcher.py:87`). The stream thread only queues; nothing
+   blocks it (the lootbug `_acquire_when_seen` wait would freeze the stream).
+   Code changes this needs: the step must run with `ITEMS_ENABLED` off
+   (`workflows.py:664-665`) and must bypass the per-item throttle, because
+   `use_items` always filters on `_due()` and a use sets `_next_check` +135 s
+   (`items.py:395, 415-416`); add `ignore_items_enabled` / `ignore_throttle`
+   step flags. (The earlier `_try_run_with_lock` route cannot use a chosen item
+   and does not wait; dropped.)
+3. **No change gate.** The column is drawn over the live mine (rocks, stars,
+   bombs), so "unchanged" is not the normal case, and the three matches cost
+   ~0.4 ms per 430 ms frame (~0.1% of a core). Gate, re-baseline and
+   `BUFF_ZONE_GATE_THRESHOLD` are cut.
+4. **ROIs.** Gen buff: x 10-48, y 500-1000 (always at x 14; tops seen 614-772,
+   rows 7-8 reach ~873); 193 us, cheaper than the old strip. Telescope: 48x49
+   ROI at (12,524) (27 us), full ROI as fallback.
+5. **Skip unneeded work.** Telescope match only while the gen buff is present;
+   bomb-recharge match only when its reaction is enabled; share one
+   `star_buff(gray)` result per frame with `star_buff_end_detect`
+   (`floors.py:1603`).
+6. **Star reaction on the rising edge only.** Trigger `floor_manager`
+   urgently on the gen buff's rising edge while `not floors.buff_parked()`,
+   `cooldown_s=30`, mirroring `star_buff_end`. A level trigger ("buff and no
+   box") would refire for hours (below floor 19, `target_hold`, leveling mode,
+   travel). The detector never writes `state.star_floor_active`.
+7. **Debounce.** A falling edge needs N consecutive misses (notice banners hide
+   the column; `floors.py:1594, 1628-1631`). On start/unpause with a buff
+   already running, do not react (age unknown).
+8. **Only when charges can be used.** React to the recharge buff only while
+   bombs are on auto-fire or below the cap; at the cap (~1061) a totem adds
+   nothing.
+9. **Settings: one.** `BUFF_ZONE_MODE` off / observe / act (default observe).
+   `BOMB_WAIT_S` becomes `expires_s`; `STAR_PARK` folds into the mode.
+10. Cut: `state.buff_zone` publisher (use the watcher status), the custom lock
+    wait, option 3 of 3b, the extra `check_once` call.
+
+### Still to capture / decide
+
+- A real 10x Bomb Recharge frame for the template, plus negatives: the Chaos
+  Totem's own buff row (if item buffs show in the column), "2x" badges and the
+  red-bomb "7 / All" row, so the detector cannot react to its own totem.
+- Tests: `tests/test_buff_zone.py` also covers "buff already active at start"
+  and a one-frame occlusion.
+- Whether lootbug "Buy Checked" buys a recharge buff itself (that event could
+  queue the totem without vision).
