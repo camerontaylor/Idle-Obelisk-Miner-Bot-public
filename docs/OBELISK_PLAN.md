@@ -32,6 +32,13 @@ Platinum Statues", shown at level 33, fits this.
   enough (the Paseo watcher flags 8,150 and 9,650). Nothing is bought
   automatically.
 
+**Update 2026-12-10 19:14 (fresh export, contracts 221 -> 414):** a run
+with every World 2 upgrade and the contract Pick. Damage upgrades maxed,
+plus Rock Cake + Primal Meat, reaches 5.04e15 (ledger) to 7.96e15 (x1.58
+in-game calibration). That clears Obelisk 35's armour (4.15e15) without
+Tons Of Damage and without a Hamburger. Details and the rows to buy:
+DEVELOPMENT_NOTES "Max-damage estimate, 2026-12-10".
+
 ## 1. Current Position
 
 | Item | Value | Source |
