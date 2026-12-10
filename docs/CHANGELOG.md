@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Happybot: the Veinmorpher on every vein floor; prestige watcher (owner)
+
+- Owner: "ensure exp bombs and vein bombs are both being maximally utilised
+  for happy-bot". The single auto-fire slot: the Exp Bomb from its happybot
+  tier floor (unchanged), the Veinmorpher whenever the Exp Bomb does not fire
+  on any vein floor from `VEINMORPH_MIN_FLOOR` up to `STAR_MAX_FLOOR` (was:
+  only in excess or inside the star preference). `floors.vein_prefer()` feeds
+  legacy and the arbiter (beliefs cfg `star_prefer`); other modes unchanged.
+- External prestige watcher (saturn, outside the repo): launchd job
+  `com.ctaylor.obelisk-prestige-watch` runs
+  `~/.local/infra/obelisk-watch/prestige_watch.sh`, which tails bot.log and,
+  90 s after each `[RUN] new run`, queues a message with
+  `tools/run_review.py --last 2` to the automator agent (Paseo 95dc3089).
+  Stop: `launchctl bootout gui/$(id -u)/com.ctaylor.obelisk-prestige-watch`.
+- Verified: test_autoplay (new Veinmorpher test), test_arbiter,
+  test_veinmorph; a test message reached the agent from a minimal environment.
+
 ### Star buff: the 3x Super Star buff counts like the telescope buff (code ready, template pending)
 
 - Owner: the buff column also shows a "3x Super Star" buff; star chasing and

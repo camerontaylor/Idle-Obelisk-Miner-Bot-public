@@ -246,6 +246,22 @@ class RunTrackerTest(unittest.TestCase):
         finally:
             floors._last_exp_count, floors._applied = saved
 
+    def test_happybot_veinmorpher_on_every_vein_floor_below_excess(self):
+        """Owner 2026-12-11: in happybot mode the Veinmorpher holds the slot whenever
+        the Exp Bomb does not, on any floor from VEINMORPH_MIN_FLOOR (not only in excess)."""
+        from features import floors
+        with patch.object(floors, "excess", return_value=(1500, 100)), \
+                patch.object(floors, "star_max_floor", return_value=60), \
+                patch.object(floors.s, "VEINMORPH_MIN_FLOOR", 19, create=True), \
+                patch.object(floors, "star_prefer", return_value=((54, 60), "deepest")):
+            with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
+                self.assertEqual(floors.vein_prefer(), (1, 10 ** 6))
+                self.assertTrue(floors.veinmorph_wanted(25, applied="transmuter", count=500))
+                self.assertFalse(floors.veinmorph_wanted(15, applied="transmuter", count=500))   # min floor
+                self.assertFalse(floors.veinmorph_wanted(61, applied="transmuter", count=2000))  # STAR_MAX_FLOOR
+            with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True):
+                self.assertFalse(floors.veinmorph_wanted(25, applied="transmuter", count=500))   # star preference only
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]

@@ -491,8 +491,18 @@ def veinmorph_wanted(floor, applied=None, count=None):
     """bomb_policy.veinmorph on the settings: STAR_MAX_FLOOR, the star
     tracking preference (star_prefer) and the excess count."""
     return bp.veinmorph(floor, _last_vein if count is None else count, _applied if applied is None else applied,
-                        star_max_floor(), star_prefer(STAR_PREFER_DEFAULT)[0], *excess(),
+                        star_max_floor(), vein_prefer(), *excess(),
                         min_floor=int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0))
+
+
+def vein_prefer():
+    """Floors where the Veinmorpher fires below its excess: the star tracking
+    preference; in happybot mode (owner 2026-12-11: Exp and Veinmorpher both
+    used to the full) every floor, so the slot holds the Veinmorpher whenever
+    the Exp Bomb does not (VEINMORPH_MIN_FLOOR and STAR_MAX_FLOOR still apply)."""
+    if happybot_mode():
+        return (1, 10 ** 6)
+    return star_prefer(STAR_PREFER_DEFAULT)[0]
 
 
 def parse_tiers(text):

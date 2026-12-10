@@ -193,7 +193,7 @@ def config_belief(step=None):
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors
         cfg["star_max_floor"] = floors.star_max_floor()
-        cfg["star_prefer"] = floors.star_prefer(floors.STAR_PREFER_DEFAULT)[0]
+        cfg["star_prefer"] = floors.vein_prefer()
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
     return Belief(cfg, "settings + exp_autofire step", None)

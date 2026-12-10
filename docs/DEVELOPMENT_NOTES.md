@@ -302,6 +302,29 @@ screen):
   (Grainbow off). Axolotl (4000) relic chests (Archaeology fragments +3 %,
   supernova +3 % per rank).
 
+### Pets, skins and skills read in game (2026-12-11 ~09:20, saturn, bot paused)
+
+- Gems 1306 (5321 at the 09:17 prestige; the owner bought the Axolotl quest
+  skin, 4000, for Archaeology). Skill points 27, skill bits 30.
+- Pets: Total Pet Levels 84; all eight first pets 10/10 including the Totem
+  (Kexxy the Totem); Happy-Bot 4/10, "Level Up: 1/984 chance on level up at
+  Level 100+", "Rolls since last level up: 401" (the game counts rolls); next
+  pet slots at 90 (Leprechaun) and 100 total pet levels.
+- Quests: Crab rank 2/10 (2/100; Plenty and Exp Bomb Multiplier +1.50x),
+  Dwarf 5/10 (399/6615; PP +72 %, floor clear -12 %), Whale 1/10
+  (2503/2900), Axolotl 0/10 (0/250, unlocked); Duck, Rabbit, Penguin and
+  Totem need their quest skins (Totem quest skin 5000).
+- Skins owned: Crab, Dwarf, Duck, Rabbit skins; Crab, Dwarf, Axolotl, Whale
+  quest skins. Not owned: Penguin, Axolotl, Whale (Meltdown Moby 1600, owner:
+  "soon"), Totem skins; Duck, Rabbit, Penguin, Totem quest skins.
+- Skill tree (read-only crawl, `~/scratch/obs/sk_crawl.py`: taps each owned or
+  buyable node and OCRs its panel with tesseract): owned include Have You
+  Tried Getting Luckier? (pets +15 %), Stonks, Gasoline Guzzler, Wait My
+  Ultra Crits Can Crit?, Optical Phenomenon, PP Go Up, Easy Progressor, Do
+  These Upgrades Ever End, Y'all Got Any More Of Them Veins?. Buyable: Who's
+  Asking For All These Bars? (32; 5 points short). Tons Of Damage and This Is
+  Gonna Take A While.. are not reachable yet (locked nodes are not read).
+
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
 
 - **Exp Gain (World 2 row, Sandcasium bars + gold, unlocks at level 125, cap 100) is a separate multiplier, x(1 + 0.15 L)** (owner, Stats page): total Exp Gain 1452x with L0, 2324x with L4 (x1.60), 6683x a couple of minutes later (x4.60 = L24). Sandcasium drops only on floors 49 (80 %) and 50 (50 %), so runs that prestige at 149-150 around floor 48-50 bought it late or never; the 2026-12-08 prestige target (149) was fitted to XP rates without it. Same run after the buys (18:40-18:48): 33-44e12 XP/min on 49-51 with the Exp Bomb, 7-10e12 on 52 without (old model: 5.65e12 / 2.4e12 on 52). Level 153 came 38 min into the run.
