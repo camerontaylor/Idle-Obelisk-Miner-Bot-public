@@ -234,6 +234,10 @@ Refund everything and rebuy in this order (cumulative, gates included):
 | E5 | **Bomb Damage Per Contract 3/3** | 3,313 |
 | E6 | **Ultra Crit 7/7** | 4,817 |
 
+The 2026-12-08 ledger run had 221 contracts, and about 326 (with this row at
+3/3) was enough for Obelisk 34 ([OBELISK_PLAN.md](OBELISK_PLAN.md)). A run that
+fights at contract ~800 has more than twice that contract bonus.
+
 About 8,500 points are left after E6. A fight build does not need them, so
 rebuy Build 2's vein and crafting rows (D1-D2) for any farming between the
 fight and the prestige. Or try Base Game Speed for the fight, if the fight
