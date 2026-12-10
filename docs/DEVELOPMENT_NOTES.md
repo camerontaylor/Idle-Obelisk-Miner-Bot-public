@@ -235,7 +235,7 @@ prestige points. Model: `tools/happybot_model.py`.
   pet levels 2-20 (1/(400 x (n - 1)); the page does not say whether the value
   is for reaching or leaving that level). Effect: T4 Artifact Cap +1 per
   level. The Unhappy-Bot skin (pet level 5, 1800 gems) adds +15 % chance and
-  Contract Upgrade Cap +1. The account had Happy-Bot 3 on 2026-12-10, so
+  Contract Upgrade Cap +1. The account had Happy-Bot 3 on 2026-12-10 and 4 on 2026-12-11 (owner), so
   levels 4-10 need ~14,000-16,800 level-ups at 100+.
 - Exp cap: the stock read 2573 from 07:24 to 07:37 (metrics `bombs.exp`), and
   pets runs (prestige 163, ~50 min) end with ~2000 charges left.
@@ -268,6 +268,39 @@ prestige points. Model: `tools/happybot_model.py`.
   prestige is reviewed with `tools/run_review.py`; going back to pets while
   the stock rebuilds is only worth it if the reviews show bomb-less short runs
   below the pets rate.
+
+### Pet skins, quests and skills for the current goals (2026-12-11, research)
+
+Owner 2026-12-11: Happy-Bot is level 4 (owner); buy Unhappy-Bot (1800 gems)
+at level 5. Wiki read the same day (MediaWiki API: Skill-Tree, Cards, Pets;
+the pages are marked v2.2.23, gem prices match the game's 2026-12-08 skins
+screen):
+
+- Skills: "Have You Tried Getting Luckier?" (22 points, Obelisk 17): all pets
+  level-up chance +15 %, chest meter fill 15x; it was not in the 2026-12-08
+  maxed list (ownership not checked). "Tons Of Damage" (36, Obelisk 23):
+  pickaxe x2, ultra crit +15 %, Exp +100 %. "Who's Asking ..." (32, Obelisk
+  20). Polychrome ("rainbow") cards: "This Is Gonna Take A While.." (40,
+  Obelisk 26) unlocks them; a card must be gilded first, then 10 Polychrome
+  Shards; shards drop at the polychrome card odds (World 1 ore 1 in 5e9
+  against 1 in 5e6 for the card), and every pet level-up gives one. Poly
+  ore/bar/vein/star card 2x against 1.5x gilded. "Polychrome Power" (50,
+  Obelisk 26): +0.03x pickaxe, ore sell and Exp per poly card.
+- Skins: Whale Meltdown Moby (1600) -2 gems per gem lootbug buy; the bot made
+  36 lootbug buys in 5 h on 2026-12-11 (bot.log), ~170 a day, so ~340 gems a
+  day (inferred: every buy paid in gems). Totem Marshall (1700) +2 % Rainbow
+  Vein chance, Totem level-up +15 % (Totem levels on golden vein depletion;
+  9 -> 10 plus Happy-Bot 10 make the 90 total pet levels for the Leprechaun,
+  2750 gems: game speed +1.5 %, golden floor multi +1.25 %, rainbow floor
+  +0.25 % per level, levels on rainbow floor clears). Penguin Monarch Waddle
+  (1400) ore sell +50 %. Axolotl Dorp (1500) fuel duration +10 %.
+- Quest skins (base XP, multiplier): Crab (1500) "Trigger Battery Cap
+  Increases" (25, x2), Plenty and Exp Bomb multiplier +0.5x per rank; ~5200
+  battery bombs a day (metrics `bombs.battery`, 2026-12-10/11) at 0.1 % make
+  ~5 triggers a day. Duck (2500) void portal rainbow veins (no Void drone).
+  Rabbit (3000) contracts at 750+. Penguin (3500) Golden Rainbow floors
+  (Grainbow off). Axolotl (4000) relic chests (Archaeology fragments +3 %,
+  supernova +3 % per rank).
 
 ### Gold economy and Exp Gain (2026-12-09, saturn, v2.2.62)
 
