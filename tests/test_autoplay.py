@@ -262,6 +262,26 @@ class RunTrackerTest(unittest.TestCase):
             with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True):
                 self.assertFalse(floors.veinmorph_wanted(25, applied="transmuter", count=500))   # star preference only
 
+    def test_prestige_level_watcher_hits_at_the_mode_level(self):
+        """Owner 2026-12-11: the passive level read on stream frames queues
+        auto_prestige once the mode's prestige level is reached (after min run)."""
+        from features import detect_level, floors
+        snap = {"best_level": 137, "run_s": 700.0}
+        with patch.object(detect_level, "parse_level", return_value=(137, "")), \
+                patch.object(run_tracker, "note_level") as noted, \
+                patch.object(run_tracker, "snapshot", side_effect=lambda: dict(snap)), \
+                patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True):
+            with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
+                self.assertIn("137", detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                noted.assert_called()
+                snap["run_s"] = 300.0
+                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+                snap.update(run_s=700.0, best_level=136)
+                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+            snap["best_level"] = 200
+            with patch.object(floors.s, "FLOOR_PRIORITY", "progression", create=True):
+                self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]

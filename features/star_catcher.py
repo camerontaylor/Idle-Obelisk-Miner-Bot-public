@@ -167,6 +167,8 @@ def register_watchers():
     challenges.register_watcher()
     from features import buff_zone
     buff_zone.register_watchers()
+    from features import detect_level
+    detect_level.register_watcher()
 
 
 def check_once() -> str:

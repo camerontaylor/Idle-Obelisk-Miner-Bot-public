@@ -180,6 +180,16 @@ def happybot_mode():
     return floor_priority() == "happybot"
 
 
+def mode_prestige_level():
+    """The floor mode's own prestige level: HAPPYBOT_PRESTIGE_LEVEL in
+    happybot, PETS_PRESTIGE_LEVEL in pets, else 0 (the XP rules decide)."""
+    key = "HAPPYBOT_PRESTIGE_LEVEL" if happybot_mode() else "PETS_PRESTIGE_LEVEL" if pets_mode() else None
+    try:
+        return max(0, int(getattr(s, key, 0) or 0)) if key else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def happybot_tiers():
     """Exp tiers in happybot mode: from HAPPYBOT_EXP_FLOOR with the standard
     buffer, from HAPPYBOT_EXP_EXCESS_FLOOR while the stock is in excess

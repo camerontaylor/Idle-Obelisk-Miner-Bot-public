@@ -149,7 +149,16 @@ def _scan_level():
     if img is None:
         return None, "no screenshot"
     _last_frame = img
+    return parse_level(img)
 
+
+def parse_level(img):
+    """The HUD level read from one frame (no capture; gray, or BGR converted):
+    (level | None, reason)."""
+    if not _digit_templates:
+        return None, "no digit templates loaded"
+    if img is not None and getattr(img, "ndim", 2) == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     roi = tuple(getattr(s, "DETECT_LEVEL_ROI", (0, 61, 60, 89)))
     threshold = float(getattr(s, "DETECT_LEVEL_THRESHOLD", 0.85))
     min_dx = int(getattr(s, "DETECT_LEVEL_NMS_MIN_DX_PX", 8))
@@ -211,6 +220,42 @@ def _scan_level():
     if value < 1 or value > 999:
         return None, f"out of range: {value}"
     return value, ""
+
+
+PRESTIGE_LEVEL_EVERY_S = 5.0   # passive level read on star stream frames (owner 2026-12-11)
+PRESTIGE_LEVEL_MIN_RUN_S = 600.0   # the prestige_check step's min_run_s
+
+
+def prestige_level_detect(img, gray=None, now=None):
+    """Watcher detect (owner 2026-12-11: "Prestige check can be faster (since
+    it is passive)"). In a floor mode with its own prestige level (happybot,
+    pets) read the HUD level from the shared frame and feed the run tracker;
+    a hit once the run's best level reaches that level, so auto_prestige runs
+    within seconds instead of up to two 60 s cycles later."""
+    from features import floors, run_tracker
+    target = floors.mode_prestige_level()
+    if not target or img is None:
+        return None
+    level, _reason = parse_level(gray if gray is not None else img)
+    if level is None:
+        return None
+    now = time.time() if now is None else now
+    state.current_level = int(level)
+    state.current_level_ts = now
+    run_tracker.note_level(level, now)
+    snap = run_tracker.snapshot()
+    if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:
+        return f"level {snap['best_level']} >= prestige level {target}"
+    return None
+
+
+def register_watcher():
+    """Registered with the star catcher's watchers (idempotent)."""
+    from features import watchers
+    watchers.register(watchers.Watcher(
+        "prestige_level", prestige_level_detect, every_s=PRESTIGE_LEVEL_EVERY_S, trigger="auto_prestige",
+        priority="urgent", expires_s=60.0, cooldown_s=45.0, fast=True,
+        error_log="[LEVEL] prestige level watcher error"))
 
 
 def _run_cycle():

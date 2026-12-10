@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Passive prestige check: level read on star stream frames (owner)
+
+- Owner: "Prestige check can be faster (since it is passive)". The level was
+  read every 60 s (DETECT_LEVEL_INTERVAL_S) and auto_prestige ran every 60 s,
+  so a target level took up to ~2 min to act on (10:24 level 140 on the HUD,
+  prestige 10:26:32).
+- Change: watcher `prestige_level` (`features/detect_level.py`, registered
+  with the star catcher's watchers; fast, at most every 5 s) reads the HUD
+  level from the shared stream frame (`parse_level`, no capture), feeds
+  `run_tracker.note_level` (median of 3) and, in a floor mode with its own
+  prestige level (`floors.mode_prestige_level()`: happybot, pets) once the
+  best level reaches it after 600 s, queues `auto_prestige` (urgent).
+- Verified: parse_level on 9 saved stream frames (JPEG) read plausible
+  levels; test_autoplay (new watcher test), test_star_catcher,
+  test_buff_zone, test_watchers.
+
 ### Happybot runs 1-2; prestige level 140 (local); run_review reads the rotated log
 
 - Runs 3-5 (09:47, 10:00, 10:12): 3.28, 3.87, 2.67 level-ups per minute;
