@@ -110,7 +110,7 @@ FREEBIES_CLAIM_TEMPLATE = "freebie/freebie_claim.png"
 # not the bottom-right shop icon, and the Freebie Pack row is found by its label.
 FREEBIES_DETECT_ROI = (713, 1470, 820, 1550)
 # Swipe area for scrolling the Store list
-FREEBIES_CLAIM_ROI = (645, 107, 835, 1472)
+FREEBIES_CLAIM_ROI = (645, 175, 835, 1472)   # top below the Store's "Loot Tables" button (690-830, 108-158; v2.2.62)
 
 FREEBIES_MATCH_THRESHOLD = 0.8
 FREEBIES_SCROLL_ATTEMPTS = 4        # slow-scroll tries after hard-scrolling up

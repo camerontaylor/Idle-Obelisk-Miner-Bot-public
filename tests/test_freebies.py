@@ -246,6 +246,20 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         self.assertEqual(self.state.freebies_claimed_count, 13)  # one tap took the whole bank
         self.assertTrue(self.feature._last_visit_ok)
 
+    def test_scroll_to_top_swipes_start_below_the_loot_tables_button(self):
+        """v2.2.62 2026-12-10: the Store's "Loot Tables" button (690-830 x
+        108-158) sat under the scroll-to-top swipe's start (740, 127): every
+        swipe opened the loot table window."""
+        import config.settings as settings
+        x1, y1, x2, y2 = settings.FREEBIES_CLAIM_ROI
+        self.assertGreater(y1 + 20, 158)          # core.scroll starts a fast "down" swipe 20 px inside
+        self.feature.scroll_down.return_value = True
+        with patch.object(self.feature, "_cycle_wait", return_value=True), \
+                patch.object(self.feature, "_cycle_active", return_value=True):
+            self.assertTrue(self.feature._scroll_to_top(0))
+        for call in self.feature.scroll_down.call_args_list:
+            self.assertGreaterEqual(call.kwargs["area"][1], 160)
+
     def test_one_tap_draining_the_bank_counts_every_pack(self):
         """Live 2026-12-05 09:00: one tap, Banked 13/13 -> 0/13."""
         self.packs([13, 0])

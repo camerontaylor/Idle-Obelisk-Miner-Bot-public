@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Freebies: Store swipes start below the new "Loot Tables" button (owner)
+
+- Problem (owner ~14:30): after v2.2.62 the freebie visit opened and closed
+  a stats window before claiming. The Store now has a "Loot Tables" button
+  (x 690-830, y 108-158, screenshot 2026-12-10); the scroll-to-top swipes of
+  `FREEBIES_CLAIM_ROI` (645, 107, 835, 1472) started at (740, 127), on the
+  button, whenever the Freebie Pack row was not visible at once (14:25:35).
+- Change: default `FREEBIES_CLAIM_ROI` top 107 -> **175** (swipes start at
+  y 195, inside the list). No local override exists.
+- Verified: `tests.test_freebies` (new
+  `test_scroll_to_top_swipes_start_below_the_loot_tables_button`),
+  `tests.test_action_results`; Store frame read live (bot paused, Store
+  opened and closed, mine confirmed, resumed).
+- Unverified: the next visit that needs a scroll (most open with the row
+  already in view).
+
 ### Last World 2 Buy All pass waits for the hold floor (owner)
 
 - Problem: owner 13:55 "I think we skip the later ones". Both BUY_ALL_PASSES

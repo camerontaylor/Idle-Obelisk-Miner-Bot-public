@@ -162,7 +162,7 @@ def _wait_for(ready, generation, timeout=_PAGE_WAIT_S, step=0.25):
 def _scroll_to_top(generation):
     """Scroll area hard up (several full scrolls to reach the top)."""
     pre = int(getattr(s, "FREEBIES_SCROLL_TO_TOP_COUNT", 6))
-    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 107, 835, 1472)))
+    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))
     _log(f"[FREEBIES] scrolling to top ({pre}x fast, area={area})")
     for _ in range(pre):
         if not _cycle_active(generation):
@@ -339,7 +339,7 @@ def _find_pack(img, generation):
         if not _scroll_to_top(generation) or not _cycle_wait(0.4, generation):
             return None, None
     attempts = int(getattr(s, "FREEBIES_SCROLL_ATTEMPTS", 4))
-    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 107, 835, 1472)))
+    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))
     for attempt in range(attempts + 1):
         img = _fresh_screen()
         pack = read_pack(img) if img is not None else None
