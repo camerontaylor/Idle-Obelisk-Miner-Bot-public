@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-10
 
+### Contracts: resource build for a long World 2 run (design, docs only)
+
+- Owner: design an efficient contract build for a World 2 run that collects
+  statue resources. Veins and statue resources first, cheap damage included,
+  prestige points and expensive damage left for the end-of-run respec.
+- New [CONTRACTS.md](CONTRACTS.md) has the cost of every level (wiki cost
+  tables x the account's 0.632 cost reduction, checked against the Contracts
+  frames), the value of each row for this account (2026-12-06/08 stats
+  exports), a staged purchase order with cumulative points, and the respec
+  order.
+- Finding: the current `contracts_buy` pass 1 maxes Exp Gain, Prestige Point
+  Gain and Base Game Speed (11,750 points alone) and buys Ore Sell Price to 7
+  before the vein rows. A long run earns about 8,000 points, so on a resource
+  run Vein Income and Golden Vein would stay at about level 1. Bot change
+  proposed in the doc, not made.
+- Verified: cost formula against `tests/data/contracts/*.png` and
+  `tests/data/pins/contracts_page_pins_craft_upgrades_drones.png` (within 1
+  point). Unverified: the per-level values (how the game's multipliers stack),
+  and the points budget on World 2 floors.
+
+
 ### Floor mode "pets": short runs for Happy-Bot and the Dwarf quest (owner)
 
 - Update (owner, same evening): Buy All counts every level bought toward the
