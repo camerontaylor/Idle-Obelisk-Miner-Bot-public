@@ -202,6 +202,88 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   wherever the policy would choose Plenty / Transmuter or nothing, so the
   early contracts get bars without floor jumps.
 
+### Resource panel: income measurement (2026-12-11)
+
+The mine's top-right corner lists recently collected resources: one opaque
+box per resource (fill RGB 105,80,81), right-aligned at the screen edge, rows
+46-47 px apart from y 113 (box tops 113, 160, 207, 253, 300, ...). Each row
+reads `+284e3/m 143e3 <icon>`; top to bottom ores, bars, veins, stars (the
+zodiac signs). What the parts mean, from about 30 min of live frames read
+once a second on 2026-12-11 (flower, snow and Transmuter periods) and the
+saved `temp/catch_debug` / `temp/grainbow` frames since 2026-12-05:
+
+- **Total** (white): the current stock of that resource. It falls when Craft
+  All uses ores, when an upgrade is bought (bars 330e6 -> 21.4e6 at
+  22:00) or when ore is sold; bars also rise from crafting. Three significant
+  digits from 1e5 up, so a slow rate on a large stock moves in steps.
+- **Gain** (green) without "/m", e.g. `+12400` or `+1.53e6`: the amount
+  collected **since the row appeared**. A row appears when a resource is
+  picked up and it was not listed; it counts up for about 5 s (median 4.5-5 s
+  for ores, bars and veins, range 1-6 s) and then switches to "/m". It is not
+  specific to bars: bars, veins and stars come in bursts (Transmuter clears,
+  vein and star pickups), their rows disappear again before or soon after the
+  switch, so they are mostly seen without "/m" (all 21 star rows and 10 of 22
+  bar rows in the sample vanished still showing `+X`). Under a steady
+  Transmuter auto-fire bar rows show "/m" like ores (`+18.0m/m 456m`).
+- **Gain with "/m"**: the game's collection rate per minute. It behaves like
+  the average since the row appeared, not a sliding window: between pickups it
+  decays smoothly (about 1-3 % per second), a burst makes it jump (a bar row
+  13.3e6/m -> 109e6/m in one second), and it lags real changes. For strategy
+  comparisons the stock's rises are the better measure.
+- A row fades out a while after its last pickup; a fading box is detected
+  (its fill drifts by one level first) but not read.
+
+**Reader and log** (`features/resource_panel.py`, setting section "Resource
+panel"): `read_panel(img)` finds the boxes by their fill in the right margin,
+reads the text with binary glyph templates (`images/digits/panel/`, `g_*`
+green, `w_*` white, harvested from labelled real frames; letter units k/m/b
+of the old notation too), and matches the icon against
+`images/resource_panel/<kind>_<name>[_<n>].png` (33 labelled icons: ores,
+bars, veins, zodiac stars; an unknown icon gets a colour signature `u...`
+and, between rows of one kind, an inferred kind such as `bar?`). The
+watcher `resource_panel` (fast, on the star stream frames, never a hit, no
+lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s) while
+`RESOURCE_PANEL_LOG` is `on` (both live) and appends the readable rows to
+`temp/resource_panel.csv`, rotated at 5 MB (`.1`-`.3`):
+
+`ts, time, floor, row, kind, icon, gain, per_min, total, raw, strategy, autofire`
+
+(`floor`: `detect_floor.known_floor()`, empty when unknown; `strategy`:
+`features.transmute_hold.status()` when that module exists, else `n/a`;
+`autofire`: the auto-fire slot bomb, `floors.slot_bomb`, empty when the bomb
+panel is closed). An unknown icon seen at the same row in two reads in a row
+is saved once to `temp/resource_panel_icons/<signature>.png` (log `[RESOURCE]
+new panel icon ...`, at most 200) and matched by that name afterwards; to
+label it, move it to `images/resource_panel/<kind>_<name>.png` (kind ore,
+bar, vein or star; a second look of the same icon gets a `_2` suffix).
+
+Accuracy and cost: 7,470 rows read on 1,612 saved catch frames (2026-12-05
+to 11), 300 Grainbow frames (2026-12-07) and 1,677 live frames (2026-12-11);
+5 solid rows stayed unread (a sprite, a banner or a differently scaled
+frame over the text), fading rows are skipped by design. 72 randomly drawn
+reads checked by eye after the last fix were all correct; the one misread
+found before it (a green 8 read as 6 on a row one fade step down) led to the
+strict fill check. The glyph templates were harvested from 21 labelled frames
+of the same sets, so the counts are not a clean holdout. About 1-2 ms per
+read with four rows (3-4 ms under `nice` beside the emulator) plus about 1 ms
+for the slot bomb, once per second.
+
+**Analysis** (`tools/resource_rates.py`):
+
+```text
+python tools/resource_rates.py --by strategy            # transmute hold variants vs plain auto-fire
+python tools/resource_rates.py --by floor --by autofire --kind bar
+python tools/resource_rates.py --window 10              # per 10-minute window and icon
+python tools/resource_rates.py --ready bar_pink=4e9     # minutes until a stock reaches an amount
+```
+
+Per icon (and group): `rise/min` (sum of the stock's increases between reads
+no more than 10 s apart, per covered minute; spending left out), `net/min`
+(spending included), `shown/min` (mean of the panel's own `/m` values),
+`bursts` and `burst_sum` (rows that appeared with `+X`: count and the largest
+`+X` of each). `--ready` uses the rise rate of the last 30 min, a first step
+toward telling targeted builds when their resources are ready.
+
 ### Setting up the next target (for agents)
 
 1. Pause the bot (`~/scratch/obs/g.sh pause`), open Menu -> Workshop (or Construct -> Research), screenshot. Maxed rows are hidden; rows that need two resources from one floor are cheapest to farm.

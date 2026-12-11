@@ -203,6 +203,7 @@ SETTINGS = {
     "arbiter": registry_rules("arbiter"),
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
+    "resource_panel": registry_rules("resource_panel"),
     "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},

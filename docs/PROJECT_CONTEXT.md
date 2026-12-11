@@ -693,6 +693,12 @@ rationale is not documented:
   default off): rolling three-frame star/rainbow check every ~0.43 s; shadow logs
   would-taps with screenshots to `temp/shadow/` for `tools/shadow_compare.py`;
   on replaces the Stars worker's bursts (see DEVELOPMENT_NOTES "Star stream").
+- Resource panel (`features/resource_panel.py`, registry section "Resource
+  panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
+  a watcher on the star stream frames reads the top-right collected-resources
+  panel (gain, stock, icon per row) and appends it to
+  `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
+  panel semantics in AUTOPLAY.md "Resource panel".
 - Stars worker (`features/star_catcher.py`, Controls "Stars", startup default
   `STAR_CATCHER_ENABLED` on, every `STAR_CATCHER_INTERVAL_S` = 2 s): takes one
   frame; only on the mine (floor arrows visible, also with the bomb panel

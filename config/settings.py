@@ -233,6 +233,9 @@ _registry.install_defaults(globals(), "star_stream")
 # --- Buff zone (features/buff_zone.py) -----------------------------------------------
 # BUFF_ZONE_MODE ("off" | "observe" | "act") is declared in config/registry.py.
 _registry.install_defaults(globals(), "buff_zone")
+# --- Resource panel (features/resource_panel.py) ----------------------------------------
+# RESOURCE_PANEL_LOG ("off" | "on") and RESOURCE_PANEL_INTERVAL_S are declared in config/registry.py.
+_registry.install_defaults(globals(), "resource_panel")
 # FLOOR_PRIORITY and STAR_CHASE_FROM_FLOOR (floor priority modes) are declared in config/registry.py.
 _registry.install_defaults(globals(), "floors")
 

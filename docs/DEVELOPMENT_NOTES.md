@@ -617,7 +617,7 @@ permanent features that cannot be had otherwise preferred over buying time
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
 - The floor-change banner shows the split: floor 7 Adamant 80% / Runite 20%, floor 8 50% / 50%, floor 9 Runite 80% / Citrine 20% (wiki rule confirmed). Floor Select shows each pair's two ores (ore + bar icon) between the odd and even floor buttons.
 - Plenty and Transmuter charge counts stop at a cap: 1029 at 18:56, 1061 per bomb by 20:55 (owner). Owner rule: start a farming target only with a large stockpile, about 1700 in total.
-- Mine HUD top right lists three ore counts (e.g. Runite-like 24123, 25023, 4512); not read by the bot.
+- Mine HUD top right lists the recently collected resources, one row each (ores, bars, veins, zodiac stars): `+gain` and the stock. Read since 2026-12-11 by `features/resource_panel.py`; what `+X` versus `+X/m` means is in [AUTOPLAY.md](AUTOPLAY.md), "Resource panel".
 - Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
 
 ### Event ores: taps, holds and drags (2026-12-04 17:45, saturn, paused bot, Fight page only; frames in saturn `~/scratch/obs/evtest/`)
