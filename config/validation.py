@@ -226,7 +226,6 @@ SETTINGS = {
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
-    "arbiter": registry_rules("arbiter"),
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),

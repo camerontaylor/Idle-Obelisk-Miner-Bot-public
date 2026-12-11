@@ -67,9 +67,6 @@ _BOMB_NOTE = ('<b>Bomb Stock</b>: one "we have excess" charge count used by the 
               '(resource_min "excess") and the Exp Bomb tier "excess:1"; auto-fire stops at '
               'excess minus the range. Saved changes apply at once, no restart.')
 
-_ARBITER_NOTE = ('<b>Arbiter</b> (experiment, features/arbiter.py): "on" lets the auto-fire slot follow the '
-                 'arbiter\'s decision; the legacy rules still run beside it and are journaled when they would '
-                 'differ (<code>temp/decisions.jsonl</code>). Rollback: "off". Saved changes apply at once, no restart.')
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): a rolling star and rainbow '
                      'tracker on one frame every ~0.43 s, compared over the last three frames. "shadow" runs it '
@@ -104,7 +101,6 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
-    Section("arbiter", "Arbiter", _ARBITER_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
     Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
     Section("resource_panel", "Resource panel", _RESOURCE_PANEL_NOTE),
@@ -179,14 +175,6 @@ SETTINGS = (
        'a rainbow floor counts as paused when at most this many pixels change between frames '
        '(paused: 0-150, drones running: 443+)',
        min=0, max=1000000),
-    # Cutover step 2 of the arbiter plan (2026-12-05, experiment branch): off = legacy
-    # decides the auto-fire slot and the arbiter is the shadow; on = the arbiter decides
-    # and legacy is the reverse shadow. Chain, drone mode and the floor stay legacy.
-    Setting("ARBITER_AUTOFIRE", "arbiter", "off", "choice",
-            hint='off (default): the legacy rules pick the auto-fire bomb, the arbiter only shadows them; '
-                 'on: the arbiter picks it (same screen reads and taps), legacy is journaled when it would '
-                 'differ. Rollback: off',
-            choices=("off", "on")),
     # Owner 2026-12-05: the floor priority was a code change per run goal
     # (star_floor mode in config_workflows.py); now one setting.
     Setting("FLOOR_PRIORITY", "floors", "contracts", "choice",
@@ -446,7 +434,7 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "BOMB_EXCESS", "BOMB_EXCESS_RANGE", "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
     "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
-    "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
+    "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX",
     "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",

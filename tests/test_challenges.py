@@ -214,4 +214,4 @@ class ChallengeTargetTest(unittest.TestCase):
         from features.beliefs import Belief
         b = ta.make(floor=18, target_floor=18, target_hold="Challenge: Demonite", plenty=600, transmuter=900)
         b["target_ore"] = Belief(True, "state", ta.NOW)
-        self.assertEqual(ta.run(b).autofire, "plenty")
+        self.assertEqual(ta.run(b).bomb, "plenty")

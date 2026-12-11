@@ -1,8 +1,15 @@
 # features/bomb_policy.py - the auto-fire policy as pure functions
-"""One home for the auto-fire rules, shared by the legacy code
-(features/floors.py: wanted_bomb, farm_bomb, hunt_bomb, pick_destruct,
-delve_on, grainbow_hunting, exp_min_floor call these with their module
-memory) and the arbiter experiment (features/arbiter.py decide()).
+"""One home for the auto-fire rules, shared by the table
+(features/policy/autofire.py) and the floors.py wrappers it still calls
+(farm_bomb, hunt_bomb, pick_destruct, delve_on, grainbow_hunting,
+exp_min_floor take their inputs from this module's memory).
+
+`wanted()` and the helpers only it uses (`deep_early`, `early_or_exp`,
+`contract_hold`, `deep_pick`, `deep_category`, `transmute_hold_pick`,
+`exp_after_gain`, `exp_over_vein`, `_exp_due`) are the legacy chain's pure
+rules. Since phase 3c nothing in the bot calls them: they stay as the
+reference the table's tests compare against (`tests/test_arbiter.py`,
+`tests/test_mine_holds.py`) and go with the post-3c cleanup.
 
 Pure: every input is an argument (counts, the applied bomb, settings), no
 state, no settings module, no clock. The owner policy behind each rule is
@@ -151,7 +158,7 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
     rule wants it, the destruct floor does not apply, so a climb past
     BOMB_DESTRUCT_FLOOR keeps it firing (Deep Delve and contracts still
     decide as on shallower floors; the Exp Gain hold is
-    floors.econ_override, applied afterwards)."""
+    the table's value rows, applied afterwards)."""
     rest = resource_rest(parked, resource_bombs, resource_min, saving, delve, early, applied, ex, ex_range)
     if contract and rest == "early":
         return "early"

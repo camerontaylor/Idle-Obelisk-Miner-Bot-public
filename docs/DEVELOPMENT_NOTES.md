@@ -1565,43 +1565,85 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
-- Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
-  deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
-  registry section `arbiter`, dashboard card "Arbiter", restart to apply).
-  With `on`, `floors.manage_autofire` still reads the screen (floor panel,
-  bomb panel, slot, counts), computes legacy's `want` and does the taps.
-  Between the two it asks `floors._arbiter_want()`: a `beliefs.snapshot()`
-  with this check's own reads put in (the floor `detect_floor.known_floor()`
-  gave, else the `current_floor()` guess, never exact; the Exp count read
-  now; the `saving` legacy computed), then `arbiter.decide()`. Its
-  `autofire` is actuated; legacy's is kept in `last_trace["legacy_autofire"]`.
-  `shadow_check` then journals legacy against the actuated decision
-  (`"mode": "arbiter"`, same `differs` texts) and logs `[ARBITER] legacy
-  would differ (exp_autofire): ...` when the set changes. Chain, drone pause
-  mode and the floor stay legacy (their `differs` are still arbiter-shadow).
-  Guard rails: an exception in the arbiter, no Decision, `autofire` None
-  or a value the actuation cannot tap (`pulse`) -> legacy's `want` for
-  that check, `[ARBITER] auto-fire falls back to legacy` at most every
-  10 minutes (`ARBITER_FALLBACK_LOG_S`). The farm pulse (`BOMB_FARM_PULSE`)
-  returns before the decision and stays legacy. Rollback: setting `off` + restart.
-- Equivalence (`tests/test_arbiter_cutover.py`): the manage_autofire
-  scenarios of `test_autoplay.py`, `LegacyAgreementTest` and the plain
-  farming case tap the same with `off` and `on`. The two `test_autoplay`
-  tests as written do not pass with `on`, because they mock the
-  legacy wrappers (`wanted_bomb`, `pick_destruct`) the arbiter does not call;
-  the equivalence test gives the charge counts those mocks stood for.
-  `test_guessed_deep_floor_changes_nothing` as written also hides a real
-  difference: the slot shows Founders, memory says Exp, floor guessed:
-  legacy re-applies Exp from memory (taps the Exp slot), the arbiter keeps
-  Founders (owner rule). Confirmed as a legacy bug and fixed on
-  `fix/legacy-guess-slot` (2026-12-05): `manage_autofire` now reads the
-  slot before deciding, seeds `_applied` from it (also after a restart:
-  Mega shown is kept, no switch to Infinity) and, on a guessed floor, only
-  keeps what is applied or switches off (target farming excepted), the
-  arbiter's exit rule. Both cases agree now (`SlotFirstAgreementTest`,
-  `test_guessed_floor_keeps_the_slot_not_the_memory`). The remaining
-  divergence case is stale counts (panel closed, Exp count 15 min old:
-  legacy switches Plenty -> Exp, the arbiter keeps Plenty).
+- Phase 3c cutover (branch `arch/p3c-bomb-cutover`, 2026-12-12): the bomb
+  table actuates. `floors.manage_autofire` keeps its screen reads and its
+  taps, asks `arbiter.decide` (the table's `judge` plus the shadow floor
+  owner) and switches to `decision.bomb`. `floors.last_decision` holds
+  `(Decision, beliefs)` and `_log_decide` writes one `[DECIDE]` line per
+  changed decision. `ARBITER_AUTOFIRE` and the legacy chain are deleted
+  (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`,
+  `transmute_force_here`, `_arbiter_want`, the registry row, the validation
+  rule, the old dashboard labels). Rollback is a revert of the phase.
+- Phase 3c `Decision.hand`: the decision names the background input it
+  adds beside the slot, `{"bomb": ..., "style": "hold" | "press"}` or None
+  (`autofire.hand()`, journaled as `canonical decision.hand`; also in
+  `floors.last_trace["hand"]`). `features/transmute_hold.py` fires what the
+  decision names and stops with "no background input in the decision" when
+  there is none, so the bomb is decided in exactly one place; the worker
+  keeps its own frame checks (panel, selection, slow mode, charges) and its
+  timing settings. `read()` no longer carries `slots["plenty_auto"]` (the
+  slot belongs to `floors.manage_autofire`); its tests read the slot through
+  `floors.slot_bomb` directly. The inverted hold (designed on
+  `saturn-autoplay`, deliberately not built here) is
+  `{"bomb": <mining bomb>, "style": "press"}`, which the worker does not
+  actuate yet: it answers "hand press ... not supported".
+  `decision.hand` values are a closed set per phase; a new value needs the
+  worker to learn it in the same PR.
+- Phase 3c forced-hold fix and a test-hygiene trap (both found 2026-12-12
+  through one order-dependent failure of
+  `test_transmute_hold.ManageAutofireCallSiteTest.test_forces_plenty_on_the_hold_floor`):
+  the hold's force gate required `f.activity == "hold"`, but the activity is
+  the *top* claim and `delve` (#7 in the design table) outranks `hold` (#8),
+  which is the live state whenever `contracts_delve` is on and a resource bomb
+  is in excess. `_forced_hold(f)` now mirrors the legacy
+  `transmute_force_here`: `"hold" in f.claims` and every other claim is
+  `delve`, so owner decision c (a vein spend pre-empts a hold) and target /
+  star / rainbow / prestige claims still win. The trap: any test that calls
+  `strategy.set_field` (or toggles a policy switch) fills `state.workflows`
+  through `features/workflows.apply_policy_switch`, and
+  `features/policy/strategy._build` derives the activities from that map, so
+  every later module sees `delve` + `target_farm`. Save and restore
+  `state.workflows` in such a test (see `tests/test_floor_priority_api.py`).
+  A test that pins an activity must also state the workflow map it assumes.
+- Phase 3c pitfall, found by `tests/test_transmute_hold.py`: the table's
+  hold reads `cfg["transmute_hold"]`/`cfg["transmute_hold_force"]`, so
+  `features/beliefs.config_belief()` must carry both settings. Without them
+  the adopted `TRANSMUTE_HOLD=long` silently made no pick Plenty.
+  `test_config_belief_carries_the_transmute_hold` pins it.
+- Phase 3c table fix, found by `tests/test_veinmorph.py`: the farm row had
+  used `_vein_eligible` (the star-park eligibility, gated on
+  STAR_MAX_FLOOR and the star preference) where the owner rule 2026-12-07 is
+  "a target that farms its veins gets the Veinmorpher from the standard
+  buffer, on any floor": `_farm_row` now calls `bp.vein_farm` and keeps the
+  applied Veinmorpher while the count is unknown. Pinned by
+  `test_policy_autofire.test_row_2_a_vein_farm_fires_from_the_buffer_outside_the_preference`.
+- Phase 3c test-fixture rule: `tests/test_arbiter.make()` now carries an
+  explicit `strategy` belief built from the fixture's workflow toggles
+  (prestige rule from `auto_prestige`, activities from `contracts_delve` /
+  `grainbow_fire` / `target_upgrade`, the prestige bomb order when the rule
+  is not never, else the deep order), because `arbiter.decide` reads the
+  strategy. `tests/test_veinmorph.py`'s expectations were moved to the live
+  Exp tiers (the workflow step's `0:44,excess:38`, not the module's
+  `0:38,300:19,excess:1`): on floor 33 an excess Exp does not fire.
+- Phase 3c test moves. Deleted because they only tested deleted code (their
+  owner rules live in `tests/test_policy_autofire.py` and
+  `test_policy_facts.py`): `test_autoplay.test_wanted_bomb_by_floor_and_stock`,
+  the `wanted_bomb` halves of `test_delve_keeps_resource_bombs`,
+  `test_destructive_bombs_from_floor_60` and
+  `test_happybot_exp_gate_follows_floor_tiers`, the two `star_park_bomb`
+  lines of `test_deep_hold_floor_holds_and_star_parks_leave_it`,
+  `test_transmute_hold.test_force_floor_gate`, and
+  `test_econ.AutofireOverrideTest`. Ported: `test_autofire_state_is_read_from_the_screen`
+  and `test_guessed_deep_floor_changes_nothing` now give the table the
+  charge counts their legacy mocks stood for, and
+  `test_forces_plenty_on_the_hold_floor` split into
+  `test_an_excess_veinmorpher_preempts_the_forced_hold` and the no-excess
+  case (owner decision c: an excess Veinmorpher gets a floor to spend on, so
+  the table's `vein_spend` claim beats the forced Plenty).
+- `tests/test_arbiter_cutover.py` is repurposed: `CutoverTest` pins the
+  actuation, the journal record, the one line, a table error and the
+  absence of the setting and the legacy helpers. `ReadyTest` still pins
+  `tools/arbiter_journal.py --ready` on the old journal shape.
 - Exit criteria: `python tools/arbiter_journal.py --ready` prints a checklist
   (exit 0 only when all are met): at least 300 `exp_autofire` checks
   (`--min-checks`); a prestige, a contract jump, a Grainbow run and target

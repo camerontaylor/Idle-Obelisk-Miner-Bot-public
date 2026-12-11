@@ -211,6 +211,10 @@ def config_belief(step=None):
         "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
         "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
+        # owner 2026-12-12 (adopted TRANSMUTE_HOLD=long): the hold's pick is
+        # Plenty; TRANSMUTE_HOLD_FORCE=hold_floor applies it on the hold floor
+        "transmute_hold": str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower(),
+        "transmute_hold_force": str(getattr(s, "TRANSMUTE_HOLD_FORCE", "off")).strip().lower(),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

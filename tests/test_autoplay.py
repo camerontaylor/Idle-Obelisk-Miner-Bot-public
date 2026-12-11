@@ -246,11 +246,9 @@ class RunTrackerTest(unittest.TestCase):
                     with patch.object(floors, "buff_parked", return_value=True):
                         self.assertTrue(floors.exp_gate_open(29))   # star-buff park: the deepest decides
                 floors._applied, floors._last_exp_count = "exp", 2500
-                want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
-                self.assertEqual(want, "exp")
-                floors._last_exp_count, floors._applied = 800, "transmuter"
-                want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
-                self.assertNotEqual(want, "exp")                # below floor 30 with a normal stock
+                # (the table's happybot tier rule: tests/test_policy_autofire.py)
+                self.assertEqual(floors.parse_tiers("0:38, excess:1"), [(0, 38), ("excess", 1)])
+                self.assertEqual(floors.parse_tiers("900:1, 0:40"), [(0, 40), (900, 1)])
             with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True), \
                     patch.object(econ, "exp_gain_ready", return_value=False):
                 floors._last_exp_count = 2500
@@ -1291,92 +1289,6 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
         self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
 
-    def test_wanted_bomb_by_floor_and_stock(self):
-        from features import floors
-        floors.reset_after_prestige()
-        floors._last_exp_count = None
-        try:
-            self.assertIsNone(floors.wanted_bomb())                                   # nothing known
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=100), "early")    # < 300: from 38
-            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100), "exp")
-            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=350), "exp")      # >= 300: from 19
-            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=950), "early")     # below the excess count
-            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=1060), "exp")      # >= BOMB_EXCESS: anywhere
-            floors._applied = "exp"
-            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=960), "exp")       # until excess - range
-            self.assertEqual(floors.wanted_bomb(floor=9, exp_count=940), "early")
-            self.assertEqual(floors.wanted_bomb(floor=19, exp_count=940), "exp")      # the 300 tier (floor 19)
-            floors._applied = None
-            self.assertEqual(floors.parse_tiers("0:38, excess:1"), [(0, 38), ("excess", 1)])
-            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=30), "early")     # below EXP_START_MIN
-            floors._applied = "exp"
-            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=5), "exp")        # once on: down to 0
-            self.assertEqual(floors.wanted_bomb(floor=40, exp_count=0), "early")
-            floors._applied = None
-            floors._last_early.update(plenty=1100, transmuter=900)                  # deep run: resources first
-            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess"), "exp")
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
-                                                    prefer_resources=True), "early")
-                floors._last_early.update(plenty=800, transmuter=700)
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
-                                                    prefer_resources=True), "exp")    # no excess: Exp
-            floors._last_early.clear()
-            floors._world1_done = True
-            with mock.patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": False}}, create=True):
-                self.assertTrue(floors.deep_run())
-            with mock.patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
-                self.assertFalse(floors.deep_run())
-            floors._world1_done = False
-            floors._max_floor = 60
-            with mock.patch("features.detect_floor.known_floor", return_value=12):
-                self.assertEqual(floors.current_floor(), 12)                          # the miner's floor
-            with mock.patch("features.detect_floor.known_floor", return_value=None):
-                self.assertEqual(floors.current_floor(), 60)
-            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=0), "early")      # nothing to fire
-            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=200, parked=True), "off")
-            floors._applied = "exp"
-            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=150, parked=True), "exp")  # hysteresis
-            self.assertEqual(floors.wanted_bomb(floor=29, exp_count=90, parked=True), "off")
-            self.assertEqual(floors.parse_tiers("900:1, 0:40"), [(0, 40), (900, 1)])
-            floors._applied = None
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=100, resource_bombs=False), "off")
-            self.assertEqual(floors.wanted_bomb(floor=38, exp_count=100, resource_bombs=False), "exp")
-            floors._applied = "plenty"
-            self.assertEqual(floors.wanted_bomb(resource_bombs=False), "off")             # unknown floor
-            # resource_min (owner 2026-12-04): from 700 charges, off 100 below, never while saving
-            floors._applied = None
-            floors._last_early.clear()
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")   # unread
-            floors._last_early.update(plenty=690, transmuter=650)
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")
-            floors._last_early["plenty"] = 720
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700,
-                                                saving="target X armed"), "off")
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700,
-                                                saving="saving for Gild"), "early")  # queued: bank is full
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, saving="saving for Gild"), "off")
-            floors._applied = "plenty"
-            floors._last_early["plenty"] = 640                                       # hysteresis
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "early")
-            floors._last_early["plenty"] = 590
-            self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min=700), "off")
-            floors._applied = None                                              # "excess" = settings
-            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
-                floors._last_early["plenty"] = 1040
-                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "off")
-                floors._last_early["plenty"] = 1055
-                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "early")
-                floors._applied = "plenty"
-                floors._last_early["plenty"] = 951
-                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "early")
-                floors._last_early["plenty"] = 949
-                self.assertEqual(floors.wanted_bomb(floor=30, exp_count=0, resource_min="excess"), "off")
-            floors._last_early.clear()
-        finally:
-            floors.reset_after_prestige()
-
     def test_delve_keeps_resource_bombs(self):
         """Contracts: Deep Delve on: Plenty/Transmuter while either has charges, before Exp."""
         from features import floors
@@ -1384,7 +1296,6 @@ class AutofireAndXpTest(unittest.TestCase):
         on = {"contracts_delve": {"enabled": True}}
         try:
             floors._last_early.update(plenty=1100, transmuter=200)
-            self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess"), "exp")
             with mock.patch.object(floors.state, "workflows", on, create=True), \
                     mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
                 self.assertTrue(floors.delve_on())
@@ -1396,17 +1307,7 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertFalse(floors.delve_on())                                  # back only from the excess
                 floors._last_early["plenty"] = 1100
                 self.assertTrue(floors.delve_on())
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
-                                                    prefer_resources=floors.delve_on()), "early")
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
-                                                    saving="saving for Beach", prefer_resources=True), "early")
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=0, resource_min="excess",
-                                                    saving="target Gild armed"), "off")
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=0, parked=True,
-                                                    resource_min="excess"), "off")
-                floors._last_early.update(plenty=0, transmuter=0)
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300, resource_min="excess",
-                                                    prefer_resources=True), "exp")     # both empty
+                # The delve row's bomb pick is the table's: tests/test_policy_autofire.py.
         finally:
             floors.reset_after_prestige()
             floors._last_early.clear(); floors._delve_live = False
@@ -1431,11 +1332,10 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             with mock.patch.object(floors, "current_floor", return_value=64), \
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
-                    mock.patch.object(floors, "wanted_bomb", return_value="destruct"), \
-                    mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
-                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floors, "_bomb_count",
+                                      side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
@@ -1497,10 +1397,10 @@ class AutofireAndXpTest(unittest.TestCase):
                 floors._applied = "exp"     # e.g. Exp firing before an unseen jump
                 with mock.patch.object(floors, "current_floor", return_value=64), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
-                        mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
-                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floors, "_bomb_count",
+                                          side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     taps = []
@@ -1694,9 +1594,7 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         try:
             with mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60), mock.patch.object(floors.s, "BOMB_DESTRUCT_MIN", 50):
-                self.assertEqual(floors.wanted_bomb(floor=60, exp_count=1300), "destruct")
-                self.assertEqual(floors.wanted_bomb(floor=59, exp_count=1300), "exp")
-                self.assertEqual(floors.wanted_bomb(floor=64, exp_count=0, parked=True), "off")
+                # the floor-60 destruct row itself: tests/test_policy_autofire.py
                 floors._last_destruct.update(mega=1370, infinity=1380)
                 self.assertEqual(floors.pick_destruct(), "infinity")
                 floors._applied = "infinity"
@@ -1711,7 +1609,6 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(floors.pick_destruct(), "founders")           # back only from 3x the min
                 floors._last_destruct["mega"] = 150
                 self.assertEqual(floors.pick_destruct(), "mega")
-                self.assertEqual(floors.wanted_bomb(), "destruct")              # floor unknown: keep it
         finally:
             floors.reset_after_prestige()
             floors._last_destruct.clear()
@@ -2061,9 +1958,6 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 65")
             self.assertTrue(state.star_floor_active and floors._parked_final)
             self.assertEqual(self.run_once(mode="buff_only"), "holding floor 65")
-            self.assertEqual(floors.star_park_bomb("veinmorph", True, None), "veinmorph")   # want kept
-            with mock.patch.object(floors, "_last_vein", 2500):
-                self.assertEqual(floors.star_park_bomb("transmuter", True, None), "transmuter")  # no Veinmorpher on 65
             self.buff = True                                   # a star buff: park on the star floor
             self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")
             self.assertTrue(floors.buff_parked())

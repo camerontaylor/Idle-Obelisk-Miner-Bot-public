@@ -12,6 +12,66 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 3c: the bomb table actuates (legacy chain deleted)
+
+- Owner decision a (holds are not star parks) and b (Exp starts at its own
+  floor) go live with the whole table: `floors.manage_autofire` reads the
+  panel, the slot and the floor as before, asks `arbiter.decide` (the table's
+  `autofire.judge`, guards last) and switches to `decision.bomb`. One
+  `[DECIDE] strategy | activity floor N | bomb (why)` line per changed
+  decision.
+- Deleted: `ARBITER_AUTOFIRE` (setting, registry row, validation rule), the
+  legacy decision chain (`wanted_bomb`, `star_park_bomb`, `early_swap`,
+  `econ_override`, `transmute_force_here`, `_arbiter_want`, the post-arbiter
+  overrides) and the old dashboard labels. Rollback is a revert of this
+  phase.
+- Fixed on the way, both found while porting the legacy tests:
+  `features/beliefs.config_belief()` now carries `transmute_hold` and
+  `transmute_hold_force` (without them the adopted `TRANSMUTE_HOLD=long`
+  would have fired nothing after the cutover), and the farm row fires the
+  Veinmorpher from its charge buffer on a vein target again (it had used the
+  star-park eligibility, which gates on the star preference and lost owner
+  rule 2026-12-07).
+- Owner decision c stays: an excess Veinmorpher pre-empts a hold
+  (`vein_spend`), so on DEEP_HOLD_FLOOR with the Veinmorpher in excess the
+  table spends the veins instead of forcing Plenty. The legacy force put
+  Plenty over any pick.
+- Third fix, found by an order-dependent failure: the forced hold
+  (`TRANSMUTE_HOLD_FORCE=hold_floor`) required the top activity to be `hold`,
+  so a contract claim - design table #7, above #8 - made it inert, which is
+  the live configuration (`contracts_delve` on, a resource bomb in excess).
+  The legacy `transmute_force_here` forced on the hold floor regardless. The
+  gate is now the legacy rule: the miner is parked for good on a hold floor
+  (`"hold"` in the claims) and nothing but `delve` stands above it, so a vein
+  spend (owner decision c), a target farm, a star floor or a prestige still
+  wins. The adopted `TRANSMUTE_HOLD=long` without the force is unchanged.
+- Test hygiene for the same failure: `tests/test_floor_priority_api.py`
+  mirrors the policy switches through `strategy.set_field`, which fills
+  `state.workflows`, and `features/policy/strategy` derives the activities
+  from that map: every later test then saw `delve` + `target_farm` claims.
+  The test now restores the map.
+- New `Decision.hand`: the background input the decision adds beside the
+  auto-fire slot, `{"bomb": ..., "style": "hold" | "press"}` or None, set by
+  `autofire.hand()` and journaled with the decision (`last_trace["hand"]`,
+  `decision.hand` in the record). Today's adopted hold is Plenty in the slot
+  with `{"bomb": "transmuter", "style": "hold"}`; the worker
+  (`features/transmute_hold.py`) now fires exactly what the decision names
+  instead of re-deciding the bomb from the slot, and stops with "no
+  background input in the decision" when the decision carries none. Its
+  timing settings (`TRANSMUTE_HOLD*_MS`, `_MAX_S`) are unchanged, and
+  `slots["plenty_auto"]` is no longer read there. The inverted hold (designed
+  on `saturn-autoplay`, not built) is the case this field exists for: the
+  slowed bomb on the slot, the mining bomb pressed.
+- The Why? card reads `decision.bomb` and the new `decision.hand` (it had
+  read a `decision.autofire` key no record carries since 3a, so the row
+  showed "-").
+- Tests: the legacy-only unit tests are deleted and named in the PR and in
+  the development notes, their owner rules live in `test_policy_autofire` /
+  `test_policy_facts`. `test_arbiter_cutover.CutoverTest` pins the cutover.
+  `tools/arbiter_journal.py --ready` still reads the shadow journals.
+- Not deployed: the coordinator watches one deep-run hour and one star park
+  (the plan's deploy note).
+
 ### STAR_PREFER_ZONE "valley+stone"
 
 - Owner ~09:30: "Star buff target priority to valley -> stone." New choice

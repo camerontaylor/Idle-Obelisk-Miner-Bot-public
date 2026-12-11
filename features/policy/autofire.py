@@ -177,7 +177,15 @@ def _entry_pick(f, item):
 
 
 def _farm_row(f):
-    if f.target_veins and _vein_eligible(f, None):
+    vein = f.count("veinmorph")
+    # A vein count that is unknown keeps the Veinmorpher when it fires
+    # (bp.vein_farm answers None), as every other stock guard does.
+    if f.target_veins and (bp.vein_farm(vein, f.applied, f.stocks.band)
+                           or (vein is None and f.applied == "veinmorph")):
+        # Owner 2026-12-07: a target that farms its veins fires the
+        # Veinmorpher from the standard buffer whenever it has charges, on any
+        # floor and outside the star preference (the target moved there for the
+        # veins). The star-park eligibility would gate this on the preference.
         return "veinmorph", (f"target farming: Veinmorpher on the veins "
                              f"({f.count('veinmorph')} charges)")
     early = {name: f.count(name) for name in EARLY}
@@ -247,32 +255,75 @@ def _lower_rows(f):
     return _value_rows(f)
 
 
-def _transmute_hold(f, pick, reason):
-    """The adopted hold (owner 2026-12-12, TRANSMUTE_HOLD=long): wherever a
-    resource bomb is the pick and both stocks have charges, Plenty goes on
-    auto-fire and the Transmuter is held. The slow firing itself is
-    features/transmute_hold.py's worker, not the table."""
+FORCE_BESIDE = ("delve",)   # claims that may coexist with the forced hold
+
+
+def _forced_hold(f):
+    """The forced hold (TRANSMUTE_HOLD_FORCE hold_floor) applies: the miner is
+    parked for good on a hold floor and nothing but the contract claim stands
+    above it. A vein spend (owner decision c), a target farm, a star floor, a
+    rainbow hunt or a prestige wins over the force, as they do over the hold."""
+    return "hold" in f.claims and set(f.claims) <= set(FORCE_BESIDE) | {"hold"}
+
+
+def _hold_applies(f):
+    """The adopted hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD):
+    a hold variant is on (or the workflow forces it on the hold floor), the
+    miner is not hunting, both stocks have charges, and on a guessed floor
+    Plenty is what fires. The pick conditions are the caller's."""
     mode = str(f.cfg.get("transmute_hold", "off")).lower()
     force = str(f.cfg.get("transmute_hold_force", "off")).lower() == "hold_floor"
     if mode not in ("long", "pulse", "alternate") and not force:
-        return pick, reason
+        return False
     if f.hunting is not False:
-        return pick, reason
-    if force and f.activity != "hold":
+        return False
+    if force and not _forced_hold(f):
+        # The legacy transmute_force_here rule (deleted in 3c) forced the hold
+        # wherever the run is parked for good on a hold floor, whatever else
+        # claims the miner. Requiring the top claim to be `hold` made the force
+        # inert as soon as a contract hold outranked it (design #7 above #8),
+        # which is the live configuration; see `_forced_hold`.
+        return False
+    plenty, transmuter = f.count("plenty"), f.count("transmuter")
+    if not plenty or not transmuter:
+        return False
+    if not f.floor_exact and f.applied != "plenty":
+        return False
+    return True
+
+
+def _transmute_hold(f, pick, reason):
+    """The adopted hold: wherever a resource bomb is the pick and both stocks
+    have charges, Plenty goes on auto-fire and the Transmuter is held. The
+    slow firing itself is features/transmute_hold.py's worker, not the
+    table (`hand` names that input)."""
+    force = str(f.cfg.get("transmute_hold_force", "off")).lower() == "hold_floor"
+    if not _hold_applies(f):
         return pick, reason
     if not force and pick not in ("early", "plenty", "transmuter"):
         return pick, reason
     if force and pick in (None, "pulse"):
         return pick, reason
-    plenty, transmuter = f.count("plenty"), f.count("transmuter")
-    if not plenty or not transmuter:
-        return pick, reason
-    if not f.floor_exact and f.applied != "plenty":
-        return pick, reason
     if pick == "plenty":
         return pick, reason
     return "plenty", (f"transmute hold: Plenty on auto-fire, the Transmuter held "
-                      f"({plenty} / {transmuter} charges)")
+                      f"({f.count('plenty')} / {f.count('transmuter')} charges)")
+
+
+def hand(f, bomb):
+    """The background input the decision adds beside the auto-fire slot, or
+    None: `{"bomb": name, "style": "hold" | "press"}`, journaled with the
+    decision.
+
+    Today's held Transmuter (TRANSMUTE_HOLD long / pulse / alternate) is
+    Plenty in the slot and {"bomb": "transmuter", "style": "hold"}. The
+    inverted hold (designed on saturn-autoplay, not built here) is the
+    Transmuter slowed on the slot with the mining bomb pressed, which this
+    field can carry without the worker deciding again.
+    """
+    if bomb != "plenty" or not _hold_applies(f):
+        return None
+    return {"bomb": "transmuter", "style": "hold"}
 
 
 def _buff_row(f, pick, reason):
@@ -297,12 +348,13 @@ def _prestige_row(f):
     return OFF, "prestige in progress: no before_prestige bomb"
 
 
-def table(beliefs, strategy=None, now=None, forced=None):
-    """(bomb, reason) from the auto-fire table, guards last.
+def judge(beliefs, strategy=None, now=None, forced=None):
+    """(bomb, reason, facts) from the auto-fire table, guards last.
 
-    Pure: reads only the beliefs and the strategy record. Never raises for a
-    malformed strategy; the caller (features/arbiter.py) treats an exception
-    as no table answer.
+    Phase 3c: this is the decision itself. `facts` is returned so the caller
+    can log the activity without rebuilding it. Pure: reads only the beliefs
+    and the strategy record. A malformed strategy raises here; the arbiter
+    catches it and keeps the applied bomb (fail closed).
     """
     f = facts.build(beliefs, strategy, now=0.0 if now is None else now, forced=forced)
     activity = f.activity
@@ -320,4 +372,11 @@ def table(beliefs, strategy=None, now=None, forced=None):
         bomb, reason = _lower_rows(f)
         bomb, reason = _transmute_hold(f, bomb, reason)
         bomb, reason = _buff_row(f, bomb, reason)
-    return guards.apply(f, bomb, reason)
+    return guards.apply(f, bomb, reason), f
+
+
+def table(beliefs, strategy=None, now=None, forced=None):
+    """(bomb, reason) from the auto-fire table; `judge` when the caller also
+    needs the facts."""
+    (bomb, reason), _f = judge(beliefs, strategy, now=now, forced=forced)
+    return bomb, reason

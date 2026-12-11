@@ -1284,12 +1284,11 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot (features/floors.py): the Exp Bomb from a minimum floor
-    that depends on its charge count (`exp_floor_tiers`, "0:38,300:19,900:1"),
-    otherwise Plenty or Transmuter (off while parked, or always with
-    `resource_bombs` false; with `resource_min` only from that many charges
-    and never while a target saves them, features/targets.saving). `bomb`
-    (exp / plenty / transmuter / veinmorph) forces that bomb. Never fails."""
+    """Auto-fire slot (features/floors.py): the bomb is the strategy table's
+    pick (features/policy/autofire.py, phase 3c). `tiers`, `resource_bombs`
+    and `resource_min` are the step's parameters for that table; `bomb`
+    (exp / plenty / transmuter / veinmorph) forces one bomb, e.g. the
+    prestige's Transmuter. Never fails."""
     from features import floors
     from features.policy import strategy
     screen, tap_, sleep = _game_io()
@@ -1299,8 +1298,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
     resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
-    try:  # arbiter experiment (features/arbiter.py): the shadow; with ARBITER_AUTOFIRE on, legacy is
-        from features import beliefs   # the shadow and manage_autofire actuates the arbiter's bomb
+    try:  # features/arbiter.py: the beliefs the check started from, so the
+        from features import beliefs   # journal can tell a stale memory from a screen read
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
         pre = beliefs.snapshot(step=params)
     except Exception:

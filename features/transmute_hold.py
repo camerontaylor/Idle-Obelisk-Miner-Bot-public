@@ -19,11 +19,20 @@ fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
 marking: Plenty from auto-fire, the Transmuter from the hold); held in rapid
 mode it fires hundreds per second - never hold outside slow mode.
 
+The bomb itself is not decided here since phase 3c: `step()` reads the
+background input the last decision carries (`floors.last_decision[...].hand`,
+features/policy/autofire.py `hand`). Today that is `{"bomb": "transmuter",
+"style": "hold"}` while Plenty is on auto-fire; an inverted hold (designed
+on saturn-autoplay, not built here) would name a pressed bomb instead. Only
+the pairs in `HANDS` are actuated; a decision older than `HAND_MAX_AGE_S`
+counts as none. What the frame must still show (on the mine, the panel, the
+bomb selected, slow mode, charges left) is checked here.
+
 Rules, as for the mine holds:
-  - only while Bomb of Plenty is in the auto-fire slot and auto-fire runs
-    ("Stop" shown), the mine HUD is up, the floor is known (and at least
-    TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows, the bot is not paused, the
-    action lock is free and no workflow waits for it;
+  - only while the decision names a background input (the hold it used to
+    read off the slot: Bomb of Plenty on auto-fire), the mine HUD is up, the
+    floor is known (and at least TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows,
+    the bot is not paused, the action lock is free and no workflow waits;
   - the holds and taps are passive inputs: they go out only if no other input
     was sent since the frame they were checked on, and never take the lock;
   - every Fire input needs the frame to show the Transmuter selected (gold
@@ -144,6 +153,11 @@ def blocked(floor=None):
         return "emulator restarting"
     if not getattr(state, "game_running", False):
         return "game not running"
+    hand = _hand()
+    if not hand:
+        return "no background input in the decision"
+    if (hand.get("bomb"), hand.get("style")) not in HANDS:
+        return f"hand {hand.get('style')} {hand.get('bomb')} not supported"
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
@@ -155,16 +169,39 @@ def blocked(floor=None):
     return busy()
 
 
+HANDS = {("transmuter", "hold")}                        # (bomb, style) pairs this worker actuates
+HAND_HOLD = {"bomb": "transmuter", "style": "hold"}     # today's held Transmuter
+HAND_MAX_AGE_S = 90.0        # a decision older than this is not acted on (the
+                             # auto-fire check refreshes it every few seconds)
+
+
+def _hand(now=None):
+    """The background input the last decision carries, or None. Read only:
+    the worker no longer decides which bomb to fire (phase 3c). A decision
+    older than HAND_MAX_AGE_S counts as none: nothing has refreshed the
+    bomb since, so holding on it would be acting on a stale picture."""
+    try:
+        from features import floors
+        last = getattr(floors, "last_decision", None)
+        decision = last[0] if last else None
+        made = float(getattr(floors, "last_decision_ts", 0.0) or 0.0)
+        if not made or (time.time() if now is None else now) - made > HAND_MAX_AGE_S:
+            return None
+        return getattr(decision, "hand", None)
+    except Exception:
+        return None
+
+
 def _found(gray, tpl, roi, thr):
     from features import floors
     return floors._found(gray, tpl, roi, thr)
 
 
 def read(img):
-    """What the frame shows: dict(on_mine, rainbow, plenty_auto, panel,
-    selected, slow, counts). Pure apart from template matching."""
+    """What the frame shows: dict(on_mine, rainbow, panel, selected, slow,
+    counts). Pure apart from template matching."""
     from features import bomb_select, catcher, floors
-    out = {"on_mine": False, "rainbow": False, "plenty_auto": False, "panel": False,
+    out = {"on_mine": False, "rainbow": False, "panel": False,
            "selected": False, "slow": False, "counts": {}}
     if img is None:
         return out
@@ -173,8 +210,6 @@ def read(img):
     if not out["on_mine"]:
         return out
     out["rainbow"] = bool(catcher.rainbow_burst(img)[0])
-    out["plenty_auto"] = (_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"]
-                          and floors.slot_bomb(gray) == "plenty")
     out["panel"] = bool(_found(gray, TRANSMUTER_TPL, BOMB_ROI, 0.8)["found"])
     if out["panel"]:
         out["selected"] = bool(bomb_select.selected_at(img, *TRANSMUTER)[0])
@@ -228,9 +263,9 @@ def _summary(host, now, log):
     host.summary_ts = now
 
 
-def _setup(view, screen, tap, sleep, log):
+def _setup(view, screen, tap, sleep, log, hand=None):
     """Under the action lock (not waited for): open the panel, select the
-    Transmuter, cycle the fire mode to slow. Returns "ok" or why not."""
+    hand's bomb, cycle the fire mode to slow. Returns "ok" or why not."""
     from features import bomb_select, floors
     lock = state.ingame_action_lock
     if busy() or not lock.acquire(blocking=False):
@@ -240,8 +275,9 @@ def _setup(view, screen, tap, sleep, log):
         view = read(img)
         if not view["on_mine"]:
             return "not on the mine"
-        if not view["plenty_auto"]:
-            return "Plenty not on auto-fire"
+        hand = hand or _hand() or HAND_HOLD
+        if not _hand():
+            return "no background input in the decision"
         if not view["panel"]:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             m = _found(gray, floors.BOMB_CLOSED, floors.BOMB_TOGGLE_ROI, 0.8)
@@ -269,7 +305,7 @@ def _setup(view, screen, tap, sleep, log):
             return "slow fire mode not reached"
         if not view["selected"]:
             return "Transmuter not selected"
-        log("[TRANSMUTE_HOLD] setup: Transmuter selected, fire mode slow")
+        log(f"[TRANSMUTE_HOLD] setup: {hand['bomb'].capitalize()} selected, fire mode slow")
         return "ok"
     finally:
         lock.release()
@@ -337,10 +373,10 @@ def step(host, io=None, log=None, now=None):
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
+    hand = _hand() or HAND_HOLD            # blocked() answered a missing one
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else "rainbow floor" if view["rainbow"]
-           else "Bomb of Plenty not on auto-fire" if not view["plenty_auto"]
-           else "Transmuter empty" if view["counts"].get("transmuter") == 0 else "")
+           else "Transmuter empty" if view["counts"].get(hand["bomb"]) == 0 else "")
     if why:
         _note(host, why, log)
         _set_status(host, "waiting")
