@@ -14,6 +14,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Whale skin bought; auto-fire switch diagnostics
 
+- Owner: "Allow exp bomb switch based on guessed floors". In happybot, once
+  the Exp gate is open (the run's deepest floor on a guess) and Exp has its
+  buffer, the Exp Bomb replaces any non-destructive choice (off, Plenty,
+  Transmuter, Veinmorpher), also where a guessed floor would keep the applied
+  bomb (not while Grainbow hunts). The floor reader stall (11:16-11:20) is
+  with an Opus investigation.
+
 - Run 11:10 (2.93 per minute): Exp fired only ~76 charges, from floor 39.
   The arbiter's floor read stayed at 29 (11:16:41-11:17:43) and then became a
   guess while the climb passed 30-38 (metrics `floor` 33-37), and a guessed

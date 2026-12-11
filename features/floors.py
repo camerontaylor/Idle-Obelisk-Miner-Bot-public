@@ -1279,6 +1279,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                         exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
     if not exp_rules:
         want = star_park_bomb(want, parked, farming)
+    elif happybot_mode() and not hunting and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
+        # Owner 2026-12-11: "Allow exp bomb switch based on guessed floors" - in
+        # happybot the open Exp gate (exp_gate_open: the run's deepest floor on a
+        # guess) puts the Exp Bomb on over any non-destructive choice, also where
+        # a guessed floor would otherwise keep the applied bomb.
+        want = "exp"
     if force:
         want = force
     last_trace["autofire"] = want
