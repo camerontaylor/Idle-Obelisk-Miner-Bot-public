@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Transmute hold experiment (`TRANSMUTE_HOLD`)
+
+- Owner: fire the Transmuter in slow fire mode while Bomb of Plenty runs on
+  auto-fire; try a long hold, timed taps, and Fire tap + mine hold cycles.
+- New `features/transmute_hold.py` worker (off by default; live setting with
+  five tuning keys), `core.tapper.hold_until` and waiter counting on the input
+  gate. See DEVELOPMENT_NOTES.md "Transmute hold".
+- Verified: tests/test_transmute_hold.py (gates, variants, setup safety,
+  frame reads on two live frames, hold_until lift on stop / max / queued
+  input); tests/test_tapper.py. Not yet run against the live game.
+
 ### Phase 0 of the redesign: prestige safety, journal inputs, setting logs
 
 - Problem: with `auto_prestige` off, the `prestige_level` watcher, a

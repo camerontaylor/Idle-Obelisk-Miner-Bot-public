@@ -49,7 +49,7 @@ def _replay_frame(color, advance=True):
 # Slots whose successful captures are not logged: the star stream's ~2.4
 # frames/s flooded bot.log (automator, 2026-12-05). Their failures still log,
 # and the flight recorder still keeps the frames with their capture times.
-QUIET_SLOTS = {"star_stream_scr", "mine_holds_scr"}
+QUIET_SLOTS = {"star_stream_scr", "mine_holds_scr", "transmute_hold_scr"}
 
 
 def _log(message):

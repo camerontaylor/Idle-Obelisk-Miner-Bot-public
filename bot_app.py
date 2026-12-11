@@ -76,6 +76,7 @@ def run():
     from features import emulator_restart as emulator_restart_feature
     from features import star_catcher as star_catcher_feature
     from features import mine_holds as mine_holds_feature
+    from features import transmute_hold as transmute_hold_feature
     freebies_feature.start()
     lootbug_feature.start()
     founders_feature.start()
@@ -89,6 +90,7 @@ def run():
     emulator_restart_feature.start()
     star_catcher_feature.start()
     mine_holds_feature.start()
+    transmute_hold_feature.start()
     bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")
