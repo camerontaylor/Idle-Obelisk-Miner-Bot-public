@@ -14,6 +14,11 @@ it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
   alternate  one Fire tap, then a mine-field hold of TRANSMUTE_HOLD_MINE_MS,
              once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
 
+Owner 2026-12-11: a single Fire tap fires one charge; held in slow mode Fire
+fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
+marking: Plenty from auto-fire, the Transmuter from the hold); held in rapid
+mode it fires hundreds per second - never hold outside slow mode.
+
 Rules, as for the mine holds:
   - only while Bomb of Plenty is in the auto-fire slot and auto-fire runs
     ("Stop" shown), the mine HUD is up, the floor is known (and at least
@@ -23,7 +28,8 @@ Rules, as for the mine holds:
     was sent since the frame they were checked on, and never take the lock;
   - every Fire input needs the frame to show the Transmuter selected (gold
     frame) and the fire mode on slow. In Fire All mode two Fire taps would
-    fire every charge, so nothing is sent without both.
+    fire every charge, and a hold in rapid mode fires hundreds per second,
+    so nothing is sent without both.
 
 Setup (select the Transmuter, cycle the fire mode to slow, open the panel if
 closed) changes the UI, so it takes the action lock, without waiting for it,
@@ -331,7 +337,7 @@ def step(host, io=None, log=None, now=None):
             host.taps += 1
         else:
             host.skipped += 1
-        return max(0.05, int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1000)) / 1000.0 - TAP_MS / 1000.0)
+        return max(0.05, int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0 - TAP_MS / 1000.0)
     # alternate: Fire tap, then a mine-field hold, once per cycle
     _set_status(host, "alternating")
     start = time.time()

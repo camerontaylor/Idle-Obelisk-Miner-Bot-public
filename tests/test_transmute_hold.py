@@ -23,7 +23,7 @@ class _Env:
     def __init__(self, view=None, **over):
         self.view = dict(READY, **(view or {}))
         self.over = {"TRANSMUTE_HOLD": "long", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
-                     "TRANSMUTE_HOLD_TAP_EVERY_MS": 1000, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
+                     "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
                      "TRANSMUTE_HOLD_MINE_MS": 800, **over}
 
     def __enter__(self):
