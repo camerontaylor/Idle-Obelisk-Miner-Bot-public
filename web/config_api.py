@@ -312,10 +312,20 @@ def settings_schema():
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
-    the dashboard form uses /api/config/settings/patch)."""
+    the dashboard form uses /api/config/settings/patch). The strategy store is
+    carried over when the posted document has no strategy section, so an old
+    script cannot wipe the owner's strategy with a full replace."""
     try:
         data = normalize_user_settings(request.json)
         with _settings_file_lock, document_lock():
+            if "strategy" not in data:
+                from config.user_overrides import load_strategy_section
+                try:
+                    kept = load_strategy_section(BASE_DIR)
+                except (OSError, ValueError):
+                    kept = None
+                if kept:
+                    data["strategy"] = kept[0]
             atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})

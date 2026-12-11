@@ -93,6 +93,19 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual((s.FLOOR_PRIORITY, s.PRESTIGE_TARGET_LEVEL), ("stars", 0))
 
+    def test_a_full_settings_save_keeps_the_strategy_store(self):
+        self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars"},
+                                         "strategy": {"active": "farm", "overrides": {}}}),
+                             encoding="utf-8")
+        r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
+        posted = self.client.post("/api/config/settings", json={
+            "floors": {"STAR_MAX_FLOOR": 50},
+            "strategy": {"active": "leveling", "overrides": {}}})
+        self.assertEqual(posted.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
+
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
         self.post({"bombs": {"BOMB_EXCESS": 1500.0}})
         self.assertIs(type(s.BOMB_EXCESS), int)

@@ -73,7 +73,10 @@ Local, unversioned changes (`config/user_workflows.json`,
     The Run settings card no longer lists the ten retired keys; they stay
     saved, validated and in `LIVE_KEYS` but are hidden from the settings
     form (`registry.Setting.retired`). `POST /api/floor_priority` writes
-    the store and keeps the old key in sync.
+    the store and keeps the old key in sync. The full-replace
+    `POST /api/config/settings` (used by scripts, not the form) keeps an
+    existing strategy section when the posted document has none, so it
+    cannot wipe the store.
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,
@@ -81,7 +84,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `tests/test_strategy_store.py` (new: store actions, preset
   switches, reset, validation, hand-edited files, policy switches, the
   fixture migration with a parity check against the phase 1 record, a
-  corrupt file), prestige safety cases 10-12, `test_strategy_adapter`,
+  corrupt file, the full settings replace keeping the store), prestige
+  safety cases 10-12, `test_strategy_adapter`,
   `test_prestige_safety`, `test_registry`, `test_settings_patch_api`,
   `test_floor_priority_api`, `test_econ`, `test_workflow_engine`,
   `test_workflow_safety`, `test_triggers`, `test_config_safety`,
