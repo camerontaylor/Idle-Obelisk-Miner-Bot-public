@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Architecture plan: owner decisions on triggered workflows and the challenge preset
+
+- Owner 2026-12-12: `floor_manager` keeps triggering from the buff watchers,
+  with the response guided by the strategy; `grainbow_fire` fires when the
+  Grainbow auto-pause (the drone-pause mode button) is detected; the rightmost
+  drone pause button never triggers anything; the `challenge` preset is
+  deferred. Recorded in docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (prestige
+  safety rule 3, phase 2 item 1 and item 5). Docs only, no behaviour change:
+  today's Grainbow trigger already reads only the mode button.
+
 ### STAR_PREFER_ZONE auto falls back to the deepest star floor
 
 - Owner ~05:40: "Make auto fallback deepest". `floors.star_prefer`: with auto
