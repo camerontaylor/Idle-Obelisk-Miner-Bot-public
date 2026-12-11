@@ -12,6 +12,50 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Transmute hold experiment (`TRANSMUTE_HOLD`)
+
+- Owner: fire the Transmuter in slow fire mode while Bomb of Plenty runs on
+  auto-fire; try a long hold, timed taps, and Fire tap + mine hold cycles.
+- New `features/transmute_hold.py` worker (off by default; live setting with
+  five tuning keys), `core.tapper.hold_until` and waiter counting on the input
+  gate. See DEVELOPMENT_NOTES.md "Transmute hold".
+- With the setting on, the bomb policy puts Plenty on auto-fire wherever it
+  would pick either resource bomb and both are stocked (owner), so the hold
+  has Plenty to run beside; Grainbow hunting and guessed floors excepted.
+- Verified: tests/test_transmute_hold.py (gates, variants, setup safety, policy pick,
+  frame reads on two live frames, hold_until lift on stop / max / queued
+  input); tests/test_tapper.py. Not yet run against the live game.
+
+### Resource panel reader and income log
+
+- Problem: no way to compare resource strategies (transmute hold variants,
+  plain auto-fire) by what they actually collect; the top-right
+  collected-resources panel was not read.
+- Change: `features/resource_panel.py` reads the panel (`read_panel(img)`:
+  boxes by their fill colour, glyph templates `images/digits/panel/`, icon
+  library `images/resource_panel/` with 33 labelled ores, bars, veins and
+  zodiac stars, kind inferred from the row order otherwise; fading rows are
+  not read). Watcher `resource_panel` on the star stream frames (registered
+  with the Stars worker's watchers; read only, no lock, no taps) appends the
+  rows to `temp/resource_panel.csv` (rotated at 5 MB, 3 kept) with floor,
+  auto-fire slot bomb and `features.transmute_hold.status()` (or `n/a`), and
+  learns unknown icons into `temp/resource_panel_icons/`. Registry section
+  "Resource panel": `RESOURCE_PANEL_LOG` on/off (default on) and
+  `RESOURCE_PANEL_INTERVAL_S` (1 s), both live. `tools/resource_rates.py`
+  reports rise/net/shown rates and bursts per icon, by strategy, floor,
+  auto-fire bomb or time window, and `--ready ICON=AMOUNT` estimates when a
+  stock gets there. Panel semantics ("+X" for the first ~5 s of a row, then
+  "/m" as an average since the row appeared) in AUTOPLAY.md, "Resource
+  panel".
+- Verified: `tests/test_resource_panel.py` (27 tests: six real panel bands,
+  parsers, watcher CSV/rate limit/switch/rotation/icon learning/strategy
+  fallback, registry, schema + live patch, the tool); the registry, settings
+  patch, star catcher, star stream, watchers, buff zone and config safety
+  tests pass. Offline on 1,912 saved and 1,677 live frames (accuracy in
+  AUTOPLAY.md); the dashboard preview shows the section with both fields
+  live. Not verified: the watcher inside the running bot (no restart was
+  done), icon kinds for floors not in the samples.
+
 ### Phase 1 of the redesign: the strategy adapter
 
 - Problem: "which mode are we in?" was answered by scattered helpers
@@ -56,28 +100,28 @@ Local, unversioned changes (`config/user_workflows.json`,
     `[STRATEGY] <name>: prestige <rule> (<source>)` at start and whenever
     the derived record changes.
   - `features/prestige_gate.prestige_allowed()` now allows a prestige only
-    while `strategy.current().prestige.rule != "never"`; any exception is a
-    refusal, so the phase 0 fail-closed cases still hold.
+    while `strategy.current().prestige.rule` is `level` or `xp`; any
+    exception is a refusal, so the phase 0 fail-closed cases still hold.
+  - Review follow-up (2026-12-11): a prestige level setting that is present
+    but cannot be parsed (`PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`,
+    `HAPPYBOT_PRESTIGE_LEVEL`, `PETS_PRESTIGE_LEVEL`) gives the rule
+    `never` with source `invalid <KEY>` instead of silently using 0, while
+    the rest of the record keeps today's values. A valid 0 still means
+    `xp` and a positive value `level`. `auto_prestige.enabled` must be
+    exactly `True`: `{"enabled": 1}` reads as off (new parity test).
+    `CONTRACT_PLAN` is read exactly as the old code read it (no
+    lowercasing). The gate and the arbiter accept only the rules `level`
+    and `xp`, so an unexpected rule string never prestiges.
   - Tests: `tests/test_strategy_adapter.py` (parity grid over
     FLOOR_PRIORITY x auto_prestige x contracts_delve x grainbow_fire x
     target_upgrade x CRAFT_BUY_UPGRADES against private copies of the old
-    helpers, record shape, journal field) and prestige safety cases 8-9
-    with `tests/data/strategy/live_2026-12-11.json`.
+    helpers, record shape, journal field, plus the review cases) and
+    prestige safety cases 8-9 with
+    `tests/data/strategy/live_2026-12-11.json`.
 - Commit: `ebb4018` (adapter, call sites and tests), then the documentation
   and tidy commits on the branch.
-- Verified: `test_prestige_safety` (14), `test_strategy_adapter` (3),
-  `test_autoplay` (150), `test_econ` (38), `test_veinmorph` (50),
-  `test_arbiter` (15), `test_targets` (51), `test_drone_pause` (28),
-  `test_detect_floor` (53), `test_watchers` (7), `test_floor_priority_api`
-  (1) and `test_watch_display` (7) pass with `OBELISK_NO_DEVICE=1` on
-  triton. Full suite via `tools/run_tests.sh`: `Ran 1222 tests`, `FAILED
-  (failures=2, errors=3)`; all five are `test_screen_cache.PinnedAdbTests`
-  calling `adb()` with `subprocess.run` mocked while the phase 0
-  `OBELISK_NO_DEVICE=1` guard raises. Reproduced identically on the phase 0
-  base `5150385`; CI does not set the variable. No existing test case was
-  removed, weakened or changed: `test_prestige_safety.py` only gained cases
-  8-9 and their imports. GitHub Actions `tests` passed on Python 3.10, 3.13
-  and 3.14 at `fe09d24` (a docs-only commit follows).
+- Verified: named files pass with `OBELISK_NO_DEVICE=1` on triton; the full
+  suite result is in the review follow-up commit notes below.
 - Still unverified: live behaviour. Nothing was run against a device; the
   coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
   the journal's `strategy` field after the deploy, then compares the

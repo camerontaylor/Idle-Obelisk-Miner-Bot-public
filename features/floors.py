@@ -1015,6 +1015,11 @@ def mine_holds_on():
     return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
 
 
+def transmute_hold_on():
+    """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py)."""
+    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
+
+
 def arbiter_autofire():
     """settings.ARBITER_AUTOFIRE is "on" (default "off": legacy decides)."""
     return str(getattr(s, "ARBITER_AUTOFIRE", "off")).strip().lower() == "on"
@@ -1358,6 +1363,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                     deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
         if reason:
             want = pick
+    # Owner 2026-12-11: the transmute hold replaces either resource bomb with
+    # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
+    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
+                                          exact=bool(exact), applied=_applied)
+    if reason:
+        last_trace["transmute_hold"] = reason
     # Owner 2026-12-11: the 3x Experience buff, after every other override so
     # nothing undoes it (bomb_policy.exp_buff_fire: not a farming target, not
     # Grainbow hunting, not a destructive floor outside prestige runs unless Exp
@@ -1451,6 +1462,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                    else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
                    else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
                    else f"charges {counts}")
+            if want == "plenty" and last_trace.get("transmute_hold"):
+                why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
         if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min

@@ -24,7 +24,13 @@ Input gate:
     action lock. It taps only when no other ("active") input was sent since
     `since_ts - settle_s`, i.e. the frames it aimed from still show the
     screen as it is, and otherwise drops the tap.
+
+    `hold_until` (features/transmute_hold.py) keeps one finger down for as
+    long as nothing else wants to send input: every sender registers as a
+    waiter before it queues on the gate (`input_wanted`), and the hold lifts
+    within one poll when one appears.
 """
+import contextlib
 import random
 import threading
 import time
@@ -34,6 +40,8 @@ from core.adb_helper import adb
 import config.settings as s
 
 _input_lock = threading.Lock()
+_waiters = 0                  # senders queued on _input_lock (hold_until gives way to them)
+_waiters_lock = threading.Lock()
 _last_active_input_ts = 0.0   # end of the last input that may have changed the UI
 # Replay seam (core/replay.py): while set, inputs go to sink(kind, args) and
 # never reach ADB.
@@ -49,12 +57,34 @@ def last_active_input_ts() -> float:
     return _last_active_input_ts
 
 
+def input_wanted() -> bool:
+    """Another sender is queued on the input gate (a hold should lift)."""
+    return _waiters > 0
+
+
+@contextlib.contextmanager
+def _gate():
+    """The input gate, with the caller counted as a waiter until it has it."""
+    global _waiters
+    with _waiters_lock:
+        _waiters += 1
+    try:
+        _input_lock.acquire()
+    finally:
+        with _waiters_lock:
+            _waiters -= 1
+    try:
+        yield
+    finally:
+        _input_lock.release()
+
+
 def send_input(*args) -> None:
     """Send one `adb shell input <args>` command (raises on ADB failure).
 
     The command counts as active input: it may change what is on screen."""
     global _last_active_input_ts
-    with _input_lock:
+    with _gate():
         result = "failed"
         try:
             if _input_sink is not None:
@@ -115,7 +145,7 @@ def path(points, jitter: int = 4) -> bool:
         cmds.append(f"input motionevent {'DOWN' if i == 0 else 'MOVE'} {x} {y}")
         cmds.append(f"sleep {ms / 1000:.3f}")
     cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
-    with _input_lock:
+    with _gate():
         if _input_sink is not None:
             _input_sink("path", pts)
             _last_active_input_ts = time.time()
@@ -144,7 +174,7 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
     active input, so several passive taps from one set of frames all go out.
     `hold_ms` (features/mine_holds.py) holds the touch that long."""
     args = _tap_args(x, y, jitter, hold_ms)
-    with _input_lock:
+    with _gate():
         if _last_active_input_ts > float(since_ts) - float(settle_s):
             flight_recorder.note_input("passive_tap", args, "skipped")
             return "skipped"
@@ -158,3 +188,68 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
             return "failed"
     flight_recorder.note_input("passive_tap", args, "tapped")
     return "tapped"
+
+
+def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: float = 0.6,
+               jitter: int = 3, poll_s: float = 0.05) -> tuple:
+    """Press at (x, y) and keep the finger down until `stop()` is true,
+    another sender queues on the input gate (`input_wanted`) or `max_s`
+    passes; then lift. Passive like `passive_tap`: it goes out only if no
+    active input was sent since `since_ts - settle_s`, and it does not count
+    as active input. The gate is held for the whole hold, so nothing else
+    can touch the screen in between (a second touch would break the hold).
+
+    Returns (result, held_s, why): result "held" | "skipped" | "failed",
+    why "stop" | "input" | "max" (the reason the finger lifted)."""
+    tx = int(x) + random.randint(-int(jitter), int(jitter))
+    ty = int(y) + random.randint(-int(jitter), int(jitter))
+    args = ("hold", tx, ty, round(float(max_s), 2))
+    with _gate():
+        if _last_active_input_ts > float(since_ts) - float(settle_s):
+            flight_recorder.note_input("hold", args, "skipped")
+            return "skipped", 0.0, ""
+        start = time.time()
+        sink = _input_sink
+        try:
+            if sink is not None:
+                sink("hold_down", (tx, ty))
+            else:
+                adb("shell", "input", "motionevent", "DOWN", str(tx), str(ty))
+        except Exception:
+            flight_recorder.note_input("hold", args, "failed")
+            _lift(tx, ty, sink)
+            return "failed", 0.0, ""
+        why = "max"
+        try:
+            while time.time() - start < float(max_s):
+                if _waiters > 0:
+                    why = "input"
+                    break
+                try:
+                    if stop():
+                        why = "stop"
+                        break
+                except Exception:
+                    why = "stop"
+                    break
+                time.sleep(poll_s)
+        finally:
+            ok = _lift(tx, ty, sink)
+        held = time.time() - start
+    flight_recorder.note_input("hold", args + (round(held, 2), why), "held" if ok else "failed")
+    return ("held" if ok else "failed"), held, why
+
+
+def _lift(x, y, sink) -> bool:
+    """Lift the finger of hold_until (one retry: a finger left down would
+    block every other touch)."""
+    for _ in range(2):
+        try:
+            if sink is not None:
+                sink("hold_up", (x, y))
+            else:
+                adb("shell", "input", "motionevent", "UP", str(x), str(y))
+            return True
+        except Exception:
+            time.sleep(0.1)
+    return False

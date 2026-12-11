@@ -1,0 +1,382 @@
+# features/transmute_hold.py - slow-fire the Transmuter while Plenty auto-fires
+"""
+Owner 2026-12-11 (setting TRANSMUTE_HOLD): like the mine holds, but the
+background input fires the Transmuter Bomb in the bomb panel's slow fire mode
+while the game's own auto-fire runs Bomb of Plenty. If it works, variations of
+it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
+
+  long       hold Fire until anything else needs the screen: the finger stays
+             down (core.tapper.hold_until) until the action lock is taken, a
+             workflow waits for it, any other input is queued (a star tap),
+             the bot pauses, or TRANSMUTE_HOLD_MAX_S passes (then the screen
+             is checked again and the next hold starts);
+  pulse      one Fire tap every TRANSMUTE_HOLD_TAP_EVERY_MS;
+  alternate  one Fire tap, then a mine-field hold of TRANSMUTE_HOLD_MINE_MS,
+             once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
+
+Owner 2026-12-11: a single Fire tap fires one charge; held in slow mode Fire
+fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
+marking: Plenty from auto-fire, the Transmuter from the hold); held in rapid
+mode it fires hundreds per second - never hold outside slow mode.
+
+Rules, as for the mine holds:
+  - only while Bomb of Plenty is in the auto-fire slot and auto-fire runs
+    ("Stop" shown), the mine HUD is up, the floor is known (and at least
+    TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows, the bot is not paused, the
+    action lock is free and no workflow waits for it;
+  - the holds and taps are passive inputs: they go out only if no other input
+    was sent since the frame they were checked on, and never take the lock;
+  - every Fire input needs the frame to show the Transmuter selected (gold
+    frame) and the fire mode on slow. In Fire All mode two Fire taps would
+    fire every charge, and a hold in rapid mode fires hundreds per second,
+    so nothing is sent without both.
+
+Setup (select the Transmuter, cycle the fire mode to slow, open the panel if
+closed) changes the UI, so it takes the action lock, without waiting for it,
+at most every SETUP_RETRY_S. The bomb rotation sets Fire All again and
+selects other bombs; the next setup puts the Transmuter back.
+
+Measurement: features/resource_panel.py tags its rows with status() (e.g.
+"long:holding"); the five-minute summary logs holds, seconds held, taps and
+the Transmuter / Plenty counts read from the frames.
+"""
+import threading
+import time
+
+import cv2
+
+import config.app_state as state
+import config.settings as s
+from core.file_logger import bot_log
+
+SLOT = "transmute_hold_scr"
+MODES = ("long", "pulse", "alternate")
+FIRE = (658, 1413)                 # Fire / Fire All button (docs/AUTOPLAY.md bomb panel)
+MODE_BTN = (658, 1328)             # fire-mode button: Fire All / rapid / slow
+MODE_ROI = (590, 1290, 740, 1370)
+SLOW_TPL = "workflows/bomb_interface/mode/slow_mode_tpl.png"
+TRANSMUTER = (681, 1231)           # floors.AF_BOMBS["transmuter"]
+TRANSMUTER_TPL = "workflows/bomb_interface/transmute_bomb_tpl.png"
+BOMB_ROI = (100, 1080, 740, 1290)  # floors.BOMB_ROI
+TAP_MS = 100                       # one Fire tap
+# v2.2.62 patch notes: "Use Item / Fire Bomb must be pressed before holding
+# works" - the long variant taps Fire once before each hold.
+PRIME_TAP = True
+IDLE_S = 2.0
+SETTLE_S = 0.6
+SETUP_RETRY_S = 20.0
+SUMMARY_EVERY_S = 300.0
+
+_thread = None
+_stop_evt = threading.Event()
+_status = "off"
+
+
+class _Host:
+    def __init__(self):
+        self.reason = None        # last blocked reason (logged on change)
+        self.phase = "idle"
+        self.setup_ts = 0.0
+        self.holds = 0            # since the last summary
+        self.held_s = 0.0
+        self.taps = 0
+        self.mine_holds = 0
+        self.skipped = 0
+        self.yields = 0           # a hold lifted for another input / the lock
+        self.setups = 0
+        self.counts_first = {}    # bomb -> first count read in the window
+        self.counts_last = {}
+        self.summary_ts = time.time()
+
+
+def mode():
+    m = str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower()
+    return m if m in MODES else "off"
+
+
+def status():
+    """Short tag for logs and the resource panel log, e.g. "long:holding"."""
+    return _status
+
+
+def _set_status(host, phase):
+    global _status
+    host.phase = phase
+    m = mode()
+    _status = m if m == "off" else f"{m}:{phase}"
+
+
+def busy():
+    """Another feature has or wants the game, or a rainbow is showing."""
+    if getattr(state, "automation_paused", False):
+        return "paused"
+    lock = state.ingame_action_lock
+    if lock.locked():
+        return "action lock busy"
+    if getattr(state, "workflows_waiting", None):
+        return "a workflow waits for the lock"
+    try:
+        from features import catcher
+        if catcher.rainbow_lasting() > 0:
+            return "rainbow floor"
+    except Exception:
+        pass
+    return ""
+
+
+def blocked(floor=None):
+    """Why nothing may go out now ("" when it may), before any capture."""
+    if mode() == "off":
+        return "off"
+    if getattr(state, "emulator_restarting", False):
+        return "emulator restarting"
+    if not getattr(state, "game_running", False):
+        return "game not running"
+    if floor is None:
+        from features import detect_floor
+        floor = detect_floor.known_floor()
+    if floor is None:
+        return "floor unknown"
+    lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+    if lowest > 0 and int(floor) < lowest:
+        return f"floor {int(floor)} above TRANSMUTE_HOLD_MIN_FLOOR {lowest}"
+    return busy()
+
+
+def _found(gray, tpl, roi, thr):
+    from features import floors
+    return floors._found(gray, tpl, roi, thr)
+
+
+def read(img):
+    """What the frame shows: dict(on_mine, rainbow, plenty_auto, panel,
+    selected, slow, counts). Pure apart from template matching."""
+    from features import bomb_select, catcher, floors
+    out = {"on_mine": False, "rainbow": False, "plenty_auto": False, "panel": False,
+           "selected": False, "slow": False, "counts": {}}
+    if img is None:
+        return out
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    out["on_mine"] = bool(floors.on_mine(gray))
+    if not out["on_mine"]:
+        return out
+    out["rainbow"] = bool(catcher.rainbow_burst(img)[0])
+    out["plenty_auto"] = (_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"]
+                          and floors.slot_bomb(gray) == "plenty")
+    out["panel"] = bool(_found(gray, TRANSMUTER_TPL, BOMB_ROI, 0.8)["found"])
+    if out["panel"]:
+        out["selected"] = bool(bomb_select.selected_at(img, *TRANSMUTER)[0])
+        out["slow"] = bool(_found(gray, SLOW_TPL, MODE_ROI, 0.8)["found"])
+        for name in ("transmuter", "plenty"):
+            n = floors._bomb_count(img, name)
+            if n is not None:
+                out["counts"][name] = n
+    return out
+
+
+_YIELDS = ("action lock busy", "a workflow waits for the lock")
+
+
+def _note(host, reason, log):
+    """Log each change of reason (start, stop, what it waits for); giving
+    way to another feature is counted in the summary, not logged."""
+    if reason in _YIELDS or reason == host.reason:
+        return
+    if not reason:
+        log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
+    elif not (reason == "off" and host.reason is None):
+        log(f"[TRANSMUTE_HOLD] {'stopped' if host.reason == '' else 'waiting'}: {reason}")
+    host.reason = reason
+
+
+def _summary(host, now, log):
+    if now - host.summary_ts < SUMMARY_EVERY_S:
+        return
+    if host.holds or host.taps or host.mine_holds or host.setups or host.skipped:
+        spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
+                         for k in sorted(host.counts_first) if k in host.counts_last)
+        log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
+            f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
+            f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min"
+            + (f"; counts {spent}" if spent else ""))
+    host.holds = host.taps = host.mine_holds = host.skipped = host.yields = host.setups = 0
+    host.held_s = 0.0
+    host.counts_first, host.counts_last = {}, {}
+    host.summary_ts = now
+
+
+def _setup(view, screen, tap, sleep, log):
+    """Under the action lock (not waited for): open the panel, select the
+    Transmuter, cycle the fire mode to slow. Returns "ok" or why not."""
+    from features import bomb_select, floors
+    lock = state.ingame_action_lock
+    if busy() or not lock.acquire(blocking=False):
+        return "busy"
+    try:
+        img = screen()
+        view = read(img)
+        if not view["on_mine"]:
+            return "not on the mine"
+        if not view["plenty_auto"]:
+            return "Plenty not on auto-fire"
+        if not view["panel"]:
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            m = _found(gray, floors.BOMB_CLOSED, floors.BOMB_TOGGLE_ROI, 0.8)
+            if not m["found"]:
+                return "bomb panel not found"
+            tap(m["cx"], m["cy"], "bomb panel")
+            sleep(0.6)
+            view = read(img := screen())
+            if not view["panel"]:
+                return "bomb panel did not open"
+        if not view["selected"]:
+            tap(*TRANSMUTER, "transmuter slot")
+            sleep(0.5)
+            img = screen()
+            if not bomb_select.selected_at(img, *TRANSMUTER)[0]:
+                return "Transmuter not selected"
+            view = read(img)
+        for _ in range(3):
+            if view["slow"]:
+                break
+            tap(*MODE_BTN, "fire mode")
+            sleep(0.6)
+            view = read(screen())
+        if not view["slow"]:
+            return "slow fire mode not reached"
+        if not view["selected"]:
+            return "Transmuter not selected"
+        log("[TRANSMUTE_HOLD] setup: Transmuter selected, fire mode slow")
+        return "ok"
+    finally:
+        lock.release()
+
+
+def _default_io():
+    from core import tapper
+    from core.screen_cache import get_screen
+
+    def screen():
+        before = time.time()
+        img, _w, _h = get_screen(SLOT, max_age=0.0, force=True, color=True)
+        return img, before
+
+    def tap(x, y, name=None):          # active input (setup, under the action lock)
+        return tapper.tap(x, y, jitter=3, name=name)
+
+    def ptap(x, y, since, ms):         # passive tap / hold
+        return tapper.passive_tap(x, y, since, SETTLE_S, 3, hold_ms=ms)
+
+    def hold(x, y, since, stop, max_s):
+        return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
+
+    return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait}
+
+
+def step(host, io=None, log=None, now=None):
+    """One frame and one round of the current variant. Returns seconds to
+    wait. `io` (tests): screen() -> (img, ts), tap(x, y, name), ptap(x, y,
+    since, ms) -> "tapped"|"skipped"|"failed", hold(x, y, since, stop, max_s)
+    -> (result, held_s, why), sleep(s)."""
+    log = log or (lambda m: bot_log(m, "TXT"))
+    io = io or _default_io()
+    now = time.time() if now is None else now
+    _summary(host, now, log)
+    m = mode()
+    reason = blocked()
+    if reason:
+        _note(host, reason, log)
+        _set_status(host, "off" if m == "off" else "blocked")
+        return IDLE_S
+    img, ts = io["screen"]()
+    view = read(img)
+    for name, n in view["counts"].items():
+        host.counts_first.setdefault(name, n)
+        host.counts_last[name] = n
+    why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
+           else "rainbow floor" if view["rainbow"]
+           else "Bomb of Plenty not on auto-fire" if not view["plenty_auto"]
+           else "Transmuter empty" if view["counts"].get("transmuter") == 0 else "")
+    if why:
+        _note(host, why, log)
+        _set_status(host, "waiting")
+        return IDLE_S
+    if not (view["panel"] and view["selected"] and view["slow"]):
+        if now - host.setup_ts < SETUP_RETRY_S:
+            _set_status(host, "waiting")
+            return IDLE_S
+        host.setup_ts = now
+        _set_status(host, "setup")
+        result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log)
+        if result != "ok":
+            _note(host, f"setup: {result}", log)
+        else:
+            host.setups += 1
+        return 0.3
+    _note(host, "", log)
+    if m == "long":
+        _set_status(host, "holding")
+        max_s = float(getattr(s, "TRANSMUTE_HOLD_MAX_S", 20.0))
+        if PRIME_TAP:
+            if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
+                host.skipped += 1
+                return 0.3
+            host.taps += 1
+        result, held, lifted = io["hold"](FIRE[0], FIRE[1], ts,
+                                          lambda: bool(busy()) or mode() != "long", max_s)
+        if result == "held":
+            host.holds += 1
+            host.held_s += held
+            if lifted in ("input", "stop"):
+                host.yields += 1
+        else:
+            host.skipped += 1
+        return 0.05
+    if m == "pulse":
+        _set_status(host, "tapping")
+        if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) == "tapped":
+            host.taps += 1
+        else:
+            host.skipped += 1
+        return max(0.05, int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0 - TAP_MS / 1000.0)
+    # alternate: Fire tap, then a mine-field hold, once per cycle
+    _set_status(host, "alternating")
+    start = time.time()
+    if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
+        host.skipped += 1
+        return 0.3
+    host.taps += 1
+    if busy():
+        return 0.05
+    from features import mine_holds
+    mx, my = mine_holds.HOLDS[0]
+    mine_ms = int(getattr(s, "TRANSMUTE_HOLD_MINE_MS", 800))
+    if io["ptap"](mx, my, ts, mine_ms) == "tapped":
+        host.mine_holds += 1
+    else:
+        host.skipped += 1
+    cycle = int(getattr(s, "TRANSMUTE_HOLD_CYCLE_MS", 1500)) / 1000.0
+    return max(0.05, cycle - (time.time() - start))
+
+
+def _worker():
+    bot_log("[TRANSMUTE_HOLD] worker started", "TXT")
+    host = _Host()
+    _stop_evt.wait(5.0)
+    while not _stop_evt.is_set():
+        try:
+            wait = step(host)
+        except Exception as exc:
+            bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
+            wait = IDLE_S
+        _stop_evt.wait(wait)
+
+
+def start():
+    """Start the worker (idempotent); it idles while TRANSMUTE_HOLD is off."""
+    global _thread
+    if _thread is not None:
+        return
+    _stop_evt.clear()
+    _thread = threading.Thread(target=_worker, daemon=True, name="transmute-hold-worker")
+    _thread.start()

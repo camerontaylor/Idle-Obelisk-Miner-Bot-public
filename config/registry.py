@@ -91,12 +91,19 @@ _BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): 
                    'bomb_recharge_buff_tpl.png</code>, inert until it exists). "observe": detect, log and save '
                    'fixtures under <code>temp/buffzone/</code>, react to nothing. Saved changes apply at once.')
 
+_RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): reads the collected-resources panel '
+                        '(top right of the mine: gain, stock and icon per row) on the star stream frames and appends '
+                        'the rows to <code>temp/resource_panel.csv</code> (floor, auto-fire bomb and transmute-hold '
+                        'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
+                        '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
+
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("arbiter", "Arbiter", _ARBITER_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
     Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
+    Section("resource_panel", "Resource panel", _RESOURCE_PANEL_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -361,6 +368,31 @@ SETTINGS = (
             hint='mine holds: the resource bomb fires on the deep floors from this many charges '
                  '(down to half once firing), Mega / Infinity below',
             min=0, max=100000),
+    # Owner 2026-12-11: slow-fire the Transmuter (bomb panel fire mode "slow") while
+    # Bomb of Plenty runs on auto-fire, features/transmute_hold.py. An experiment:
+    # three variants, measured with the resource panel log.
+    Setting("TRANSMUTE_HOLD", "floors", "off", "choice",
+            hint='where the bomb policy picks either resource bomb (both stocked, not Grainbow hunting), '
+                 'Bomb of Plenty goes on auto-fire and the Transmuter is fired in the panel\'s slow mode: '
+                 'long = hold Fire until anything else needs the screen; pulse = tap Fire every '
+                 'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
+                 'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',
+            choices=("off", "long", "pulse", "alternate")),
+    Setting("TRANSMUTE_HOLD_MIN_FLOOR", "floors", 0, "int",
+            hint='transmute hold only from this floor on; 0 = any known floor',
+            min=0, max=1000),
+    Setting("TRANSMUTE_HOLD_MAX_S", "floors", 20.0, "float",
+            hint='long: lift and re-check the screen after this long even when nothing else wants it',
+            unit="s", min=1.0, max=600.0),
+    Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "floors", 1250, "int",
+            hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate',
+            unit="ms", min=200, max=60000),
+    Setting("TRANSMUTE_HOLD_CYCLE_MS", "floors", 1500, "int",
+            hint='alternate: total time of one Fire tap + mine-field hold cycle',
+            unit="ms", min=300, max=60000),
+    Setting("TRANSMUTE_HOLD_MINE_MS", "floors", 800, "int",
+            hint='alternate: length of the mine-field hold after each Fire tap',
+            unit="ms", min=100, max=5000),
     # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
     # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
     Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",
@@ -375,6 +407,14 @@ SETTINGS = (
                  'save buff column fixtures to temp/buffzone/, no reaction; off: nothing '
                  '(the star buff end watcher keeps its old 4 s cadence)',
             choices=("off", "observe", "act")),
+    # Resource income measurement (features/resource_panel.py, tools/resource_rates.py).
+    Setting("RESOURCE_PANEL_LOG", "resource_panel", "on", "choice",
+            hint='on (default): read the collected-resources panel on the star stream frames and log every '
+                 'readable row to temp/resource_panel.csv (about 2-4 ms per read); off: nothing',
+            choices=("off", "on")),
+    Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
+            hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
+            unit="s", min=0.5, max=60.0),
 )
 
 
@@ -394,7 +434,9 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE",
+    "EXP_BUFF_AUTOFIRE", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
@@ -413,6 +455,7 @@ QUICK = (
     ("SELL_SURPLUS", "Sell surplus ore"),
     ("CONTRACT_PLAN", "Contract plan"),
     ("MINE_HOLDS", "Mine holds"),
+    ("TRANSMUTE_HOLD", "Transmute hold"),
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
 

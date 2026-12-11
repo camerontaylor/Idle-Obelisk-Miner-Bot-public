@@ -1,0 +1,295 @@
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import config.app_state as state
+import config.settings as s
+from core import tapper
+from features import transmute_hold as th
+
+DATA = Path(__file__).parent / "data" / "transmute_hold"
+READY = {"on_mine": True, "rainbow": False, "plenty_auto": True, "panel": True,
+         "selected": True, "slow": True, "counts": {"transmuter": 900, "plenty": 800}}
+
+
+class _Env:
+    """Settings and state for a known floor with TRANSMUTE_HOLD set."""
+
+    def __init__(self, view=None, **over):
+        self.view = dict(READY, **(view or {}))
+        self.over = {"TRANSMUTE_HOLD": "long", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
+                     "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
+                     "TRANSMUTE_HOLD_MINE_MS": 800, **over}
+
+    def __enter__(self):
+        self.lock = threading.Lock()
+        self.patches = [mock.patch.object(s, k, v, create=True) for k, v in self.over.items()]
+        self.patches += [mock.patch.object(state, "automation_paused", False),
+                         mock.patch.object(state, "emulator_restarting", False, create=True),
+                         mock.patch.object(state, "game_running", True, create=True),
+                         mock.patch.object(state, "workflows_waiting", {}),
+                         mock.patch.object(state, "ingame_action_lock", self.lock),
+                         mock.patch("features.detect_floor.known_floor", return_value=70),
+                         mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
+                         mock.patch.object(th, "read", side_effect=lambda img: dict(self.view))]
+        for p in self.patches:
+            p.start()
+        return self
+
+    def __exit__(self, *exc):
+        for p in reversed(self.patches):
+            p.stop()
+
+
+class _IO:
+    def __init__(self, ptap="tapped", hold=("held", 3.0, "input")):
+        self.sent = []
+        self.ptap_result = ptap
+        self.hold_result = hold
+        self.io = {"screen": lambda: (np.zeros((4, 4, 3), np.uint8), 1.0),
+                   "tap": lambda x, y, name=None: self.sent.append(("tap", x, y)),
+                   "ptap": self._ptap, "hold": self._hold, "sleep": lambda _s: None}
+
+    def _ptap(self, x, y, since, ms):
+        self.sent.append(("ptap", x, y, ms))
+        return self.ptap_result
+
+    def _hold(self, x, y, since, stop, max_s):
+        self.sent.append(("hold", x, y, max_s))
+        return self.hold_result
+
+
+def _run(io=None, host=None, now=None):
+    io = io or _IO()
+    host = host or th._Host()
+    logs = []
+    wait = th.step(host, io=io.io, log=logs.append, now=now)
+    return wait, io.sent, logs, host
+
+
+class GateTest(unittest.TestCase):
+    def test_off_sends_nothing(self):
+        with _Env(TRANSMUTE_HOLD="off"):
+            wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertEqual(wait, th.IDLE_S)
+        self.assertEqual(th.status(), "off")
+
+    def test_needs_plenty_on_auto_fire(self):
+        with _Env(view={"plenty_auto": False}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("Bomb of Plenty not on auto-fire", logs[-1])
+
+    def test_gives_way_to_the_action_lock(self):
+        with _Env() as env:
+            env.lock.acquire()
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertEqual(logs, [])          # yields are counted, not logged
+
+    def test_min_floor(self):
+        with _Env(TRANSMUTE_HOLD_MIN_FLOOR=80):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("TRANSMUTE_HOLD_MIN_FLOOR", logs[-1])
+
+    def test_transmuter_empty_waits(self):
+        with _Env(view={"counts": {"transmuter": 0, "plenty": 500}}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("Transmuter empty", logs[-1])
+
+    def test_rainbow_frame_blocks(self):
+        with _Env(view={"rainbow": True}):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+
+
+class PolicyTest(unittest.TestCase):
+    """bomb_policy.transmute_hold_pick (owner 2026-12-11)."""
+
+    def pick(self, want, plenty=900, trans=800, on=True, hunting=False, exact=True, applied="transmuter"):
+        from features import bomb_policy as bp
+        return bp.transmute_hold_pick(want, {"plenty": plenty, "transmuter": trans}, on=on, hunting=hunting,
+                                      exact=exact, applied=applied)
+
+    def test_any_resource_bomb_becomes_plenty(self):
+        for want in ("early", "transmuter"):
+            got, reason = self.pick(want)
+            self.assertEqual(got, "plenty")
+            self.assertIn("transmute hold", reason)
+        self.assertEqual(self.pick("plenty"), ("plenty", ""))
+
+    def test_unchanged_when_off_or_not_a_resource_bomb(self):
+        self.assertEqual(self.pick("transmuter", on=False), ("transmuter", ""))
+        for want in ("exp", "veinmorph", "mega", "off", "pulse", None):
+            self.assertEqual(self.pick(want), (want, ""))
+
+    def test_either_stock_empty_or_unread_keeps_the_normal_rule(self):
+        self.assertEqual(self.pick("transmuter", plenty=0), ("transmuter", ""))
+        self.assertEqual(self.pick("early", trans=0), ("early", ""))
+        self.assertEqual(self.pick("early", trans=None), ("early", ""))
+
+    def test_grainbow_hunting_and_guessed_floors(self):
+        self.assertEqual(self.pick("transmuter", hunting=True), ("transmuter", ""))
+        self.assertEqual(self.pick("transmuter", exact=False), ("transmuter", ""))
+        self.assertEqual(self.pick("early", exact=False, applied="plenty")[0], "plenty")
+
+
+class VariantTest(unittest.TestCase):
+    def test_long_primes_then_holds_fire(self):
+        with _Env():
+            wait, sent, logs, host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS), ("hold", *th.FIRE, 20.0)])
+        self.assertEqual((host.holds, host.yields, host.taps), (1, 1, 1))
+        self.assertLess(wait, 0.5)
+        self.assertIn("firing the Transmuter", logs[0])
+        self.assertEqual(th.status(), "long:holding")
+
+    def test_pulse_taps_fire_on_the_interval(self):
+        with _Env(TRANSMUTE_HOLD="pulse", TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+            wait, sent, _logs, host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS)])
+        self.assertAlmostEqual(wait, 1.9)
+        self.assertEqual(host.taps, 1)
+
+    def test_alternate_fire_then_mine_hold(self):
+        from features import mine_holds
+        with _Env(TRANSMUTE_HOLD="alternate"):
+            wait, sent, _logs, host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS), ("ptap", *mine_holds.HOLDS[0], 800)])
+        self.assertEqual((host.taps, host.mine_holds), (1, 1))
+        self.assertLessEqual(wait, 1.5)
+
+    def test_skipped_tap_stops_the_round(self):
+        with _Env(TRANSMUTE_HOLD="alternate"):
+            _wait, sent, _logs, host = _run(io=_IO(ptap="skipped"))
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(host.skipped, 1)
+
+
+class SetupTest(unittest.TestCase):
+    def test_never_fires_outside_slow_mode(self):
+        # Fire All: two Fire taps would fire every charge. Setup runs instead.
+        with _Env(view={"slow": False}) as env:
+            env.view_after = None
+            _wait, sent, logs, host = _run()
+        self.assertNotIn(("ptap", *th.FIRE, th.TAP_MS), sent)
+        self.assertTrue(all(kind == "tap" for kind, *_ in sent))
+        self.assertIn(("tap", *th.MODE_BTN), sent)
+        self.assertIn("slow fire mode not reached", logs[-1])
+        self.assertFalse(state.ingame_action_lock.locked())
+
+    def test_each_round_rechecks_after_a_ready_round(self):
+        # Automator review 2026-12-11: the bomb rotation / grainbow_fire may
+        # select another bomb or set Fire All between rounds; every round
+        # re-reads the frame and sends no Fire input unless both still hold.
+        with _Env() as env, mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+            host = th._Host()
+            io = _IO()
+            th.step(host, io=io.io, log=lambda m: None, now=1000.0)
+            self.assertIn(("hold", *th.FIRE, 20.0), io.sent)
+            for change in ({"selected": False}, {"slow": False}):
+                env.view.update(READY, **change)
+                io.sent.clear()
+                host.setup_ts = 0.0
+                th.step(host, io=io.io, log=lambda m: None, now=2000.0)
+                self.assertFalse([e for e in io.sent if e[0] in ("ptap", "hold") and tuple(e[1:3]) == th.FIRE],
+                                 change)
+
+    def test_setup_selects_and_switches_to_slow(self):
+        with _Env(view={"selected": False, "slow": False}) as env:
+            io = _IO()
+            orig_tap = io.io["tap"]
+
+            def tap(x, y, name=None):
+                orig_tap(x, y, name)
+                if (x, y) == th.MODE_BTN:
+                    env.view["slow"] = True
+            io.io["tap"] = tap
+            with mock.patch("features.bomb_select.selected_at", side_effect=lambda img, x, y: (
+                    env.view.__setitem__("selected", True) or True, "")):
+                _wait, sent, logs, host = _run(io=io)
+        self.assertEqual(sent, [("tap", *th.TRANSMUTER), ("tap", *th.MODE_BTN)])
+        self.assertEqual(host.setups, 1)
+        self.assertIn("setup: Transmuter selected, fire mode slow", logs[-1])
+
+    def test_setup_is_rate_limited(self):
+        with _Env(view={"slow": False}):
+            host = th._Host()
+            _run(host=host, now=1000.0)
+            _wait, sent, _logs, _ = _run(host=host, now=1005.0)
+        self.assertEqual(sent, [])
+
+    def test_setup_skips_when_the_lock_is_taken(self):
+        with _Env(view={"slow": False}) as env:
+            with mock.patch.object(th, "busy", side_effect=["", "action lock busy"]):
+                _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+
+
+class ReadTest(unittest.TestCase):
+    """Live frames 2026-12-11 (saturn)."""
+
+    def test_transmuter_selected_in_fire_all(self):
+        v = th.read(cv2.imread(str(DATA / "transmuter_selected_fireall.png")))
+        self.assertTrue(v["on_mine"] and v["panel"] and v["selected"])
+        self.assertFalse(v["slow"])
+        self.assertFalse(v["plenty_auto"])           # the slot shows the Transmuter
+        self.assertEqual(v["counts"]["transmuter"], 2701)
+
+    def test_plenty_on_auto_fire(self):
+        v = th.read(cv2.imread(str(DATA / "plenty_auto_chain_selected.png")))
+        self.assertTrue(v["plenty_auto"])
+        self.assertFalse(v["selected"])              # the Chain bomb is selected
+        self.assertFalse(v["slow"])
+
+
+class HoldUntilTest(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        tapper.set_input_sink(lambda kind, args: self.events.append(kind))
+        self.addCleanup(tapper.set_input_sink, None)
+
+    def test_lifts_on_stop(self):
+        flag = {"n": 0}
+
+        def stop():
+            flag["n"] += 1
+            return flag["n"] > 2
+        result, held, why = tapper.hold_until(10, 10, time.time() + 10, stop, 5.0, poll_s=0.01)
+        self.assertEqual((result, why), ("held", "stop"))
+        self.assertEqual(self.events, ["hold_down", "hold_up"])
+
+    def test_lifts_at_max(self):
+        result, held, why = tapper.hold_until(10, 10, time.time() + 10, lambda: False, 0.05, poll_s=0.01)
+        self.assertEqual((result, why), ("held", "max"))
+        self.assertGreaterEqual(held, 0.05)
+
+    def test_lifts_when_another_input_queues(self):
+        done = []
+        t = threading.Thread(target=lambda: done.append(
+            tapper.hold_until(10, 10, time.time() + 10, lambda: False, 5.0, poll_s=0.01)))
+        t.start()
+        time.sleep(0.1)
+        tapper.passive_tap(20, 20, time.time() + 10)      # queues on the gate
+        t.join(2.0)
+        self.assertEqual(done[0][2], "input")
+        self.assertLess(done[0][1], 1.0)
+        self.assertEqual(self.events, ["hold_down", "hold_up", "passive_tap"])
+
+    def test_skipped_after_active_input(self):
+        with mock.patch.object(tapper, "_last_active_input_ts", time.time()):
+            result, _held, _why = tapper.hold_until(10, 10, time.time() - 5, lambda: False, 1.0)
+        self.assertEqual(result, "skipped")
+        self.assertEqual(self.events, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

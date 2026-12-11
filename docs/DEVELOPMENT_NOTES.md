@@ -86,6 +86,52 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Transmute hold (experiment, owner 2026-12-11)
+
+- Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
+  the same time in the bomb panel's **slow** fire mode, so both mark the
+  rocks. If it pays, variations replace plain Plenty or Transmuter auto-fire.
+- `TRANSMUTE_HOLD` (features/transmute_hold.py, live setting, Home card
+  "Transmute hold"): `long` holds Fire (658,1413) with one finger
+  (`core.tapper.hold_until`, `input motionevent DOWN` / `UP`) until anything
+  else wants the screen; every sender now counts as a waiter on the input
+  gate (`tapper.input_wanted`), so a star tap lifts the hold within one 50 ms
+  poll plus one ADB `UP`. Each hold is capped at `TRANSMUTE_HOLD_MAX_S` and
+  preceded by one Fire tap (v2.2.62: "Fire Bomb must be pressed before
+  holding works"). `pulse` taps Fire every `TRANSMUTE_HOLD_TAP_EVERY_MS`;
+  `alternate` taps Fire, then holds the mine field `TRANSMUTE_HOLD_MINE_MS`,
+  once per `TRANSMUTE_HOLD_CYCLE_MS` (the hard-floor variant; clicks pre-empt
+  bomb effects, so compare it with care).
+- Bomb choice (owner 2026-12-11, "whenever we would choose either resource
+  bomb (and the other isn't empty) we use this, with BoP in auto"): with
+  `TRANSMUTE_HOLD` on, `bomb_policy.transmute_hold_pick` turns a policy pick
+  of "early", Plenty or the Transmuter into Plenty on auto-fire, applied in
+  `floors.manage_autofire` after every other rule and before the 3x
+  Experience buff and the prestige's forced bomb. Not while Grainbow hunts or
+  may hunt (its own Transmuter rule), not when either stock is empty or
+  unread, and on a guessed floor only where Plenty is already applied. The
+  switch logs `[FLOORS] auto-fire: Bomb of Plenty (..., transmute hold: ...)`.
+  Exp-over-Transmuter (`early_or_exp`) still wins: it picks the Exp Bomb, not
+  a resource bomb. The worker waits while the Transmuter is empty.
+- Gates: Plenty in the auto-fire slot with "Stop" shown, mine HUD, known floor
+  >= `TRANSMUTE_HOLD_MIN_FLOOR`, no rainbow, not paused, action lock free and
+  no workflow waiting. A Fire input needs the frame to show the Transmuter
+  selected (gold frame) **and** the slow mode icon: in Fire All mode two Fire
+  taps would fire every charge. Setup (open the panel, select the Transmuter,
+  cycle the mode button (658,1328) to slow, at most 3 taps) takes the action
+  lock without waiting, at most every 20 s; the bomb rotation's Fire All
+  helper undoes it every 10 min and the next setup redoes it.
+- Logs `[TRANSMUTE_HOLD] ...`: start, each change of what it waits for, setup
+  results, and a 5-minute summary (holds and seconds held, Fire taps, mine
+  holds, skipped, gave way, setups, Transmuter / Plenty counts first -> last).
+- Fire rates (owner, 2026-12-11): a single Fire tap fires one charge; Fire
+  held in **slow** mode fires one per 1.25 s, the same as auto-fire (so a
+  long hold doubles the marking: Plenty from auto-fire, the Transmuter from
+  the hold, about 0.8 charges/s each); held in **rapid** mode it fires
+  hundreds per second. Hence the slow-mode check before every Fire input.
+  `pulse` defaults to 1250 ms to match. Selecting a bomb does not change the
+  auto-fire slot (bomb panel notes), so Plenty keeps firing.
+
 ### Upgrades and Craft
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
   The "Upgrade Pickaxe" row (All Worlds Upgrade) costs Demonite.
@@ -571,7 +617,7 @@ permanent features that cannot be had otherwise preferred over buying time
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
 - The floor-change banner shows the split: floor 7 Adamant 80% / Runite 20%, floor 8 50% / 50%, floor 9 Runite 80% / Citrine 20% (wiki rule confirmed). Floor Select shows each pair's two ores (ore + bar icon) between the odd and even floor buttons.
 - Plenty and Transmuter charge counts stop at a cap: 1029 at 18:56, 1061 per bomb by 20:55 (owner). Owner rule: start a farming target only with a large stockpile, about 1700 in total.
-- Mine HUD top right lists three ore counts (e.g. Runite-like 24123, 25023, 4512); not read by the bot.
+- Mine HUD top right lists the recently collected resources, one row each (ores, bars, veins, zodiac stars): `+gain` and the stock. Read since 2026-12-11 by `features/resource_panel.py`; what `+X` versus `+X/m` means is in [AUTOPLAY.md](AUTOPLAY.md), "Resource panel".
 - Owner (2026-12-03): the owner's 4th star (zodiac floor) is in World 2; star following reads only the World 1 tab. Later optimisation, not built: golden-rainbow farming with pause and the Transmuter's damage off so Transmuter + Plenty both apply; the inherited rainbow workflow also stops the main damage on hard floors (fix by tapping the resources).
 
 ### Event ores: taps, holds and drags (2026-12-04 17:45, saturn, paused bot, Fight page only; frames in saturn `~/scratch/obs/evtest/`)
