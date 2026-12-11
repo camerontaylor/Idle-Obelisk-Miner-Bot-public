@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Local settings: DEEP_HOLD_FLOOR 65, MINE_HOLDS off (21:05)
+
+- DEEP_HOLD_FLOOR 0 -> 65 (owner: triple contract upgrade resources); live at
+  21:05:16 "holding floor 65 (DEEP_HOLD_FLOOR) (was on 72)", Transmuter on.
+- MINE_HOLDS on -> off. Owner finding: bombs / drones take ~1.25x as long as
+  clicks to clear a floor, and clicks land first, so they take the bomb
+  effects away. The Grainbow run's centre holds stay (after its bombs). Turn
+  back on for happy-bot farming, to rush the early floors.
+
 ### DEEP_HOLD_FLOOR: hold floor 65 in the deep run; Jungle target off
 
 - Owner ~21:00: "we have delved to the end of W2. Now we need to target getting

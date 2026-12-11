@@ -75,6 +75,17 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### Clicks against bombs (owner observation 2026-12-11)
+
+- Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
+  to clear a floor, and clicks land before the bombs, so a floor cleared by
+  clicks loses the bomb effects (ore / bars, veins, Exp). Background mine holds
+  (MINE_HOLDS) are therefore off while bomb effects matter; the Grainbow run's
+  holds come after its bombs. Use clicks where effects don't matter (early
+  floors of happy-bot runs). A finer click strategy is open.
+- The pickup (hold) radius now clears the whole field with one hold
+  (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
+
 ### Upgrades and Craft
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
   The "Upgrade Pickaxe" row (All Worlds Upgrade) costs Demonite.
