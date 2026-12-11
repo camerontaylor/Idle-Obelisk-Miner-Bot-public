@@ -364,6 +364,11 @@ def run_server(host="0.0.0.0", port=6001, debug=False):
     else:
         raise RuntimeError(f"port {port} is already in use - another bot instance is probably "
                            f"running; not starting a second bot")
+    # Phase 2: the strategy store must exist before anything reads the mode;
+    # ensure_store migrates a phase 1 configuration once (old keys kept) and
+    # mirrors the policy switches into temp/workflow_auto.json.
+    from features.policy import strategy as _strategy
+    _strategy.ensure_store()
     start_state_pusher()
     start_bot_thread()
 

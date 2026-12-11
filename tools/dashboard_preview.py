@@ -90,6 +90,13 @@ def main():
     if local.exists():
         shutil.copy(local, scratch / "config" / "user_settings.json")
     config_api.BASE_DIR = scratch       # settings saves go to the scratch copy
+    # Phase 2: the strategy store reads and writes under the same scratch root,
+    # and the policy-switch mirror (temp/workflow_auto.json) stays there too.
+    from features.policy import strategy as strategy_store
+    from config import settings as settings_module
+    strategy_store.BASE_DIR = scratch
+    settings_module.TEMP_DIR = scratch / "temp"
+    (scratch / "temp").mkdir()
 
     webapp.build_state_dict = lambda: json.loads(json.dumps(state))
     webapp.app.config["TEMPLATES_AUTO_RELOAD"] = True

@@ -13,6 +13,7 @@ from flask import Flask
 
 import config.settings as s
 from config import registry
+import core.file_logger as core_log
 from web import config_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,9 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.logs = []
         for target, name, value in ((api, "BASE_DIR", root), (s, "FLOOR_PRIORITY", "stars"),
                                     (s, "STAR_MAX_FLOOR", 48), (s, "BOMB_EXCESS", 1050),
+                                    # A valid local choice must not decide the fixture
+                                    # assertion (review follow-up 5, CR F1).
+                                    (s, "STAR_PREFER_ZONE", "auto"),
                                     (s, "PRESTIGE_TARGET_LEVEL", 0), (s, "STAR_STREAM_MODE", "off"),
                                     (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
             patcher = patch.object(target, name, value, create=True)
@@ -93,6 +97,29 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual((s.FLOOR_PRIORITY, s.PRESTIGE_TARGET_LEVEL), ("stars", 0))
 
+    def test_a_full_settings_save_keeps_the_strategy_store(self):
+        self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars"},
+                                         "strategy": {"active": "farm", "overrides": {}}}),
+                             encoding="utf-8")
+        r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
+        # A posted strategy section is ignored, not written (follow-up 3, CR F5).
+        posted = self.client.post("/api/config/settings", json={
+            "floors": {"STAR_MAX_FLOOR": 50},
+            "strategy": {"active": "leveling", "overrides": {}}})
+        self.assertEqual(posted.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
+
+    def test_a_full_settings_save_with_an_unreadable_store_writes_nothing(self):
+        from features.policy import strategy
+        self.path.write_text("{not json", encoding="utf-8")
+        with patch.object(strategy, "_initialized_dir", str(Path(self.folder.name))):
+            r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        self.assertEqual(r.status_code, 500)
+        self.assertFalse(r.get_json()["ok"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
+
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
         self.post({"bombs": {"BOMB_EXCESS": 1500.0}})
         self.assertIs(type(s.BOMB_EXCESS), int)
@@ -106,22 +133,122 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(s.FLOOR_PRIORITY, "veinmorph")
 
     def test_live_endpoint_lists_the_quick_fields_with_the_values_in_use(self):
-        self.post({"floors": {"FLOOR_PRIORITY": "contracts"}})
         fields = self.client.get("/api/config/live").get_json()["fields"]
         self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
-        mode = fields[0]
-        self.assertEqual((mode["key"], mode["label"], mode["section"], mode["value"]),
-                         ("FLOOR_PRIORITY", "Floor mode", "floors", "contracts"))
-        self.assertIn("progression", mode["choices"])
-        level = next(f for f in fields if f["key"] == "PRESTIGE_TARGET_LEVEL")
-        self.assertEqual((level["kind"], level["min"], level["max"]), ("int", 0, 999))
+        zone = fields[0]
+        self.assertEqual((zone["key"], zone["label"], zone["section"], zone["value"]),
+                         ("STAR_PREFER_ZONE", "Star zone", "floors", "auto"))
+        self.assertIn("deepest", zone["choices"])
+        excess = next(f for f in fields if f["key"] == "BOMB_EXCESS")
+        self.assertEqual((excess["kind"], excess["min"], excess["max"]), ("int", 1, 100000))
         self.assertTrue(all(f["restart_required"] is False and f["hint"] for f in fields))
+        # Phase 2: the strategy-owned settings are retired from the Home card and the
+        # settings form, but stay saved and validated (the old keys, plan section 5).
+        retired = {key for key in ("FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
+                                   "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES", "BUY_ALL_PASSES",
+                                   "SELL_SURPLUS", "CONTRACT_PLAN", "PRESTIGE_TRANSMUTER")
+                   if registry.by_key(key).retired}
+        self.assertEqual(len(retired), 9)
+        self.assertFalse(retired & set(registry.QUICK_KEYS))
+        shown = {f["key"] for f in registry.schema()["floors"]["fields"]}
+        self.assertFalse(retired & shown)
 
     def test_full_document_route_still_replaces_the_file_without_applying(self):
         r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
         self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})
         self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "leveling"}})
         self.assertEqual(s.FLOOR_PRIORITY, "stars")
+
+
+class SettingsStrategyIsolationTest(unittest.TestCase):
+    """The settings endpoints never write the strategy section: the Strategy
+    card and /api/strategy/* (with _commit's confirmation) are the only way
+    (review follow-up 3, CR F5). A stored arming marker must not break them
+    (CR F7)."""
+
+    def setUp(self):
+        from features.policy import strategy
+        self.folder = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config/user_settings.json"
+        self.path.write_text(json.dumps({"strategy": {"active": "deep", "overrides": {}}}),
+                             encoding="utf-8")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        self.client = app.test_client()
+        self.logs = []
+        for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root),
+                                    (s, "STAR_MAX_FLOOR", 48)):
+            patcher = patch.object(target, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (patch.object(api, "_push_log", self.logs.append),
+                        patch.object(core_log, "bot_log",
+                                     lambda message, *a, **k: self.logs.append(message))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+        self.strategy = strategy
+
+    def saved(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def test_a_full_replace_cannot_arm_prestige(self):
+        from features import prestige_gate
+        r = self.client.post("/api/config/settings", json={
+            "floors": {"STAR_MAX_FLOOR": 50},
+            "strategy": {"active": "deep",
+                         "overrides": {"deep": {"prestige.armed_by_owner": True}}}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "deep", "overrides": {}})
+        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 50})
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+        self.assertTrue(any("strategy section in the request ignored" in m for m in self.logs),
+                        self.logs)
+
+    def test_a_patch_cannot_arm_prestige(self):
+        from features import prestige_gate
+        r = self.client.post("/api/config/settings/patch", json={
+            "strategy": {"overrides": {"deep": {"prestige.armed_by_owner": True}}}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["apply"], "none")
+        self.assertEqual(self.saved()["strategy"], {"active": "deep", "overrides": {}})
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+        self.assertTrue(any("strategy section in the request ignored" in m for m in self.logs),
+                        self.logs)
+
+    def test_a_patch_cannot_switch_or_disarm_the_stored_preset_either(self):
+        self.path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {
+            "farm": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
+        self.strategy._invalidate_store()
+        r = self.client.post("/api/config/settings/patch", json={
+            "strategy": {"active": "deep", "overrides": {}}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {
+            "farm": {"prestige.armed_by_owner": True}}})
+
+    def test_an_armed_store_does_not_break_settings_reads_or_patches(self):
+        self.path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {
+            "farm": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
+        self.strategy._invalidate_store()
+        self.assertEqual(self.client.get("/api/config/settings").status_code, 200)
+        r = self.client.post("/api/config/settings/patch", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["apply"], "live")
+        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 50})
+        self.assertEqual(self.saved()["strategy"]["overrides"]["farm"],
+                         {"prestige.armed_by_owner": True})
+
+    def test_the_arming_marker_must_be_a_boolean(self):
+        from config.validation import validate_settings
+        with self.assertRaises(ValueError):
+            validate_settings({"strategy": {"active": "deep", "overrides": {
+                "deep": {"prestige.armed_by_owner": "yes"}}}})
+        validate_settings({"strategy": {"active": "deep", "overrides": {
+            "deep": {"prestige.armed_by_owner": False}}}})
 
 
 class LiveKeysTest(unittest.TestCase):

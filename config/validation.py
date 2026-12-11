@@ -8,7 +8,7 @@ import copy
 import re
 from pathlib import PurePosixPath
 
-from config import registry
+from config import registry, strategies
 
 
 def _error(path, message):
@@ -162,7 +162,33 @@ def registry_rules(section):
     return {s.key: rule_for(s) for s in registry.for_section(section)}
 
 
+def _strategy_overrides(value, path):
+    """The strategy store's per-preset override maps (config/strategies.py).
+
+    The arming marker is a boolean, as in the store's own validation (review
+    follow-up 3, CR F7): without this a stored `prestige.armed_by_owner` made
+    every settings read and patch fail with "unknown strategy field". The
+    settings endpoints never write this section (CR F5), so this only has to
+    accept what the store writes and what a hand-edited file may hold."""
+    if not isinstance(value, dict):
+        _error(path, "expected object")
+    for preset, fields in value.items():
+        if preset not in strategies.PRESETS:
+            _error(f"{path}.{preset}", "unknown preset")
+        if not isinstance(fields, dict):
+            _error(f"{path}.{preset}", "expected object")
+        for key, item in fields.items():
+            if key == strategies.ARMED_KEY:
+                boolean(item, f"{path}.{preset}.{key}")
+                continue
+            try:
+                strategies.check_field(key, item)
+            except ValueError as exc:
+                _error(f"{path}.{preset}", str(exc))
+
+
 SETTINGS = {
+    "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,

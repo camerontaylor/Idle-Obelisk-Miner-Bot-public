@@ -2,9 +2,9 @@
 import warnings
 from pathlib import Path
 
-from config import registry
+from config import registry, strategies
 from config.validation import validate_settings
-from config.json_store import read_json
+from config.json_store import document_lock, read_json, atomic_write_json
 
 
 def migrate_founders_settings(overrides: dict) -> dict:
@@ -56,14 +56,31 @@ def validate_screenshot_settings(values: dict) -> dict:
     return result
 
 
+def _strategy_section(overrides: dict) -> dict:
+    """Clean the strategy store; unreadable values are dropped with a warning and
+    a broken section reads as deep with prestige never (plan section 2.2)."""
+    clean, problems = strategies.normalize_section(overrides)
+    for problem in problems:
+        warnings.warn(problem, RuntimeWarning)
+    return clean
+
+
 def normalize_user_settings(overrides: dict) -> dict:
-    """Migrate feature settings and remove obsolete Lootbug bonus selection settings."""
+    """Migrate feature settings and remove obsolete Lootbug bonus selection settings.
+
+    The strategy store is cleaned on its own (review follow-up 4, CR F5): a
+    null or broken `strategy` section must not cost the other sections (an
+    unreadable ADB override, for example) by failing the whole load. The
+    generic section check still applies to every other section."""
     if not isinstance(overrides, dict):
         raise ValueError("settings: expected object")
-    for section, values in overrides.items():
+    result = dict(overrides)
+    has_strategy = "strategy" in result
+    strategy_value = result.pop("strategy", None)
+    for section, values in result.items():
         if not isinstance(values, dict):
             raise ValueError(f"settings.{section}: expected object")
-    result = migrate_founders_settings(overrides)
+    result = migrate_founders_settings(result)
     if "detect_level" in result:
         level = dict(result["detect_level"])
         if "DETECT_LEVEL_ENABLED" in level:
@@ -98,7 +115,42 @@ def normalize_user_settings(overrides: dict) -> dict:
         startup = dict(result["startup_defaults"])
         startup.pop("lootbug_buy_bonus", None)
         result["startup_defaults"] = startup
+    if has_strategy:
+        result["strategy"] = _strategy_section(strategy_value)
     return validate_settings(result)
+
+
+def settings_path(base_dir: Path) -> Path:
+    return base_dir / "config" / "user_settings.json"
+
+
+def load_strategy_section(base_dir: Path):
+    """(section, warnings) from user_settings.json, or None when the file or the
+    strategy section is missing. Raises OSError/ValueError when the file itself
+    cannot be read (the caller then keeps a never-prestige strategy)."""
+    path = settings_path(base_dir)
+    if not path.exists():
+        return None
+    data = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError("settings: expected an object")
+    if "strategy" not in data:
+        return None
+    return strategies.normalize_section(data["strategy"])
+
+
+def save_strategy_section(base_dir: Path, section: dict) -> dict:
+    """Write the validated strategy section, leaving every other saved key in
+    place (the old mode settings stay for a rollback until phase 6)."""
+    path = settings_path(base_dir)
+    clean = strategies.validate_section(section)
+    with document_lock():
+        data = read_json(path) if path.exists() else {}
+        if not isinstance(data, dict):
+            raise ValueError("settings: expected an object")
+        data["strategy"] = clean
+        atomic_write_json(path, data)
+    return clean
 
 
 def load_user_settings(base_dir: Path) -> dict:

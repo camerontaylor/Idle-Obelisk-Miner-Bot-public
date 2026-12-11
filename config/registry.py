@@ -32,6 +32,8 @@ class Setting:
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
     quick: bool = False           # shown on the dashboard Home card "Run settings" (QUICK_KEYS below)
+    retired: bool = False         # phase 2: still saved and validated, but set on the Strategy card
+                                  # (the bot no longer reads it; phase 6 removes the key)
     attr: str = ""                # name in config.settings when it differs from `key`
                                   # (e.g. JSON "screenshot_visible" -> SCREENSHOT_VISIBLE_DEFAULT)
 
@@ -75,7 +77,9 @@ _STAR_STREAM_NOTE = ('<b>Star stream</b> (experiment, features/star_stream.py): 
                      '(compare with tools/shadow_compare.py); "on" replaces the Stars worker\'s 2 s bursts. '
                      'Rollback: "off". Settings require a bot restart.')
 
-_FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor. '
+_FLOORS_NOTE = ('<b>Floor priority</b> (owner 2026-12-05): who decides the floor. Since phase 2 the '
+                'floor mode and the prestige levels are fields of the Home <b>Strategy</b> card; the controls '
+                'here are retired (kept for a rollback). '
                 '<code>contracts</code>: park on a star floor only while the Auto-catch buff runs, otherwise '
                 'Contracts: Deep Delve (when switched on) jumps to the contract floor; '
                 '<code>stars</code>: always follow the star floors; '
@@ -199,7 +203,8 @@ SETTINGS = (
                  'delve_stars: Deep Delve contract jumps while Plenty / the Transmuter is in excess (workflow '
                  'Contracts: Deep Delve on), else follow star floors (STAR_PREFER_ZONE auto: the zone a waiting '
                  'target is short of)',
-            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot", "delve_stars")),
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot", "delve_stars"),
+            retired=True),
     # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
     # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
     # into a run. 160 (owner 2026-12-10, from the ore timing: ~49 min, through Crabrock on 53 and
@@ -207,14 +212,14 @@ SETTINGS = (
     Setting("PETS_PRESTIGE_LEVEL", "floors", 160, "int",
             hint='FLOOR_PRIORITY pets: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without a '
                  'level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL as in the other modes',
-            min=0, max=999),
+            min=0, max=999, retired=True),
     # Owner 2026-12-11, floor mode happybot: tools/happybot_model.py puts the most level-ups at
     # 100+ per minute at a prestige around 130-140 with the Exp Bomb on World 1 floors (~2.3-3.2
     # per minute against ~1.2 in pets runs); tuned per run from the prestige reviews.
     Setting("HAPPYBOT_PRESTIGE_LEVEL", "floors", 135, "int",
             hint='FLOOR_PRIORITY happybot: prestige at this level (no PRESTIGE_MAX_LEVEL buffer; 30 min without '
                  'a level-up still prestiges). 0: PRESTIGE_TARGET_LEVEL / PRESTIGE_MAX_LEVEL',
-            min=0, max=999),
+            min=0, max=999, retired=True),
     # A charge adds XP in proportion to the floor's own XP, so a short stock waits for deeper
     # floors and a surplus starts earlier (floor 30 ~ level 120 at ~9 min, 22 ~ level 100).
     # Owner 2026-12-11: a forgotten pause (61 min) cost a run; resume after this long.
@@ -234,13 +239,13 @@ SETTINGS = (
             hint='0: prestige by the XP-bar rule (auto_prestige rule "xp"). Otherwise prestige once this '
                  'level is reached (30 min without a level-up still prestiges). Pick it with '
                  'tools/prestige_target.py',
-            min=0, max=999),
+            min=0, max=999, retired=True),
     # Owner 2026-12-09 21:40: a buffer above the target, ended by the Exp Bomb running out.
     Setting("PRESTIGE_MAX_LEVEL", "floors", 0, "int",
             hint='0: off. Above PRESTIGE_TARGET_LEVEL: from the target up to this level the prestige waits '
                  'while the Exp Bomb has charges (prestige once it is out, under 60), and prestiges at this '
                  'level regardless, keeping a large stockpile for the next runs',
-            min=0, max=999),
+            min=0, max=999, retired=True),
     # Owner 2026-12-11: "Hold back a prestige" while a valuable buff runs (Elixir 3x
     # Experience, the star buffs) or the XP bar is past half way to the next level.
     Setting("PRESTIGE_HOLD_MAX_MIN", "floors", 8, "int",
@@ -261,7 +266,7 @@ SETTINGS = (
     Setting("CRAFT_BUY_UPGRADES", "floors", True, "bool",
             hint='on (default): "Craft All + Buy All" also opens the Upgrades page and buys (Buy All, or the '
                  'pickaxe while a target farms World 2). Off: it only crafts (owner 2026-12-08: off for a '
-                 'challenge run)'),
+                 'challenge run)', retired=True),
     # Owner 2026-12-09: Exp Gain (World 2 row, x(1 + 0.15 L) on all XP) first; 24 is the owner value.
     Setting("EXP_GAIN_TARGET", "floors", 0, "int",
             hint='0: off. Otherwise, from the first World 2 floor until the Experience Gain upgrade reaches '
@@ -273,13 +278,13 @@ SETTINGS = (
             hint='0: no limit. Otherwise Craft + Buy runs Buy All this many passes per run on World 2 floors '
                  '(after the Exp Gain gate), then buys only the pickaxe and Exp Gain. The HUD gold is read '
                  'around each Buy All (metrics gold_spent_buy_all)',
-            min=0, max=1000),
+            min=0, max=1000, retired=True),
     # Owner 2026-12-09: "Implement the sell surplus system" (features/econ.py).
     Setting("SELL_SURPLUS", "floors", False, "bool",
             hint='on: each Craft + Buy pass first sells (Sell page: lock all, unlock, Sell All) the World 2 '
                  'ores an earlier pass of this run already crafted; Sandcasium is kept until EXP_GAIN_TARGET '
                  'is reached and World 1 ores stay locked (contract bars). The prestige unlocks every row '
-                 'before its Sell All. Off: the game\'s row locks are left alone'),
+                 'before its Sell All. Off: the game\'s row locks are left alone', retired=True),
     # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
     Setting("CONTRACT_FLOOR_FOLLOW", "floors", True, "bool",
             hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
@@ -291,11 +296,11 @@ SETTINGS = (
                  'cheap damage, veins, Pickaxe Damage Per Contract, Base Game Speed, Rainbow Floor Multi and '
                  'Golden Floor), Exp Gain and Prestige Point Gain only as gates. fight: damage first (no '
                  'prestige rows beyond the gates), then the deep order. A respec stays manual',
-            choices=("prestige", "deep", "fight")),
+            choices=("prestige", "deep", "fight"), retired=True),
     Setting("PRESTIGE_TRANSMUTER", "floors", False, "bool",
             hint='on: the prestige puts the Transmuter on auto-fire right before prestiging and keeps it on '
                  'World 1 floors wherever the policy would pick Plenty / Transmuter or nothing (bars for the '
-                 'early contracts); the Veinmorpher and other rules still take the slot where they apply'),
+                 'early contracts); the Veinmorpher and other rules still take the slot where they apply', retired=True),
     # Owner 2026-12-09 21:50: no active "max depth" check for now.
     Setting("FLOOR_PANEL_READ", "floors", False, "bool",
             hint='on: the floor manager opens Floor Select every 1-2 min (until World 1 is cleared or the '
@@ -457,18 +462,10 @@ LIVE_KEYS = frozenset({
 # The targets, modes and priorities changed most often: (key, label), in the order of the
 # Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.
 QUICK = (
-    ("FLOOR_PRIORITY", "Floor mode"),
     ("STAR_PREFER_ZONE", "Star zone"),
-    ("PRESTIGE_TARGET_LEVEL", "Prestige at level"),
-    ("PRESTIGE_MAX_LEVEL", "Prestige at the latest"),
-    ("PETS_PRESTIGE_LEVEL", "Pets mode prestige"),
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("STAR_MAX_FLOOR", "Deepest star floor"),
-    ("BUY_ALL_PASSES", "Buy All passes"),
     ("BOMB_EXCESS", "Bomb excess count"),
-    ("CRAFT_BUY_UPGRADES", "Buy upgrades"),
-    ("SELL_SURPLUS", "Sell surplus ore"),
-    ("CONTRACT_PLAN", "Contract plan"),
     ("MINE_HOLDS", "Mine holds"),
     ("TRANSMUTE_HOLD", "Transmute hold"),
 )
@@ -555,10 +552,11 @@ def quick(settings_module):
 
 
 def schema():
-    """JSON-serialisable description for /api/config/schema and the dashboard form."""
+    """JSON-serialisable description for /api/config/schema and the dashboard form.
+    Retired settings (phase 2: set on the Strategy card) are not shown."""
     out = {}
     for section in SECTIONS:
-        fields = [field(s) for s in for_section(section.name)]
+        fields = [field(s) for s in for_section(section.name) if not s.retired]
         out[section.name] = {"label": section.label, "note": section.note,
                              "restart_required": any(f["restart_required"] for f in fields),
                              "fields": fields}

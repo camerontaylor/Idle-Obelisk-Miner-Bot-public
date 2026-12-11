@@ -6,6 +6,7 @@ locked by the owner (18:58), after Unlock All, after Lock All, after the
 World 2 quick jump; the Upgrades page at level 148 (Statue 14/97, Exp Gain
 level 0, no level box); the Contracts page with Ore Sell Price 5/12.
 """
+import dataclasses
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,7 @@ import cv2
 import config.settings as s
 from config import config_workflows as cw
 from features import econ, floors, workflows
+from features.policy import strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests/data"
@@ -141,6 +143,27 @@ class EconStateTest(unittest.TestCase):
         self.assertEqual(wf["interval_s"], 120)
         self.assertEqual(wf["steps"][0]["branches"][0]["steps"][0]["target"], "craft_and_buy")
 
+    def test_one_record_decides_the_limit_and_the_unlimited_flag(self):
+        """A preset switch between the two reads must not combine (CR F9):
+        the limit and the unlimited flag come from one Buy record."""
+        base = strategy.current()
+        calls = []
+
+        def record():
+            calls.append(1)
+            buy = dataclasses.replace(base.buy, buy_all_passes=3 if len(calls) == 1 else 0,
+                                      buy_all_unlimited=False)
+            return dataclasses.replace(base, buy=buy)
+
+        with mock.patch.object(strategy, "current", record):
+            floors._max_floor = 50
+            econ.note_buy_all()
+            econ.note_buy_all()
+            econ.note_buy_all()
+            self.assertTrue(econ.buy_all_spent())     # limit 3, from the first record
+        self.assertEqual(len(calls), 1)
+        econ.reset_after_prestige()
+
     def test_buy_all_passes_limit(self):
         # owner 2026-12-09 21:15: "Set the buy all to 2 passes" (World 2 passes only)
         with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True):
@@ -237,6 +260,28 @@ class AutofireOverrideTest(unittest.TestCase):
 
     def override(self, want, vein=False, farming=None, resource_bombs=True):
         return floors.econ_override(want, vein, farming, resource_bombs, self.log.append)
+
+    def test_one_record_decides_the_gate_its_log_and_the_transmuter(self):
+        """A preset switch inside one decision must not mix two records
+        (CR F4): the record read first also supplies the Transmuter."""
+        base = strategy.current()
+        calls = []
+        armed = dataclasses.replace(
+            base, buy=dataclasses.replace(base.buy, before_prestige=("transmuter",)))
+        plain = dataclasses.replace(
+            base, buy=dataclasses.replace(base.buy, before_prestige=()))
+
+        def record():
+            calls.append(1)
+            return armed if len(calls) == 1 else plain
+
+        with mock.patch.object(strategy, "current", record), \
+                mock.patch.object(econ, "exp_gain_ready", return_value=False), \
+                mock.patch.object(econ, "in_world2", return_value=False), \
+                mock.patch.object(floors, "_exp_held_logged", 0.0):
+            want = self.override("exp")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(want, "transmuter")
 
     def test_exp_held_until_exp_gain_target(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
@@ -602,9 +647,13 @@ class ContractPlanTest(unittest.TestCase):
         for name in ("exp_gain", "prestige_point_gain"):    # no E1/E2: gate levels only
             self.assertEqual({t for rows in fight for n, t in rows if n == name}, {"unlock"}, name)
 
-    def test_condition_follows_the_setting(self):
+    def test_condition_follows_the_strategy(self):
+        from features.policy import strategy as policy
+
+        def record(plan):
+            return policy.Strategy(buy=policy.Buy(contracts=plan))
         for value, deep, fight in (("prestige", False, False), ("deep", True, False), ("fight", False, True)):
-            with mock.patch.object(workflows.s, "CONTRACT_PLAN", value, create=True):
+            with mock.patch.object(policy, "current", lambda value=value: record(value)):
                 self.assertEqual(workflows._eval_condition({"kind": "contract_plan_deep"}, {}, True, "false"),
                                  (deep, False))
                 self.assertEqual(workflows._eval_condition({"kind": "contract_plan_fight"}, {}, True, "false"),
@@ -625,13 +674,14 @@ class ContractPlanTest(unittest.TestCase):
         self.assertEqual(len(ran), 3, ran)
         self.assertTrue(ran[2].startswith("deep plan D7+D8"), ran)
 
-    def test_setting_is_a_live_quick_choice(self):
+    def test_the_setting_is_retired_and_the_strategy_owns_the_plan(self):
         from config import registry, validation
         setting = registry.by_key("CONTRACT_PLAN")
         self.assertEqual((setting.section, setting.kind, setting.default, setting.choices),
                          ("floors", "choice", "prestige", ("prestige", "deep", "fight")))
         self.assertIn("CONTRACT_PLAN", registry.LIVE_KEYS)
-        self.assertIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
+        self.assertTrue(setting.retired)                       # phase 2: set on the Strategy card
+        self.assertNotIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
         self.assertEqual(s.CONTRACT_PLAN, "prestige")
         validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
         for bad in ("resources", "", 1, None):

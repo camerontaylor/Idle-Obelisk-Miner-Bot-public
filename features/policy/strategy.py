@@ -1,47 +1,106 @@
 # features/policy/strategy.py - one record answers every "which mode?" question
-"""Strategy adapter, phase 1 of the redesign (docs/ARCHITECTURE_PROPOSAL.md
-section 5, docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 4).
+"""The strategy record, phase 2 of the redesign
+(docs/ARCHITECTURE_PROPOSAL.md section 5,
+docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md sections 4 and 5).
 
-`current()` builds a frozen record from today's settings and workflow
-toggles on every call, so the live keys keep working and a settings change
-needs no restart. Nothing is cached. The record gives exactly the answers the
-old helpers gave; the parity grid in `tests/test_strategy_adapter.py` pins
-that.
+From phase 2 the strategy store is the source: the `strategy` section of
+`config/user_settings.json` names the active preset and the overrides saved on
+it (`config/strategies.py` holds the presets and the declared fields).
+`current()` builds the frozen record from that store on every call, so a
+dashboard change applies at once. Nothing is cached except the parsed store,
+keyed by the file's mtime and size.
+
+Two other entry points matter:
+
+* `ensure_store()` runs once at start (web.app.run_server, before the bot
+  thread). When the strategy section is missing it migrates the old settings
+  and `temp/workflow_auto.json` into the nearest preset and writes the
+  store. Anything unreadable gives `deep` with prestige never and a
+  `[STRATEGY] migration: ...` warning; the old keys stay in the file.
+* `sync_policy_switches()` mirrors the six policy switches
+  (`auto_prestige`, `contracts_delve`, `grainbow_fire`, `target_upgrade`,
+  `contracts_buy`, `exp_gain_rush`) into `temp/workflow_auto.json` and the
+  workflow runtime entries. The strategy decides them; the mirror exists so a
+  rollback to the phase 1 code sees the same on/off state. Triggered runs
+  keep today's behaviour in this phase (the two cases in plan section 5).
 
 Prestige safety (plan section 2.2 item 4): a missing, unreadable or unknown
-value means *never*. `auto_prestige` counts as on only when its runtime
-entry has `enabled is True`; a missing entry, a missing key or any exception
-while building the record reads as a never-prestige strategy.
+value means *never*. Only the migration (when `auto_prestige` was exactly
+`true` in workflow_auto.json), a preset whose own rule prestiges, the owner's
+Auto-Prestige switch, or a hand-edited arming marker (the same field the
+switch writes) may set a rule other than never. The gate stays fail-closed on
+any exception.
+
+Every store change goes through `_commit()`: it holds one lock across
+read-modify-write-mirror, compares the section's effective prestige rule
+before and after, and refuses a change that would take it from never to
+level/xp unless the request carries the owner's confirmation bound to the
+candidate it was shown (`expect`). The Auto-Prestige switch is itself that
+confirmation. A non-never `prestige.rule` is never accepted from the file: the
+switch records arming with the internal `prestige.armed_by_owner` marker
+(`config.strategies.ARMED_KEY`), which `normalize_section` accepts. A hand-
+edited or scripted document therefore *can* arm, through that marker or by
+selecting a prestiging preset as `active`: the store is the owner's file and
+the confirmation protects the dashboard path, as the docs state.
+`prestige.rule: "level"` with `at_level` 0 resolves to the XP rule, so an
+armed preset never prestiges at level 0 (decision C).
+
+A section this module cannot trust fails closed: an unreadable file, a
+non-object `overrides` map or an unknown `active` reads as deep with prestige
+never (an unknown name drops deep's own marker), and the conservative
+`Strategy()` record, not the deep preset's defaults, is what the bot and the
+card run on until a store can be read (section 2.2 item 4).
 
 Field names follow the design where they exist. Fields added beyond its
-sketch because a phase 1 call site needs them: `Prestige.source`,
-`Prestige.mode_level`, `Exp.rule`, `Exp.floor_estimate_ok`, `Exp.first`,
-`Chain.always_running`, `Buy.buy_all_unlimited` and
-`Buy.craft_buy_before_prestige`.
+sketch: `Prestige.source`, `Prestige.mode_level`, `Exp.rule`,
+`Exp.floor_estimate_ok`, `Exp.first`, `Chain.always_running`,
+`Buy.buy_all_unlimited`, `Buy.craft_buy_before_prestige` and the phase 2
+`Buy.exp_gain_rush` (the workflow's switch). `Buy.contracts` stays `off` while
+contract buying is off, as in phase 1; the store keeps the plan and its
+on/off separately.
 """
 from dataclasses import dataclass, fields, is_dataclass
+from pathlib import Path
+import threading
 
 import config.settings as s
+from config import strategies
+from config.user_overrides import load_strategy_section, save_strategy_section
 
-# The settings.FLOOR_PRIORITY choices (features/floors.FLOOR_PRIORITY_MODES).
-# Unknown values read as "contracts", like the old floors.floor_priority().
-FLOOR_MODE_CHOICES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot", "delve_stars")
+# The real floor modes (features/floors.FLOOR_PRIORITY_MODES), derived from the
+# stored field's list without the "setting" sentinel. Unknown values read as
+# "contracts", like the old floors.floor_priority().
+FLOOR_MODE_CHOICES = tuple(mode for mode in strategies.FLOOR_MODE_CHOICES if mode != "setting")
 DEFAULT_FLOOR_MODE = "contracts"
 
-# The activity names of the design (section 5) that phase 1 can derive.
+# The activity names of the design (section 5) that phase 2 derives.
 ACTIVITY_TARGET_FARM = "target_farm"
 ACTIVITY_RAINBOW = "rainbow"
 ACTIVITY_DELVE = "delve"
 
+# The six workflows whose Auto switch is a strategy control from phase 2.
+POLICY_SWITCHES = ("auto_prestige", "contracts_delve", "grainbow_fire",
+                   "target_upgrade", "contracts_buy", "exp_gain_rush")
+POLICY_FIELDS = {
+    "contracts_delve": "activities.delve",
+    "grainbow_fire": "activities.rainbow",
+    "target_upgrade": "activities.target_farm",
+    "contracts_buy": "buy.contracts_on",
+    "exp_gain_rush": "buy.exp_gain_rush",
+}
+
+# Store root override (tests and tools/dashboard_preview.py); None reads settings.
+BASE_DIR = None
+
 
 @dataclass(frozen=True)
 class Prestige:
-    """When this run prestiges (design section 7.6; phase 1 reads it only)."""
+    """When this run prestiges (design section 7.6; phase 2 derives it)."""
     rule: str = "never"          # never | level | xp
-    at_level: int = 0            # the rule's target: the floor mode's level or PRESTIGE_TARGET_LEVEL
-    latest_level: int = 0        # PRESTIGE_MAX_LEVEL buffer (0: none)
+    at_level: int = 0            # the rule's target: the preset's level
+    latest_level: int = 0        # the latest-level buffer (0: none)
     source: str = "never"        # where the level came from, for the log line
-    mode_level: int = 0          # only the floor mode's own level (0: the XP rules decide); detect_level reads it
+    mode_level: int = 0          # only the floor mode's own level (detect_level reads it)
 
 
 @dataclass(frozen=True)
@@ -64,19 +123,31 @@ class Chain:
 
 @dataclass(frozen=True)
 class Buy:
-    """What this run buys (design section 7.7; phase 1 only exposes it)."""
+    """What this run buys (design section 7.7).
+
+    Two fields can both mean "no limit", and they are not the same switch:
+    `buy_all_unlimited` is derived from the floor mode (pets and Happy-Bot
+    run Buy All through every pass), while `buy_all_passes` is the stored
+    preset limit that the other modes use; there 0 means no limit as well
+    (`econ.buy_all_spent`). Neither replaces the other.
+    """
     upgrades: bool = True
-    buy_all_unlimited: bool = False       # pets mode: no BUY_ALL_PASSES limit
-    craft_buy_before_prestige: bool = False   # pets mode: Buy All before the prestige
-    buy_all_passes: int = 0
-    contracts: str = "off"       # CONTRACT_PLAN, "off" while contracts_buy is off
+    buy_all_unlimited: bool = False       # derived: pets/happybot buy every pass
+    craft_buy_before_prestige: bool = False   # pets/happybot: Buy All before the prestige
+    buy_all_passes: int = 0      # stored limit; 0 = no limit
+    contracts: str = "off"       # the contract plan, "off" while contract buying is off
     sell_surplus: bool = False
     before_prestige: tuple = ()
+    exp_gain_rush: bool = False  # run the Exp Gain rush workflow
 
 
 @dataclass(frozen=True)
 class Strategy:
-    """The mode the bot is in, built from today's settings and toggles."""
+    """The mode the bot is in: the active preset with its overrides.
+
+    A `level` rule with `at_level` 0 resolves to `xp` (coordinator decision C):
+    the bot never prestiges at level 0.
+    """
     name: str = "deep"
     prestige: Prestige = Prestige()
     floor_mode: str = DEFAULT_FLOOR_MODE
@@ -100,6 +171,12 @@ def _plain(value):
     return value
 
 
+# ============ the phase 1 adapter, kept for the migration and its tests
+# ============
+# This is the phase 1 builder, unchanged in substance: it reads the old
+# settings and the workflow toggles. Phase 2 uses it only once, to migrate a
+# missing strategy store, and the parity grid uses it as the reference answer.
+
 def _int_setting(key, default=0):
     try:
         return max(0, int(getattr(s, key, default) or 0))
@@ -109,12 +186,9 @@ def _int_setting(key, default=0):
 
 def _level_setting(key):
     """(value, error) for a prestige level setting. A missing key or an
-    empty value reads 0, as the old `int(getattr(s, KEY, 0) or 0)` did. A
-    present value that does not parse gives (0, key); `_prestige_fields`
-    then makes the rule never instead of prestiging by XP, while the rest of
-    the record keeps today's values (review 2026-12-11). A valid 0 still
-    means the XP rule and a positive value the level rule. Negative values
-    are kept as the old code kept them."""
+    empty value reads 0. A present value that does not parse gives (0, key);
+    `_prestige_fields` then makes the rule never instead of prestiging by XP,
+    while the rest of the record keeps today's values."""
     if not hasattr(s, key):
         return 0, None
     raw = getattr(s, key)
@@ -150,6 +224,7 @@ def _workflow_enabled(workflows, name):
 
 
 def floor_mode():
+    """The old FLOOR_PRIORITY value (the `setting` sentinel resolves here)."""
     value = _str_setting("FLOOR_PRIORITY", DEFAULT_FLOOR_MODE)
     return value if value in FLOOR_MODE_CHOICES else DEFAULT_FLOOR_MODE
 
@@ -157,9 +232,7 @@ def floor_mode():
 def _prestige_fields(workflows, mode):
     """(rule, at_level, latest_level, source, mode_level). The level fields
     follow the logic of workflows._prestige_check_xp and
-    floors.mode_prestige_level and are independent of `rule`, so the check
-    can read its own levels even while the rule is never. `mode_level` is only
-    the floor mode's level (floors.mode_prestige_level)."""
+    floors.mode_prestige_level and are independent of `rule`."""
     target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL")
     latest, bad_latest = _level_setting("PRESTIGE_MAX_LEVEL")
     mode_level, bad_mode = 0, None
@@ -173,13 +246,9 @@ def _prestige_fields(workflows, mode):
     if mode_level:
         at, latest = mode_level, 0
     else:
-        # The old check fell back to the PRESTIGE_* levels and source when the
-        # floor mode's own level was 0 (and in every other mode).
         at, source = target, "PRESTIGE_TARGET_LEVEL"
     bad = bad_target or bad_latest or bad_mode
     if bad:
-        # A present but unparseable level made the old check raise, so no
-        # prestige happened. Keep that: never prestige and say why.
         return "never", at, latest, f"invalid {bad}", mode_level
     if not _workflow_enabled(workflows, "auto_prestige"):
         return "never", at, latest, source, mode_level
@@ -191,8 +260,7 @@ def _prestige_fields(workflows, mode):
 def _buy_fields(workflows, mode):
     pets = mode in ("pets", "happybot")
     # The old contract-plan condition compared str(CONTRACT_PLAN) as it is
-    # (features/workflows.py, _cond_contract_plan): no strip or lowercase, so
-    # phase 2 inherits the same case-sensitive semantics.
+    # (features/workflows.py, _cond_contract_plan): no strip or lowercase.
     try:
         contracts = str(getattr(s, "CONTRACT_PLAN", "prestige"))
     except Exception:
@@ -222,9 +290,12 @@ def _name(mode, prestige_rule, workflows):
     return "deep"
 
 
-def _build():
-    import config.app_state as state
-    workflows = getattr(state, "workflows", None) or {}
+def _build(workflows=None):
+    """The phase 1 record from the old settings and the given workflow map
+    (`state.workflows` when omitted)."""
+    if workflows is None:
+        import config.app_state as state
+        workflows = getattr(state, "workflows", None) or {}
     mode = floor_mode()
     rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode)
     activities = set()
@@ -248,6 +319,253 @@ def _build():
     )
 
 
+def legacy_snapshot(workflows=None):
+    """The phase 1 record (the migration reference; see `_build`)."""
+    return _build(workflows)
+
+
+# ============ the strategy store ============
+
+_store = {"key": None, "section": None}
+_fallback_section = None        # set by ensure_store when the file cannot be read
+_fallback_dir = None            # the root that fallback belongs to (CR F5)
+_warned = set()
+
+
+def _fallback_for_root():
+    """The in-memory fallback, only while it belongs to the root in use: a
+    start in another root must not inherit it (review follow-up 5, CR F5)."""
+    return _fallback_section if _fallback_dir == str(store_dir()) else None
+
+
+def _set_fallback(section=None):
+    """Remember the conservative fallback for the root in use."""
+    global _fallback_section, _fallback_dir
+    if section is None:
+        _fallback_section = _fallback_dir = None
+        return
+    _fallback_section = section
+    _fallback_dir = str(store_dir())
+
+
+def store_dir():
+    """The root holding config/user_settings.json."""
+    if BASE_DIR is not None:
+        return Path(BASE_DIR)
+    return Path(getattr(s, "BASE_DIR", Path(__file__).resolve().parents[2]))
+
+
+def _warn(message):
+    """`[STRATEGY] ...` to bot.log, once per distinct message; never raises."""
+    if message in _warned:
+        return
+    _warned.add(message)
+    try:
+        from core.file_logger import bot_log
+        bot_log(message, "TXT")
+    except Exception:
+        pass
+
+
+def _invalidate_store():
+    _store["key"] = None
+    _store["section"] = None
+
+
+def _read_store():
+    """The clean strategy section, or None when the file or the section is
+    missing. Raises OSError/ValueError when the file cannot be read; callers
+    treat that as prestige never."""
+    base = store_dir()
+    path = base / "config" / "user_settings.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    if _store["key"] == key:
+        return _store["section"]
+    loaded = load_strategy_section(base)
+    if loaded is None:
+        section, problems = None, []
+    else:
+        section, problems = loaded
+    _store["key"], _store["section"] = key, section
+    for problem in problems:
+        _warn(f"[STRATEGY] store: {problem}")
+    return section
+
+
+def _flat_for(record):
+    """One record's values keyed like the store fields."""
+    contracts = record.buy.contracts
+    return {
+        "prestige.rule": record.prestige.rule,
+        "prestige.at_level": record.prestige.at_level,
+        "prestige.mode_level": record.prestige.mode_level,
+        "prestige.latest_level": record.prestige.latest_level,
+        "floor_mode": record.floor_mode,
+        "activities.target_farm": ACTIVITY_TARGET_FARM in record.activities,
+        "activities.rainbow": ACTIVITY_RAINBOW in record.activities,
+        "activities.delve": ACTIVITY_DELVE in record.activities,
+        "buy.upgrades": record.buy.upgrades,
+        "buy.buy_all_passes": record.buy.buy_all_passes,
+        "buy.contracts": contracts if contracts in strategies.CONTRACT_PLANS else "prestige",
+        "buy.contracts_on": contracts != "off",
+        "buy.sell_surplus": record.buy.sell_surplus,
+        "buy.prestige_transmuter": "transmuter" in record.buy.before_prestige,
+        "buy.exp_gain_rush": record.buy.exp_gain_rush,
+    }
+
+
+def _fallback_store_section():
+    """The section whose record is the conservative no-store fallback the
+    scheduler runs on: `Strategy()` with every field that differs from the
+    deep preset written as an override. The card shows this same record
+    instead of the deep preset's defaults, which would turn Deep Delve on
+    (review follow-up 4, CR F8). `_record()` of this section equals
+    `Strategy()` except for the informational prestige source, which `_record`
+    derives and the store does not hold; a test asserts the rest."""
+    flat = _flat_for(Strategy())
+    base = strategies.preset("deep")
+    overrides = {key: value for key, value in flat.items()
+                 if key != "prestige.rule" and value != base[key]}
+    return {"active": "deep", "overrides": {"deep": overrides} if overrides else {}}
+
+
+def _store_section():
+    """The section the dashboard shows: the saved one, else the in-memory
+    fallback (the same record the bot runs on), else the conservative deep."""
+    try:
+        section = _read_store()
+    except Exception as exc:
+        _warn(f"[STRATEGY] store unreadable: {type(exc).__name__}: {exc}; using prestige never")
+        section = None
+    if section is not None:
+        return section
+    if store_initialized():
+        # The bot runs on this record; the card shows it too.
+        return dict(_fallback_for_root() or _fallback_store_section())
+    return dict(strategies.EMPTY_SECTION)
+
+
+def store_available():
+    """Whether a real store section can be read right now."""
+    try:
+        return _read_store() is not None
+    except Exception:
+        return False
+
+
+def store_unavailable():
+    """True while the bot runs on the conservative no-store fallback: the card
+    then shows that same record with a note (review follow-up 4, CR F8)."""
+    return store_initialized() and not store_available()
+
+
+def _safe_int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _floor_mode_from(value):
+    """Resolve the `setting` sentinel and unknown values."""
+    if value == "setting":
+        return floor_mode()
+    return value if value in FLOOR_MODE_CHOICES else DEFAULT_FLOOR_MODE
+
+
+def _prestige_source(floor, mode_level):
+    """Where the effective level came from: the floor mode's own level when it
+    supplied one, else the generic prestige level (phase 1's rule)."""
+    if floor == "happybot" and mode_level != 0:
+        return "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
+    if floor == "pets" and mode_level != 0:
+        return "PETS_PRESTIGE_LEVEL, floor mode pets"
+    return "PRESTIGE_TARGET_LEVEL"
+
+
+def _record(section):
+    """Build the frozen record from a validated-ish section. Any unexpected
+    value degrades to the safe choice instead of raising.
+
+    Fail closed on a malformed structure (review follow-up 4, CR F6): a
+    top-level `overrides` or an active-preset map that is not an object gives
+    rule never, never the preset's own default rule. A section whose `active`
+    is not a known preset falls back to deep *unarmed* (CR F7): deep's own
+    overrides stay (they still describe the mode), but the marker and the rule
+    do not carry over from an unknown intent."""
+    raw = section if isinstance(section, dict) else {}
+    malformed = not isinstance(section, dict)
+    name = raw.get("active")
+    fallback = name not in strategies.PRESETS
+    if fallback:
+        name = "deep"
+    overrides = raw.get("overrides")
+    if overrides is None:
+        overrides = {}
+    elif not isinstance(overrides, dict):
+        malformed = True
+        overrides = {}
+    fields = overrides.get(name)
+    if fields is None:
+        fields = {}
+    elif not isinstance(fields, dict):
+        malformed = True
+        fields = {}
+    fields = dict(fields)
+    if fallback:
+        fields.pop(strategies.ARMED_KEY, None)
+        fields["prestige.rule"] = "never"
+    flat = strategies.resolve(name, fields)
+    floor = _floor_mode_from(flat.get("floor_mode"))
+    rule = flat.get("prestige.rule")
+    if rule not in strategies.PRESTIGE_RULES or malformed:
+        rule = "never"
+    at_level = _safe_int(flat.get("prestige.at_level"), 0)
+    if rule == "level" and at_level <= 0:
+        rule = "xp"      # the phase 1 adapter's answer for a 0 level; never a prestige at 0
+    latest_level = _safe_int(flat.get("prestige.latest_level"), 0)
+    # The floor mode's own level: the watcher (detect_level) reads only this.
+    # A generic target level never becomes a pets/Happy-Bot watcher threshold
+    # (review follow-up 4, CR F2).
+    mode_level = _safe_int(flat.get("prestige.mode_level"), 0)
+    if floor not in ("pets", "happybot"):
+        mode_level = 0
+    activities = frozenset(
+        activity for key, activity in (("activities.target_farm", ACTIVITY_TARGET_FARM),
+                                       ("activities.rainbow", ACTIVITY_RAINBOW),
+                                       ("activities.delve", ACTIVITY_DELVE)) if flat.get(key) is True)
+    plan = flat.get("buy.contracts")
+    if plan not in strategies.CONTRACT_PLANS:
+        plan = "prestige"
+    contracts_on = flat.get("buy.contracts_on") is True
+    pets = floor in ("pets", "happybot")
+    upgrades = flat.get("buy.upgrades") is True
+    return Strategy(
+        name=name,
+        prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level,
+                          source=_prestige_source(floor, mode_level),
+                          mode_level=mode_level),
+        floor_mode=floor,
+        activities=activities,
+        bombs=Bombs(exp=Exp(rule="tiers_happybot" if floor == "happybot" else "exp_gain_gate",
+                            floor_estimate_ok=floor == "happybot",
+                            first=rule != "never")),
+        chain=Chain(always_running=not upgrades),
+        buy=Buy(upgrades=upgrades,
+                buy_all_unlimited=pets,
+                craft_buy_before_prestige=pets,
+                buy_all_passes=_safe_int(flat.get("buy.buy_all_passes"), 0),
+                contracts=plan if contracts_on else "off",
+                sell_surplus=flat.get("buy.sell_surplus") is True,
+                before_prestige=("transmuter",) if flat.get("buy.prestige_transmuter") is True else (),
+                exp_gain_rush=flat.get("buy.exp_gain_rush") is True),
+    )
+
+
 _last_record = None
 
 
@@ -266,13 +584,650 @@ def _log_change(record):
 
 
 def current():
-    """The strategy record for this moment. Cheap; built on every call so
-    LIVE_KEYS and dashboard toggles apply at once. Fails closed: any error
-    while reading the settings or the runtime state gives a never-prestige
-    record instead of raising."""
+    """The strategy record for this moment. Cheap; the parsed store is cached
+    by the file's identity, inode change time, mtime and size, so dashboard
+    changes and an in-place or replacing edit apply at once. Fails
+    closed: any error gives a never-prestige record instead of raising.
+
+    Before the store exists (tests, tools that never called `ensure_store`)
+    the phase 1 adapter answers, so a dev host and the pre-migration bot keep
+    today's behaviour. Once `ensure_store` ran, a corrupt file yields the
+    migration fallback (deep, prestige never), never the old toggles."""
     try:
-        record = _build()
+        section = _read_store()
+        if section is not None:
+            record = _record(section)
+        elif _fallback_for_root() is not None:
+            record = _record(_fallback_for_root())
+        elif store_initialized():
+            # ensure_store ran and the store is gone or unreadable: fail
+            # closed to deep/never, never back to the legacy adapter.
+            record = Strategy()
+        else:
+            record = _build()
     except Exception:
         record = Strategy()
     _log_change(record)
     return record
+
+
+# ============ migration ============
+
+def _contract_plan():
+    """The saved CONTRACT_PLAN as a stored plan (unknown values behave like
+    the prestige else branch, which is what the old condition did)."""
+    raw = getattr(s, "CONTRACT_PLAN", "prestige")
+    raw = raw if isinstance(raw, str) else str(raw)
+    return raw if raw in strategies.CONTRACT_PLANS else "prestige"
+
+
+def _switch_map(saved):
+    """The six policy switches as the runtime would hold them: workflow_auto.json
+    with each workflow's enabled_default for a missing entry. `auto_prestige`
+    counts as on only when the file says exactly `true` (plan section 2.2)."""
+    from config import config_workflows as cfg
+    out = {}
+    for slug in POLICY_SWITCHES:
+        wf = cfg.WORKFLOWS.get(slug) or {}
+        if slug == "auto_prestige":
+            out[slug] = {"enabled": saved.get(slug) is True}
+        else:
+            out[slug] = {"enabled": bool(saved.get(slug, wf.get("enabled_default", False)))}
+    return out
+
+
+def _legacy_level(key):
+    """(value, ok) for a legacy prestige level in the migration. Unreadable,
+    and negative values too, read as unknown: the candidate must pass
+    validate_section(), so one bad old key cannot block the whole migration
+    (review follow-up 5, CR F13). A negative value is dropped with a migration
+    warning, never clamped to a level nobody configured."""
+    value, bad = _level_setting(key)
+    if not bad and value < 0:
+        _warn(f"[STRATEGY] migration: {key} {value} ignored "
+              f"(a prestige level cannot be negative)")
+        return 0, key
+    return value, bad
+
+
+def _seeded_overrides():
+    """The per-preset overrides the old shared keys imply, so switching to a
+    preset after the migration behaves like today's mode did (plan section 5
+    task 3: `PETS_PRESTIGE_LEVEL` 163 becomes an override on pets).
+
+    A legacy level of 0 is a real value when it differs from the preset
+    (review follow-up 4, CR F15): it becomes an explicit override instead of
+    reading as absent. An unreadable value seeds nothing.
+
+    The floor modes keep phase 1's two levels apart (CR F2): the mode's own
+    level is `prestige.mode_level` (0 when the old key was 0), and
+    `prestige.at_level` is that level when it is positive, else the generic
+    target. So `PETS_PRESTIGE_LEVEL` 0 with `PRESTIGE_TARGET_LEVEL` 160 gives
+    at_level 160 with mode_level 0: the level rule fires from the target, the
+    watcher stays silent."""
+    target, bad_target = _legacy_level("PRESTIGE_TARGET_LEVEL")
+    top, bad_top = _legacy_level("PRESTIGE_MAX_LEVEL")
+    out = {}
+    prestige_base = strategies.preset("prestige")
+    fields = {}
+    if not bad_target and target != prestige_base["prestige.at_level"]:
+        fields["prestige.at_level"] = target
+    if not bad_top and top != prestige_base["prestige.latest_level"]:
+        fields["prestige.latest_level"] = top
+    if fields:
+        out["prestige"] = fields
+    for name, key in (("pets", "PETS_PRESTIGE_LEVEL"), ("happybot", "HAPPYBOT_PRESTIGE_LEVEL")):
+        level, bad = _legacy_level(key)
+        if bad:
+            continue
+        at_level = level if level else (0 if bad_target else target)
+        latest = 0 if level else (0 if bad_top else top)
+        base = strategies.preset(name)
+        entry = {}
+        if level != base["prestige.mode_level"]:
+            entry["prestige.mode_level"] = level
+        if at_level != base["prestige.at_level"]:
+            entry["prestige.at_level"] = at_level
+        if latest != base["prestige.latest_level"]:
+            entry["prestige.latest_level"] = latest
+        if entry:
+            out[name] = entry
+    return out
+
+
+def migration_section(workflows):
+    """The store a phase 1 configuration migrates to: the phase 1 record's
+    nearest preset, plus one override per field that differs from it, plus the
+    other presets' old level keys (_seeded_overrides)."""
+    legacy = _build(workflows)
+    name = legacy.name if legacy.name in strategies.PRESETS else "deep"
+    base = strategies.preset(name)
+
+    def level(field, value):
+        """The derived level, or the preset's own when the legacy one is
+        negative: the candidate must validate, and one bad old key must not
+        block the rest of the migration (review follow-up 5, CR F13)."""
+        if value < 0:
+            _warn(f"[STRATEGY] migration: {field} {value} ignored "
+                  f"(a prestige level cannot be negative)")
+            return base[field]
+        return value
+
+    derived = {
+        "prestige.rule": legacy.prestige.rule,
+        "prestige.at_level": level("prestige.at_level", legacy.prestige.at_level),
+        "prestige.mode_level": level("prestige.mode_level", legacy.prestige.mode_level),
+        "prestige.latest_level": level("prestige.latest_level", legacy.prestige.latest_level),
+        "floor_mode": legacy.floor_mode,
+        "activities.target_farm": ACTIVITY_TARGET_FARM in legacy.activities,
+        "activities.rainbow": ACTIVITY_RAINBOW in legacy.activities,
+        "activities.delve": ACTIVITY_DELVE in legacy.activities,
+        "buy.upgrades": legacy.buy.upgrades,
+        "buy.buy_all_passes": legacy.buy.buy_all_passes,
+        "buy.contracts": legacy.buy.contracts if legacy.buy.contracts in strategies.CONTRACT_PLANS
+        else _contract_plan(),
+        "buy.contracts_on": legacy.buy.contracts != "off",
+        "buy.sell_surplus": legacy.buy.sell_surplus,
+        "buy.prestige_transmuter": "transmuter" in legacy.buy.before_prestige,
+        "buy.exp_gain_rush": _workflow_enabled(workflows, "exp_gain_rush"),
+    }
+    active = {}
+    for key, value in derived.items():
+        base_value = base[key]
+        if key == "prestige.rule":
+            # A file cannot hold a non-never rule (only the owner's switch can
+            # arm it), so carry the derived arming as the marker instead.
+            if value == base_value:
+                pass
+            elif value == "never":
+                active[key] = "never"
+            else:
+                active[strategies.ARMED_KEY] = True
+            continue
+        if key == "floor_mode" and base_value == "setting":
+            base_value = _floor_mode_from("setting")
+        if value != base_value:
+            active[key] = value
+    overrides = {preset_name: dict(fields) for preset_name, fields in _seeded_overrides().items()}
+    # The active preset's derived fields win over a seeded value with the same key.
+    overrides.setdefault(name, {}).update(active)
+    overrides = {preset_name: fields for preset_name, fields in overrides.items() if fields}
+    return {"active": name, "overrides": overrides}
+
+
+def _saved_auto_raw():
+    from features import workflows
+    return workflows.saved_auto_raw()
+
+
+def ensure_store(base_dir=None):
+    """Once at start: migrate the strategy store when its section is missing,
+    then mirror the policy switches. Never raises; returns the section.
+
+    A file that cannot be read is left untouched (a corrupt user_settings.json
+    must not be replaced with only a strategy section); the in-memory fallback
+    is deep with prestige never, so this start cannot prestige."""
+    global BASE_DIR, _initialized_dir
+    if base_dir is not None:
+        BASE_DIR = Path(base_dir)
+    if _fallback_dir is not None and _fallback_dir != str(store_dir()):
+        # Another root's fallback is not this root's answer (CR F5).
+        _set_fallback(None)
+    _invalidate_store()
+    try:
+        section = _read_store()
+    except Exception as exc:
+        _warn(f"[STRATEGY] migration: cannot read config/user_settings.json "
+              f"({type(exc).__name__}: {exc}); using deep with prestige never")
+        _set_fallback(_fallback_store_section())
+        section = None
+    if section is None and _fallback_for_root() is None:
+        try:
+            saved = _saved_auto_raw()
+            if not isinstance(saved, dict):
+                saved = {}
+            candidate = migration_section(_switch_map(saved))
+            wrote = {}
+
+            def migrate(_fresh):
+                # Another writer may have created the section between the read
+                # above and this commit; only a store that is still absent is
+                # migrated, and a section that appeared is kept (review
+                # follow-up 5, CR F16). `_commit` holds the lock and reads the
+                # store again, so this second read sees the same state.
+                if load_strategy_section(store_dir()) is not None:
+                    wrote["kept"] = True
+                    return None
+                wrote["migrated"] = True
+                return dict(candidate)
+
+            # The migration carries over the owner's own configuration, so it
+            # is not an owner action and needs no confirmation; it goes
+            # through the same commit path for the lock and the mirror.
+            section = _commit(migrate, confirm=True)["section"]
+            _set_fallback(None)
+            if wrote.get("kept"):
+                _warn("[STRATEGY] migration: a strategy section appeared during "
+                      "start; kept it")
+            else:
+                overrides = section["overrides"].get(section["active"], {})
+                detail = ", ".join(f"{key}={value!r}"
+                                   for key, value in sorted(overrides.items())) or "none"
+                _warn(f"[STRATEGY] migration: active {section['active']} "
+                      f"(prestige {_record(section).prestige.rule}), overrides: {detail} "
+                      f"(from the old settings and temp/workflow_auto.json)")
+        except Exception as exc:
+            _warn(f"[STRATEGY] migration: {type(exc).__name__}: {exc}; "
+                  f"using deep with prestige never")
+            _set_fallback(_fallback_store_section())
+            section = None
+    # From here on a missing store means deep with prestige never, not the
+    # phase 1 adapter (review follow-up 2, CR F3).
+    _initialized_dir = str(store_dir())
+    in_fallback = section is None
+    if section is None:
+        section = dict(_fallback_for_root() or _fallback_store_section())
+    try:
+        # In the fallback the runtime entries follow the conservative record in
+        # memory, but the saved switches are left alone (CR F9): a failed start
+        # must not rewrite temp/workflow_auto.json.
+        sync_policy_switches(_record(section), persist=not in_fallback)
+    except Exception as exc:
+        _warn(f"[STRATEGY] could not mirror the policy switches: {type(exc).__name__}: {exc}")
+    return section
+
+
+# ============ policy switches as views ============
+
+def policy_switch_state(record=None):
+    """{slug: enabled} for the six switches the strategy owns."""
+    record = record or current()
+    return {
+        "auto_prestige": record.prestige.rule in ("level", "xp"),
+        "contracts_delve": ACTIVITY_DELVE in record.activities,
+        "grainbow_fire": ACTIVITY_RAINBOW in record.activities,
+        "target_upgrade": ACTIVITY_TARGET_FARM in record.activities,
+        "contracts_buy": record.buy.contracts != "off",
+        "exp_gain_rush": record.buy.exp_gain_rush,
+    }
+
+
+def policy_switch_enabled(slug):
+    """Scheduling answer for one policy workflow. Fail closed: an unknown slug
+    or an unreadable strategy means off."""
+    if slug not in POLICY_SWITCHES:
+        return False
+    return bool(policy_switch_state().get(slug))
+
+
+def sync_policy_switches(record=None, persist=True):
+    """Mirror the six switches into temp/workflow_auto.json and the runtime
+    entries (the strategy is the source; the mirror keeps a rollback honest).
+
+    `persist=False` updates only the in-memory runtime entries: the no-store
+    fallback must not rewrite the saved switches (review follow-up 4, CR F9)."""
+    from features import workflows
+    states = policy_switch_state(record)
+    for slug in POLICY_SWITCHES:
+        workflows.apply_policy_switch(slug, states[slug], persist=persist)
+
+
+def _override(section, key, value, base):
+    """Return a section with `key` overridden on the active preset; an override
+    equal to the preset's own value is removed, and empty maps are dropped."""
+    name = section["active"]
+    overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
+    fields = overrides.setdefault(name, {})
+    if value == base:
+        fields.pop(key, None)
+    else:
+        fields[key] = value
+    if not fields:
+        overrides.pop(name, None)
+    return {"active": name, "overrides": overrides}
+
+
+def _save(section):
+    saved = save_strategy_section(store_dir(), section)
+    _invalidate_store()
+    return saved
+
+
+def _log_owner(section, message):
+    try:
+        from core.file_logger import bot_log
+        bot_log(f"[STRATEGY] owner: {section['active']} {message} (dashboard)")
+    except Exception:
+        pass
+
+
+# ============ the one commit path ============
+
+class StalePreset(ValueError):
+    """The card showed a different preset than the one now active: the edit is
+    refused rather than landing on another preset (the dashboard reloads)."""
+
+# Every store mutation (preset switch, field save, reset, the Auto-Prestige
+# toggle and the migration) goes through _commit. It holds this lock across
+# read-modify-write-mirror, so two dashboard tabs cannot lose each other's
+# change, and it is the one place that decides whether a change would arm
+# prestige (review follow-up 2, Muse B1/B2, CR F2/F6/F7).
+_LOCK = threading.RLock()
+_initialized_dir = None
+
+
+def store_initialized():
+    """True once ensure_store ran for the directory in use (the bot process).
+    A missing store then means deep with prestige never, never the legacy
+    adapter; before that (tests, tools) the adapter still answers."""
+    return _initialized_dir is not None and _initialized_dir == str(store_dir())
+
+
+def _fresh_section():
+    """The stored section read now, deep/never when the file or the section is
+    missing. Raises when the file cannot be read: a mutation must not replace
+    a file it cannot parse."""
+    loaded = load_strategy_section(store_dir())
+    if loaded is None:
+        return dict(strategies.EMPTY_SECTION)
+    return loaded[0]
+
+
+def _copy_section(section):
+    return {"active": section["active"],
+            "overrides": {name: dict(fields)
+                          for name, fields in (section.get("overrides") or {}).items()}}
+
+
+def _arming_candidate(section):
+    """What a confirmed change would arm: the preset, its effective rule and
+    the level the owner was shown."""
+    record = _record(section)
+    return {"preset": section["active"], "rule": record.prestige.rule,
+            "at_level": record.prestige.at_level}
+
+
+def _expect_mismatch(expect, candidate):
+    """True when the confirmation does not name the candidate it was shown."""
+    if not isinstance(expect, dict):
+        return False
+    return any(expect.get(key) != value for key, value in candidate.items())
+
+
+def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=None):
+    """The one place the strategy store changes.
+
+    Under the store lock: read the section again, check the edit is made on
+    the preset the card showed, apply `mutate` to a copy, compare the
+    effective prestige rule before and after, and refuse an arming change
+    (never before, level/xp after) unless `confirm is True`. A confirmation is
+    bound to what the owner was shown: `expect` is the candidate from the 409,
+    and when the recomputed candidate differs the call asks again instead of
+    writing (review follow-up 4, CR F4). Then validate, write atomically,
+    invalidate the cache, mirror the policy switches (a mirror failure is
+    logged, the write stands) and log the owner action, all before releasing
+    the lock.
+
+    Returns {"needs_confirm": True, "preset", "rule", "at_level"} when the
+    change needs the owner's confirmation, else {"section", "payload"}.
+    """
+    with _LOCK:
+        section = _fresh_section()
+        if preset is not None and section.get("active") != preset:
+            raise StalePreset(
+                f"strategy: the active preset is {section['active']!r}, not {preset!r}; "
+                f"reload the card and repeat the change")
+        before = _record(section)
+        changed = mutate(_copy_section(section))
+        if changed is not None:
+            section = changed
+        section = strategies.validate_section(section)
+        after = _record(section)
+        candidate = _arming_candidate(section)
+        arming = before.prestige.rule == "never" and after.prestige.rule in ("level", "xp")
+        stale = isinstance(expect, dict) and _expect_mismatch(expect, candidate)
+        # The confirmation is checked on its own, not only for an arming
+        # change: an armed-to-armed edit must still match what the owner saw
+        # (review follow-up 5, CR F8). No `expect` means an unbound call (the
+        # Auto-Prestige switch, scripts), which is unchanged.
+        if (arming and confirm is not True) or stale:
+            if stale:
+                _warn("[STRATEGY] the store changed since the owner was shown "
+                      f"{candidate['preset']} {candidate['rule']} at "
+                      f"{candidate['at_level']}; asking again")
+            return {"needs_confirm": True, **candidate}
+        saved = save_strategy_section(store_dir(), section)
+        _invalidate_store()
+        if owner_action:
+            message = owner_action(saved) if callable(owner_action) else owner_action
+            if message:
+                _log_owner(saved, message)
+        try:
+            sync_policy_switches(_record(saved))
+        except Exception as exc:
+            # The store is committed; a mirror problem must not report the
+            # switch as failed (review follow-up 4, CR F10).
+            _warn(f"[STRATEGY] could not mirror the policy switches: "
+                  f"{type(exc).__name__}: {exc}")
+        return {"section": saved, "payload": payload(saved)}
+
+
+def _effective(name, overrides):
+    """One preset's effective rule and level, with its own overrides and the
+    armed marker applied; the card confirms a switch with these, not the
+    preset's base values."""
+    try:
+        flat = strategies.resolve(name, overrides)
+        rule = flat.get("prestige.rule")
+        rule = rule if rule in strategies.PRESTIGE_RULES else "never"
+        at_level = _safe_int(flat.get("prestige.at_level"), 0)
+        if rule == "level" and at_level <= 0:
+            rule = "xp"
+        return rule, at_level
+    except Exception:
+        return "never", 0
+
+
+# ============ policy switches as views ============
+
+def toggle_policy_switch(slug):
+    """The dashboard's Auto switch for a policy workflow: write the strategy
+    field, then mirror it. The Auto-Prestige switch follows coordinator
+    decision C and is itself the owner's explicit arming, so it commits with
+    confirm=True; every other switch cannot change the prestige rule.
+
+    While the store is unavailable the bot runs on the fallback record, which
+    is not what a save would start from: toggling would write the deep preset's
+    defaults and change the other five switches, so the switch is refused
+    instead (review follow-up 5, CR F12). `toggle_wf` logs the refusal and
+    reports the state that is still shown."""
+    if slug not in POLICY_SWITCHES:
+        raise KeyError(slug)
+    if store_unavailable():
+        raise RuntimeError(
+            "the strategy store is unavailable (config/user_settings.json cannot be read); "
+            f"fix the file and restart before using the Auto switches ({slug} unchanged)")
+    state = {}
+
+    def mutate(section):
+        name = section["active"]
+        new = not policy_switch_state(_record(section))[slug]
+        state["new"] = new
+        if slug != "auto_prestige":
+            key = POLICY_FIELDS[slug]
+            state["rule"] = None
+            return _override(section, key, new, strategies.preset(name)[key])
+        overrides = {p: dict(f) for p, f in (section.get("overrides") or {}).items()}
+        fields = overrides.setdefault(name, {})
+        if new:
+            # Arming: drop a stored "never" and, on a never preset, record the
+            # owner's intent with the marker (a file cannot carry a rule).
+            fields.pop("prestige.rule", None)
+            if strategies.preset(name)["prestige.rule"] == "never":
+                fields[strategies.ARMED_KEY] = True
+        else:
+            fields.pop(strategies.ARMED_KEY, None)
+            if strategies.preset(name)["prestige.rule"] != "never":
+                fields["prestige.rule"] = "never"
+            else:
+                fields.pop("prestige.rule", None)
+        if fields:
+            overrides[name] = fields
+        else:
+            overrides.pop(name, None)
+        state["rule"] = _record({"active": name, "overrides": overrides}).prestige.rule
+        return {"active": name, "overrides": overrides}
+
+    def action(saved):
+        if slug == "auto_prestige":
+            return f"prestige {state.get('rule')}"
+        key = POLICY_FIELDS[slug]
+        return f"{key} {'on' if state.get('new') else 'off'}"
+
+    result = _commit(mutate, confirm=(slug == "auto_prestige"), owner_action=action)
+    if result.get("needs_confirm"):
+        raise RuntimeError("the Auto-Prestige switch must confirm its own arming")
+    return bool(state.get("new"))
+
+
+# ============ dashboard store actions ============
+
+def payload(section=None):
+    """Everything the Strategy card renders: presets (with their effective
+    rule, overrides included), active, effective prestige, and the active
+    preset's fields with their preset values.
+
+    When the bot runs on the conservative no-store fallback the card shows
+    that same record and `store_unavailable: true` (review follow-up 4,
+    CR F8), so the two never disagree."""
+    unavailable = False
+    if section is None:
+        unavailable = store_unavailable()
+        section = _fallback_store_section() if unavailable else _store_section()
+    name = section["active"]
+    overrides = (section.get("overrides") or {}).get(name, {})
+    base = strategies.preset(name)
+    flat = strategies.resolve(name, overrides)
+    record = _record(section)
+    fields_out = []
+    for field in strategies.FIELDS:
+        if not field.editable:
+            continue
+        value = flat[field.key]
+        fields_out.append({**field.field_dict(), "value": value, "preset_value": base[field.key],
+                           "changed": value != base[field.key]})
+    presets = []
+    for preset_name in strategies.PRESET_NAMES:
+        rule, at_level = _effective(preset_name,
+                                    (section.get("overrides") or {}).get(preset_name, {}))
+        presets.append({**strategies.preset_meta(preset_name),
+                        "rule": rule, "at_level": at_level, "prestiges": rule != "never"})
+    return {
+        "active": name,
+        "presets": presets,
+        "prestige": {"rule": record.prestige.rule, "at_level": record.prestige.at_level,
+                     "latest_level": record.prestige.latest_level, "source": record.prestige.source},
+        "floor_mode": record.floor_mode,
+        # Derived from the floor mode; shown beside buy.buy_all_passes so the
+        # stored limit and the pets/happybot "every pass" are not confused.
+        "buy_all_unlimited": record.buy.buy_all_unlimited,
+        "fields": fields_out,
+        "changed": any(f["changed"] for f in fields_out),
+        "store_unavailable": unavailable,
+    }
+
+
+def set_active(name, *, confirm=False, expect=None):
+    """Switch the active preset. The card asks first when the switch would
+    arm prestige (the API answers 409 needs_confirm); the effective rule of
+    the target, overrides included, is what counts."""
+    if name not in strategies.PRESETS:
+        raise ValueError(f"strategy.active: expected one of {', '.join(strategies.PRESET_NAMES)}")
+    state = {}
+
+    def mutate(section):
+        state["changed"] = section["active"] != name
+        if not state["changed"]:
+            return None
+        section["active"] = name
+        return section
+
+    def action(saved):
+        return (f"active {name} (prestige {_record(saved).prestige.rule})"
+                if state.get("changed") else None)
+
+    result = _commit(mutate, confirm=confirm, owner_action=action, expect=expect)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def set_field(key, value, *, preset=None, confirm=False, expect=None):
+    """Save one override on the active preset and mirror the switches. The
+    prestige rule is not accepted here (the Auto-Prestige switch owns it), and
+    `preset` is the one the card was showing: an edit on a preset that is no
+    longer active is rejected inside the lock."""
+    field = strategies.FIELD_BY_KEY.get(key)
+    if field is None:
+        raise ValueError(f"{key}: unknown strategy field")
+    if not field.editable:
+        raise ValueError(f"{key}: set it with the Auto-Prestige switch")
+    value = strategies.check_field(key, value)
+
+    def mutate(section):
+        name = section["active"]
+        return _override(section, key, value, strategies.preset(name)[key])
+
+    result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
+                     owner_action=f"{key} {value!r}")
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def reset_field(key, *, preset=None, confirm=False, expect=None):
+    """Drop one override, revealing the preset's own value. The prestige rule
+    is refused: only the Auto-Prestige switch may arm or disarm it."""
+    if key == "prestige.rule":
+        raise ValueError("prestige.rule: reset it with the Auto-Prestige switch")
+    if key not in strategies.FIELD_BY_KEY or key == strategies.ARMED_KEY:
+        raise ValueError(f"{key}: unknown strategy field")
+    state = {}
+
+    def mutate(section):
+        name = section["active"]
+        overrides = {p: dict(f) for p, f in (section.get("overrides") or {}).items()}
+        fields = overrides.get(name, {})
+        state["changed"] = key in fields
+        if not state["changed"]:
+            return None
+        fields.pop(key)
+        if fields:
+            overrides[name] = fields
+        else:
+            overrides.pop(name, None)
+        return {"active": name, "overrides": overrides}
+
+    def action(saved):
+        return f"{key} reset" if state.get("changed") else None
+
+    result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
+                     owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def reset_all(*, preset=None, confirm=False, expect=None):
+    """Drop every override of the active preset. On a preset whose own rule
+    prestiges, this can arm prestige, so it takes the same confirmation."""
+    state = {}
+
+    def mutate(section):
+        name = section["active"]
+        overrides = {p: dict(f) for p, f in (section.get("overrides") or {}).items()}
+        state["changed"] = bool(overrides.pop(name, None))
+        if not state["changed"]:
+            return None
+        return {"active": name, "overrides": overrides}
+
+    def action(saved):
+        return "all changes reset" if state.get("changed") else None
+
+    result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
+                     owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]

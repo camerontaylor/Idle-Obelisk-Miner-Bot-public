@@ -8,6 +8,7 @@ from unittest.mock import patch
 from flask import Flask
 
 import config.settings as s
+from features.policy import strategy as policy
 from web import config_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,7 @@ class FloorPriorityApiTest(unittest.TestCase):
             app = Flask(__name__)
             app.register_blueprint(api.config_bp)
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"), \
+                    patch.object(policy, "BASE_DIR", root), \
                     patch.object(s, "FLOOR_PRIORITY", "stars", create=True):
                 client = app.test_client()
                 got = client.get("/api/floor_priority").get_json()
@@ -36,11 +38,34 @@ class FloorPriorityApiTest(unittest.TestCase):
                 self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "contracts")
                 self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
                 self.assertEqual(saved["bombs"]["BOMB_EXCESS"], 1050)
+                # Phase 2: the store carries the floor mode; the old key stays in
+                # sync for a rollback (plan section 5, coordinator decision A).
+                self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "contracts")
                 self.assertEqual(client.get("/api/floor_priority").get_json()["mode"], "contracts")
                 before = path.read_text(encoding="utf-8")
                 self.assertEqual(client.post("/api/floor_priority", json={"mode": "nope"}).status_code, 400)
                 self.assertEqual(s.FLOOR_PRIORITY, "contracts")
                 self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+    def test_a_stale_field_edit_answers_409_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            path = root / "config/user_settings.json"
+            path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {}}}),
+                            encoding="utf-8")
+            app = Flask(__name__)
+            app.register_blueprint(api.config_bp)
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"), \
+                    patch.object(policy, "BASE_DIR", root):
+                client = app.test_client()
+                r = client.post("/api/strategy/field",
+                                json={"key": "floor_mode", "value": "stars", "preset": "deep"})
+                self.assertEqual(r.status_code, 409)                     # reload, do not land
+                self.assertTrue(r.get_json()["stale"])
+                self.assertFalse(r.get_json()["ok"])
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["strategy"],
+                                 {"active": "farm", "overrides": {}})
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import copy
 import contextlib
 import json
 import os
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -21,11 +22,26 @@ import numpy as np
 import config.app_state as state
 import config.config_workflows as cfg_wf
 import config.settings as s
+from config import strategies
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
 from features.policy import strategy
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
+
+# The strategy adapter answers from the legacy settings only while no store
+# exists; keep a developer's config/user_settings.json out of these answers.
+_store_root = tempfile.TemporaryDirectory(prefix="prestige-safety-")
+_store_patch = mock.patch.object(strategy, "BASE_DIR", _store_root.name)
+
+
+def setUpModule():
+    _store_patch.start()
+
+
+def tearDownModule():
+    _store_patch.stop()
+    _store_root.cleanup()
 
 IMG = np.zeros((1600, 900, 3), dtype=np.uint8)
 HIT = {"found": True, "score": 1.0, "cx": 300, "cy": 500, "angle": 0, "rotations_tried": 1}
@@ -259,6 +275,169 @@ class StrategyAdapterTests(unittest.TestCase):
                     self.assertNotEqual(record.prestige.rule, "never")
                 else:
                     self.assertEqual(record.prestige.rule, "never")
+
+
+class StoreMigrationSafetyTests(unittest.TestCase):
+    """Phase 2 prestige safety (plan section 2.3, cases 10 to 12)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="strategy-migration-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.data = json.loads(DATA.read_text(encoding="utf-8"))
+        self.warnings = []
+        self.mirrors = []
+        for p in (mock.patch.object(strategy, "BASE_DIR", self.root),
+                  mock.patch.object(strategy, "_fallback_section", None),
+                  mock.patch.object(strategy, "_warn", self.warnings.append),
+                  mock.patch.object(strategy, "_log_change", lambda record: None),
+                  mock.patch.object(workflows, "saved_auto_raw",
+                                    lambda: self.data["workflows"]),
+                  mock.patch.object(workflows, "apply_policy_switch",
+                                    lambda slug, enabled, log=True, persist=True:
+                                    self.mirrors.append(slug))):
+            p.start()
+            self.addCleanup(p.stop)
+        for section in ("floors", "arbiter"):
+            for key, value in (self.data.get(section) or {}).items():
+                p = mock.patch.object(s, key, value, create=True)
+                p.start()
+                self.addCleanup(p.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def write(self, doc):
+        self.path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
+
+    def test_10_the_live_fixture_migrates_to_deep_with_a_never_rule(self):
+        before = dict(self.data["floors"])
+        self.write({"floors": before})
+        strategy.ensure_store()
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
+        self.assertEqual(record.floor_mode, "veinmorph")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["floors"], before)          # the old keys stay in place
+        self.assertEqual(saved["strategy"]["active"], "deep")
+        self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
+                        self.warnings)
+        # The migration mirrors all six switches, and with persist on (CR F6).
+        self.assertEqual(set(self.mirrors), set(strategy.POLICY_SWITCHES))
+
+    def test_11_empty_missing_and_corrupt_files_still_cannot_prestige(self):
+        cases = (("empty", {}), ("missing", None), ("corrupt", "{not json"))
+        for label, content in cases:
+            with self.subTest(file=label):
+                self.path.unlink(missing_ok=True)
+                if content is not None:
+                    self.write(content)
+                self.warnings.clear()
+                strategy._fallback_section = None
+                strategy._invalidate_store()
+                strategy.ensure_store()
+                self.assertEqual(strategy.current().prestige.rule, "never")
+                self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
+                                self.warnings)
+                if label == "corrupt":
+                    self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
+                else:
+                    self.assertIn("strategy", json.loads(self.path.read_text(encoding="utf-8")))
+
+    def test_12_every_preset_is_never_unless_it_is_listed_here(self):
+        # A literal tuple on purpose: a new prestiging preset needs a test change.
+        prestiging = ("prestige", "pets", "happybot")
+        for name in strategies.PRESET_NAMES:
+            with self.subTest(preset=name):
+                rule = strategies.preset(name)["prestige.rule"]
+                self.assertEqual(rule != "never", name in prestiging)
+                self.assertEqual(strategy._record({"active": name, "overrides": {}}).prestige.rule,
+                                 rule)
+        self.assertEqual(strategy._record({"active": "nope", "overrides": {}}).prestige.rule,
+                         "never")
+
+
+class StoreArmingSafetyTests(unittest.TestCase):
+    """Review follow-up 2 (plan section 2.3, cases 13 to 16): every dashboard
+    path that can arm prestige asks the owner first, and a raw `prestige.rule`
+    in the file cannot arm it (the arming marker and a prestiging preset do;
+    see test_14)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="strategy-arming-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.warnings = []
+        self.mirrors = []
+        for p in (mock.patch.object(strategy, "BASE_DIR", self.root),
+                  mock.patch.object(strategy, "_fallback_section", None),
+                  mock.patch.object(strategy, "_warn", self.warnings.append),
+                  mock.patch.object(strategy, "_log_change", lambda record: None),
+                  # The migration must not read a developer's saved switches
+                  # (review follow-up 5, CR F11): an empty mapping is the
+                  # missing-file case.
+                  mock.patch.object(workflows, "saved_auto_raw", lambda: {}),
+                  mock.patch.object(workflows, "apply_policy_switch",
+                                    lambda slug, enabled, log=True, persist=True:
+                                    self.mirrors.append(slug))):
+            p.start()
+            self.addCleanup(p.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def write(self, doc):
+        self.path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
+
+    def test_13_switching_to_an_armed_preset_asks_first(self):
+        # The farm preset carries the owner's earlier arming as an override:
+        # its effective rule, not its base rule, is what the switch judges.
+        from config.user_overrides import save_strategy_section
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "farm": {strategies.ARMED_KEY: True}}})
+        result = strategy.set_active("farm")
+        self.assertTrue(result.get("needs_confirm"), result)
+        self.assertEqual((result["rule"], result["at_level"]), ("xp", 0))
+        self.assertEqual(strategy.payload()["active"], "deep")       # nothing changed
+        self.assertEqual(strategy.set_active("farm", confirm=True)["active"], "farm")
+        self.assertEqual(strategy.current().prestige.rule, "xp")
+        # The committed switch mirrors all six policy switches (CR F6).
+        self.assertEqual(sorted(self.mirrors), sorted(strategy.POLICY_SWITCHES))
+
+    def test_14_a_file_cannot_arm_prestige(self):
+        self.write({"strategy": {"active": "deep", "overrides": {
+            "deep": {"prestige.rule": "level"}}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.assertTrue(any("Auto-Prestige" in w for w in self.warnings), self.warnings)
+        self.write({"strategy": {"active": "happybot", "overrides": {
+            "happybot": {"prestige.rule": "sometimes"}}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")  # not the preset default
+        self.assertTrue(any("using never" in w for w in self.warnings), self.warnings)
+
+    def test_15_reset_all_that_would_arm_asks_first(self):
+        from config.user_overrides import save_strategy_section
+        save_strategy_section(self.root, {"active": "pets", "overrides": {
+            "pets": {"prestige.rule": "never"}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        result = strategy.reset_all()
+        self.assertTrue(result.get("needs_confirm"), result)
+        self.assertEqual((result["rule"], result["at_level"]), ("level", 160))
+        self.assertEqual(strategy.current().prestige.rule, "never")  # nothing changed
+        self.mirrors.clear()
+        strategy.reset_all(confirm=True)
+        self.assertEqual(strategy.current().prestige.rule, "level")
+        self.assertEqual(sorted(self.mirrors), sorted(strategy.POLICY_SWITCHES))
+
+    def test_16_a_store_removed_after_init_stays_never(self):
+        strategy.ensure_store()
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.path.unlink()
+        strategy._invalidate_store()
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
+        self.assertEqual(record, strategy.Strategy())
 
 
 class NoDeviceTests(unittest.TestCase):

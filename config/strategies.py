@@ -1,0 +1,496 @@
+# config/strategies.py - the strategy presets and the declared store schema
+"""Strategy presets and the schema of the `strategy` section in
+`config/user_settings.json` (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 5,
+design section 5).
+
+Pure data, like `config/registry.py`: no project imports, so settings,
+validation, the API, the dashboard and the tests can all read it without
+cycles. `features/policy/strategy.py` turns a preset plus its saved overrides
+into the frozen `Strategy` record the bot reads.
+
+A field is addressed by a dotted key (`prestige.at_level`,
+`activities.delve`, `buy.contracts`). Overrides are saved per preset, so
+tuning happybot's level does not touch the prestige preset and is still there
+after a week in another strategy.
+
+The store (section `strategy`):
+
+    {"active": "<preset>",
+     "overrides": {"<preset>": {"<dotted.field>": value}}}
+
+Only the fields below are stored. Fields the record derives keep no store
+entry: `prestige.source` and `prestige.mode_level` (from the floor mode and
+the level), `bombs.exp.rule` / `bombs.exp.floor_estimate_ok` (happybot's
+floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
+(buy.upgrades), `buy.buy_all_unlimited` / `buy.craft_buy_before_prestige`
+(the pets and happybot floor modes) and `buy.before_prestige` (from
+`buy.prestige_transmuter`).
+
+`buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
+not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
+and there 0 also means no limit.
+"""
+from dataclasses import dataclass
+import math
+
+# features/floors.FLOOR_PRIORITY_MODES. "setting" is transitional: it keeps
+# today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes. This is
+# the one list phase 2 validates against; features/policy/strategy.py derives
+# its own (without the sentinel) from it, and tests/test_strategy_store.py
+# checks it against the floors map and the registry choices, so a mode added
+# to the game cannot be silently mapped to "contracts" here.
+FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
+                      "veinmorph", "pets", "happybot", "delve_stars")
+CONTRACT_PLANS = ("prestige", "deep", "fight")
+PRESTIGE_RULES = ("never", "level", "xp")
+PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
+# The levels a prestige rule reads. A present but invalid value means an
+# unreadable one, so the preset reads as never instead of falling back to its
+# own level (review follow-up 5, CR F2); an absent key still inherits.
+THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.mode_level"})
+
+# The owner's Auto-Prestige switch on a preset whose own rule is never. It is
+# not a field (the dashboard has no row for it); the switch writes it, and a
+# hand-edited file may carry it. `prestige.rule` itself is never accepted from
+# a file unless it is "never", so a preset default cannot be armed by editing
+# the JSON (review follow-up 2, Muse M1 / CR F1).
+ARMED_KEY = "prestige.armed_by_owner"
+
+# Dashboard order (the selector). PRESETS also holds the extends links.
+PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
+
+
+@dataclass(frozen=True)
+class Field:
+    """One stored strategy field (the dashboard form is generated from these)."""
+    key: str                      # dotted name in the store
+    label: str
+    kind: str                     # int | bool | choice
+    hint: str
+    group: str
+    min: int | None = None
+    max: int | None = None
+    choices: tuple = ()
+    editable: bool = True         # False: only the Auto-Prestige switch writes it
+
+    def field_dict(self):
+        """JSON-safe description (same shape as registry.field)."""
+        out = {"key": self.key, "label": self.label, "kind": self.kind, "hint": self.hint,
+               "group": self.group, "editable": self.editable}
+        if self.kind == "int":
+            out["min"], out["max"] = self.min, self.max
+        if self.kind == "choice":
+            out["choices"] = list(self.choices)
+        return out
+
+
+FIELDS = (
+    # The rule is not editable on the card: only the Auto-Prestige switch (or
+    # the preset itself) sets it (plan section 5 task 5, coordinator decision C).
+    Field("prestige.rule", "Prestige rule", "choice", "never, level or xp", "Prestige",
+          choices=PRESTIGE_RULES, editable=False),
+    Field("prestige.at_level", "Prestige at level", "int",
+          "The level the Auto-Prestige switch prestiges at. 0: prestige by the XP-bar rule.", "Prestige",
+          min=0, max=999),
+    Field("prestige.mode_level", "Floor mode prestige level", "int",
+          "The floor mode's own prestige level (pets and Happy-Bot). 0: no watcher, so only the "
+          "prestige level decides. A generic target level never becomes a watcher threshold here.",
+          "Prestige", min=0, max=999),
+    Field("prestige.latest_level", "Prestige at the latest", "int",
+          "0: off. Otherwise the prestige waits above the target while the Exp Bomb has charges "
+          "and prestiges at this level at the latest.", "Prestige", min=0, max=999),
+    Field("floor_mode", "Floor mode", "choice",
+          "Who decides the floor (transitional until phase 4). setting: keep today's FLOOR_PRIORITY.",
+          "Floor", choices=FLOOR_MODE_CHOICES),
+    Field("activities.target_farm", "Target farming", "bool",
+          "Farm the bars of an armed target and buy it (workflow Targeted Upgrade).", "Activities"),
+    Field("activities.rainbow", "Grainbow hunting", "bool",
+          "Hunt frozen Rainbow floors on cheap floors (workflow Grainbow).", "Activities"),
+    Field("activities.delve", "Deep Delve", "bool",
+          "Jump to contract floors and spend Plenty / the Transmuter there (workflow Contracts: Deep Delve).",
+          "Activities"),
+    Field("buy.upgrades", "Buy upgrades", "bool",
+          "Let Craft + Buy buy on the Upgrades page. Off: it only crafts.", "Buying"),
+    Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
+          "Stored limit for Buy All on World 2 floors: 0 means no limit (econ.buy_all_spent). "
+          "Separate from Buy All every pass, which the pets and Happy-Bot floor modes derive.",
+          "Buying", min=0, max=1000),
+    Field("buy.contracts", "Contract plan", "choice",
+          "Contracts buy order: prestige (default), deep (deep-farm build) or fight (damage first, then deep).",
+          "Buying", choices=CONTRACT_PLANS),
+    Field("buy.contracts_on", "Contract buys", "bool",
+          "Run the Contracts buy workflow (Complete and the plan's rows).", "Buying"),
+    Field("buy.sell_surplus", "Sell surplus ore", "bool",
+          "Sell the World 2 ores an earlier Craft + Buy pass of this run already crafted.", "Buying"),
+    Field("buy.prestige_transmuter", "Transmuter before prestige", "bool",
+          "Put the Transmuter on auto-fire right before a prestige and keep it on World 1 floors.", "Buying"),
+    Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
+          "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
+          "Buying"),
+)
+FIELD_BY_KEY = {field.key: field for field in FIELDS}
+
+
+# Owner rationale per preset (from DECISION_INVENTORY.md "Conceptual modes the
+# owner switches between" and the design's "Today's modes as strategies":
+# a preset is a saved set of switches the owner used to flip by hand).
+#
+# - prestige: the "back to prestige runs" mode (2026-12-07 to 12-10):
+#   progression floors, Auto-Prestige at PRESTIGE_TARGET_LEVEL with the
+#   PRESTIGE_MAX_LEVEL buffer, two Buy All passes, the prestige contract plan,
+#   the Transmuter before the prestige. `floor_mode` "setting" keeps today's
+#   FLOOR_PRIORITY so selecting this preset does not move the miner until
+#   phase 4 replaces the floor modes.
+# - pets: FLOOR_PRIORITY pets (owner 2026-12-10): short runs for Happy-Bot
+#   level-ups and the World 2 Dwarf quest (prestige at 160, no max buffer,
+#   no Buy All pass limit, Craft + Buy once more before the prestige).
+# - happybot: FLOOR_PRIORITY happybot (owner 2026-12-11): pets with shorter
+#   runs (prestige at 135) and the Exp Bomb on World 1 floors from
+#   HAPPYBOT_EXP_FLOOR / HAPPYBOT_EXP_EXCESS_FLOOR (tools/happybot_model.py).
+# - deep: the deep run / deep dive (2026-12-04, 12-11): no prestige,
+#   veinmorph floors, Deep Delve for the overflowing resource bombs, the deep
+#   contract plan. The live configuration of 2026-12-11 migrates here.
+# - farm: Grainbow resource farming (12-04 evening to 12-07): star floors,
+#   Grainbow hunting and Deep Delve on cheap floors.
+# - leveling: climb with floor Auto and destructive bombs (12-05 15:58), no
+#   star floors, no contract jumps, no target farming.
+#
+# challenge is not built: the design reconstructs it as "extends any" with the
+# upgrades off; listed as open in the phase 2 PR.
+PRESETS = {
+    "prestige": {
+        "label": "Prestige runs",
+        "note": "A full run that prestiges at a level: target farming, star parks and the buff holds, "
+                "Buy All twice, the prestige contract plan.",
+        "extends": None,
+        "fields": {
+            "prestige.rule": "level",
+            "prestige.at_level": 160,
+            "prestige.mode_level": 0,
+            "prestige.latest_level": 185,
+            "floor_mode": "setting",
+            "activities.target_farm": True,
+            "activities.rainbow": False,
+            "activities.delve": False,
+            "buy.upgrades": True,
+            "buy.buy_all_passes": 2,
+            "buy.contracts": "prestige",
+            "buy.contracts_on": True,
+            "buy.sell_surplus": False,
+            "buy.prestige_transmuter": True,
+            "buy.exp_gain_rush": True,
+        },
+    },
+    "pets": {
+        "label": "Pets",
+        "note": "Short prestige runs for Happy-Bot level-ups and the World 2 Dwarf quest: no Buy All pass limit, "
+                "Craft + Buy once more before the prestige.",
+        "extends": "prestige",
+        "fields": {
+            "prestige.at_level": 160,
+            "prestige.mode_level": 160,
+            "prestige.latest_level": 0,
+            "floor_mode": "pets",
+            "buy.buy_all_passes": 0,
+        },
+    },
+    "happybot": {
+        "label": "Happy-Bot",
+        "note": "Rapid prestige runs for the most level-ups per minute: prestige at 135 and the Exp Bomb on "
+                "World 1 floors (HAPPYBOT_EXP_FLOOR / HAPPYBOT_EXP_EXCESS_FLOOR).",
+        "extends": "pets",
+        "fields": {
+            "prestige.at_level": 135,
+            "prestige.mode_level": 135,
+            "prestige.latest_level": 0,
+            "floor_mode": "happybot",
+        },
+    },
+    "deep": {
+        "label": "Deep run",
+        "note": "No prestige: climb and hold, veinmorph floors, Deep Delve for the resource bombs, the deep "
+                "contract plan. The 2026-12-11 live configuration.",
+        "extends": None,
+        "fields": {
+            "prestige.rule": "never",
+            "prestige.at_level": 0,
+            "prestige.mode_level": 0,
+            "prestige.latest_level": 0,
+            "floor_mode": "veinmorph",
+            "activities.target_farm": True,
+            "activities.rainbow": False,
+            "activities.delve": True,
+            "buy.upgrades": True,
+            "buy.buy_all_passes": 0,
+            "buy.contracts": "deep",
+            "buy.contracts_on": True,
+            "buy.sell_surplus": False,
+            "buy.prestige_transmuter": False,
+            "buy.exp_gain_rush": False,
+        },
+    },
+    "farm": {
+        "label": "Grainbow farm",
+        "note": "Resource farming: star floors, Grainbow hunting and Deep Delve on cheap floors, the deep "
+                "contract plan, no prestige.",
+        "extends": None,
+        "fields": {
+            "prestige.rule": "never",
+            "prestige.at_level": 0,
+            "prestige.mode_level": 0,
+            "prestige.latest_level": 0,
+            "floor_mode": "stars",
+            "activities.target_farm": True,
+            "activities.rainbow": True,
+            "activities.delve": True,
+            "buy.upgrades": True,
+            "buy.buy_all_passes": 0,
+            "buy.contracts": "deep",
+            "buy.contracts_on": True,
+            "buy.sell_surplus": False,
+            "buy.prestige_transmuter": False,
+            "buy.exp_gain_rush": False,
+        },
+    },
+    "leveling": {
+        "label": "Leveling",
+        "note": "Climb with floor Auto and destructive bombs: no star floors, no contract jumps, no target "
+                "farming, no prestige.",
+        "extends": None,
+        "fields": {
+            "prestige.rule": "never",
+            "prestige.at_level": 0,
+            "prestige.mode_level": 0,
+            "prestige.latest_level": 0,
+            "floor_mode": "leveling",
+            "activities.target_farm": False,
+            "activities.rainbow": False,
+            "activities.delve": False,
+            "buy.upgrades": True,
+            "buy.buy_all_passes": 0,
+            "buy.contracts": "prestige",
+            "buy.contracts_on": True,
+            "buy.sell_surplus": False,
+            "buy.prestige_transmuter": False,
+            "buy.exp_gain_rush": True,
+        },
+    },
+}
+
+EMPTY_SECTION = {"active": "deep", "overrides": {}}
+
+
+def preset(name):
+    """The full field dict of one preset, with its parents merged in."""
+    if name not in PRESETS:
+        raise KeyError(name)
+    entry = PRESETS[name]
+    fields = dict(preset(entry["extends"])) if entry.get("extends") else {}
+    fields.update(entry["fields"])
+    return fields
+
+
+def preset_meta(name):
+    entry = PRESETS[name]
+    return {"name": name, "label": entry["label"], "note": entry["note"],
+            "prestiges": preset(name)["prestige.rule"] != "never",
+            "at_level": preset(name)["prestige.at_level"]}
+
+
+def presets():
+    return [preset_meta(name) for name in PRESET_NAMES]
+
+
+def resolve(name, overrides=None):
+    """One preset's field dict with its saved overrides on top (raw values:
+    `floor_mode` may still be the "setting" sentinel)."""
+    fields = preset(name)
+    for key, value in (overrides or {}).items():
+        if key in FIELD_BY_KEY:
+            fields[key] = value
+    if (overrides or {}).get(ARMED_KEY) is True:
+        # The owner armed Auto-Prestige on a never preset: level at the
+        # preset's own level, or the XP rule at level 0 (decision C).
+        at_level = fields.get("prestige.at_level")
+        at_level = at_level if isinstance(at_level, int) and not isinstance(at_level, bool) else 0
+        fields["prestige.rule"] = "level" if at_level > 0 else "xp"
+    if (overrides or {}).get("prestige.rule") == "never":
+        # An explicit disarm wins over the marker: a contradictory hand-edited
+        # pair reads as never, the safe answer.
+        fields["prestige.rule"] = "never"
+    return fields
+
+
+def field_names():
+    return [field.key for field in FIELDS]
+
+
+def _bad(field, value):
+    if field.kind == "int":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{field.key}: expected a whole number")
+        if isinstance(value, float) and not math.isfinite(value):
+            # JSON "-Infinity"/"Infinity"/"NaN" parse to floats; int() would raise
+            # OverflowError (a 500) instead of this 400 (review follow-up 3, CR F6).
+            raise ValueError(f"{field.key}: expected a whole number")
+        if value != int(value):
+            raise ValueError(f"{field.key}: expected a whole number")
+        value = int(value)
+        if (field.min is not None and value < field.min) or (field.max is not None and value > field.max):
+            raise ValueError(f"{field.key}: expected {field.min} to {field.max}")
+        return value
+    if field.kind == "bool":
+        if not isinstance(value, bool):
+            raise ValueError(f"{field.key}: expected true or false")
+        return value
+    if field.kind == "choice":
+        if not isinstance(value, str) or value not in field.choices:
+            raise ValueError(f"{field.key}: expected one of {', '.join(field.choices)}")
+        return value
+    raise ValueError(f"{field.key}: unknown kind {field.kind!r}")
+
+
+def check_field(key, value):
+    """Validate one dotted field; returns the coerced value or raises ValueError."""
+    field = FIELD_BY_KEY.get(key)
+    if field is None:
+        raise ValueError(f"{key}: unknown strategy field")
+    return _bad(field, value)
+
+
+def validate_section(value):
+    """Strict validation for the API: returns the cleaned section or raises."""
+    if not isinstance(value, dict):
+        raise ValueError("strategy: expected object")
+    unknown = set(value) - {"active", "overrides"}
+    if unknown:
+        raise ValueError(f"strategy: unknown field {sorted(unknown)[0]}")
+    active = value.get("active")
+    if not isinstance(active, str) or active not in PRESETS:
+        raise ValueError(f"strategy.active: expected one of {', '.join(PRESET_NAMES)}")
+    overrides = value.get("overrides", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("strategy.overrides: expected object")
+    clean = {"active": active, "overrides": {}}
+    for preset_name, fields in overrides.items():
+        if preset_name not in PRESETS:
+            raise ValueError(f"strategy.overrides.{preset_name}: unknown preset")
+        if not isinstance(fields, dict):
+            raise ValueError(f"strategy.overrides.{preset_name}: expected object")
+        kept = {}
+        for key, item in fields.items():
+            if key == ARMED_KEY:
+                if not isinstance(item, bool):
+                    raise ValueError(f"{ARMED_KEY}: expected true or false")
+                kept[key] = item
+            elif key == "prestige.rule":
+                # Only the Auto-Prestige switch may write a non-never rule,
+                # and it does so through the armed marker.
+                if item != "never":
+                    raise ValueError("prestige.rule: set it with the Auto-Prestige switch")
+                kept[key] = "never"
+            else:
+                kept[key] = check_field(key, item)
+        clean["overrides"][preset_name] = kept
+    return clean
+
+
+def normalize_section(value):
+    """Lenient validation for loading a hand-edited file: (clean_section,
+    warnings). Anything unknown or invalid is dropped and named in a warning;
+    a broken section reads as deep with prestige never (plan section 2.2
+    item 4: missing or unreadable means never)."""
+    warnings = []
+    if not isinstance(value, dict):
+        return dict(EMPTY_SECTION), ["strategy: expected an object; using deep with prestige never"]
+    unknown = set(value) - {"active", "overrides"}
+    for key in sorted(unknown):
+        warnings.append(f"strategy.{key}: unknown field dropped")
+    active = value.get("active")
+    force_never = False
+    bad_active = False
+    if not isinstance(active, str) or active not in PRESETS:
+        warnings.append(f"strategy.active: unknown preset {active!r}; using deep")
+        active = "deep"
+        # The fallback must not inherit deep's arming (review follow-up 4,
+        # CR F7): an unknown active means an unknown intent.
+        force_never = bad_active = True
+    clean = {"active": active, "overrides": {}}
+    invalid_threshold = set()
+    overrides = value.get("overrides", {})
+    if not isinstance(overrides, dict):
+        warnings.append("strategy.overrides: expected an object; dropped")
+        overrides = {}
+        # Nothing readable is left about the active preset: never, not the
+        # preset's own default (CR F6).
+        force_never = True
+    for preset_name, fields in overrides.items():
+        if preset_name not in PRESETS:
+            warnings.append(f"strategy.overrides.{preset_name}: unknown preset dropped")
+            continue
+        if not isinstance(fields, dict):
+            warnings.append(f"strategy.overrides.{preset_name}: expected an object; dropped")
+            if preset_name == active:
+                force_never = True
+            continue
+        kept = {}
+        for key, item in fields.items():
+            if key == "prestige.rule":
+                # A file may only disarm; arming is the owner's dashboard
+                # switch. An unreadable value still reads as never, so the
+                # preset's own default cannot come back as a surprise.
+                if item == "never":
+                    kept[key] = "never"
+                elif item in PRESTIGE_RULES:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.prestige.rule: "
+                        f"{item!r} needs the Auto-Prestige switch (dropped)")
+                else:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.prestige.rule: "
+                        f"unknown rule {item!r}; using never")
+                    kept[key] = "never"
+                continue
+            if key == ARMED_KEY:
+                if isinstance(item, bool):
+                    kept[key] = item
+                else:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.{ARMED_KEY}: "
+                        f"expected true or false (dropped)")
+                continue
+            try:
+                kept[key] = check_field(key, item)
+            except ValueError as exc:
+                warnings.append(f"strategy.overrides.{preset_name}: {exc} (dropped)")
+                if key in THRESHOLD_KEYS:
+                    # A present but invalid threshold means an unreadable
+                    # value: never, not the preset's own (higher) default, or
+                    # prestige could run at the default level (review
+                    # follow-up 5, CR F2). An absent key still inherits.
+                    invalid_threshold.add(preset_name)
+        if kept:
+            clean["overrides"][preset_name] = kept
+    for preset_name in sorted(invalid_threshold):
+        clean["overrides"].setdefault(preset_name, {})["prestige.rule"] = "never"
+    if force_never:
+        # An explicit never wins over any marker (resolve() applies the same
+        # order), so the fallback and a malformed store cannot arm prestige
+        # through the preset's own default rule.
+        fields = clean["overrides"].setdefault(active, {})
+        if bad_active:
+            # deep's own marker is not what the unknown name asked for either;
+            # a normalized file must not keep a permission nobody granted.
+            fields.pop(ARMED_KEY, None)
+        fields["prestige.rule"] = "never"
+    return clean, warnings
+
+
+def is_prestiging(section):
+    """True when the section's active preset resolves to a prestige rule other
+    than never. Used for the switch confirmation; a broken section is never."""
+    try:
+        fields = resolve(section["active"], section.get("overrides", {}).get(section["active"]))
+        return fields["prestige.rule"] != "never"
+    except Exception:
+        return False

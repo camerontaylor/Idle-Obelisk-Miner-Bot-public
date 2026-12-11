@@ -9,7 +9,7 @@ from flask import Blueprint, request, jsonify
 from config import registry
 from config.user_overrides import normalize_user_settings
 from config.validation import validate_workflows
-from config.json_store import atomic_write_json, read_json
+from config.json_store import atomic_write_json, document_lock, read_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -309,13 +309,54 @@ def settings_schema():
     return jsonify(registry.schema())
 
 
+def _log_ignored_strategy():
+    """A settings body carried a strategy section: the store is the Strategy
+    card's only (review follow-up 3, CR F5). Never raises."""
+    try:
+        from core.file_logger import bot_log
+        bot_log("[STRATEGY] settings save: strategy section in the request ignored "
+                "(use the Strategy card)", "TXT")
+    except Exception:
+        pass
+
+
+def _drop_posted_strategy(data):
+    """Remove a strategy section from a settings body (a copy), logging once."""
+    if isinstance(data, dict) and "strategy" in data:
+        _log_ignored_strategy()
+        return {key: value for key, value in data.items() if key != "strategy"}
+    return data
+
+
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
-    the dashboard form uses /api/config/settings/patch)."""
+    the dashboard form uses /api/config/settings/patch).
+
+    The strategy section always comes from the store, never from the request,
+    so these routes cannot become a second way to arm prestige without
+    `_commit`'s confirmation (review follow-up 3, CR F5): a posted section is
+    ignored and the stored one is kept. An unreadable current file aborts
+    without writing, and once the bot has initialized the store a document
+    without a section gets the deep/never one instead of none (review
+    follow-up 2, Muse M2 / CR F4)."""
     try:
-        data = normalize_user_settings(request.json)
-        with _settings_file_lock:
+        data = _drop_posted_strategy(request.json)
+        data = normalize_user_settings(data)
+        with _settings_file_lock, document_lock():
+            from config import strategies as strategy_schema
+            from config.user_overrides import load_strategy_section
+            from features.policy import strategy as policy
+            try:
+                kept = load_strategy_section(BASE_DIR)
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(
+                    f"settings: cannot read the current strategy store "
+                    f"({type(exc).__name__}: {exc}); nothing was written")
+            if kept:
+                data["strategy"] = kept[0]
+            elif policy.store_initialized():
+                data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
             atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})
@@ -337,9 +378,10 @@ def patch_settings(patch):
     Returns {"live": [{"key", "old", "new"}], "restart": [key, ...]}: what changed.
     """
     from config import settings as s
+    patch = _drop_posted_strategy(patch)
     if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
         raise ValueError("settings: expected {section: {key: value}}")
-    with _settings_file_lock:
+    with _settings_file_lock, document_lock():
         saved = _saved_overrides()
         before = _effective(saved)
         merged = {section: dict(vals) for section, vals in saved.items()}
@@ -439,18 +481,139 @@ def floor_priority_get():
 
 @config_bp.route("/api/floor_priority", methods=["POST"])
 def floor_priority_set():
-    """Set FLOOR_PRIORITY live and save it to user_settings.json (floors section).
-    The floor manager reads the setting on every run (features/floors.py
-    floor_priority), so no restart is needed."""
+    """Set the floor mode through the strategy store (phase 2: FLOOR_PRIORITY is
+    no longer read), and keep the old key in sync for a rollback."""
     try:
         body = request.get_json(silent=True) or {}
         mode = str(body.get("mode", "")).strip().lower()
         choices = _floor_priority_setting().choices
         if mode not in choices:
             return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
+        from features.policy import strategy
+        strategy.set_field("floor_mode", mode)
         patch_settings({"floors": {"FLOOR_PRIORITY": mode}})
         return jsonify({"ok": True, "mode": mode, "apply": "live"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+# ============ STRATEGY (the Strategy card and its selector) ============
+
+@config_bp.route("/api/strategy", methods=["GET"])
+def strategy_get():
+    """Active preset, presets, effective prestige and the active preset's fields."""
+    try:
+        from features.policy import strategy
+        return jsonify(strategy.payload())
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@config_bp.route("/api/strategy/active", methods=["POST"])
+def strategy_active():
+    """Switch the active preset ({"preset", "confirm"}). A change that would
+    arm prestige, judged on the target preset's effective rule including its
+    overrides, needs {"confirm": true}: the card asks first, and a stale or
+    accidental request cannot start a prestige run (plan section 5)."""
+    from features.policy import strategy
+    try:
+        body = _strategy_body()
+        if body is None:
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        confirm, expect = _strategy_confirmation(body)
+        result = strategy.set_active(body.get("preset"), confirm=confirm, expect=expect)
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+def _strategy_body():
+    """The request body of a strategy action: 400 (None) when it is not a JSON
+    object, so a list or a bare string cannot reach the store (CR F14)."""
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else None
+
+
+def _strategy_confirmation(body):
+    """The owner's confirmation over HTTP: `confirm: true` together with the
+    candidate it refers to (`expect`). A confirm without the candidate cannot
+    arm (review follow-up 5, CR F10); the Auto-Prestige switch keeps its
+    unbound confirm because it calls the store directly."""
+    expect = body.get("expect")
+    expect = expect if isinstance(expect, dict) else None
+    return body.get("confirm") is True and expect is not None, expect
+
+
+def _strategy_needs_confirm(result):
+    """409 for a change that would arm prestige, with the server's own text."""
+    rule, level = result.get("rule"), result.get("at_level")
+    what = (f"prestiges at level {level}" if rule == "level"
+            else "prestiges by the XP bar" if rule == "xp" else "would start prestiging")
+    return jsonify({"ok": False, **result,
+                    "error": f"{result.get('preset')} {what}; confirm the change "
+                             f"(server: {result.get('preset')} {rule}"
+                             + (f" at {level}" if rule == "level" else "") + ")"}), 409
+
+
+@config_bp.route("/api/strategy/field", methods=["POST"])
+def strategy_field():
+    """Save one strategy field on the active preset ({"key", "value", "preset",
+    "confirm"}). `preset` is the active preset the card was showing; a stale
+    edit is refused instead of landing on another preset."""
+    from features.policy import strategy
+    try:
+        body = _strategy_body()
+        if body is None:
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        confirm, expect = _strategy_confirmation(body)
+        result = strategy.set_field(body.get("key"), body.get("value"),
+                                    preset=body.get("preset"),
+                                    confirm=confirm, expect=expect)
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
+    except strategy.StalePreset as e:
+        return jsonify({"ok": False, "stale": True, "error": str(e)}), 409
+    except (TypeError, ValueError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@config_bp.route("/api/strategy/reset", methods=["POST"])
+def strategy_reset():
+    """Drop one override ({"key"}) or every override of the active preset
+    ({"all": true}); both take the same preset and confirm fields as the other
+    store actions, because a reset can arm prestige."""
+    from features.policy import strategy
+    try:
+        body = _strategy_body()
+        if body is None:
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        confirm, expect = _strategy_confirmation(body)
+        kwargs = {"preset": body.get("preset"), "confirm": confirm, "expect": expect}
+        if body.get("all") is True:
+            result = strategy.reset_all(**kwargs)
+        elif isinstance(body.get("key"), str) and body["key"]:
+            result = strategy.reset_field(body["key"], **kwargs)
+        else:
+            # `all` must be exactly true; anything else needs a field key, so an
+            # accidental or empty body cannot reset every override (review
+            # follow-up 3, CR F4).
+            return jsonify({"ok": False,
+                            "error": 'expected {"key": "<field>"} or {"all": true}'}), 400
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
+    except strategy.StalePreset as e:
+        return jsonify({"ok": False, "stale": True, "error": str(e)}), 409
+    except (TypeError, ValueError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

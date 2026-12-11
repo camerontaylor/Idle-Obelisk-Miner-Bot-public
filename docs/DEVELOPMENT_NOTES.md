@@ -953,6 +953,124 @@ Pitfalls:
 - Never test controls on the live dashboard (port 6001): the pause button, the
   switches and Run settings act on the running bot at once.
 
+## Strategy store (phase 2)
+
+- The store is the `strategy` section of `config/user_settings.json`; presets
+  and fields are in `config/strategies.py`, the read/write actions in
+  `features/policy/strategy.py`. The dashboard card is
+  `web/static/js/dashboard-strategy.js`; the API routes are in
+  `web/config_api.py` (`/api/strategy`, `/active`, `/field`, `/reset`).
+- Migration runs once, from `web.app.run_server` before the bot thread. To
+  re-run it on a development copy: back up the file, delete only the
+  `"strategy"` key, restart. It is derived from the settings module and
+  `temp/workflow_auto.json`, so a copy with different old keys needs its own
+  copy of both.
+- Tests: point `strategy.BASE_DIR` at a temporary root (see
+  `tests/test_strategy_store.py`). The phase 1 adapter answers only while no
+  store exists; a developer's live `config/user_settings.json` would
+  otherwise decide the answer. `tests/test_strategy_adapter.py` and
+  `tests/test_prestige_safety.py` do this at module level.
+- The preview sets `strategy.BASE_DIR` and `settings.TEMP_DIR` to its scratch
+  directory. Without that, editing a strategy field in the preview would
+  write the checkout's `config/user_settings.json` and
+  `temp/workflow_auto.json`.
+- The ten retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+  `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
+  `PRESTIGE_TRANSMUTER`) stay in the registry, validation and `LIVE_KEYS` but
+  have `retired=True`, so `/api/config/schema` hides them. The old keys stay
+  in the file (phase 6 removes them); the bot no longer reads them except in
+  the one-time migration.
+- Do not add a second writer of the store. The settings endpoints
+  (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
+  `strategy` section in the request and keep the stored one (review
+  follow-up 3): they existed as a way to arm prestige without `_commit`'s
+  confirmation. New code that needs to write the store goes through
+  `_commit`. `config/validation.py` mirrors the store's own schema, including
+  `prestige.armed_by_owner` as a boolean; when a field is added to
+  `config/strategies.FIELDS`, the store validator and the marker handling are
+  the only places that need it.
+- The scheduler judges a policy workflow with `_wf_auto_enabled(slug, rt)`
+  (the strategy), not `rt["enabled"]` (the mirror). If you add a guard on the
+  Auto flag, use the same predicate, or a mirror that is a moment behind can
+  skip a workflow the strategy enables.
+- The six policy workflows keep their Auto button in the Workflows card;
+  `toggle_wf` routes it to the strategy store, and every change mirrors the
+  derived on/off into `temp/workflow_auto.json` (rollback mirror). Do not
+  write those six entries directly: edit the strategy field instead.
+- Never write the store section directly (in code, a script or by hand) for
+  a live change: call `strategy._commit(mutate, ...)` or one of the public
+  actions. `_commit` is the one choke point: module `RLock`, re-read, apply,
+  validate, atomic save, cache invalidation and the switch mirror, so a
+  path that writes without it can lose a concurrent save and skip the
+  checks. A dashboard mutation also passes the preset the card showed; a
+  mismatch raises `strategy.StalePreset` (409 `stale: true` from the API,
+  the card reloads) instead of landing on the new preset.
+- Hand-editing `config/user_settings.json`: a raw `prestige.rule: level|xp`
+  is dropped on load with `needs the Auto-Prestige switch (dropped)` and the
+  preset keeps `never`. That is the only thing the file may not do. It *can*
+  arm, and the docs must say so: `prestige.armed_by_owner: true` in the
+  active preset's overrides resolves exactly like the switch, and setting
+  `"active"` to `prestige`, `pets` or `happybot` prestiges at that preset's
+  level. The dashboard asks before it arms; a hand edit does not ask anybody.
+  The owner normally arms with the Auto-Prestige switch (or the API with
+  `confirm: true`), which stores the marker on that preset. To see why a
+  preset prestiges, read `strategy.payload()` (`rule`, `at_level`) rather
+  than the raw file.
+- A broken store fails closed and the card shows the failure. A non-object
+  `overrides` map or a non-object entry for the active preset reads as
+  `never`; an unknown `active` falls back to `deep` with deep's marker
+  dropped; a file that cannot be read makes `ensure_store()` run on
+  `_fallback_store_section()` (the conservative `Strategy()` record: no
+  prestige, no activities, contracts off) and the strategy card renders it
+  with the `store_unavailable` note. The fallback mirrors the switches in
+  memory only (`persist=False`), so `temp/workflow_auto.json` keeps the saved
+  values. Do not "fix" the fallback to the deep preset's defaults: Deep
+  Delve would come back on.
+- A confirmation is bound to what the owner saw: the card repeats the request
+  with `expect: {preset, rule, at_level}` from the 409, and `_commit`
+  recomputes the candidate under its lock. A different candidate means a
+  second 409 and nothing written. The Auto-Prestige switch is the one caller
+  that passes `confirm=True` without `expect` (the click is the arming); keep
+  it that way or the switch needs its own candidate.
+- Adding a floor mode: `features/floors.FLOOR_PRIORITY_MODES` decides the star
+  behaviour, but the strategy store validates against
+  `config/strategies.FLOOR_MODE_CHOICES`, the one list
+  (`features/policy/strategy` derives its own from it). A mode missing there
+  reads as `contracts`, i.e. a silent behaviour change on deploy (2026-12-12:
+  the owner's `delve_stars`).
+  `tests/test_strategy_store.FloorModeChoicesTest` compares the stored list,
+  the record's list, the floors map and the registry's retired
+  `FLOOR_PRIORITY` choices, so CI catches the drift.
+- One decision reads one record. Call `strategy.current()` once and pass it
+  on (`floors.exp_gate_open(floor, record)`, `econ.summary(record)`); a
+  function that reads `current()` twice can combine two presets across a
+  switch. `econ.buy_all_spent()` and `floors.econ_override()` do this.
+- The store cache is keyed by the file's identity, inode change time, mtime
+  and size, so an in-place edit or a replacing write with a restored mtime is
+  read again. If you change what the store reads, keep a change time in the
+  key.
+- A present but invalid `prestige.at_level` / `prestige.mode_level` in the
+  file means `never` for that preset (an absent one still inherits); the same
+  applies to a negative legacy level in the migration, which is dropped with a
+  `[STRATEGY] migration:` warning rather than blocking the candidate.
+- While the store is unavailable (`store_unavailable()`) the six Auto
+  switches refuse with `RuntimeError`; `toggle_wf` logs it and returns the
+  state the card still shows. Do not "fix" this by writing from the fallback:
+  a save would start from the deep defaults and move all six switches.
+- Over HTTP `confirm` alone is not a confirmation: `_strategy_confirmation()`
+  requires `confirm: true` plus an `expect` object, so a direct API client
+  cannot arm without naming the candidate it saw. The Auto-Prestige switch
+  keeps its unbound `confirm=True` because it calls `_commit` itself.
+- Any commit that takes a preset's rule out of `never` needs
+  `confirm=True`; without it the call returns
+  `{"needs_confirm": true, "preset", "rule", "at_level"}` and changes
+  nothing. `tests/test_prestige_safety.py` cases 13-16 and
+  `tests/test_strategy_store.py` pin that, and
+  `tests/test_dashboard_strategy.cjs` pins that the card only adds
+  `confirm` after the owner clicked OK (its `stratSend` helper needs the
+  `fetch` promises returned; the card's helpers return their promise so a
+  test can await the whole flow).
+
 ## Adding a setting
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
@@ -1743,6 +1861,19 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Strategy store deploy (phase 2, coordinator): back up
+  `config/user_settings.json` and `temp/workflow_auto.json` on saturn,
+  restart, then read `[STRATEGY] migration: ...` and
+  `[STRATEGY] deep: prestige never` before anything else; check
+  `temp/workflow_auto.json` still carries the six policy switches (the
+  rollback mirror) and that the dashboard's Strategy card shows `Deep run`
+  with the overrides the migration logged. Not yet seen live: the real
+  migration of the owner's file. Open design points: the `challenge` preset
+  is not built (design: reconstructed as "extends any" with upgrades off;
+  needs a per-field override mechanism for a preset that extends the
+  active one); triggered runs with a policy switch off (`floor_manager`
+  from the buff watchers, `grainbow_fire` during a manual drone pause) keep
+  today's behaviour until the owner answers the question in the phase 2 PR.
 - 3x Experience buff and prestige holds (2026-12-11, not yet seen live):
   check `[BUFFZONE] 3x Experience buff started/ended` lines against the
   screen (the template was cut from one frame; a buff column dimmed by a menu
