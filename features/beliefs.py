@@ -218,6 +218,11 @@ def config_belief(step=None):
         cfg["star_prefer"] = floors.vein_prefer()
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
+    try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
+        from features import econ
+        cfg["exp_gain_ready"] = bool(econ.exp_gain_ready())
+    except Exception:
+        cfg["exp_gain_ready"] = None    # unknown: the table does not block Exp
     return Belief(cfg, "settings + exp_autofire step", None)
 
 

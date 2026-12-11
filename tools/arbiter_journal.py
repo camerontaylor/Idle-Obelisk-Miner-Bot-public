@@ -98,6 +98,9 @@ EXPLANATIONS = (
     ("too old: unknown", "bomb counts older than 10 min are unknown"),
     ("slot not seen", "applied bomb from memory, slot not seen"),
     ("owner rule:", "guessed floor: only keep or switch off"),
+    ("deep run: ", "deep-run pick (excess first, holds, destructive order)"),
+    ("3x Experience buff on:", "3x Experience buff auto-fires the Exp Bomb (owner decisions g/h)"),
+    ("contract floor hold", "contract hold keeps the resource bomb (owner decision c)"),
 )
 # Fixed in legacy on fix/legacy-guess-slot (2026-12-05): manage_autofire reads
 # the slot before deciding and keeps it on a guessed floor, so these classes

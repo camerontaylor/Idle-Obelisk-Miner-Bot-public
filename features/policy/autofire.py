@@ -70,7 +70,8 @@ def _exp_gate(f):
     after = facts._int(f.exp.get("after_exp_gain"), 0)
     if after <= 0:
         return True
-    return bool(f.cfg.get("exp_gain_ready", False))
+    ready = f.cfg.get("exp_gain_ready")
+    return True if ready is None else bool(ready)    # unknown: do not block
 
 
 def _exp_start(f, count):
@@ -171,7 +172,7 @@ def _entry_pick(f, item):
 
 
 def _farm_row(f):
-    if f.parked and f.target_veins and _vein_eligible(f, None):
+    if f.target_veins and _vein_eligible(f, None):
         return "veinmorph", (f"target farming: Veinmorpher on the veins "
                              f"({f.count('veinmorph')} charges)")
     early = {name: f.count(name) for name in EARLY}
@@ -223,9 +224,10 @@ def _value_rows(f):
 
 
 def _lower_rows(f):
-    pick, reason = _contract_row(f)
-    if pick is not None:
-        return pick, reason
+    if f.activity == "delve":                    # Deep Delve claims the floor
+        pick, reason = _contract_row(f)
+        if pick is not None:
+            return pick, reason
     pick, reason = _park_row(f)
     if pick is not None:
         return pick, reason

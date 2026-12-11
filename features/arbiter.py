@@ -45,6 +45,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from features import bomb_policy as bp
+from features.policy import autofire
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 # Owner 2026-12-05: "contract chasing (when no star buff)": a star chase
@@ -92,6 +93,10 @@ class Decision:
     floor: object = None              # floor the policy used (None: unknown)
     floor_exact: bool = False
     because: list = field(default_factory=list)
+    # Phase 3a, shadow only: the auto-fire table's answer for the same
+    # beliefs, journaled next to `actuated`; nothing actuates from it.
+    table: object = None              # exp | plenty | ... | off | None
+    table_because: object = None      # the table row and guard that decided
 
     def to_json(self):
         return asdict(self)
@@ -379,6 +384,13 @@ def decide(beliefs, intents, now):
                           else " (Exp Bomb already)" if want == "exp"
                           else " (Veinmorpher in excess)" if want == "veinmorph" else ""))
     d.autofire = want
+    # Phase 3a: the bomb table runs in shadow on the same beliefs. An error
+    # is journaled, never raised, and never changes `autofire`.
+    try:
+        d.table, d.table_because = autofire.table(
+            beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
+    except Exception as exc:
+        d.table, d.table_because = None, f"table error: {type(exc).__name__}: {exc}"
     return d
 
 
@@ -495,7 +507,8 @@ def _journal_state(stage, legacy, snap):
            "exp_gate_open": None, "world2": None, "deepest_floor": None,
            "parked_floor": None, "parked_is_climb_floor": None,
            "settings": {"PRESTIGE_TRANSMUTER": None, "FLOOR_PRIORITY": None,
-                        "STAR_CHASE_FROM_FLOOR": None}}
+                        "STAR_CHASE_FROM_FLOOR": None, "TRANSMUTE_HOLD": None,
+                        "TRANSMUTE_HOLD_FORCE": None}}
     try:
         from features import floors
         out["actuated"] = getattr(floors, "_applied", None)
@@ -523,7 +536,9 @@ def _journal_state(stage, legacy, snap):
         record = strategy.current()
         out["settings"] = {"PRESTIGE_TRANSMUTER": "transmuter" in record.buy.before_prestige,
                            "FLOOR_PRIORITY": record.floor_mode,
-                           "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None)}
+                           "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None),
+                           "TRANSMUTE_HOLD": getattr(s, "TRANSMUTE_HOLD", None),
+                           "TRANSMUTE_HOLD_FORCE": getattr(s, "TRANSMUTE_HOLD_FORCE", None)}
     except Exception:
         pass
     return out
@@ -546,6 +561,9 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
               "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now),
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
     record.update(_journal_state(stage, legacy, snap))
+    # Phase 3a: the table's shadow answer next to the actuated bomb.
+    record["table"] = getattr(decision, "table", None)
+    record["table_because"] = getattr(decision, "table_because", None)
     write_journal(record)
     with _lock:
         _latest = (record, snap)
