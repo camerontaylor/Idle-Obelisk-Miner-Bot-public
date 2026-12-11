@@ -361,6 +361,30 @@ SETTINGS = (
             hint='mine holds: the resource bomb fires on the deep floors from this many charges '
                  '(down to half once firing), Mega / Infinity below',
             min=0, max=100000),
+    # Owner 2026-12-11: slow-fire the Transmuter (bomb panel fire mode "slow") while
+    # Bomb of Plenty runs on auto-fire, features/transmute_hold.py. An experiment:
+    # three variants, measured with the resource panel log.
+    Setting("TRANSMUTE_HOLD", "floors", "off", "choice",
+            hint='while Bomb of Plenty is on auto-fire, fire the Transmuter in the panel\'s slow mode: '
+                 'long = hold Fire until anything else needs the screen; pulse = tap Fire every '
+                 'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
+                 'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',
+            choices=("off", "long", "pulse", "alternate")),
+    Setting("TRANSMUTE_HOLD_MIN_FLOOR", "floors", 0, "int",
+            hint='transmute hold only from this floor on; 0 = any known floor',
+            min=0, max=1000),
+    Setting("TRANSMUTE_HOLD_MAX_S", "floors", 20.0, "float",
+            hint='long: lift and re-check the screen after this long even when nothing else wants it',
+            unit="s", min=1.0, max=600.0),
+    Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "floors", 1000, "int",
+            hint='pulse: one Fire tap this often',
+            unit="ms", min=200, max=60000),
+    Setting("TRANSMUTE_HOLD_CYCLE_MS", "floors", 1500, "int",
+            hint='alternate: total time of one Fire tap + mine-field hold cycle',
+            unit="ms", min=300, max=60000),
+    Setting("TRANSMUTE_HOLD_MINE_MS", "floors", 800, "int",
+            hint='alternate: length of the mine-field hold after each Fire tap',
+            unit="ms", min=100, max=5000),
     # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run
     # compared against the Stars worker's bursts (docs/DEVELOPMENT_NOTES.md).
     Setting("STAR_STREAM_MODE", "star_stream", "off", "choice",
@@ -394,7 +418,8 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE",
+    "EXP_BUFF_AUTOFIRE", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
@@ -413,6 +438,7 @@ QUICK = (
     ("SELL_SURPLUS", "Sell surplus ore"),
     ("CONTRACT_PLAN", "Contract plan"),
     ("MINE_HOLDS", "Mine holds"),
+    ("TRANSMUTE_HOLD", "Transmute hold"),
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
 
