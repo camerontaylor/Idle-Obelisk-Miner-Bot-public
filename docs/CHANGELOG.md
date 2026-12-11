@@ -122,8 +122,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   and tidy commits on the branch.
 - Verified: named files pass with `OBELISK_NO_DEVICE=1` on triton; after
   merging fork base `28f578c` (which includes `6154fc9`, the screen-cache
-  guard fix) the full suite is `Ran 1280 tests`, `OK`. GitHub Actions runs
-  on the PR head.
+  guard fix) the full suite is `Ran 1280 tests`, `OK`. GitHub Actions
+  `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are
+  docs-only).
 - Still unverified: live behaviour. Nothing was run against a device; the
   coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
   the journal's `strategy` field after the deploy, then compares the
