@@ -916,6 +916,12 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
+def chain_floor():
+    """settings CHAIN_RUN_FLOOR (owner 2026-12-11: Chain from floor 55 down);
+    0 = BOMB_DESTRUCT_FLOOR, as before."""
+    return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
+
+
 def pick_destruct():
     """Owner 2026-12-04: Mega or Infinity, whichever has more charges; it
     stays on until it is below BOMB_DESTRUCT_MIN (no flip-flop); both below:
@@ -1177,7 +1183,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
-        deep = (floor >= destruct_floor() if floor is not None else None) if exact else None
+        deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         # Chain: running deep or while hunting (owner: the pause stops it too).
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)

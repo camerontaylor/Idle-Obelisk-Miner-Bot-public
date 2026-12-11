@@ -171,6 +171,13 @@ CASES = [
      {"autofire": "transmuter"}),
     ("floor 31: not hunting", dict(floor=31, exp=500, wf={"grainbow_fire": True}),
      {"chain": "paused", "drone_mode": "off"}),
+    # owner 2026-12-11: CHAIN_RUN_FLOOR 55 - Chain runs from floor 55 down
+    ("Chain from floor 55", dict(floor=55, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
+     {"chain": "running"}),
+    ("Chain paused on 54", dict(floor=54, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
+     {"chain": "paused"}),
+    ("Chain default: the destruct floor", dict(floor=59, exp=500, wf={"grainbow_fire": True}),
+     {"chain": "paused"}),
     # owner 2026-12-09: upgrade buying off (no-upgrades challenge) keeps Chain unpaused everywhere
     ("upgrades off: Chain kept running", dict(floor=31, exp=500, wf={"grainbow_fire": True},
                                              cfg={"chain_kept_running": True}),

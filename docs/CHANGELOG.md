@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Chain bomb from floor 55 down (CHAIN_RUN_FLOOR)
+
+- Owner ~17:55: "Find where chain bomb is set to pause. Make it activate from
+  floor 55 down." Chain ran from BOMB_DESTRUCT_FLOOR (60) and was paused above
+  it, except while Grainbow hunts: `floors.manage_autofire` (actuates, via
+  `drone_pause.fix_toggles`) and `arbiter.decide` (journal only).
+- Change: new setting CHAIN_RUN_FLOOR (Floors, live, 0 = BOMB_DESTRUCT_FLOOR
+  as before; local 55). `floors.chain_floor()`; the arbiter reads it from the
+  config belief. Mega / Infinity still start at BOMB_DESTRUCT_FLOOR.
+- Verified: test_arbiter (Chain 55 / 54 / default cases), test_arbiter_cutover,
+  test_autoplay, test_drone_pause, test_registry, test_settings_patch_api,
+  test_config_safety, test_veinmorph, node 59.
+
 ### Deep runs: excess / available / empty categories (replaces the near-cap tier)
 
 - Owner ~17:30: "Waste >>>>" meant waste the ones on the right (Exp before

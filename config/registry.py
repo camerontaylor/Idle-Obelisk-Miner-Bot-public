@@ -322,6 +322,11 @@ SETTINGS = (
                  'Infinity there while its stock lasts',
             choices=("off", "on")),
     # Owner 2026-12-10: holds on the slow floors from 55 up to the floor-60 hold.
+    # Owner 2026-12-11: "make it activate from floor 55 down".
+    Setting("CHAIN_RUN_FLOOR", "floors", 0, "int",
+            hint='the Chain bomb runs from this floor down (paused above it, except while Grainbow hunts); '
+                 '0 (default): from BOMB_DESTRUCT_FLOOR',
+            min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -365,7 +370,7 @@ LIVE_KEYS = frozenset({
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
-    "GRAINBOW_CHAIN_SUIT_RESTORE", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "BUFF_ZONE_MODE",
 })
 

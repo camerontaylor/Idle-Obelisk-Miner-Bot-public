@@ -189,6 +189,8 @@ def config_belief(step=None):
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
         # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge)
         "chain_kept_running": not bool(getattr(s, "CRAFT_BUY_UPGRADES", True)),
+        # owner 2026-12-11: Chain from CHAIN_RUN_FLOOR down (0 = the destruct floor)
+        "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

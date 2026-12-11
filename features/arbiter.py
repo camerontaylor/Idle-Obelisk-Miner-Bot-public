@@ -224,12 +224,13 @@ def decide(beliefs, intents, now):
         why.append("Grainbow hunting: " + {True: f"yes (floor <= {cfg['grainbow_max_floor']})",
                                             False: "no (deeper floor or released)",
                                             None: "unknown (floor guessed): keep"}[hunt])
-    d.chain = "running" if deep or hunt else ("paused" if hunt is False and deep is False else None)
+    chain_deep = (f >= cfg.get("chain_floor", df)) if f is not None else None   # CHAIN_RUN_FLOOR
+    d.chain = "running" if chain_deep or hunt else ("paused" if hunt is False and chain_deep is False else None)
     kept = bool(cfg.get("chain_kept_running"))   # owner 2026-12-09: no-upgrades challenge
     if kept:
         d.chain = "running"
     why.append(f"Chain {d.chain or 'left as is'}" + (" (upgrade buying off: kept running)" if kept else
-                                                      " (deep floor)" if deep else " (hunting)" if hunt else ""))
+                                                      " (deep floor)" if chain_deep else " (hunting)" if hunt else ""))
     d.drone_mode = None if hunt is None else (cfg["grainbow_pause_mode"] if hunt else "off")
     if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
         d.drone_mode = None
