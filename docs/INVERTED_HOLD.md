@@ -27,13 +27,19 @@ ore than Plenty alone, so both marks apply. 100 ms Fire taps in slow mode
 
 - **Auto-fire slot:** the Transmuter (bars; 25 % chance to apply a Plenty
   stack).
-- **Hand fire:** Plenty (ores) or the Veinmorpher (veins), selected in the
-  bomb panel and fired with the Fire button every
-  `TRANSMUTE_HOLD_HAND_EVERY_MS`, one charge per press.
-- **Aim:** every rock set gets a Transmuter mark (bars), the hand bomb is
-  spent at a sweepable rate rather than at the auto rate, and floors clear
-  close to the auto pace (tick 1.25 s; bombs and drones take about 1.25x as
-  long as clicks, so the hand fire must not add destructive clicks).
+- **Hand fire:** Plenty (ores), selected in the bomb panel and fired with
+  the Fire button every `TRANSMUTE_HOLD_HAND_EVERY_MS`, one charge per
+  press. (The Veinmorpher as hand bomb is out of the first build, owner
+  2026-12-12; the field shape keeps room for it.)
+- **No other clears** (owner 2026-12-12): the game option "Make Transmuter
+  Bomb Do No Damage" is on (owner: always) and the drones are paused on low
+  floors (`DRONE_PAUSE_BELOW_FLOOR` 55), so the Transmuter only marks and
+  **the hand Plenty is the only thing that clears a rock set**: Plenty marks
+  every ore it hits, which is all of them, and kills them at once. Floors
+  that clear "instantly" are therefore not a waste for this mode.
+- **Aim:** every rock set gets a Transmuter mark (bars) before the hand
+  Plenty clears it (ores), at a clear pace close to the auto tick (1.25 s).
+  The interval is the clear pace: one press, one rock set.
 
 How a hand fire works while another bomb is on auto-fire, from the docs and
 code (AUTOPLAY "bomb panel"; `floors.manage_autofire`):
@@ -53,26 +59,36 @@ code (AUTOPLAY "bomb panel"; `floors.manage_autofire`):
 
 ### Press length
 
-The trial showed 100 ms taps in slow mode fire rarely. The press therefore
-gets its own setting, `TRANSMUTE_HOLD_HAND_PRESS_MS`, default 1300 (one slow
-tick plus margin, so a press yields exactly one charge if slow mode fires on
-the tick). Open question 1 below decides the final default; if one quick
-click fires one charge by hand, a short press is enough.
+Owner 2026-12-12: one quick click fires one charge (the same short tap the
+bot uses for other UI), it lands at once, and only a hold then fires per
+tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
+UI tap (`TAP_HOLD_MS`, 100 ms).
 
-## 3. Open game questions (check by hand, bot paused)
+Discrepancy to settle at the start of the trial: in the 2026-12-11/12 trial
+(`pulse`, Plenty on auto) 100 ms taps in slow mode moved the Transmuter count
+little (92 taps in 5 min, count at its cap) and gave 15-40 % of the bars of
+`long`. Refills near the cap may hide the spending; the first trial step
+presses N times with the stock below the cap and compares the count drop
+with N.
 
-1. With the Transmuter on auto-fire and Plenty selected in slow mode: does
-   **one quick click** on Fire drop Plenty by exactly one? If not, what is
-   the shortest press that does (try 300 ms, 700 ms, 1300 ms)?
-2. Does a hand-fired bomb land at once, or on the next slow tick?
-3. Does a hand fire delay or reset the auto-fire tick of the Transmuter?
-4. Same rock set: do a Transmuter mark and a hand Plenty mark **both** apply
-   (the long trial says yes for the reverse roles), whichever lands first?
-   Same question for the Veinmorpher.
-5. Is a hand fire on a floor that clears within one tick (the "instant"
-   floors, owner note: may depend on debuffs) wasted?
-6. With the Transmuter's own 25 % Plenty proc, how much does hand Plenty add
-   (the trial below measures it)?
+## 3. Game answers (owner observation 2026-12-12)
+
+1. One quick click on Fire in slow mode fires exactly one charge (see
+   "Press length" for the trial discrepancy).
+2. A hand-fired bomb lands at once; held, it then fires per tick.
+3. A hand fire does not disturb the Transmuter's auto tick; only the order
+   between the two is unpredictable.
+4. Both marks apply on the same rock set; all marks are independent. The
+   Transmuter itself applies a Plenty mark 25 % of the time.
+5. Instant floors are no waste here: with the Transmuter doing no damage
+   and the drones off, the hand Plenty is the only clear (section 2).
+6. Plenty marks every ore it hits (all of them) and kills them at once.
+
+What stays open is timing: the order of the Transmuter tick and the press
+is unpredictable (3), so a press may clear a new rock set before the
+Transmuter has marked it, which loses that set's bars. The interval sweep
+measures how often; a later refinement could press only after a Transmuter
+mark is seen on the new set.
 
 ## 4. Settings: one switch with modes
 
@@ -81,10 +97,10 @@ new choice, not a second switch (coordinator, 2026-12-12):
 
 | Setting | Values | Default | Meaning |
 |---|---|---|---|
-| `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty / Veinmorpher by hand |
-| `TRANSMUTE_HOLD_HAND_BOMB` | auto, plenty, veinmorph | auto | `auto`: the Veinmorpher where its row qualifies (`bp.veinmorph`: in excess, or a floor inside the star preference, at most `STAR_MAX_FLOOR`, at least `VEINMORPH_MIN_FLOOR`), else Plenty |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 2500 | time between hand fires (the sweep variable) |
-| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 100-3000 | 1300 | length of one hand press (see 2, open question 1) |
+| `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
+| `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1250 | time between hand presses = the clear pace (the sweep variable) |
+| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
 
@@ -128,13 +144,12 @@ value rows, off; then `_transmute_hold`, then guards.
   `transmuter` (with `long` it stays `plenty`). Same exceptions as today:
   not while Grainbow hunts, guessed floors keep what is applied, the 3x
   Exp buff row and the prestige's forced bomb still win, guards last.
-- **Veinmorpher picks** (coordinator 2026-12-12): the mode reshapes only
-  resource picks (early, Plenty, Transmuter). A Veinmorpher pick from the
-  value rows stays a Veinmorpher on auto-fire. The hand bomb may be the
-  Veinmorpher only with `TRANSMUTE_HOLD_HAND_BOMB=veinmorph` (or `auto` where
-  `bp.veinmorph` qualifies) and only where the rows already chose a resource
-  pick. Converting Veinmorpher picks would be a bomb-order row in the
-  strategy, not a hold option (owner question A, default until answered).
+- **Veinmorpher picks** (owner 2026-12-12, question A: no): the mode
+  reshapes only resource picks (early, Plenty, Transmuter); a Veinmorpher
+  pick from the value rows stays a Veinmorpher on auto-fire, and the hand
+  bomb is Plenty. Revisit after testing if the mechanism is seamless;
+  converting Veinmorpher picks would then be a strategy bomb-order row
+  (coordinator), not a hold option.
 - **Hand output** (coordinator 2026-12-12): the decision carries *what*, not
   *how*. One field for both holds, journaled:
   `Decision.hand = {"bomb": "transmuter"|"plenty"|"veinmorph",
@@ -154,6 +169,12 @@ value rows, off; then `_transmute_hold`, then guards.
 
 Same safety rules as `long` (`features/transmute_hold.py`):
 
+- **drones** (owner rule 2026-12-12, all modes): drones must be on whenever
+  a workflow takes the game away from the mine screen, or the no-damage
+  Transmuter only wastes charges while away (the automator builds the hook
+  at the common "leave the mine" point). On return the worker re-reads the
+  drone state before its first press and presses only when it matches the
+  floor's rule (paused below `DRONE_PAUSE_BELOW_FLOOR`), else it waits;
 - gates: the band for the read floor is `inverted`, not paused,
   action lock free, no workflow waiting, no rainbow, the Transmuter shown on
   auto-fire with Stop, the hand bomb stocked;
@@ -205,8 +226,8 @@ bomb there.
 | baseline 1 | off (Transmuter on auto only) | - | - | 2 | paused |
 | baseline 2 | off (Plenty on auto only) | - | - | 2 | paused |
 | baseline 3 | long | - | - | 2 | paused |
-| 1 | inverted | plenty | 1250* (continuous) | 2 | paused |
-| 2-4 | inverted | plenty | 2500, 3750, 5000 | 2 | paused |
+| 0 | inverted | plenty | press count check (N presses, stock below cap) | 2 | paused |
+| 1-4 | inverted | plenty | 1250, 1500, 1875, 2500 | 2 | paused |
 | 5 | inverted | plenty | best of 1-4 | 65 | running |
 | compare | long, Transmuter only | - | - | 65 | earlier results (2026-12-11/12) |
 
@@ -219,34 +240,33 @@ the force drops while a star buff parks the miner (targets yield to the buff,
 2d21469, but the buff park still wins). Those minutes count as not engaged.
 The legacy gate (`floors.transmute_force_here`) and the 3c table rule
 (46f93fe, the force survives a Deep Delve contract claim) agree.
-Veinmorpher runs (a star floor with veins) are left out until question A is
-answered.
+Veinmorpher runs are out (question A: no, for now).
 
-\* 1250 ms with the default 1300 ms press means back-to-back presses, so the
-hand bomb is in effect held continuously (the mirror image of `long`). That
-is on purpose as the upper end; a 1250 ms point with a short press (300 ms)
-can be added once open question 1 is answered.
+The sweep starts at the auto tick (1250 ms) and goes slower: a press faster
+than the Transmuter tick would clear rock sets before they are marked.
+Floor 65 has drones running, so its clears do not come from the hand Plenty
+alone; it is a comparison point only.
 
 Drones: with `DRONE_PAUSE_BELOW_FLOOR` 55 (live since 2026-12-12) the drones
 are paused on floor 2 and run on 65. Drones interfere with the auto bomber,
 so compare floor 2 runs only with each other and floor 65 runs only with
 each other.
 
-Instant floors (open question 5) are central on floor 2: it probably clears
-within one tick, so a hand press may land on rocks that are already gone, and
-the clear pace rather than the marks may decide. Measure it per run: rock
-sets cleared per minute. The panel's bursts/min is the proxy available now;
-if it is too coarse on floor 2, a small watcher counting full-field changes
-on the star stream frames comes first (read only, no lock).
+Clear pace: on floor 2 the hand Plenty is the only clear (section 2), so
+rock sets cleared per minute should follow the interval. Measure it per run
+to confirm, and count rock sets cleared before a Transmuter mark (lost
+bars). The panel's bursts/min is the proxy available now; if it is too
+coarse, a small watcher counting full-field changes on the star stream
+frames comes first (read only, no lock).
 
-Compare bars, ores and veins rise/min and bursts/min per run; the cost in
-charges from the summary. A point wins if it keeps Transmuter-level bars
-and the ore (or veins) of the long hold while spending less of the hand
-bomb, at a clear pace close to plain auto-fire.
+Compare bars and ores rise/min and bursts/min (clears) per run, and the
+charges spent from the summary. A point wins if it keeps Transmuter-level
+bars and Plenty-level ores at a clear pace close to the auto tick, for the
+fewest charges.
 
-## 9. Owner questions
+## 9. Owner answers (2026-12-12)
 
-A. Should Veinmorpher picks also become Transmuter auto + hand Veinmorpher?
-   Default until answered (coordinator): no; that would be a strategy
-   bomb-order row, not a hold option (5).
-B. Answered 2026-12-12: floor 2 first, then a short comparison on 65.
+A. No Veinmorpher hand fire for now; revisit after testing if the mechanism
+   is seamless (section 5).
+B. Floor 2 first, then a short comparison on 65.
+Game questions 1-6: section 3.
