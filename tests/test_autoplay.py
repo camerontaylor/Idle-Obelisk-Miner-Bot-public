@@ -1500,13 +1500,15 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.ensure", return_value=True), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     taps = []
                     floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
                                            lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, exact)
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": "running", "cherry": "paused"}, exact)
                 if exact is None:
                     self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
                     self.assertEqual(floors._applied, "founders")
@@ -1516,28 +1518,31 @@ class AutofireAndXpTest(unittest.TestCase):
             floors.reset_after_prestige()
 
     def test_chain_stays_running_while_upgrade_buying_is_off(self):
-        """Owner 2026-12-09: the "reach floor 46 without upgrades" challenge. While
-        CRAFT_BUY_UPGRADES is false, Chain is wanted running on shallow and
-        guessed floors too (normally paused / left alone)."""
+        """Owner decision f: Chain runs by default, and the old
+        CRAFT_BUY_UPGRADES coupling only survives in the legacy helper. The
+        table runs Chain on an exact shallow floor either way and leaves a
+        guessed floor as the game has it (guard 2)."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for buy, exact, want_chain in ((True, 20, "paused"), (False, 20, "running"),
-                                           (False, None, "running"), (True, None, None)):
+            for buy, exact, want_chain in ((True, 20, "running"), (False, 20, "running"),
+                                           (False, None, None), (True, None, None)):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.ensure", return_value=True), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     self.assertEqual(floors.chain_kept_running(), not buy)
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, (buy, exact))
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": "running", "cherry": "paused"}, (buy, exact))
         finally:
             floors.reset_after_prestige()
 
@@ -1558,6 +1563,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=None), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.ensure", return_value=True), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1586,6 +1592,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.ensure", return_value=True), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):

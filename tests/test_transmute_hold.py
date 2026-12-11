@@ -393,6 +393,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                    mock.patch.object(floors, "_parked_floor", 65),
                    mock.patch.object(floors, "_applied", "veinmorph"),
                    mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
+                   mock.patch("features.drone_suits.ensure", return_value=True),
                    mock.patch.object(floors, "prestige_runs", return_value=False),
                    mock.patch("features.detect_floor.known_floor", return_value=65)]
         for p in patches:

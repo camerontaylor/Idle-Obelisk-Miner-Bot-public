@@ -21,6 +21,10 @@ The facts:
   from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE`. `unknown` is never `empty`.
 - `exp_buff`: the Elixir 3x Experience buff shows.
 - `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
+- `plenty_firing`: the Bomb of Plenty is the auto-fire bomb, or the farm
+  pulse fires it (owner decision j: Midas while Plenty is in use).
+- `golden_clear`: a golden rainbow floor is being cleared (the Grainbow run
+  sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
   today's flags (phase 4 replaces this with the Activity objects).
@@ -143,6 +147,8 @@ class Facts:
     levels: dict = field(default_factory=dict)
     exp_buff: bool = False
     hunting: object = None
+    plenty_firing: bool = False
+    golden_clear: bool = False
     crit_floor: bool = False
     activity: str = "climb"
     claims: tuple = ()
@@ -314,10 +320,14 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
     bombs = _mapping(strategy.get("bombs"))
     exp = _mapping(bombs.get("exp"))
+    target_floor = _v(beliefs, "target_floor")
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
-        exp_buff=exp_buff_active(beliefs), hunting=hunted, crit_floor=crit_floor(floor),
+        exp_buff=exp_buff_active(beliefs), hunting=hunted,
+        plenty_firing=(applied == "plenty"
+                       or (bool(cfg.get("farm_pulse")) and bool(target_floor))),
+        crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
         order=tuple(bomb_entries(bombs.get("order"))),
         park=tuple(bomb_entries(bombs.get("park"))),
@@ -325,9 +335,31 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         paused=bool(_v(beliefs, "automation_paused", False)),
         saving=str(_v(beliefs, "saving", "") or ""),
         parked=bool(_v(beliefs, "star_floor_active", False)),
-        target_floor=_v(beliefs, "target_floor"),
+        target_floor=target_floor,
         target_veins=bool(_v(beliefs, "target_veins", "")),
         target_ore=bool(_v(beliefs, "target_ore", False)))
+
+
+def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
+         paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
+         golden_clear=False, plenty_firing=None, activity="climb"):
+    """The facts the Chain, drone and mine-hold tables need, from the values a
+    caller already observed (features/floors.py and the Grainbow run). The
+    auto-fire table keeps `build()`; this factory is for actuators that hold
+    the screen themselves and must not read beliefs again."""
+    view = strategy_view(strategy)
+    cfg = dict(cfg or {})
+    exact = bool(exact and floor is not None)
+    return Facts(
+        floor=int(floor) if exact else None, floor_exact=exact,
+        applied=applied, applied_exact=applied is not None,
+        stocks=Stocks.from_cfg(cfg),
+        hunting=hunting,
+        plenty_firing=((applied == "plenty") if plenty_firing is None else bool(plenty_firing)),
+        golden_clear=bool(golden_clear),
+        crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
+        activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
+        target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore))
 
 
 def bomb_entries(value):

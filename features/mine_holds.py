@@ -6,11 +6,10 @@ with a resource bomb on auto-fire clears floors fast and pays for pickaxe
 upgrades. So while the miner idles on the mine, this worker holds the field
 in the background:
 
-  - only on floors past the Grainbow range (BOMB_GRAINBOW_MAX_FLOOR) and from
-    the destruct floor (BOMB_DESTRUCT_FLOOR), where the Megabomb strategy
-    applies, or (MINE_HOLDS_MIN_FLOOR > 0, owner 2026-12-10) from that floor,
-    the Grainbow range then only while Grainbow hunts; never with an unknown
-    floor;
+  - only where the arbiter's one `mine_holds` decision field says allowed
+    (design 7.5, features/policy/mine_holds.py: the MINE_HOLDS setting, the
+    exact floor, MINE_HOLDS_MIN_FLOOR or the destruct floor, and Grainbow
+    hunting in its range). The worker reads no floor or range itself;
   - never while the action lock is held or a workflow waits for it, while
     "Pause after current" is set, or while any frame shows a rainbow floor
     (a tap would end a drone pause);
@@ -64,41 +63,22 @@ class _Host:
 
 
 def enabled():
-    return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
+    """The arbiter's decision field (design 7.5). A missing decision means
+    never, so the first hold waits for the floor manager's first check."""
+    return getattr(state, "mine_holds_allowed", None) is True
 
 
-def blocked(floor=None):
-    """Why no hold may go out now ("" when it may), before any capture."""
+def blocked():
+    """Why no hold may go out now ("" when it may), before any capture. The
+    policy is the decision field; these are the operational guards only."""
     if not enabled():
-        return "off"
+        return "not allowed by the arbiter decision"
     if getattr(state, "automation_paused", False):
         return "paused"
     if getattr(state, "emulator_restarting", False):
         return "emulator restarting"
     if not getattr(state, "game_running", False):
         return "game not running"
-    if floor is None:
-        from features import detect_floor
-        floor = detect_floor.known_floor()
-    if floor is None:
-        return "floor unknown"
-    floor = int(floor)
-    grainbow_max = int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30))
-    lowest = int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)
-    if lowest > 0:
-        # Owner 2026-12-10: holds from this floor on (55: the slow floors up to the
-        # floor-60 hold); the Grainbow range only matters while Grainbow hunts.
-        if floor < lowest:
-            return f"floor {floor} above MINE_HOLDS_MIN_FLOOR {lowest}"
-        from features import floors
-        if floor <= grainbow_max and floors.grainbow_hunting(floor):
-            return f"floor {floor} in the Grainbow range (<= {grainbow_max}) while Grainbow hunts"
-        return busy()
-    if floor <= grainbow_max:
-        return f"floor {floor} in the Grainbow range (<= {grainbow_max})"
-    destruct = int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
-    if floor < destruct:
-        return f"floor {floor} above the destruct floor {destruct}"
     return busy()
 
 

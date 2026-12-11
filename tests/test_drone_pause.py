@@ -483,12 +483,12 @@ class GrainbowHuntTest(unittest.TestCase):
         paused = self.frames("paused")[0]
         events, taps = [], []
 
-        def on(*_a):
+        def on(*_a, **_k):
             events.append(("on", len(taps)))
             floors.state.chain_suit_on = True
             return True
 
-        def off(*_a):
+        def off(*_a, **_k):
             events.append(("off", len(taps)))
             floors.state.chain_suit_on = False
             return True
@@ -496,8 +496,8 @@ class GrainbowHuntTest(unittest.TestCase):
         with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
                 mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
                 mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "chain_on", side_effect=on), \
-                mock.patch.object(drone_suits, "chain_off", side_effect=off), \
+                mock.patch.object(drone_suits, "ensure", side_effect=on), \
+                mock.patch.object(drone_suits, "unequip", side_effect=off), \
                 mock.patch("features.ui_nav.where", return_value="mine"), \
                 mock.patch.object(floors, "_grainbow_shot", side_effect=lambda st, stage, img: shots.append(
                     (stage, len(events)))), \
@@ -509,7 +509,7 @@ class GrainbowHuntTest(unittest.TestCase):
             floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
                                  lambda m: None)
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual([e[0] for e in events], ["on", "off"])
+        self.assertEqual([e[0] for e in events], ["on", "on"], "the golden clear, then the replaced suit back")
         # Transmuter shot (3 taps + off) done, then the suit, then Plenty selected and fired
         self.assertEqual(taps[:4], [B["transmuter"], AF, B["plenty"], AF])
         self.assertEqual(events[0][1], 4)

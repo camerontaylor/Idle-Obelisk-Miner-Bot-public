@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4c: Chain and drone tables (owner decisions f and j)
+
+- Problem: the Chain bomb, the drone pause mode, the drone suits and the
+  mine-hold floor rule each read a different old setting or workflow flag
+  inline (`CHAIN_RUN_FLOOR`, `CRAFT_BUY_UPGRADES`, `GRAINBOW_CHAIN_SUIT`,
+  `MINE_HOLDS_*`), so a mode change meant touching `features/floors.py`.
+- Change: `features/policy/chain.py`, `drones.py` and `mine_holds.py` are the
+  pure tables; `features/floors.manage_autofire` actuates their answers and
+  keeps the old path as `legacy_chain` / `legacy_drone` in `last_trace` and
+  the journal. Chain runs by default (always on crit floors and while
+  Grainbow hunts), suits are Chain Bomber on a golden clear, Midas while
+  Plenty is in use, Veinseeker otherwise, and the mine-hold worker reads one
+  `state.mine_holds_allowed` field. The four old keys become strategy rows in
+  store version 2 (migrated as per-preset overrides; the keys stay in the
+  file until phase 6 and are hidden in the form). A new Tuning setting,
+  `SUIT_SWAP_MIN_INTERVAL_S` (default 120 s), is the minimum between normal
+  suit changes; the golden clear and its restore are urgent. The Grainbow
+  run's suit swap is now `drone_suits.ensure`/`unequip` with the remembered
+  suit instead of the old `chain_on`/`chain_off`.
+- Verified: new `tests/test_policy_chain_drones.py` (one per row and guard,
+  the actuator interval), updated `test_mine_holds`, `test_drone_suits`,
+  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_strategy_store` (migration and version-2 upgrade), plus the existing
+  strategy, settings, floor-auto and star-catcher suites. Full-suite result
+  and CI are recorded in the PR.
+- Still unverified: the suit rows' income effect is not measured; rows that
+  only apply in a prestige run are unverified until the owner's upgrade tasks
+  are done and a prestige run happens (none was induced). Live Chain pause
+  and suit changes need the coordinator's comparison of the journal's
+  `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone` and
+  `suit_table` fields.
+
 ### Architecture plan: owner decisions on triggered workflows and the challenge preset
 
 - Owner 2026-12-12: `floor_manager` keeps triggering from the buff watchers,

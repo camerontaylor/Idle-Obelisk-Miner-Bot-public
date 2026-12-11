@@ -19,6 +19,9 @@ ingame_action_lock = threading.Lock()
 game_running = False
 gem_collected = 0
 gem_cooldown_until = 0.0
+# Phase 4c: the arbiter's one mine_holds decision field (design 7.5).
+# None = no answer yet; the worker then never holds.
+mine_holds_allowed = None
 
 # ========= Workflows =========
 # Short-lived metadata lock; never held over game actions or waits.

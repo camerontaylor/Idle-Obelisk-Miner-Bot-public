@@ -38,17 +38,23 @@ class ReplayHarnessTests(unittest.TestCase):
         clear = DATA / "floors" / "autofire_on_mega.png"
         frames = [g / "paused_0.png",                                          # detect shot (no re-check)
                   g / "paused_0.png", g / "paused_0.png",                      # stage shots
+                  clear,                                                       # 2b: back from the suit menu
                   clear, clear,                                                # rainbow gone
                   clear, clear]                                                # after shots
         with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch("features.drone_suits.ensure", return_value=True), \
+                mock.patch("features.drone_suits.unequip", return_value=True), \
                 mock.patch("features.metrics.record") as rec:
             out = replay.run(floors.grainbow_mark, replay.FrameSource(frames), with_hold=True)
         self.assertFalse(out["exhausted"], out["result"])
         self.assertEqual(out["result"].split(" (")[0], "marked, cleared by Plenty")
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
+        # ...; after the (mocked) suit swap Plenty is selected again, then it fires
+        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, B["plenty"], AF,
+                                       B["infinity"], AF])
         self.assertEqual(len(out["frames_used"]), len(frames))
-        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.7)   # no re-check, no probe
+        # 2 x FARM_PULSE_ON_S, the 0.2 s after re-selecting Plenty, 0.7 s after-shots
+        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.9)
         self.assertEqual([c.args[0] for c in rec.call_args_list], ["grainbow", "rainbow_sample"])
         self.assertEqual(rec.call_args_list[1].args[1].split("|")[1], "golden")
         self.assertIsNone(screen_cache._frame_source)

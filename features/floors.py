@@ -809,15 +809,28 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     suit = ""
     if sample == "golden":
         from features import catcher, drone_suits, ui_nav
-        if drone_suits.replaced_suit():
-            # Owner 2026-12-06: the Chain Bomber's fuel effect (+100% Golden Floor
-            # Multiplier) for the clear only: equip it before Plenty fires.
-            ok = drone_suits.chain_on(screen, tap, sleep, log)
+        from features.policy import drones as drone_policy, facts as policy_facts
+        # Phase 4c golden clear (owner decision j): the Chain Bomber row first,
+        # then a normal suit while Plenty is the clear bomb. Urgent: the clear
+        # follows within a second, so the minimum interval does not apply.
+        gf = policy_facts.live(floor=floor, exact=True, applied=_applied, hunting=True,
+                               golden_clear=True, plenty_firing=True, strategy=policy.current(),
+                               paused=False,
+                               cfg={"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE",
+                                                                      "grainbow")),
+                                    "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+        suit_want, suit_replace, suit_why = drone_policy.suit(gf)
+        last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why,
+                          legacy_suit="chain" if drone_suits.replaced_suit() else None)
+        if suit_want:
+            ok = drone_suits.ensure(screen, tap, sleep, log, suit_want, off=suit_replace, urgent=True)
             back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
             _grainbow_shot(stamp, "2b_suit_on", back_img)
             held = back_img is not None and catcher.rainbow_burst(back_img)[0]
-            suit = (", Chain Bomber suit " + ("on for the clear" if ok else "NOT equipped")
+            suit = (f", {suit_want} suit " + ("on for the clear" if ok else "NOT equipped")
                     + (" (rainbow still there)" if held else " (rainbow gone after the menu: pause ended?)"))
+            if ok and suit_want == "chain":
+                state.chain_suit_on = True
             if ui_nav.where(back_img) != "mine":
                 log(f"[GRAINBOW] floor {floor}: suit swap did not return to the mine, run stopped")
                 return "suit swap left the mine"
@@ -900,11 +913,22 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         # After the after-shots (the collected-resources panel changes within a
         # second); also retries a swap back that failed on an earlier run.
         from features import drone_suits
-        ok = drone_suits.chain_off(screen, tap, sleep, log)
-        if drone_suits.restore():
-            suit += f", {drone_suits.replaced_suit() or 'frogger'} suit " + ("back" if ok else "NOT back (retry next run)")
+        from features.policy import drones as drone_policy, facts as policy_facts
+        after_facts = policy_facts.live(floor=floor, exact=True, applied="off", hunting=True,
+                                        golden_clear=False, plenty_firing=False,
+                                        strategy=policy.current(), paused=False,
+                                        cfg={"grainbow_pause_mode": str(
+                                            getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
+                                            "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+        back_want, back_replace, back_why = drone_policy.suit(after_facts)
+        last_trace.update(suit_table=back_want, suit_replace=back_replace, suit_because=back_why)
+        if policy.current().drones.chain_restore and back_want:
+            ok = drone_suits.ensure(screen, tap, sleep, log, back_want, off="chain", urgent=True)
+            suit += f", {back_want} suit " + ("back" if ok else "NOT back (retry next run)")
         else:
+            ok = drone_suits.unequip(screen, tap, sleep, log, "chain", now=time.time())
             suit += ", Chain Bomber suit " + ("off (slot left free)" if ok else "NOT off (retry next run)")
+        state.chain_suit_on = not ok
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)
@@ -937,15 +961,19 @@ def star_exp(floor=None, exp_count=None):
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
 
 
-def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
+def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=None, why=None):
     """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
-    2026-12-04: never leave a pause mode on unless the bot handles it)."""
+    2026-12-04: never leave a pause mode on unless the bot handles it).
+    Phase 4c: `want` is the drone table's answer (features/policy/drones);
+    without one the legacy rule stands, recorded for the shadow."""
     from features import drone_pause
-    if hunting is None:
-        last_trace["drone"] = None
+    legacy = None if hunting is None else (
+        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+    if want is None:
+        want = legacy
+    last_trace.update(drone=want, legacy_drone=legacy, drone_because=why)
+    if want is None:
         return   # the floor is a guess: leave the pause mode as it is
-    want = str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off"
-    last_trace["drone"] = want
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
@@ -957,7 +985,8 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
             return
     last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
-    log(f"[GRAINBOW] drone pause mode {mode} -> {want} ({'grainbow hunting' if hunting else 'not hunting'})"
+    log(f"[GRAINBOW] drone pause mode {mode} -> {want} "
+        f"({why or ('grainbow hunting' if hunting else 'not hunting')})"
         + ("" if ok else " NOT confirmed"))
 
 
@@ -1299,16 +1328,39 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
+        from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
         deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Chain: running deep or while hunting (owner: the pause stops it too).
-        chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-        if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
-            chain = "running"
-        last_trace.update(chain=chain, hunting=hunting)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
+        # Reverse shadow: the legacy Chain answer (CHAIN_RUN_FLOOR, the
+        # buying coupling) next to the table's (owner decision f).
+        legacy_chain = "running" if deep or hunting else (
+            "paused" if hunting is False and deep is False else None)
+        if policy.current().chain.always_running:   # the legacy coupling; the strategy row now
+            legacy_chain = "running"
+        table_cfg = {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
+                     "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
+                     "destruct_floor": destruct_floor(),
+                     "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
+                     "mine_holds": mine_holds_on(), "mine_holds_min_floor":
+                         int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
+        table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+                                 strategy=policy.current(), cfg=table_cfg,
+                                 paused=bool(getattr(state, "automation_paused", False)),
+                                 target_floor=getattr(state, "target_floor", None))
+        chain_want, chain_why = chain_policy.decide(table_facts)
+        pause_want, pause_why = drone_policy.pause_mode(table_facts)
+        fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
+        # Design 7.5: the one field the mine-hold worker reads. Published on
+        # every floor check, also while the arbiter is in shadow only.
+        state.mine_holds_allowed = mine_holds.allowed(table_facts)
+        last_trace.update(chain=legacy_chain, legacy_chain=legacy_chain, hunting=hunting,
+                          chain_table=chain_want, chain_because=chain_why,
+                          drone_table=pause_want, drone_because=pause_why,
+                          toggles=fixed, toggles_because=fixed_why, legacy_suit=None)
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain_want, **fixed})
         fresh = screen()
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log,
+                           want=pause_want, why=pause_why)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -1333,6 +1385,19 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if _applied is not None:
                 log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
             _applied = seen
+        # Phase 4c suits (owner decision j): rows 2/3 from the table, after
+        # the slot read so "Plenty is the auto-fire bomb" is the screen's
+        # answer. The Grainbow run owns the suits while hunting (its golden
+        # clear row acts there, urgent), and a paused bot changes nothing.
+        suit_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+                                strategy=policy.current(), cfg=table_cfg,
+                                paused=bool(getattr(state, "automation_paused", False)),
+                                target_floor=getattr(state, "target_floor", None))
+        suit_want, suit_replace, suit_why = drone_policy.suit(suit_facts)
+        last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why)
+        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
+            from features import drone_suits
+            drone_suits.ensure(screen, tap, sleep, log, suit_want, off=suit_replace)
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)

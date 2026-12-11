@@ -188,7 +188,8 @@ def _strategy_overrides(value, path):
 
 
 SETTINGS = {
-    "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides},
+    "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides,
+                 "version": optional(number(1, strategies.STORE_VERSION, integer=True))},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,
@@ -230,6 +231,7 @@ SETTINGS = {
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),
+    "tuning": registry_rules("tuning"),
     "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},

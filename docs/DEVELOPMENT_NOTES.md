@@ -974,12 +974,14 @@ Pitfalls:
   directory. Without that, editing a strategy field in the preview would
   write the checkout's `config/user_settings.json` and
   `temp/workflow_auto.json`.
-- The ten retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+- The retired settings (`FLOOR_PRIORITY`, the three prestige levels,
   `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
-  `PRESTIGE_TRANSMUTER`) stay in the registry, validation and `LIVE_KEYS` but
-  have `retired=True`, so `/api/config/schema` hides them. The old keys stay
-  in the file (phase 6 removes them); the bot no longer reads them except in
-  the one-time migration.
+  `PRESTIGE_TRANSMUTER`, and from phase 4c `CHAIN_RUN_FLOOR`,
+  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`) stay in the registry,
+  validation and `LIVE_KEYS` but have `retired=True`, so
+  `/api/config/schema` hides them. The old keys stay in the file (phase 6
+  removes them); the bot no longer reads them except in the one-time
+  migration and the reverse shadow.
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review
@@ -1075,7 +1077,9 @@ Pitfalls:
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
-Migrated sections: `bombs` (`BOMB_*`) and `arbiter` (`ARBITER_AUTOFIRE`).
+Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
+`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, live because every use is
+`getattr(s, KEY)` inside `drone_suits.ensure`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -1565,6 +1569,51 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+- Phase 4c: the Chain and drone tables live (2026-12-12, branch
+  `arch/p4c-chain-drones`, stacked on phase 3a). `features/policy/chain.py`,
+  `drones.py` and `mine_holds.py` are pure. `floors.manage_autofire` builds
+  `facts.live(...)` from the values it already read (floor, exactness, slot,
+  hunting, `policy.current()`, a small cfg dict) and actuates the answers:
+  `chain` through `drone_pause.fix_toggles`, the pause mode through
+  `_manage_drone_mode(want=...)`, the suits through
+  `drone_suits.ensure`/`unequip`, and the mine holds by publishing
+  `state.mine_holds_allowed`. The legacy answers stay in `last_trace`
+  (`legacy_chain`, `legacy_drone`, `legacy_suit`) and in the journal
+  (`chain_table`, `drone_table`, `suit_table` next to `legacy_*`).
+  Pitfalls:
+  - The suit actuator is a menu visit: `ensure` remembers `_current` and
+    enforces `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, 120 s, live). The golden
+    clear and its restore pass `urgent=True`; do not add other urgent
+    callers without the owner.
+  - `swap` must free `off` before equipping `on` when both slots are full,
+    and must not free anything when `on` is already equipped. The old code
+    freed the slot and never equipped; the phase 4c tests pin both cases.
+  - `drones.suit` treats a raw `"off"` string as off; the store record uses
+    booleans, but a migration/test may pass the raw field.
+  - The table reads `f.hunting` from the strategy's `rainbow` activity, not
+    from `wf.grainbow_fire`; a test that builds beliefs by hand must add a
+    `strategy` belief or it sees the fallback (no activity).
+  - A guessed floor returns `None` from both tables (guard 2); the legacy
+    `chain_kept_running` row cannot override that.
+  - The mine-hold policy is published on every floor check, also while
+    `ARBITER_AUTOFIRE` is off; without that publication the worker would
+    never hold (it reads `state.mine_holds_allowed`, missing = never).
+  - The old keys are retired in the form but still in `config/settings.py`,
+    validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
+    reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
+    over the old key on an upgrade.
+  - Store version 2: a missing store uses the preset defaults; a migration
+    or a version-1 store seeds only explicit old keys. `CHAIN_RUN_FLOOR` 0
+    keeps the old "from the destruct floor, paused above" rule; an absent
+    key adopts the new running default. `GRAINBOW_CHAIN_SUIT` off disables
+    the normal suit rows and the golden-clear row; an absent key adopts
+    Veinseeker + Chain Bomber.
+  Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
+  actuator interval), updated `test_mine_holds`, `test_drone_suits`,
+  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_strategy_store`, and the existing floor-auto/star suites. Still
+  unverified: suit income effect; prestige-run-only rows (none induced);
+  live Chain/suit diffs need the coordinator's journal comparison.
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
   registry section `arbiter`, dashboard card "Arbiter", restart to apply).

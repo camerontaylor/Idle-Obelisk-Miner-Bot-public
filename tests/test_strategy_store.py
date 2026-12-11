@@ -481,6 +481,41 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current().name, "farm")
         self.assertFalse(any("migration" in w for w in self.warnings), self.warnings)
 
+    def test_the_old_chain_and_suit_keys_become_overrides(self):
+        """Phase 4c: an explicit CHAIN_RUN_FLOOR / GRAINBOW_CHAIN_SUIT is the
+        owner's choice and is carried as a row; the old 0 means the destruct
+        floor and the old paused default. The file keeps the old keys."""
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
+                               "GRAINBOW_CHAIN_SUIT": "frogger",
+                               "GRAINBOW_CHAIN_SUIT_RESTORE": "off"}})
+        section, expected = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 55)
+        self.assertEqual(overrides["chain.default"], "paused")
+        self.assertEqual(overrides["drones.suit"], "frogger")
+        self.assertEqual(overrides["drones.chain_restore"], "off")
+        self.assertIn("CHAIN_RUN_FLOOR", self.saved()["floors"])
+        self.assertEqual(strategy.current(), expected)
+
+    def test_an_explicit_zero_keeps_the_old_destruct_floor_rule(self):
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 0}})
+        self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]),
+                         (int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)), "paused"))
+
+    def test_an_existing_store_gets_the_4c_rows_once(self):
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas"}})
+        save_strategy_section(self.root, {"active": "deep", "overrides": {"deep": {"chain.run_floor": 60}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 60)
+        self.assertEqual(overrides["drones.suit"], "midas")
+
 
 class PresetShapeTest(unittest.TestCase):
     """Every preset is complete and prestiges only by its own rule (safety
