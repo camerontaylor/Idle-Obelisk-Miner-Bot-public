@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Contract hold keeps the resource bomb over the Veinmorpher; lootbug bank not blocked by gem targets
+
+- Owner decisions ~19:20 on the architecture review (revision 3, section 10):
+  - (c) "Yes. (Veinseeker excess should pre-empt the next contract hold
+    itself, not play inside it.)" `bp.contract_hold` no longer keeps a
+    Veinmorpher choice during a Deep Delve hold, and keeps a named Plenty /
+    Transmuter choice; during the hold the deep-run order (`deep_pick`, arbiter
+    and legacy path) ranks only the resource bombs. The pre-emption itself is
+    floor priority "veinmorph" (owner: that is the "vein spend" step): star
+    floors while the Veinmorpher is in excess, which also stops Deep Delve.
+    Plain "contracts" mode has no such step; not changed.
+  - (e) "definitely": `lootbug._detect` loots the bank also while a gem-cost
+    target is armed (`target_saves_gems` no longer blocks it).
+- Not built yet (owner-confirmed): a (resource bombs while holding the climb
+  floor in prestige runs, Veinmorpher first), b (Exp only from its start
+  floor after the Exp Gain gate), d (contracts_buy floor jump only while
+  delving), the Chain default, the Midas / Veinseeker suit rows.
+- Verified: ContractHoldTest updated (Veinmorpher in a hold -> resource bomb;
+  no hold -> Veinmorpher), LootbugMenuTest updated; test_veinmorph, test_econ,
+  test_arbiter, test_arbiter_cutover, test_autoplay, test_targets,
+  test_challenges, test_mine_holds, test_buff_zone, test_watch_display pass.
+
 ### Architecture proposal, revision 3: shape accepted, all questions answered (docs only)
 
 - Owner ~19:20: "Shape fine." Both reading assumptions confirmed ("veins" =

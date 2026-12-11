@@ -2076,7 +2076,7 @@ class LootbugMenuTest(unittest.TestCase):
         self.assertLess(abs(m["cx"] - 105) + abs(m["cy"] - 583), 8)
         state.target_saves_gems = True
         try:
-            self.assertFalse(lootbug._detect(img)[0].get("bank", False))   # Gild target saves the gems
+            self.assertTrue(lootbug._detect(img)[0].get("bank", False))    # owner 12-11: a gem target does not block it
         finally:
             state.target_saves_gems = False
         for name in ("bank_counter_on_upgrades_page.png", "no_bank_counter.png"):  # menu open / none banked

@@ -310,10 +310,12 @@ class ContractHoldTest(unittest.TestCase):
     def _rule(self, want, hold=True, delve=True, farming=None, parked=False):
         return bp.contract_hold(want, hold=hold, delve=delve, farming=farming, parked=parked)
 
-    def test_resource_bomb_over_exp_not_over_veinmorpher(self):
+    def test_resource_bomb_over_exp_and_veinmorpher(self):
         self.assertEqual(self._rule("exp"), ("early", True))
-        self.assertEqual(self._rule("veinmorph"), ("veinmorph", False))   # owner: never waste the Veinmorpher
-        self.assertEqual(self._rule("early"), ("early", False))
+        # owner 12-11 ~19:20 (review c): the Veinmorpher pre-empts the next hold, not inside it
+        self.assertEqual(self._rule("veinmorph"), ("early", True))
+        self.assertEqual(self._rule("early"), ("early", True))
+        self.assertEqual(self._rule("transmuter"), ("transmuter", True))   # a named resource bomb stays
 
     def test_other_cases_keep_their_choice(self):
         self.assertEqual(self._rule("exp", hold=False), ("exp", False))       # no contract hold
@@ -328,10 +330,13 @@ class ContractHoldTest(unittest.TestCase):
                   world1_done=True, delve_live=True, wf={"auto_prestige": False, "contracts_delve": True},
                   cfg={"excess": 1500, "resource_min": "excess"})
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
-        self.assertEqual(run(held).autofire, "veinmorph")   # deep_pick: the most valuable in excess (1500)
+        d = run(held)
+        self.assertEqual(d.autofire, "transmuter", d.because)   # review c: resource bombs only in the hold
         kw.update(exp=1400, plenty=2000)
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
-        self.assertEqual(run(held).autofire, "veinmorph")   # no waste: the most valuable in excess
+        self.assertEqual(run(held).autofire, "transmuter")  # the most valuable resource bomb in excess
+        free = vein(make(**kw), 1650, cap=60, prefer=None)
+        self.assertEqual(run(free).autofire, "veinmorph")   # no hold: the Veinmorpher in excess first
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1300, cap=60, prefer=None)
         d = run(held)
         self.assertEqual(d.autofire, "transmuter", d.because)   # then the Transmuter, not Exp

@@ -306,12 +306,14 @@ def decide(beliefs, intents, now):
     want, held = bp.contract_hold(want, hold=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
                                   delve=delve, farming=farming, parked=parked)
     if held:
-        why.append(f"contract floor hold with Deep Delve: resource bomb ahead of the Exp Bomb "
+        why.append(f"contract floor hold with Deep Delve: the resource bomb keeps the slot "
                    f"(early {early})")
     if exact and not farming and not hunt and not _v(beliefs, "wf.auto_prestige", False):
         cap = cfg.get("star_max_floor")
         vein_ok = cap is None or f <= cap
-        pick, reason = bp.deep_pick(want, counts={"exp": exp_count, "veinmorph": vein_count, **early},
+        # In a contract hold only the resource bombs compete (owner 2026-12-11, review c).
+        pick, reason = bp.deep_pick(want, counts=dict(early) if held else
+                                    {"exp": exp_count, "veinmorph": vein_count, **early},
                                     applied=applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
                                     deep=f >= df, ex=ex, ex_range=ex_range)

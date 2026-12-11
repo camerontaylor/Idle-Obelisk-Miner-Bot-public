@@ -181,14 +181,18 @@ def contract_hold(want, *, hold, delve, farming, parked):
     slot, so the resource stock never fell and Deep Delve never ended.
     During a contract floor hold (`hold`) with Deep Delve live (`delve`:
     the larger resource stock in excess), the resource bomb keeps the
-    slot ('early') over the Exp Bomb. Owner 2026-12-11 (later): "I never
-    want to see veinmorpher bombs wasted" - a Veinmorpher choice stays.
-    Destructive bombs and a target farming its floor keep their own choice
-    too. Returns the bomb and whether the rule applied."""
-    if not hold or not delve or farming or parked or want in ("destruct", "veinmorph") \
+    slot ('early') over the Exp Bomb and the Veinmorpher (owner 2026-12-11
+    ~19:20, architecture review c: "the resource bomb keeps the contract
+    floor ... Veinseeker excess should pre-empt the next contract hold
+    itself, not play inside it"; floor priority "veinmorph" does that by
+    following star floors while the Veinmorpher is in excess, which also
+    stops Deep Delve). Destructive bombs and a target farming its floor keep
+    their own choice. A named resource bomb (Plenty / Transmuter) stays.
+    Returns the bomb and whether the rule applies (the hold is on)."""
+    if not hold or not delve or farming or parked or want == "destruct" \
             or want in ("mega", "infinity", "founders"):
         return want, False
-    return "early", want != "early"
+    return (want if want in EARLY + ("early",) else "early"), True
 
 
 # Owner 2026-12-11, deep runs: "vein > transmuter > plenty > exp are in descending

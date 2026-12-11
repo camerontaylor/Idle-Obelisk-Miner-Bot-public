@@ -289,10 +289,9 @@ def _detect(img):
         bank = find_template(img, getattr(s, "LOOTBUG_BANK_TEMPLATE", "Lootbug/lootbug_bank_all.png"),
                              roi=tuple(getattr(s, "LOOTBUG_BANK_ROI", (0, 480, 160, 1000))),
                              threshold=float(getattr(s, "LOOTBUG_BANK_THRESHOLD", 0.85)))
-        if bank["found"] and getattr(state, "target_saves_gems", False):
-            # A targeted upgrade needs its gems (Gild Statue): Buy Checked
-            # would spend them, so the banked lootbugs wait.
-            bank = dict(bank, found=False)
+        # Owner 2026-12-11 (architecture review e, "definitely"): the bank is
+        # looted also while a gem-cost target is armed (lootbug buys pay for
+        # themselves; before, target_saves_gems made the banked lootbugs wait).
         if bank["found"]:
             return dict(bank, bank=True, template="bank"), None
     return m, buy
