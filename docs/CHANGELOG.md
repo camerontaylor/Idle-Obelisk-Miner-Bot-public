@@ -193,8 +193,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_floor_priority_api` (new stale-409 case), the affected suites, the
   workflow suites via discover (52), `node --test tests/*.cjs` 67 pass
   (8 in `test_dashboard_strategy.cjs`), and the full suite `Ran 1321 tests`,
-  `OK` at `4f984f2`. Not re-checked live: nothing was run against a device
-  or the live dashboard; the dashboard flow is tested through the VM
+  `OK` at `4f984f2`. After merging fork base `36fab73` (which includes
+  `2f9ce42`, `5e5218c` and `/api/state` pause reporting) the full suite is
+  `Ran 1334 tests`, `OK`. Not re-checked live: nothing was run against a
+  device or the live dashboard; the dashboard flow is tested through the VM
   harness, not in a browser.
 - CI (Windows, Python 3.10 / 3.13 / 3.14) green at `8eed20c` on
   `arch/p2-strategy-source` (1310 tests per version, after the Freebies
