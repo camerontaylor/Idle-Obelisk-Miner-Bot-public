@@ -174,6 +174,22 @@ def wanted(floor, exp_count, applied, early, *, tiers, resource_bombs, resource_
     return early_or_exp(early, applied, exp_count, ex_range) if rest == "early" else rest
 
 
+def contract_hold(want, *, hold, delve, farming, parked):
+    """Owner 2026-12-11: a Deep Delve jump held the contract floor while
+    Plenty (2647) and the Transmuter were in excess, but the Veinmorpher
+    (in excess, 12-06 rule) and then the Exp Bomb (exp_after_gain) took the
+    slot, so the resource stock never fell and Deep Delve never ended.
+    During a contract floor hold (`hold`) with Deep Delve live (`delve`:
+    the larger resource stock in excess), the resource bomb keeps the
+    slot ('early') over the Veinmorpher and the Exp Bomb. Destructive
+    bombs and a target farming its floor keep their own choice. Returns
+    the bomb and whether the rule applied."""
+    if not hold or not delve or farming or parked or want == "destruct" \
+            or want in ("mega", "infinity", "founders"):
+        return want, False
+    return "early", want != "early"
+
+
 def farm_bomb(early, applied, ex, ex_range, ore=False):
     """While a target farms: the Transmuter, Plenty while Plenty is in excess
     or the Transmuter is empty. `ore` (a challenge counting mined ore, owner

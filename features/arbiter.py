@@ -299,6 +299,11 @@ def decide(beliefs, intents, now):
             want = "veinmorph"
             why.append(f"target farms {_v(beliefs, 'target_veins')} veins on floor {farming}: Veinmorpher "
                        + (f"({vein_count} charges)" if vf else "kept (count not read)"))
+    want, held = bp.contract_hold(want, hold=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
+                                  delve=delve, farming=farming, parked=parked)
+    if held:
+        why.append(f"contract floor hold with Deep Delve: resource bomb ahead of the Veinmorpher / Exp "
+                   f"(early {early})")
     if want == "destruct":
         want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
         if want == applied and applied in DESTRUCT:

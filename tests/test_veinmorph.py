@@ -301,6 +301,39 @@ class ExpOverVeinTest(unittest.TestCase):
         self.assertEqual(run(b).autofire, "veinmorph")   # both in excess: Veinmorpher first (owner 2026-12-09)
 
 
+class ContractHoldTest(unittest.TestCase):
+    """Owner 2026-12-11 (journal 16:41-16:49): on a Deep Delve contract floor
+    Plenty 2647 / Transmuter 2300 were in excess, but the Veinmorpher (1646,
+    in excess) and then the Exp Bomb (exp_after_gain) took the slot, so
+    Deep Delve never ended. The resource bomb keeps the slot during the hold."""
+
+    def _rule(self, want, hold=True, delve=True, farming=None, parked=False):
+        return bp.contract_hold(want, hold=hold, delve=delve, farming=farming, parked=parked)
+
+    def test_resource_bomb_over_veinmorpher_and_exp(self):
+        self.assertEqual(self._rule("veinmorph"), ("early", True))
+        self.assertEqual(self._rule("exp"), ("early", True))
+        self.assertEqual(self._rule("early"), ("early", False))
+
+    def test_other_cases_keep_their_choice(self):
+        self.assertEqual(self._rule("exp", hold=False), ("exp", False))       # no contract hold
+        self.assertEqual(self._rule("exp", delve=False), ("exp", False))      # resource stocks not in excess
+        self.assertEqual(self._rule("veinmorph", farming=31), ("veinmorph", False))
+        self.assertEqual(self._rule("exp", parked=True), ("exp", False))
+        self.assertEqual(self._rule("destruct"), ("destruct", False))
+
+    def test_arbiter_journal_scenario(self):
+        # 16:42:27: floor 37 held, Exp 2581, Plenty 2647, Transmuter 2318, Veinmorpher 1650.
+        kw = dict(floor=37, exp=2581, plenty=2647, transmuter=2318, slot="exp", memory="exp",
+                  world1_done=True, delve_live=True, wf={"auto_prestige": False, "contracts_delve": True},
+                  cfg={"excess": 1500, "resource_min": "excess"})
+        held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
+        d = run(held)
+        self.assertEqual(d.autofire, "early", d.because)
+        free = vein(make(hold_until=0.0, **kw), 1650, cap=60, prefer=None)
+        self.assertEqual(run(free).autofire, "veinmorph")   # off the contract floor: unchanged
+
+
 class ExpAfterGainTest(unittest.TestCase):
     """Owner 2026-12-10: after the Exp Gain target the Exp Bomb replaces the
     Veinmorpher unless the Exp Bomb is depleted; star target "deepest"."""

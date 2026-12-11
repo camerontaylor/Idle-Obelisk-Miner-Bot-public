@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Deep Delve: the resource bomb keeps the slot on the contract floor
+
+- Problem (owner ~16:50, journal `temp/decisions.jsonl` 16:41-16:49): with
+  `FLOOR_PRIORITY` contracts, Deep Delve jumped to contract floors 37 and 31
+  every 30-45 s (Plenty 2647, Transmuter ~2300-2380, both past BOMB_EXCESS
+  1500), but auto-fire stayed on the Exp Bomb. The policy said "early"; the
+  Veinmorpher rule (1646 charges, in excess) replaced it, and
+  `exp_after_gain` (Exp Gain 35/24) replaced the Veinmorpher with Exp. Exp
+  fell 2623 -> 2113 while Plenty never moved, so Deep Delve could not end.
+- Change: `bomb_policy.contract_hold`: during a contract floor hold with Deep
+  Delve live, the resource bomb ('early') keeps the slot over the
+  Veinmorpher and the Exp Bomb, in the arbiter (journal reason "contract
+  floor hold with Deep Delve") and after the legacy overrides in
+  `floors.manage_autofire`. Destructive bombs, target farming and star parks
+  are unchanged.
+- Verified: tests/test_veinmorph.py ContractHoldTest (rule cases and the
+  16:42:27 journal scenario), test_arbiter, test_arbiter_cutover,
+  test_autoplay, test_econ, test_targets, test_challenges, test_drone_pause.
+  Not yet seen live.
+
+
 ### Contract plan setting: deep-farm and fight orders for contracts_buy
 
 - Problem: `contracts_buy` only knew the prestige-run order (Exp Gain,

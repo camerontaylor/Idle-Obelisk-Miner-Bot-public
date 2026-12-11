@@ -1295,6 +1295,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # guess) puts the Exp Bomb on over any non-destructive choice, also where
         # a guessed floor would otherwise keep the applied bomb.
         want = "exp"
+    # Owner 2026-12-11: on a Deep Delve contract floor the resource bomb in
+    # excess keeps the slot (else Exp / Veinmorpher fire and Deep Delve never ends).
+    want, _held = bp.contract_hold(want, hold=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
+                                   delve=delve_on(), farming=farming, parked=parked)
     if force:
         want = force
     last_trace["autofire"] = want
