@@ -239,6 +239,9 @@ class RunTrackerTest(unittest.TestCase):
                 with patch.object(econ, "deepest_floor", return_value=35):
                     floors._last_exp_count = 800
                     self.assertTrue(floors.exp_gate_open(None))     # guessed floor: the run's deepest decides
+                    self.assertFalse(floors.exp_gate_open(29))      # a known shallow floor: not parked
+                    with patch.object(floors, "buff_parked", return_value=True):
+                        self.assertTrue(floors.exp_gate_open(29))   # star-buff park: the deepest decides
                 floors._applied, floors._last_exp_count = "exp", 2500
                 want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
                 self.assertEqual(want, "exp")

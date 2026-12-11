@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Happybot: Exp during a star-buff park (run review 15:01)
+
+- Run 15:01: 37 level-ups at 100+ in 17.5 min = 2.11 per minute; level 130
+  at 7 min, then a 6.7 min star-buff park on floor 29 (below the Exp floor
+  30) with the Veinmorpher on: levels crawled to 137 (40 star taps, 28
+  parked; Exp stock +197). Owner (14:30): park time is an accepted cost and
+  the bomb used during the park matters.
+- In happybot, while buff-parked (`buff_parked()`), the Exp gate takes the
+  run's deepest floor (`econ.deepest_floor()`), like a guessed floor: Exp
+  fires on the park floor once the climb passed the tier floor. test_autoplay
+  exp gate test extended; test_autoplay, test_arbiter, test_veinmorph pass.
+- Seen, not changed: at 15:10:07 the floor manager closed a Floor Select
+  "left open" and the miner was on floor 29 at 15:10:10 without a logged
+  move; the floor Auto guard switched Auto back on (15:10:20), the miner
+  climbed to 38, and the floor manager parked on 29 at 15:10:55 (~45 s
+  lost). Cause unknown (a close tap landing on a floor button, or a game
+  star-floor feature).
+
 ### Run 14:03 review; HAPPYBOT_EXP_EXCESS_FLOOR 18 (local); star park below floor 19
 
 - Run 14:03: 43 level-ups at 100+ in 11.7 min = 3.69 per minute (level 143,

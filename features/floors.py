@@ -223,6 +223,15 @@ def exp_gate_open(floor):
                 floor = econ.deepest_floor() or None
             except Exception:
                 floor = None
+        elif buff_parked():
+            # A star-buff park holds a shallower sign floor (15:01 run: 6.7 min
+            # on 29 with the Veinmorpher, levels stalled 130 -> 137). The
+            # climb already reached deeper: the run's deepest floor decides.
+            try:
+                from features import econ
+                floor = max(floor, econ.deepest_floor() or 0)
+            except Exception:
+                pass
         if floor is None or _last_exp_count is None:
             return _applied == "exp"    # floor or count unknown: keep what is applied
         hyst = bp.EXP_TIER_HYST if _applied == "exp" else 0
