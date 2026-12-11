@@ -12,6 +12,77 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### STAR_PREFER_ZONE "valley+stone"
+
+- Owner ~09:30: "Star buff target priority to valley -> stone." New choice
+  `valley+stone` (Valley 55-60 and Stone 1-8; the deepest star floor inside
+  either, so Valley first, then Stone, else the deepest). Local
+  STAR_PREFER_ZONE auto -> valley+stone. It applies to every star floor pick
+  (buff parks and star following) and, below its excess, to the floors where
+  the Veinmorpher fires.
+- Tests: test_veinmorph TwoZonePreferenceTest.test_valley_then_stone,
+  test_registry, test_settings_patch_api, test_config_safety.
+
+### A yielded target stays armed and keeps holding the prestige
+
+- Coordinator on 2d21469: close the named trade-off; the prestige hold must
+  follow "target armed and unfinished", not "target holds the floor".
+- New `targets.yield_floor()`: the star buff / excess-Veinmorpher yields clear
+  only the floor (target_hold, target_floor, target_veins, the farm floor)
+  and keep `_armed` and the saved `_armed`, so `prestige_check` stays held
+  through `_saved_target_enabled` ("[TARGET] floor given up (...); still
+  armed, prestige held"). The next tick without a yield takes the floor back.
+- `_saved_target_enabled` now skips a `_disabled` step, so disabling an armed
+  target's step frees the prestige (as turning its workflow off did).
+- Side effect: while yielded the target is still armed, so `targets.saving()`
+  keeps banking Plenty / the Transmuter as during its farm (the Veinmorpher is
+  not affected).
+- Tests: test_veinmorph test_yielded_target_still_blocks_prestige (held while
+  yielded; freed when disabled; freed when bought) and the yield tests check
+  the target stays armed; test_targets, test_autoplay, test_prestige_safety,
+  test_workflow_engine, test_arbiter, test_econ, test_challenges.
+
+### A target gives up its farm floor while the star buff runs (every mode)
+
+- Owner ~09:20: "Is target chasing taking priority over star tracking when buff
+  is on?" (yes: 09:09:55 buff start, the Jungle target held floor 62 until the
+  Veinmorpher's excess released it at 09:12:23) -> "Yes, apply fix as standard."
+- `floors.target_yield()`: "the star buff is on" (`star_buff_active`, any floor
+  mode) or "the Veinmorpher is in excess" (delve_stars). `targets.tick`
+  releases its hold for either; `manage_star_floor` also releases a held target
+  at once while the buff runs (the star_buff_start watcher queues the floor
+  manager, which no longer waits for the next target check). The target
+  re-arms on its next check after the buff.
+- Note: a released target no longer holds the prestige during the buff (the
+  prestige rule is "never" in the current deep run).
+- Tests: test_veinmorph (star buff yields in every mode; manage_star_floor
+  releases the target), test_targets, test_autoplay, test_buff_zone,
+  test_arbiter, test_econ, test_challenges, test_prestige_safety,
+  test_workflow_engine, test_watchers.
+
+### Architecture plan: owner decisions on triggered workflows and the challenge preset
+
+- Owner 2026-12-12: `floor_manager` keeps triggering from the buff watchers,
+  with the response guided by the strategy; `grainbow_fire` fires when the
+  Grainbow auto-pause (the drone-pause mode button) is detected; the rightmost
+  drone pause button never triggers anything; the `challenge` preset is
+  deferred. Recorded in docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (prestige
+  safety rule 3, phase 2 item 1 and item 5). Docs only, no behaviour change:
+  today's Grainbow trigger already reads only the mode button.
+
+### STAR_PREFER_ZONE auto falls back to the deepest star floor
+
+- Owner ~05:40: "Make auto fallback deepest". `floors.star_prefer`: with auto
+  and no target short of veins, the deepest star floor (up to STAR_MAX_FLOOR)
+  instead of the floor manager's prefer_floors (19-24). This also makes the
+  Veinmorpher's below-excess range (`floors.vein_prefer`) empty in that case,
+  as with "deepest". Local STAR_PREFER_ZONE deepest -> auto after the deploy.
+- Local VEINMORPH_MIN_FLOOR 19 -> 1 (~05:45, owner: "Stone is next after this
+  unlock"): the Veinmorpher may fire on every floor (still up to STAR_MAX_FLOOR).
+- Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
+  test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
+  test_settings_patch_api, test_buff_zone, test_challenges.
+
 ### Phase 3b: the bomb table against the journal, three table bugs fixed
 
 - Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
@@ -34,6 +105,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
   test_prestige_safety 21; full suite before the PR. No behaviour change: the
   table still does not actuate.
+||||||| 305fa2a
 
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
 
@@ -47,6 +119,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   stars. New `floors.vein_yield()`: in delve_stars `targets.tick` releases its
   farm hold while the Veinmorpher is in excess ("[TARGET] released (...: the
   Veinmorpher is in excess -> star floors first)") and re-arms once it is not.
+- Local STAR_PREFER_ZONE auto -> deepest again (~05:34, owner: "Priority for
+  veins is currently the deepest ones", the Valley veins for the Jungle unlock).
+  With auto the star floors went to 19-24: the target's vein shortage is only
+  recorded by a full target check, and a target yielding to the Veinmorpher
+  returns before that check (fresh process), so `vein_prefer()` was empty.
+  Live 05:34:48: moved to star floor 59.
 - Tests: test_veinmorph DelveStarsPriorityTest (excess first, hysteresis, other
   modes keep the target; the target releases its floor); test_targets,
   test_strategy_adapter, test_autoplay, test_econ, test_arbiter,

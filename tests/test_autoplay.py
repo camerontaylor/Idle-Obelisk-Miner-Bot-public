@@ -1682,6 +1682,11 @@ class AutofireAndXpTest(unittest.TestCase):
                 with mock.patch.object(workflows.s, "STAR_PREFER_ZONE", zone, create=True):
                     workflows._step_star_floor(step, {})
                 self.assertEqual(seen[-1], want, zone)
+            # Owner 2026-12-12: auto with no target short of veins -> the deepest (was 19-24).
+            with mock.patch.object(targets, "vein_prefer", return_value=None), \
+                    mock.patch.object(workflows.s, "STAR_PREFER_ZONE", "auto", create=True):
+                workflows._step_star_floor(step, {})
+            self.assertIsNone(seen[-1])
 
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
