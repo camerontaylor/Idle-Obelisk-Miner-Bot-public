@@ -212,6 +212,13 @@ bomb there.
 
 Floor 2 is in the Grainbow range (`BOMB_GRAINBOW_MAX_FLOOR`): Grainbow
 hunting must be off for the trial, or the hold stands down (its exception).
+If the force (`TRANSMUTE_HOLD_FORCE` hold_floor with `DEEP_HOLD_FLOOR` 2) is
+used: it excludes target farming and a real star park (coordinator
+2026-12-12), so the `target_upgrade` workflow stays off for the trial, and
+the force drops while a star buff parks the miner (targets yield to the buff,
+2d21469, but the buff park still wins). Those minutes count as not engaged.
+The legacy gate (`floors.transmute_force_here`) and the 3c table rule
+(46f93fe, the force survives a Deep Delve contract claim) agree.
 Veinmorpher runs (a star floor with veins) are left out until question A is
 answered.
 
