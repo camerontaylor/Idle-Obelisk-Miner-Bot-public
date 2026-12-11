@@ -327,7 +327,24 @@ def legacy_snapshot(workflows=None):
 
 _store = {"key": None, "section": None}
 _fallback_section = None        # set by ensure_store when the file cannot be read
+_fallback_dir = None            # the root that fallback belongs to (CR F5)
 _warned = set()
+
+
+def _fallback_for_root():
+    """The in-memory fallback, only while it belongs to the root in use: a
+    start in another root must not inherit it (review follow-up 5, CR F5)."""
+    return _fallback_section if _fallback_dir == str(store_dir()) else None
+
+
+def _set_fallback(section=None):
+    """Remember the conservative fallback for the root in use."""
+    global _fallback_section, _fallback_dir
+    if section is None:
+        _fallback_section = _fallback_dir = None
+        return
+    _fallback_section = section
+    _fallback_dir = str(store_dir())
 
 
 def store_dir():
@@ -364,7 +381,7 @@ def _read_store():
         stat = path.stat()
     except OSError:
         return None
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
     if _store["key"] == key:
         return _store["section"]
     loaded = load_strategy_section(base)
@@ -427,7 +444,7 @@ def _store_section():
         return section
     if store_initialized():
         # The bot runs on this record; the card shows it too.
-        return dict(_fallback_section or _fallback_store_section())
+        return dict(_fallback_for_root() or _fallback_store_section())
     return dict(strategies.EMPTY_SECTION)
 
 
@@ -567,7 +584,8 @@ def _log_change(record):
 
 def current():
     """The strategy record for this moment. Cheap; the parsed store is cached
-    by the file's mtime and size, so dashboard changes apply at once. Fails
+    by the file's identity, inode change time, mtime and size, so dashboard
+    changes and an in-place or replacing edit apply at once. Fails
     closed: any error gives a never-prestige record instead of raising.
 
     Before the store exists (tests, tools that never called `ensure_store`)
@@ -578,8 +596,8 @@ def current():
         section = _read_store()
         if section is not None:
             record = _record(section)
-        elif _fallback_section is not None:
-            record = _record(_fallback_section)
+        elif _fallback_for_root() is not None:
+            record = _record(_fallback_for_root())
         elif store_initialized():
             # ensure_store ran and the store is gone or unreadable: fail
             # closed to deep/never, never back to the legacy adapter.
@@ -617,6 +635,20 @@ def _switch_map(saved):
     return out
 
 
+def _legacy_level(key):
+    """(value, ok) for a legacy prestige level in the migration. Unreadable,
+    and negative values too, read as unknown: the candidate must pass
+    validate_section(), so one bad old key cannot block the whole migration
+    (review follow-up 5, CR F13). A negative value is dropped with a migration
+    warning, never clamped to a level nobody configured."""
+    value, bad = _level_setting(key)
+    if not bad and value < 0:
+        _warn(f"[STRATEGY] migration: {key} {value} ignored "
+              f"(a prestige level cannot be negative)")
+        return 0, key
+    return value, bad
+
+
 def _seeded_overrides():
     """The per-preset overrides the old shared keys imply, so switching to a
     preset after the migration behaves like today's mode did (plan section 5
@@ -632,8 +664,8 @@ def _seeded_overrides():
     target. So `PETS_PRESTIGE_LEVEL` 0 with `PRESTIGE_TARGET_LEVEL` 160 gives
     at_level 160 with mode_level 0: the level rule fires from the target, the
     watcher stays silent."""
-    target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL")
-    top, bad_top = _level_setting("PRESTIGE_MAX_LEVEL")
+    target, bad_target = _legacy_level("PRESTIGE_TARGET_LEVEL")
+    top, bad_top = _legacy_level("PRESTIGE_MAX_LEVEL")
     out = {}
     prestige_base = strategies.preset("prestige")
     fields = {}
@@ -644,7 +676,7 @@ def _seeded_overrides():
     if fields:
         out["prestige"] = fields
     for name, key in (("pets", "PETS_PRESTIGE_LEVEL"), ("happybot", "HAPPYBOT_PRESTIGE_LEVEL")):
-        level, bad = _level_setting(key)
+        level, bad = _legacy_level(key)
         if bad:
             continue
         at_level = level if level else (0 if bad_target else target)
@@ -669,11 +701,22 @@ def migration_section(workflows):
     legacy = _build(workflows)
     name = legacy.name if legacy.name in strategies.PRESETS else "deep"
     base = strategies.preset(name)
+
+    def level(field, value):
+        """The derived level, or the preset's own when the legacy one is
+        negative: the candidate must validate, and one bad old key must not
+        block the rest of the migration (review follow-up 5, CR F13)."""
+        if value < 0:
+            _warn(f"[STRATEGY] migration: {field} {value} ignored "
+                  f"(a prestige level cannot be negative)")
+            return base[field]
+        return value
+
     derived = {
         "prestige.rule": legacy.prestige.rule,
-        "prestige.at_level": legacy.prestige.at_level,
-        "prestige.mode_level": legacy.prestige.mode_level,
-        "prestige.latest_level": legacy.prestige.latest_level,
+        "prestige.at_level": level("prestige.at_level", legacy.prestige.at_level),
+        "prestige.mode_level": level("prestige.mode_level", legacy.prestige.mode_level),
+        "prestige.latest_level": level("prestige.latest_level", legacy.prestige.latest_level),
         "floor_mode": legacy.floor_mode,
         "activities.target_farm": ACTIVITY_TARGET_FARM in legacy.activities,
         "activities.rainbow": ACTIVITY_RAINBOW in legacy.activities,
@@ -723,44 +766,66 @@ def ensure_store(base_dir=None):
     A file that cannot be read is left untouched (a corrupt user_settings.json
     must not be replaced with only a strategy section); the in-memory fallback
     is deep with prestige never, so this start cannot prestige."""
-    global BASE_DIR, _fallback_section, _initialized_dir
+    global BASE_DIR, _initialized_dir
     if base_dir is not None:
         BASE_DIR = Path(base_dir)
+    if _fallback_dir is not None and _fallback_dir != str(store_dir()):
+        # Another root's fallback is not this root's answer (CR F5).
+        _set_fallback(None)
     _invalidate_store()
     try:
         section = _read_store()
     except Exception as exc:
         _warn(f"[STRATEGY] migration: cannot read config/user_settings.json "
               f"({type(exc).__name__}: {exc}); using deep with prestige never")
-        _fallback_section = _fallback_store_section()
+        _set_fallback(_fallback_store_section())
         section = None
-    if section is None and _fallback_section is None:
+    if section is None and _fallback_for_root() is None:
         try:
             saved = _saved_auto_raw()
             if not isinstance(saved, dict):
                 saved = {}
             candidate = migration_section(_switch_map(saved))
+            wrote = {}
+
+            def migrate(_fresh):
+                # Another writer may have created the section between the read
+                # above and this commit; only a store that is still absent is
+                # migrated, and a section that appeared is kept (review
+                # follow-up 5, CR F16). `_commit` holds the lock and reads the
+                # store again, so this second read sees the same state.
+                if load_strategy_section(store_dir()) is not None:
+                    wrote["kept"] = True
+                    return None
+                wrote["migrated"] = True
+                return dict(candidate)
+
             # The migration carries over the owner's own configuration, so it
             # is not an owner action and needs no confirmation; it goes
             # through the same commit path for the lock and the mirror.
-            section = _commit(lambda _current: dict(candidate), confirm=True)["section"]
-            _fallback_section = None
-            overrides = section["overrides"].get(section["active"], {})
-            detail = ", ".join(f"{key}={value!r}" for key, value in sorted(overrides.items())) or "none"
-            _warn(f"[STRATEGY] migration: active {section['active']} "
-                  f"(prestige {_record(section).prestige.rule}), overrides: {detail} "
-                  f"(from the old settings and temp/workflow_auto.json)")
+            section = _commit(migrate, confirm=True)["section"]
+            _set_fallback(None)
+            if wrote.get("kept"):
+                _warn("[STRATEGY] migration: a strategy section appeared during "
+                      "start; kept it")
+            else:
+                overrides = section["overrides"].get(section["active"], {})
+                detail = ", ".join(f"{key}={value!r}"
+                                   for key, value in sorted(overrides.items())) or "none"
+                _warn(f"[STRATEGY] migration: active {section['active']} "
+                      f"(prestige {_record(section).prestige.rule}), overrides: {detail} "
+                      f"(from the old settings and temp/workflow_auto.json)")
         except Exception as exc:
             _warn(f"[STRATEGY] migration: {type(exc).__name__}: {exc}; "
                   f"using deep with prestige never")
-            _fallback_section = _fallback_store_section()
+            _set_fallback(_fallback_store_section())
             section = None
     # From here on a missing store means deep with prestige never, not the
     # phase 1 adapter (review follow-up 2, CR F3).
     _initialized_dir = str(store_dir())
     in_fallback = section is None
     if section is None:
-        section = dict(_fallback_section or _fallback_store_section())
+        section = dict(_fallback_for_root() or _fallback_store_section())
     try:
         # In the fallback the runtime entries follow the conservative record in
         # memory, but the saved switches are left alone (CR F9): a failed start
@@ -919,11 +984,16 @@ def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=Non
         after = _record(section)
         candidate = _arming_candidate(section)
         arming = before.prestige.rule == "never" and after.prestige.rule in ("level", "xp")
-        if arming and (confirm is not True or _expect_mismatch(expect, candidate)):
-            if confirm is True:
-                _warn("[STRATEGY] the change now arms "
-                      f"{candidate['preset']} {candidate['rule']} at {candidate['at_level']}; "
-                      "asking again")
+        stale = isinstance(expect, dict) and _expect_mismatch(expect, candidate)
+        # The confirmation is checked on its own, not only for an arming
+        # change: an armed-to-armed edit must still match what the owner saw
+        # (review follow-up 5, CR F8). No `expect` means an unbound call (the
+        # Auto-Prestige switch, scripts), which is unchanged.
+        if (arming and confirm is not True) or stale:
+            if stale:
+                _warn("[STRATEGY] the store changed since the owner was shown "
+                      f"{candidate['preset']} {candidate['rule']} at "
+                      f"{candidate['at_level']}; asking again")
             return {"needs_confirm": True, **candidate}
         saved = save_strategy_section(store_dir(), section)
         _invalidate_store()
@@ -963,9 +1033,19 @@ def toggle_policy_switch(slug):
     """The dashboard's Auto switch for a policy workflow: write the strategy
     field, then mirror it. The Auto-Prestige switch follows coordinator
     decision C and is itself the owner's explicit arming, so it commits with
-    confirm=True; every other switch cannot change the prestige rule."""
+    confirm=True; every other switch cannot change the prestige rule.
+
+    While the store is unavailable the bot runs on the fallback record, which
+    is not what a save would start from: toggling would write the deep preset's
+    defaults and change the other five switches, so the switch is refused
+    instead (review follow-up 5, CR F12). `toggle_wf` logs the refusal and
+    reports the state that is still shown."""
     if slug not in POLICY_SWITCHES:
         raise KeyError(slug)
+    if store_unavailable():
+        raise RuntimeError(
+            "the strategy store is unavailable (config/user_settings.json cannot be read); "
+            f"fix the file and restart before using the Auto switches ({slug} unchanged)")
     state = {}
 
     def mutate(section):

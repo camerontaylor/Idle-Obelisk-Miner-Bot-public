@@ -218,12 +218,16 @@ def happybot_tiers():
     return ((0, _int("HAPPYBOT_EXP_FLOOR", 30)), (EXCESS, _int("HAPPYBOT_EXP_EXCESS_FLOOR", 22)))
 
 
-def exp_gate_open(floor):
+def exp_gate_open(floor, record=None):
     """May the Exp Bomb fire now? Happybot mode: on a floor at least the
     stock's happybot tier floor (floor or charges unknown: only if the Exp
     Bomb is already applied). Every other mode: the
-    Exp Gain gate (features/econ.exp_gain_ready, owner 2026-12-09)."""
-    if policy.current().floor_mode == "happybot":
+    Exp Gain gate (features/econ.exp_gain_ready, owner 2026-12-09).
+
+    `record` is the strategy record the caller already read, so one decision
+    cannot mix two presets across a switch (review follow-up 5, CR F4)."""
+    record = record or policy.current()
+    if record.floor_mode == "happybot":
         if floor is None:
             # 2026-12-11 11:16-11:20: the floor read stuck at 29 while the climb
             # passed 30-38, so Exp waited until floor 39. Exp is no destructive
@@ -1150,17 +1154,21 @@ def econ_override(want, vein, farming, resource_bombs, log, floor=None):
     if farming:
         return want
     from features import econ
-    gate = exp_gate_open(floor)
+    # One record for the gate, its log line and the Transmuter check: a preset
+    # switch in between cannot combine two presets (review follow-up 5, CR F4).
+    record = policy.current()
+    gate = exp_gate_open(floor, record)
     if want == "exp" and not gate:
         want = "veinmorph" if vein else ("early" if resource_bombs else "off")
         if time.time() - _exp_held_logged > 600:
             _exp_held_logged = time.time()
-            if policy.current().bombs.exp.rule == "tiers_happybot":
+            if record.bombs.exp.rule == "tiers_happybot":
                 log(f"[FLOORS] Exp Bomb held below floor {exp_min_floor(_last_exp_count or 0, happybot_tiers())} "
                     f"(floor mode happybot, {_last_exp_count} charges, floor {floor}) -> {want}")
             else:
-                log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} ({econ.summary()}) -> {want}")
-    if "transmuter" in policy.current().buy.before_prestige and not econ.in_world2() and want in ("early", "off") \
+                log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} "
+                    f"({econ.summary(record)}) -> {want}")
+    if "transmuter" in record.buy.before_prestige and not econ.in_world2() and want in ("early", "off") \
             and _last_early.get("transmuter") != 0:
         want = "transmuter"
     # Owner 2026-12-09 20:35: on World 2 floors, while the Exp Bomb is held,

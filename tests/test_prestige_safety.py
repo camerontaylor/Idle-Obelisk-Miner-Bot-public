@@ -296,7 +296,8 @@ class StoreMigrationSafetyTests(unittest.TestCase):
                   mock.patch.object(workflows, "saved_auto_raw",
                                     lambda: self.data["workflows"]),
                   mock.patch.object(workflows, "apply_policy_switch",
-                                    lambda slug, enabled, log=True: self.mirrors.append(slug))):
+                                    lambda slug, enabled, log=True, persist=True:
+                                    self.mirrors.append(slug))):
             p.start()
             self.addCleanup(p.stop)
         for section in ("floors", "arbiter"):
@@ -322,6 +323,8 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         self.assertEqual(saved["strategy"]["active"], "deep")
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
+        # The migration mirrors all six switches, and with persist on (CR F6).
+        self.assertEqual(set(self.mirrors), set(strategy.POLICY_SWITCHES))
 
     def test_11_empty_missing_and_corrupt_files_still_cannot_prestige(self):
         cases = (("empty", {}), ("missing", None), ("corrupt", "{not json"))
@@ -356,8 +359,10 @@ class StoreMigrationSafetyTests(unittest.TestCase):
 
 
 class StoreArmingSafetyTests(unittest.TestCase):
-    """Review follow-up 2 (plan section 2.3, cases 13 to 16): every path that
-    can arm prestige asks the owner first, and a file cannot arm it at all."""
+    """Review follow-up 2 (plan section 2.3, cases 13 to 16): every dashboard
+    path that can arm prestige asks the owner first, and a raw `prestige.rule`
+    in the file cannot arm it (the arming marker and a prestiging preset do;
+    see test_14)."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="strategy-arming-")
@@ -371,8 +376,13 @@ class StoreArmingSafetyTests(unittest.TestCase):
                   mock.patch.object(strategy, "_fallback_section", None),
                   mock.patch.object(strategy, "_warn", self.warnings.append),
                   mock.patch.object(strategy, "_log_change", lambda record: None),
+                  # The migration must not read a developer's saved switches
+                  # (review follow-up 5, CR F11): an empty mapping is the
+                  # missing-file case.
+                  mock.patch.object(workflows, "saved_auto_raw", lambda: {}),
                   mock.patch.object(workflows, "apply_policy_switch",
-                                    lambda slug, enabled, log=True: self.mirrors.append(slug))):
+                                    lambda slug, enabled, log=True, persist=True:
+                                    self.mirrors.append(slug))):
             p.start()
             self.addCleanup(p.stop)
         strategy._invalidate_store()
@@ -393,6 +403,8 @@ class StoreArmingSafetyTests(unittest.TestCase):
         self.assertEqual(strategy.payload()["active"], "deep")       # nothing changed
         self.assertEqual(strategy.set_active("farm", confirm=True)["active"], "farm")
         self.assertEqual(strategy.current().prestige.rule, "xp")
+        # The committed switch mirrors all six policy switches (CR F6).
+        self.assertEqual(sorted(self.mirrors), sorted(strategy.POLICY_SWITCHES))
 
     def test_14_a_file_cannot_arm_prestige(self):
         self.write({"strategy": {"active": "deep", "overrides": {
@@ -413,8 +425,10 @@ class StoreArmingSafetyTests(unittest.TestCase):
         self.assertTrue(result.get("needs_confirm"), result)
         self.assertEqual((result["rule"], result["at_level"]), ("level", 160))
         self.assertEqual(strategy.current().prestige.rule, "never")  # nothing changed
+        self.mirrors.clear()
         strategy.reset_all(confirm=True)
         self.assertEqual(strategy.current().prestige.rule, "level")
+        self.assertEqual(sorted(self.mirrors), sorted(strategy.POLICY_SWITCHES))
 
     def test_16_a_store_removed_after_init_stays_never(self):
         strategy.ensure_store()

@@ -522,8 +522,8 @@ def strategy_active():
         body = _strategy_body()
         if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
-        result = strategy.set_active(body.get("preset"), confirm=body.get("confirm") is True,
-                                     expect=_strategy_expect(body))
+        confirm, expect = _strategy_confirmation(body)
+        result = strategy.set_active(body.get("preset"), confirm=confirm, expect=expect)
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})
@@ -540,10 +540,14 @@ def _strategy_body():
     return body if isinstance(body, dict) else None
 
 
-def _strategy_expect(body):
-    """The candidate a confirmation is bound to (from the 409)."""
+def _strategy_confirmation(body):
+    """The owner's confirmation over HTTP: `confirm: true` together with the
+    candidate it refers to (`expect`). A confirm without the candidate cannot
+    arm (review follow-up 5, CR F10); the Auto-Prestige switch keeps its
+    unbound confirm because it calls the store directly."""
     expect = body.get("expect")
-    return expect if isinstance(expect, dict) else None
+    expect = expect if isinstance(expect, dict) else None
+    return body.get("confirm") is True and expect is not None, expect
 
 
 def _strategy_needs_confirm(result):
@@ -567,10 +571,10 @@ def strategy_field():
         body = _strategy_body()
         if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        confirm, expect = _strategy_confirmation(body)
         result = strategy.set_field(body.get("key"), body.get("value"),
                                     preset=body.get("preset"),
-                                    confirm=body.get("confirm") is True,
-                                    expect=_strategy_expect(body))
+                                    confirm=confirm, expect=expect)
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})
@@ -592,8 +596,8 @@ def strategy_reset():
         body = _strategy_body()
         if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
-        kwargs = {"preset": body.get("preset"), "confirm": body.get("confirm") is True,
-                  "expect": _strategy_expect(body)}
+        confirm, expect = _strategy_confirmation(body)
+        kwargs = {"preset": body.get("preset"), "confirm": confirm, "expect": expect}
         if body.get("all") is True:
             result = strategy.reset_all(**kwargs)
         elif isinstance(body.get("key"), str) and body["key"]:

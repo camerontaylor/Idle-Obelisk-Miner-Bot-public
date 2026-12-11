@@ -39,6 +39,10 @@ FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling"
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
+# The levels a prestige rule reads. A present but invalid value means an
+# unreadable one, so the preset reads as never instead of falling back to its
+# own level (review follow-up 5, CR F2); an absent key still inherits.
+THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.mode_level"})
 
 # The owner's Auto-Prestige switch on a preset whose own rule is never. It is
 # not a field (the dashboard has no row for it); the switch writes it, and a
@@ -407,6 +411,7 @@ def normalize_section(value):
         # CR F7): an unknown active means an unknown intent.
         force_never = bad_active = True
     clean = {"active": active, "overrides": {}}
+    invalid_threshold = set()
     overrides = value.get("overrides", {})
     if not isinstance(overrides, dict):
         warnings.append("strategy.overrides: expected an object; dropped")
@@ -453,8 +458,16 @@ def normalize_section(value):
                 kept[key] = check_field(key, item)
             except ValueError as exc:
                 warnings.append(f"strategy.overrides.{preset_name}: {exc} (dropped)")
+                if key in THRESHOLD_KEYS:
+                    # A present but invalid threshold means an unreadable
+                    # value: never, not the preset's own (higher) default, or
+                    # prestige could run at the default level (review
+                    # follow-up 5, CR F2). An absent key still inherits.
+                    invalid_threshold.add(preset_name)
         if kept:
             clean["overrides"][preset_name] = kept
+    for preset_name in sorted(invalid_threshold):
+        clean["overrides"].setdefault(preset_name, {})["prestige.rule"] = "never"
     if force_never:
         # An explicit never wins over any marker (resolve() applies the same
         # order), so the fallback and a malformed store cannot arm prestige

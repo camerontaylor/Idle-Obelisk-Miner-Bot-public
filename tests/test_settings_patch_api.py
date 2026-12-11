@@ -34,6 +34,9 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.logs = []
         for target, name, value in ((api, "BASE_DIR", root), (s, "FLOOR_PRIORITY", "stars"),
                                     (s, "STAR_MAX_FLOOR", 48), (s, "BOMB_EXCESS", 1050),
+                                    # A valid local choice must not decide the fixture
+                                    # assertion (review follow-up 5, CR F1).
+                                    (s, "STAR_PREFER_ZONE", "auto"),
                                     (s, "PRESTIGE_TARGET_LEVEL", 0), (s, "STAR_STREAM_MODE", "off"),
                                     (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
             patcher = patch.object(target, name, value, create=True)

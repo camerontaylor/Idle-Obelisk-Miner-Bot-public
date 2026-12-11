@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from flask import Flask
 
+import config.app_state as state
+import config.settings as s
 import core.file_logger as core_log
 from features.policy import strategy
 from web import config_api as api
@@ -32,7 +34,12 @@ class StrategyApiTest(unittest.TestCase):
         app.register_blueprint(api.config_bp)
         self.client = app.test_client()
         self.logs = []
-        for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root)):
+        # A store write mirrors the policy switches into temp/workflow_auto.json
+        # and into state.workflows: keep both out of the following tests, which
+        # read the phase 1 record (strategy legacy snapshot) from them.
+        for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root),
+                                    (s, "TEMP_DIR", self.root / "temp"),
+                                    (state, "workflows", {})):
             patcher = patch.object(target, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -113,6 +120,28 @@ class StrategyApiTest(unittest.TestCase):
                        "at_level": need["at_level"]}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["active"], "pets")
+
+    def test_a_confirm_without_the_candidate_cannot_arm_over_http(self):
+        """Over HTTP `confirm` alone is not a confirmation: the request must
+        also carry the `expect` candidate it was shown (CR F10). The Auto-
+        Prestige switch keeps its unbound confirm because it calls the store
+        directly."""
+        r = self.client.post("/api/strategy/active", json={"preset": "pets", "confirm": True})
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(r.get_json()["needs_confirm"])
+        self.assertEqual(self.saved()["active"], "deep")
+        # A reset that would arm needs the candidate too.
+        self.path.write_text(json.dumps({"strategy": {"active": "pets", "overrides": {
+            "pets": {"prestige.rule": "never"}}}}), encoding="utf-8")
+        strategy._invalidate_store()
+        r = self.client.post("/api/strategy/reset", json={"all": True, "confirm": True})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.saved()["overrides"]["pets"]["prestige.rule"], "never")
+        r = self.client.post("/api/strategy/reset", json={
+            "all": True, "confirm": True,
+            "expect": {"preset": "pets", "rule": "level", "at_level": 160}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["prestige"]["rule"], "level")
 
     def test_a_broken_store_is_shown_with_the_fallback_record(self):
         """The card shows the record the bot runs on and says the store is

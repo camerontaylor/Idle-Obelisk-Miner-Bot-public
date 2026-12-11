@@ -201,11 +201,13 @@ def exp_gain_rush():
     return exp_gain_pending() and deepest_floor() >= EXP_GAIN_FIRST_FLOOR
 
 
-def buy_all_limit():
-    """strategy buy.buy_all_passes (was BUY_ALL_PASSES)."""
+def buy_all_limit(record=None):
+    """strategy buy.buy_all_passes (was BUY_ALL_PASSES). `record` is a strategy
+    record the caller already read, so one log line or decision cannot mix two
+    presets (review follow-up 5, CR F4)."""
     from features.policy import strategy
     try:
-        return max(0, int(strategy.current().buy.buy_all_passes or 0))
+        return max(0, int((record or strategy.current()).buy.buy_all_passes or 0))
     except (TypeError, ValueError):
         return 0
 
@@ -235,8 +237,13 @@ def buy_all_spent():
     row up to it has its bars."""
     from features import floors
     from features.policy import strategy
-    limit = buy_all_limit()
-    if limit <= 0 or not in_world2() or strategy.current().buy.buy_all_unlimited:
+    try:
+        record = strategy.current()      # one record for the limit and the flag (CR F9)
+        limit = buy_all_limit(record)
+        unlimited = record.buy.buy_all_unlimited
+    except (TypeError, ValueError):
+        limit, unlimited = 0, False
+    if limit <= 0 or not in_world2() or unlimited:
         return False    # floor mode pets (owner 2026-12-10): every World 2 row bought feeds the Dwarf quest
     done = buy_all_passes()
     if done >= limit:
@@ -274,8 +281,8 @@ def surplus_for_pass():
     return [o for o in world2_ores_up_to(prev) if o not in keep]
 
 
-def summary():
+def summary(record=None):
     lvl = "unread" if _exp_gain_level is None else _exp_gain_level
     return (f"Exp Gain {lvl}/{target()}{' (released)' if _released else ''}, "
             f"deepest floor {deepest_floor()} (previous sell pass {_prev_pass_floor}), "
-            f"World 2 Buy All passes {_buy_all_passes}/{buy_all_limit() or 'unlimited'}")
+            f"World 2 Buy All passes {_buy_all_passes}/{buy_all_limit(record) or 'unlimited'}")
