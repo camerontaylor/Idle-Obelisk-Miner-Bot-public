@@ -1074,6 +1074,26 @@ class BuyRowsTest(unittest.TestCase):
         self.assertNotIn("down", scrolls, logs)
         self.assertTrue(any("not shown (maxed, hidden)" in m for m in logs), logs)
 
+    def test_rainbow_floor_multi_label_and_level(self):
+        """2026-12-11 (CONTRACT_PLAN deep): the Rainbow Floor Multi label, cut from
+        contracts_game_speed_unaffordable.png, is found on the other frames that show the row,
+        and nothing else is taken for it."""
+        tpl = "workflows/" + self.C + "rainbow_floor_multi_tpl.png"
+        for name, cy in (("contracts_w2_lit.png", 1116), ("contracts_super_star_gate.png", 831),
+                         ("contracts_game_speed_unaffordable.png", 1116)):
+            img = cv2.imread(str(DATA / "contracts" / name))
+            m = workflows.find_template(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), tpl, roi=(0, 500, 900, 1390),
+                                        threshold=0.85)
+            self.assertTrue(m["found"], name)
+            self.assertLessEqual(abs(m["cy"] - cy), 3, (name, m["cy"]))
+            if name == "contracts_game_speed_unaffordable.png":
+                self.assertEqual(workflows._row_level(img, m["cy"]), 0)     # 0/11
+        for name in ("contracts_after_prestige_locked.png", "contracts_exp_gain_maxed.png",
+                     "contracts_ore_sell_price_5_12.png"):
+            gray = cv2.imread(str(DATA / "contracts" / name), cv2.IMREAD_GRAYSCALE)
+            self.assertFalse(workflows.find_template(gray, tpl, roi=(0, 500, 900, 1390), threshold=0.85)["found"],
+                             name)
+
     def test_finished_pass_reports_ok(self):
         workflows._last_click_template_missed = False
         self.run_step(["contracts_exp_gain_maxed.png"], ["exp_gain_tpl"])

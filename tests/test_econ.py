@@ -464,7 +464,9 @@ class WorkflowWiringTest(unittest.TestCase):
         cond = jump[0]["branches"][0]["condition"]
         self.assertEqual(cond["kind"], "all")
         self.assertIn({"kind": "contract_follow_on"}, cond["conditions"])
-        rows = [st for st in self.walk(steps) if st.get("type") == "buy_rows"][0]["templates"]
+        plan = [st for st in steps if st.get("type") == "if"
+                and st["branches"][0]["condition"] == {"kind": "contract_plan_deep"}]
+        rows = [st for st in self.walk(plan[0]["else_steps"]) if st.get("type") == "buy_rows"][0]["templates"]
         self.assertIn("ore_sell_price_tpl@7", rows)
 
     def test_prestige_transmuter_and_unlock_all(self):
@@ -473,6 +475,147 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertEqual([st.get("bomb") for st in forced], ["transmuter"])
         notes = [st.get("note") for st in steps]
         self.assertLess(notes.index("Unlock All"), notes.index("Sell All (arm: the button turns orange)"))
+
+
+class ContractPlanTest(unittest.TestCase):
+    """settings CONTRACT_PLAN (owner 2026-12-11): the Contracts buy order (docs/CONTRACTS.md)."""
+    C = "menu/this_prestige/contracts/"
+    IMAGES = Path(__file__).resolve().parent.parent / "images" / "workflows"
+
+    def plan_step(self):
+        steps = cw._DEFAULT_WORKFLOWS["contracts_buy"]["steps"]
+        found = [st for st in steps if st.get("type") == "if"
+                 and [br["condition"] for br in st["branches"]] == [{"kind": "contract_plan_deep"},
+                                                                     {"kind": "contract_plan_fight"}]]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def passes(self, steps):
+        """The buy_rows passes in run order, each as [(row, target)]; target None = bought up."""
+        out = []
+        for st in WorkflowWiringTest().walk(steps):
+            if st.get("type") == "buy_rows":
+                rows = []
+                for entry in st["templates"].split(","):
+                    name, _, target = entry.strip().partition("@")
+                    self.assertTrue(name.startswith(self.C) and name.endswith("_tpl"), name)
+                    self.assertTrue((self.IMAGES / (name + ".png")).is_file(), name)
+                    rows.append((name[len(self.C):-len("_tpl")], target or None))
+                out.append(rows)
+        return out
+
+    def test_prestige_order_is_unchanged(self):
+        else_steps = self.plan_step()["else_steps"]
+        self.assertEqual(self.passes(else_steps), [
+            [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", "unlock"),
+             ("super_crit_chance", "unlock"), ("bomb_recharge_rate", "unlock"), ("exp_gain", None),
+             ("crit_damage", "unlock"), ("pickaxe_damage", "unlock"), ("upgrade_bar_costs", "unlock"),
+             ("prestige_point_gain", None), ("craft_10x_chance", "unlock"), ("bomb_damage_per_contract", "unlock"),
+             ("ore_sell_price", "7"), ("vein_income", "unlock"), ("ultra_crit_chance", "unlock"),
+             ("golden_floor", "unlock"), ("golden_vein_chance", "unlock"), ("super_star_spawn", "unlock"),
+             ("base_game_speed", None)],
+            [("vein_income", None), ("golden_vein_chance", None)],
+            [("triple_craft_chance", None), ("craft_10x_chance", None)]])
+        self.assertTrue(else_steps[0]["strict_order"])
+        self.assertEqual(else_steps[1]["branches"][0]["condition"], {"kind": "last_step_ok"})
+        self.assertTrue(else_steps[1]["branches"][0]["steps"][1]["strict_order"])
+        self.assertEqual(else_steps[2]["branches"][0]["condition"], {"kind": "target_farming"})
+        self.assertFalse(else_steps[2]["branches"][0]["steps"][1]["strict_order"])
+
+    DEEP = [
+        [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", None), ("super_crit_chance", None),
+         ("bomb_recharge_rate", None), ("exp_gain", "unlock"), ("crit_damage", None), ("pickaxe_damage", None),
+         ("upgrade_bar_costs", "unlock"), ("prestige_point_gain", "unlock"), ("craft_10x_chance", None),
+         ("bomb_damage_per_contract", "unlock"), ("ore_sell_price", "unlock"), ("vein_income", None),
+         ("ultra_crit_chance", "unlock"), ("golden_floor", "unlock"), ("golden_vein_chance", None)],     # D1+D2
+        [("pickaxe_damage_per_contract", "2"), ("super_star_spawn", "unlock"), ("base_game_speed", "6"),
+         ("rainbow_floor_multi", "3")],                                                                # D3-D6
+        [("pickaxe_damage_per_contract", None), ("base_game_speed", "8")],                             # D7+D8
+        [("golden_floor", "4"), ("rainbow_floor_multi", "5")],                                         # D9
+        [("base_game_speed", None), ("rainbow_floor_multi", None)],                                    # D10 on
+    ]
+    ORDER = ("pickaxe_damage_per_contract", "triple_craft_chance", "super_crit_chance", "bomb_recharge_rate",
+             "exp_gain", "crit_damage", "pickaxe_damage", "upgrade_bar_costs", "prestige_point_gain",
+             "craft_10x_chance", "bomb_damage_per_contract", "ore_sell_price", "vein_income", "ultra_crit_chance",
+             "golden_floor", "golden_vein_chance", "super_star_spawn", "base_game_speed", "rainbow_floor_multi")
+
+    def check_gates(self, passes):
+        """Screen order inside each pass, and every row above a pass's deepest row has a
+        level by then (from an earlier pass, or an @unlock or a target in this one)."""
+        leveled = set()
+        for rows in passes:
+            idx = [self.ORDER.index(name) for name, _ in rows]
+            self.assertEqual(idx, sorted(set(idx)), rows)
+            leveled |= {name for name, _ in rows}
+            self.assertTrue(set(self.ORDER[:max(idx)]) <= leveled, rows)
+
+    def test_deep_order_follows_build_2_with_the_grainbow_rows(self):
+        deep = self.plan_step()["branches"][0]["steps"]
+        self.assertEqual(self.passes(deep), self.DEEP)
+        self.check_gates(self.DEEP)
+        flat = [row for rows in self.DEEP for row in rows]
+        # owner 2026-12-11: the Grainbow rows always (D6, D9), whatever the Grainbow farming switch
+        for row in (("rainbow_floor_multi", "3"), ("rainbow_floor_multi", "5"), ("golden_floor", "4")):
+            self.assertIn(row, flat)
+        for name in ("exp_gain", "prestige_point_gain", "super_star_spawn", "upgrade_bar_costs", "ore_sell_price"):
+            self.assertEqual({t for n, t in flat if n == name}, {"unlock"}, name)   # gate levels only
+        self.assertEqual(deep[0]["type"], "buy_rows")       # follows the page's own scroll to the top
+        for st in deep[1:]:                                   # each later pass waits for the one before
+            self.assertEqual(st["branches"][0]["condition"], {"kind": "last_step_ok"})
+            self.assertEqual([x["type"] for x in st["branches"][0]["steps"]], ["swipe", "buy_rows"])
+        self.assertTrue(all(st["strict_order"] for st in WorkflowWiringTest().walk(deep)
+                            if st.get("type") == "buy_rows"))
+
+    def test_fight_order_has_no_prestige_rows_then_deep(self):
+        fight = self.passes(self.plan_step()["branches"][1]["steps"])
+        self.assertEqual(fight[:2], [
+            [("pickaxe_damage_per_contract", "unlock"), ("triple_craft_chance", "unlock"), ("super_crit_chance", None),
+             ("bomb_recharge_rate", "unlock"), ("exp_gain", "unlock"), ("crit_damage", None),
+             ("pickaxe_damage", None)],                                                                # E3
+            [("pickaxe_damage_per_contract", None), ("upgrade_bar_costs", "unlock"),
+             ("prestige_point_gain", "unlock"), ("craft_10x_chance", "unlock"), ("bomb_damage_per_contract", None),
+             ("ore_sell_price", "unlock"), ("vein_income", "unlock"), ("ultra_crit_chance", None)],     # E4-E6
+        ])
+        self.assertEqual(fight[2:], self.DEEP)
+        self.check_gates(fight)
+        for name in ("exp_gain", "prestige_point_gain"):    # no E1/E2: gate levels only
+            self.assertEqual({t for rows in fight for n, t in rows if n == name}, {"unlock"}, name)
+
+    def test_condition_follows_the_setting(self):
+        for value, deep, fight in (("prestige", False, False), ("deep", True, False), ("fight", False, True)):
+            with mock.patch.object(workflows.s, "CONTRACT_PLAN", value, create=True):
+                self.assertEqual(workflows._eval_condition({"kind": "contract_plan_deep"}, {}, True, "false"),
+                                 (deep, False))
+                self.assertEqual(workflows._eval_condition({"kind": "contract_plan_fight"}, {}, True, "false"),
+                                 (fight, False))
+
+    def test_passes_chain_on_the_previous_pass(self):
+        """A pass that stops (row locked or short of points) ends the plan for this run."""
+        deep = self.plan_step()["branches"][0]["steps"]
+        results = [True, True, False, True, True]       # the third pass stops
+        ran = []
+
+        def buy(step, wf):
+            ran.append(step["note"])
+            workflows._last_click_template_missed = not results.pop(0)
+            return True
+        with mock.patch.dict(workflows._STEP_EXECUTORS, {"buy_rows": buy, "swipe": lambda step, wf: True}):
+            self.assertEqual(workflows._run_step_list("contracts_buy", {}, deep, 1, [True]), "ok")
+        self.assertEqual(len(ran), 3, ran)
+        self.assertTrue(ran[2].startswith("deep plan D7+D8"), ran)
+
+    def test_setting_is_a_live_quick_choice(self):
+        from config import registry, validation
+        setting = registry.by_key("CONTRACT_PLAN")
+        self.assertEqual((setting.section, setting.kind, setting.default, setting.choices),
+                         ("floors", "choice", "prestige", ("prestige", "deep", "fight")))
+        self.assertIn("CONTRACT_PLAN", registry.LIVE_KEYS)
+        self.assertIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
+        self.assertEqual(s.CONTRACT_PLAN, "prestige")
+        validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
+        for bad in ("resources", "", 1, None):
+            with self.assertRaises(ValueError):
+                validation.validate_settings({"floors": {"CONTRACT_PLAN": bad}})
 
 
 if __name__ == "__main__":

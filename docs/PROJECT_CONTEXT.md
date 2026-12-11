@@ -781,7 +781,9 @@ rationale is not documented:
     from the bottom of the list, read its level box (no box = level 0) and
     tap Buy while lit up to the target (`econ.note_exp_gain`). Both never
     fail. Conditions `exp_gain_pending`, `sell_surplus_on`,
-    `contract_follow_on`, `prestige_transmuter_on`. `exp_autofire` takes
+    `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /
+    `contract_plan_fight` (settings `CONTRACT_PLAN`, the `contracts_buy`
+    order; docs/CONTRACTS.md). `exp_autofire` takes
     `bomb` to force a bomb (the prestige's Transmuter); `floors.econ_override`
     holds the Exp Bomb until Exp Gain reached the target and keeps the
     Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. `buy_rows`

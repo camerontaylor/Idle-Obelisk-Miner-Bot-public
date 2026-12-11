@@ -257,6 +257,14 @@ SETTINGS = (
     Setting("CONTRACT_FLOOR_FOLLOW", "floors", True, "bool",
             hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
                  'the floor whose bars the contract needs). Off: no floor jumps'),
+    # Owner 2026-12-11: "Start with deep-farm" (docs/CONTRACTS.md, Build 2 and Respec 2).
+    Setting("CONTRACT_PLAN", "floors", "prestige", "choice",
+            hint='buy order of the Contracts workflow. prestige (default): Exp Gain, Prestige Point Gain and '
+                 'Base Game Speed bought up, then the vein rows. deep: the deep-farm build (crafting, bombs, '
+                 'cheap damage, veins, Pickaxe Damage Per Contract, Base Game Speed, Rainbow Floor Multi and '
+                 'Golden Floor), Exp Gain and Prestige Point Gain only as gates. fight: damage first (no '
+                 'prestige rows beyond the gates), then the deep order. A respec stays manual',
+            choices=("prestige", "deep", "fight")),
     Setting("PRESTIGE_TRANSMUTER", "floors", False, "bool",
             hint='on: the prestige puts the Transmuter on auto-fire right before prestiging and keeps it on '
                  'World 1 floors wherever the policy would pick Plenty / Transmuter or nothing (bars for the '
@@ -354,7 +362,7 @@ LIVE_KEYS = frozenset({
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
     "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
-    "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW",
+    "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
@@ -375,6 +383,7 @@ QUICK = (
     ("BOMB_EXCESS", "Bomb excess count"),
     ("CRAFT_BUY_UPGRADES", "Buy upgrades"),
     ("SELL_SURPLUS", "Sell surplus ore"),
+    ("CONTRACT_PLAN", "Contract plan"),
     ("MINE_HOLDS", "Mine holds"),
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)

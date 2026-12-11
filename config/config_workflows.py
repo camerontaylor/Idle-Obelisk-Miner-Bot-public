@@ -132,6 +132,73 @@ def _open_page(pin, menu_note, tile, tile_roi, tile_note):
                             'roi': list(tile_roi), 'threshold': 0.9, 'sleep_after': 1.0}]}
 
 
+# settings CONTRACT_PLAN (owner 2026-12-11, docs/CONTRACTS.md "The plan to contract 800").
+# Each pass is one strict buy_rows in screen order: a row without a suffix is bought up
+# (to its cap, whatever the cap is), "@N" up to level N, "@unlock" one level only while
+# the row below is locked (a gate). Consecutive plan steps share a pass where every row of
+# the later step lies below every row of the earlier one (same order, fewer scrolls).
+# Each pass runs only when the one before finished (last_step_ok), so after a manual
+# respec the next run starts again at pass 1.
+_CONTRACT_PLAN_PASSES = {
+    'deep': (   # Build 2: deep farm. Rainbow Floor Multi and Golden Floor always (owner 2026-12-11).
+        ('D1+D2: crafting, bombs, cheap damage, then the vein rows; Exp Gain and Prestige Point Gain gates only',
+         'pickaxe_damage_per_contract@unlock, triple_craft_chance, super_crit_chance, bomb_recharge_rate, '
+         'exp_gain@unlock, crit_damage, pickaxe_damage, upgrade_bar_costs@unlock, prestige_point_gain@unlock, '
+         'craft_10x_chance, bomb_damage_per_contract@unlock, ore_sell_price@unlock, vein_income, '
+         'ultra_crit_chance@unlock, golden_floor@unlock, golden_vein_chance'),
+        ('D3-D6: Pickaxe Damage Per Contract 2, Base Game Speed 6, Rainbow Floor Multi 3',
+         'pickaxe_damage_per_contract@2, super_star_spawn@unlock, base_game_speed@6, rainbow_floor_multi@3'),
+        ('D7+D8: Pickaxe Damage Per Contract up, Base Game Speed 8',
+         'pickaxe_damage_per_contract, base_game_speed@8'),
+        ('D9: Golden Floor 4, Rainbow Floor Multi 5',
+         'golden_floor@4, rainbow_floor_multi@5'),
+        ('D10 and on: Base Game Speed up (D10 is level 9), then Rainbow Floor Multi up',
+         'base_game_speed, rainbow_floor_multi'),
+    ),
+    'fight': (  # Respec 2 without E1/E2 (owner 2026-12-11: fighting obelisks, not prestiging), then deep.
+        ('E3: cheap damage (Super Crit, Crit Damage, Pickaxe Damage up)',
+         'pickaxe_damage_per_contract@unlock, triple_craft_chance@unlock, super_crit_chance, '
+         'bomb_recharge_rate@unlock, exp_gain@unlock, crit_damage, pickaxe_damage'),
+        ('E4-E6: Pickaxe Damage Per Contract, Bomb Damage Per Contract and Ultra Crit up',
+         'pickaxe_damage_per_contract, upgrade_bar_costs@unlock, prestige_point_gain@unlock, '
+         'craft_10x_chance@unlock, bomb_damage_per_contract, ore_sell_price@unlock, vein_income@unlock, '
+         'ultra_crit_chance'),
+    ),
+}
+
+
+def _contract_rows(note, rows):
+    """One strict contracts buy_rows pass (same parameters as the prestige passes)."""
+    return {'type': 'buy_rows', 'hidden_maxed': True, 'note': note,
+            'templates': ', '.join(f'menu/this_prestige/contracts/{r.strip().replace("@", "_tpl@", 1)}'
+                                   if '@' in r else f'menu/this_prestige/contracts/{r.strip()}_tpl'
+                                   for r in rows.split(',')),
+            'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390],
+            'button_x1': 640, 'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15,
+            'max_taps_per_row': 25, 'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900,
+            'wait_s': 0.7, 'strict_order': True}
+
+
+def _contract_plan_steps(plan):
+    """The passes of one plan; the first follows the page's scroll to the top, each later one
+    goes back to the top and runs only when the previous pass finished."""
+    passes = _CONTRACT_PLAN_PASSES[plan] + (_CONTRACT_PLAN_PASSES['deep'] if plan == 'fight' else ())
+    steps = []
+    for i, (note, rows) in enumerate(passes):
+        buy = _contract_rows(f'{plan} plan {note}', rows)
+        if not steps:
+            steps.append(buy)
+            continue
+        steps.append({'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+                      'note': f'{plan} plan pass {i + 1}, only when the pass before finished',
+                      'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
+                          {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
+                           'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
+                           'count_interval_s': 0.3, 'sleep_after': 1.0},
+                          buy]}]})
+    return steps
+
+
 WORKFLOWS = {
     # ---- Core loop (game v2.2.61, World 2, 900 x 1600 English; 2026-12-02) ----
     # Steps shared by these workflows: close a menu left open by an earlier
@@ -232,7 +299,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_buy': {
-        'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them',
+        'description': 'Contracts page (upgrades reset on prestige; each row unlocks after one level of the row above): tap Complete, then buy up Exp Gain, Prestige Point Gain, Base Game Speed, then Vein Income Multiplier and Golden Vein Chance, in that priority, buying one level of each row in between to unlock them (settings CONTRACT_PLAN prestige); CONTRACT_PLAN deep: the deep-farm build, fight: damage first, then deep (docs/CONTRACTS.md)',
         'enabled_default': True,
         'inactive': False,
         'interval_s': 600,  # owner 2026-12-06: doubled (was 300)
@@ -256,57 +323,63 @@ WORKFLOWS = {
             {'type': 'swipe', 'note': 'scroll to the top in the right margin', 'direction': 'down', 'speed': 'fast',
              'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
              'count_interval_s': 0.3, 'sleep_after': 1.0},
-            {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
-             'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
-                          'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
-                          'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
-                          'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
-                          'menu/this_prestige/contracts/exp_gain_tpl, '
-                          'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
-                          'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
-                          'menu/this_prestige/contracts/upgrade_bar_costs_tpl@unlock, '
-                          'menu/this_prestige/contracts/prestige_point_gain_tpl, '
-                          'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
-                          'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
-                          'menu/this_prestige/contracts/ore_sell_price_tpl@7, '
-                          'menu/this_prestige/contracts/vein_income_tpl@unlock, '
-                          'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
-                          'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
-                          'menu/this_prestige/contracts/golden_vein_chance_tpl@unlock, '
-                          'menu/this_prestige/contracts/super_star_spawn_tpl@unlock, '
-                          'menu/this_prestige/contracts/base_game_speed_tpl',
-             'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
-             'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
-             'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
-             'strict_order': True},
-            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'pass 2 only when pass 1 finished (Base Game Speed maxed): buy up the vein rows',
-             'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
-                 {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
-                  'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
-                  'count_interval_s': 0.3, 'sleep_after': 1.0},
-                 {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'vein rows (vein resources survive prestige)',
-                  'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
-                               'menu/this_prestige/contracts/golden_vein_chance_tpl',
-                  'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
-                  'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
-                  'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
-                  'strict_order': True},
-             ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'pass 3 only while farming for a targeted upgrade: buy up the extra-crafting rows (owner 2026-12-03 21:30); not strict, so one short row does not block the other',
-             'branches': [{'condition': {'kind': 'target_farming'}, 'steps': [
-                 {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
-                  'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
-                  'count_interval_s': 0.3, 'sleep_after': 1.0},
-                 {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
-                  'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
-                               'menu/this_prestige/contracts/craft_10x_chance_tpl',
-                  'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
-                  'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
-                  'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
-                  'strict_order': False},
-             ]}]},
+            {'type': 'if', 'on_missing_template': 'false',
+             'note': 'settings CONTRACT_PLAN (owner 2026-12-11; docs/CONTRACTS.md): deep farm or fight order, else the prestige order',
+             'branches': [{'condition': {'kind': 'contract_plan_deep'}, 'steps': _contract_plan_steps('deep')},
+                          {'condition': {'kind': 'contract_plan_fight'}, 'steps': _contract_plan_steps('fight')}],
+             'else_steps': [
+                    {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'pass 1, rows in on-screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row gets one level only to open the next; strict: a row that cannot be bought yet ends the run and keeps the points',
+                     'templates': 'menu/this_prestige/contracts/pickaxe_damage_per_contract_tpl@unlock, '
+                                  'menu/this_prestige/contracts/triple_craft_chance_tpl@unlock, '
+                                  'menu/this_prestige/contracts/super_crit_chance_tpl@unlock, '
+                                  'menu/this_prestige/contracts/bomb_recharge_rate_tpl@unlock, '
+                                  'menu/this_prestige/contracts/exp_gain_tpl, '
+                                  'menu/this_prestige/contracts/crit_damage_tpl@unlock, '
+                                  'menu/this_prestige/contracts/pickaxe_damage_tpl@unlock, '
+                                  'menu/this_prestige/contracts/upgrade_bar_costs_tpl@unlock, '
+                                  'menu/this_prestige/contracts/prestige_point_gain_tpl, '
+                                  'menu/this_prestige/contracts/craft_10x_chance_tpl@unlock, '
+                                  'menu/this_prestige/contracts/bomb_damage_per_contract_tpl@unlock, '
+                                  'menu/this_prestige/contracts/ore_sell_price_tpl@7, '
+                                  'menu/this_prestige/contracts/vein_income_tpl@unlock, '
+                                  'menu/this_prestige/contracts/ultra_crit_chance_tpl@unlock, '
+                                  'menu/this_prestige/contracts/golden_floor_tpl@unlock, '
+                                  'menu/this_prestige/contracts/golden_vein_chance_tpl@unlock, '
+                                  'menu/this_prestige/contracts/super_star_spawn_tpl@unlock, '
+                                  'menu/this_prestige/contracts/base_game_speed_tpl',
+                     'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+                     'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+                     'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+                     'strict_order': True},
+                    {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+                     'note': 'pass 2 only when pass 1 finished (Base Game Speed maxed): buy up the vein rows',
+                     'branches': [{'condition': {'kind': 'last_step_ok'}, 'steps': [
+                         {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
+                          'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
+                          'count_interval_s': 0.3, 'sleep_after': 1.0},
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'vein rows (vein resources survive prestige)',
+                          'templates': 'menu/this_prestige/contracts/vein_income_tpl, '
+                                       'menu/this_prestige/contracts/golden_vein_chance_tpl',
+                          'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+                          'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+                          'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+                          'strict_order': True},
+                     ]}]},
+                    {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
+                     'note': 'pass 3 only while farming for a targeted upgrade: buy up the extra-crafting rows (owner 2026-12-03 21:30); not strict, so one short row does not block the other',
+                     'branches': [{'condition': {'kind': 'target_farming'}, 'steps': [
+                         {'type': 'swipe', 'note': 'back to the top', 'direction': 'down', 'speed': 'fast',
+                          'area': [850, 420, 900, 1380], 'duration_ms': 300, 'distance_px': 900, 'count': 6,
+                          'count_interval_s': 0.3, 'sleep_after': 1.0},
+                         {'type': 'buy_rows', 'hidden_maxed': True, 'note': 'Triple Craft Chance and 10x Craft Chance (more bars per craft)',
+                          'templates': 'menu/this_prestige/contracts/triple_craft_chance_tpl, '
+                                       'menu/this_prestige/contracts/craft_10x_chance_tpl',
+                          'locked_template': 'menu/this_prestige/contracts/need_previous_tpl', 'roi': [0, 500, 900, 1390], 'button_x1': 640,
+                          'button_x2': 870, 'threshold': 0.85, 'min_red': 130, 'max_scrolls': 15, 'max_taps_per_row': 25,
+                          'area': [850, 420, 900, 1380], 'distance_px': 350, 'duration_ms': 900, 'wait_s': 0.7,
+                          'strict_order': False},
+                     ]}]},
+             ]},
             {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
              'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it; settings CONTRACT_FLOOR_FOLLOW off: never (owner 2026-12-09)',
              'branches': [{'condition': {'kind': 'all', 'conditions': [{'kind': 'floor_free'}, {'kind': 'contract_follow_on'}]}, 'steps': [

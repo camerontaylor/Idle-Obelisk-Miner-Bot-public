@@ -500,7 +500,7 @@ permanent features that cannot be had otherwise preferred over buying time
 - Ledger at export (level 127): 2.15e11 calculated vs 3.17e11 in game (x1.47 unexplained; not items).
 - All Upgrades maxed (World 2; World 3 rows need player level 205+, cap is 195) plus contract upgrades Pick. Damage per Contract 3/3 (+1% x 221 per level) and Contract: Pick. Damage 5/5: **4.69e14**. With Rock Cake + Primal Meat (x2.3): **1.07e15**, still 4.0e14 short of the 1.48e15 armour. Golden Hamburger x3 on top (owner: event item-box reward, 3x; the ledger locks the Hamburger below Obelisk 37, so multiplied by hand): **3.2e15**, 2.2x the armour. Scaled by the x1.47 calibration gap: 6.9e14 / 1.58e15 / 4.7e15.
 - Ledger "ways to beat Obelisk 34" (items on, maxed run): Tons Of Damage skill alone, or ~105 more contracts done (221 -> 326), each enough on its own.
-- `contracts_buy` buys only the first ("unlock") level of Pickaxe Damage per Contract; levels 2-3 would add +221% each at 221 contracts.
+- `contracts_buy` buys only the first ("unlock") level of Pickaxe Damage per Contract with `CONTRACT_PLAN` prestige; levels 2-3 would add +221% each at 221 contracts. Since 2026-12-11 `CONTRACT_PLAN` fight (and deep, later) buys it to 3/3 (docs/CONTRACTS.md "Bot implementation").
 - Stats export capture: `~/scratch/ledger/srv/paste.py` (127.0.0.1:8999 textarea that posts on paste) + `adb reverse tcp:8999 tcp:8999`, Chrome on the emulator via `am start -a android.intent.action.VIEW -d http://localhost:8999 com.android.chrome`, tap the box, `input keyevent 279`. The Stats tile is at (166,1195); Export is at (124,1064) after scrolling the list to the bottom (two taps).
 
 ### Chaos Totem multiplies the Elixir 10x Bomb Recharge (verified 2026-12-11)

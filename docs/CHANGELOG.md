@@ -12,6 +12,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Contract plan setting: deep-farm and fight orders for contracts_buy
+
+- Problem: `contracts_buy` only knew the prestige-run order (Exp Gain,
+  Prestige Point Gain and Base Game Speed up first), so a long deep-farm run
+  spent its points on prestige rows. Owner 2026-12-11: "Start with
+  deep-farm. Grainbow rows should apply for farming irrespective of
+  grainbow."
+- Change: setting `CONTRACT_PLAN` (Floors, live, Home card "Contract plan"):
+  `prestige` (default, the old passes unchanged, now the else branch),
+  `deep` (docs/CONTRACTS.md Build 2, D1-D10 as five strict passes, Rainbow
+  Floor Multi 3 and 5 and Golden Floor 4 always, then Base Game Speed and
+  Rainbow Floor Multi up), `fight` (Respec 2 E3-E6 without the Prestige
+  Point Gain and Exp Gain steps, then the deep passes). Conditions
+  `contract_plan_deep` / `contract_plan_fight`; each later pass runs only
+  when the one before finished. New template
+  `contracts/rainbow_floor_multi_tpl.png`, cut from
+  `tests/data/contracts/contracts_game_speed_unaffordable.png`. Exact orders
+  in CONTRACTS.md "Bot implementation". Respecs stay manual.
+- Tests: test_econ `ContractPlanTest` (prestige order unchanged, deep and
+  fight orders and gates, condition, pass chaining, setting validation),
+  test_autoplay `BuyRowsTest.test_rainbow_floor_multi_label_and_level`.
+  Passed: test_econ, test_registry, test_settings_patch_api,
+  test_config_safety, test_workflow_engine, test_autoplay, test_stuck_guard,
+  test_floor_priority_api, `node --test tests/*.cjs`. test_verified_taps has
+  3 failures on the `prestige` workflow that the base commit has too.
+- Unverified: no run in game. A bot that runs from
+  `config/user_workflows.json` keeps its own `contracts_buy` until that is
+  updated to the built-in one.
+
 ### 3x Super Star buff template cut (detection live)
 
 - Owner screenshot request ~15:45 showed the 3x Super Star buff (blue stars,

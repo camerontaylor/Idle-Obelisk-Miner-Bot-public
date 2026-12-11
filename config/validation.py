@@ -426,7 +426,7 @@ CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", 
     "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2",
     "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
     "exp_gain_pending", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "contract_follow_on", "prestige_transmuter_on",
-    "pets_mode")
+    "pets_mode", "contract_plan_deep", "contract_plan_fight")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH

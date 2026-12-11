@@ -2243,6 +2243,12 @@ def _cond_contract_follow(cond, kind, ctx):
     return bool(getattr(s, "CONTRACT_FLOOR_FOLLOW", True)), False
 
 
+@condition("contract_plan_deep", "contract_plan_fight")
+def _cond_contract_plan(cond, kind, ctx):
+    # settings CONTRACT_PLAN (owner 2026-12-11): the Contracts buy order; prestige is the else branch.
+    return str(getattr(s, "CONTRACT_PLAN", "prestige")) == kind[len("contract_plan_"):], False
+
+
 @condition("prestige_transmuter_on")
 def _cond_prestige_transmuter(cond, kind, ctx):
     return bool(getattr(s, "PRESTIGE_TRANSMUTER", False)), False

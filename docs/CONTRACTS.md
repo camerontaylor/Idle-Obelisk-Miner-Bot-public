@@ -5,9 +5,9 @@ and builds a lot of statue resources. Extended the same day to a plan up to
 contract 800 (about what the 2026-12-09/10 long run reached), assuming the
 skill "Who's Asking For All These Bars?" is bought. Veins and bars come first; cheap,
 efficient damage is included; prestige points and expensive damage wait for the
-respec at the end of the run. **Not implemented in the bot yet.** The
-`contracts_buy` workflow still uses the prestige-run order. See "Bot
-implementation" below.
+respec at the end of the run. Built 2026-12-11 as the setting
+`CONTRACT_PLAN` (`prestige` | `deep` | `fight`) for `contracts_buy`; the
+respecs stay manual. See "Bot implementation" below.
 
 Sources: wiki [Contracts](https://shminer.miraheze.org/wiki/Contracts) (cost
 tables, read 2026-12-10 through the MediaWiki API),
@@ -243,15 +243,15 @@ keep Ore Sell at 3-4 (62 + 81 + 105 for levels 2-4).
 | D3 | **Pickaxe Damage Per Contract 2/3** (+1% x contracts done, so +300% or more by now) | 5,372 | 329 |
 | D4 | Super Star 1 (gate), **Base Game Speed 4/12** | 6,479 | 395 |
 | D5 | **Base Game Speed 6/12** | 7,518 | 456 |
-| D6 | **Rainbow Floor Multi 3/12**, only with Grainbow farming on | 8,188 | 496 |
+| D6 | **Rainbow Floor Multi 3/12** | 8,188 | 496 |
 | D7 | **Pickaxe Damage Per Contract 3/3** | 8,814 | 533 |
 | D8 | **Base Game Speed 8/12** | 10,569 | 637 |
-| D9 | **Golden Floor 4/7** and **Rainbow Floor Multi 5/12**, only with Grainbow farming on | 11,910 | 716 |
+| D9 | **Golden Floor 4/7** and **Rainbow Floor Multi 5/12** | 11,910 | 716 |
 | D10 | **Base Game Speed 9/12** | 13,199 | 793 |
 
-- With Grainbow farming off, skip D6 and D9. Each later step then comes ~40
-  and ~80 contracts sooner, and the spare ~2,000 points buy Base Game Speed 10
-  (1,676) instead.
+- D6 and D9 are bought whether Grainbow farming is on or not (owner
+  2026-12-11: the deep farm makes particular use of the buffs, and the floor
+  multipliers apply regardless).
 - Exp Gain stays at its gate level. Final level is what pays prestige points,
   so if the level is far below its cap late in the run, Exp Gain 7/7 costs
   only 276 more. That is the owner's call: it spends deep-farm points on
@@ -285,23 +285,74 @@ timer runs on game time (not checked). Before the fight, enter the levels in
 the [Obelisk Ledger](https://idle-obelisk-ledger.vercel.app/), which takes
 contract levels and the contract count.
 
-## Bot implementation (not done; proposal)
+## Bot implementation (built 2026-12-11)
 
-- The current `contracts_buy` (config/config_workflows.py) is the prestige-run
-  order. Pass 1 buys **Exp Gain, Prestige Point Gain and Base Game Speed up to
-  their caps** and **Ore Sell Price to 7** (strict, in screen order). Vein
-  Income and Golden Vein come in pass 2, only after Game Speed is maxed (11,750
-  points). On a long run that spends almost all of the ~8,000 points before
-  the first vein level beyond the gate. For this build the order must change.
-- `buy_rows` already takes per-row targets (`template@N`, `@unlock`), so the
-  build fits as several strict passes, one per step above, each with
-  `@level` targets (for example pass 2: `vein_income_tpl@4`,
-  `golden_vein_chance_tpl@3`, the rows above at `@unlock`). Choose it with a
-  setting (for example `CONTRACT_PLAN` = `prestige` | `resources`) or with the
-  floor mode, so that the owner switches it from the dashboard.
-- The respec is a manual step for now: the Respec button and its confirm have
-  no templates.
-- Unverified until a run shows it: the per-level values above (check the Stats
+Setting **`CONTRACT_PLAN`** (Floors section, live, on the Home card "Run
+settings" as "Contract plan"; owner 2026-12-11 "Start with deep-farm")
+chooses the order `contracts_buy` (config/config_workflows.py) buys in. The
+conditions `contract_plan_deep` / `contract_plan_fight` read it at each run;
+the passes are in `_CONTRACT_PLAN_PASSES`.
+
+- Each pass is one strict `buy_rows` in screen order. A row with no suffix is
+  bought up to its cap (whatever the cap is, so a later cap increase is
+  bought too), `@N` up to level N, `@unlock` one level only while the row
+  below is locked (a gate). A row that is locked or short of points ends the
+  run and keeps the points. Each later pass first scrolls back to the top and
+  runs only when the pass before it finished (`last_step_ok`), so every run
+  starts at pass 1 and walks down to the first unfinished step. After a manual
+  respec that is pass 1 again.
+- Consecutive plan steps share a pass where every row of the later step lies
+  below every row of the earlier one, which gives the same order with fewer
+  scrolls (D4 then D5 on the same row is the same as one `@6` target).
+- **`prestige`** (default): the order at the end of this section, unchanged.
+- **`deep`** (Build 2):
+
+  | Pass | Steps | Rows (screen order) |
+  | --- | --- | --- |
+  | 1 | D1 + D2 | Pickaxe Damage Per Contract @unlock, Triple Craft (up), Super Crit (up), Bomb Recharge (up), Exp Gain @unlock, Crit Damage (up), Pickaxe Damage (up), Upgrade Bar Cost @unlock, Prestige Point Gain @unlock, 10x Craft (up), Bomb Damage Per Contract @unlock, Ore Sell @unlock, Vein Income (up), Ultra Crit @unlock, Golden Floor @unlock, Golden Vein (up) |
+  | 2 | D3-D6 | Pickaxe Damage Per Contract @2, Super Star @unlock, Base Game Speed @6, Rainbow Floor Multi @3 |
+  | 3 | D7 + D8 | Pickaxe Damage Per Contract (up), Base Game Speed @8 |
+  | 4 | D9 | Golden Floor @4, Rainbow Floor Multi @5 |
+  | 5 | D10 and on | Base Game Speed (up; D10 is level 9), then Rainbow Floor Multi (up) |
+
+  Exp Gain, Prestige Point Gain, Upgrade Bar Cost, Ore Sell and Super Star
+  get their gate level only. Rainbow Floor Multi and Golden Floor are always
+  bought (owner 2026-12-11), not only with Grainbow farming. After Base Game
+  Speed is maxed, the rest goes into Rainbow Floor Multi.
+- **`fight`** (Respec 2 without E1 and E2; owner 2026-12-11: the obelisk
+  fight, not a prestige):
+
+  | Pass | Steps | Rows (screen order) |
+  | --- | --- | --- |
+  | 1 | E3 | Pickaxe Damage Per Contract @unlock, Triple Craft @unlock, Super Crit (up), Bomb Recharge @unlock, Exp Gain @unlock, Crit Damage (up), Pickaxe Damage (up) |
+  | 2 | E4-E6 | Pickaxe Damage Per Contract (up), Upgrade Bar Cost @unlock, Prestige Point Gain @unlock, 10x Craft @unlock, Bomb Damage Per Contract (up), Ore Sell @unlock, Vein Income @unlock, Ultra Crit (up) |
+  | 3-7 | deep | the five deep passes above |
+
+  Exp Gain and Prestige Point Gain are gates for Crit Damage and 10x Craft,
+  so they get one level each and nothing more.
+- The prestige plan's target-farming pass (Triple Craft and 10x Craft up
+  while a target farms) runs only with `prestige`; the deep and fight plans
+  buy those rows in their own passes. The contract floor jump runs for every
+  plan.
+- `rainbow_floor_multi_tpl` was cut on 2026-12-11 from
+  `tests/data/contracts/contracts_game_speed_unaffordable.png` (x 191-540,
+  y 1101-1131) and matches the row on `contracts_w2_lit.png` and
+  `contracts_super_star_gate.png` (test_autoplay BuyRowsTest).
+- The respecs are manual: the Respec button and its confirm have no
+  templates. Switch `CONTRACT_PLAN` on the dashboard after a respec, or
+  before one so that the refunded points go to the new order.
+- `config/user_workflows.json` replaces the built-in workflows as a whole,
+  so a bot that runs from it needs its `contracts_buy` updated to the
+  built-in one before `CONTRACT_PLAN` has any effect.
+- Unverified until a run shows it: the plan passes in game (only tested with
+  saved frames and mocked steps), the per-level values above (check the Stats
   page before and after one level of Vein Income, Golden Vein, 10x Craft and
   Rainbow Floor Multi), and the run's points budget on World 2 floors where
   contracts stall.
+
+The prestige order (`CONTRACT_PLAN` `prestige`): pass 1 buys **Exp Gain,
+Prestige Point Gain and Base Game Speed up to their caps** and **Ore Sell
+Price to 7** (strict, in screen order), every other row to its gate level.
+Vein Income and Golden Vein come in pass 2, only after Game Speed is maxed
+(11,750 points), and pass 3 buys Triple Craft and 10x Craft up while a
+target farms.
