@@ -102,6 +102,17 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   `alternate` taps Fire, then holds the mine field `TRANSMUTE_HOLD_MINE_MS`,
   once per `TRANSMUTE_HOLD_CYCLE_MS` (the hard-floor variant; clicks pre-empt
   bomb effects, so compare it with care).
+- Bomb choice (owner 2026-12-11, "whenever we would choose either resource
+  bomb (and the other isn't empty) we use this, with BoP in auto"): with
+  `TRANSMUTE_HOLD` on, `bomb_policy.transmute_hold_pick` turns a policy pick
+  of "early", Plenty or the Transmuter into Plenty on auto-fire, applied in
+  `floors.manage_autofire` after every other rule and before the 3x
+  Experience buff and the prestige's forced bomb. Not while Grainbow hunts or
+  may hunt (its own Transmuter rule), not when either stock is empty or
+  unread, and on a guessed floor only where Plenty is already applied. The
+  switch logs `[FLOORS] auto-fire: Bomb of Plenty (..., transmute hold: ...)`.
+  Exp-over-Transmuter (`early_or_exp`) still wins: it picks the Exp Bomb, not
+  a resource bomb. The worker waits while the Transmuter is empty.
 - Gates: Plenty in the auto-fire slot with "Stop" shown, mine HUD, known floor
   >= `TRANSMUTE_HOLD_MIN_FLOOR`, no rainbow, not paused, action lock free and
   no workflow waiting. A Fire input needs the frame to show the Transmuter

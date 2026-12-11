@@ -365,7 +365,8 @@ SETTINGS = (
     # Bomb of Plenty runs on auto-fire, features/transmute_hold.py. An experiment:
     # three variants, measured with the resource panel log.
     Setting("TRANSMUTE_HOLD", "floors", "off", "choice",
-            hint='while Bomb of Plenty is on auto-fire, fire the Transmuter in the panel\'s slow mode: '
+            hint='where the bomb policy picks either resource bomb (both stocked, not Grainbow hunting), '
+                 'Bomb of Plenty goes on auto-fire and the Transmuter is fired in the panel\'s slow mode: '
                  'long = hold Fire until anything else needs the screen; pulse = tap Fire every '
                  'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
                  'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',

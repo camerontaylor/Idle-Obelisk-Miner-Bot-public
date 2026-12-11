@@ -99,10 +99,47 @@ class GateTest(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertIn("TRANSMUTE_HOLD_MIN_FLOOR", logs[-1])
 
+    def test_transmuter_empty_waits(self):
+        with _Env(view={"counts": {"transmuter": 0, "plenty": 500}}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("Transmuter empty", logs[-1])
+
     def test_rainbow_frame_blocks(self):
         with _Env(view={"rainbow": True}):
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [])
+
+
+class PolicyTest(unittest.TestCase):
+    """bomb_policy.transmute_hold_pick (owner 2026-12-11)."""
+
+    def pick(self, want, plenty=900, trans=800, on=True, hunting=False, exact=True, applied="transmuter"):
+        from features import bomb_policy as bp
+        return bp.transmute_hold_pick(want, {"plenty": plenty, "transmuter": trans}, on=on, hunting=hunting,
+                                      exact=exact, applied=applied)
+
+    def test_any_resource_bomb_becomes_plenty(self):
+        for want in ("early", "transmuter"):
+            got, reason = self.pick(want)
+            self.assertEqual(got, "plenty")
+            self.assertIn("transmute hold", reason)
+        self.assertEqual(self.pick("plenty"), ("plenty", ""))
+
+    def test_unchanged_when_off_or_not_a_resource_bomb(self):
+        self.assertEqual(self.pick("transmuter", on=False), ("transmuter", ""))
+        for want in ("exp", "veinmorph", "mega", "off", "pulse", None):
+            self.assertEqual(self.pick(want), (want, ""))
+
+    def test_either_stock_empty_or_unread_keeps_the_normal_rule(self):
+        self.assertEqual(self.pick("transmuter", plenty=0), ("transmuter", ""))
+        self.assertEqual(self.pick("early", trans=0), ("early", ""))
+        self.assertEqual(self.pick("early", trans=None), ("early", ""))
+
+    def test_grainbow_hunting_and_guessed_floors(self):
+        self.assertEqual(self.pick("transmuter", hunting=True), ("transmuter", ""))
+        self.assertEqual(self.pick("transmuter", exact=False), ("transmuter", ""))
+        self.assertEqual(self.pick("early", exact=False, applied="plenty")[0], "plenty")
 
 
 class VariantTest(unittest.TestCase):
