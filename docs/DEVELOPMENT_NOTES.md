@@ -1005,14 +1005,33 @@ Pitfalls:
   checks. A dashboard mutation also passes the preset the card showed; a
   mismatch raises `strategy.StalePreset` (409 `stale: true` from the API,
   the card reloads) instead of landing on the new preset.
-- Hand-editing `config/user_settings.json`: the file may set any field
-  except a prestige rule. `prestige.rule: level|xp` is dropped on load with
-  `needs the Auto-Prestige switch (dropped)` and the preset keeps `never`;
-  the owner arms a preset with the Auto-Prestige switch (or the API with
-  `confirm: true`), which stores the internal marker
-  `prestige.armed_by_owner: true` on that preset. To see why a preset
-  prestiges, read the marker through `strategy.payload()` (`rule`,
-  `at_level`) rather than the raw file.
+- Hand-editing `config/user_settings.json`: a raw `prestige.rule: level|xp`
+  is dropped on load with `needs the Auto-Prestige switch (dropped)` and the
+  preset keeps `never`. That is the only thing the file may not do. It *can*
+  arm, and the docs must say so: `prestige.armed_by_owner: true` in the
+  active preset's overrides resolves exactly like the switch, and setting
+  `"active"` to `prestige`, `pets` or `happybot` prestiges at that preset's
+  level. The dashboard asks before it arms; a hand edit does not ask anybody.
+  The owner normally arms with the Auto-Prestige switch (or the API with
+  `confirm: true`), which stores the marker on that preset. To see why a
+  preset prestiges, read `strategy.payload()` (`rule`, `at_level`) rather
+  than the raw file.
+- A broken store fails closed and the card shows the failure. A non-object
+  `overrides` map or a non-object entry for the active preset reads as
+  `never`; an unknown `active` falls back to `deep` with deep's marker
+  dropped; a file that cannot be read makes `ensure_store()` run on
+  `_fallback_store_section()` (the conservative `Strategy()` record: no
+  prestige, no activities, contracts off) and the strategy card renders it
+  with the `store_unavailable` note. The fallback mirrors the switches in
+  memory only (`persist=False`), so `temp/workflow_auto.json` keeps the saved
+  values. Do not "fix" the fallback to the deep preset's defaults: Deep
+  Delve would come back on.
+- A confirmation is bound to what the owner saw: the card repeats the request
+  with `expect: {preset, rule, at_level}` from the 409, and `_commit`
+  recomputes the candidate under its lock. A different candidate means a
+  second 409 and nothing written. The Auto-Prestige switch is the one caller
+  that passes `confirm=True` without `expect` (the click is the arming); keep
+  it that way or the switch needs its own candidate.
 - Any commit that takes a preset's rule out of `never` needs
   `confirm=True`; without it the call returns
   `{"needs_confirm": true, "preset", "rule", "at_level"}` and changes
