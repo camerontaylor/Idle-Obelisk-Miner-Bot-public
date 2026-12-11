@@ -498,7 +498,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   response re-renders the card; no restart. Switching to a preset that
   prestiges while the current one does not asks "This strategy prestiges at
   level N. Switch?", and the API refuses the same request without
-  `confirm: true` (`409 needs_confirm`). The strategy store is the source:
+  `confirm: true` (`409 needs_confirm`). The Buying group separates the two
+  Buy All meanings: the stored field reads "Buy All passes (0 = no limit)"
+  and a read-only row "Buy All every pass (pets/happybot)" shows the flag the
+  pets and Happy-Bot floor modes derive. The strategy store is the source:
   see "Strategy store and migration" below.
 - **Settings form** (`dashboard-settings.js`): sections with live fields first,
   registry sections in registry order, a `live` badge per field, hints as a

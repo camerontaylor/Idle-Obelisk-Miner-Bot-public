@@ -25,6 +25,10 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 (buy.upgrades), `buy.buy_all_unlimited` / `buy.craft_buy_before_prestige`
 (the pets and happybot floor modes) and `buy.before_prestige` (from
 `buy.prestige_transmuter`).
+
+`buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
+not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
+and there 0 also means no limit.
 """
 from dataclasses import dataclass
 
@@ -86,9 +90,10 @@ FIELDS = (
           "Activities"),
     Field("buy.upgrades", "Buy upgrades", "bool",
           "Let Craft + Buy buy on the Upgrades page. Off: it only crafts.", "Buying"),
-    Field("buy.buy_all_passes", "Buy All passes", "int",
-          "0: no limit. Otherwise Buy All runs this many passes per run on World 2 floors.", "Buying",
-          min=0, max=1000),
+    Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
+          "Stored limit for Buy All on World 2 floors: 0 means no limit (econ.buy_all_spent). "
+          "Separate from Buy All every pass, which the pets and Happy-Bot floor modes derive.",
+          "Buying", min=0, max=1000),
     Field("buy.contracts", "Contract plan", "choice",
           "Contracts buy order: prestige (default), deep (deep-farm build) or fight (damage first, then deep).",
           "Buying", choices=CONTRACT_PLANS),

@@ -172,6 +172,14 @@ class PolicySwitchTest(StoreTestCase):
             "target_upgrade": True, "contracts_buy": True, "exp_gain_rush": False})
         self.assertFalse(strategy.policy_switch_enabled("nope"))
 
+    def test_the_card_separates_the_stored_limit_from_the_every_pass_flag(self):
+        payload = strategy.payload()
+        self.assertEqual(self.field(payload, "buy.buy_all_passes")["label"],
+                         "Buy All passes (0 = no limit)")
+        self.assertFalse(payload["buy_all_unlimited"])
+        strategy.set_active("pets")
+        self.assertTrue(strategy.payload()["buy_all_unlimited"])
+
 
 class MigrationTest(StoreTestCase):
     def migrate(self, saved_auto):

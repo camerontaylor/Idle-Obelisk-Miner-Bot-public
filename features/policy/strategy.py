@@ -100,11 +100,18 @@ class Chain:
 
 @dataclass(frozen=True)
 class Buy:
-    """What this run buys (design section 7.7)."""
+    """What this run buys (design section 7.7).
+
+    Two fields can both mean "no limit", and they are not the same switch:
+    `buy_all_unlimited` is derived from the floor mode (pets and Happy-Bot
+    run Buy All through every pass), while `buy_all_passes` is the stored
+    preset limit that the other modes use; there 0 means no limit as well
+    (`econ.buy_all_spent`). Neither replaces the other.
+    """
     upgrades: bool = True
-    buy_all_unlimited: bool = False       # pets/happybot: no BUY_ALL_PASSES limit
+    buy_all_unlimited: bool = False       # derived: pets/happybot buy every pass
     craft_buy_before_prestige: bool = False   # pets/happybot: Buy All before the prestige
-    buy_all_passes: int = 0
+    buy_all_passes: int = 0      # stored limit; 0 = no limit
     contracts: str = "off"       # the contract plan, "off" while contract buying is off
     sell_surplus: bool = False
     before_prestige: tuple = ()
@@ -726,6 +733,9 @@ def payload():
         "prestige": {"rule": record.prestige.rule, "at_level": record.prestige.at_level,
                      "latest_level": record.prestige.latest_level, "source": record.prestige.source},
         "floor_mode": record.floor_mode,
+        # Derived from the floor mode; shown beside buy.buy_all_passes so the
+        # stored limit and the pets/happybot "every pass" are not confused.
+        "buy_all_unlimited": record.buy.buy_all_unlimited,
         "fields": fields_out,
         "changed": any(f["changed"] for f in fields_out),
     }

@@ -77,6 +77,12 @@ Local, unversioned changes (`config/user_workflows.json`,
     `POST /api/config/settings` (used by scripts, not the form) keeps an
     existing strategy section when the posted document has none, so it
     cannot wipe the store.
+  - The Strategy card separates the two Buy All meanings (automator,
+    2026-12-11): the stored field is labelled "Buy All passes (0 = no
+    limit)" and a read-only row "Buy All every pass (pets/happybot)" shows
+    `buy.buy_all_unlimited`, the flag the pets and Happy-Bot floor modes
+    derive. The `Buy` record docstring, the module note and the field hint
+    say the same. Labels and documentation only, no behaviour change.
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,

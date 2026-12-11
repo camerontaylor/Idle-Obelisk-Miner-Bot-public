@@ -61,6 +61,14 @@ function stratRender(data){
         <div class="run-ctl">${stratControl(f)}${stratResetButton(f)}</div>
         <div class="run-hint" id="strat-hint-${esc(f.key)}" hidden>${esc(f.hint)}</div>
       </div>`;
+    // Read-only companion to the stored Buy All limit: the pets and Happy-Bot
+    // floor modes derive "every pass" instead (features/policy/strategy.Buy).
+    if(f.key==='buy.buy_all_passes'){
+      html+=`<div class="run-row strat-ro" id="strat-row-buy-all-unlimited">
+          <div class="run-label"><span class="run-name">Buy All every pass (pets/happybot)</span><span class="run-key">derived from the floor mode</span></div>
+          <div class="run-ctl"><span class="strat-value">${data.buy_all_unlimited?'On':'Off'}</span></div>
+        </div>`;
+    }
   }
   rows.innerHTML=html;
 }
