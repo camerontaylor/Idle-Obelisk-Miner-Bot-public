@@ -623,16 +623,21 @@ Everything this document asked is answered. Nothing is open.
 In (c) the owner wrote "Veinseeker excess"; it is read here as the
 Veinmorpher bomb, since the Veinseeker is a suit and has no stock.
 
-### What the running bot does not do yet
+### What the running bot does and does not do yet
 
-These answers are rules for the bot, not only for the redesign. At
-`f11ca57` the code still does the "Today" column for a, b, c, d, e, g
-and h, and has nothing for i and j. Each is a bot-changing commit of its
-own, or arrives with the stage that replaces the code concerned (stage 3
-for the bomb rows, stage 4 for the activities, Chain and suits). When (h)
-is applied before stage 4, check per floor mode that a Veinmorpher in
-excess still has a floor to move to: that holds in `veinmorph`, not in
-`progression` or `stars` with prestiging off.
+These answers are rules for the bot, not only for the redesign.
+
+- **Built:** (g) and (h), in `24e4ac2` (`bomb_policy.exp_buff_fire`,
+  `floors.star_park_bomb`), ahead of the redesign and in today's override
+  form. The stuck park of inv. 5.6 was fixed in `f11ca57`.
+- **Not built:** a, b, c, d and e still behave as in the "Today" column;
+  f (Chain) still follows `CHAIN_RUN_FLOOR`; i (`vein_spend`) and j (the
+  suit rows) do not exist. Each is a bot-changing commit of its own, or
+  arrives with the stage that replaces the code concerned (stage 3 for the
+  bomb rows, stage 4 for the activities, Chain and suits).
+- **The pairing in (h)** holds today only where the miner is on a floor
+  with veins, or in the `veinmorph` floor mode. Past the unlocked veins a
+  Veinmorpher in excess has no floor to move to until `vein_spend` exists.
 
 ---
 

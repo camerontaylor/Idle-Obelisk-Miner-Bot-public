@@ -30,8 +30,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   cannot be spent where the miner is; `delve` makes no claim while the
   Veinmorpher is in excess; the contract-floor bomb row has no Veinmorpher
   entry. AGENTS.md says the shape is accepted.
-- Not built: at `f11ca57` the running bot still does the old behaviour for
-  a, b, c, d, e, g and h (listed in the document's section 10).
+- The document's section 10 lists what the running bot does: (g) and (h)
+  are built (`24e4ac2`); a, b, c, d, e, the Chain rule, `vein_spend` and the
+  suit rows are not.
 - Verified: read-through only (docs).
 
 ### Deep runs: star floors burn excess first; the 3x XP buff spares a Veinmorpher in excess
