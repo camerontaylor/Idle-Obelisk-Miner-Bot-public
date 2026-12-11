@@ -204,6 +204,19 @@ class StarFollowTest(unittest.TestCase):
                  strategy=deep(floor_mode="progression", prestige="never"))
         self.assertEqual(claim(b).activity, "star_follow")
 
+    def test_a_never_progression_run_does_not_follow_before_the_climb_floor(self):
+        b = make(floor=30, star_floors=(20, 24), max_floor=30,
+                 strategy=deep(floor_mode="progression", prestige="never"))
+        self.assertIsNone(called("star_follow", b))
+        self.assertEqual(claim(b).activity, "climb")
+
+    def test_after_the_climb_a_buff_follows_rather_than_parks(self):
+        b = make(floor=48, star_floors=(20, 24), max_floor=48)
+        b["star_buff"] = belief(True)
+        b["strategy"] = belief(deep(floor_mode="progression", prestige="never").as_dict())
+        self.assertIsNone(called("star_park", b))
+        self.assertEqual(claim(b).activity, "star_follow")
+
 
 class DelveAndHoldTest(unittest.TestCase):
     def test_deep_delve_claims_and_keeps_a_45_second_hold(self):
@@ -244,6 +257,14 @@ class DelveAndHoldTest(unittest.TestCase):
 
 
 class OrderAndPurityTest(unittest.TestCase):
+    def test_a_star_buff_drops_the_target_claim_even_without_a_star_floor(self):
+        b = make(floor=18)
+        b["star_buff"] = belief(True)
+        b["target_hold"] = belief("Jungle")
+        b["target_floor"] = belief(18)
+        self.assertIsNone(called("target_farm", b))
+        self.assertEqual(claim(b).activity, "climb")
+
     def test_climb_is_the_floor_free_fallback(self):
         b = make(floor=30, exact=False)
         c = claim(b)

@@ -94,6 +94,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(lines[0]["claim"]["activity"], "climb")
         self.assertEqual(lines[0]["claims"], ["climb"])
         self.assertIsNone(lines[0]["claim_error"])
+        self.assertIsInstance(lines[0]["claim_memory"], dict)
         self.assertIn("legacy_owner", lines[0])
         self.assertIn("target_prestige_hold", lines[0])
         self.assertIn("settings", lines[0])

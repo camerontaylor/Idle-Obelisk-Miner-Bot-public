@@ -258,6 +258,11 @@ def star_park(beliefs, p):
         return None
     if not _v(beliefs, "star_buff", False):
         return None
+    # A never-prestige progression run follows the star floors once the climb
+    # floor is reached; the live step then uses star following, not buff park.
+    if p.prestige_rule == "never" and p.floor_mode in ("progression", "pets", "happybot") \
+            and _climb_done(beliefs, p):
+        return None
     min_floor = 19 if _buff_only(p) else 1
     if min_floor == 19 and _int(_v(beliefs, "max_floor"), 0) < min_floor:
         return None
@@ -283,7 +288,7 @@ def target_farm(beliefs, p):
     floor = _int(_v(beliefs, "target_floor"), 0)
     if floor <= 0:
         return None
-    if p.vein_yield:
+    if p.vein_yield or _v(beliefs, "star_buff", False):
         return None
     return Claim("target_farm", floor, None,
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
@@ -321,6 +326,10 @@ def star_follow(beliefs, p):
     if "star_follow" not in p.activities:
         return None
     if p.floor_mode in ("contracts", "leveling"):
+        return None
+    # Progression modes follow only after the climb floor (live
+    # `following = mode == "after_world1" and climb_done()`).
+    if p.floor_mode in ("progression", "pets", "happybot") and not _climb_done(beliefs, p):
         return None
     # Live `active_priority`: an excess Veinmorpher is star tracking even
     # while Deep Delve is otherwise live (owner 2026-12-12, 305fa2a).

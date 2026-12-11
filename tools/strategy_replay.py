@@ -234,7 +234,8 @@ def replay_one(record):
     # Phase 4a: recompute the winning activity claim and compare it with the
     # recorded claim and with today's floor owner.
     try:
-        params = activities.params_from(strategy, beliefs, now=now)
+        params = activities.params_from(strategy, beliefs, now=now,
+                                        memory=record.get("claim_memory") or {})
         found = activities.claims(beliefs, params)
         claim = found[0].to_json() if found else None
         recomputed = claim

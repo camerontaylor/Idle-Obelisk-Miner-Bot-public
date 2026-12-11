@@ -150,6 +150,16 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(out["claim_recompute_agree"], 1)
         self.assertEqual(out["claim_disagreements"], [])
 
+    def test_a_remembered_hold_is_recomputed_with_the_recorded_memory(self):
+        rec = record(floor=35)
+        rec["claim"] = {"activity": "delve", "floor": 35, "expires": NOW + 30,
+                        "why": "contract hold remembered, 30s left"}
+        rec["claim_memory"] = {"delve": {"floor": 35, "expires": NOW + 30}}
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_recorded"], 1)
+        self.assertEqual(out["claim_recompute_agree"], 1)
+        self.assertEqual(out["claim_disagreements"], [])
+
     def test_a_claim_owner_disagreement_is_grouped(self):
         rec = record()
         rec["claim"] = {"activity": "climb", "floor": "free", "expires": None,

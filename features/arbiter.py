@@ -586,6 +586,9 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["claim"] = getattr(decision, "claim", None)
     record["claims"] = list(getattr(decision, "claims", ()) or ())
     record["claim_error"] = getattr(decision, "claim_error", None)
+    # The claim memory the decision was made with (before this tick's
+    # remember): the replay needs it to recompute a remembered contract hold.
+    record["claim_memory"] = dict(claims_policy.memory())
     blocked = legacy.get("floor_guard") if isinstance(legacy, dict) else None
     record["legacy_owner"] = legacy_owner(blocked) if blocked is not None else None
     record["target_prestige_hold"] = bool(_v(snap, "target_armed"))
