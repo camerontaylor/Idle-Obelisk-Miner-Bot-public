@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Architecture proposal (docs only)
+
+- Owner: design a high-level architecture for the configuration and the
+  operation of the bot, with the right abstractions and names, as a base for
+  more features and goals; existing structure is not to be anchored on.
+- New [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md), built on
+  [DECISION_INVENTORY.md](DECISION_INVENTORY.md): an explicit Strategy
+  (prestige rule, activities, bomb order, buy plan; presets with per-preset
+  overrides), one Activity at a time that owns the miner, one ordered table
+  per decision with the guards last, stock levels in place of raw counts,
+  settings in five tiers (Game, Account, Strategy, Tuning, System), a
+  seven-stage migration and six behaviour questions for the owner.
+- Nothing is built and no behaviour changes. AGENTS.md links the document.
+- Verified: the code references were read at `82f9d31` (the two inventory
+  bugs 5.6 and 5.7 are still present there). No tests run (docs only).
+
 ### 3x Experience buff: Exp Bomb on auto-fire; prestige holds for buffs and the XP bar
 
 - Owner ~18:10: "Do both. Holding back a prestige can also apply to the star
