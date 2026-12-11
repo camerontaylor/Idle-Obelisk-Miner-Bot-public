@@ -1,0 +1,640 @@
+# Architecture Implementation Plan (2026-12-11)
+
+How [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md) ("the design")
+gets built. The design is accepted as written (owner, 2026-12-11); this
+plan does not change it. Where this plan says *how* and the design says
+*what*, the design wins: raise a conflict instead of resolving it.
+
+- **Implementer:** DeepSeek in jcode (Paseo profile "DeepSeek · high
+  (jcode)"), one phase at a time.
+- **Coordinator:** the Claude session or the owner. Reviews each phase PR,
+  merges it, deploys it and talks to the automator session that runs the
+  live bot.
+- **Base:** fork branch `saturn-autoplay` at `e00d543` (owner rules c and e
+  built in `3c148e6`; g and h in `24e4ac2`).
+
+Section 1 lists the rules for every phase. Section 2 is prestige safety and
+applies throughout. Sections 3 to 9 are the phases. Section 10 says what the
+owner sees change and when.
+
+---
+
+## 1. Rules for every phase
+
+### Read first
+
+1. `AGENTS.md` (working rules; the "Architecture Rules" and "Verification"
+   sections apply in full).
+2. The design, sections 1, 3, 5 to 9, and section 10 (owner decisions).
+3. [DECISION_INVENTORY.md](DECISION_INVENTORY.md): only the sections the
+   phase names. It describes today's code (file:line at `f11ca57`; line
+   numbers have drifted, so find the symbol with `rg`).
+4. This section, section 2, and your phase.
+
+### Where and how to work
+
+- **Host:** triton or dysnomia, in a git worktree of
+  `~/repos/Idle-Obelisk-Miner-Bot` (or a fresh clone of the fork). **Never
+  saturn.** Saturn runs the live bot and its emulator; nothing in this
+  plan needs it.
+- **Branch:** `arch/p<N>-<slug>` (for example `arch/p0-safety`), created
+  from the latest `fork/saturn-autoplay`. One branch and one PR per phase,
+  with `saturn-autoplay` as the base. Phases with letters (3a, 3b) get one
+  PR each.
+- **Push** the branch to `fork`. Open the PR. **Do not merge, deploy,
+  restart the bot or message the automator.** The coordinator does those.
+- **Commits:** English, small, one concern each. No co-author trailers.
+  Never commit `config/*.json`, `temp/`, secrets, LAN addresses or account
+  names.
+- **Tests:** run named test files with
+  `OBELISK_NO_DEVICE=1 nice python -B -m unittest tests.test_x tests.test_y`
+  (after phase 0 `tools/run_tests.sh` sets the variable itself). Phase PRs
+  list every command run and its last line (`OK` / `FAILED`). CI on the
+  exact head decides.
+- **Never:** start `main.py`, `tray_runner.py` or the bot; import
+  `bot_app` (importing it can connect ADB); run `adb`; run a tool that
+  needs a device; press anything on a live dashboard. Dashboard work is
+  checked in `tools/dashboard_preview.py` and `tools/dashboard_shots.mjs`
+  only.
+
+### Scope discipline
+
+- A phase marked "behaviour: none" must pass the **existing** tests
+  **unchanged**. If an existing test fails, stop. Do not edit the test to
+  match: a failing old test means behaviour changed. Report it in the PR
+  and ask.
+- A phase that changes behaviour does so **only** in the rows listed in its
+  "Behaviour" line. Each such change gets its own commit, its own test, and
+  a line in the PR body citing the owner decision (design section 10
+  letter).
+- No drive-by refactors, renames or formatting outside the files the phase
+  touches. Move existing code only where the phase says so.
+- If the design and the code disagree in a way the phase does not cover,
+  stop and write the question in the PR. Do not guess.
+
+### Hand-back (PR body)
+
+```
+Phase: P<N> <name>
+Design sections: ...
+Behaviour change: none | list (decision letter, commit)
+Prestige safety: checklist of section 2.4, each item ticked or explained
+Tests run: <command> -> <last line>, one per line
+Open questions: ...
+Docs updated: CHANGELOG, DEVELOPMENT_NOTES, PROJECT_CONTEXT, design status line
+```
+
+Every phase updates `docs/CHANGELOG.md` (dated entry: problem, change,
+commit, verification, still unverified) and appends one line to the
+"Implementation status" table at the end of this file.
+
+---
+
+## 2. Prestige safety
+
+A prestige is irreversible: it resets the run (floors, upgrades, ore,
+gold). On 2026-12-04 a restart switched `auto_prestige` back on from its
+default and prestiged the owner's deep run (`workflows._saved_auto`
+docstring). As this plan is written the live bot is in a deep run again
+(`auto_prestige` off, `FLOOR_PRIORITY` veinmorph, `CONTRACT_PLAN` deep). An
+accidental prestige at any point in this project throws that run away.
+
+### 2.1 How a prestige happens today
+
+The only taps that prestige are in the `prestige` workflow
+(`config/config_workflows.py`): `menu/permanent/prestige/prestige_btn_tpl`
+(arms) and then `menu/permanent/prestige/prestige_confirm_tpl` (confirms),
+followed by the `mark_prestige` step. Before those taps the same workflow
+also does Sell All and spends gold on drone points, which a deep run does
+not want either.
+
+Three paths reach the `prestige` workflow:
+
+| Path | Gate today | Gap |
+|---|---|---|
+| `auto_prestige` workflow -> `prestige_check` step -> `call_workflow prestige` | the scheduler runs `auto_prestige` only while its Auto switch is on | none while the switch is honoured |
+| `prestige_level` watcher (`features/detect_level.py`) -> `queue_run("auto_prestige")` | `mode_prestige_level()` is non-zero only in `pets` / `happybot` | `queue_run` and `_run_workflow` never check `enabled` (inv. 5.7): with `FLOOR_PRIORITY` happybot and `auto_prestige` **off**, the watcher still prestiges |
+| Dashboard "Run now" on `prestige` or `auto_prestige` (`manual_trigger`) | master switch only | runs regardless of strategy |
+
+The defaults also disagree about a missing `auto_prestige` runtime entry:
+`floors.prestige_runs()` reads it as off, while `floors.deep_run()`,
+`beliefs.py` (`enabled` default `name == "auto_prestige"`) and the
+workflow's `enabled_default: True` read it as on.
+
+### 2.2 Layers (built in phase 0, kept by every later phase)
+
+1. **No device in development.** The implementer works on hosts with no
+   emulator and never runs `adb`. In addition `core/adb_helper.adb()` raises
+   `RuntimeError("OBELISK_NO_DEVICE is set")` when the environment variable
+   `OBELISK_NO_DEVICE=1` is set, and `tools/run_tests.sh` exports it. A
+   test that reaches a real ADB call fails instead of tapping.
+2. **One interlock in code: `prestige_allowed()`.** A single pure function
+   (phase 0: `features/prestige_gate.py`; from phase 5 it delegates to
+   `features/policy/prestige.py`) returns `(allowed: bool, why: str)`.
+   - Phase 0 to 1: allowed only if the `auto_prestige` runtime entry exists
+     **and** its `enabled` is `True`.
+   - From phase 1: allowed only if `strategy.current().prestige.rule !=
+     "never"`.
+   It is checked in **two** places in the workflow engine, so a user-edited
+   copy of the workflow in `config/user_workflows.json` cannot get past it:
+   - at the start of `_run_workflow` and `_step_call_workflow` when the
+     slug is `prestige` (manual "Run now" included): refused -> log
+     `[PRESTIGE] refused: <why>`, the run ends as failed, nothing is tapped;
+   - in `_step_click_template` before tapping either prestige template:
+     refused -> the step fails without a tap (a non-optional step, so the
+     workflow aborts).
+3. **Triggers cannot start a prestige** (the prestige part of inv. 5.7):
+   `queue_run("auto_prestige")` is refused and logged unless
+   `prestige_allowed()`, and the `prestige_level` watcher's detect returns
+   `None` unless `prestige_allowed()`. Only `auto_prestige` changes here:
+   the other triggered workflows that run while their Auto is off
+   (`floor_manager` from the buff watchers, `grainbow_fire` from the stars
+   worker during a manual drone pause) keep today's behaviour; phase 2
+   decides them, when the strategy owns those switches.
+4. **Missing means never.** Every place that derives "this run prestiges"
+   treats a missing, unreadable or unknown value as *never*. This holds for
+   the phase 1 adapter, the phase 2 migration and the phase 5 policy.
+5. **Shadow before control.** No new code decides a prestige until it has
+   run in shadow (logged, not acting) for at least one full run and the
+   coordinator has compared it with the old check (phase 5).
+6. **Operations (coordinator).** Deploy only when the live run's strategy
+   is a never-prestige one, or when the owner explicitly accepts the
+   risk for that deploy. After each restart check, read-only:
+   `[STRATEGY]` startup line (from phase 1) says `prestige never`; no
+   `[PRESTIGE]` line other than refusals; the `prestige` workflow did not
+   run (`[WF]` lines). Never press "Run now" on `prestige` or
+   `auto_prestige` to test. The design's stage 5 check "one prestige per
+   preset" means **observing the next prestige the owner's chosen strategy
+   makes on its own**, never inducing one.
+
+### 2.3 Prestige safety tests
+
+`tests/test_prestige_safety.py`, created in phase 0 and extended by phases
+1, 2 and 5. Every phase runs it. Each test drives the real engine
+functions with `find_template` / screen mocked to always match and the tap
+function mocked, then asserts the prestige taps were **not** sent.
+
+| # | Phase | Case | Expect |
+|---|---|---|---|
+| 1 | 0 | `_step_click_template` with `prestige_btn_tpl` and `prestige_confirm_tpl`, `auto_prestige` off | step returns False, no tap |
+| 2 | 0 | same with the `auto_prestige` runtime entry missing | no tap |
+| 3 | 0 | `_run_workflow("prestige", ..., manual=True)` with `auto_prestige` off | refused, no tap, no `mark_prestige` |
+| 4 | 0 | `auto_prestige` on, `prestige_check` due, prestige workflow runs | both taps sent (the interlock does not block a wanted prestige) |
+| 5 | 0 | `queue_run("auto_prestige")` with its Auto off | returns False, nothing queued |
+| 6 | 0 | `prestige_level_detect` with `FLOOR_PRIORITY` happybot, level above `HAPPYBOT_PRESTIGE_LEVEL`, `auto_prestige` off | `None` |
+| 7 | 0 | `OBELISK_NO_DEVICE=1`, call `core.adb_helper.adb("shell", "input", "tap", "1", "1")` | raises before any subprocess |
+| 8 | 1 | adapter on the live-config fixture (below) | `prestige.rule == "never"`, name `deep` |
+| 9 | 1 | adapter grid: every `FLOOR_PRIORITY` x `auto_prestige` in {on, off, missing} | rule is never unless `auto_prestige` is on |
+| 10 | 2 | migration of the live-config fixture | active preset `deep`, rule never, old keys left in place |
+| 11 | 2 | migration of an empty, a missing and a corrupt `user_settings.json` | a never-prestige preset, logged |
+| 12 | 2 | every preset in `config/strategies.py` | rule never unless the name is in `PRESTIGING_PRESETS` (a literal tuple in the test file, so a new preset prestiges only by an explicit test change) |
+| 13 | 5 | `prestige.decide` for every never preset, over a grid of level, run time and XP stall | `never`, never `due` |
+
+**Live-config fixture** `tests/data/strategy/live_2026-12-11.json`: only
+these values, copied by the coordinator from saturn into the phase 1
+issue (no other keys, no LAN data): `floors.FLOOR_PRIORITY` "veinmorph",
+`floors.PETS_PRESTIGE_LEVEL` 163, `floors.HAPPYBOT_PRESTIGE_LEVEL` 137,
+`floors.CONTRACT_PLAN` "deep", `floors.BUY_ALL_PASSES` 0,
+`arbiter.ARBITER_AUTOFIRE` "on", and the workflow toggles `auto_prestige`
+false, `prestige` false, `floor_manager` true, `contracts_delve` false,
+`grainbow_fire` false, `target_upgrade` true, `contracts_buy` false,
+`exp_gain_rush` false.
+
+### 2.4 Checklist in every PR
+
+- [ ] `tests/test_prestige_safety.py` passes; no case removed or weakened.
+- [ ] No new caller of the `prestige` workflow, `mark_prestige` or the
+      prestige templates.
+- [ ] Every new "does this run prestige?" derivation defaults to never.
+- [ ] No code path added that sets a workflow's `enabled` or a strategy's
+      prestige rule except the owner's dashboard controls.
+- [ ] Nothing run against a device; `OBELISK_NO_DEVICE=1` on every test
+      command.
+
+---
+
+## 3. Phase 0: safety and journal (design stage 0)
+
+**Goal.** The prestige layers of 2.2 (1 to 3), the journal fields stage 3
+needs, and setting changes in `bot.log`.
+
+**Behaviour.** Bug fix only: nothing can start a prestige while
+`auto_prestige` is off: not the level watcher (inv. 5.7), not a trigger,
+not "Run now" on `prestige` (new; see section 10, question 1). Other
+workflows' triggers are unchanged.
+
+**Tasks.**
+
+1. `core/adb_helper.py`: the `OBELISK_NO_DEVICE` check at the top of
+   `adb()`. `tools/run_tests.sh`: `export OBELISK_NO_DEVICE=1`. Mention it
+   in the test commands of `AGENTS.md` and `docs/DEVELOPMENT_NOTES.md`.
+2. `features/prestige_gate.py`: `prestige_allowed()` as in 2.2 item 2,
+   phase-0 rule. Pure apart from reading `state.workflows`.
+3. `features/workflows.py`: the two checks of 2.2 item 2 and the
+   `queue_run` check of item 3 (for `auto_prestige` only). Log lines
+   `[PRESTIGE] refused: ...` and
+   `[WORKFLOWS] 'auto_prestige' trigger by <source> refused: <why>`.
+4. `features/detect_level.py`: `prestige_level_detect` returns `None`
+   unless `prestige_allowed()`.
+5. Unify the missing-entry default: `floors.deep_run()` and
+   `beliefs.py` read a missing `auto_prestige` entry as off (not
+   prestiging), like `prestige_runs()`. In the live bot the entry always
+   exists (`temp/workflow_auto.json`), so nothing changes there; say so in
+   the PR.
+6. Journal (design section 9, "What the journal must hold"): extend the
+   record written by `arbiter._finish` / `write_journal` with
+   `actuated` (the bomb `manage_autofire` switched to or kept),
+   `forced` (the bomb a prestige or workflow step forced, else null),
+   `exp_gain_level`, `exp_gate_open`, `world2`, `deepest_floor`,
+   `parked_floor`, `parked_is_climb_floor`, and `settings` with
+   `PRESTIGE_TRANSMUTER`, `FLOOR_PRIORITY`, `STAR_CHASE_FROM_FLOOR`. Read
+   them where `manage_autofire` already has them; do not add screen reads.
+   `tools/arbiter_journal.py` prints the new fields and its `--ready`
+   report counts records that have them.
+7. Setting changes in `bot.log` (inv. 5.16): the settings patch API and the
+   workflow Auto toggle log `[SETTINGS] <key>: <old> -> <new> (dashboard)`
+   and `[WORKFLOWS] '<slug>' Auto <on|off> (dashboard)`.
+8. `tests/test_prestige_safety.py` cases 1 to 7.
+
+**Tests.** `test_prestige_safety`, `test_workflow_engine`,
+`test_workflow_safety`, `test_triggers`, `test_watchers`, `test_arbiter`,
+`test_arbiter_cutover`, `test_autoplay`, `test_settings_patch_api`,
+`test_prestige_hold`, `test_verified_taps`.
+
+**Done when.** All listed tests pass. Existing tests pass unchanged
+except where a test relied on a trigger or "Run now" starting a prestige
+with `auto_prestige` off; list any such test in the PR with the reason.
+
+**Deploy (coordinator).** Live run is deep, so the interlock refuses every
+prestige; expected. After the restart: no `[PRESTIGE]` lines except
+refusals, journal records carry the new fields.
+
+---
+
+## 4. Phase 1: strategy adapter (design stage 1)
+
+**Goal.** One object answers every "which mode are we in?" question. It is
+built from today's settings and toggles; nothing reads a mode anywhere
+else.
+
+**Behaviour.** None.
+
+**Tasks.**
+
+1. New package `features/policy/` with `__init__.py` and `strategy.py`.
+   Frozen dataclasses, field names from design section 5 where they exist.
+   The adapter needs these fields (the minimum; add a field only when a
+   call site needs it, and list it in the PR):
+
+   | Field | Built from (today) |
+   |---|---|
+   | `name` | `auto_prestige` on: `happybot` / `pets` by `FLOOR_PRIORITY`, else `prestige`. Off or missing: `leveling` if `FLOOR_PRIORITY` leveling, `farm` if `grainbow_fire` on, else `deep` |
+   | `prestige.rule` | `never` unless `auto_prestige` is on; then `level` if a level applies, else `xp` |
+   | `prestige.at_level`, `prestige.latest_level`, `prestige.source` | the logic in `workflows._prestige_check_xp` (happybot, pets, `PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`) and `floors.mode_prestige_level()` |
+   | `floor_mode` | `floors.floor_priority()` (raw value). Transitional: removed in phase 4 |
+   | `activities` | frozenset: `target_farm` (`target_upgrade` on), `rainbow` (`grainbow_fire` on), `delve` (`contracts_delve` on) |
+   | `bombs.exp.rule` | `tiers_happybot` in happybot, else `exp_gain_gate` |
+   | `bombs.exp.floor_estimate_ok` | happybot |
+   | `bombs.exp.first` | prestige rule is not never (today `exp_first=prestige_runs()`) |
+   | `chain.always_running` | `floors.chain_kept_running()` |
+   | `buy.upgrades` | `CRAFT_BUY_UPGRADES` |
+   | `buy.buy_all_unlimited`, `buy.craft_buy_before_prestige` | `floors.pets_mode()` |
+   | `buy.buy_all_passes`, `buy.contracts`, `buy.sell_surplus`, `buy.before_prestige` | `BUY_ALL_PASSES`, `CONTRACT_PLAN` (`off` when `contracts_buy` is off), `SELL_SURPLUS`, `("transmuter",)` if `PRESTIGE_TRANSMUTER` |
+
+   `current()` builds the record on each call from the settings module
+   (`getattr(s, KEY)` at call time, so live keys keep working) and
+   `state.workflows`. Cheap enough per tick; no cache.
+
+   `deep_run()` is not a strategy field: it is
+   `current().prestige.rule == "never" and world1_done`, with
+   `world1_done` from the run state in `floors.py`. Keep it as a function
+   in `floors.py` that reads the strategy.
+
+2. Replace each mode read with the strategy field that says what the call
+   site means. Today's call sites (re-check with `rg` before starting):
+
+   | Function | Call sites |
+   |---|---|
+   | `prestige_runs()` | `floors.py` 9 sites |
+   | `deep_run()` | `beliefs.py`, `floors.py` |
+   | `pets_mode()` | `econ.py`, `floors.py`, `workflows.py` (2, one is the `pets_mode` condition) |
+   | `happybot_mode()` | `floors.py` 5, `workflows.py` 2 |
+   | `mode_prestige_level()` | `detect_level.py` |
+   | `chain_kept_running()` | `floors.py` |
+   | `floor_priority()` / `active_priority()` | `floors.py`, `workflows.py`, `web/config_api.py` |
+   | toggle reads used as modes | `floors.py` (`auto_prestige`), `targets.py` (`target_upgrade`), `arbiter.py` (`wf.*` beliefs) |
+
+   Order: first make each old function a one-line delegate to the
+   strategy; run the tests; then replace the call sites one module per
+   commit; then delete the delegates. `active_priority()` keeps its
+   Veinmorpher hysteresis (it is run state); it reads `floor_mode` from
+   the strategy.
+
+3. The arbiter is pure on beliefs: add a `strategy` belief (the record as
+   a dict) in `beliefs.snapshot()` and make `arbiter.decide` read it
+   instead of `wf.auto_prestige`, `wf.contracts_delve`, `wf.grainbow_fire`.
+   Keep the `wf.*` beliefs for the dashboard.
+4. Journal: each record carries `strategy` (the dict). `bot.log` gets
+   `[STRATEGY] <name>: prestige <rule> (<source>)` at start and whenever
+   the derived record changes.
+5. `prestige_allowed()` switches to the phase-1 rule (2.2 item 2).
+6. Prestige safety cases 8 and 9, and the fixture of 2.3.
+7. `tests/test_strategy_adapter.py`: a parity grid. For every combination
+   of `FLOOR_PRIORITY` (7 values), `auto_prestige` (on, off, missing),
+   `contracts_delve`, `grainbow_fire`, `target_upgrade`,
+   `CRAFT_BUY_UPGRADES`, the old functions (kept as private copies inside
+   the test for this purpose) and the strategy fields give the same
+   answers.
+
+**Tests.** The whole Python suite (`python -B -m unittest discover -s
+tests`) on triton or dysnomia, under `nice`, `OBELISK_NO_DEVICE=1`,
+after checking `free -m` (CLAUDE.md "Hosts").
+
+**Done when.** The suite passes with no existing test edited; `rg` finds
+no call of the replaced functions outside `features/policy/` and the
+adapter; journal records written by a mocked tick in a test carry
+`strategy`.
+
+**Deploy (coordinator).** Shadow comparison for one day: the journal's
+`actuated` bomb should not change in character, and the `[STRATEGY]` line
+must say `deep: prestige never`.
+
+---
+
+## 5. Phase 2: the strategy is the source (design stage 2)
+
+**Goal.** Presets in code, per-preset overrides saved in
+`user_settings.json`, a strategy selector on the dashboard; the policy
+switches become views of strategy fields.
+
+**Behaviour.** None intended. The owner switches one control (the
+strategy) instead of several.
+
+**Tasks.**
+
+1. `config/strategies.py`: presets `prestige`, `pets` (extends prestige),
+   `happybot` (extends pets), `deep`, `farm`, `leveling`, with the values
+   of the design's "Today's modes as strategies" table and an owner
+   rationale comment per preset. Every preset has a full `Prestige`
+   record; only `prestige`, `pets` and `happybot` have a rule other than
+   `never`. `challenge` is not built (design: reconstructed, "extends
+   any"); list it as open in the PR. Until phase 4 each preset also
+   carries the transitional `floor_mode` (`deep`: `veinmorph`; `farm`:
+   `stars`; `leveling`: `leveling`; prestige presets: as today's setting).
+2. Storage: section `strategy` in `user_settings.json`:
+   `{"active": "<preset>", "overrides": {"<preset>": {"<dotted.field>": value}}}`.
+   Written atomically with the existing JSON store. Validation in the
+   registry style (one declared schema; the dashboard form is generated
+   from it).
+3. Migration, run once at start when the `strategy` section is missing,
+   from the old settings and `temp/workflow_auto.json` using the phase 1
+   adapter mapping. Values that differ from the chosen preset's defaults
+   (for example `PETS_PRESTIGE_LEVEL` 163) become overrides on that preset.
+   Anything unreadable gives `deep` (prestige never) and a
+   `[STRATEGY] migration: ...` warning. **The old keys are left in place
+   and no longer read**, so reverting the phase restores the old
+   behaviour. Phase 6 removes them.
+4. `features/policy/strategy.current()` reads the store (active preset +
+   overrides) instead of the old settings.
+5. Policy switches (design section 5, "The strategy owns the policy
+   switches"): `auto_prestige`, `contracts_delve`, `grainbow_fire`,
+   `target_upgrade`, `contracts_buy`, `exp_gain_rush`. Their scheduling
+   state comes from the strategy; their dashboard switch writes an
+   override on the active preset; `temp/workflow_auto.json` keeps only
+   the plain switches (event ores, bomb rotation, freebies and the rest).
+   The Auto-Prestige switch on a never preset sets
+   `prestige.rule` to `level` with that preset's `at_level`; this is an
+   owner action and is logged. Triggered runs (the rest of inv. 5.7): a
+   trigger for a workflow that serves a strategy field runs only when the
+   strategy enables it. The two cases that run today with the switch off
+   (`floor_manager` from the buff watchers, `grainbow_fire` during a
+   manual drone pause) go to the owner as a question in the PR before
+   they change.
+6. Dashboard: a Strategy selector and a Run settings card generated from
+   the active preset's fields, each with "changed from preset" and reset
+   (design section 5). Phone first (owner preference). Changing strategy
+   asks for confirmation when the new strategy prestiges and the old one
+   did not ("This strategy prestiges at level N. Switch?"). Verify only in
+   `tools/dashboard_preview.py` and `tools/dashboard_shots.mjs`.
+7. Prestige safety cases 10 to 12.
+
+**Tests.** `test_prestige_safety`, `test_strategy_adapter` (now against
+presets), new `test_strategy_store` (overrides survive preset switches,
+reset, atomic write, validation), `test_registry`,
+`test_settings_patch_api`, `test_floor_priority_api` (adapt only the
+parts that move; list them), the `.cjs` dashboard tests touched.
+
+**Done when.** Migration of the fixture gives `deep` with no override
+that changes prestige; switching presets and back keeps overrides;
+dashboard screenshots at phone size attached to the PR.
+
+**Deploy (coordinator).** Back up `config/user_settings.json` and
+`temp/workflow_auto.json` on saturn first. After the restart the
+`[STRATEGY]` line must read `deep: prestige never` before anything else is
+checked; if it does not, pause the bot ("Pause after current") and roll
+back.
+
+---
+
+## 6. Phase 3: the bomb table (design stage 3)
+
+Waits on data: journal records written after phase 1 that cover a prestige
+run, a deep run, a contract jump, a star park, a 3x Experience buff and
+target farming (`tools/arbiter_journal.py --ready`). **Never induce a
+prestige to get the prestige-run coverage**; wait for the owner's next
+prestige strategy, or the owner waives that coverage in writing.
+
+### Phase 3a: table in shadow
+
+**Behaviour.** None (shadow only).
+
+1. `features/policy/facts.py`: the named facts of design 7 (`exp_buff`,
+   `hunting`, `crit_floor`, active activity, stock level, chosen bomb).
+   Pure functions of beliefs and strategy.
+2. Stock levels (design section 4): `unknown`, `empty`, `available`,
+   `excess`, with `stocks.start`, `stocks.excess`, `stocks.band` read from
+   today's `BOMB_EXCESS` and `BOMB_EXCESS_RANGE` (split comes in phase 6).
+   Hysteresis memory lives in the run state with the bomb that is firing
+   as its start (guard 4), not in module globals.
+3. `features/policy/autofire.py`: eligibility, the situation rows 1 to 6,
+   the value rows from `strategy.bombs.order` / `park`, and `off`
+   (design 7.1). Each row returns `(bomb, reason)`.
+4. `features/policy/guards.py`: guards 1 to 4 and 6 of design 7.8 for the
+   bomb (5 is for drones, phase 4).
+5. Presets gain `bombs.order`, `bombs.park`, `bombs.exp` per the design's
+   table, including owner decisions a and b (they are the table's rows,
+   applied only at the cutover).
+6. `arbiter.decide` computes the table's answer and journals it as
+   `table` next to `actuated`; nothing actuates from it.
+7. `tools/strategy_replay.py`: reads journal records (only those with a
+   `strategy` field), recomputes the table, prints every record where
+   `table != actuated`, grouped by reason pair, with counts and one
+   example timestamp each.
+8. Tests: one table test per row and per guard; a test per owner decision
+   a, b, c, g, h that pins the decided result.
+
+### Phase 3b: difference review (coordinator and owner)
+
+The coordinator runs the replay on a copy of saturn's journal (copied
+read-only to a dev host) and writes each difference group into the PR:
+expected (owner decision a or b, design 7.1), a bug in the table, or a
+legacy behaviour nobody decided. The owner agrees the list. Fixes go into
+phase 3a's branch before 3c starts.
+
+### Phase 3c: cutover
+
+**Behaviour.** The agreed differences only, including decisions a and b.
+
+1. `manage_autofire` keeps its first part (read the panel) and last part
+   (switch and confirm), and actuates `decision.bomb`. Delete the legacy
+   chain, the post-arbiter overrides (inv. 1.2 rows 12 to 19) and
+   `ARBITER_AUTOFIRE` (setting, registry row, validation, dashboard).
+2. One caller of the slot: `floor_manager`, `contracts_delve` and the
+   `exp_autofire` step stop setting it; they ask for a tick. The
+   `prestige` workflow's Transmuter step becomes an input ("prestige
+   forcing Transmuter") that row 1 reads, until phase 5 makes `prestige`
+   an activity.
+3. One `[DECIDE]` log line per changed decision (design section 8 format).
+4. Delete the tests that only test deleted code, listing each in the PR;
+   keep or port every test that pins an owner rule.
+
+**Deploy (coordinator).** Watch the journal and `[DECIDE]` lines for one
+deep-run hour and one star park before calling it done. Rollback is a
+revert of 3c alone.
+
+---
+
+## 7. Phase 4: activities, floor, Chain, drones (design stage 4)
+
+### Phase 4a: activities in shadow
+
+**Behaviour.** None.
+
+1. `features/policy/activities.py`: the nine activities of design
+   section 6 in their fixed order, each a pure function
+   `(beliefs, params) -> Claim | None`. `prestige` claims only while the
+   prestige workflow runs (read from state; this phase does not start
+   it). `vein_spend` and the `delve` gate on the Veinmorpher (owner c, i)
+   are built here.
+2. Claim memory with expiry (contract hold seconds, stock hysteresis) in
+   the run state, updated once per tick.
+3. Presets gain `activities` (design table); the transitional
+   `floor_mode` maps to activities as in design section 5 ("The floor
+   modes ... dissolve") and is then removed from presets. The migration
+   of phase 2 is extended: a saved `floor_mode` override becomes the
+   matching `activities` override.
+4. The journal records the winning claim next to today's floor owner
+   (`arbiter.legacy_owner`); the replay tool reports differences.
+
+### Phase 4b: floor cutover
+
+**Behaviour.** Owner decisions d (`contracts_buy` jumps only through
+`delve`) and i (`vein_spend`), and the differences agreed from 4a.
+
+1. `features/actuators/floor.py`: one reconciler for the claim (move,
+   hold, floor Auto on). The star step, the Deep Delve jump, the target
+   move and the floor Auto guard become calls from it.
+2. Remove `star_floor_active`, `_parked_final`, `_buff_parked`,
+   `floor_hold_until`, `target_floor` as decision inputs,
+   `floor_auto._blocked`, the conditions `floor_free` and `delve_active`,
+   and the `hold_floor_s` side effect in `click_template` (inv. 5.6, 5.12).
+   Keep any that the dashboard shows as read-only views of the claim.
+3. `contracts_buy` no longer moves the miner (d).
+
+### Phase 4c: Chain and drone tables
+
+**Behaviour.** Owner decisions f (Chain running by default, always on
+crit floors) and j (suit rows: Midas while Plenty is the auto-fire bomb or
+a Plenty pulse fires, otherwise Veinseeker; golden clear row first).
+
+1. `features/policy/chain.py` and `features/policy/drones.py` (design 7.3,
+   7.4) with strategy rows as data; guard 2 for Chain, guard 5 for the
+   fixed toggles.
+2. Suit actuator with a minimum time between changes (a setting under
+   Tuning, default 120 s; the owner may change it).
+3. `CHAIN_RUN_FLOOR`, `chain_kept_running`, `GRAINBOW_CHAIN_SUIT`,
+   `GRAINBOW_CHAIN_SUIT_RESTORE` become strategy rows (migrated as
+   overrides).
+4. Mine holds read one decision field, `mine_holds` (design 7.5).
+
+**Tests.** Per phase: one test per activity and per row, the parity and
+replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
+`test_drone_pause`, `test_drone_suits`, `test_mine_holds`,
+`test_targets`, `test_star_catcher` and `test_prestige_safety`.
+
+---
+
+## 8. Phase 5: prestige and buying read the strategy (design stage 5)
+
+**Behaviour.** None intended.
+
+1. `features/policy/prestige.py`: `decide(beliefs, strategy) -> (due |
+   wait | never, why)` in the design's order (7.6). It reuses
+   `run_tracker` and `prestige_hold`; it does not copy them.
+2. **Shadow first.** The `prestige_check` step keeps deciding; it also
+   calls `decide` and logs `[PRESTIGE] shadow: <result> (<why>); check:
+   <result>`. The coordinator compares both over at least one complete
+   prestige run (when the owner runs a prestige strategy) and one never
+   run. Only then, in a second PR: the step returns `decide`'s answer, the
+   `prestige` activity claims while the sequence runs, and
+   `prestige_allowed()` delegates to the strategy rule in
+   `policy/prestige.py`.
+3. The `prestige_level` watcher only asks for an earlier check (design
+   7.6); it never queues the `prestige` workflow directly.
+4. `features/policy/buy.py`: `upgrades_action(beliefs, strategy)` replaces
+   the five tests in `craft_and_buy` and the floor-mode test in
+   `econ.buy_all_spent` (design 7.7). The gem policy is written in
+   `docs/DEVELOPMENT_NOTES.md` (what is automated, what never is; lootbug
+   bank not blocked, owner e).
+5. Prestige safety case 13.
+
+**Tests.** `test_prestige_safety`, `test_prestige_hold`, `test_econ`,
+`test_smart_craft`, `test_lootbug`, `test_targets`, `test_workflow_engine`.
+
+---
+
+## 9. Phase 6: settings tiers (design stage 6)
+
+**Behaviour.** None.
+
+1. `game/` package: zones, `zone_of`, `world_of`, `crit_floor`, bombs,
+   contract rows; the bare constants (`WORLD1_LAST`, `MIN_SIGN_FLOOR`,
+   `EXP_GAIN_FIRST_FLOOR`, 19 / 42 / 43 / 49 / 55) point to it.
+2. Account section: `veins_unlocked_to` replaces `STAR_MAX_FLOOR`.
+3. Tuning: `stocks.excess` (with optional per-bomb values), `stocks.start`
+   and `stocks.band` replace `BOMB_EXCESS` and `BOMB_EXCESS_RANGE`;
+   `BOMB_DESTRUCT_FLOOR` and `MINE_HOLDS_*` under their components; the
+   "floors" section split by owner.
+4. One floor belief (`floor.exact`, `floor.estimate`, `floor.deepest`).
+5. Migration of every moved key, with a backup of the old file, and
+   removal of the old keys kept since phase 2. Tests on a copy of the
+   fixture and on an empty file.
+
+---
+
+## 10. What the owner sees, and when
+
+| Phase | Owner-visible change |
+|---|---|
+| 0 | Prestige is refused (and logged) while Auto-Prestige is off, whatever asks for it: the level watcher, a trigger or "Run now". Setting and switch changes appear in `bot.log` |
+| 1 | `[STRATEGY]` line in the log; nothing else |
+| 2 | Strategy selector and generated Run settings card; the six policy switches become strategy controls; a confirmation when switching to a strategy that prestiges |
+| 3c | Auto-fire follows one table: decisions a and b go live; `[DECIDE]` lines; `ARBITER_AUTOFIRE` gone |
+| 4b | `vein_spend` moves the miner to spend a Veinmorpher in excess (i); `contracts_buy` stops jumping floors (d) |
+| 4c | Chain runs by default (f); Midas / Veinseeker suit rows (j) |
+| 5 | None intended; prestige reasons read from the strategy |
+| 6 | Settings regrouped on the dashboard |
+
+**Question for the owner before phase 0 merges.** 1. Should "Run now" on
+the Prestige workflow be refused while Auto-Prestige is off? The plan
+says yes: it closes the last path to an accidental prestige, and a manual
+prestige then means switching Auto-Prestige (from phase 2: the strategy)
+first.
+
+---
+
+## Implementation status
+
+| Phase | Branch / PR | Merged | Deployed | Notes |
+|---|---|---|---|---|
+| 0 | | | | |

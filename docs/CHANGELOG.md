@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Architecture implementation plan (docs only)
+
+- Owner: accept `docs/ARCHITECTURE_PROPOSAL.md` and plan its build for
+  DeepSeek in jcode, in clear phases, with particular care that no testing
+  causes an accidental prestige.
+- New `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md`: rules for every phase
+  (dev hosts only, never saturn, no ADB, one PR per phase, the coordinator
+  merges and deploys), the prestige-safety design (an interlock checked at
+  the start of the `prestige` workflow and before both prestige taps,
+  `OBELISK_NO_DEVICE` making `adb()` raise in tests, "missing means never"
+  for every strategy derivation, shadow before control, 13 safety tests),
+  and phases 0-6 mapped to the proposal's stages 0-6 with tasks, tests,
+  done-when and deploy checks. Proposal status line set to accepted; its
+  "not built" list corrected (c and e were built in `3c148e6`). AGENTS.md
+  links the plan.
+- Found while planning (not fixed, phase 0): with `FLOOR_PRIORITY` pets or
+  happybot and Auto-Prestige **off**, the `prestige_level` watcher still
+  queues `auto_prestige` and can prestige (inv. 5.7; `queue_run` does not
+  check `enabled`). The live setting (veinmorph) is not affected. Also
+  `floors.prestige_runs()` reads a missing `auto_prestige` entry as off
+  while `deep_run()` and `beliefs.py` read it as on.
+- Verified: every symbol and call site named in the plan checked with `rg`
+  at `e00d543`; live settings read-only on saturn (auto_prestige off,
+  FLOOR_PRIORITY veinmorph). Open: the owner question in the plan's
+  section 10 (refuse "Run now" on Prestige while Auto-Prestige is off).
+
 ### Local setting: BUY_ALL_PASSES 2 -> 0 (19:35)
 
 - Owner: Craft + Buy should use plain Buy All in this deep run, not the

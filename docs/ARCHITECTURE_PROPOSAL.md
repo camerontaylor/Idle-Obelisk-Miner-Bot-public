@@ -4,6 +4,11 @@ A target shape for how the bot is configured and how it decides. The owner
 accepted the shape on 2026-12-11. Nothing here is built, and this document
 changes no behaviour.
 
+**Status: accepted (2026-12-11).** The build is planned in phases in
+[ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md),
+which also holds the prestige-safety rules for the work and the
+implementation status.
+
 It takes the intent and function recorded in
 [DECISION_INVENTORY.md](DECISION_INVENTORY.md) ("inv." below) and lays them
 out explicitly. Code references are to fork branch `saturn-autoplay` at
@@ -628,9 +633,10 @@ Veinmorpher bomb, since the Veinseeker is a suit and has no stock.
 These answers are rules for the bot, not only for the redesign.
 
 - **Built:** (g) and (h), in `24e4ac2` (`bomb_policy.exp_buff_fire`,
-  `floors.star_park_bomb`), ahead of the redesign and in today's override
-  form. The stuck park of inv. 5.6 was fixed in `f11ca57`.
-- **Not built:** a, b, c, d and e still behave as in the "Today" column;
+  `floors.star_park_bomb`), and (c) and (e) in `3c148e6`
+  (`bp.contract_hold`, `lootbug._detect`), ahead of the redesign and in
+  today's override form. The stuck park of inv. 5.6 was fixed in `f11ca57`.
+- **Not built:** a, b and d still behave as in the "Today" column;
   f (Chain) still follows `CHAIN_RUN_FLOOR`; i (`vein_spend`) and j (the
   suit rows) do not exist. Each is a bot-changing commit of its own, or
   arrives with the stage that replaces the code concerned (stage 3 for the
