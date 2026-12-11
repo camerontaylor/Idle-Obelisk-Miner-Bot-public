@@ -109,10 +109,17 @@ class Exp:
     rule: str = "exp_gain_gate"  # exp_gain_gate | tiers_happybot
     floor_estimate_ok: bool = False   # a guessed floor may still fire it
     first: bool = False          # ahead of the destructive bombs (prestige runs)
+    after_exp_gain: int = 0      # the Exp Gain gate (0: the floor tiers are the gate)
+    from_floor: int = 0          # its start floor with ordinary charges
+    excess_from_floor: int = 0   # its start floor while the stock is in excess
 
 
 @dataclass(frozen=True)
 class Bombs:
+    """The auto-fire bomb data (design 7.1). `order` and `park` are tuples of
+    `(bomb, stock)` entries; `park` empty means a star floor uses `order`."""
+    order: tuple = ()
+    park: tuple = ()
     exp: Exp = Exp()
 
 
@@ -305,15 +312,24 @@ def _build(workflows=None):
         activities.add(ACTIVITY_RAINBOW)
     if _workflow_enabled(workflows, "contracts_delve"):
         activities.add(ACTIVITY_DELVE)
+    name = _name(mode, rule, workflows)
+    bombs = strategies.bomb_data(name)
+    exp_flat = strategies.EXP_ORDER_HAPPYBOT if mode == "happybot" \
+        else (bombs.get("bombs.exp") or {})
     return Strategy(
-        name=_name(mode, rule, workflows),
+        name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level, source=source,
                           mode_level=mode_level),
         floor_mode=mode,
         activities=frozenset(activities),
-        bombs=Bombs(exp=Exp(rule="tiers_happybot" if mode == "happybot" else "exp_gain_gate",
+        bombs=Bombs(order=strategies.bomb_entries(bombs.get("bombs.order")),
+                    park=strategies.bomb_entries(bombs.get("bombs.park")),
+                    exp=Exp(rule="tiers_happybot" if mode == "happybot" else "exp_gain_gate",
                             floor_estimate_ok=mode == "happybot",
-                            first=rule != "never")),
+                            first=rule != "never",
+                            after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
+                            from_floor=_safe_int(exp_flat.get("from_floor"), 0),
+                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
         chain=Chain(always_running=not _bool_setting("CRAFT_BUY_UPGRADES", True)),
         buy=_buy_fields(workflows, mode),
     )
@@ -415,6 +431,14 @@ def _flat_for(record):
         "buy.sell_surplus": record.buy.sell_surplus,
         "buy.prestige_transmuter": "transmuter" in record.buy.before_prestige,
         "buy.exp_gain_rush": record.buy.exp_gain_rush,
+        # Internal preset data, not stored fields (phase 3a): included so the
+        # conservative no-store fallback can override it back to empty.
+        "bombs.order": tuple(record.bombs.order),
+        "bombs.park": tuple(record.bombs.park),
+        "bombs.exp": {"after_exp_gain": record.bombs.exp.after_exp_gain,
+                      "from_floor": record.bombs.exp.from_floor,
+                      "excess_from_floor": record.bombs.exp.excess_from_floor,
+                      "floor_estimate_ok": record.bombs.exp.floor_estimate_ok},
     }
 
 
@@ -544,6 +568,12 @@ def _record(section):
     contracts_on = flat.get("buy.contracts_on") is True
     pets = floor in ("pets", "happybot")
     upgrades = flat.get("buy.upgrades") is True
+    # The Exp start floors follow the effective floor mode: a migrated
+    # Happy-Bot configuration is active `deep` with `floor_mode` happybot
+    # (auto_prestige off), and must still use the Happy-Bot floors.
+    bombs = strategies.bomb_data(name, fields)
+    exp_flat = strategies.EXP_ORDER_HAPPYBOT if floor == "happybot" \
+        else (bombs.get("bombs.exp") or {})
     return Strategy(
         name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level,
@@ -551,9 +581,14 @@ def _record(section):
                           mode_level=mode_level),
         floor_mode=floor,
         activities=activities,
-        bombs=Bombs(exp=Exp(rule="tiers_happybot" if floor == "happybot" else "exp_gain_gate",
+        bombs=Bombs(order=strategies.bomb_entries(bombs.get("bombs.order")),
+                    park=strategies.bomb_entries(bombs.get("bombs.park")),
+                    exp=Exp(rule="tiers_happybot" if floor == "happybot" else "exp_gain_gate",
                             floor_estimate_ok=floor == "happybot",
-                            first=rule != "never")),
+                            first=rule != "never",
+                            after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
+                            from_floor=_safe_int(exp_flat.get("from_floor"), 0),
+                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
         chain=Chain(always_running=not upgrades),
         buy=Buy(upgrades=upgrades,
                 buy_all_unlimited=pets,

@@ -1513,6 +1513,58 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
   after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
+- Phase 3a: the bomb table in shadow (2026-12-12, branch
+  `arch/p3a-bomb-table-shadow`, stacked on phase 2). `features/policy/
+  facts.py` (named facts and stock levels), `autofire.py` (rows) and
+  `guards.py` (guards 1-4, 6) are pure; `arbiter.decide` computes the table
+  on the same beliefs and journals top-level `table` and `table_because`
+  next to `actuated`. Nothing actuates from it. `_journal_state` now also
+  records `settings.TRANSMUTE_HOLD` and `settings.TRANSMUTE_HOLD_FORCE`, so
+  a replay can tell the adopted `long` rule from the old trials. Preset bomb
+  data (`bombs.order`, `bombs.park`, `bombs.exp`) lives in
+  `config/strategies.py` as internal preset data, not stored fields: do not
+  add it to `FIELDS`/`field_names()` before the phase 6 order editor, or the
+  strategy store's field-shape tests and the dashboard form will expose it.
+  `beliefs.config_belief` now carries `exp_gain_ready` (econ) with `None`
+  when unreadable; the table treats unknown as open, not closed.
+  `tools/strategy_replay.py` rebuilds the beliefs/strategy of every
+  `exp_autofire` record, recomputes the table and groups table/actuated
+  differences (with `table != arbiter` counts too). It skips trial records
+  (FORCE on, or `TRANSMUTE_HOLD` neither `long` nor `off`) in a separate
+  count; `long` is replayed. `tools/arbiter_journal.py --ready` now explains
+  `deep run:`, `3x Experience buff on:` and `contract floor hold` reasons;
+  the last only for the expected legacy/arbiter pair (`arbiter=plenty` or
+  `transmuter`) with `delve_live` or an unexpired `floor_hold_until` in the
+  record's beliefs, so an unrelated mismatch stays unexplained.
+  Review follow-up 1: `config_belief` must also supply `deep_hold_floor`
+  (`floors.deep_hold_floor()`, 0 = off) and `climb_floor` (no log side
+  effect: the "reached" line is in `note_floor`, not `climb_floor`), or a
+  live hold is never claimed. Guard 3 must skip `facts.UNTRACKED`
+  (`founders`, no template count). The replay tool inserts the repo root in
+  `sys.path` (so the documented direct command works) and exits 2 only when
+  no input could be opened. The new `delve_stars` floor mode reaches the
+  table only through the `delve` activity; never branch on the mode name.
+  Base merge `8aff5ec` brings `delve_stars` into
+  `config/strategies.FLOOR_MODE_CHOICES`; `features/policy/strategy.py`
+  derives its accepted list from that one tuple, so add a new mode there and
+  to the floors map/registry together (`test_strategy_store` pins the three).
+  Pitfall: `tests/test_veinmorph.py` imports `test_arbiter` by module name
+  and fails only when run as `tools/run_tests.sh tests.test_veinmorph`;
+  `discover -s tests` (the full suite) is fine.
+  `saturn-autoplay` `305fa2a` (merged next) adds `floors.vein_yield()`: in
+  `delve_stars` a target releases its farm floor while the Veinmorpher is in
+  excess. `config_belief` carries `vein_yield` and `_claims` skips
+  `target_farm` then, so `vein_spend` claims the tick; this is the one place
+  the floor mode reaches the claims, through a fact, not a mode-name branch.
+  Review follow-up 2: `config_belief` must call the pure
+  `floors.vein_yield(peek=True)`; `vein_yield()`/`_vein_excess()` move the
+  live `_vein_stars` latch and write the `[FLOORS]` transition line, and the
+  shadow path may not do either. `econ.exp_gain_ready()` in the same
+  function only does its idempotent `_loaded` file load, which is fine.
+  Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
+  `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
+  (coordinator) runs the replay on a copy of saturn's journal; the
+  `--ready` coverage requirement still applies (never induce a prestige).
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
   registry section `arbiter`, dashboard card "Arbiter", restart to apply).

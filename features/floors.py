@@ -259,29 +259,67 @@ def active_priority(log=None):
     tracking (stars) while the Veinmorpher's stock is in excess (BOMB_EXCESS,
     kept down to BOMB_EXCESS - BOMB_EXCESS_RANGE), else delving floors
     (contracts: Deep Delve contract jumps, star floor only with the buff).
+    Owner 2026-12-12, "delve_stars": the same Veinmorpher rule first, then
+    Deep Delve while it is live (delve_on), else star tracking.
     An unread count keeps the last choice."""
-    global _vein_stars
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
+    if mode not in ("veinmorph", "delve_stars"):
+        return mode
+    if _vein_excess(log):
+        return "stars"
     if mode == "delve_stars":
         # Owner 2026-12-12: "Turn on contracts deep dive. When that isn't active
         # set star chasing on (which implicitly does the next target vein
         # collection)": Deep Delve's contract jumps while Plenty / the
         # Transmuter is in excess (delve_on), else follow star floors.
         return "contracts" if delve_on() else "stars"
-    if mode != "veinmorph":
-        return mode
+    return "contracts"
+
+
+def _vein_excess_now():
+    """The threshold test alone, no state: the count against `excess()`, with
+    the hysteresis floor while the latch is on. An unread count keeps the latch."""
     ex, ex_range = excess()
     count = _last_vein
-    if count is not None:
-        now = count >= (ex - ex_range if _vein_stars else ex)
-        if now != _vein_stars:
-            _vein_stars = now
-            (log or bot_log)(f"[FLOORS] floor priority veinmorph -> "
-                             + (f"stars (Veinmorpher {count} in excess, >= {ex})" if now
-                                else f"contracts / Deep Delve (Veinmorpher {count} below {ex - ex_range})"))
-    return "stars" if _vein_stars else "contracts"
+    if count is None:
+        return _vein_stars
+    return count >= (ex - ex_range if _vein_stars else ex)
+
+
+def vein_excess_peek():
+    """A pure read of the Veinmorpher excess latch (review follow-up 2): the
+    answer `_vein_excess()` would latch, computed without assigning
+    `_vein_stars` and without logging. The shadow beliefs use this; the live
+    callers keep the mutating path."""
+    return _vein_excess_now()
+
+
+def _vein_excess(log=None):
+    """The Veinmorpher's stock is in excess (hysteresis, last choice while
+    unread). Moving: it latches `_vein_stars` and logs the transition."""
+    global _vein_stars
+    now = _vein_excess_now()
+    count = _last_vein
+    if count is not None and now != _vein_stars:
+        ex, ex_range = excess()
+        _vein_stars = now
+        (log or bot_log)(f"[FLOORS] floor priority {policy.current().floor_mode} -> "
+                         + (f"stars (Veinmorpher {count} in excess, >= {ex})" if now
+                            else f"Veinmorpher {count} below {ex - ex_range}: no longer star floors for it"))
+    return _vein_stars
+
+
+def vein_yield(peek=False):
+    """Owner 2026-12-12 ("allow veinmorpher use when in excess by moving to a
+    suitable floor"): in "delve_stars" a targeted upgrade gives up its farm
+    floor while the Veinmorpher is in excess, so star tracking can take the
+    miner to a floor where the Veinmorpher fires. `peek=True` is the pure read
+    the shadow beliefs use (no latch move, no log)."""
+    if policy.current().floor_mode != "delve_stars":
+        return False
+    return vein_excess_peek() if peek else _vein_excess()
 
 
 def climb_floor():

@@ -59,6 +59,39 @@ ARMED_KEY = "prestige.armed_by_owner"
 # Dashboard order (the selector). PRESETS also holds the extends links.
 PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
 
+# The auto-fire bomb table's strategy data (design 7.1). An order entry is
+# `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
+# level it needs ("available", "excess") or None for the bomb's own
+# eligibility. "resource" means Plenty or the Transmuter (the one that
+# qualifies and is firing, else the fuller one). "destruct" means Mega,
+# Infinity or Founders from BOMB_DESTRUCT_FLOOR. These keys are preset data,
+# not stored fields yet: phase 3a has no dashboard editor for an order (phase
+# 6), so an override for them is dropped like any unknown key.
+BOMB_ENTRIES = ("exp", "veinmorph", "plenty", "transmuter", "destruct", "resource", "off")
+STOCK_LEVELS = ("available", "excess")
+INTERNAL_FIELD_KEYS = ("bombs.order", "bombs.park", "bombs.exp")
+# The step's `exp_floor_tiers` (config/config_workflows.py `_AUTOFIRE_STEP`):
+# 0:44,excess:38. Happy-Bot replaces it with HAPPYBOT_EXP_FLOOR /
+# HAPPYBOT_EXP_EXCESS_FLOOR (30 / 22). `after_exp_gain` is the Exp Gain gate
+# (EXP_GAIN_TARGET, 24); 0 means the floor tiers are the gate (Happy-Bot).
+EXP_ORDER_DEFAULT = {"after_exp_gain": 24, "from_floor": 44, "excess_from_floor": 38,
+                     "floor_estimate_ok": False}
+EXP_ORDER_HAPPYBOT = {"after_exp_gain": 0, "from_floor": 30, "excess_from_floor": 22,
+                      "floor_estimate_ok": True}
+# Owner decisions a and b as rows (design section 10): the prestige order
+# fires on the climb hold floor (it is not a star park) with the Veinmorpher
+# preferred over the resource bombs, and Exp only from its own start floor;
+# a star park uses `park` (Exp, Veinmorpher, else off). Applied at cutover.
+PRESTIGE_BOMB_ORDER = (("exp", None), ("veinmorph", None), ("destruct", None),
+                       ("resource", "excess"))
+PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None), ("off", None))
+# Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
+# Plenty, Exp), then destructive from the destruct floor, then the same four
+# while available. No park order: a star floor uses this order.
+DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty", "excess"),
+                   ("exp", "excess"), ("destruct", None), ("veinmorph", "available"),
+                   ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
+
 
 @dataclass(frozen=True)
 class Field:
@@ -179,6 +212,9 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": True,
             "buy.exp_gain_rush": True,
+            "bombs.order": PRESTIGE_BOMB_ORDER,
+            "bombs.park": PRESTIGE_BOMB_PARK,
+            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
     "pets": {
@@ -204,6 +240,7 @@ PRESETS = {
             "prestige.mode_level": 135,
             "prestige.latest_level": 0,
             "floor_mode": "happybot",
+            "bombs.exp": dict(EXP_ORDER_HAPPYBOT),
         },
     },
     "deep": {
@@ -227,6 +264,9 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "bombs.order": DEEP_BOMB_ORDER,
+            "bombs.park": (),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
     "farm": {
@@ -250,6 +290,9 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "bombs.order": (("resource", "excess"), ("destruct", None)),
+            "bombs.park": (),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
     "leveling": {
@@ -273,6 +316,9 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": True,
+            "bombs.order": (("destruct", None),),
+            "bombs.park": (),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
 }
@@ -318,7 +364,40 @@ def resolve(name, overrides=None):
         # An explicit disarm wins over the marker: a contradictory hand-edited
         # pair reads as never, the safe answer.
         fields["prestige.rule"] = "never"
-    return fields
+    # Internal bomb data (bombs.order/park/exp) travels through bomb_data(),
+    # not here: resolve() answers exactly the stored field set.
+    return {key: fields[key] for key in FIELD_BY_KEY if key in fields}
+
+
+def bomb_data(name, overrides=None):
+    """A preset's internal bomb data (order, park, exp) with any internal
+    overrides on top. Separate from `resolve`/`field_names` on purpose: these
+    are not stored fields yet, so the dashboard must not offer them (phase 6
+    adds an order editor)."""
+    data = preset(name)
+    for key in INTERNAL_FIELD_KEYS:
+        if overrides and key in overrides:
+            data[key] = overrides[key]
+    return {key: data.get(key) for key in INTERNAL_FIELD_KEYS}
+
+
+def bomb_entries(value):
+    """Normalize a preset's bomb order to ((bomb, stock), ...). Accepts the
+    tuples of the presets and the lists a JSON round trip produces."""
+    out = []
+    for item in value or ():
+        if isinstance(item, str):
+            bomb, stock = item, None
+        elif isinstance(item, dict):
+            bomb, stock = item.get("bomb"), item.get("stock")
+        elif isinstance(item, (tuple, list)) and item:
+            bomb = item[0]
+            stock = item[1] if len(item) > 1 else None
+        else:
+            continue
+        if bomb in BOMB_ENTRIES:
+            out.append((bomb, stock if stock in STOCK_LEVELS else None))
+    return tuple(out)
 
 
 def field_names():

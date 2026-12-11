@@ -1,0 +1,429 @@
+"""The auto-fire bomb table, one test per row and guard (phase 3a).
+
+docs/ARCHITECTURE_PROPOSAL.md 7.1 (rows), 7.8 (guards) and section 10 (owner
+decisions a, b, c, g, h). Pure: no store, no ADB, no game.
+"""
+import unittest
+
+from config import strategies
+from features.beliefs import Belief
+from features.policy import autofire, facts, guards
+from features.policy import strategy as ps
+
+NOW = 1000.0
+CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
+       "star_max_floor": 48, "star_prefer": None, "resource_bombs": True, "resource_min": None,
+       "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
+       "transmute_hold": "off", "transmute_hold_force": "off", "exp_buff_autofire": True,
+       "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0, "tiers": None,
+       "deep_hold_floor": 0, "climb_floor": 0}
+EXP_DEEP = ps.Exp(after_exp_gain=24, from_floor=44, excess_from_floor=38)
+
+
+def deep():
+    return ps.Strategy(activities=frozenset({"delve"}),
+                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(), exp=EXP_DEEP))
+
+
+def prestige():
+    return ps.Strategy(prestige=ps.Prestige(rule="xp"),
+                       bombs=ps.Bombs(order=strategies.PRESTIGE_BOMB_ORDER,
+                                      park=strategies.PRESTIGE_BOMB_PARK, exp=EXP_DEEP),
+                       buy=ps.Buy(before_prestige=("transmuter",)))
+
+
+def happybot():
+    return ps.Strategy(floor_mode="happybot",
+                       bombs=ps.Bombs(order=strategies.PRESTIGE_BOMB_ORDER,
+                                      park=strategies.PRESTIGE_BOMB_PARK,
+                                      exp=ps.Exp(after_exp_gain=0, from_floor=30,
+                                                 excess_from_floor=22)))
+
+
+def delve_stars():
+    """PR #3 follow-up: the new floor mode resolves to Contracts while Deep
+    Delve is live and to Stars otherwise. The table must only follow the
+    delve claim, never the mode name."""
+    return ps.Strategy(floor_mode="delve_stars", activities=frozenset({"delve"}),
+                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(),
+                                      exp=ps.Exp(after_exp_gain=24, from_floor=44,
+                                                 excess_from_floor=38)))
+
+
+def belief(value, exact=True):
+    return Belief(value, "test", NOW, exact)
+
+
+def make(floor=30, exact=True, applied="plenty", cfg=None, **kw):
+    b = {
+        "floor": belief(floor, exact), "floor_guess": belief(floor if exact else None),
+        "applied": belief(applied), "automation_paused": belief(False),
+        "star_floor_active": belief(False), "parked_floor": belief(None),
+        "target_floor": belief(None), "target_veins": belief(""), "target_ore": belief(False),
+        "saving": belief(""), "delve_live": belief(False),
+        "grainbow_release_until": belief(0.0), "floor_hold_until": belief(0.0),
+        "exp_buff": belief(False), "world1_done": belief(True),
+        "cfg": belief({**CFG, **(cfg or {})}),
+    }
+    for name in facts.BOMBS:
+        b[f"bombs.{name}"] = belief(kw.get(name, 0))
+    if kw.get("no_exp_belief"):
+        b.pop("bombs.exp")
+    return b
+
+
+def run(b, record=None, forced=None):
+    return autofire.table(b, record or deep(), now=NOW, forced=forced)
+
+
+class RowTest(unittest.TestCase):
+    def test_row_1_prestige_uses_the_forced_bomb(self):
+        b = make(floor=30)
+        self.assertEqual(run(b, prestige(), forced="mega")[0], "mega")
+        self.assertIn("prestige in progress", run(b, prestige(), forced="mega")[1])
+
+    def test_row_1_without_a_forced_bomb_the_rows_continue(self):
+        b = make(floor=30)
+        self.assertEqual(run(b, prestige())[0], "off")
+
+    def test_row_2_target_farming_fires_the_farm_bomb(self):
+        b = make(floor=18, plenty=300, transmuter=400)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b)[0], "transmuter")
+        b = make(floor=18, plenty=1200, transmuter=400)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b)[0], "plenty")
+
+    def test_row_2_ore_challenge_prefers_plenty(self):
+        b = make(floor=18, plenty=300, transmuter=400)
+        b["target_floor"] = belief(18)
+        b["target_ore"] = belief(True)
+        self.assertEqual(run(b)[0], "plenty")
+
+    def test_row_2_a_target_farming_its_veins_fires_the_veinmorpher(self):
+        b = make(floor=18, plenty=1200, transmuter=400, veinmorph=1200)
+        b["target_floor"] = belief(18)
+        b["target_veins"] = belief("gold")
+        self.assertEqual(run(b)[0], "veinmorph")
+
+    def test_row_3_hunting_fires_the_veinmorpher_first(self):
+        b = make(floor=20, transmuter=1200, veinmorph=1200)
+        self.assertEqual(run(b, rainbow())[0], "veinmorph")
+
+    def test_row_3_hunting_exp_in_excess_on_a_star_floor(self):
+        b = make(floor=26, exp=1200)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(26)
+        self.assertEqual(run(b, rainbow())[0], "exp")
+
+    def test_row_3_hunting_otherwise_transmuter_in_excess_or_off(self):
+        b = make(floor=20, transmuter=1200)
+        self.assertEqual(run(b, rainbow())[0], "transmuter")
+        b = make(floor=20, transmuter=300)
+        self.assertEqual(run(b, rainbow())[0], "off")
+
+    def test_a_yielded_but_armed_target_keeps_banking_its_charges(self):
+        # saturn-autoplay 878cf90: a target that yields its floor during the
+        # star buff stays ARMED, so targets.saving() keeps banking Plenty and
+        # Transmuter; the table keys its banking guard on `saving`, not on
+        # `target_floor` (which the yield clears).
+        b = make(floor=46, applied="plenty", plenty=700, transmuter=2300)
+        b["saving"] = belief("target Unlock Jungle Zone Veins armed")
+        b["target_floor"] = belief(None)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        b["parked_final"] = belief(True)
+        self.assertEqual(run(b)[0], "off")            # not spent while banked
+        # 2d21469: the yield is what lets the star buff fire (owner 2026-12-12).
+        b["exp_buff"] = belief(True)
+        b["bombs.exp"] = belief(500)
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_row_5_contract_floor_keeps_the_resource_bomb(self):
+        b = make(floor=29, plenty=1200, transmuter=1200)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "plenty")
+        b = make(floor=29, applied="off", plenty=300, transmuter=900)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "transmuter")
+
+    def test_row_5_an_applied_destructive_bomb_keeps_the_contract_floor(self):
+        b = make(floor=64, applied="infinity", mega=900, infinity=600)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "infinity")
+
+    def test_row_6_star_park_uses_the_park_order(self):
+        b = make(floor=20, exp=1000)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(20)
+        self.assertEqual(run(b, prestige())[0], "off")       # Exp from 44 only
+        b = make(floor=44, exp=1000)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(44)
+        self.assertEqual(run(b, prestige())[0], "exp")
+        b = make(floor=20, veinmorph=1200)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(20)
+        self.assertEqual(run(b, prestige())[0], "veinmorph")
+
+    def test_row_6_an_empty_park_order_continues_with_the_value_rows(self):
+        b = make(floor=26, veinmorph=1200)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(26)
+        self.assertEqual(run(b)[0], "veinmorph")
+
+    def test_value_rows_deep_order(self):
+        b = make(floor=30, plenty=300, transmuter=400)
+        self.assertEqual(run(b)[0], "transmuter")            # first available
+        b = make(floor=30, exp=1200, plenty=1200, transmuter=1200)
+        self.assertEqual(run(b)[0], "plenty")                # both excess: Deep Delve claims
+        b = make(floor=30, exp=1200)
+        self.assertNotEqual(run(b)[0], "exp")                # floor 30 < 38: not yet
+        b = make(floor=44, exp=1200)
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_value_rows_order_without_a_delve_claim(self):
+        record = ps.Strategy(bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, exp=EXP_DEEP))
+        b = make(floor=30, applied="off", plenty=1200, transmuter=1200)
+        self.assertEqual(run(b, record)[0], "transmuter")    # Transmuter before Plenty
+
+    def test_value_rows_destructive_from_the_destruct_floor(self):
+        b = make(floor=64, applied="off", mega=100, infinity=50)
+        self.assertEqual(run(b)[0], "mega")
+        b = make(floor=59, applied="off", mega=100, infinity=50)
+        self.assertNotEqual(run(b)[0], "mega")
+
+    def test_value_rows_excess_resource_bombs_fire_above_the_destruct_floor(self):
+        # The deep order's "in excess" rows are not floor-bounded (owner h);
+        # the 3b journal had the deep run firing Transmuter at floor 65.
+        b = make(floor=65, applied="exp", exp=900, plenty=700, transmuter=2300)
+        self.assertEqual(run(b)[0], "transmuter")
+        b = make(floor=65, applied="exp", exp=900, plenty=700, transmuter=900)
+        self.assertNotEqual(run(b)[0], "transmuter")        # available: still gated
+
+    def test_nothing_applies_off(self):
+        self.assertEqual(run(make(floor=30, applied=None))[0], "off")
+
+
+def rainbow():
+    return ps.Strategy(activities=frozenset({"rainbow"}),
+                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, exp=EXP_DEEP))
+
+
+class TransmuteHoldTest(unittest.TestCase):
+    """Owner 2026-12-12: TRANSMUTE_HOLD=long is the adopted rule the table
+    models (Plenty auto-fires while the Transmuter is held)."""
+
+    def test_plenty_takes_the_slot_when_both_have_charges(self):
+        b = make(floor=30, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
+        self.assertEqual(run(b)[0], "plenty")
+        self.assertIn("transmute hold", run(b, None)[1])
+
+    def test_no_hold_when_one_stock_is_empty(self):
+        b = make(floor=30, applied="transmuter", plenty=0, transmuter=400,
+                 cfg={"transmute_hold": "long"})
+        self.assertEqual(run(b)[0], "transmuter")
+        b = make(floor=30, applied="plenty", plenty=300, transmuter=0,
+                 cfg={"transmute_hold": "long"})
+        self.assertEqual(run(b)[0], "plenty")
+
+    def test_no_hold_while_hunting(self):
+        b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
+        self.assertEqual(run(b, rainbow())[0], "off")
+
+    def test_the_hold_applies_to_a_target_farm(self):
+        # The live chain holds the Transmuter on a farm target too (3b journal,
+        # 197 ticks: the table's farm row said Transmuter, the slot fired Plenty).
+        b = make(floor=30, applied="plenty", plenty=400, transmuter=2600,
+                 cfg={"transmute_hold": "long"})
+        b["target_floor"] = belief(30)
+        self.assertEqual(run(b)[0], "plenty")
+        self.assertIn("transmute hold", run(b, None)[1])
+
+    def test_force_hold_floor_only_in_a_hold(self):
+        b = make(floor=30, plenty=300, transmuter=400,
+                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor"})
+        self.assertNotEqual(run(b)[0], "plenty")
+        b = make(floor=75, plenty=300, transmuter=400,
+                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
+                      "deep_hold_floor": 75})
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(75)
+        b["parked_final"] = belief(True)
+        self.assertEqual(run(b)[0], "plenty")
+
+
+class BuffTest(unittest.TestCase):
+    """Owner decisions g and h: the 3x Experience buff auto-fires Exp."""
+
+    def test_the_buff_fires_exp_with_charges(self):
+        b = make(floor=30, exp=500)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_the_buff_keeps_a_farming_target(self):
+        b = make(floor=18, exp=500, plenty=1200)
+        b["exp_buff"] = belief(True)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b)[0], "plenty")
+
+    def test_the_buff_keeps_grainbow_hunting(self):
+        b = make(floor=20, exp=500, transmuter=1200)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b, rainbow())[0], "transmuter")
+
+    def test_the_buff_does_not_override_a_destructive_floor_outside_prestige(self):
+        b = make(floor=64, exp=500, mega=100)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "mega")
+
+    def test_the_buff_overrides_the_destructive_floor_in_a_prestige_run(self):
+        b = make(floor=64, exp=500)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b, prestige())[0], "exp")
+
+    def test_the_buff_in_a_never_prestige_strategy_uses_its_exp_rule(self):
+        b = make(floor=30, exp=500)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b, happybot())[0], "exp")
+
+    def test_the_buff_setting_off_keeps_the_rows(self):
+        b = make(floor=30, exp=500, cfg={"exp_buff_autofire": False})
+        b["exp_buff"] = belief(True)
+        self.assertNotEqual(run(b)[0], "exp")
+
+    def test_the_buff_fires_on_a_guessed_floor(self):
+        # The buff row does not read the floor; the live buff rule fired on a
+        # guessed floor (3b journal, 2026-12-12 00:01).
+        b = make(floor=65, exact=False, applied="plenty", exp=1200)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
+
+class OwnerDecisionTest(unittest.TestCase):
+    def test_c_an_excess_veinmorpher_preempts_a_contract_hold(self):
+        b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1200)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "veinmorph")
+        # Also ahead of a prestige order whose Exp is first (owner 2026-12-09).
+        b = make(floor=30, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b, prestige())[0], "veinmorph")
+
+    def test_exp_gain_reached_takes_the_slot_over_the_excess_veinmorpher(self):
+        b = make(floor=44, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b, prestige())[0], "exp")
+        # A never-prestige run keeps the excess Veinmorpher first (decision h).
+        b = make(floor=44, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b)[0], "veinmorph")
+
+    def test_a_a_hold_floor_is_not_a_star_park(self):
+        b = make(floor=75, applied="off", exp=1200,
+                 cfg={"deep_hold_floor": 75})
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(75)
+        b["parked_final"] = belief(True)
+        # Happy-Bot's park would be off at floor 75; the hold fires the order.
+        self.assertEqual(run(b, happybot())[0], "exp")
+
+    def test_b_exp_starts_at_its_own_floor(self):
+        self.assertNotEqual(run(make(floor=43, exp=100))[0], "exp")
+        self.assertEqual(run(make(floor=44, exp=100))[0], "exp")
+        # In excess it starts at the lower tier.
+        self.assertNotEqual(run(make(floor=37, exp=1200))[0], "exp")
+        self.assertEqual(run(make(floor=38, exp=1200))[0], "exp")
+
+    def test_b_happybot_tiers(self):
+        self.assertNotEqual(run(make(floor=29, exp=500), happybot())[0], "exp")
+        self.assertEqual(run(make(floor=30, exp=500), happybot())[0], "exp")
+
+    def test_h_a_deep_star_floor_uses_the_deep_order(self):
+        b = make(floor=26, veinmorph=1200)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(26)
+        self.assertEqual(run(b)[0], "veinmorph")
+
+
+class GuardTest(unittest.TestCase):
+    def test_guard_6_paused_keeps_the_applied_bomb(self):
+        b = make(floor=30, applied="transmuter", plenty=1200)
+        b["automation_paused"] = belief(True)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "transmuter")
+        self.assertIn("guard 6", why)
+
+    def test_guard_1_a_guessed_floor_keeps_the_applied_bomb(self):
+        b = make(floor=30, exact=False, applied="plenty", plenty=300, transmuter=400)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "plenty")
+        self.assertIn("guard 1", why)
+
+    def test_guard_1_target_farming_is_its_own_evidence(self):
+        b = make(floor=18, exact=False, applied="plenty", plenty=300, transmuter=400)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b)[0], "transmuter")
+
+    def test_guard_1_switching_off_for_the_setting_is_not_a_guess(self):
+        b = make(floor=30, exact=False, applied="plenty", cfg={"resource_bombs": False})
+        self.assertEqual(run(b)[0], "off")
+
+    def test_guard_1_the_buff_row_is_floor_independent(self):
+        b = make(floor=30, exact=False, applied="plenty", exp=500)
+        b["exp_buff"] = belief(True)
+        f = facts.build(b, deep(), now=NOW)
+        bomb, why = guards.apply(f, "exp", "3x Experience buff: Exp Bomb")
+        self.assertEqual(bomb, "exp")
+        self.assertNotIn("guard 1", why)
+
+    def test_guard_2_destructive_bombs_need_an_exact_floor(self):
+        b = make(floor=64, exact=False, applied="infinity", mega=900, infinity=600)
+        f = facts.build(b, deep(), now=NOW)
+        bomb, why = guards.apply(f, "mega", "a row wanted Mega")
+        self.assertEqual(bomb, "infinity")
+        self.assertIn("guard 2", why)
+
+    def test_guard_3_an_unknown_stock_is_never_started(self):
+        b = make(floor=44, applied="off", no_exp_belief=True)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.level("exp"), facts.UNKNOWN)
+        bomb, why = guards.apply(f, "exp", "a row wanted Exp")
+        self.assertNotEqual(bomb, "exp")
+        self.assertIn("guard 3", why)
+
+    def test_guard_3_keeps_an_unknown_stock_that_is_firing(self):
+        b = make(floor=44, applied="exp", no_exp_belief=True)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(guards.apply(f, "exp", "a row wanted Exp")[0], "exp")
+
+    def test_guard_3_never_rejects_founders_which_has_no_count(self):
+        """F1: Founders has no tracked stock, so guard 3 must not turn it off."""
+        b = make(floor=64, applied="mega", mega=900, infinity=600)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.level("founders"), facts.UNKNOWN)
+        self.assertIn("founders", facts.UNTRACKED)
+        self.assertEqual(guards.apply(f, "founders", "the destruction row wanted Founders"),
+                         ("founders", "the destruction row wanted Founders"))
+
+
+class FloorModeTest(unittest.TestCase):
+    def test_delve_stars_follows_the_delve_claim_not_the_mode_name(self):
+        """The table reads the activities, so both resolutions work:
+        Deep Delve live -> the contract row; otherwise -> the value rows."""
+        self.assertEqual(delve_stars().as_dict()["floor_mode"], "delve_stars")
+        b = make(floor=30, applied="off", plenty=1000, transmuter=1000)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b, delve_stars())[0], "plenty")     # the contract row
+        b = make(floor=30, applied="off", plenty=1000, transmuter=1000)
+        self.assertEqual(run(b, delve_stars())[0], "transmuter")  # the value rows
+
+    def test_delve_stars_a_target_yields_the_floor_to_an_excess_veinmorpher(self):
+        """floors.vein_yield (saturn 305fa2a): the target releases its farm
+        floor, so target farming no longer claims it and the vein spend fires."""
+        b = make(floor=18, applied="off", plenty=300, transmuter=400, veinmorph=1200)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b, delve_stars())[0], "transmuter")   # target farming
+        b["cfg"] = belief({**CFG, "vein_yield": True})
+        self.assertEqual(run(b, delve_stars())[0], "veinmorph")    # the vein spend
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -239,7 +239,50 @@ class VeinmorphPriorityTest(unittest.TestCase):
 
 class DelveStarsPriorityTest(unittest.TestCase):
     """Owner 2026-12-12: FLOOR_PRIORITY "delve_stars" = Deep Delve contract
-    jumps while it is live (Plenty / Transmuter in excess), else star chasing."""
+    jumps while it is live (Plenty / Transmuter in excess), else star chasing;
+    the Veinmorpher in excess goes first and takes the floor from a target."""
+
+    def setUp(self):
+        self._saved = (floors._last_vein, floors._vein_stars)
+        floors._vein_stars = False
+        floors._last_vein = 500
+
+    def tearDown(self):
+        floors._last_vein, floors._vein_stars = self._saved
+
+    def test_veinmorpher_excess_first(self):
+        with mock.patch.object(s, "FLOOR_PRIORITY", "delve_stars", create=True), \
+                mock.patch.object(s, "BOMB_EXCESS", 2000, create=True), \
+                mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
+                mock.patch.object(floors, "delve_on", return_value=True):
+            self.assertEqual(floors.active_priority(log=lambda m: None), "contracts")
+            self.assertFalse(floors.vein_yield())
+            floors._last_vein = 2659
+            self.assertEqual(floors.active_priority(log=lambda m: None), "stars")
+            self.assertTrue(floors.vein_yield())
+            floors._last_vein = 1950                      # kept down to excess - range
+            self.assertTrue(floors.vein_yield())
+            floors._last_vein = 1890
+            self.assertFalse(floors.vein_yield())
+        with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
+            floors._last_vein = 2659
+            self.assertFalse(floors.vein_yield())           # other modes keep the target's floor
+
+    def test_target_yields_its_floor(self):
+        from features import targets
+        import config.app_state as state
+        state.target_hold, state.target_floor = "Unlock Jungle Zone Veins", 62
+        logs = []
+        with mock.patch.object(floors, "vein_yield", return_value=True), \
+                mock.patch.object(targets, "bought", return_value=0), \
+                mock.patch.object(targets, "_armed_saved", return_value="Unlock Jungle Zone Veins"), \
+                mock.patch.object(targets, "_set_armed_saved"), \
+                mock.patch.object(targets, "_set_saved"):
+            res = targets.tick(lambda: None, None, None, logs.append,
+                               {"name": "Unlock Jungle Zone Veins", "purchases": 1})
+        self.assertIn("Veinmorpher", res)
+        self.assertEqual((state.target_hold, state.target_floor), ("", None))
+        self.assertTrue(any("star floors first" in m for m in logs))
 
     def test_follows_delve_on(self):
         from features import workflows

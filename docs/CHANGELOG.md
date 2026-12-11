@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 3b: the bomb table against the journal, three table bugs fixed
+
+- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
+  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
+  the table matches the actuated bomb on 954. Review in
+  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
+- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
+  blocked (`_resource_eligible` applies the destruct-floor gate to the
+  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
+  floor; the transmute hold was missing on a target-farm row.
+- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
+  the recorded Exp gate and climb floor, the live hold trace), skips the
+  forced hold-floor trial by its trace, sorts records by time, and groups
+  differences with the arbiter's answer.
+- One owner question open (contract-hold bomb choice); prestige, hunting,
+  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
+  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
+  the journal; a row test pins the yielded-but-armed target.
+- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
+  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
+  test_prestige_safety 21; full suite before the PR. No behaviour change: the
+  table still does not actuate.
+
+### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
+
+- Owner ~05:30: "Bot appears to be using transmute even though veinmorpher is
+  in excess. This isn't intended. Please allow veinmorpher use when in excess
+  (by moving to a suitable floor. We had star tracking enable for this". Seen:
+  Veinmorpher 2659 (excess 2000) while the re-enabled Jungle target held floor
+  62 (past STAR_MAX_FLOOR 60, so no Veinmorpher) with Plenty / the Transmuter.
+- `floors.active_priority` in `delve_stars`: Veinmorpher in excess (hysteresis
+  as in veinmorph, `_vein_excess`) -> stars; else Deep Delve while live; else
+  stars. New `floors.vein_yield()`: in delve_stars `targets.tick` releases its
+  farm hold while the Veinmorpher is in excess ("[TARGET] released (...: the
+  Veinmorpher is in excess -> star floors first)") and re-arms once it is not.
+- Tests: test_veinmorph DelveStarsPriorityTest (excess first, hysteresis, other
+  modes keep the target; the target releases its floor); test_targets,
+  test_strategy_adapter, test_autoplay, test_econ, test_arbiter,
+  test_prestige_safety, test_workflow_engine.
+
 ### Floor mode delve_stars; floor 65 hold ended; Jungle target back on
 
 - Owner ~05:00, after reading Triple Contract Chance in game (12/20; level 13
@@ -32,6 +72,72 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_registry, test_settings_patch_api, test_config_safety,
   test_prestige_safety, test_autoplay, test_workflow_engine; node 59/59.
 - Not verified live yet: the first delve/stars flip.
+
+### Phase 3a: the auto-fire bomb table runs in shadow
+
+- Plan phase 3a (`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
+  behaviour change and no new setting: the table is journaled only.
+- New pure modules `features/policy/facts.py` (named facts, stock levels
+  `unknown`/`empty`/`available`/`excess` with hysteresis seeded from the
+  firing bomb), `autofire.py` (eligibility, rows 1-6, the strategy's value
+  rows, `off`) and `guards.py` (guards 1-4 and 6; guard 5 is drones, phase
+  4). Presets gain internal `bombs.order`, `bombs.park` and `bombs.exp`
+  (`config/strategies.bomb_data`, not stored fields, no dashboard editor
+  before phase 6).
+- `arbiter.decide` computes the table on the same beliefs and journals
+  top-level `table` and `table_because` next to `actuated`; nothing actuates
+  from it. `_journal_state` also records `TRANSMUTE_HOLD` and
+  `TRANSMUTE_HOLD_FORCE`. The owner's adopted `TRANSMUTE_HOLD=long` rule is
+  modelled as an input (Plenty on auto-fire, Transmuter held); the trial
+  variants and FORCE are not.
+- `tools/strategy_replay.py` rebuilds each `exp_autofire` record's beliefs
+  and strategy, recomputes the table, and groups table/actuated differences
+  with counts and first timestamps; trial records are skipped in a separate
+  count. `tools/arbiter_journal.py --ready` now explains the deep-run,
+  3x-buff and contract-hold reasons.
+- Verified: `tests/test_policy_facts.py` (16), `tests/test_policy_autofire.py`
+  (40: one per row, guard and owner decision a, b, c, g, h),
+  `tests/test_policy_journal.py` (3) and `tests/test_strategy_replay.py` (8);
+  the existing arbiter, strategy store and strategy adapter tests pass
+  unchanged; full suite 1457 tests OK on triton with
+  `OBELISK_NO_DEVICE=1`. Shadow only: no live check, no game action.
+- **Review follow-up 1** (Muse PASS; CodeRabbit 2 major, 4 minor): guard 3
+  no longer turns a Founders pick off (that bomb has no tracked stock); a
+  malformed `bombs`/`exp` strategy value reads as empty and a non-numeric
+  parked floor skips only the hold claim; `beliefs.config_belief` now carries
+  `deep_hold_floor` and `climb_floor`, so the live beliefs can claim a hold
+  (0 means off, the current `DEEP_HOLD_FLOOR` after the 2026-12-12 05:00
+  change); the replay tool exits 2 only when no input could be opened (a
+  readable empty journal succeeds) and runs as
+  `python tools/strategy_replay.py` from the repo root; the `--ready`
+  contract-hold explanation needs the expected legacy/arbiter pair and the
+  hold facts. Tests added for each; the table follows the delve claim under
+  the new `delve_stars` floor mode (it never reads the mode name).
+- Merged the phase 2 base head `8aff5ec` (which merged `saturn-autoplay`
+  `df09028`): `delve_stars` is offered by
+  `config/strategies.FLOOR_MODE_CHOICES` and `features/policy/strategy.py`
+  derives its own list from it. The table needed no new branch: it follows
+  the `delve` activity that `delve_stars` resolves to (and a star floor
+  otherwise), never the mode name; a test pins both resolutions.
+- Merged `saturn-autoplay` `305fa2a` on top: in `delve_stars` a target
+  releases its farm floor while the Veinmorpher is in excess
+  (`floors.vein_yield()`). `config_belief` carries `vein_yield` and the
+  activity claims skip `target_farm` on that tick, so the vein-spend row
+  fires; a test pins both states. The table still never branches on the mode
+  name.
+- **Review follow-up 2** (coordinator, Muse delta at `8decf4b`: PASS): the
+  shadow read must not move live state. `floors.vein_excess_peek()` is the
+  pure read (same answer from `_last_vein`, `excess()` and the current
+  `_vein_stars`, no latch move, no `[FLOORS]` transition log) and
+  `vein_yield(peek=True)` uses it; `config_belief` calls the peek, while
+  `active_priority` and `targets` keep the mutating path. Tested across both
+  threshold directions: `floors._vein_stars` is unchanged and nothing is
+  logged, the belief reports the would-be value, and the live call still
+  latches. `econ.exp_gain_ready()`'s lazy `_loaded` file load is left as is
+  and documented as an idempotent load, not a decision.
+- Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
+  and the owner's difference review; the cutover that actuates the table is
+  phase 3c.
 
 ### Hardening: windows left over the game, Freebies never leaves the Store open
 
