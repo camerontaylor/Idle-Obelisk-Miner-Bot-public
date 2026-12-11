@@ -396,7 +396,7 @@ STEPS = {
     "floor_confirm": {"min_stale_s": optional(POS)},
     "bomb_chain": {"bombs": text, "jitter": optional(number(0, 50, integer=True)),
                    "arm_interval_s": optional(number(0, 5)), "after_fire_s": optional(number(0, 5))},
-    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "challenge"),
+    "target_upgrade": {"name": text, "page": choice("workshop", "construct_research", "construct_statues", "construct_platinize", "challenge"),
                        "row_template": optional(text),
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),

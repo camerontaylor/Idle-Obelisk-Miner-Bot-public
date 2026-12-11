@@ -245,7 +245,7 @@ const STEP_FIELDS = {
   ],
   'target_upgrade': [
     {k:'name',                label:'Target Name',                    type:'text', hint:'Purchases are counted under this name in temp/targets.json; use a new name for the next target.'},
-    {k:'page',                label:'Page',                           type:'select', options:['workshop','construct_research','construct_statues','challenge']},
+    {k:'page',                label:'Page',                           type:'select', options:['workshop','construct_research','construct_statues','construct_platinize','challenge']},
     {k:'row_template',        label:'Row Label Template',             type:'text', hint:'Template of the row label (images/...), e.g. workflows/targets/workshop_transmuter_bomb_multi_tpl'},
     {k:'costs',               label:'Bar per Cost (in row order)',    type:'text', hint:'Ore/bar names as on the wiki Floors page, comma separated, "-" for a cost that is not a bar (veins, gems: the target waits until it is met). E.g. Beepboopium,Radion-73,Cranium'},
     {k:'purchases',           label:'Purchases Wanted',               type:'num', step:1},

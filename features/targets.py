@@ -58,8 +58,10 @@ MENU_TPL = "workflows/menu/main_menu_tpl.png"
 MENU_ROI = (350, 1470, 550, 1560)
 TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
          "construct_research": "workflows/menu/permanent/construct_tpl.png",
-         "construct_statues": "workflows/menu/permanent/construct_tpl.png"}
-TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405)}
+         "construct_statues": "workflows/menu/permanent/construct_tpl.png",
+         "construct_platinize": "workflows/menu/permanent/construct_tpl.png"}
+TABS = {"construct_research": (233, 1405), "construct_statues": (450, 1405),
+        "construct_platinize": (450, 1405)}
 TILE_ROI = (10, 100, 890, 770)
 ROW_ROI = (40, 150, 860, 1460)
 # Offsets from the label template's centre (measured 2026-12-03 frames:
@@ -80,6 +82,16 @@ LAYOUTS = {
     "construct_statues": {"buy": (708, -74), "level": None, "gone_ok": False,
                           "costs": [(328, -167, 462, -137), (328, -89, 472, -59), (328, -14, 462, 16)],
                           "crop": (80, -185, 820, 25)},
+    # Statues tab once every gild is done (2026-12-11 19:45, Obelisk 35,
+    # tests/data/targets/statues_platinize_1_unmet.png): "Platinize Statue"
+    # (708,665); six cost boxes in two columns, anchored on the gem icon
+    # (365,739) like the gild. Order here: veins, the four bars (left/right,
+    # top row first), gems - veins first so the `veins` farm rule (cost 0)
+    # applies.
+    "construct_platinize": {"buy": (708, -74), "level": None, "gone_ok": False,
+                            "costs": [(130, -14, 300, 16), (130, -167, 300, -137), (393, -167, 560, -137),
+                                      (130, -89, 300, -59), (393, -89, 560, -59), (393, -14, 500, 16)],
+                            "crop": (80, -185, 820, 65)},
 }
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
@@ -649,7 +661,7 @@ def tick(screen, tap, sleep, log, cfg):
             log(f"[TARGET] {name}: every cost looks met but Buy is not lit")
     state.target_hold = name
     # A gem cost (the Gild) must not be spent by the lootbug Buy Checked.
-    state.target_saves_gems = cfg["page"] == "construct_statues"
+    state.target_saves_gems = cfg["page"] in ("construct_statues", "construct_platinize")
     wanted = _unmet if _unmet else [c for c in costs if c]
     # The best floor overall, not the best reached so far: holding the miner
     # on floor 40 must not keep it from ever reaching 42 (Cranium).

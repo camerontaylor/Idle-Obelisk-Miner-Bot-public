@@ -68,6 +68,35 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(row["met"], [True, False, False])     # gems 1073/1300
         self.assertIsNone(targets.read_row(_img("construct_research.png"), tpl, "construct_statues"))
 
+    def test_jungle_research_row(self):
+        # 2026-12-11 19:45: Valley veins 79275/385e3, Macawrock 128e6/2.85e9, Cocore 48.7e6/2.85e9
+        row = targets.read_row(_img("research_jungle_veins_unmet.png"),
+                               "workflows/targets/research_jungle_veins_tpl.png", "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [False, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 550), 6)
+        self.assertIsNone(targets.read_row(_img("construct_research.png"),
+                                           "workflows/targets/research_jungle_veins_tpl.png", "construct_research"))
+
+    def test_platinize_row(self):
+        # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        row = targets.read_row(_img("statues_platinize_1_unmet.png"), tpl, "construct_platinize")
+        self.assertIsNotNone(row)
+        self.assertEqual(len(row["met"]), 6)
+        self.assertEqual(row["met"], [False] * 6)
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 665), 6)
+
+    def test_platinize_step_is_disabled(self):
+        from config import config_workflows as cfg_wf
+        steps = {st.get("name"): st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]}
+        self.assertTrue(steps["Platinize Statue 1 (Stone)"]["_disabled"])      # owner: "Add it disabled"
+        self.assertFalse(steps["Unlock Jungle Zone Veins"].get("_disabled", False))
+        self.assertEqual(targets.parse_costs(steps["Platinize Statue 1 (Stone)"]["costs"]),
+                         [None, "Tin", "Copper", "Mithril", "Adamant", None])
+
     def test_armed_buy_button(self):
         armed, lit = _img("construct_statues_armed.png"), _img("construct_statues_lit.png")
         self.assertTrue(targets.buy_armed(armed, 708, 1265))

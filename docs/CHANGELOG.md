@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Targets: Unlock Jungle Zone Veins (armed) and Platinize Statue 1 (disabled)
+
+- Owner ~19:40: "We now have platinizing of statues available, so add that to
+  targets. Also add the Jungle veins unlock." Pages captured 19:45 with the
+  bot paused (fixtures tests/data/targets/research_jungle_veins_unmet.png,
+  statues_platinize_1_unmet.png).
+- Jungle: Research row 1, same layout as the earlier unlocks; new label
+  template research_jungle_veins_tpl; Valley veins 79275/385e3, Macawrock +
+  Cocore 2.85e9 each (icons; names by the unlock pattern, INFERRED). Owner:
+  "Jungle first" - it arms now (bars on 61-63, then the Valley veins on 60),
+  ahead of the Stone star chasing.
+- Platinize: new page `construct_platinize` (the Statues tab once every gild
+  is done): six cost boxes anchored on the gem icon, order veins, Tin,
+  Copper, Mithril, Adamant, gems; Buy "Platinize Statue" (708,665). The step
+  "Platinize Statue 1 (Stone)" is `_disabled` (owner: "Add it disabled":
+  armed, it would hold Stone floors for hours; bars 6-18e12). Validation
+  and the dashboard workflow editor accept the page.
+- Verified: new TargetPageTest cases (both rows read, all costs short, Buy
+  position), test_targets, test_config_safety, test_workflow_engine,
+  test_registry, test_autoplay, node 59 pass. Live: see the [TARGET] log.
+
 ### Star chasing on Stone (zones Stone, Magma, Jungle, Volcano)
 
 - Owner ~19:40: "Set star chasing (veinmorph using) target to stone" (Stone
