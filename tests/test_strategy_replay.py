@@ -83,6 +83,42 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(b["floor"].ts, NOW - 5.0)
         self.assertTrue(b["floor"].exact)
 
+    def test_a_pre_phase_3a_strategy_gets_the_preset_bomb_data(self):
+        # Journals before the phase 3a deploy store only the Exp rule fields.
+        rec = record(floor=65, applied="exp", exp=900, plenty=700, transmuter=2300)
+        rec["strategy"] = {"name": "deep",
+                           "bombs": {"exp": {"rule": "exp_gain_gate",
+                                             "floor_estimate_ok": False,
+                                             "first": False}}}
+        filled = strategy_replay._strategy(rec, strategy_replay.beliefs_from(rec))
+        self.assertEqual(tuple(filled["bombs"]["order"]), strategies.DEEP_BOMB_ORDER)
+        self.assertEqual(tuple(filled["bombs"]["park"]), ())
+        self.assertEqual(filled["bombs"]["exp"]["from_floor"], 44)
+        out = strategy_replay.replay_one(rec)
+        self.assertEqual(out["table"], "transmuter")
+        self.assertNotIn("skipped", out)
+
+    def test_the_live_hold_trace_is_replayed_and_the_forced_trial_skipped(self):
+        rec = record(floor=30, applied="plenty", plenty=400, transmuter=2600)
+        rec["beliefs"]["target_floor"] = belief(30)
+        rec["legacy"] = {"transmute_hold": "transmute hold: Plenty on auto-fire, "
+                                             "the Transmuter held (400 / 2600 charges)"}
+        self.assertFalse(strategy_replay.is_trial(rec))
+        self.assertEqual(strategy_replay.replay_one(rec)["table"], "plenty")
+        rec["legacy"] = {"transmute_hold": "transmute hold forced on the hold floor "
+                                           "over exp: Plenty on auto-fire, the Transmuter held"}
+        self.assertTrue(strategy_replay.is_trial(rec))
+
+    def test_the_recorded_run_facts_are_used(self):
+        rec = record(floor=50, applied="plenty", exp=1200, plenty=700)
+        rec["exp_gate_open"] = False
+        rec["settings"]["STAR_CHASE_FROM_FLOOR"] = 50
+        beliefs_now = strategy_replay.beliefs_from(rec)
+        self.assertNotIn("exp_gain_ready", beliefs_now["cfg"].value)
+        facts = strategy_replay._record_facts(beliefs_now, rec)
+        self.assertFalse(facts["cfg"].value["exp_gain_ready"])
+        self.assertEqual(facts["cfg"].value["climb_floor"], 50)
+
     def test_replay_compares_table_with_actuated_and_arbiter(self):
         records = [
             record(floor=30, plenty=300, transmuter=400),        # table transmuter
@@ -99,7 +135,8 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(out["agree_actuated"], 1)
         self.assertEqual(out["agree_arbiter"], 1)
         self.assertEqual(out["agree_both"], 1)
-        self.assertEqual(out["groups"]["table transmuter != actuated plenty"]["count"], 1)
+        self.assertEqual(
+            out["groups"]["table transmuter != actuated plenty / arbiter plenty"]["count"], 1)
 
     def test_a_record_without_a_strategy_is_counted_not_guessed(self):
         rec = record()
