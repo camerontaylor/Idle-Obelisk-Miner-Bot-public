@@ -1142,9 +1142,10 @@ def econ_override(want, vein, farming, resource_bombs, log, floor=None):
     - EXP_GAIN_TARGET: no Exp Bomb until this run's Exp Gain reached the
       target ("override previous behaviour"): the Veinmorpher where it
       qualifies, else Plenty / Transmuter (or off without resource bombs);
-    - PRESTIGE_TRANSMUTER: on World 1 floors (deepest floor < 43) the
-      Transmuter instead of Plenty / Transmuter / off, so the early contracts
-      get bars (the prestige switched it on)."""
+    - PRESTIGE_TRANSMUTER (strategy buy.prestige_transmuter): on World 1
+      floors (deepest floor < 43) the Transmuter instead of Plenty /
+      Transmuter / off, so the early contracts get bars (the prestige switched
+      it on)."""
     global _exp_held_logged
     if farming:
         return want
@@ -1159,7 +1160,7 @@ def econ_override(want, vein, farming, resource_bombs, log, floor=None):
                     f"(floor mode happybot, {_last_exp_count} charges, floor {floor}) -> {want}")
             else:
                 log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} ({econ.summary()}) -> {want}")
-    if getattr(s, "PRESTIGE_TRANSMUTER", False) and not econ.in_world2() and want in ("early", "off") \
+    if "transmuter" in policy.current().buy.before_prestige and not econ.in_world2() and want in ("early", "off") \
             and _last_early.get("transmuter") != 0:
         want = "transmuter"
     # Owner 2026-12-09 20:35: on World 2 floors, while the Exp Bomb is held,

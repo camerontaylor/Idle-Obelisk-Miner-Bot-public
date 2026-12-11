@@ -202,8 +202,10 @@ def exp_gain_rush():
 
 
 def buy_all_limit():
+    """strategy buy.buy_all_passes (was BUY_ALL_PASSES)."""
+    from features.policy import strategy
     try:
-        return max(0, int(getattr(s, "BUY_ALL_PASSES", 0) or 0))
+        return max(0, int(strategy.current().buy.buy_all_passes or 0))
     except (TypeError, ValueError):
         return 0
 

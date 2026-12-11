@@ -514,8 +514,10 @@ def _journal_state(stage, legacy, snap):
         pass
     try:
         import config.settings as s
-        out["settings"] = {"PRESTIGE_TRANSMUTER": getattr(s, "PRESTIGE_TRANSMUTER", None),
-                           "FLOOR_PRIORITY": getattr(s, "FLOOR_PRIORITY", None),
+        from features.policy import strategy
+        record = strategy.current()
+        out["settings"] = {"PRESTIGE_TRANSMUTER": "transmuter" in record.buy.before_prestige,
+                           "FLOOR_PRIORITY": record.floor_mode,
                            "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None)}
     except Exception:
         pass

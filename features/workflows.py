@@ -2257,8 +2257,9 @@ def _cond_target_farming_w2(cond, kind, ctx):
 
 @condition("upgrades_buy_on", "upgrades_buy_off")
 def _cond_upgrades_buy(cond, kind, ctx):
-    # settings CRAFT_BUY_UPGRADES (owner 2026-12-08): the Buy part of Craft + Buy.
-    on = bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
+    # strategy buy.upgrades (was CRAFT_BUY_UPGRADES; owner 2026-12-08): the Buy part of Craft + Buy.
+    from features.policy import strategy
+    on = bool(strategy.current().buy.upgrades)
     return (on if kind == "upgrades_buy_on" else not on), False
 
 
@@ -2285,7 +2286,8 @@ def _cond_buy_all_spent(cond, kind, ctx):
 
 @condition("sell_surplus_on")
 def _cond_sell_surplus(cond, kind, ctx):
-    return bool(getattr(s, "SELL_SURPLUS", False)), False
+    from features.policy import strategy
+    return bool(strategy.current().buy.sell_surplus), False
 
 
 @condition("contract_follow_on")
@@ -2295,13 +2297,16 @@ def _cond_contract_follow(cond, kind, ctx):
 
 @condition("contract_plan_deep", "contract_plan_fight")
 def _cond_contract_plan(cond, kind, ctx):
-    # settings CONTRACT_PLAN (owner 2026-12-11): the Contracts buy order; prestige is the else branch.
-    return str(getattr(s, "CONTRACT_PLAN", "prestige")) == kind[len("contract_plan_"):], False
+    # strategy buy.contracts (was CONTRACT_PLAN, owner 2026-12-11): the Contracts buy order;
+    # prestige is the else branch. "off" while contract buying is off, as in phase 1.
+    from features.policy import strategy
+    return strategy.current().buy.contracts == kind[len("contract_plan_"):], False
 
 
 @condition("prestige_transmuter_on")
 def _cond_prestige_transmuter(cond, kind, ctx):
-    return bool(getattr(s, "PRESTIGE_TRANSMUTER", False)), False
+    from features.policy import strategy
+    return "transmuter" in strategy.current().buy.before_prestige, False
 
 
 @condition("pets_mode")
@@ -2783,19 +2788,27 @@ def _auto_file():
     return Path(temp) / "workflow_auto.json" if temp else None
 
 
-def _saved_auto() -> dict:
-    """Per-workflow Auto toggles set on the dashboard, {slug: bool}; they
-    survive a bot restart (2026-12-04: a restart switched auto_prestige back
-    on from its default and prestiged the owner's deep run)."""
+def saved_auto_raw() -> dict:
+    """The raw JSON of temp/workflow_auto.json ({} when missing or unreadable)."""
     path = _auto_file()
     if path is None:
         return {}
     try:
         import json
         data = json.loads(path.read_text())
-        return {k: bool(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _saved_auto() -> dict:
+    """Per-workflow Auto toggles set on the dashboard, {slug: bool}; they
+    survive a bot restart (2026-12-04: a restart switched auto_prestige back
+    on from its default and prestiged the owner's deep run)."""
+    return {k: bool(v) for k, v in saved_auto_raw().items()}
+
+
+_auto_file_lock = threading.Lock()   # temp/workflow_auto.json read-modify-write (bot thread and Flask)
 
 
 def _save_auto(slug: str, enabled: bool):
@@ -2805,12 +2818,13 @@ def _save_auto(slug: str, enabled: bool):
     try:
         import json
         import os
-        data = _saved_auto()
-        data[slug] = bool(enabled)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-        os.replace(tmp, path)
+        with _auto_file_lock:
+            data = _saved_auto()
+            data[slug] = bool(enabled)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+            os.replace(tmp, path)
     except OSError as exc:
         _log(f"[WORKFLOWS] could not save the Auto toggle of {slug}: {exc}")
 
@@ -2821,6 +2835,19 @@ def _new_runtime_entry(wf, slug=None):
         enabled = _saved_auto().get(slug, enabled)
     return {"enabled": enabled, "next_due_ts": 0.0,
             "last_run_ts": 0.0, "run_count": 0, "last_status": ""}
+
+
+def _wf_auto_enabled(slug, rt):
+    """Whether a workflow may auto-run. The strategy owns the six policy
+    switches from phase 2 (fail closed); every other workflow reads its
+    runtime Auto switch."""
+    from features.policy import strategy
+    if slug in strategy.POLICY_SWITCHES:
+        try:
+            return strategy.policy_switch_enabled(slug)
+        except Exception:
+            return False
+    return bool(rt.get("enabled", False))
 
 
 @_with_state_lock
@@ -2834,7 +2861,7 @@ def _eligible_workflows():
             continue
         _ensure_runtime_entry(slug, wf)
         rt = state.workflows[slug]
-        if not rt["enabled"]:
+        if not _wf_auto_enabled(slug, rt):
             continue
         out.append((slug, wf, rt))
     return out
@@ -3310,7 +3337,7 @@ def toggle_master() -> bool:
         for slug, wf in cfg_wf.WORKFLOWS.items():
             if isinstance(wf, dict):
                 _ensure_runtime_entry(slug, wf)
-                if state.workflows[slug]["enabled"]:
+                if _wf_auto_enabled(slug, state.workflows[slug]):
                     state.workflows[slug]["next_due_ts"] = _next_due(wf)
         _wake_evt.set()
     else:
@@ -3347,9 +3374,23 @@ def retry_waiting_now():
     _wake_evt.set()
 
 
-@_with_state_lock
 def toggle_wf(slug: str) -> bool:
-    """Per-WF auto toggle."""
+    """Per-WF auto toggle. The six policy workflows are strategy controls from
+    phase 2: the strategy writes the field, mirrors it into the runtime entry
+    and temp/workflow_auto.json, and returns the new state."""
+    from features.policy import strategy
+    if slug in strategy.POLICY_SWITCHES:
+        try:
+            return strategy.toggle_policy_switch(slug)
+        except Exception as exc:
+            _log(f"[WORKFLOWS] '{slug}' Auto switch failed: {type(exc).__name__}: {exc}")
+            return False
+    return _toggle_wf_runtime(slug)
+
+
+@_with_state_lock
+def _toggle_wf_runtime(slug: str) -> bool:
+    """The plain Auto toggle of a workflow that serves no strategy goal."""
     wf = cfg_wf.WORKFLOWS.get(slug)
     if not wf:
         return False
@@ -3366,6 +3407,36 @@ def toggle_wf(slug: str) -> bool:
     _save_auto(slug, rt["enabled"])
     _log(f"[WORKFLOWS] '{slug}' Auto {'on' if rt['enabled'] else 'off'} (dashboard)")
     return rt["enabled"]
+
+
+def apply_policy_switch(slug: str, enabled: bool, log: bool = True) -> bool:
+    """Mirror one strategy-owned Auto switch into the runtime entry and
+    temp/workflow_auto.json (features/policy/strategy.py). Idempotent: a start
+    or a preset change writes only what differs. The file write stays outside
+    the state lock."""
+    enabled = bool(enabled)
+    wf = cfg_wf.WORKFLOWS.get(slug)
+    if not wf:
+        return enabled
+    saved = _saved_auto().get(slug)
+    if saved is not enabled:
+        _save_auto(slug, enabled)
+    with state.workflows_lock:
+        _ensure_runtime_entry(slug, wf)
+        rt = state.workflows[slug]
+        changed = bool(rt.get("enabled", False)) != enabled
+        rt["enabled"] = enabled
+        if enabled:
+            if changed or not rt.get("next_due_ts"):
+                rt["next_due_ts"] = _next_due(wf)
+            _wake_evt.set()
+        else:
+            rt["next_due_ts"] = 0.0
+            state.workflows_waiting.pop(slug, None)
+            getattr(state, "workflows_waiting_since", {}).pop(slug, None)
+    if changed and log:
+        _log(f"[WORKFLOWS] '{slug}' Auto {'on' if enabled else 'off'} (strategy)")
+    return enabled
 
 
 @_with_state_lock
