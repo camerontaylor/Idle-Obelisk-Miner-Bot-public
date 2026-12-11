@@ -63,7 +63,8 @@ Local, unversioned changes (`config/user_workflows.json`,
     target_upgrade x CRAFT_BUY_UPGRADES against private copies of the old
     helpers, record shape, journal field) and prestige safety cases 8-9
     with `tests/data/strategy/live_2026-12-11.json`.
-- Commit: `ebb4018` (code and tests), plus the documentation commit.
+- Commit: `ebb4018` (adapter, call sites and tests), `c2a488f` (docs) and
+  one tidy commit.
 - Verified: `test_prestige_safety` (14), `test_strategy_adapter` (3),
   `test_autoplay` (150), `test_econ` (38), `test_veinmorph` (50),
   `test_arbiter` (15), `test_targets` (51), `test_drone_pause` (28),

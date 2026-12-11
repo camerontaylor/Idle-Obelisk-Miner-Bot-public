@@ -15,8 +15,9 @@ while building the record reads as a never-prestige strategy.
 
 Field names follow the design where they exist. Fields added beyond its
 sketch because a phase 1 call site needs them: `Prestige.source`,
-`Exp.rule`, `Exp.floor_estimate_ok`, `Exp.first`, `Chain.always_running`,
-`Buy.buy_all_unlimited` and `Buy.craft_buy_before_prestige`.
+`Prestige.mode_level`, `Exp.rule`, `Exp.floor_estimate_ok`, `Exp.first`,
+`Chain.always_running`, `Buy.buy_all_unlimited` and
+`Buy.craft_buy_before_prestige`.
 """
 from dataclasses import dataclass, fields, is_dataclass
 
@@ -129,7 +130,7 @@ def _workflow_enabled(workflows, name):
     return entry.get("enabled") is True
 
 
-def floor_mode(workflows=None):
+def floor_mode():
     value = _str_setting("FLOOR_PRIORITY", DEFAULT_FLOOR_MODE)
     return value if value in FLOOR_MODE_CHOICES else DEFAULT_FLOOR_MODE
 
@@ -192,7 +193,7 @@ def _name(mode, prestige_rule, workflows):
 def _build():
     import config.app_state as state
     workflows = getattr(state, "workflows", None) or {}
-    mode = floor_mode(workflows)
+    mode = floor_mode()
     rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode)
     activities = set()
     if _workflow_enabled(workflows, "target_upgrade"):
