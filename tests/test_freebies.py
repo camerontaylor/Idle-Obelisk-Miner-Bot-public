@@ -260,6 +260,22 @@ class FreebieCutRowAndGaugeTests(unittest.TestCase):
         for call in self.feature.scroll_down.call_args_list:
             self.assertGreaterEqual(call.kwargs["area"][1], 160)
 
+    def test_scrolls_stay_in_the_left_margin_strip(self):
+        """2026-12-11 23:20: the scrolls ran down x=740 (the Store's price-button
+        column) and one opened a real-money Google Play purchase. Every scroll
+        (to the top and the slow search) must stay in x 5-25."""
+        self.packs([None, None, None, None, None, None])     # row never found: every scroll runs
+        self.feature.scroll_up.return_value = True
+        self.feature.scroll_down.return_value = True
+        with patch.object(self.feature, "_cycle_wait", return_value=True), \
+                patch.object(self.feature, "_cycle_active", return_value=True):
+            self.feature._find_pack(self.feature._fresh_screen(), 0)
+        calls = self.feature.scroll_down.call_args_list + self.feature.scroll_up.call_args_list
+        self.assertTrue(calls)
+        for call in calls:
+            x1, _y1, x2, _y2 = call.kwargs["area"]
+            self.assertTrue(0 <= x1 <= x2 <= 30, call.kwargs["area"])
+
     def test_one_tap_draining_the_bank_counts_every_pack(self):
         """Live 2026-12-05 09:00: one tap, Banked 13/13 -> 0/13."""
         self.packs([13, 0])

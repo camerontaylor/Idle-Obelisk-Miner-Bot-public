@@ -109,6 +109,27 @@ Local, unversioned changes (`config/user_workflows.json`,
   `[STRATEGY] migration:` / `[STRATEGY] deep: prestige never` lines and
   that `temp/workflow_auto.json` kept the old switches mirrored.
 
+### Freebies: scrolls only in the left margin (a scroll opened a real-money purchase)
+
+- Incident 23:20: Freebies did not find the Freebie Pack row (the Store
+  reopened at the paid bundles) and scrolled 6x fast + 4x slow at x=740, the
+  price-button column of the 40.99 bundles. A Google Play purchase flow opened
+  and failed ("Error. Something went wrong on our end."); the billing dialog
+  hid the game, so every feature skipped "game not running" for 35 min.
+  Found by the transmute-hold session; the automator dismissed "Got it",
+  closed the Store and the Offline Gains window at 23:55 (bot paused), and
+  switched Freebies off at runtime. Owner to check the Google Play order
+  history (no charge expected: the flow errored).
+- Fix: every Freebies scroll (to the top and the slow search) uses the left
+  margin strip x 5-25 (`freebies.SCROLL_STRIP_X`, not a setting). Tested live
+  23:58 with the bot paused: a swipe at x=15 scrolls the Store (paid bundles
+  -> Freebie Pack row) and touches no button.
+- Verified: new test_freebies case (every scroll area inside x 0-30);
+  test_freebies, test_action_results, test_gem_statistics, test_ui_nav,
+  test_tapper, test_config_safety pass.
+- Open: the failed cycle left the Store open ("close button NOT found"); a
+  foreign window (billing) is still only seen as "game not running".
+
 ### Transmute hold experiment (`TRANSMUTE_HOLD`)
 
 - Owner: fire the Transmuter in slow fire mode while Bomb of Plenty runs on
@@ -642,7 +663,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   so recall there is untested. A false track could also absorb a real target
   within TRACK_MATCH_PX (`star_stream._track` matches any kind); with the
   false hits gone this no longer matters in practice.
-||||||| parent of 0af586d (3x Experience buff: Exp Bomb on auto-fire; hold a due prestige for buffs and a half-full XP bar)
 
 ### Elixir 3x Experience buff template (cut from a live frame)
 
