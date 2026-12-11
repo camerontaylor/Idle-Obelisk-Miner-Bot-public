@@ -637,4 +637,4 @@ first.
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
-| 0 | | | | |
+| 0 | `arch/p0-prestige-safety` (PR pending) | | | Tasks 1-8 and safety cases 1-7; waiting for review. |

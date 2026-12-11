@@ -57,11 +57,13 @@ These instructions apply to the entire project and our ongoing collaboration.
 
   ```text
   tools/run_tests.sh tests.test_x   # on saturn (bot + emulator on the same Mac): low priority, OpenCV on <= 7 threads;
-                                    # prefer named test files, no arguments = full suite
-  python -B -m unittest discover -s tests -v
+                                    # prefer named test files, no arguments = full suite; exports OBELISK_NO_DEVICE=1
+  OBELISK_NO_DEVICE=1 python -B -m unittest discover -s tests -v
   node --test tests/test_dashboard_connection.cjs tests/test_dashboard_editors.cjs tests/test_dashboard_gem_stats.cjs
   node --test tests/*.cjs   # all JavaScript tests, including dashboard status and notices
   ```
+
+- Every Python test command sets `OBELISK_NO_DEVICE=1` (`tools/run_tests.sh` exports it): `core/adb_helper.adb()` then raises before a subprocess starts, so a test that reaches a real ADB call fails instead of tapping a device.
 
 - Select checks according to the change scope. For documentation-only changes, content, link, and change review are sufficient. The Windows test configuration is in `.github/workflows/tests.yml`.
 - Workflow edits in `config/user_workflows.json`: back up first, validate with `config.config_workflows.load_workflow_definitions()` and dry-run them through the workflow engine with mocked screens (method in `docs/DEVELOPMENT_NOTES.md`) before `reload_cfg`.

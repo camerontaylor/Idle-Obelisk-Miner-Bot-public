@@ -720,6 +720,18 @@ rationale is not documented:
   cached `game_scr` (no lock); only if it is dark red (off) it takes the action
   lock, confirms on a fresh frame, taps it and verifies green. Skipped during a
   Smart Craft floor trip, while paused, and when the button is not visible.
+- Prestige interlock (`features/prestige_gate.py`, phase 0 of the redesign):
+  `prestige_allowed()` allows the `prestige` workflow only while the
+  `auto_prestige` runtime entry exists and its `enabled` is `True`; a missing
+  entry or key means never. `_run_workflow` and `_step_call_workflow` refuse
+  the `prestige` slug (manual "Run now" included), `_step_click_template`
+  refuses before either prestige tap, `queue_run("auto_prestige")` is
+  refused and `prestige_level_detect` returns nothing; each refusal logs
+  `[PRESTIGE] refused: ...`. A missing `auto_prestige` entry also reads as off
+  in `floors.deep_run()` and the workflow beliefs. Tests:
+  `tests/test_prestige_safety.py`; rules in
+  [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
+  section 2.
 - Workflow step `defer` (`seconds`): the next automatic run of the top-level
   workflow (also when reached inside a called helper) is not before now +
   seconds; the current run continues. Used to back off when a check cannot
