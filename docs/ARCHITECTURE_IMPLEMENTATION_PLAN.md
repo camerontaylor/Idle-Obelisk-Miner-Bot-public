@@ -149,8 +149,8 @@ workflow's `enabled_default: True` read it as on.
    `None` unless `prestige_allowed()`. Only `auto_prestige` changes here:
    the other triggered workflows that run while their Auto is off
    (`floor_manager` from the buff watchers, `grainbow_fire` from the stars
-   worker during a manual drone pause) keep today's behaviour; phase 2
-   decides them, when the strategy owns those switches.
+   worker while a drone pause mode is set) keep today's behaviour; the
+   owner decided both on 2026-12-12 (phase 2, item 5).
 4. **Missing means never.** Every place that derives "this run prestiges"
    treats a missing, unreadable or unknown value as *never*. This holds for
    the phase 1 adapter, the phase 2 migration and the phase 5 policy.
@@ -378,7 +378,7 @@ strategy) instead of several.
    rationale comment per preset. Every preset has a full `Prestige`
    record; only `prestige`, `pets` and `happybot` have a rule other than
    `never`. `challenge` is not built (design: reconstructed, "extends
-   any"); list it as open in the PR. Until phase 4 each preset also
+   any"); deferred by the owner 2026-12-12, not built. Until phase 4 each preset also
    carries the transitional `floor_mode` (`deep`: `veinmorph`; `farm`:
    `stars`; `leveling`: `leveling`; prestige presets: as today's setting).
 2. Storage: section `strategy` in `user_settings.json`:
@@ -419,10 +419,20 @@ strategy) instead of several.
    selecting `prestige`, `pets` or `happybot` as `active` prestiges at that
    preset's level (DEVELOPMENT_NOTES, "Strategy store"). Triggered runs (the rest of inv. 5.7): a
    trigger for a workflow that serves a strategy field runs only when the
-   strategy enables it. The two cases that run today with the switch off
-   (`floor_manager` from the buff watchers, `grainbow_fire` during a
-   manual drone pause) go to the owner as a question in the PR before
-   they change.
+   strategy enables it. Owner decisions 2026-12-12 on the two cases that
+   run today with the switch off:
+   - `floor_manager`: the buff watchers keep triggering it whatever the
+     switch says; the strategy decides the response (which floor, whether
+     to park, when to leave), not whether the trigger fires.
+   - `grainbow_fire`: fires when the Grainbow auto-pause is detected, that
+     is the drone-pause mode button (`drone_pause.MODES` golden / rainbow /
+     grainbow, about (493,1073)) is set and a rainbow floor is paused.
+     The rightmost drone pause button (`drone_pause.TOGGLES["right"]`,
+     "all drones paused", about (681,1073)) never triggers anything: no
+     workflow, watcher or strategy decision may read it as a trigger.
+     Today's trigger (`star_catcher.grainbow_detect`, `star_stream`)
+     already reads only the mode button.
+   - The `challenge` preset is deferred.
 6. Dashboard: a Strategy selector and a Run settings card generated from
    the active preset's fields, each with "changed from preset" and reset
    (design section 5). Phone first (owner preference). Changing strategy
