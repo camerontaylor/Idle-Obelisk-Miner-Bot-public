@@ -131,7 +131,9 @@ Local, unversioned changes (`config/user_workflows.json`,
       the active preset changed: `strategy.StalePreset` answers 409 with
       `stale: true`, changes nothing, and the card reloads itself and asks
       the owner to repeat the edit.
-    - The file cannot start a prestige. `config/strategies.py` gained the
+    - A stored rule cannot start a prestige, though the marker can (a hand
+      edit is the owner's own file; see the honest wording in
+      PROJECT_CONTEXT). `config/strategies.py` gained the
       internal marker field `prestige.armed_by_owner` (bool, accepted from
       a hand-edited file); a stored `prestige.rule` other than `never` is
       dropped on load with a warning (`... needs the Auto-Prestige
@@ -210,6 +212,60 @@ Local, unversioned changes (`config/user_workflows.json`,
       prestige preset with `at_level` 160 keeps `mode_level` 0 and the
       `prestige_level` watcher stays silent there. No code change; a test
       pins it against `legacy_snapshot()`.
+  - Review follow-up 4 (2026-12-11, CodeRabbit full diff of the follow-up 3
+    head; Muse passed):
+    - Fail-closed load (CR F6/F7): a non-object `overrides` map, or a
+      non-object entry for the active preset, reads as prestige `never`
+      instead of the preset's own rule, and an unknown `active` falls back to
+      `deep` with deep's arming marker dropped, so an unknown name cannot
+      inherit an arming nobody gave. `_record()` applies the same rules, and
+      the normalized section keeps `prestige.rule: never`.
+    - The card and the bot agree when the store is unavailable (CR F8):
+      `payload()` adds `store_unavailable`, `_store_section()` shows the
+      conservative `Strategy()` record (prestige never, no activities,
+      contracts off, upgrades on) that `current()` runs on, and the card
+      renders a "strategy store unavailable" note. The deep preset's
+      defaults are never shown in that state, because they would turn Deep
+      Delve back on.
+    - A failed start no longer rewrites the saved switches (CR F9):
+      `sync_policy_switches(record, persist=False)` updates the runtime
+      entries only, so `temp/workflow_auto.json` keeps what it had.
+    - A confirmation is bound to the candidate the owner was shown (CR F4):
+      the 409 carries `{preset, rule, at_level}`, the card repeats the
+      request with `confirm: true` and `expect`, and `_commit` recomputes the
+      candidate under its lock. A changed candidate answers 409 again and
+      writes nothing; the card reloads and says so instead of retrying. The
+      Auto-Prestige switch still commits with `confirm=True` alone, because
+      the switch click is the arming.
+    - A mirror failure no longer reports the change as failed (CR F10):
+      `_commit` logs `[STRATEGY] could not mirror the policy switches: ...`
+      and returns the committed payload, and `toggle_wf` answers with
+      `policy_switch_state()` when the store call raised.
+    - `prestige.mode_level` is its own field (CR F2): the presets carry it
+      (0 for prestige/farm/leveling, 160 pets, 135 Happy-Bot), `_record()`
+      reads it and zeroes it outside pets/Happy-Bot, the migration writes it
+      from the old floor-mode level key, and `prestige.at_level` stays the
+      effective level. A legacy `PETS_PRESTIGE_LEVEL` 0 with a target of 160
+      migrates to `at_level` 160 and `mode_level` 0: the level rule fires and
+      the pets watcher stays silent, as in phase 1.
+    - A legacy level of 0 is a real value (CR F15): the migration writes it
+      as an explicit override when it differs from the preset, instead of
+      reading as absent. Unreadable values still seed nothing.
+    - `normalize_user_settings()` normalizes `strategy` on its own (CR F5):
+      `"strategy": null` or a broken value warns and reads as deep with
+      never, and the other sections (an ADB override, for example) still
+      load instead of failing the whole file.
+    - Both strategy POST handlers reject a non-object JSON body with 400 (CR
+      F14); before, `[]` reached `body.get(...)`.
+    - Dashboard (CR F12/F13): a mutation response does not replace a control
+      the owner is typing into (the accepted payload renders once editing
+      ends, on `focusout`), and a generation counter discards a
+      `GET /api/strategy` that began before a completed mutation.
+    - Docs state how a prestige can actually start (CR F1/F3/F11): a hand-
+      edited file can arm through `prestige.armed_by_owner` or by selecting a
+      prestiging preset, only a raw non-never `prestige.rule` is rejected,
+      the dashboard confirmation covers dashboard changes only, and the
+      Auto-Prestige switch is `confirm=True` itself.
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,
