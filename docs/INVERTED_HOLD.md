@@ -86,10 +86,35 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 2500 | time between hand fires (the sweep variable) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 100-3000 | 1300 | length of one hand press (see 2, open question 1) |
 
-`TRANSMUTE_HOLD_MIN_FLOOR` applies to every mode. All keys go in the
-registry (floors section), `LIVE_KEYS` (read at call time), the WebUI form,
-and in the strategy record as a tuning field once phase 2 owns the settings.
-The two modes are exclusive by construction: one setting, one worker.
+### Which mode on which floor: bands (coordinator 2026-12-12)
+
+`long` is for deep floors (owner: `TRANSMUTE_HOLD_MIN_FLOOR` 60, few bars
+below), `inverted` for low floors (owner: floor 2, "seems like we will be
+there a lot for ores"). One shared minimum floor cannot serve both, so the
+floor picks the mode from a band list, data rather than a second switch:
+
+| Setting | Values | Default | Meaning |
+|---|---|---|---|
+| `TRANSMUTE_HOLD_BANDS` | `from:mode,...`, e.g. `60:long,1:inverted` | migrated (below) | per read floor, the band with the highest from-floor <= floor wins; below every band: off |
+
+- `TRANSMUTE_HOLD` stays the master switch: `off` turns every band off.
+  Otherwise the band for the read floor gives the mode; with no bands set,
+  `TRANSMUTE_HOLD` applies from `TRANSMUTE_HOLD_MIN_FLOOR` (legacy).
+- Migration: `TRANSMUTE_HOLD_MIN_FLOOR` becomes a deprecated alias.
+  `TRANSMUTE_HOLD=long` + `MIN_FLOOR` 60 (live) == `60:long`, so the owner's
+  current behaviour survives unchanged; adding `1:inverted` later enables the
+  low floors.
+- Validation: modes from the `TRANSMUTE_HOLD` choices (not `off`),
+  from-floors 1-999 and unique; registry `floors` section, `LIVE_KEYS`, a
+  WebUI text field; later a strategy tuning field.
+- The bands are rows of the bomb table's `_transmute_hold`: the table reads
+  the band for the exact floor; a guessed floor keeps what is applied
+  (guard 1), as everywhere else.
+
+All keys go in the registry (floors section), `LIVE_KEYS` (read at call
+time), the WebUI form, and in the strategy record as tuning fields once
+phase 2 owns the settings. The modes are exclusive by construction: one
+band per floor, one worker.
 
 ## 5. Place in the bomb decision
 
@@ -129,7 +154,7 @@ value rows, off; then `_transmute_hold`, then guards.
 
 Same safety rules as `long` (`features/transmute_hold.py`):
 
-- gates: mode on, floor known and >= `TRANSMUTE_HOLD_MIN_FLOOR`, not paused,
+- gates: the band for the read floor is `inverted`, not paused,
   action lock free, no workflow waiting, no rainbow, the Transmuter shown on
   auto-fire with Stop, the hand bomb stocked;
 - setup (action lock, non-blocking, at most every 20 s): open the panel,
@@ -160,9 +185,16 @@ Same safety rules as `long` (`features/transmute_hold.py`):
 
 ## 8. Trial plan (after the Jungle vein upgrade, owner go)
 
+Main floor: **2** (owner 2026-12-12: "This is intended for low floors. Say
+2 (seems like we will be there a lot for ores). Afterwards we can also
+briefly trial against 65 to compare to previous."). Baselines and the
+interval sweep run on floor 2; a short comparison follows on 65 against the
+earlier long / Transmuter results.
+
 Driver: `~/scratch/th-trial/driver.py` pattern (25 engaged min or 38 wall
-min per point). Floor 65 needs `DEEP_HOLD_FLOOR` 65 (0 since 2026-12-12):
-the driver sets it at the start and at the end restores `DEEP_HOLD_FLOOR` 0,
+min per point). The trial floor is held with `DEEP_HOLD_FLOOR` (2, then 65;
+0 since 2026-12-12): the driver sets it and the bands (`1:inverted` for the
+floor 2 runs) at the start, and at the end restores `DEEP_HOLD_FLOOR` 0,
 `FLOOR_PRIORITY` delve_stars, `STAR_PREFER_ZONE` valley+stone and the
 `TRANSMUTE_HOLD*` keys to what they were (read them first, restore those
 values). Force as in the long trial if the policy rarely picks a resource
@@ -170,11 +202,18 @@ bomb there.
 
 | Run | Mode | Hand bomb | Interval (ms) | Floor | Drones |
 |---|---|---|---|---|---|
-| baseline 1 | long | - | - | 65 | running |
-| baseline 2 | off (Transmuter on auto only) | - | - | 65 | running |
-| 1 | inverted | plenty | 1250* (continuous) | 65 | running |
-| 2-4 | inverted | plenty | 2500, 3750, 5000 | 65 | running |
-| 5-6 | inverted | veinmorph | best two from 2-4 | a star floor with veins, <= `STAR_MAX_FLOOR` (60) | paused if <= 54 |
+| baseline 1 | off (Transmuter on auto only) | - | - | 2 | paused |
+| baseline 2 | off (Plenty on auto only) | - | - | 2 | paused |
+| baseline 3 | long | - | - | 2 | paused |
+| 1 | inverted | plenty | 1250* (continuous) | 2 | paused |
+| 2-4 | inverted | plenty | 2500, 3750, 5000 | 2 | paused |
+| 5 | inverted | plenty | best of 1-4 | 65 | running |
+| compare | long, Transmuter only | - | - | 65 | earlier results (2026-12-11/12) |
+
+Floor 2 is in the Grainbow range (`BOMB_GRAINBOW_MAX_FLOOR`): Grainbow
+hunting must be off for the trial, or the hold stands down (its exception).
+Veinmorpher runs (a star floor with veins) are left out until question A is
+answered.
 
 \* 1250 ms with the default 1300 ms press means back-to-back presses, so the
 hand bomb is in effect held continuously (the mirror image of `long`). That
@@ -182,9 +221,16 @@ is on purpose as the upper end; a 1250 ms point with a short press (300 ms)
 can be added once open question 1 is answered.
 
 Drones: with `DRONE_PAUSE_BELOW_FLOOR` 55 (live since 2026-12-12) the drones
-run on 65 but are paused on a veinmorph trial floor at or below 54. Drones
-interfere with the auto bomber, so record the drone state with each run and
-compare floor 65 runs only with each other.
+are paused on floor 2 and run on 65. Drones interfere with the auto bomber,
+so compare floor 2 runs only with each other and floor 65 runs only with
+each other.
+
+Instant floors (open question 5) are central on floor 2: it probably clears
+within one tick, so a hand press may land on rocks that are already gone, and
+the clear pace rather than the marks may decide. Measure it per run: rock
+sets cleared per minute. The panel's bursts/min is the proxy available now;
+if it is too coarse on floor 2, a small watcher counting full-field changes
+on the star stream frames comes first (read only, no lock).
 
 Compare bars, ores and veins rise/min and bursts/min per run; the cost in
 charges from the summary. A point wins if it keeps Transmuter-level bars
@@ -196,5 +242,4 @@ bomb, at a clear pace close to plain auto-fire.
 A. Should Veinmorpher picks also become Transmuter auto + hand Veinmorpher?
    Default until answered (coordinator): no; that would be a strategy
    bomb-order row, not a hold option (5).
-B. Which floors for the trial besides 65 (the instant-floor note: +500 %
-   health and ultra-crit floors may behave differently)?
+B. Answered 2026-12-12: floor 2 first, then a short comparison on 65.
