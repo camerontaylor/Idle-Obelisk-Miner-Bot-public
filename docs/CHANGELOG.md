@@ -35,8 +35,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   saved `floor_mode` override is persisted as the matching activity
   overrides in the strategy store.
 - `arbiter.decide` runs the claims next to the table and journals `claim`,
-  `claims` and `claim_error`; `_finish` also records `legacy_owner` and
-  `target_prestige_hold`. Nothing actuates from a claim and the arbiter's own
+  `claims` and `claim_error`; `_finish` also records `legacy_owner`,
+  `target_prestige_hold` and the `claim_memory` the decision used (so a
+  remembered contract hold replays exactly). Nothing actuates from a claim and the arbiter's own
   decision is unchanged. `tools/strategy_replay.py` recomputes the claim and
   reports claim vs legacy owner and recompute agreement.
 - No behaviour change, no new setting, no ADB. The branch merges
