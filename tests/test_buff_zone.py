@@ -183,6 +183,34 @@ class FastBuffEndTests(unittest.TestCase):
 REAL_SUPER_STAR_BUFF = floors.super_star_buff
 
 
+class SuperStarTemplateTests(unittest.TestCase):
+    """images/workflows/hud/super_star_buff_tpl.png, cut 2026-12-11 15:4x from a
+    live frame (floor 9, 0:49 left). Matches 1.00 on saved stream frames with
+    the buff and <= 0.58 on 480 others (temp/catch_debug, temp/buffzone)."""
+    HUD = Path(__file__).parent / "data" / "hud"
+
+    def gray(self, name):
+        img = cv2.imread(str(self.HUD / name), cv2.IMREAD_GRAYSCALE)
+        self.assertIsNotNone(img, name)
+        return img
+
+    def setUp(self):
+        floors._super_tpl.update({"ts": 0.0, "exists": False, "warned": False})
+
+    def test_template_exists(self):
+        self.assertTrue(floors.super_star_template_exists())
+
+    def test_super_star_frames(self):
+        for name in ("super_star_buff_floor9.png", "super_star_with_telescope_and_autocatch.png"):
+            g = self.gray(name)
+            self.assertTrue(floors.super_star_buff(g), name)
+            self.assertTrue(floors.star_buff(g), name)
+
+    def test_frames_without_it(self):
+        for name in ("star_gen_buff_active.png", "no_star_gen_buff.png", "bomb_recharge_buff_active.png"):
+            self.assertFalse(floors.super_star_buff(self.gray(name)), name)
+
+
 class SuperStarBuffTests(unittest.TestCase):
     """Owner 2026-12-11: the 3x Super Star buff counts as the star buff: either
     icon is "on", both absent is "off" (with the usual debounce)."""

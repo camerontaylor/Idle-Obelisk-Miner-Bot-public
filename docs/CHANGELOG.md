@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### 3x Super Star buff template cut (detection live)
+
+- Owner screenshot request ~15:45 showed the 3x Super Star buff (blue stars,
+  "3x", 0:49) in the buff column. Cut `images/workflows/hud/super_star_buff_tpl.png`
+  (29x29, x 14-43, y 614-643) from it. Scores: 1.00 on six saved stream
+  frames with the buff, 0.91 on two more (dark floors), <= 0.58 on 480
+  frames without it; distinct from the telescope 2x and the Auto-catch star.
+  `star_buff()` now counts either buff, so the super star buff starts a park
+  like the telescope (code from 8c99074).
+- Fixtures `tests/data/hud/super_star_buff_floor9.png`,
+  `super_star_with_telescope_and_autocatch.png`; test_buff_zone
+  `SuperStarTemplateTests`. test_buff_zone, test_autoplay, test_star_catcher,
+  test_watchers, test_star_stream pass.
+
 ### Happybot: Exp during a star-buff park (run review 15:01)
 
 - Run 15:01: 37 level-ups at 100+ in 17.5 min = 2.11 per minute; level 130
