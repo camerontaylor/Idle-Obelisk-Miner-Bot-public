@@ -25,7 +25,7 @@ import config.settings as s
 
 # The settings.FLOOR_PRIORITY choices (features/floors.FLOOR_PRIORITY_MODES).
 # Unknown values read as "contracts", like the old floors.floor_priority().
-FLOOR_MODE_CHOICES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
+FLOOR_MODE_CHOICES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot", "delve_stars")
 DEFAULT_FLOOR_MODE = "contracts"
 
 # The activity names of the design (section 5) that phase 1 can derive.

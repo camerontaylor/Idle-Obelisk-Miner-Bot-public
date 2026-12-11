@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Floor mode delve_stars; floor 65 hold ended; Jungle target back on
+
+- Owner ~05:00, after reading Triple Contract Chance in game (12/20; level 13
+  costs 2.27e9 Rafflenium Bars + 685e9 gold, levels 13-20 ~7.4e10 bars, ~35-53 h
+  on floor 65): "Consider that level sufficient. Finished on that floor. Turn on
+  contracts deep dive. When that isn't active set star chasing on (which
+  implicitly does the next target vein collection)."
+- New FLOOR_PRIORITY choice `delve_stars` (`floors.active_priority`):
+  "contracts" (Deep Delve contract jumps, star floor only with the buff) while
+  `delve_on()` (workflow Contracts: Deep Delve on and Plenty / the Transmuter
+  in excess, hysteresis down to excess - range), else "stars" (follow star
+  floors; STAR_PREFER_ZONE auto prefers the zone a waiting target is short of).
+- `Unlock Jungle Zone Veins` target step enabled again (Valley veins).
+- Local: DEEP_HOLD_FLOOR 65 -> 0, FLOOR_PRIORITY veinmorph -> delve_stars,
+  STAR_PREFER_ZONE deepest -> auto, workflow contracts_delve on.
+- Tests: test_veinmorph DelveStarsPriorityTest, test_targets (Jungle step on;
+  restore test now uses the disabled Platinize step); test_strategy_adapter,
+  test_registry, test_settings_patch_api, test_config_safety,
+  test_prestige_safety, test_autoplay, test_workflow_engine; node 59/59.
+- Not verified live yet: the first delve/stars flip.
+
 ### Hardening: windows left over the game, Freebies never leaves the Store open
 
 - Owner: "add hardening" after the 2026-12-11 23:20 stall (a Play billing
