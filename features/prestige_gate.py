@@ -21,9 +21,12 @@ PRESTIGE = "prestige"
 def prestige_allowed():
     """(allowed: bool, why: str) - phase 0: only while auto_prestige is on.
 
-    Pure apart from reading `state.workflows`. Never raises.
+    Pure apart from reading `state.workflows`. Never raises. The state module
+    is resolved per call so tests that replace `config.app_state` see their
+    replacement (and the gate never keeps a stub bound at import time).
     """
     try:
+        import config.app_state as state
         workflows = getattr(state, "workflows", None) or {}
         entry = workflows.get(AUTO_PRESTIGE) if hasattr(workflows, "get") else None
         if not isinstance(entry, dict):
