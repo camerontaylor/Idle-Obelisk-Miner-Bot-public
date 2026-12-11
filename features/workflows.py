@@ -3389,7 +3389,13 @@ def toggle_wf(slug: str) -> bool:
             return strategy.toggle_policy_switch(slug)
         except Exception as exc:
             _log(f"[WORKFLOWS] '{slug}' Auto switch failed: {type(exc).__name__}: {exc}")
-            return False
+            # The store may be committed already (a mirror failure no longer
+            # raises): report the committed state, not a blanket False
+            # (review follow-up 4, CR F10).
+            try:
+                return bool(strategy.policy_switch_state().get(slug))
+            except Exception:
+                return False
     return _toggle_wf_runtime(slug)
 
 
@@ -3414,18 +3420,23 @@ def _toggle_wf_runtime(slug: str) -> bool:
     return rt["enabled"]
 
 
-def apply_policy_switch(slug: str, enabled: bool, log: bool = True) -> bool:
+def apply_policy_switch(slug: str, enabled: bool, log: bool = True,
+                        persist: bool = True) -> bool:
     """Mirror one strategy-owned Auto switch into the runtime entry and
     temp/workflow_auto.json (features/policy/strategy.py). Idempotent: a start
     or a preset change writes only what differs. The file write stays outside
-    the state lock."""
+    the state lock.
+
+    `persist=False` updates the runtime entry only: the no-store fallback must
+    not rewrite the saved switches (review follow-up 4, CR F9)."""
     enabled = bool(enabled)
     wf = cfg_wf.WORKFLOWS.get(slug)
     if not wf:
         return enabled
-    saved = _saved_auto().get(slug)
-    if saved is not enabled:
-        _save_auto(slug, enabled)
+    if persist:
+        saved = _saved_auto().get(slug)
+        if saved is not enabled:
+            _save_auto(slug, enabled)
     with state.workflows_lock:
         _ensure_runtime_entry(slug, wf)
         rt = state.workflows[slug]

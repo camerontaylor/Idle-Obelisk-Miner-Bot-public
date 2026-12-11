@@ -8,6 +8,8 @@
    ============================================================ */
 const STRAT_REFRESH_MS = 30000;
 let stratData = null;
+let stratGen = 0;          // bumps on every completed mutation (CR F13)
+let stratDeferred = null;  // payload accepted while the owner was editing (CR F12)
 
 function stratField(key){return stratData && stratData.fields.find(f=>f.key===key);}
 function stratBusy(){
@@ -43,7 +45,13 @@ function stratRender(data){
     :`prestiges ${data.prestige.rule==='level'?'at level '+data.prestige.at_level:'by the XP bar'}`;
   const count=data.fields.filter(f=>f.changed).length;
   const source=data.prestige.rule==='never'?'':` Prestige level from ${esc(data.prestige.source)}.`;
-  top.innerHTML=`<div class="run-row">
+  /* The bot runs on the conservative fallback and this card shows that same
+     record (prestige never, no activities), not the deep preset's defaults
+     (review follow-up 4, CR F8). */
+  const unavailable=data.store_unavailable
+    ? '<div class="strat-warn" role="alert">strategy store unavailable: the bot runs on the conservative fallback (no prestige, no activities). Fix config/user_settings.json; a change here writes a new store.</div>'
+    : '';
+  top.innerHTML=unavailable+`<div class="run-row">
       <div class="run-label"><span class="run-name">Strategy</span><span class="run-key">${esc(prestige)}</span></div>
       <div class="run-ctl"><select id="strat-preset" aria-label="Active strategy" onchange="stratSelect(this.value)">${options}</select></div>
       <div class="strat-note">${esc(preset.note||'')} <span class="strat-eff">Floor mode: ${esc(data.floor_mode)}.${source}</span></div>
@@ -86,8 +94,21 @@ function stratMark(key,state){
 }
 
 function stratApply(payload,message){
-  if(payload&&payload.active) stratRender(payload);
+  if(payload&&payload.active){
+    /* Do not replace a control the owner is typing into: keep the accepted
+       payload and render it once editing ends (review follow-up 4, CR F12). */
+    if(stratBusy()) stratDeferred=payload;
+    else stratRender(payload);
+  }
   if(message) showToast(message);
+}
+
+function stratFlush(){
+  if(stratDeferred&&!stratBusy()){
+    const payload=stratDeferred;
+    stratDeferred=null;
+    stratRender(payload);
+  }
 }
 
 function stratSet(key,raw){
@@ -148,15 +169,20 @@ function stratSend(url,body,okText){
     .then(r=>r.json().then(data=>({status:r.status,data})));
   return post({}).then(reply=>{
     if(reply.status===409&&reply.data&&reply.data.needs_confirm){
-      if(!stratAsk(reply.data)){if(stratData) stratRender(stratData); return null;}
-      return post({confirm:true});          // the owner's OK is the confirmation
+      const need=reply.data;
+      if(!stratAsk(need)){if(stratData) stratRender(stratData); return null;}
+      /* The confirmation is bound to what the owner was shown: the server
+         compares this candidate and asks again if it changed meanwhile
+         (review follow-up 4, CR F4). */
+      return post({confirm:true,expect:{preset:need.preset,rule:need.rule,at_level:need.at_level}});
     }
     return reply;
   }).then(reply=>{
     if(!reply) return null;
     if(reply.status===409&&reply.data&&reply.data.needs_confirm){
-      if(stratData) stratRender(stratData);
-      showToast(reply.data.error||'not changed',true);
+      /* The change would now arm something else: nothing was written. */
+      loadStrategy();
+      showToast(reply.data.error||'the change would now arm something else; try again',true);
       return null;
     }
     if(reply.status===409&&reply.data&&reply.data.stale){
@@ -167,6 +193,7 @@ function stratSend(url,body,okText){
       return null;
     }
     if(!reply.data||!reply.data.ok) throw new Error((reply.data&&reply.data.error)||'not saved');
+    stratGen++;                            // a GET started before this is stale
     stratApply(reply.data,okText?okText(reply.data):null);
     if(typeof loadRunSettings==='function') loadRunSettings();
     return reply.data;
@@ -189,11 +216,13 @@ function stratSelect(name){
 
 function loadStrategy(){
   if(stratBusy()) return;
+  const gen=stratGen;
   fetch('/api/strategy',{cache:'no-store'}).then(r=>r.json()).then(data=>{
     if(!data||!Array.isArray(data.fields)) return;
-    /* The owner may have started editing while this was in flight: keep the
-       input and the values on screen (review follow-up 3, CR F3). */
-    if(stratBusy()) return;
+    /* The owner may have started editing while this was in flight, or a
+       mutation may have completed after it began: keep what is on screen
+       (review follow-up 3, CR F3; follow-up 4, CR F13). */
+    if(stratBusy()||gen!==stratGen) return;
     stratRender(data);
   }).catch(()=>{});
 }
@@ -203,5 +232,6 @@ if(typeof document!=='undefined'&&document.addEventListener){
     loadStrategy();
     setInterval(()=>{if(!document.hidden) loadStrategy();},STRAT_REFRESH_MS);
     if(typeof onViewChange==='function') onViewChange(view=>{if(view==='home') loadStrategy();});
+    document.addEventListener('focusout',()=>setTimeout(stratFlush,0),true);
   });
 }

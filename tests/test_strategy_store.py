@@ -6,6 +6,7 @@ here works in a temporary root (strategy.BASE_DIR), so no developer's file is
 read or written. The policy-switch mirror is recorded instead of touching
 temp/workflow_auto.json.
 """
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -30,6 +31,7 @@ class StoreTestCase(unittest.TestCase):
         self.path = self.root / "config" / "user_settings.json"
         self.warnings = []
         self.mirrors = []
+        self.persisted = []
         for p in (mock.patch.object(strategy, "BASE_DIR", self.root),
                   mock.patch.object(strategy, "_fallback_section", None),
                   mock.patch.object(strategy, "_warn", self.warnings.append),
@@ -40,8 +42,9 @@ class StoreTestCase(unittest.TestCase):
         strategy._invalidate_store()
         self.addCleanup(strategy._invalidate_store)
 
-    def _mirror(self, slug, enabled, log=True):
+    def _mirror(self, slug, enabled, log=True, persist=True):
         self.mirrors.append((slug, bool(enabled)))
+        self.persisted.append(persist)
 
     def saved(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
@@ -286,9 +289,16 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "veinmorph", "STAR_MAX_FLOOR": 48})
         overrides = saved["strategy"]["overrides"]
         self.assertEqual(overrides["deep"], {"activities.delve": False, "buy.contracts_on": False})
-        self.assertEqual(overrides["prestige"], {"prestige.latest_level": 0})
-        self.assertEqual(overrides["pets"], {"prestige.at_level": 163, "prestige.latest_level": 0})
-        self.assertEqual(overrides["happybot"], {"prestige.at_level": 137})
+        # A legacy target of 0 is a real value and becomes an override on the
+        # prestige preset (review follow-up 4, CR F15).
+        self.assertEqual(overrides["prestige"],
+                         {"prestige.at_level": 0, "prestige.latest_level": 0})
+        # The floor modes keep the mode's own level apart from the effective
+        # level (CR F2): PETS_PRESTIGE_LEVEL 163 supplies both on pets.
+        self.assertEqual(overrides["pets"],
+                         {"prestige.at_level": 163, "prestige.mode_level": 163})
+        self.assertEqual(overrides["happybot"],
+                         {"prestige.at_level": 137, "prestige.mode_level": 137})
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
         # The record is exactly the phase 1 answer for the same configuration.
@@ -303,6 +313,27 @@ class MigrationTest(StoreTestCase):
         overrides = self.saved()["strategy"]["overrides"][section["active"]]
         self.assertTrue(overrides[strategies.ARMED_KEY])
         self.assertNotIn("prestige.rule", overrides)
+
+    def test_a_zero_floor_mode_level_keeps_the_watcher_silent(self):
+        """PETS_PRESTIGE_LEVEL 0 with a target of 160 gives at_level 160 and
+        mode_level 0: the level rule fires from the target, the pets watcher
+        stays silent, and the generic target never becomes a watcher
+        threshold (review follow-up 4, CR F2)."""
+        with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}), \
+                mock.patch.object(s, "FLOOR_PRIORITY", "pets", create=True), \
+                mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 0, create=True), \
+                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 0, create=True), \
+                mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 160, create=True), \
+                mock.patch.object(s, "PRESTIGE_MAX_LEVEL", 0, create=True), \
+                mock.patch.object(s, "CONTRACT_PLAN", "deep", create=True), \
+                mock.patch.object(s, "BUY_ALL_PASSES", 0, create=True), \
+                mock.patch.object(s, "CRAFT_BUY_UPGRADES", True, create=True):
+            strategy.ensure_store()
+            record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("pets", "level"))
+        self.assertEqual((record.prestige.at_level, record.prestige.mode_level), (160, 0))
+        self.assertEqual(record.prestige.source, "PRESTIGE_TARGET_LEVEL")
+        self.assertEqual(self.saved()["strategy"]["overrides"]["pets"]["prestige.mode_level"], 0)
 
     def test_an_empty_or_missing_file_migrates_to_a_never_preset(self):
         for label, writer in (("missing", lambda: None), ("empty", lambda: self.write({}))):
@@ -348,6 +379,142 @@ class PresetShapeTest(unittest.TestCase):
         self.assertEqual(strategies.preset("happybot")["prestige.rule"], "level")
         self.assertEqual(strategies.preset("happybot")["buy.buy_all_passes"], 0)
         self.assertEqual(strategies.resolve("deep", {"prestige.at_level": 150})["prestige.at_level"], 150)
+
+
+class FailClosedTest(StoreTestCase):
+    """A store the bot cannot trust reads as prestige never and is not written
+    over (plan section 2.2 item 4; review follow-up 4, CR F6/F7/F8/F9)."""
+
+    def store(self, body):
+        self.write({"strategy": body})
+        strategy._invalidate_store()
+
+    def test_a_malformed_overrides_map_reads_as_never(self):
+        for body in ({"active": "pets", "overrides": []},
+                     {"active": "pets", "overrides": "junk"},
+                     {"active": "pets", "overrides": {"pets": 5}},
+                     {"active": "prestige", "overrides": {"prestige": ["level", 160]}}):
+            with self.subTest(body=body):
+                self.warnings.clear()
+                self.store(body)
+                record = strategy.current()
+                # The active name stays what the file said when it is a real
+                # preset; the rule is never even for pets, whose own rule
+                # prestiges at level 160.
+                self.assertEqual((record.name, record.prestige.rule),
+                                 (body["active"], "never"))
+                self.assertTrue(self.warnings, "a malformed store must warn")
+
+    def test_an_unknown_preset_falls_back_to_deep_without_the_arming_marker(self):
+        """The fallback drops deep's own arming: the preset it lands on is not
+        allowed to keep what the unknown name asked for (CR F7)."""
+        self.store({"active": "nope", "overrides": {
+            "deep": {strategies.ARMED_KEY: True}, "farm": {"buy.sell_surplus": True}}})
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
+        # Normalizing drops deep's marker and keeps the other presets' data.
+        section = strategy._read_store()
+        self.assertEqual(section["overrides"]["deep"], {"prestige.rule": "never"})
+        self.assertEqual(section["overrides"]["farm"], {"buy.sell_surplus": True})
+
+    def test_an_explicit_deep_preset_keeps_its_overrides(self):
+        self.store({"active": "deep", "overrides": {"deep": {strategies.ARMED_KEY: True}}})
+        self.assertEqual(strategy.current().prestige.rule, "xp")
+
+    def test_the_fallback_record_is_the_conservative_one(self):
+        record = strategy._record(strategy._fallback_store_section())
+        self.assertEqual((record.prestige.rule, record.floor_mode), ("never", "contracts"))
+        self.assertEqual((record.activities, record.buy.contracts, record.buy.upgrades),
+                         (frozenset(), "off", True))
+        # Same record as the conservative default except the prestige source,
+        # which _record derives and the store does not hold (CR F8).
+        self.assertEqual(
+            dataclasses.replace(record, prestige=dataclasses.replace(record.prestige, source="never")),
+            strategy.Strategy())
+
+    def test_a_broken_store_runs_the_fallback_and_leaves_the_switch_file_alone(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}):
+            strategy.ensure_store()
+        self.assertTrue(strategy.store_unavailable())
+        self.assertFalse(strategy.store_available())
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        payload = strategy.payload()
+        self.assertTrue(payload["store_unavailable"])
+        self.assertEqual(payload["prestige"]["rule"], "never")
+        self.assertFalse(self.field(payload, "activities.delve")["value"])
+        self.assertFalse(payload["buy_all_unlimited"])
+        # The runtime entries follow the fallback in memory, but the saved
+        # switches stand (CR F9): every mirror call asked not to persist.
+        self.assertTrue(self.persisted, "the switches are mirrored")
+        self.assertFalse(any(self.persisted), self.persisted)
+        self.assertFalse(strategy.policy_switch_state()["auto_prestige"])
+
+
+class ConfirmBindingTest(StoreTestCase):
+    """A confirmed change is bound to the candidate the owner was shown (CR
+    F4, plan section 5)."""
+
+    SHOWN = {"preset": "pets", "rule": "level", "at_level": 160}
+
+    def test_a_confirmation_matching_the_shown_candidate_writes(self):
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        result = strategy.set_active("pets", confirm=True, expect=dict(self.SHOWN))
+        self.assertEqual(result["active"], "pets")
+        self.assertEqual(self.saved()["strategy"]["active"], "pets")
+
+    def test_a_confirmation_for_another_candidate_asks_again(self):
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        result = strategy.set_active("pets", confirm=True, expect=dict(self.SHOWN, at_level=165))
+        self.assertTrue(result.get("needs_confirm"))
+        self.assertEqual(result["at_level"], 160)      # the server's own answer
+        self.assertEqual(self.saved()["strategy"]["active"], "deep")
+        self.assertEqual(self.saved()["strategy"]["overrides"], {})
+        self.assertTrue(any("asking again" in w for w in self.warnings), self.warnings)
+
+    def test_a_reset_that_arms_takes_the_same_binding(self):
+        # A stored "never" on a prestiging preset disarms it; dropping the
+        # override arms it again, so reset_all needs the confirmation.
+        save_strategy_section(self.root, {"active": "pets", "overrides": {
+            "pets": {"prestige.rule": "never", "buy.buy_all_passes": 3}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        shown = {"preset": "pets", "rule": "level", "at_level": 160}
+        result = strategy.reset_all(confirm=True, expect=dict(shown, at_level=165))
+        self.assertTrue(result.get("needs_confirm"))
+        self.assertEqual(self.saved()["strategy"]["overrides"]["pets"]["prestige.rule"], "never")
+        self.assertEqual(strategy.reset_all(confirm=True, expect=shown)["active"], "pets")
+        self.assertEqual(strategy.current().prestige.rule, "level")
+
+    def test_a_field_save_threads_the_binding_without_arming(self):
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        result = strategy.set_field("buy.buy_all_passes", 3, confirm=True,
+                                    expect={"preset": "deep", "rule": "never", "at_level": 0})
+        self.assertEqual(self.field(result, "buy.buy_all_passes")["value"], 3)
+
+    def test_a_mirror_failure_does_not_report_the_change_as_failed(self):
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+
+        def boom(slug, enabled, log=True, persist=True):
+            raise OSError("workflow_auto.json is read-only")
+
+        with mock.patch.object(workflows, "apply_policy_switch", boom):
+            payload = strategy.set_field("prestige.at_level", 171)
+        # The store write stands; the mirror problem is logged (CR F10).
+        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"],
+                         {"prestige.at_level": 171})
+        self.assertEqual(self.field(payload, "prestige.at_level")["value"], 171)
+        self.assertTrue(any("could not mirror" in w for w in self.warnings), self.warnings)
+
+    def test_a_failed_toggle_reports_the_committed_state(self):
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        with mock.patch.object(strategy, "toggle_policy_switch",
+                               side_effect=ValueError("store locked")), \
+                mock.patch.object(strategy, "policy_switch_state",
+                                  return_value={"grainbow_fire": True}):
+            self.assertTrue(workflows.toggle_wf("grainbow_fire"))
+        with mock.patch.object(strategy, "policy_switch_state",
+                               side_effect=ValueError("store locked")):
+            self.assertFalse(workflows.toggle_wf("grainbow_fire"))
 
 
 if __name__ == "__main__":

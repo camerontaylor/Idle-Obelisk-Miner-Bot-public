@@ -66,13 +66,21 @@ def _strategy_section(overrides: dict) -> dict:
 
 
 def normalize_user_settings(overrides: dict) -> dict:
-    """Migrate feature settings and remove obsolete Lootbug bonus selection settings."""
+    """Migrate feature settings and remove obsolete Lootbug bonus selection settings.
+
+    The strategy store is cleaned on its own (review follow-up 4, CR F5): a
+    null or broken `strategy` section must not cost the other sections (an
+    unreadable ADB override, for example) by failing the whole load. The
+    generic section check still applies to every other section."""
     if not isinstance(overrides, dict):
         raise ValueError("settings: expected object")
-    for section, values in overrides.items():
+    result = dict(overrides)
+    has_strategy = "strategy" in result
+    strategy_value = result.pop("strategy", None)
+    for section, values in result.items():
         if not isinstance(values, dict):
             raise ValueError(f"settings.{section}: expected object")
-    result = migrate_founders_settings(overrides)
+    result = migrate_founders_settings(result)
     if "detect_level" in result:
         level = dict(result["detect_level"])
         if "DETECT_LEVEL_ENABLED" in level:
@@ -107,8 +115,8 @@ def normalize_user_settings(overrides: dict) -> dict:
         startup = dict(result["startup_defaults"])
         startup.pop("lootbug_buy_bonus", None)
         result["startup_defaults"] = startup
-    if "strategy" in result:
-        result["strategy"] = _strategy_section(result["strategy"])
+    if has_strategy:
+        result["strategy"] = _strategy_section(strategy_value)
     return validate_settings(result)
 
 

@@ -9,14 +9,18 @@ const vm = require('node:vm');
 const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function render(payload) {
+function renderParts(payload) {
   const els = {'strat-top': {innerHTML: ''}, 'strat-rows': {innerHTML: ''}};
   const ctx = {document: {getElementById: id => els[id] ?? null, activeElement: null},
                esc, jsArg: JSON.stringify, showToast() {}, fetch() {}, confirm: () => true};
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
   vm.runInContext(`stratRender(${JSON.stringify(payload)})`, ctx);
-  return els['strat-rows'].innerHTML;
+  return {top: els['strat-top'].innerHTML, rows: els['strat-rows'].innerHTML};
+}
+
+function render(payload) {
+  return renderParts(payload).rows;
 }
 
 const field = (key, label, value) => ({key, label, kind: 'int', value, preset_value: value,
@@ -72,6 +76,13 @@ function harness(confirmAnswer) {
   vm.runInContext(`stratRender(${JSON.stringify(payload())})`, ctx);
   return {ctx, calls, prompts, toasts};
 }
+
+test('the card says when the bot runs on the fallback record', () => {
+  /* review follow-up 4, CR F8: same record, plus the note. */
+  assert.match(renderParts(payload({store_unavailable: true})).top, /strategy store unavailable/);
+  assert.match(renderParts(payload({store_unavailable: true})).top, /no prestige, no activities/);
+  assert.doesNotMatch(renderParts(payload()).top, /strategy store unavailable/);
+});
 
 const okReply = () => ({status: 200, data: {ok: true, ...payload()}});
 const needsConfirm = (preset, rule, at_level) => ({status: 409, data: {
@@ -129,6 +140,56 @@ test('a stale edit is refused, asks for no confirmation and reloads the card', a
   assert.equal(h.prompts.length, 0);                          // nothing to confirm
   assert.equal(h.calls[1].url, '/api/strategy');               // reloaded instead
   assert.equal(h.toasts.filter(t => t.isError).length, 1);
+});
+
+test('a confirmation retry names the candidate the owner was shown', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('happybot', 'level', 135), okReply());
+  await vm.runInContext(`stratSelect('happybot')`, h.ctx);
+  assert.deepEqual(h.calls[1].body.expect,
+                   {preset: 'happybot', rule: 'level', at_level: 135});
+});
+
+test('a change that would now arm something else asks again and writes nothing', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('pets', 'level', 160),
+                     needsConfirm('pets', 'level', 172),   // the store moved meanwhile
+                     {status: 200, data: payload()});      // the reload
+  await vm.runInContext(`stratSelect('pets')`, h.ctx);
+  assert.equal(h.calls.length, 3);
+  assert.equal(h.calls[1].body.expect.at_level, 160);
+  assert.equal(h.calls[2].url, '/api/strategy');           // the card is re-read
+  const errors = h.toasts.filter(t => t.isError);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].message, 'pets would start prestiging');   // the server's own text
+});
+
+test('a mutation response does not replace a control the owner is typing into', async () => {
+  const h = harness(true);
+  h.ctx.replies.push({status: 200, data: {ok: true, ...payload(farmLevel)}});
+  h.ctx.document.activeElement = {tagName: 'INPUT',
+                                  closest: sel => (sel === '#body-strat' ? {} : null)};
+  const top = h.ctx.document.getElementById('strat-top');
+  const before = top.innerHTML;
+  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
+  assert.equal(top.innerHTML, before);              // accepted, not rendered yet
+  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
+  h.ctx.document.activeElement = null;
+  vm.runInContext('stratFlush()', h.ctx);           // editing ended
+  assert.notEqual(top.innerHTML, before);
+  assert.equal(vm.runInContext('stratData.active', h.ctx), 'farm');
+});
+
+test('a GET that began before a completed change is discarded', async () => {
+  const h = harness(true);
+  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
+  const top = h.ctx.document.getElementById('strat-top');
+  const before = top.innerHTML;
+  vm.runInContext('loadStrategy()', h.ctx);
+  vm.runInContext('stratGen++', h.ctx);              // a change completed after it began
+  await flush();
+  assert.equal(top.innerHTML, before);
+  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
 });
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 5));

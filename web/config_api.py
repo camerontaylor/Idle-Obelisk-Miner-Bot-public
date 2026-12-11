@@ -519,8 +519,11 @@ def strategy_active():
     accidental request cannot start a prestige run (plan section 5)."""
     from features.policy import strategy
     try:
-        body = request.get_json(silent=True) or {}
-        result = strategy.set_active(body.get("preset"), confirm=body.get("confirm") is True)
+        body = _strategy_body()
+        if body is None:
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        result = strategy.set_active(body.get("preset"), confirm=body.get("confirm") is True,
+                                     expect=_strategy_expect(body))
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})
@@ -528,6 +531,19 @@ def strategy_active():
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+def _strategy_body():
+    """The request body of a strategy action: 400 (None) when it is not a JSON
+    object, so a list or a bare string cannot reach the store (CR F14)."""
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else None
+
+
+def _strategy_expect(body):
+    """The candidate a confirmation is bound to (from the 409)."""
+    expect = body.get("expect")
+    return expect if isinstance(expect, dict) else None
 
 
 def _strategy_needs_confirm(result):
@@ -548,10 +564,13 @@ def strategy_field():
     edit is refused instead of landing on another preset."""
     from features.policy import strategy
     try:
-        body = request.get_json(silent=True) or {}
+        body = _strategy_body()
+        if body is None:
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
         result = strategy.set_field(body.get("key"), body.get("value"),
                                     preset=body.get("preset"),
-                                    confirm=body.get("confirm") is True)
+                                    confirm=body.get("confirm") is True,
+                                    expect=_strategy_expect(body))
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})
@@ -570,10 +589,11 @@ def strategy_reset():
     store actions, because a reset can arm prestige."""
     from features.policy import strategy
     try:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
+        body = _strategy_body()
+        if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
-        kwargs = {"preset": body.get("preset"), "confirm": body.get("confirm") is True}
+        kwargs = {"preset": body.get("preset"), "confirm": body.get("confirm") is True,
+                  "expect": _strategy_expect(body)}
         if body.get("all") is True:
             result = strategy.reset_all(**kwargs)
         elif isinstance(body.get("key"), str) and body["key"]:

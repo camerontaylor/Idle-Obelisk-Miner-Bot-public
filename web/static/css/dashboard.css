@@ -174,6 +174,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .feat-list,body[d
 .strat-reset:active{background:var(--bg-card2);color:var(--text-hi)}
 .strat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:4px 0 2px;font-size:.76rem;color:var(--text-dim)}
 .strat-eff{font-size:.76rem;color:var(--text-dim)}
+.strat-warn{margin:0 0 8px;padding:6px 10px;border-left:3px solid var(--red);background:rgba(220,53,69,.08);border-radius:4px;font-size:.74rem;line-height:1.4;color:var(--text-hi)}
 .strat-ro .run-name{color:var(--text-dim)}
 .strat-value{font-size:.82rem;font-weight:700;color:var(--text-hi);padding:0 4px}
 

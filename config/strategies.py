@@ -83,6 +83,10 @@ FIELDS = (
     Field("prestige.at_level", "Prestige at level", "int",
           "The level the Auto-Prestige switch prestiges at. 0: prestige by the XP-bar rule.", "Prestige",
           min=0, max=999),
+    Field("prestige.mode_level", "Floor mode prestige level", "int",
+          "The floor mode's own prestige level (pets and Happy-Bot). 0: no watcher, so only the "
+          "prestige level decides. A generic target level never becomes a watcher threshold here.",
+          "Prestige", min=0, max=999),
     Field("prestige.latest_level", "Prestige at the latest", "int",
           "0: off. Otherwise the prestige waits above the target while the Exp Bomb has charges "
           "and prestiges at this level at the latest.", "Prestige", min=0, max=999),
@@ -153,6 +157,7 @@ PRESETS = {
         "fields": {
             "prestige.rule": "level",
             "prestige.at_level": 160,
+            "prestige.mode_level": 0,
             "prestige.latest_level": 185,
             "floor_mode": "setting",
             "activities.target_farm": True,
@@ -174,6 +179,7 @@ PRESETS = {
         "extends": "prestige",
         "fields": {
             "prestige.at_level": 160,
+            "prestige.mode_level": 160,
             "prestige.latest_level": 0,
             "floor_mode": "pets",
             "buy.buy_all_passes": 0,
@@ -186,6 +192,7 @@ PRESETS = {
         "extends": "pets",
         "fields": {
             "prestige.at_level": 135,
+            "prestige.mode_level": 135,
             "prestige.latest_level": 0,
             "floor_mode": "happybot",
         },
@@ -198,6 +205,7 @@ PRESETS = {
         "fields": {
             "prestige.rule": "never",
             "prestige.at_level": 0,
+            "prestige.mode_level": 0,
             "prestige.latest_level": 0,
             "floor_mode": "veinmorph",
             "activities.target_farm": True,
@@ -220,6 +228,7 @@ PRESETS = {
         "fields": {
             "prestige.rule": "never",
             "prestige.at_level": 0,
+            "prestige.mode_level": 0,
             "prestige.latest_level": 0,
             "floor_mode": "stars",
             "activities.target_farm": True,
@@ -242,6 +251,7 @@ PRESETS = {
         "fields": {
             "prestige.rule": "never",
             "prestige.at_level": 0,
+            "prestige.mode_level": 0,
             "prestige.latest_level": 0,
             "floor_mode": "leveling",
             "activities.target_farm": False,
@@ -388,20 +398,30 @@ def normalize_section(value):
     for key in sorted(unknown):
         warnings.append(f"strategy.{key}: unknown field dropped")
     active = value.get("active")
+    force_never = False
+    bad_active = False
     if not isinstance(active, str) or active not in PRESETS:
         warnings.append(f"strategy.active: unknown preset {active!r}; using deep")
         active = "deep"
+        # The fallback must not inherit deep's arming (review follow-up 4,
+        # CR F7): an unknown active means an unknown intent.
+        force_never = bad_active = True
     clean = {"active": active, "overrides": {}}
     overrides = value.get("overrides", {})
     if not isinstance(overrides, dict):
         warnings.append("strategy.overrides: expected an object; dropped")
         overrides = {}
+        # Nothing readable is left about the active preset: never, not the
+        # preset's own default (CR F6).
+        force_never = True
     for preset_name, fields in overrides.items():
         if preset_name not in PRESETS:
             warnings.append(f"strategy.overrides.{preset_name}: unknown preset dropped")
             continue
         if not isinstance(fields, dict):
             warnings.append(f"strategy.overrides.{preset_name}: expected an object; dropped")
+            if preset_name == active:
+                force_never = True
             continue
         kept = {}
         for key, item in fields.items():
@@ -435,6 +455,16 @@ def normalize_section(value):
                 warnings.append(f"strategy.overrides.{preset_name}: {exc} (dropped)")
         if kept:
             clean["overrides"][preset_name] = kept
+    if force_never:
+        # An explicit never wins over any marker (resolve() applies the same
+        # order), so the fallback and a malformed store cannot arm prestige
+        # through the preset's own default rule.
+        fields = clean["overrides"].setdefault(active, {})
+        if bad_active:
+            # deep's own marker is not what the unknown name asked for either;
+            # a normalized file must not keep a permission nobody granted.
+            fields.pop(ARMED_KEY, None)
+        fields["prestige.rule"] = "never"
     return clean, warnings
 
 

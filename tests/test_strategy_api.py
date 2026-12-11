@@ -82,6 +82,54 @@ class StrategyApiTest(unittest.TestCase):
         self.assertEqual(self.reset({"all": False, "key": "floor_mode"}).status_code, 200)
         self.assertEqual(self.saved()["overrides"], {})
 
+    def test_a_non_object_body_is_a_400_on_every_strategy_route(self):
+        """A list or a bare string cannot reach the store (review follow-up 4,
+        CR F14)."""
+        before = self.path.read_text(encoding="utf-8")
+        for route in ("/api/strategy/active", "/api/strategy/field", "/api/strategy/reset"):
+            for body in ([], ["pets"], "pets", 3):
+                with self.subTest(route=route, body=body):
+                    r = self.client.post(route, json=body)
+                    self.assertEqual(r.status_code, 400)
+                    self.assertFalse(r.get_json()["ok"])
+                    self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_the_confirmation_candidate_is_echoed_and_bound(self):
+        """The 409 carries the candidate; a retry with another one is a second
+        409 and writes nothing (review follow-up 4, CR F4)."""
+        r = self.client.post("/api/strategy/active", json={"preset": "pets"})
+        self.assertEqual(r.status_code, 409)
+        need = r.get_json()
+        self.assertEqual((need["preset"], need["rule"], need["at_level"]), ("pets", "level", 160))
+        r = self.client.post("/api/strategy/active", json={
+            "preset": "pets", "confirm": True,
+            "expect": {"preset": "pets", "rule": "level", "at_level": 165}})
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(r.get_json()["needs_confirm"])
+        self.assertEqual(self.saved()["active"], "deep")
+        r = self.client.post("/api/strategy/active", json={
+            "preset": "pets", "confirm": True,
+            "expect": {"preset": need["preset"], "rule": need["rule"],
+                       "at_level": need["at_level"]}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.saved()["active"], "pets")
+
+    def test_a_broken_store_is_shown_with_the_fallback_record(self):
+        """The card shows the record the bot runs on and says the store is
+        unavailable (review follow-up 4, CR F8)."""
+        self.path.write_text("{not json", encoding="utf-8")
+        strategy._invalidate_store()
+        with patch.object(strategy, "store_initialized", lambda: True):
+            payload = self.client.get("/api/strategy").get_json()
+        self.assertTrue(payload["store_unavailable"])
+        self.assertEqual(payload["prestige"]["rule"], "never")
+        fields = {f["key"]: f["value"] for f in payload["fields"]}
+        # The conservative record: no activities, contracts off, upgrade buying on.
+        self.assertFalse(fields["activities.delve"] or fields["activities.rainbow"]
+                         or fields["activities.target_farm"])
+        self.assertEqual(fields["buy.contracts_on"], False)
+        self.assertTrue(fields["buy.upgrades"])
+
     def test_a_non_finite_number_is_a_400_and_writes_nothing(self):
         before = self.path.read_text(encoding="utf-8")
         for literal in ("Infinity", "-Infinity", "NaN"):
