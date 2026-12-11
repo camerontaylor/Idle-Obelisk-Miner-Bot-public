@@ -6,7 +6,10 @@ only: nothing here is built and no behaviour changes.
 It takes the intent and function recorded in
 [DECISION_INVENTORY.md](DECISION_INVENTORY.md) ("inv." below) and lays them
 out explicitly. Code references are to fork branch `saturn-autoplay` at
-`82f9d31`.
+`f11ca57`.
+
+Revision 2 (2026-12-11 evening): reviewed with the automator session, and
+the owner answered three behaviour questions (section 10, "Decided").
 
 ---
 
@@ -38,9 +41,10 @@ Five rules carry the design:
    (climbing, parked for a star buff, delving a contract floor, farming for
    a target). That activity owns the floor and is the context for every
    other choice.
-3. **One ordered table per decision.** Position is priority. An owner rule
+3. **One ordered table per control.** Position is priority. An owner rule
    becomes one row or one parameter, never an override appended after the
-   others.
+   others. Every control has this form, the small ones too (Chain, drone
+   suits), so each has a place for its next condition.
 4. **Reconcile, do not react.** The wanted state is recomputed from the
    beliefs on every tick. A trigger only asks for an earlier tick; it never
    taps on its own account.
@@ -65,6 +69,14 @@ Each new owner wish has been added where it was cheapest: one more
 override, one more flag check, one more mode test in general code. The
 design below gives each kind of wish one obvious place.
 
+A live example from the evening this was written (saturn, 18:52-19:03):
+the veinmorph floor mode stopped following stars, the park flag stayed
+set, and the star-park bomb rule, which runs after the arbiter, kept the
+Veinmorpher on the slot. The journal showed the arbiter choosing the
+Transmuter while the Transmuter and Plenty counts rose above the excess
+count unspent. The flag was fixed in `f11ca57`; the rule order is
+question (h) in section 10.
+
 ---
 
 ## 3. Vocabulary
@@ -73,17 +85,18 @@ Beliefs, Arbiter, Workflow and Watcher exist already and keep their names.
 
 | Name | Meaning | Today |
 |---|---|---|
-| **Game** | Facts about the game: zones and their floors, the bombs, contract rows | constants spread over modules (`WORLD1_LAST`, `MIN_SIGN_FLOOR`, `EXP_GAIN_FIRST_FLOOR`, zone tables) |
+| **Game** | Facts about the game: zones and their floors, crit-requirement floors, the bombs, contract rows | constants spread over modules (`WORLD1_LAST`, `MIN_SIGN_FLOOR`, `EXP_GAIN_FIRST_FLOOR`, zone tables) |
 | **Account** | How far this account has progressed: veins unlocked up to which zone, owned suits | settings that look like preferences (`STAR_MAX_FLOOR` 60 = "veins unlocked up to Valley") |
-| **Strategy** | What this run is for, as data: prestige rule, enabled activities, bomb order, buy plan | `FLOOR_PRIORITY` + workflow toggles + `PETS_*` / `HAPPYBOT_*` settings |
+| **Strategy** | What this run is for, as data: prestige rule, enabled activities, bomb order, drone rows, buy plan | `FLOOR_PRIORITY` + workflow toggles + `PETS_*` / `HAPPYBOT_*` settings |
 | **Tuning** | How the bot does things whatever the goal: stock thresholds, hysteresis, timings | `BOMB_EXCESS_RANGE`, `MINE_HOLDS_MS`, detection thresholds |
 | **Beliefs** | Typed observations with source, age and exactness | `features/beliefs.py` (exists; read-only adapters today) |
-| **Stock level** | `empty`, `available` or `excess` for one bomb, with hysteresis | `bomb_policy.deep_category` (exists for deep runs only); elsewhere raw counts against `BOMB_EXCESS` |
+| **Stock level** | `unknown`, `empty`, `available` or `excess` for one bomb, with hysteresis | `bomb_policy.deep_category` (exists for deep runs only); elsewhere raw counts against `BOMB_EXCESS` |
 | **Activity** | What the miner is doing now. Exactly one is active. It claims the floor | the arbiter's "floor owner" (journal only), plus `star_floor_active`, `_parked_final`, `floor_hold_until`, `target_floor` |
 | **Bomb order** | The strategy's ranking of bombs for the one auto-fire slot | `deep_pick`'s `DEEP_VALUE` for deep runs; override order elsewhere |
+| **Fact** | A named condition a table row may use (`exp_buff`, `hunting`, `crit_floor`, "Plenty is firing") | workflow condition kinds and ad-hoc tests inside rules |
 | **Guard** | A safety rule applied to every decision, the same in every strategy | the "guessed floor" exit rule, applied at one of several exits |
 | **Arbiter** | The pure function `decide(beliefs, strategy) -> Decision` | `features/arbiter.py` (exists; actuates only the bomb, and further overrides run after it) |
-| **Actuator** | Code that makes one game control match the decision and confirms it | the tail of `manage_autofire`, `floors.move`, `drone_pause.fix_toggles` |
+| **Actuator** | Code that makes one game control match the decision and confirms it | the tail of `manage_autofire`, `floors.move`, `drone_pause.fix_toggles`, `drone_suits` |
 | **Workflow** | A tap script for a menu page. **Watcher**: a passive detector that reports an event | both exist; workflows also carry policy today |
 
 Why these names:
@@ -112,6 +125,10 @@ One test places any setting: *when would I change it?*
 | Tuning | the bot misbehaves | settings registry, by owning component | live where safe |
 | System | the device or host changes | existing settings (ADB, screenshots, web, logging) | restart |
 
+The tier says where a default lives. A preset may also pin a value from a
+short declared list of Tuning keys (`stocks.excess` is the first). The
+list is written down so it does not grow back into mode-prefixed settings.
+
 Where today's settings go (examples, not the full list):
 
 | Today | Tier | Becomes |
@@ -120,13 +137,21 @@ Where today's settings go (examples, not the full list):
 | `FLOOR_PRIORITY` | Strategy | the active preset and its `activities` |
 | `PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`, `PETS_PRESTIGE_LEVEL`, `HAPPYBOT_PRESTIGE_LEVEL` | Strategy | `prestige.at_level` and `prestige.latest_level` of each preset |
 | `HAPPYBOT_EXP_FLOOR`, `HAPPYBOT_EXP_EXCESS_FLOOR`, `EXP_GAIN_TARGET`, step parameter `exp_floor_tiers` | Strategy | `bombs.exp` (one rule: gate and start floors) |
+| step parameters `resource_min`, `resource_bombs` (`_AUTOFIRE_STEP`) | Strategy | the resource entry of `bombs.order` and its stock level; no entry = resource bombs off |
 | `STAR_CHASE_FROM_FLOOR` | Strategy | `activities.hold.floor` or `activities.star_follow.after_floor`; the Buy All use gets its own field |
 | `CONTRACT_PLAN`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CRAFT_BUY_UPGRADES`, `PRESTIGE_TRANSMUTER` | Strategy | `buy.*` |
-| `STAR_PREFER_ZONE`, `VEINMORPH_MIN_FLOOR` | Strategy | `activities.star_follow.zone`, `bombs.veinmorph` |
-| `BOMB_EXCESS`, `BOMB_EXCESS_RANGE` | Tuning | `stocks.excess`, `stocks.reserve`, with optional per-bomb values |
-| `BOMB_DESTRUCT_FLOOR`, `CHAIN_RUN_FLOOR`, `MINE_HOLDS_*` | Tuning | under `bombs` and `mine_holds` |
+| `STAR_PREFER_ZONE`, `VEINMORPH_MIN_FLOOR` | Strategy | `veins.zone` (shared by star following, vein spending and the Veinmorpher), `bombs.veinmorph` |
+| `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE` | Strategy | rows of `drones.suits` (7.4) |
+| `CHAIN_RUN_FLOOR`, `chain_kept_running` | Strategy | `chain` (7.3); the crit-requirement floors move to Game |
+| `BOMB_EXCESS` | Tuning | `stocks.excess`, with optional per-bomb values |
+| `BOMB_EXCESS_RANGE` | Tuning | split in two: `stocks.start` (the `available` threshold) and `stocks.band` (hysteresis below `excess`), both 100 today |
+| `BOMB_DESTRUCT_FLOOR`, `MINE_HOLDS_*` | Tuning | under `bombs` and `mine_holds` |
 | `AUTO_RESUME_PAUSE_MIN` | System | section `operation` |
 | `ARBITER_AUTOFIRE` | - | removed after the cutover (section 9, stage 3) |
+
+`BOMB_EXCESS` stays in Tuning although it was last raised during a deep
+run: it went 1050, 1500, 2000 as the bomb cap grew, and the owner calls it
+"the avoid-waste threshold", which does not depend on the goal.
 
 The registry (`config/registry.py`) already generates defaults, validation,
 the API and the dashboard form from one row per setting. The strategy
@@ -139,9 +164,15 @@ Every rule that asks "do we have plenty of X?" uses a level, not a number:
 
 | Level | Means | Default threshold |
 |---|---|---|
-| `excess` | spend it or it is wasted at the cap | `stocks.excess` (2000 live), kept down to `excess - reserve` once firing |
-| `available` | worth starting | `stocks.reserve` (100), kept down to 0 once firing |
-| `empty` | below that, or the count is unknown or old | |
+| `excess` | spend it or it is wasted at the cap | `stocks.excess` (2000 live), kept down to `excess - stocks.band` once firing |
+| `available` | worth starting | `stocks.start` (100), kept down to 0 once firing |
+| `empty` | below that | |
+| `unknown` | the count was not read, or the read is old | |
+
+`unknown` is never treated as `empty`. What an unknown count does is
+decided in one place, guard 3 (7.8): keep what is applied. Today
+`deep_category` returns `empty` for an unread count, so this is one of the
+differences the stage 3 replay has to show.
 
 A rule that genuinely means something else keeps its own named knob (a
 target's `min_charges`, the mine-holds minimum). Raising the waste
@@ -156,15 +187,16 @@ floor.deepest   deepest floor of this run (persisted with the run)
 ```
 
 Zones and worlds come from the Game tier: `zone_of(floor)`,
-`world_of(floor)`, `has_veins(floor, account)`. This replaces the nine
-floor notions and the bare 19 / 42 / 43 / 49 constants (inv. 5.11).
+`world_of(floor)`, `has_veins(floor, account)`, `crit_floor(floor)`. This
+replaces the nine floor notions and the bare 19 / 42 / 43 / 49 / 55
+constants (inv. 5.11).
 
 ---
 
 ## 5. Strategy
 
-A strategy is a frozen record with four parts. Field names are a sketch;
-the shape is the proposal.
+A strategy is a frozen record. Field names are a sketch; the shape is the
+proposal.
 
 ```python
 Strategy(
@@ -177,11 +209,14 @@ Strategy(
         "star_park":   {"from_floor": 19},
         "hold":        {"floor": 60},
     },
+    veins=Veins(zone="deepest"),
     bombs=Bombs(
         order=(EXP, VEINMORPH, DESTRUCT, (RESOURCE, "excess")),
-        park=(EXP, VEINMORPH),        # while parked for a star buff
+        park=(EXP, VEINMORPH, OFF),   # while parked on a star floor; no park order = use `order`
         exp=ExpRule(after_exp_gain=24, from_floor=44, excess_from_floor=38),
     ),
+    chain=Chain(default="running"),
+    drones=Drones(suits=(...)),       # rows, 7.4
     buy=Buy(upgrades="exp_gain_first", buy_all_passes=2, contracts="prestige",
             sell_surplus=False, before_prestige=("transmuter",)),
 )
@@ -198,34 +233,43 @@ Strategy(
   fields as the Run settings card, with a "changed from preset" mark and a
   reset. A change is logged to `bot.log` and stamped on every decision
   record (inv. 5.16).
+- **The strategy owns the policy switches.** `auto_prestige`,
+  `contracts_delve`, `grainbow_fire` and `target_upgrade`, and
+  `contracts_buy` and `exp_gain_rush` which follow the buy plan, have no
+  independent Auto switch. Their dashboard switch is the control for the
+  strategy field, so a flip is saved as an override on the active preset
+  and not in `workflow_auto.json`. Workflows that serve no goal (event
+  ores, bomb rotation) keep a plain switch.
 - **Offline tools produce strategy fields.** `tools/prestige_target.py`
   yields `prestige.at_level`; `tools/happybot_model.py` yields the happybot
   Exp floors; `tools/run_review.py` groups runs by strategy.
 
 ### Today's modes as strategies
 
+Values are the code defaults. The live settings already differ (pets
+prestige 163, happybot prestige 137, happybot excess floor 18), which is
+what per-preset overrides look like. `farm`, `leveling` and `challenge`
+are reconstructions from inv. 3.1, which marks its own rows as inferred.
+
 | Preset | Prestige | Activities | Bomb order | Buy |
 |---|---|---|---|---|
-| `prestige` ("back to prestige runs") | level 160, latest 185, buff and XP-bar holds | target farm, star park, hold 60 | Exp (after Exp Gain 24), Veinmorpher, destructive from 60, resource in excess | Exp Gain first, 2 Buy All passes, contracts `prestige`, Transmuter before the prestige |
+| `prestige` ("back to prestige runs") | level 160, latest 185, buff and XP-bar holds | target farm, star park, hold 60 | Exp (after Exp Gain 24), Veinmorpher, destructive from 60, resource in excess; on a star park Exp, Veinmorpher, else off | Exp Gain first, 2 Buy All passes, contracts `prestige`, Transmuter before the prestige |
 | `pets` (extends prestige) | level 160, no buffer | same | same | Buy All unlimited, Buy All before the prestige |
 | `happybot` (extends pets) | level 135 | same | Exp from floor 30 (22 in excess), no Exp Gain gate, floor estimate allowed | same |
-| `deep` ("deep dive", "deep run") | never | target farm, star park, star follow while the Veinmorpher is in excess, delve while a resource bomb is in excess | in excess first: Veinmorpher, Transmuter, Plenty, Exp; then destructive from 60; then the same four while available | Buy All, contracts `deep` |
-| `farm` (Grainbow resource farming) | never | target farm, rainbow, star park or follow, delve | resource in excess, hunting rows apply | Buy All, contracts `deep` |
+| `deep` ("deep dive", "deep run") | never | target farm, star park, vein spend, delve | in excess first: Veinmorpher, Transmuter, Plenty, Exp; then destructive from 60; then the same four while available. No park order: star floors use the same order | Buy All, contracts `deep` |
+| `farm` (Grainbow resource farming) | never | target farm, rainbow, star park or follow, vein spend, delve | resource in excess, hunting rows apply | Buy All, contracts `deep` |
 | `leveling` | never | none (climb only) | destructive from 60 | Buy All |
-| `challenge` (extends any) | as needed | target farm | as base, Chain always running | upgrades off |
-
-Levels and floors are the live values on 2026-12-11 where the inventory
-records them. `farm`, `leveling` and `challenge` are reconstructions from
-inv. 3.1, which marks its own rows as inferred.
+| `challenge` (extends any) | as needed | target farm | as base | upgrades off |
 
 Two things this table makes visible that are hidden today:
 
 - The floor modes `contracts`, `stars`, `veinmorph` and `progression` are
-  not strategies. They are combinations of four activities (star park,
-  star follow, delve, hold) with conditions, so they dissolve into the
-  `activities` field.
-- "Chain stays running while upgrade buying is off" (inv. 2.2 item 4) is a
-  field of the challenge preset, not a property of the buying switch.
+  not strategies. They are combinations of five activities (star park,
+  star follow, vein spend, delve, hold), so they dissolve into the
+  `activities` field. `veinmorph` is vein spend plus delve.
+- "Chain stays running while upgrade buying is off" (inv. 2.2 item 4) was
+  a challenge rule attached to the buying switch. With Chain running by
+  default (7.3) it needs no rule at all.
 
 ---
 
@@ -245,25 +289,37 @@ chooses which activities exist and their parameters, not their rank.
 |---|---|---|---|---|
 | 1 | `prestige` | the prestige sequence runs | hold | - |
 | 2 | `target_farm` | a target is armed and its farm floor is known | the farm floor | (the targets queue) |
-| 3 | `rainbow` | drones are paused on a rainbow floor | hold, with a deadline | hunt up to floor, pause mode, suit swap |
-| 4 | `star_park` | a star buff shows | deepest star floor in the zone | from floor, zone |
-| 5 | `star_follow` | a star floor exists, no buff needed | deepest star floor in the zone | zone, after floor, `while` stock level |
-| 6 | `delve` | a contract floor is offered | the contract floor, for a hold time | `while` stock level, hold seconds |
-| 7 | `hold` | the run's deepest floor reached the hold floor | the hold floor | floor |
-| 8 | `climb` | always | free | - |
+| 3 | `rainbow` | drones are paused on a rainbow floor | hold, with a deadline | hunt up to floor, pause mode |
+| 4 | `star_park` | a star buff shows | deepest star floor in the zone | from floor |
+| 5 | `vein_spend` | the Veinmorpher is in excess | a floor with the wanted veins | (uses `veins.zone`) |
+| 6 | `star_follow` | a star floor exists, no buff needed | deepest star floor in the zone | after floor |
+| 7 | `delve` | a contract floor is offered and a resource bomb is in excess | the contract floor, for a hold time | hold seconds |
+| 8 | `hold` | the run's deepest floor reached the hold floor | the hold floor | floor |
+| 9 | `climb` | always | free | - |
 
 The order is the arbiter's existing one (`arbiter.priority()`: target,
 Grainbow, star, contract, floor Auto; star above contract by the owner on
-2026-12-05) with the two star cases and the hold separated.
+2026-12-05) with the star cases, vein spending and the hold separated.
 
-What this buys:
+**A stock in excess can claim a place to be spent.** Owner 2026-12-11:
+"Veinmorpher in excess does need to be able to move to a relevant floor
+and spend." `vein_spend` is that claim: while the Veinmorpher is in
+excess it moves the miner to a floor with the wanted veins (the zone a
+waiting target is short of, else `veins.zone`; a star floor inside that
+zone when there is one), and the claim ends when the stock leaves excess.
+`delve` is the same idea for Plenty and the Transmuter, and the deep
+floors are where Exp is spent. A bomb that can go to waste should have
+one such activity. This matters more now that star floors no longer give
+the Veinmorpher the slot by themselves (section 10, h).
+
+What the activity model buys:
 
 - **Claims are recomputed every tick.** When the star buff belief turns
   false, the `star_park` claim is simply absent, the next activity wins,
   and the floor actuator turns floor Auto back on. There is no "release"
-  call to forget and no flag to leave set. The veinmorph stuck-park bug
-  (inv. 5.6, still present at `82f9d31` in `release_buff_park`) cannot be
-  written in this shape.
+  call to forget and no flag to leave set. The stuck park of inv. 5.6 was
+  seen live on 2026-12-11 and patched in `f11ca57`; in this shape it
+  cannot be written.
 - **One flag set becomes one value.** `star_floor_active` (three meanings),
   `_parked_final`, `_buff_parked`, `floor_hold_until`, `target_floor`,
   `floor_auto._blocked`, the conditions `floor_free` and `delve_active` and
@@ -273,16 +329,22 @@ What this buys:
   contract hold, hysteresis on a stock level) keeps its memory in the run
   state with an expiry, updated once per tick. Reading a condition no
   longer changes it (inv. 5.12).
-- **An activity can want more than the floor**: Chain running, a drone
-  pause mode, mine holds allowed. Those wishes sit on the activity, so
-  Grainbow's floor range stops gating mine holds by accident (inv. 2.2
-  item 8).
 
 ---
 
 ## 7. The decisions
 
-### 7.1 Auto-fire bomb: one table
+The arbiter fills the Decision in a fixed order, and a later table may
+read an earlier result: activity, floor, auto-fire bomb, Chain, drones and
+suits, mine holds. The suit table can therefore ask "is Plenty the bomb
+that fires?" without reading the screen.
+
+Rows take their conditions from one shared list of named facts (`exp_buff`,
+`hunting`, `crit_floor`, the active activity, a stock level, the chosen
+bomb). A new condition is a new fact, defined once and usable by every
+table.
+
+### 7.1 Auto-fire bomb
 
 Three questions that today's twenty override rows mix are separated.
 
@@ -292,7 +354,7 @@ facts)
 | Bomb | Worth firing when |
 |---|---|
 | Exp | the strategy's Exp gate is open and the floor is at or past the start floor for its stock level |
-| Veinmorpher | the floor has unlocked veins, and the stock is in excess or the floor is in the star zone from the minimum floor |
+| Veinmorpher | the floor has unlocked veins, and the stock is in excess or the floor is in the vein zone from the minimum floor |
 | Plenty, Transmuter | on floors shallower than the destruct floor; from it on only with mine holds and enough stock |
 | Mega, Infinity, Founders | from the destruct floor, exact floor only |
 
@@ -306,14 +368,19 @@ in every strategy; the value rows are the strategy's bomb order.
 | 1 | prestige in progress | activity `prestige` | the strategy's `before_prestige` bomb |
 | 2 | target farming | activity `target_farm` | Veinmorpher when farming veins, else Transmuter / Plenty |
 | 3 | Grainbow hunting | `rainbow` enabled, exact floor in its range | Veinmorpher if worth firing, Exp in excess on a star floor (if allowed), Transmuter in excess, else off |
-| 4 | 3x Experience buff | the buff shows and Exp is available | Exp; from the destruct floor in a strategy that never prestiges, only while Exp is in excess |
+| 4 | 3x Experience buff | the buff shows and Exp is available | Exp. In a strategy that never prestiges: not over a Veinmorpher in excess, and from the destruct floor only while Exp is in excess |
 | 5 | contract floor | activity `delve` | Veinmorpher if worth firing, else the resource bomb (a destructive floor keeps its bomb) |
-| 6 | star park | activity `star_park` or `star_follow` | the strategy's `park` order, else off |
+| 6 | star floor | activity `star_park` or `star_follow` | the strategy's `park` order, if it has one; if no entry applies, continue with the value rows |
 | 7+ | value rows | otherwise | the strategy's `order`: first entry that is worth firing at its stock level |
 | last | nothing applies | | off |
 
-Then the guards (7.5). Every row returns the bomb and a reason, and the
+Then the guards (7.8). Every row returns the bomb and a reason, and the
 reason of the row that won is the explanation in the journal and the log.
+
+`off` is an explicit entry. The prestige preset ends its park order with
+it (today's behaviour there: resource bombs stay off on a star park). The
+deep preset has no park order, so a star floor uses the deep order and a
+stock in excess is burned first.
 
 Compared with today: the legacy chain (inv. 1.2 rows 4-10), the arbiter's
 copy, and the post-arbiter overrides (rows 12-19) become this one table
@@ -327,7 +394,66 @@ it: move to a floor, hold, or keep floor Auto on. The floor Auto guard,
 the star step, the Deep Delve jump and the target move become calls from
 that one place.
 
-### 7.3 Prestige
+### 7.3 Chain
+
+Owner 2026-12-11: Chain "can be flexible". There is little downside to
+leaving it on, because auto-fire always fires before Chain (the owner's
+report from the game's Discord; not verified in game). The reason for
+pausing it was to avoid wasting auto-fire bomb effects. It must run where
+a floor has a crit requirement, to reduce missed ticks.
+
+| # | Row | Applies when | Chain |
+|---|---|---|---|
+| 1 | crit floor | the exact floor has a crit requirement (Game fact; "Ultra crit+ only" from 55 today) | running |
+| 2 | Grainbow hunting | `rainbow` enabled, exact floor in its range | running |
+| 3 | strategy rows | any the strategy adds (a floor, a stock level, an activity) | as the row says |
+| last | otherwise | | the strategy's `chain.default`, running unless set |
+
+Guard 2 applies: no Chain change on a guessed floor. `CHAIN_RUN_FLOOR`
+and `chain_kept_running` become a strategy row and the default; the
+coupling to the buying switch goes away.
+
+### 7.4 Drones and suits
+
+Owner 2026-12-11: drones "need to be flexible enough to handle some
+additional conditions", for example Midas on only while the Bomb of Plenty
+is in use, otherwise Veinseeker.
+
+**Pause mode.** From the `rainbow` activity only: its pause mode while
+hunting, else off, and never changed while a rainbow is on screen.
+
+**Suits.** One row list per strategy (`drones.suits`), top row wins per
+slot. Rows are data, because this is where the owner expects to add
+conditions; the conditions are the shared facts.
+
+| # | Row | Applies when | Suit |
+|---|---|---|---|
+| 1 | golden clear | the `rainbow` activity clears a golden rainbow floor | Chain Bomber in place of the configured suit, put back after |
+| 2 | Plenty in use | Plenty is the auto-fire bomb, or a Plenty pulse is being fired | Midas |
+| 3 | otherwise | | Veinseeker |
+
+Row 1 is today's `GRAINBOW_CHAIN_SUIT` and its restore switch. Rows 2 and
+3 are the owner's example. A suit change is a menu visit and fuel burns
+only while a suit is equipped, so the suit actuator needs a minimum time
+between changes; otherwise a bomb that alternates every tick would swap
+suits every tick.
+
+**Fixed toggles.** The right "Drones Paused" toggle (always running) and
+the Cherry toggle (always paused) are not decisions. They are in the
+guard list (7.8).
+
+### 7.5 Mine holds and other bomb spending
+
+- **Mine holds** stay a background reflex. The arbiter sets one Decision
+  field, `mine_holds: allowed`, from the exact floor and the active
+  activity, and the worker reads only that. Their bomb side is the Plenty /
+  Transmuter eligibility row in 7.1. Grainbow's floor range stops gating
+  them by accident (inv. 2.2 item 8).
+- **Fire All rotation, Cherry spend, Chaos Totem** (inv. 1.3) stay
+  workflows. They read stock levels from the same place as the tables, not
+  `BOMB_EXCESS` directly.
+
+### 7.6 Prestige
 
 `prestige.decide(beliefs, strategy) -> due | wait | never`, with a reason,
 in this order: the strategy says never; a target holds the prestige; the
@@ -335,9 +461,10 @@ level rule; the buff and XP-bar holds up to their cap; the latest level;
 the stall safety net. The `prestige_level` watcher only asks for an
 earlier check. Because the check reads the strategy rather than a workflow
 switch, a watcher cannot prestige while prestiging is off (inv. 5.7, still
-present at `82f9d31`: `queue_run` does not check `enabled`).
+present at `f11ca57`: `queue_run` checks only the master switch and the
+slug).
 
-### 7.4 Buying and selling
+### 7.7 Buying and selling
 
 Buy plans are data chosen by the strategy; `_CONTRACT_PLAN_PASSES` and the
 targets queue already have this shape. The Upgrades branch (Buy All,
@@ -350,20 +477,21 @@ Gems get one written policy in the same place: what is automated (lootbug
 speed-up, gild costs), what is never automated, and whether an armed
 gem-cost target blocks the lootbug bank (inv. 5.17).
 
-### 7.5 Guards
+### 7.8 Guards
 
 Guards run after every table, in every strategy, and their list is short
 enough to read in full:
 
 1. **Guessed floor.** A row that depends on the floor may only keep the
-   current bomb or switch off. Exceptions are declared per bomb and per
+   current state or switch off. Exceptions are declared per bomb and per
    strategy (`bombs.exp.floor_estimate_ok` in happybot), not coded as a
    later override.
 2. **Destructive bombs and Chain changes need an exact floor.**
-3. **Unknown or old counts are unknown**: keep what is applied.
+3. **An `unknown` stock keeps what is applied.** It never counts as empty.
 4. **The screen is the truth for the slot**: hysteresis starts from the
    bomb that is firing, not from memory.
-5. **Paused**: nothing actuates.
+5. **Fixed toggles**: right drone toggle running, Cherry toggle paused.
+6. **Paused**: nothing actuates.
 
 This restores the single exit the 2026-12-04 owner rule asked for
 (inv. 5.3).
@@ -412,11 +540,11 @@ exists: the decisions journal (`temp/decisions.jsonl`,
 
 | Stage | Change | Behaviour | Check |
 |---|---|---|---|
-| 0 | Journal the bomb that was actually actuated; log live setting changes to `bot.log`. Fix inv. 5.6 and 5.7 on their own | bugs fixed only | unit tests; one live run |
-| 1 | `features/strategy.py`: `current()` built **from today's settings and toggles** (an adapter). Replace every `prestige_runs()`, `deep_run()`, `pets_mode()`, `happybot_mode()`, toggle read and `chain_kept_running()` with a strategy field | none | the full unit suite unchanged; journal identical before and after |
-| 2 | Strategy becomes the source: presets, per-preset overrides, migration of saved settings to the nearest preset, dashboard selector. The policy workflows' switches are driven by the strategy | none intended; the owner switches one thing instead of five | migration test on a copy of the live `user_settings.json` and `workflow_auto.json` |
-| 3 | Bomb table in the arbiter (7.1), guards last; delete the legacy chain, the post-arbiter overrides and `ARBITER_AUTOFIRE`; single caller | each difference listed and agreed first | replay the recorded beliefs through old and new, review every difference; then shadow, then cut over |
-| 4 | Activities actuate the floor (section 6); remove the floor flags | none intended | shadow the floor owner (already journaled), then cut over |
+| 0 | Journal what the journal lacks (below); log live setting changes to `bot.log`; fix inv. 5.7 on its own (5.6 was fixed in `f11ca57`) | bug fixed only | unit tests; one live run |
+| 1 | `features/strategy.py`: `current()` built **from today's settings and toggles** (an adapter). Replace every `prestige_runs()`, `deep_run()`, `pets_mode()`, `happybot_mode()`, toggle read and `chain_kept_running()` with a strategy field. Each journal record carries the strategy snapshot | none | the full unit suite unchanged; journal identical before and after apart from the new field |
+| 2 | Strategy becomes the source: presets, per-preset overrides, migration of saved settings to the nearest preset, dashboard selector. The strategy owns the policy switches (section 5) | none intended; the owner switches one thing instead of five | migration test on a copy of the live `user_settings.json` and `workflow_auto.json` |
+| 3 | Bomb table in the arbiter (7.1), guards last; delete the legacy chain, the post-arbiter overrides and `ARBITER_AUTOFIRE`; single caller | each difference listed and agreed first | replay (below), review every difference; then shadow, then cut over |
+| 4 | Activities actuate the floor (section 6); Chain, drone and suit tables (7.3, 7.4); remove the floor flags | none intended for the floor; the owner's Chain and suit rows are new | shadow the floor owner (already journaled), then cut over |
 | 5 | Prestige policy and buy plans read the strategy; triggers only wake | none intended | unit tests; one prestige per preset |
 | 6 | Settings tiers: Account and Game modules, per-bomb stock levels, split the "floors" section | none | settings migration tests |
 
@@ -424,24 +552,57 @@ Stage 1 is the cheapest and pays at once: every place where a mode leaks
 into general code becomes a named field in one file, without changing
 what the bot does.
 
-Stage 3 needs the replay because the table is not a rewording of today's
-override order. Section 10 lists where it differs.
+**What the journal must hold before stage 3.** The old path cannot be
+replayed offline: `early_swap`, `econ_override`, `star_park_bomb` and
+`exp_gate_open` read module memory, econ state and settings. So the "old"
+answer has to be the recorded bomb that was actuated, and each record
+needs every input the new table reads. Today a record holds the arbiter's
+choice, the beliefs, and the settings the arbiter itself reads (the `cfg`
+belief, 19 keys). Stage 0 adds:
+
+- the bomb that was actuated, and the forced bomb when a prestige set one;
+- the Exp Gain level and whether the Exp gate is open;
+- whether the run is in World 2 and its deepest floor;
+- the parked floor and whether it is the climb floor;
+- `PRESTIGE_TRANSMUTER`, `FLOOR_PRIORITY` and `STAR_CHASE_FROM_FLOOR`
+  (replaced by the strategy snapshot from stage 1).
+
+The stage 3 replay uses only records written after stage 1, and needs
+coverage in the manner of `arbiter_journal.py --ready`: a prestige run, a
+deep run, a contract jump, a star park, a 3x Experience buff and target
+farming. Stage 3 therefore waits on data, not only on code.
 
 ---
 
-## 10. Decisions needed from the owner
+## 10. Decisions
 
-**Shape.**
+### Decided (owner, 2026-12-11)
+
+| # | Question | Answer |
+|---|---|---|
+| g | The 3x Experience buff against the other bombs in a run that never prestiges | Exp takes the slot, except over a Veinmorpher in excess (7.1 row 4) |
+| h | Star floors in deep runs: the Veinmorpher whenever it has charges, or excess first | Excess first: star floors use the deep order (7.1 row 6). In return a Veinmorpher in excess must be able to move to a relevant floor and spend (`vein_spend`, section 6) |
+| - | Chain | Flexible, running by default, always on crit-requirement floors (7.3) |
+| - | Drones | Rows with conditions, for example Midas only while the Bomb of Plenty is in use, otherwise Veinseeker (7.4) |
+
+These are recorded as design. (g) and (h) also describe a change to the
+running bot (`bomb_policy.exp_buff_fire`, `floors.star_park_bomb`); that
+is a separate, bot-changing commit.
+
+### Open: shape
 
 1. The names Strategy and Activity (section 3).
-2. Tables in code, parameters and choices on the dashboard. The bomb order
-   and the activity list are strategy data; the table rows and guards are
-   code. Recommended over a user-editable rule language (section 12).
+2. Tables in code, parameters and choices on the dashboard. The bomb
+   order, the activity list and the drone rows are strategy data; the
+   situation rows, the facts and the guards are code. Recommended over a
+   user-editable rule language (section 12).
 3. A fixed activity priority for all strategies (section 6). Recommended;
    a per-strategy order can be added later without changing the shape.
 
-**Behaviour the explicit form forces a choice on.** Today each is decided
-by override order or by which switch happens to be set.
+### Open: behaviour the explicit form forces a choice on
+
+Today each is decided by override order or by which switch happens to be
+set.
 
 | # | Question | Today | Suggested |
 |---|---|---|---|
@@ -450,7 +611,11 @@ by override order or by which switch happens to be set.
 | c | Contract hold against the deep-run order | differs with `ARBITER_AUTOFIRE` (inv. 5.4) | row 5 above the value rows: the resource bomb keeps the contract floor |
 | d | `contracts_buy` floor jump | in every floor mode (inv. 5.8) | only through the `delve` activity |
 | e | Lootbug bank while a gem-cost target is armed | skipped, against the 2026-12-05 owner rule (inv. 5.17) | not skipped |
-| f | Chain running while upgrade buying is off | always (inv. 2.2 item 4) | a field of the challenge preset |
+| i | `vein_spend` in the prestige presets | no such move; the Veinmorpher fires where the run happens to be | off there: the hold floor (60) has veins, so the stock is spent without a detour |
+| j | "Plenty in use" for the Midas row | - | Plenty on auto-fire, or a Plenty pulse (rainbow run, farm pulse) |
+
+Question f of revision 1 (Chain running while upgrade buying is off) is
+answered by the Chain decision.
 
 ---
 
@@ -460,7 +625,9 @@ by override order or by which switch happens to be set.
 |---|---|
 | A new thing to detect on screen | a watcher, and a belief key for what it saw |
 | A new thing the miner can be doing (an event floor, an obelisk fight, a dig) | an activity: its claim, its place in the order, its bomb row |
-| A new owner preference between bombs | the strategy's bomb order, or one new named fact used by a row |
+| A bomb that goes to waste because nothing takes the miner where it is useful | a spend activity like `vein_spend` or `delve` |
+| A new owner preference between bombs | the strategy's bomb order |
+| A new condition for Chain, a drone or a suit | a row in that table; a new fact if no existing one says it |
 | A new goal | a preset composed from existing fields; a new field only when no existing one fits |
 | A new purchase | a buy plan row or a target |
 | A new menu routine | a workflow (taps and checks only) |
@@ -478,17 +645,18 @@ New code goes to these homes; existing modules move when they are next
 touched, not in one rename.
 
 ```
-game/                 zones, bombs, contract rows (pure data)
+game/                 zones, crit floors, bombs, contract rows (pure data)
 config/               registry (Tuning, System, Account), strategies.py (presets)
 features/beliefs.py   observations in; run state (persisted) for memory
-features/policy/      pure: strategy.py, activities.py, autofire.py, prestige.py, buy.py, guards.py
+features/policy/      pure: strategy.py, facts.py, activities.py, autofire.py, chain.py,
+                      drones.py, prestige.py, buy.py, guards.py
 features/arbiter.py   decide() calls the policy modules, builds the Decision, journals
-features/actuators/   floor.py, autofire_slot.py, drones.py (lock, tap, confirm)
+features/actuators/   floor.py, autofire_slot.py, chain.py, drones.py (lock, tap, confirm)
 features/workflows.py the step engine; config_workflows.py the tap scripts
 features/watchers.py  detectors -> events
 ```
 
-`features/floors.py` (2058 lines) is the module that mixes all three verbs
+`features/floors.py` (2068 lines) is the module that mixes all three verbs
 today. It splits along them: reads to beliefs, rules to `policy/`, taps to
 `actuators/`.
 
@@ -500,11 +668,13 @@ today. It splits along them: reads to beliefs, rules to `policy/`, taps to
   nothing else. Cheapest, and it fixes inv. 3.1, but the override order,
   the back-to-back actuation and the mode leaks stay.
 - **A user-editable rule language** (conditions and actions in JSON, or a
-  behaviour tree). Most flexible. Rejected: the owner's rules are
-  orderings and thresholds ("vein > transmuter > plenty > exp", "only
+  behaviour tree). Most flexible. Rejected as the base: the owner's rules
+  are orderings and thresholds ("vein > transmuter > plenty > exp", "only
   after Exp Gain 24"), which a bomb order and a few parameters express
   directly; a rule editor is hard to use from a phone and hard to verify
-  against a live game.
+  against a live game. The drone rows (7.4) go as far in that direction as
+  the owner has asked for: rows are data, but the conditions come from a
+  fixed list of facts.
 - **A numeric value model** (XP or resources per charge by floor, pick the
   maximum). Attractive, and the offline tools already estimate parts of
   it. Rejected as the base: calibration is a research task and the owner
@@ -512,4 +682,5 @@ today. It splits along them: reads to beliefs, rules to `policy/`, taps to
 - **Per-activity bomb orders** instead of one table. Each activity would
   carry its own list. Rejected: priority would again be spread over
   several places; one table with the activity as a column keeps it on one
-  screen.
+  screen. The `park` order is the one exception, and the owner's answer to
+  (h) removed it from the deep preset.

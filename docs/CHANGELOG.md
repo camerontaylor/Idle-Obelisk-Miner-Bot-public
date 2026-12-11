@@ -12,6 +12,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Architecture proposal, revision 2 (docs only)
+
+- [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md) revised after a
+  review with the automator session and the owner's answers.
+- Owner decisions (~19:10), recorded in its section 10:
+  - 3x Experience buff in a run that never prestiges: Exp takes the slot,
+    except over a Veinmorpher in excess.
+  - Star floors in deep runs: bombs in excess first (the deep order), not
+    the Veinmorpher whenever it has charges. In return "Veinmorpher in
+    excess does need to be able to move to a relevant floor and spend".
+  - Chain "can be flexible": little downside to leaving it on, since
+    auto-fire always fires before Chain (the owner's report from the game's
+    Discord, not verified in game); it was paused only to avoid wasting
+    auto-fire bomb effects; it must run on crit-requirement floors.
+  - Drones need rows with conditions, for example Midas only while the Bomb
+    of Plenty is in use, otherwise Veinseeker.
+- Doc changes: decision sections for Chain, drones and suits, and mine
+  holds; a `vein_spend` activity; the star-floor row falls through to the
+  value rows and `off` is an explicit entry; a fourth stock level
+  `unknown`; `BOMB_EXCESS_RANGE` split into a start threshold and a band;
+  the strategy owns the policy workflow switches; stage 0 and stage 3
+  rewritten around what the journal must hold; code references at
+  `f11ca57`.
+- Not built: the two bomb answers also describe a change to the running bot
+  (`bomb_policy.exp_buff_fire`, `floors.star_park_bomb`); no runtime code
+  was changed here.
+- Verified: read against the code at `f11ca57`; the live observation in its
+  section 2 comes from saturn `temp/decisions.jsonl` 18:54-19:00 and the
+  automator's `bot.log` check. No tests run (docs only).
+
 ### Star follow park ends when the floor priority stops following (inventory 5.6)
 
 - Problem: with `FLOOR_PRIORITY` "veinmorph", the follow park (star mode
