@@ -564,6 +564,8 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 
 ---
 
+**Added after the plan was written (coordinator, 2026-12-11).** `DEEP_HOLD_FLOOR` (commit `6115084`, owner: 65) holds one floor in runs without prestige; `floors.manage_star_floor` reads it with `not prestige_runs()`. In phase 4 it becomes a field of the never-prestige presets (deep: hold floor 65) and the hold an activity claiming the miner, next to the veinmorph star follow and the buff star park, which phase 1 leaves to the transitional `floor_mode`.
+
 ## 8. Phase 5: prestige and buying read the strategy (design stage 5)
 
 **Behaviour.** None intended.
@@ -637,5 +639,5 @@ first.
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
-| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | | Tasks 1-8 and safety cases 1-7. |
-| 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | | | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
+| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | 2026-12-11 ~21:33 (automator; journal fields confirmed, no prestige attempted yet) | Tasks 1-8 and safety cases 1-7. |
+| 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | 2026-12-11, `04215d6` | 2026-12-11 ~22:56 (`[STRATEGY] deep: prestige never`, journal `strategy` confirmed; one-day shadow comparison running) | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
