@@ -120,8 +120,10 @@ Local, unversioned changes (`config/user_workflows.json`,
     `tests/data/strategy/live_2026-12-11.json`.
 - Commit: `ebb4018` (adapter, call sites and tests), then the documentation
   and tidy commits on the branch.
-- Verified: named files pass with `OBELISK_NO_DEVICE=1` on triton; the full
-  suite result is in the review follow-up commit notes below.
+- Verified: named files pass with `OBELISK_NO_DEVICE=1` on triton; after
+  merging fork base `28f578c` (which includes `6154fc9`, the screen-cache
+  guard fix) the full suite is `Ran 1280 tests`, `OK`. GitHub Actions runs
+  on the PR head.
 - Still unverified: live behaviour. Nothing was run against a device; the
   coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
   the journal's `strategy` field after the deploy, then compares the
