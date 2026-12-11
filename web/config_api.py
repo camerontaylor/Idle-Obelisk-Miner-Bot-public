@@ -309,33 +309,54 @@ def settings_schema():
     return jsonify(registry.schema())
 
 
+def _log_ignored_strategy():
+    """A settings body carried a strategy section: the store is the Strategy
+    card's only (review follow-up 3, CR F5). Never raises."""
+    try:
+        from core.file_logger import bot_log
+        bot_log("[STRATEGY] settings save: strategy section in the request ignored "
+                "(use the Strategy card)", "TXT")
+    except Exception:
+        pass
+
+
+def _drop_posted_strategy(data):
+    """Remove a strategy section from a settings body (a copy), logging once."""
+    if isinstance(data, dict) and "strategy" in data:
+        _log_ignored_strategy()
+        return {key: value for key, value in data.items() if key != "strategy"}
+    return data
+
+
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
     the dashboard form uses /api/config/settings/patch).
 
-    The strategy store is never lost to a full replace: the current section is
-    carried over when the posted document has none, an unreadable current file
-    aborts without writing, and once the bot has initialized the store a
-    document without a section gets the deep/never one instead of none (review
+    The strategy section always comes from the store, never from the request,
+    so these routes cannot become a second way to arm prestige without
+    `_commit`'s confirmation (review follow-up 3, CR F5): a posted section is
+    ignored and the stored one is kept. An unreadable current file aborts
+    without writing, and once the bot has initialized the store a document
+    without a section gets the deep/never one instead of none (review
     follow-up 2, Muse M2 / CR F4)."""
     try:
-        data = normalize_user_settings(request.json)
+        data = _drop_posted_strategy(request.json)
+        data = normalize_user_settings(data)
         with _settings_file_lock, document_lock():
-            if "strategy" not in data:
-                from config import strategies as strategy_schema
-                from config.user_overrides import load_strategy_section
-                from features.policy import strategy as policy
-                try:
-                    kept = load_strategy_section(BASE_DIR)
-                except (OSError, ValueError) as exc:
-                    raise RuntimeError(
-                        f"settings: cannot read the current strategy store "
-                        f"({type(exc).__name__}: {exc}); nothing was written")
-                if kept:
-                    data["strategy"] = kept[0]
-                elif policy.store_initialized():
-                    data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
+            from config import strategies as strategy_schema
+            from config.user_overrides import load_strategy_section
+            from features.policy import strategy as policy
+            try:
+                kept = load_strategy_section(BASE_DIR)
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(
+                    f"settings: cannot read the current strategy store "
+                    f"({type(exc).__name__}: {exc}); nothing was written")
+            if kept:
+                data["strategy"] = kept[0]
+            elif policy.store_initialized():
+                data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
             atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})
@@ -357,6 +378,7 @@ def patch_settings(patch):
     Returns {"live": [{"key", "old", "new"}], "restart": [key, ...]}: what changed.
     """
     from config import settings as s
+    patch = _drop_posted_strategy(patch)
     if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
         raise ValueError("settings: expected {section: {key: value}}")
     with _settings_file_lock, document_lock():
@@ -548,12 +570,20 @@ def strategy_reset():
     store actions, because a reset can arm prestige."""
     from features.policy import strategy
     try:
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
         kwargs = {"preset": body.get("preset"), "confirm": body.get("confirm") is True}
-        if body.get("key"):
-            result = strategy.reset_field(str(body["key"]), **kwargs)
-        else:
+        if body.get("all") is True:
             result = strategy.reset_all(**kwargs)
+        elif isinstance(body.get("key"), str) and body["key"]:
+            result = strategy.reset_field(body["key"], **kwargs)
+        else:
+            # `all` must be exactly true; anything else needs a field key, so an
+            # accidental or empty body cannot reset every override (review
+            # follow-up 3, CR F4).
+            return jsonify({"ok": False,
+                            "error": 'expected {"key": "<field>"} or {"all": true}'}), 400
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})

@@ -3258,7 +3258,12 @@ def _scheduler_tick():
         if _cancel_evt.is_set() or not state.workflows_master_enabled or _automation_paused():
             return
         with state.workflows_lock:
-            if not rt.get("enabled", False):
+            # Same predicate as _eligible_workflows: a policy workflow is judged
+            # by the strategy, not by the mirrored runtime flag, so a mirror
+            # that is a moment behind (or stale after a hand-edited store)
+            # cannot skip a workflow the strategy enables (review follow-up 3,
+            # CR F2). For every other workflow this is rt["enabled"].
+            if not _wf_auto_enabled(slug, rt):
                 continue
         _reset_defer()
         started = time.time()
@@ -3365,7 +3370,7 @@ def retry_waiting_now():
     with state.workflows_lock:
         for slug in list(state.workflows_waiting):
             rt = state.workflows.get(slug)
-            if rt and rt.get("enabled"):
+            if rt and _wf_auto_enabled(slug, rt):
                 rt["next_due_ts"] = min(rt.get("next_due_ts", now) or now, now)
     with _manual_lock:
         for entry in _triggers.values():

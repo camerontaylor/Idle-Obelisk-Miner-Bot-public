@@ -60,9 +60,11 @@ function harness(confirmAnswer) {
     loadRunSettings: () => {},
     fetch: (url, options) => {
       calls.push({url, body: options && options.body ? JSON.parse(options.body) : undefined});
+      if (ctx.onFetch) ctx.onFetch(calls.length);
       const reply = ctx.replies.shift();
       return Promise.resolve({status: reply.status, json: async () => reply.data});
     },
+    onFetch: null,
     replies: [],
   };
   vm.createContext(ctx);
@@ -127,4 +129,47 @@ test('a stale edit is refused, asks for no confirmation and reloads the card', a
   assert.equal(h.prompts.length, 0);                          // nothing to confirm
   assert.equal(h.calls[1].url, '/api/strategy');               // reloaded instead
   assert.equal(h.toasts.filter(t => t.isError).length, 1);
+});
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('a confirm retry sends the preset the card showed at the first POST', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('deep', 'xp', 0), okReply());
+  /* The card re-renders to another preset while the first POST is in flight. */
+  h.ctx.onFetch = n => {
+    if (n === 1) vm.runInContext(`stratRender(${JSON.stringify(payload({active: 'farm'}))})`, h.ctx);
+  };
+  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[0].body.preset, 'deep');
+  assert.equal(h.calls[1].body.preset, 'deep');     // not the new 'farm'
+  assert.equal(h.calls[1].body.key, 'buy.buy_all_passes');
+  assert.equal(h.calls[1].body.confirm, true);
+});
+
+const farmLevel = {active: 'farm',
+                   prestige: {rule: 'level', at_level: 160, source: 'PRESTIGE_TARGET_LEVEL'}};
+
+test('a GET response does not replace the card while the owner is editing', async () => {
+  const h = harness(true);
+  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
+  /* The owner focuses a field while the GET is in flight. */
+  h.ctx.onFetch = () => {
+    h.ctx.document.activeElement = {tagName: 'INPUT', closest: sel => (sel === '#body-strat' ? {} : null)};
+  };
+  const top = h.ctx.document.getElementById('strat-top');
+  const before = top.innerHTML;
+  vm.runInContext('loadStrategy()', h.ctx);
+  await flush();
+  assert.equal(top.innerHTML, before);              // kept the input and values
+  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
+  /* Once the edit ended, the next GET applies. */
+  h.ctx.onFetch = null;
+  h.ctx.document.activeElement = null;
+  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
+  vm.runInContext('loadStrategy()', h.ctx);
+  await flush();
+  assert.notEqual(top.innerHTML, before);
+  assert.equal(vm.runInContext('stratData.active', h.ctx), 'farm');
 });

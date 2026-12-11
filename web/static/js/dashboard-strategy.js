@@ -139,8 +139,12 @@ function stratResetAll(){
    from a base preset. The server refuses without it (plan section 5 task 6;
    review follow-up 2, CR F5). */
 function stratSend(url,body,okText){
+  /* The preset the card showed, captured once: a refresh between the first
+     POST and the confirm retry must not send the new preset with the old
+     edit (the server would land it on a preset the owner did not pick). */
+  const preset=stratData&&stratData.active;
   const post=extra=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(Object.assign({preset:stratData&&stratData.active},body,extra))})
+    body:JSON.stringify(Object.assign({preset},body,extra))})
     .then(r=>r.json().then(data=>({status:r.status,data})));
   return post({}).then(reply=>{
     if(reply.status===409&&reply.data&&reply.data.needs_confirm){
@@ -187,6 +191,9 @@ function loadStrategy(){
   if(stratBusy()) return;
   fetch('/api/strategy',{cache:'no-store'}).then(r=>r.json()).then(data=>{
     if(!data||!Array.isArray(data.fields)) return;
+    /* The owner may have started editing while this was in flight: keep the
+       input and the values on screen (review follow-up 3, CR F3). */
+    if(stratBusy()) return;
     stratRender(data);
   }).catch(()=>{});
 }

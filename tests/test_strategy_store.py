@@ -103,13 +103,39 @@ class StoreActionsTest(StoreTestCase):
         before = self.path.read_text(encoding="utf-8")
         for key, value in (("nope", 1), ("prestige.rule", "level"), ("prestige.at_level", -1),
                            ("prestige.at_level", "x"), ("floor_mode", "battle"),
-                           ("activities.delve", "on")):
+                           ("activities.delve", "on"),
+                           # JSON Infinity/NaN parse to floats: a ValueError, not
+                           # an OverflowError out of int() (follow-up 3, CR F6).
+                           ("prestige.at_level", float("inf")),
+                           ("prestige.at_level", float("-inf")),
+                           ("prestige.at_level", float("nan"))):
             with self.subTest(key=key, value=value):
                 with self.assertRaises(ValueError):
                     strategy.set_field(key, value)
         with self.assertRaises(ValueError):
             strategy.set_active("challenge")
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_a_prestige_target_level_is_not_a_mode_level(self):
+        """mode_level is the floor mode's own level only (pets/happybot). A
+        prestige preset with a level keeps mode_level 0, so the prestige_level
+        watcher stays silent there and the XP / level check decides, exactly as
+        in phase 1 (review follow-up 3, CR F1: the code already did this, this
+        pins it, with the phase 1 adapter as the reference)."""
+        save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
+        with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
+                mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 160, create=True), \
+                mock.patch.object(s, "PRESTIGE_MAX_LEVEL", 185, create=True):
+            record = strategy.current()
+            legacy = strategy.legacy_snapshot({"auto_prestige": {"enabled": True}})
+        self.assertEqual((record.prestige.rule, record.prestige.at_level), ("level", 160))
+        self.assertEqual(record.prestige.mode_level, 0)
+        self.assertEqual(record.prestige, legacy.prestige)          # same as phase 1
+        # The pets preset is a floor mode, so it does carry its own level.
+        save_strategy_section(self.root, {"active": "pets", "overrides": {}})
+        with mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 160, create=True):
+            pets = strategy.current()
+        self.assertEqual((pets.prestige.at_level, pets.prestige.mode_level), (160, 160))
 
     def test_a_hand_edited_store_is_normalized_and_stays_never(self):
         self.write({"strategy": {"active": "nope", "overrides": {

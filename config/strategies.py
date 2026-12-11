@@ -31,6 +31,7 @@ not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
 """
 from dataclasses import dataclass
+import math
 
 # features/floors.FLOOR_PRIORITY_MODES. "setting" is transitional: it keeps
 # today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes.
@@ -307,7 +308,13 @@ def field_names():
 
 def _bad(field, value):
     if field.kind == "int":
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{field.key}: expected a whole number")
+        if isinstance(value, float) and not math.isfinite(value):
+            # JSON "-Infinity"/"Infinity"/"NaN" parse to floats; int() would raise
+            # OverflowError (a 500) instead of this 400 (review follow-up 3, CR F6).
+            raise ValueError(f"{field.key}: expected a whole number")
+        if value != int(value):
             raise ValueError(f"{field.key}: expected a whole number")
         value = int(value)
         if (field.min is not None and value < field.min) or (field.max is not None and value > field.max):
