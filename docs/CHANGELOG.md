@@ -36,6 +36,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: references checked against the code at 9d1c936; live evidence
   from saturn `bot.log` and `temp/decisions.jsonl` (read-only).
 
+### Snow floors: no more super-star taps on ice flowers (SUPER_RIM sat 140)
+
+- Owner ~18:15: look into star catching on snow levels (moving white flakes,
+  pastel yellow). Findings from the 18:04-18:12 climb (floors 57-59) and 80
+  saved `temp/catch_debug/superstar_*` sets (12-10 and 12-11):
+  - Gold stars are unaffected: the star sprite is a palette colour (body sat
+    118 on every floor, snow included); white flakes (low sat) are not in the
+    gold mask, and the yellow lightning-bolt decor is static. The bot tapped
+    15 gold stars in the 85 s park on floor 57 (18:09-18:10).
+  - Super stars were the problem: the snow ground, HSV (108, 66-88, 220-235),
+    lies inside the SUPER_STAR body mask (~60 % of the field), falling flakes
+    and rock swaps leave moving ground fragments, and respawning ice flowers
+    (Icebloom rocks) have violet petal tips that passed the rim test. 56 of
+    the 80 sets were such false hits (every snow-floor set; ~30 taps on rocks
+    in 7 min), 17 were real super stars on other floors.
+- Change: `catcher.SUPER_RIM` sat 120 -> 140. The real rim colour in the hue
+  band is (120, 155, 216); the flower violets are (122, 125, 235) and
+  (123, 125, 194). Result on the 80 sets: 17/17 real kept, 0/56 false hits.
+  Gold star detection (`catcher.STAR`) is unchanged.
+- Tests: tests/test_super_star.py with new fixtures `tests/data/catcher/`
+  `snow_flower_f57_*`, `snow_flower_f58_*` (fire with the old rim spec, not
+  with the new one; no gold target either) and full-colour real super stars
+  `superstar_space_*`, `superstar_beach_*`. Passed: test_super_star,
+  test_star_stream, test_star_dataset, test_star_holdout, test_star_catcher,
+  test_drone_pause, test_mine_holds, test_arbiter_cutover.
+- Not verified live yet; no real super star over snow ground has been seen,
+  so recall there is untested. A false track could also absorb a real target
+  within TRACK_MATCH_PX (`star_stream._track` matches any kind); with the
+  false hits gone this no longer matters in practice.
+
 ### Elixir 3x Experience buff template (cut from a live frame)
 
 - Owner ~18:07: "grab shot, get exp gain template". The left buff column

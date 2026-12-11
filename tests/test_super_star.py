@@ -2,6 +2,7 @@
 violet rim shows (features/catcher.super_targets)."""
 import os
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -54,6 +55,29 @@ class SuperStarTest(unittest.TestCase):
     def test_static_violet_flower_after_a_rock_swap_is_not_a_super_star(self):
         """2026-12-06 06:20 live false hit: ice rock -> violet-rimmed flower, then still."""
         self.assertEqual(catcher.super_targets(_field_set("ice_flower_field"), lead=0.0, times=self.TIMES), [])
+
+    def test_finds_full_colour_super_stars(self):
+        """2026-12-11 saved sets, not blacked out like the tests/data/stars crops."""
+        for name, (x, y) in (("superstar_space", (497, 964)), ("superstar_beach", (677, 381))):
+            hits = catcher.super_targets(_field_set(name), lead=0.0, times=self.TIMES)
+            self.assertTrue(_near(hits, x, y), (name, hits))
+
+    def test_snow_floor_ice_flowers_are_not_super_stars(self):
+        """2026-12-11 floors 57/58: the snow ground is inside the SUPER_STAR body
+        mask and respawning ice flowers have violet petal tips (rim sat ~125)."""
+        for name in ("snow_flower_f57", "snow_flower_f58"):
+            frames = _field_set(name)
+            loose = dict(catcher.SUPER_RIM, sat=120)    # the rim spec before the fix
+            with mock.patch.dict(catcher.SUPER_RIM, loose):
+                self.assertTrue(catcher.super_targets(frames, lead=0.0, times=self.TIMES), name)
+            self.assertEqual(catcher.super_targets(frames, lead=0.0, times=self.TIMES), [], name)
+
+    def test_snow_floor_has_no_gold_star_false_hit(self):
+        """No star in these sets: yellow lightning-bolt decor, pale gold background
+        snowflakes and falling snow must not make a gold target."""
+        for name in ("snow_flower_f57", "snow_flower_f58"):
+            hits = catcher.moving_targets(_field_set(name), catcher.STAR, lead=0.0, times=self.TIMES)
+            self.assertEqual(hits, [], name)
 
     def test_gold_star_sets_have_no_super_star(self):
         for name in ("203807", "224143", "234955", "super_064513"):

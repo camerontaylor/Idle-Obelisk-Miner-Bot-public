@@ -51,12 +51,20 @@ SUPER = {"not_hue": (18, 38), "sat": 120, "val": 200, "area": (900, 9000), "clus
 # motion), so SUPER_RIM requires the rim around the target in all 3 frames
 # (real: 285-767 px; ice-floor rock swaps: frame 2 only; Space->Cloud banner: 0)
 # and moving (a swapped-in violet flower stays put).
+# Snow floors (57-59, 2026-12-11): the snow ground, HSV (108, 66-88, 220-235),
+# lies inside this body mask and fills ~60 % of the field; falling flakes,
+# miner and rock swaps leave moving ground fragments, and the ice flowers
+# (Icebloom rocks) have violet petal tips, so a respawning flower passed the
+# rim test 56 times in 80 saved sets (0 real). The sprites use palette colours:
+# the real rim is (120, 155, 216) inside the rim hue band, the flower violets
+# there are (122, 125, 235) and (123, 125, 194). Rim sat 140 splits them:
+# 17 of 17 real super stars kept, 0 of 56 flower hits (tests/test_super_star.py).
 SUPER_STAR = {"hue": (95, 128), "sat": 45, "val": 170, "area": (150, 30000), "cluster": 90,
               "target_area": 3000, "core_hue": (100, 128), "core_min": 800,
               "tol_px": 60.0, "tol_rel": 0.5, "area_ratio": (0.3, 3.3), "speed": (40.0, 400.0),
               "static_drop": True, "edge_pairs": True, "skip_crate": True,
               "field": (150, 150, 780, 1060)}
-SUPER_RIM = {"hue": (118, 128), "sat": 120, "val": 150, "radius": 90, "min_px": 200, "move_px": 30}
+SUPER_RIM = {"hue": (118, 128), "sat": 140, "val": 150, "radius": 90, "min_px": 200, "move_px": 30}
 FLAKE = {"hue": (92, 103), "sat": (100, 190), "val": 150, "area": (700, 4000),
          "field": (130, 300, 770, 1180),            # event Fight field
          "fall": 30.0}                              # px/s down: rising coin text, ice-blast bubbles are not flakes

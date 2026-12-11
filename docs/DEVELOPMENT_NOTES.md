@@ -1005,6 +1005,16 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   and 2026-12-05 21:37): a large pale blue star (HSV ~(102, 80, 240)), violet
   rim (hue 118-128, sat 120+), small sparkle trail, ~140 px, 100-250 px/s.
   Detector: `catcher.super_targets` (SUPER_STAR + SUPER_RIM).
+  Palette colours measured on 17 real sets (2026-12-11): body (100, 77, 246),
+  shade (107, 113, 236), rim (113, 139, 235) and (120, 155, 216).
+- Snow floors (57-59 seen, 2026-12-11): the ground is HSV (108, 66-88,
+  220-235), white flakes fall over it, the background has large pale gold
+  snowflakes and static yellow lightning bolts; ice flowers (Icebloom rocks)
+  are pale blue (97-101, 63-120, 233-255) with violet tips (122, 125, 235)
+  and (123, 125, 194) and a magenta centre, and respawn on a lattice. The
+  ground sits inside the super-star body mask, so SUPER_RIM needs sat 140 to
+  reject the flowers (it hit 56 snow sets at sat 120). Gold stars look the
+  same as on other floors (body sat 118).
 - A zodiac star is gold (hue 22-34) with a grey zodiac glyph. The glyph cuts
   the body into 2-3 colour blobs, and a small gold sparkle trails about 45 px
   behind. Seen as one cluster (50 px), it moves steadily at about 75-110 px/s.
