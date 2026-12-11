@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Veinmorpher ahead of Exp outside prestige runs
+
+- Owner ~17:05: "Make the exp > vein check specific for the relevant
+  prestiging modes. I never want to see veinmorpher bombs wasted. In the case
+  of those modes that was facilitated by firing them earlier. Here they need
+  priority." Seen: `veinmorph` priority parked on star floor 47 for the
+  Veinmorpher's excess (1782) while `exp_after_gain` kept Exp on auto-fire,
+  so the excess never fell. The Exp Gain rush workflow (owner disabled it)
+  only buys Exp Gain and was not the cause.
+- Change: `exp_after_gain` (floors) and `exp_over_vein` (arbiter and legacy)
+  apply only while auto_prestige is on. With it off, the Veinmorpher keeps
+  the slot wherever it qualifies. `contract_hold` (entry below) no longer
+  replaces a Veinmorpher choice; it still puts the resource bomb ahead of Exp.
+- Verified: test_veinmorph (ContractHoldTest, VeinPriorityOutsidePrestigeTest),
+  test_arbiter, test_arbiter_cutover, test_autoplay, test_econ, test_targets,
+  test_challenges, test_drone_pause.
+
 ### Deep Delve: the resource bomb keeps the slot on the contract floor
 
 - Problem (owner ~16:50, journal `temp/decisions.jsonl` 16:41-16:49): with

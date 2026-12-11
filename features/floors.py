@@ -1255,7 +1255,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             and getattr(state, "workflows", {}).get(GRAINBOW_WORKFLOW, {}).get("enabled"):
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     vein = veinmorph_wanted(floor) if not farming else False
-    if vein and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
+    # Owner 2026-12-11: Exp ahead of the Veinmorpher only in prestige runs (there the
+    # Veinmorpher fires earlier); otherwise the Veinmorpher has priority (never wasted).
+    if vein and prestige_runs() and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
         # Watcher 2026-12-09: Exp in excess takes the slot unless the Veinmorpher is in excess too (owner 17:45: vein first).
         want = "exp"
     elif vein:
@@ -1285,7 +1287,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
     want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
     want = econ_override(want, vein, farming, resource_bombs, log, floor=floor)
-    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming, gain_ready=exp_gate_open(floor),
+    # Owner 2026-12-11: the Exp-over-Veinmorpher rule only in prestige runs (auto_prestige on).
+    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming,
+                                        gain_ready=prestige_runs() and exp_gate_open(floor),
                                         exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
     if not exp_rules:
         want = star_park_bomb(want, parked, farming)

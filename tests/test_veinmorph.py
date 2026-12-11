@@ -310,9 +310,9 @@ class ContractHoldTest(unittest.TestCase):
     def _rule(self, want, hold=True, delve=True, farming=None, parked=False):
         return bp.contract_hold(want, hold=hold, delve=delve, farming=farming, parked=parked)
 
-    def test_resource_bomb_over_veinmorpher_and_exp(self):
-        self.assertEqual(self._rule("veinmorph"), ("early", True))
+    def test_resource_bomb_over_exp_not_over_veinmorpher(self):
         self.assertEqual(self._rule("exp"), ("early", True))
+        self.assertEqual(self._rule("veinmorph"), ("veinmorph", False))   # owner: never waste the Veinmorpher
         self.assertEqual(self._rule("early"), ("early", False))
 
     def test_other_cases_keep_their_choice(self):
@@ -328,10 +328,31 @@ class ContractHoldTest(unittest.TestCase):
                   world1_done=True, delve_live=True, wf={"auto_prestige": False, "contracts_delve": True},
                   cfg={"excess": 1500, "resource_min": "excess"})
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
+        self.assertEqual(run(held).autofire, "veinmorph")   # Veinmorpher in excess keeps priority
+        held = vein(make(hold_until=999_999.0 + 43, **kw), 1300, cap=60, prefer=None)
         d = run(held)
-        self.assertEqual(d.autofire, "early", d.because)
-        free = vein(make(hold_until=0.0, **kw), 1650, cap=60, prefer=None)
-        self.assertEqual(run(free).autofire, "veinmorph")   # off the contract floor: unchanged
+        self.assertEqual(d.autofire, "early", d.because)    # not in excess: the resource bomb, not Exp
+
+
+class VeinPriorityOutsidePrestigeTest(unittest.TestCase):
+    """Owner 2026-12-11: "Make the exp > vein check specific for the relevant
+    prestiging modes ... I never want to see veinmorpher bombs wasted." With
+    auto_prestige off the Veinmorpher keeps the slot over an Exp excess."""
+
+    def test_arbiter(self):
+        kw = dict(floor=33, exp=2206, cfg={"excess": 1500})
+        b = vein(make(wf={"auto_prestige": True}, **kw), 600, cap=60, prefer=(31, 36))
+        self.assertEqual(run(b).autofire, "exp")            # prestige runs: Exp in excess first
+        b = vein(make(wf={"auto_prestige": False}, **kw), 600, cap=60, prefer=(31, 36))
+        self.assertEqual(run(b).autofire, "veinmorph")      # deep run: the Veinmorpher
+
+    def test_exp_after_gain_only_in_prestige_runs(self):
+        with mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(floors, "exp_gate_open", return_value=True):
+            ready = floors.prestige_runs() and floors.exp_gate_open(40)
+        self.assertFalse(ready)
+        self.assertEqual(bp.exp_after_gain("veinmorph", parked=True, farming=None, gain_ready=ready,
+                                           exp_count=1569, applied="exp", ex_range=100), ("veinmorph", False))
 
 
 class ExpAfterGainTest(unittest.TestCase):
