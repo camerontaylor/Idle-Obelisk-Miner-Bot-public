@@ -245,10 +245,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   suites, the workflow suites via discover (52), `test_autoplay` 150,
   `node --test tests/*.cjs` 69 pass (10 in `test_dashboard_strategy.cjs`), and
   the full suite `Ran 1345 tests`, `OK` at `d80badb`. Not checked live.
-- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `559e174` (1334 tests
-  per version; the 3.13 job failed once on the known `test_secret_key`
-  concurrent-starts flake and passed on the rerun; `web/secret_key.py` is
-  not touched here). Earlier green at `8eed20c` on
+- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `a725610` (1345 tests
+  per version). Earlier green at `559e174` (where the 3.13 job failed once
+  on the known `test_secret_key` concurrent-starts flake and passed on the
+  rerun; `web/secret_key.py` is not touched here) and at `8eed20c` on
   `arch/p2-strategy-source` (1310 tests per version, after the Freebies
   scroll-strip base merge `a3c7fb2` and the two Buy All labels). The first run on the branch had one error on 3.10 only, the
   known `test_secret_key` concurrent starts flake (a read still denied after
