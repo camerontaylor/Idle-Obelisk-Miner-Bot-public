@@ -1994,6 +1994,38 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertEqual(self.run_once(mode="buff_only"), "buff ended")   # two misses
         self.assertFalse(state.star_floor_active)
 
+    def test_follow_park_ends_when_the_mode_stops_following(self):
+        # Live 2026-12-11 18:55: "veinmorph" flipped from stars ("always") to
+        # contracts ("buff_only"); the follow park on floor 59 stayed because
+        # release_buff_park leaves a final follow alone.
+        from features import floors
+        floors._world1_done = True
+        floors._max_floor = 60
+        self.buff = False
+        self.on_sign = False
+        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
+        self.assertTrue(floors._parked_final)
+        self.on_sign = True
+        self.assertEqual(self.run_once(mode="buff_only"), "star following ended")
+        self.assertFalse(state.star_floor_active)
+        self.assertFalse(floors._parked_final)
+        self.assertEqual(self.run_once(mode="buff_only"), "no star buff")
+
+    def test_follow_park_with_the_buff_becomes_a_buff_park(self):
+        from features import floors
+        floors._world1_done = True
+        floors._max_floor = 60
+        self.buff = True
+        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
+        self.on_sign = True
+        self.assertEqual(self.run_once(mode="buff_only"), "on a star floor")   # stays for the buff
+        self.assertTrue(state.star_floor_active)
+        self.assertTrue(floors.buff_parked())
+        self.buff = False
+        self.run_once(mode="buff_only")
+        self.assertEqual(self.run_once(mode="buff_only"), "buff ended")      # then leaves
+        self.assertFalse(state.star_floor_active)
+
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")
 

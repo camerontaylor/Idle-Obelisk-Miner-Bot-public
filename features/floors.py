@@ -2023,6 +2023,16 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _tele_misses = 0
         return result
     buff = star_buff(gray)
+    if _parked_final:
+        # The follow ended while parked (floor priority "veinmorph" flipped to
+        # contracts when the Veinmorpher left excess, 2026-12-11 18:55: the
+        # miner stayed on floor 59 because release_buff_park leaves a final
+        # follow alone). The park becomes a plain buff park: kept while the
+        # buff runs, left at once without it.
+        _parked_final = False
+        if active and not buff:
+            release_buff_park(log, f"star following ended (star mode {mode})")
+            return "star following ended"
     if not buff:
         _buff_misses += 1
         # A notice banner can hide the buff column for a moment: two misses.

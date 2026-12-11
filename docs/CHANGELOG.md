@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Star follow park ends when the floor priority stops following (inventory 5.6)
+
+- Problem: with `FLOOR_PRIORITY` "veinmorph", the follow park (star mode
+  "always" while the Veinmorpher is in excess) stayed after the Veinmorpher
+  fell below the excess band and the mode flipped to contracts ("buff_only").
+  `release_buff_park` leaves a final follow (`_parked_final`) alone, so the
+  star step logged "buff ended" every 30 s and the miner sat on floor 59 from
+  18:52 (flip at 18:54:59) while the Transmuter (~2500) and Plenty (~2250)
+  stocks rose above the waste threshold. The Veinmorpher had the slot through
+  `star_park_bomb`. Same stall as 17:07-17:21.
+- Change: `manage_star_floor` in a non-following mode turns a leftover final
+  follow into a plain buff park: kept while the star buff runs, left at once
+  (floor Auto guard woken) without it.
+- Verified: two new `StarFloorModeTest` cases; test_autoplay (150),
+  test_veinmorph, test_targets, test_watch_display, test_arbiter,
+  test_arbiter_cutover pass. Live: deployed while parked on 59; see the next
+  log check.
+
 ### Architecture proposal (docs only)
 
 - Owner: design a high-level architecture for the configuration and the
