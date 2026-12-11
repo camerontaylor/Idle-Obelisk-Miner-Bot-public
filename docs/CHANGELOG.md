@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Decision inventory (docs only)
+
+- Owner: the system works "mostly by emergence"; before the redesign, write
+  up the intent and implementation of what exists. New
+  [DECISION_INVENTORY.md](DECISION_INVENTORY.md): every decision point with
+  its code, inputs and rule order (the auto-fire chain row by row, the
+  arbiter and the legacy overrides after it), every mode-like switch and
+  where code branches on it, the workflows and the toggle sets the owner
+  uses as "conceptual modes" (inferred), the owner intents with their status,
+  smells and candidate seams. Linked from AGENTS.md.
+- Findings that need decisions (no behaviour changed):
+  - `FLOOR_PRIORITY` veinmorph does not leave the star floor when it flips
+    to contracts: `release_buff_park` returns early while `_parked_final` is
+    set (log 17:07-17:21: floor Auto blocked on star floor 46 for ~14 min,
+    cleared by a restart);
+  - the `prestige_level` watcher queues `auto_prestige`, and triggered runs
+    ignore the Auto toggle, so pets / happybot can prestige with
+    auto_prestige off (code reading; not seen live);
+  - the arbiter journal records legacy's pre-override choice, not the bomb
+    actuated after the post-arbiter overrides;
+  - `contracts_buy`'s floor jump is not gated by `FLOOR_PRIORITY`.
+- Verified: references checked against the code at 9d1c936; live evidence
+  from saturn `bot.log` and `temp/decisions.jsonl` (read-only).
+
 ### Elixir 3x Experience buff template (cut from a live frame)
 
 - Owner ~18:07: "grab shot, get exp gain template". The left buff column

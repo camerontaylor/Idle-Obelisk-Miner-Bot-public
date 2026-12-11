@@ -25,6 +25,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/BUFF_ZONE_DETECTOR.md](docs/BUFF_ZONE_DETECTOR.md): design for a buff/star detector on the left HUD column (watchers on the star stream frames, Chaos Totem on the bomb-recharge buff; built 2026-12-10, recharge template still missing).
   - [docs/ARCHAEOLOGY.md](docs/ARCHAEOLOGY.md): Archaeology research (wiki, not automated): Minos idol path, Strength vs Luck for early fragment farming, pausing banked seconds; "How to Re-run the Optimization" with `tools/arch_optimizer.py`.
   - [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the 2026-12-04/05 overnight improvement session (what is live, decisions pending).
+  - [docs/DECISION_INVENTORY.md](docs/DECISION_INVENTORY.md): every decision the bot makes (floor owner, auto-fire bomb rule order, prestige, buying, selling, drones, stars, pause), the mode-like switches and where code branches on them, workflows and the owner's toggle sets, owner intents with status, smells and candidate seams (2026-12-11, basis for the redesign).
   - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
 - Keep relevant documentation current when behavior or architecture changes. This file contains working instructions; technical details belong in `docs/`.
 
