@@ -1710,10 +1710,12 @@ def star_prefer(default=None):
     """The star tracking preference: ((first, last) or None, log note).
     settings STAR_PREFER_ZONE names the zone outright (owner 2026-12-05);
     with "auto", the zone a waiting target is short of (owner 2026-12-04
-    23:10), else `default` (the floor manager's prefer_floors, "19-24").
+    23:10), else the deepest star floor (owner 2026-12-12; was `default`,
+    the floor manager's prefer_floors, "19-24").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
+    vein = None
     try:
         from features import targets
         vein = targets.vein_prefer()
@@ -1722,6 +1724,9 @@ def star_prefer(default=None):
     except Exception:
         pass
     zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone == "auto" and not vein:
+        # Owner 2026-12-12: "Make auto fallback deepest" (was `default`, 19-24).
+        return None, " (deepest star floor: STAR_PREFER_ZONE auto, no target short of veins)"
     if zone == "deepest":
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).

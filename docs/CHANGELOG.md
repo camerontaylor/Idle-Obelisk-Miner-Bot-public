@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### STAR_PREFER_ZONE auto falls back to the deepest star floor
+
+- Owner ~05:40: "Make auto fallback deepest". `floors.star_prefer`: with auto
+  and no target short of veins, the deepest star floor (up to STAR_MAX_FLOOR)
+  instead of the floor manager's prefer_floors (19-24). This also makes the
+  Veinmorpher's below-excess range (`floors.vein_prefer`) empty in that case,
+  as with "deepest". Local STAR_PREFER_ZONE deepest -> auto after the deploy.
+- Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
+  test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
+  test_settings_patch_api, test_buff_zone, test_challenges.
+
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
 
 - Owner ~05:30: "Bot appears to be using transmute even though veinmorpher is
