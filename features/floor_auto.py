@@ -63,49 +63,26 @@ def _read(img):
 
 def _blocked() -> str:
     try:
+        # Restore a saved target hold as a claim before the guard can switch
+        # floor Auto on (phase 4b: it publishes `floor_claim_hold`).
+        # `restore_after_restart` skips while another claim holds the floor.
         from features import targets
         targets.restore_after_restart()
     except Exception:
         pass
+    # Phase 4b: one value from the floor actuator. The legacy star, contract
+    # and target flags are views now; the guard must not compete with them.
+    if getattr(state, "floor_claim_hold", False):
+        activity = getattr(state, "floor_claim_activity", "") or "claim"
+        return f"holding the floor for {activity}"
     if getattr(state, "smart_craft_trip", None):
         return "floor trip active"
     if getattr(state, "automation_paused", False):
         return "automation paused"
-    if getattr(state, "star_floor_active", False):
-        return "staying on a star floor (Auto-catch)"
-    until = getattr(state, "floor_hold_until", 0.0)   # contract floor jump (hold_floor_s)
-    if until and until > time.time():
-        return f"holding the contract floor ({until - time.time():.0f}s left)"
-    if getattr(state, "target_floor", None):
-        return f"farming floor {state.target_floor} for a targeted upgrade"
     return ""
 
 
-_star_misses = 0
 _last_result = None
-
-
-def _star_flag_stale(img) -> bool:
-    """The star-floor hold is set but the mine HUD has shown no zodiac
-    telescope on two checks in a row (for example right after a prestige,
-    back on floor 1; one miss can be a notice banner)."""
-    global _star_misses
-    if img is None or not getattr(state, "star_floor_active", False):
-        _star_misses = 0
-        return False
-    from features import floors
-    if floors._parked_final:
-        _star_misses = 0
-        return False  # following star floors after floor 42: star_floor re-picks
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if not floors.on_mine(gray) or floors.on_star_floor(gray):
-        _star_misses = 0
-        return False
-    _star_misses += 1
-    if _star_misses >= 2:
-        _star_misses = 0
-        return True
-    return False
 
 
 def check_once() -> str:
@@ -126,9 +103,6 @@ def check_once() -> str:
         img, _w, _h = get_screen(_SLOT, max_age=0.0, force=True, color=True)
         if img is None:
             return "unknown (no frame)"
-    if _star_flag_stale(img):
-        state.star_floor_active = False
-        _log("[FLOOR_AUTO] star-floor hold dropped: the HUD shows no zodiac floor", "FULL")
     if _blocked():
         return "blocked"
     on, _pos = _read(img)

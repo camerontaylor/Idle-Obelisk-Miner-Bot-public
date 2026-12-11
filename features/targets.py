@@ -118,6 +118,30 @@ def vein_prefer():
     return None
 
 
+def publish_claim(floor, name=""):
+    """Phase 4b: the target's wanted floor as the floor claim, before the
+    floor manager's next run (so floor Auto holds and `floor_free` is false
+    at once). The floor manager recomputes the same claim from the beliefs."""
+    try:
+        floor = int(floor)
+    except (TypeError, ValueError):
+        return
+    state.floor_claim = {"activity": "target_farm", "floor": floor,
+                         "expires": None,
+                         "why": f"farming floor {floor} for target {name or state.target_hold}"}
+    state.floor_claim_activity = "target_farm"
+    state.floor_claim_hold = True
+
+
+def clear_claim():
+    """The target gave up the floor: drop its provisional claim. The floor
+    manager recomputes (star, delve or Auto) on its next run."""
+    if getattr(state, "floor_claim_activity", "") == "target_farm":
+        state.floor_claim = None
+        state.floor_claim_activity = ""
+        state.floor_claim_hold = False
+
+
 def vein_farm_floor(zone):
     """Owner 2026-12-07: a target farms its short veins on the last floor of
     the vein zone (Virtual 19-24 -> 24); None for a zone without a range."""
@@ -140,6 +164,7 @@ def reset_after_prestige():
     _farm_floor = None
     _last_check = 0.0
     state.target_floor = None
+    clear_claim()
     _set_saved("_farm_floor", None)    # the floors must be reached again
 
 
@@ -158,6 +183,7 @@ def release(log=None, why=""):
     state.target_veins = ""
     state.target_saves_gems = False
     state.target_ore = False
+    clear_claim()
 
 
 def yield_floor(log=None, why=""):
@@ -175,6 +201,7 @@ def yield_floor(log=None, why=""):
     state.target_floor = None
     state.target_veins = ""
     state.target_ore = False
+    clear_claim()
 
 
 def armed_name():
@@ -278,6 +305,11 @@ def restore_after_restart():
     Restore the prestige and floor holds from temp/targets.json."""
     if getattr(state, "target_floor", None):
         return
+    if getattr(state, "floor_claim_hold", False):
+        # Phase 4b: a star/delve/target claim owns the floor; do not publish a
+        # saved target claim over it (the floor manager may have cleared
+        # target_floor because another activity won).
+        return
     name, farm = _armed_saved(), _load().get("_farm_floor")
     if name and not _step_active(name):
         # 2026-12-11: a step switched off (or done) while armed must not hold
@@ -287,6 +319,12 @@ def restore_after_restart():
     if name and farm:
         state.target_hold = name
         state.target_floor = int(farm)
+        # Phase 4b: publish the restored hold as a claim so the floor Auto
+        # guard keeps holding before the first floor-manager run.
+        state.floor_claim = {"activity": "target_farm", "floor": int(farm),
+                             "expires": None, "why": f"target {name} (restored)"}
+        state.floor_claim_activity = "target_farm"
+        state.floor_claim_hold = True
 
 
 def _step_active(name):
@@ -504,6 +542,22 @@ def move_to(screen, tap, sleep, floor):
     return f"moved to floor {floor} (was {current})"
 
 
+def note_farmed(floor):
+    """Phase 4b: the floor actuator reached the target's floor.
+
+    `_farm_floor` is the reached mark (a prestige clears it) and `target_floor`
+    the wanted floor the claim reads. Only this function turns the wanted floor
+    into the reached mark, so a failed move cannot make the target think it is
+    already there.
+    """
+    global _farm_floor
+    _farm_floor = int(floor)
+    state.target_floor = int(floor)
+    _set_saved("_farm_floor", int(floor))
+    if getattr(state, "target_hold", ""):
+        _set_saved("_challenge_started", state.target_hold)
+
+
 def challenge_tick(screen, tap, sleep, log, cfg):
     """A challenge that counts mined ore (page "challenge", owner 2026-12-09:
     "Mine 666e6 Demonite Ore"; "a targeted upgrade that happens to be on
@@ -571,19 +625,14 @@ def challenge_tick(screen, tap, sleep, log, cfg):
     reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if reached < floor:
         state.target_floor = None
+        clear_claim()          # floor Auto must be free to climb
         return f"armed; climbing (deepest floor {floors._max_floor}, farm floor {floor} for {ores} not reached)"
-    due = time.time() - _last_check >= cfg["check_every_s"]
-    if floor != _farm_floor or due:
+    if floor != getattr(state, "target_floor", None):
         _last_check = time.time()
-        result = move_to(screen, tap, sleep, floor)
-        if result.startswith("moved") or result.startswith("on floor"):
-            if floor != _farm_floor:
-                log(f"[TARGET] {name}: farming floor {floor} for {ores} ({result})")
-            _farm_floor = floor
-            state.target_floor = floor
-            _set_saved("_farm_floor", floor)
-            _set_saved(started_key, name)
-        return result
+        state.target_floor = floor
+        publish_claim(floor, name)
+        log(f"[TARGET] {name}: wants floor {floor} for {ores} (moved by the floor actuator)")
+        return f"floor {floor} for {ores} requested"
     return f"farming floor {floor} for {ores} (challenge, Plenty {plenty})"
 
 
@@ -726,16 +775,12 @@ def tick(screen, tap, sleep, log, cfg):
     if floor is None or reached < floor:
         state.target_floor = None
         state.target_veins = ""
+        clear_claim()          # floor Auto must be free to climb
         return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
-    if floor != _farm_floor or due:
-        result = move_to(screen, tap, sleep, floor)
-        if result.startswith("moved") or result.startswith("on floor"):
-            if floor != _farm_floor:
-                log(f"[TARGET] {name}: farming floor {floor} for {wanted} ({result})")
-            _farm_floor = floor
-            state.target_floor = floor
-            _set_saved("_farm_floor", floor)
-        state.target_veins = veins if state.target_floor == floor else ""
-        return result
     state.target_veins = veins
+    if floor != getattr(state, "target_floor", None):
+        state.target_floor = floor
+        publish_claim(floor, name)
+        log(f"[TARGET] {name}: wants floor {floor} for {wanted} (moved by the floor actuator)")
+        return f"floor {floor} for {wanted} requested"
     return f"farming floor {floor} for {wanted}"

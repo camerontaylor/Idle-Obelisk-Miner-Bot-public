@@ -139,15 +139,16 @@ class ChallengeTargetTest(unittest.TestCase):
         import config.app_state as state
         from features import bomb_policy as bp
         r = self.tick(frame("main_no_dot"))
-        self.assertIn("moved to floor 18", r)
-        self.assertEqual(self.moves, [18])
+        self.assertIn("floor 18 for", r)          # requested; the floor actuator moves
+        self.targets.note_farmed(18)              # what the actuator does after the move
+        self.assertEqual(self.moves, [])
         self.assertEqual(state.target_hold, "Challenge: Demonite")
         self.assertEqual(state.target_floor, 18)
         self.assertTrue(state.target_ore)
         self.assertTrue(self.targets.holding_prestige())
-        # second tick within check_every_s: no new move
+        # second tick within check_every_s: no new move request
         self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
-        self.assertEqual(self.moves, [18])
+        self.assertEqual(self.moves, [])
         # ore challenge: Plenty even with the Transmuter stocked (bars do not count)
         self.assertEqual(bp.farm_bomb({"plenty": 500, "transmuter": 900}, None, 1050, 100, ore=True), "plenty")
         self.assertEqual(bp.farm_bomb({"plenty": 0, "transmuter": 900}, "plenty", 1050, 100, ore=True), "transmuter")
@@ -156,6 +157,7 @@ class ChallengeTargetTest(unittest.TestCase):
     def test_yellow_dot_completes_and_releases(self):
         import config.app_state as state
         self.tick(frame("main_no_dot"))
+        self.targets.note_farmed(18)              # the actuator reached the floor
         self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
         self.assertEqual(self.targets.bought("Challenge: Demonite"), 1)
         self.assertEqual(state.target_hold, "")
@@ -177,7 +179,8 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertEqual((self.moves, state.target_hold), ([], ""))
         self.assertFalse(self.targets.holding_prestige())
         self.plenty = 300
-        self.assertIn("moved to floor 18", self.tick(frame("main_no_dot")))
+        self.assertIn("floor 18 for", self.tick(frame("main_no_dot")))
+        self.targets.note_farmed(18)              # the actuator reached the floor
         self.assertTrue(self.targets.holding_prestige())
         self.plenty = 40                       # still farming between start and 0
         self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
@@ -194,7 +197,7 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
         self.plenty = 900
         self.assertEqual(self.tick(frame("main_menu_dot")), "done (Challenge: Demonite)")
-        self.assertEqual(self.moves, [18])
+        self.assertEqual(self.moves, [])
 
     def test_armed_before_a_restart_frees_prestige_while_waiting(self):
         self.targets._set_armed_saved("Challenge: Demonite")   # saved by the first version

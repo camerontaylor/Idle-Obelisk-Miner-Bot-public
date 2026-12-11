@@ -21,8 +21,11 @@ class Incident_deep_delve_menu_retry(unittest.TestCase):
     def test_replay_matches_golden(self):
         # At 01:04 the follower was active (it navigated); since 2026-12-05 the
         # whole workflow is gated on delve_active, so pin it as it was then.
+        # Phase 4b: the whole workflow is gated on the delve claim (the floor
+        # actuator queues it), so pin the claim the incident had.
         with mock.patch("features.floors.delve_on", return_value=True), \
-                mock.patch("features.workflows._floor_held", return_value=False):
+                mock.patch("config.app_state.floor_claim_activity", "delve", create=True), \
+                mock.patch("config.app_state.floor_hold_until", 0.0, create=True):
             observed, golden = incident_to_test.check("deep_delve_menu_retry")
         self.assertEqual(
             observed, golden,

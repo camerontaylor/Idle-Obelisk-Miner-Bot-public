@@ -221,21 +221,28 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(1740, "contracts"), "contracts")
         self.assertEqual(self.mode(10, "stars"), "stars")
 
-    def test_star_step_and_deep_delve_follow_it(self):
-        from features import workflows
-        seen = []
-        for count, want in ((1740, "always"), (500, "buff_only")):
+    def test_the_claim_follows_the_setting(self):
+        """Phase 4b: the step applies the activity claim; FLOOR_PRIORITY
+        reaches it through the strategy, so "veinmorph" claims delve while
+        the Veinmorpher is not in excess."""
+        import time
+        import config.app_state as state
+        from features import arbiter, beliefs
+        for count, mode in ((1740, "stars"), (500, "contracts")):
             floors._last_vein = count
+            floors._vein_stars = False
+            floors._vein_excess(lambda m: None)
             with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
                     mock.patch.object(floors, "delve_on", return_value=True), \
-                    mock.patch.object(workflows, "_floor_held", return_value=False), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
-            self.assertEqual(seen[-1], want)
-            self.assertEqual(delve, want == "buff_only")
+                    mock.patch.object(floors, "_delve_live", True), \
+                    mock.patch.object(state, "workflows", {"contracts_delve": {"enabled": True}},
+                                      create=True):
+                now = time.time()
+                snap = beliefs.snapshot(now, remember=False)
+                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                                       claim_memory={}).claim
+                self.assertEqual(floors.active_priority(log=lambda m: None), mode)
+            self.assertEqual((claim or {}).get("activity") == "delve", mode == "contracts")
 
 
 class DelveStarsPriorityTest(unittest.TestCase):
@@ -348,20 +355,24 @@ class DelveStarsPriorityTest(unittest.TestCase):
             state.target_hold, state.target_floor = "", None
 
     def test_follows_delve_on(self):
-        from features import workflows
-        for live, prio, mode in ((True, "contracts", "buff_only"), (False, "stars", "always")):
-            seen = []
+        """Phase 4b: "delve_stars" claims delve while Deep Delve is live and
+        a star follow otherwise."""
+        import time
+        import config.app_state as state
+        from features import arbiter, beliefs
+        for live, prio in ((True, "contracts"), (False, "stars")):
             with mock.patch.object(s, "FLOOR_PRIORITY", "delve_stars", create=True), \
                     mock.patch.object(floors, "delve_on", return_value=live), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
-                    mock.patch.object(workflows, "_floor_held", return_value=False), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+                    mock.patch.object(floors, "_delve_live", live), \
+                    mock.patch.object(state, "workflows", {"contracts_delve": {"enabled": True}},
+                                      create=True):
                 self.assertEqual(floors.active_priority(log=lambda m: None), prio)
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
-            self.assertEqual(seen[-1], mode)
-            self.assertEqual(delve, live)
+                now = time.time()
+                snap = beliefs.snapshot(now, remember=False)
+                snap["floor"] = snap["floor"].__class__(30, "test", now, True)
+                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                                       claim_memory={}).claim
+            self.assertEqual((claim or {}).get("activity") == "delve", live)
 
 
 if __name__ == "__main__":

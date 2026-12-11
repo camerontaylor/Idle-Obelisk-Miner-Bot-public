@@ -12,6 +12,60 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4b: the floor cutover
+
+- Plan phase 4b (owner decisions d and i, plus the differences agreed from
+  the phase 4a shadow). New `features/actuators/floor.py`: one reconciler for
+  the activity claim. `plan(claim)` is pure (`auto`, `hold`, `move`, `delve`);
+  `reconcile()` switches floor Auto, calls `targets.move_to()` for a move, or
+  queues `contracts_delve` for the Deep Delve jump, then publishes
+  `state.floor_claim`, `state.floor_claim_activity` and
+  `state.floor_claim_hold` (read by the floor Auto guard and the workflow
+  conditions). It runs inside the `floor_manager` workflow, under the action
+  lock; it never raises and never moves without the floor panel's own
+  current-floor check.
+- The `star_floor` step now only calls `arbiter.decide()` and the actuator;
+  its old `mode`/`prefer_floors`/`min_sign_floor` parameters no longer decide
+  anything (the claim, built from the strategy, does). `targets.tick` and
+  `targets.challenge_tick` no longer move the miner: they request the farm
+  floor (`state.target_floor`, with a provisional `target_farm` claim) and
+  the actuator moves it. `targets.note_farmed()` turns a reached floor into
+  the saved `_farm_floor` mark, so a failed move cannot look like success and
+  the "floors must be reached again" rule after a prestige is intact.
+- `contracts_buy` no longer taps the contract floor button (decision d): the
+  jump belongs to `contracts_delve` and the `delve` claim only.
+  `contracts_delve` keeps its jump. The `hold_floor_s` side effect in
+  `click_template` is gone; the contract hold is the `delve` claim's expiry,
+  set by the actuator. `targets.restore_after_restart()` publishes a restored
+  target hold as a claim, so the first floor Auto check after a restart still
+  holds floor 17 before the floor manager runs.
+- The legacy flags remain as views, not decision inputs:
+  `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
+  `floor_hold_until` and `target_floor` are synced from the applied claim in
+  `features/actuators/floor.py` (the auto-fire chain and the dashboard still
+  read them). `floor_auto._blocked()` reads `floor_claim_hold` only;
+  `floor_free` and `delve_active` stay registered for saved user workflows
+  but now read the claim (`delve_active` = the `delve` claim, Deep Delve live,
+  hold elapsed). Removing the leaf kinds would have invalidated saved
+  workflow JSON, so they are re-pointed rather than deleted (deviation from
+  the plan's wording, recorded here).
+- The arbiter keeps journaling the legacy floor owner (`legacy_owner` and the
+  floor-owner trace) next to the claim; 4b does not delete any legacy input
+  whose only coverage is a prestige run.
+- Tests: new `tests/test_floor_actuator.py` (plan mapping, dict claims, Auto on/off, move,
+  delve queue once per hold, pause, legacy views, guard); `test_targets`,
+  `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`
+  updated for requested floors and claim-backed conditions. Full Python
+  suite 1536 tests OK; `node --test tests/*.cjs` 74 pass. CI on the head is
+  the authority.
+- Nothing is deployed. 4b is not deployable alone: the coordinator must first
+  review 4a's shadow journal (claim vs legacy owner) on saturn.
+- Missing data: no prestige run has happened (the owner's upgrade tasks come
+  first), so the shifted prestige claim, the climb-floor hold and the forced
+  Transmuter path in a real prestiging run are **INCOMPLETE**, not verified.
+  Live Deep Delve jumping and the `contracts_buy` change are simulated only;
+  the owner's live workflow file must be checked after deploy.
+
 ### Phase 4a: activity claims in shadow
 
 - Plan phase 4a (design section 6), built on the phase 3a branch. New pure

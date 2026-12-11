@@ -1664,29 +1664,24 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(target, 22)
         floors.reset_after_prestige()
 
-    def test_star_prefer_zone_setting_overrides_the_step_and_a_vein_zone(self):
-        """Owner 2026-12-05: STAR_PREFER_ZONE names the zone outright (Cloud 31-36)."""
-        from features import floors, targets
+    def test_star_step_applies_the_activity_claim(self):
+        """Phase 4b: the claim (not the step mode or STAR_PREFER_ZONE) owns
+        the floor; the actuator applies it."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy.activities import Claim
+        claim = Claim("target_farm", 40, why="farming")
         seen = []
-
-        def manage(*a, **kw):
-            seen.append(kw["prefer"])
-            return "on a star floor"
-        step = {"type": "star_floor", "mode": "always", "prefer_floors": "19-24"}
-        with mock.patch.object(floors, "manage_star_floor", manage), \
-                mock.patch.object(targets, "vein_prefer", return_value=(25, 30)), \
-                mock.patch.object(targets, "vein_short_zone", return_value="Space"), \
-                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
-                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
-            for zone, want in (("cloud", (31, 36)), ("auto", (25, 30))):
-                with mock.patch.object(workflows.s, "STAR_PREFER_ZONE", zone, create=True):
-                    workflows._step_star_floor(step, {})
-                self.assertEqual(seen[-1], want, zone)
-            # Owner 2026-12-12: auto with no target short of veins -> the deepest (was 19-24).
-            with mock.patch.object(targets, "vein_prefer", return_value=None), \
-                    mock.patch.object(workflows.s, "STAR_PREFER_ZONE", "auto", create=True):
-                workflows._step_star_floor(step, {})
-            self.assertIsNone(seen[-1])
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "intents_from", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(actuator, "reconcile",
+                                  side_effect=lambda c, *a, **k: seen.append(c) or "moved to floor 40"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            workflows._step_star_floor({"type": "star_floor", "mode": "always",
+                                        "prefer_floors": "19-24"}, {})
+        self.assertEqual(seen, [claim])
 
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
@@ -1985,18 +1980,22 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertFalse(state.star_floor_active)
         self.assertEqual(self.taps, [])
 
-    def test_floor_priority_setting_maps_to_modes(self):
-        from features import floors, workflows
+    def test_floor_priority_is_no_longer_read_by_the_step(self):
+        """Phase 4b: FLOOR_PRIORITY reaches the claim through the strategy
+        (features/policy/strategy.py), not through the step's old mode."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy.activities import Claim
         seen = []
-        for value, mode in (("contracts", "buff_only"), ("stars", "always"), ("leveling", "off"),
-                            ("progression", "after_world1"), ("pets", "after_world1"),
-                            ("happybot", "after_world1"), ("bogus", "buff_only")):
-            with mock.patch.object(floors.s, "FLOOR_PRIORITY", value, create=True), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-            self.assertEqual(seen[-1], mode, value)
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "intents_from", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=Claim("star_park", 22))), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(actuator, "reconcile",
+                                  side_effect=lambda c, *a, **k: seen.append(c.activity) or "ok"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
+        self.assertEqual(seen, ["star_park"])
 
     def test_buff_only_parks_after_world1_only_with_the_buff(self):
         from features import floors
@@ -2095,15 +2094,21 @@ class WorldPanelTest(unittest.TestCase):
         self.assertTrue(floors.world_has_floors(w1))
         self.assertEqual(floors.sign_floors(w1), [3, 9])  # only floors reached this run are listed
 
-    def test_floor_auto_drops_a_stale_star_hold(self):
+    def test_floor_auto_follows_the_claim_not_the_old_star_flag(self):
+        """Phase 4b: a stale star flag no longer blocks or unblocks the guard;
+        the actuator's claim hold does."""
         from features import floor_auto
-        img = cv2.imread(str(DATA / "floors/mine_floor6_no_sign.png"))
         state.star_floor_active = True
+        state.floor_claim_hold = False
         try:
-            self.assertFalse(floor_auto._star_flag_stale(img))  # one miss may be a banner
-            self.assertTrue(floor_auto._star_flag_stale(img))
+            self.assertEqual(floor_auto._blocked(), "")
+            state.floor_claim_activity = "star_park"
+            state.floor_claim_hold = True
+            self.assertEqual(floor_auto._blocked(), "holding the floor for star_park")
         finally:
             state.star_floor_active = False
+            state.floor_claim_hold = False
+            state.floor_claim_activity = ""
 
 
 class LootbugMenuTest(unittest.TestCase):

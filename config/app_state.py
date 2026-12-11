@@ -35,6 +35,12 @@ automation_paused_since = 0.0     # unix ts the pause began (features/auto_resum
 # its trigger). Read only by features/policy/activities.py; no live path uses
 # it, so the shadow cannot change a decision.
 policy_claims = {}
+# Phase 4b: the floor actuator publishes the claim it applied. The floor Auto
+# guard reads `floor_claim_hold` instead of the legacy star/contract/target
+# flags; the dashboard may show `floor_claim` as a read-only view.
+floor_claim = None
+floor_claim_activity = ""
+floor_claim_hold = False
 # Per-WF runtime state, populated dynamically by features/workflows.py.
 # Keyed by WF slug. Each entry:
 #   {"enabled": bool, "next_due_ts": float, "last_run_ts": float,

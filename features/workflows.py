@@ -500,10 +500,8 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] contract floor button: floor {floor if floor is not None else 'unread'}", wf)
         except Exception as exc:
             _log_step(f"[WF] contract floor read failed: {exc}", wf)
-    hold = float(step.get("hold_floor_s") or 0)
-    if hold > 0:  # owner 2026-12-04: stay on the contract floor before floor Auto descends
-        state.floor_hold_until = time.time() + hold
-        _log_step(f"[WF] floor Auto held off for {hold:.0f}s", wf)
+    # Phase 4b: the contract floor hold is the delve claim's expiry (set by the
+    # floor actuator). A template step must not set floor state itself.
     return True
 
 
@@ -1456,43 +1454,38 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
 
 
 def _step_star_floor(step: dict, wf: dict) -> bool:
-    """While Auto-catch runs, stay on a zodiac floor (features/floors.py).
-    mode "immediate" (default), "after_world1" (climb first, then park on the
-    deepest World 1 sign floor), "buff_only", "always", "off", or "setting"
-    (settings FLOOR_PRIORITY picks one). Never fails."""
-    from features import floors
+    """Phase 4b: apply the activity claim through the floor actuator.
+
+    The step keeps its old name and parameters so existing workflow JSON
+    keeps validating; the claim (not the step mode) decides the floor now.
+    Never fails."""
+    import time
+    from features import arbiter, beliefs
+    from features.actuators import floor as floor_actuator
+    from features.policy import activities
     screen, tap_, sleep = _game_io()
-    mode = str(step.get("mode") or "immediate")
-    if mode == "setting":   # owner 2026-12-05: settings FLOOR_PRIORITY decides
-        mode = floors.FLOOR_PRIORITY_MODES[floors.active_priority(lambda m: _log_step(m, wf))]
-    try:
-        min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
-    except (TypeError, ValueError):
-        min_sign = floors.MIN_SIGN_FLOOR
     try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
-        from features import arbiter, beliefs
         pre = beliefs.snapshot()
         shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     except Exception:
         shadow = lambda res: None  # noqa: E731
-    try:  # a drone-paused rainbow floor waits for its Grainbow run (found by the shadow arbiter)
-        from features import catcher, drone_pause
-        paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
-    except Exception:
-        paused_rainbow = False
-    if paused_rainbow:
-        _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
-        shadow("skip (drone-paused rainbow floor)")
-        return True
-    # STAR_PREFER_ZONE; auto: a target short of veins, else the deepest
-    prefer, note = floors.star_prefer(step.get("prefer_floors"))
-    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
-                                      min_sign_floor=min_sign, prefer=prefer)
-    result = f"{result}{note}"
-    _log_step(f"[WF] star_floor: {result}", wf)
+    now = time.time()
+    try:
+        decision = arbiter.decide(pre, arbiter.intents_from(pre, now), now,
+                                  claim_memory=activities.memory())
+        claim = decision.claim
+        result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
+                                          lambda m: _log_step(m, wf), now)
+        activities.remember(claim, now)
+        where = (claim or {}).get("activity") if isinstance(claim, dict) else getattr(claim, "activity", "")
+        where = where or "none"
+        _log_step(f"[WF] floor claim: {where} -> {result}", wf)
+    except Exception as exc:
+        _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
+        result = f"error: {type(exc).__name__}"
     shadow(result)
-    if str(result).startswith("moved to floor"):
-        _note_hit(f"star floor: {result}")
+    if str(result).startswith(("moved", "on floor")):
+        _note_hit(f"floor claim: {result}")
     return True
 
 
@@ -2225,7 +2218,8 @@ def condition(*kinds):
 
 
 def _floor_held() -> bool:
-    return bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
+    # Phase 4b: one value from the floor actuator, not the legacy flags.
+    return bool(getattr(state, "floor_claim_hold", False))
 
 
 @condition("last_step_ok", "last_step_failed")
@@ -2328,14 +2322,13 @@ def _cond_delve_on(cond, kind, ctx):
 
 @condition("delve_active")
 def _cond_delve_active(cond, kind, ctx):
-    # all[delve_on, floor_free], and only in the contracts floor priority
-    # (owner 2026-12-05, settings FLOOR_PRIORITY): the other modes give the
-    # floor to stars or to floor Auto.
+    # Phase 4b: the delve activity claims the floor. The actuator queues the
+    # jump and holds Auto off; this condition only lets the queued run through,
+    # and not again during the contract hold.
     from features import floors
-    held = _floor_held()
-    # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
-    mode = getattr(floors, "active_priority", lambda: "contracts")()
-    return (mode == "contracts" and floors.delve_on() and not held), False
+    activity = getattr(state, "floor_claim_activity", "") or ""
+    until = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
+    return (activity == "delve" and floors.delve_on() and until <= time.time()), False
 
 
 @condition("floor_free")

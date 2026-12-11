@@ -405,6 +405,11 @@ def reset_after_prestige():
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
     state.star_floor_active = False
+    # Phase 4b: the floor actuator's hold belongs to the old run too; the
+    # next floor-manager tick publishes the new claim.
+    state.floor_claim = None
+    state.floor_claim_activity = ""
+    state.floor_claim_hold = False
 
 
 def final_stretch():

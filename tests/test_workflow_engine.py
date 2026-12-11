@@ -1,6 +1,5 @@
 """Workflow engine experiment: condition registry and all/any/not combinators,
 nested if blocks, wait_stable, and the per-step max_times / on_error fields."""
-import itertools
 import sys
 import types
 import unittest
@@ -38,6 +37,9 @@ class _Engine(unittest.TestCase):
         safety.WorkflowSafetyTests.setUp(self)
         self.w.state.star_floor_active = False
         self.w.state.target_floor = None
+        self.w.state.floor_claim_activity = ""
+        self.w.state.floor_claim_hold = False
+        self.w.state.floor_hold_until = 0.0
 
     def floors_stub(self, delve=True):
         stub = types.SimpleNamespace(delve_on=Mock(return_value=delve))
@@ -56,41 +58,44 @@ class ConditionRegistryTests(_Engine):
         with self.assertRaises(ValueError):
             self.w.condition("floor_free")(lambda c, k, x: (True, False))
 
-    def test_delve_active_equals_all_delve_on_floor_free(self):
-        # Every combination of the inputs the old merged kind reads.
-        for delve, star, target in itertools.product((True, False), (True, False), (None, 0, 12, 60)):
-            with self.subTest(delve=delve, star=star, target=target):
-                self.w.state.star_floor_active, self.w.state.target_floor = star, target
-                stub, patches = self.floors_stub(delve)
-                with patches[0], patches[1]:
-                    old = self.cond({"kind": "delve_active"})
-                    old_calls = stub.delve_on.call_count
-                    stub.delve_on.reset_mock()
-                    new = self.cond(DELVE_AS_COMBINATOR)
-                    # delve_on keeps a hysteresis: it must be consulted exactly as often
-                    self.assertEqual(stub.delve_on.call_count, old_calls)
-                self.assertEqual(new, old)
-                self.assertEqual(old, (delve and not (star or target), False))
-
-    def test_floor_free_equals_not_any_star_or_target(self):
-        for star, target in itertools.product((True, False, None), (None, 0, 5, 43)):
-            with self.subTest(star=star, target=target):
-                self.w.state.star_floor_active, self.w.state.target_floor = star, target
-                self.assertEqual(self.cond(FLOOR_FREE_AS_COMBINATOR), self.cond({"kind": "floor_free"}))
-
-    def test_saved_delve_workflow_and_combinator_run_the_same_steps(self):
+    def test_delve_active_reads_the_floor_claim_and_its_hold(self):
+        # Phase 4b: the condition waits for the delve claim and the contract
+        # hold the actuator set, not the old star/target flags.
+        import time
+        self.w.state.floor_claim_activity = ""
+        self.w.state.floor_hold_until = 0.0
+        self.assertFalse(self.cond({"kind": "delve_active"})[0])
+        self.w.state.floor_claim_activity = "delve"
+        self.w.state.floor_hold_until = time.time() + 30
+        self.assertFalse(self.cond({"kind": "delve_active"})[0])
+        self.w.state.floor_hold_until = 0.0
         stub, patches = self.floors_stub(True)
-        for held in (False, True):
-            self.w.state.star_floor_active = held
-            taps = []
-            for condition in ({"kind": "delve_active"}, DELVE_AS_COMBINATOR):
-                self.w.tap.reset_mock()
-                with patches[0], patches[1]:
-                    self.assertEqual(self.w._run_workflow("wf", {"steps": [
-                        _if(condition, [{"type": "tap_xy", "x": 1, "y": 1}],
-                            [{"type": "tap_xy", "x": 2, "y": 2}])]}), "ok")
-                taps.append([c.args[:3] for c in self.w.tap.call_args_list])
-            self.assertEqual(taps[0], taps[1])
+        with patches[0], patches[1]:
+            self.assertEqual(self.cond({"kind": "delve_active"}), (True, False))
+        stub, patches = self.floors_stub(False)
+        with patches[0], patches[1]:
+            self.assertEqual(self.cond({"kind": "delve_active"}), (False, False))
+
+    def test_floor_free_reads_the_floor_claim_hold(self):
+        for hold in (True, False):
+            with self.subTest(hold=hold):
+                self.w.state.floor_claim_hold = hold
+                # The old star/target flags must not compete with the claim.
+                self.w.state.star_floor_active, self.w.state.target_floor = (not hold), (None if hold else 12)
+                self.assertEqual(self.cond({"kind": "floor_free"}), (not hold, False))
+
+    def test_delve_workflow_runs_only_while_claimed(self):
+        stub, patches = self.floors_stub(True)
+        for claim in ("delve", "star_park"):
+            self.w.state.floor_claim_activity = claim
+            self.w.state.floor_hold_until = 0.0
+            self.w.tap.reset_mock()
+            with patches[0], patches[1]:
+                self.assertEqual(self.w._run_workflow("wf", {"steps": [
+                    _if({"kind": "delve_active"}, [{"type": "tap_xy", "x": 1, "y": 1}],
+                        [{"type": "tap_xy", "x": 2, "y": 2}])]}), "ok")
+            self.assertEqual([c.args[:3] for c in self.w.tap.call_args_list],
+                             [(1, 1)] if claim == "delve" else [(2, 2)])
 
     def test_all_any_short_circuit_in_order(self):
         seen = []

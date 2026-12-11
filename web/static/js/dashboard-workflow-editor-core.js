@@ -347,7 +347,7 @@ const CONDITION_KINDS = [
   {value:'upgrades_buy_on',      label:'Upgrade buying on (settings CRAFT_BUY_UPGRADES)'},
   {value:'upgrades_buy_off',     label:'Upgrade buying off (settings CRAFT_BUY_UPGRADES)'},
   {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
-  {value:'delve_active',         label:'Deep Delve on, Plenty/Transmuter past the excess count, no floor hold'},
+  {value:'delve_active',         label:'The delve activity claimed the floor (Deep Delve jump, contract hold elapsed)'},
   {value:'delve_on',             label:'Deep Delve on, Plenty/Transmuter past the excess count'},
   {value:'all',                  label:'ALL of (combinator, JSON)', combinator:true},
   {value:'any',                  label:'ANY of (combinator, JSON)', combinator:true},

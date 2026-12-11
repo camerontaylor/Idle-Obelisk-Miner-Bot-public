@@ -1603,6 +1603,45 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   Tests: `tests/test_policy_activities.py` (24; one per activity, the owner
   priorities, the order, live-picker parity, purity, memory), the journal
   and replay tests. Full suite 1517 tests OK; JS 74 pass.
+- Phase 4b: the floor cutover (2026-12-12, branch
+  `arch/p4b-floor-cutover`, stacked on 4a). `features/actuators/floor.py`
+  turns the winning claim into one action (`auto`, `hold`, `move`, `delve`);
+  the `star_floor` step calls `arbiter.decide()` and then the actuator.
+  Things learned while wiring it:
+  - `arbiter.Decision.claim` is the claim **dict** (`Claim.to_json()`), not a
+    `Claim` object. The actuator's `_read(claim, key)` accepts both; any new
+    claim reader must too. The replay tool recomputes claims in process, so
+    it sees `Claim` objects and works with the same helper.
+  - `targets.tick` and `targets.challenge_tick` must not call `move_to()`:
+    they set `state.target_floor` (the wanted floor, read by the claim) and a
+    provisional claim. `targets.note_farmed()` is the only writer of the
+    saved `_farm_floor` reached mark, so the "reach the floors again after a
+    prestige" rule cannot be bypassed by a failed move. `_farm_floor` is not
+    the wanted floor; do not set it before the move succeeds.
+  - The contract hold is the `delve` claim's expiry, not a template side
+    effect. `click_template` no longer writes `floor_hold_until`; the
+    actuator queues `contracts_delve` once per hold. `delve_active` allows
+    the queued run only while the claim says `delve` and the hold has
+    elapsed.
+  - `contracts_buy` must not tap the contract floor button (owner decision
+    d). The jump stays in `contracts_delve`; removing the branch from
+    `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,
+    because a saved user workflow may still use it.
+  - The old flags stay as views: the actuator's `_sync_legacy()` sets
+    `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
+    `floor_hold_until` and clears `target_floor` while another activity owns
+    the floor. The auto-fire chain and `detect_level` still read them, so
+    dropping the writes would change bombs without touching the bomb code.
+  - `floor_auto._blocked()` calls `targets.restore_after_restart()` before
+    reading `floor_claim_hold`; that keeps the floor-17 restart protection
+    (2026-12-03 21:25) now that the guard no longer reads `target_floor`.
+  Tests: `tests/test_floor_actuator.py` (16), plus updated `test_targets`,
+  `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`,
+  `test_challenges` and `test_watch_display`; full suite 1536 tests OK, JS 74
+  pass. Missing data: no prestige
+  run, so the prestige claim, climb-floor hold and forced Transmuter are
+  INCOMPLETE; Deep Delve and the `contracts_buy` change are simulated only,
+  and the owner's live workflow file needs a post-deploy check.
   Missing data: no prestige run yet (the owner's upgrade tasks come first),
   so the `prestige` claim and the climb-floor hold in a real prestiging run
   are unverified. Never induce a prestige to test them.
