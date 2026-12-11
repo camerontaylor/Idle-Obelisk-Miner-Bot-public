@@ -113,6 +113,27 @@ class BagReadingTests(ItemsBase):
                          {"apple": 22, "pike": 16})
 
 
+class OpenBagRetryTests(ItemsBase):
+    """2026-12-12 buff_totem "item bag did not open": one more tap, only when a
+    fresh frame still shows the closed bag button."""
+
+    def test_second_tap_opens_the_bag(self):
+        self.play(*(["mine_bag_closed_jungle.png"] * 11 + ["bag_three_rows_chaos_totem.png"]))
+        img, gray = self.m._open_bag()
+        self.assertTrue(self.m._bag_open(gray))
+        self.assertEqual(len(self.taps), 2)
+
+    def test_no_retry_without_the_bag_button(self):
+        self.play(*(["mine_bag_closed_jungle.png"] + ["chests_page.png"] * 11))
+        with self.assertRaises(self.m._Abort):
+            self.m._open_bag()
+        self.assertEqual(len(self.taps), 1)
+
+    def test_three_row_bag_reads_chaos_totem(self):
+        bag = self.m.read_bag(*frame("bag_three_rows_chaos_totem.png"))
+        self.assertIn("chaos_totem", bag)
+
+
 class ChestRelicTests(ItemsBase):
     def test_open_chests_arms_then_confirms(self):
         self.m._open_tile = Mock(return_value=frame("chests_page.png"))

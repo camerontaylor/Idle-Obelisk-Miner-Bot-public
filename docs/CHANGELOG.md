@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Item bag: one more tap when the first one is dropped (Chaos Totem flow)
+
+- buff_totem logged "item bag did not open" at 09:08, 10:03 and 10:19. At
+  10:19 the flow closed the bomb panel at 10:19:05 and tapped the bag at
+  10:19:06; no frame in the next 4 s showed the open bag. The open-bag check
+  itself matches the live three-row bag (tests/data/items/
+  bag_three_rows_chaos_totem.png), so the tap was dropped.
+- `items._open_bag`: if the bag is not open after the wait and a fresh frame
+  still shows the closed bag button, tap it once more; otherwise abort as
+  before (no blind tap).
+- Not done yet: the owner's request to switch the item use quantity from
+  10x / 100x to 1x before the totem is used (the selector was not found on
+  the bag screen; asked the owner where it is).
+- Automator note: on 2026-12-12 10:27 a manual tap meant for the bag hit the
+  main menu's speaker button (the menu was open). Rule since then (coordinator):
+  manual taps and new flows tap only after a fresh frame confirms the expected
+  screen at that spot; an unexpected open menu aborts the step.
+- Tests: test_items OpenBagRetryTests (retry opens; no retry without the bag
+  button; the three-row bag reads the Chaos Totem).
+
 ### No upgrade buying while a target collects its resources
 
 - Owner ~10:20: "For some reason the bot went back to the jungle when it
