@@ -63,8 +63,8 @@ Local, unversioned changes (`config/user_workflows.json`,
     target_upgrade x CRAFT_BUY_UPGRADES against private copies of the old
     helpers, record shape, journal field) and prestige safety cases 8-9
     with `tests/data/strategy/live_2026-12-11.json`.
-- Commit: `ebb4018` (adapter, call sites and tests), `c2a488f` (docs) and
-  one tidy commit.
+- Commit: `ebb4018` (adapter, call sites and tests), then the documentation
+  and tidy commits on the branch.
 - Verified: `test_prestige_safety` (14), `test_strategy_adapter` (3),
   `test_autoplay` (150), `test_econ` (38), `test_veinmorph` (50),
   `test_arbiter` (15), `test_targets` (51), `test_drone_pause` (28),
@@ -76,7 +76,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   `OBELISK_NO_DEVICE=1` guard raises. Reproduced identically on the phase 0
   base `5150385`; CI does not set the variable. No existing test case was
   removed, weakened or changed: `test_prestige_safety.py` only gained cases
-  8-9 and their imports.
+  8-9 and their imports. GitHub Actions `tests` passed on Python 3.10, 3.13
+  and 3.14 at `fe09d24` (a docs-only commit follows).
 - Still unverified: live behaviour. Nothing was run against a device; the
   coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
   the journal's `strategy` field after the deploy, then compares the
