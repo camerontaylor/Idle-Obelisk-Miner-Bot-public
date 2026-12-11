@@ -328,10 +328,13 @@ class ContractHoldTest(unittest.TestCase):
                   world1_done=True, delve_live=True, wf={"auto_prestige": False, "contracts_delve": True},
                   cfg={"excess": 1500, "resource_min": "excess"})
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
-        self.assertEqual(run(held).autofire, "veinmorph")   # Veinmorpher in excess keeps priority
+        self.assertEqual(run(held).autofire, "plenty")      # deep_pick: Plenty 2647 at the cap first
+        kw.update(exp=1400, plenty=2000)
+        held = vein(make(hold_until=999_999.0 + 43, **kw), 1650, cap=60, prefer=None)
+        self.assertEqual(run(held).autofire, "veinmorph")   # no waste: the most valuable in excess
         held = vein(make(hold_until=999_999.0 + 43, **kw), 1300, cap=60, prefer=None)
         d = run(held)
-        self.assertEqual(d.autofire, "early", d.because)    # not in excess: the resource bomb, not Exp
+        self.assertEqual(d.autofire, "transmuter", d.because)   # then the Transmuter, not Exp
 
 
 class VeinPriorityOutsidePrestigeTest(unittest.TestCase):
@@ -382,3 +385,48 @@ class ExpAfterGainTest(unittest.TestCase):
             prefer, note = floors.star_prefer("19-24")
         self.assertIsNone(prefer)
         self.assertIn("deepest", note)
+
+
+class DeepPickTest(unittest.TestCase):
+    """Owner 2026-12-11: deep runs fire vein > transmuter > plenty > exp,
+    waste (a stock at the cap) first, destructive bombs only when none of
+    the four is in excess."""
+
+    def _pick(self, counts, applied=None, vein_ok=True, want="destruct"):
+        full = {"exp": 0, "plenty": 0, "transmuter": 0, "veinmorph": 0, **counts}
+        return bp.deep_pick(want, counts=full, applied=applied, vein_ok=vein_ok, ex=1500, ex_range=100,
+                            waste_at=2550)[0]
+
+    def test_value_order_among_excess(self):
+        self.assertEqual(self._pick({"veinmorph": 1600, "transmuter": 2000, "plenty": 2000, "exp": 2000}),
+                         "veinmorph")
+        self.assertEqual(self._pick({"veinmorph": 1300, "transmuter": 1600, "plenty": 2000}), "transmuter")
+        self.assertEqual(self._pick({"plenty": 1600, "exp": 2400}), "plenty")
+        self.assertEqual(self._pick({"exp": 1600}), "exp")
+
+    def test_waste_first_fullest(self):
+        # 17:11 state: Plenty 2649 at the cap, Transmuter 2621, Veinmorpher 1343, Exp 1298
+        counts = {"plenty": 2649, "transmuter": 2621, "veinmorph": 1343, "exp": 1298}
+        self.assertEqual(self._pick(counts), "plenty")
+        self.assertEqual(self._pick(counts, applied="transmuter"), "transmuter")   # keeps while near the cap
+        self.assertEqual(self._pick({"plenty": 2649, "veinmorph": 1900}), "plenty")  # waste beats value
+
+    def test_hysteresis_and_vein_floor(self):
+        self.assertEqual(self._pick({"veinmorph": 1450, "transmuter": 1600}, applied="veinmorph"), "veinmorph")
+        self.assertEqual(self._pick({"veinmorph": 1390, "transmuter": 1600}, applied="veinmorph"), "transmuter")
+        self.assertEqual(self._pick({"veinmorph": 2600, "transmuter": 1600}, vein_ok=False), "transmuter")
+
+    def test_no_excess_keeps_the_other_rules(self):
+        self.assertEqual(self._pick({"veinmorph": 900, "transmuter": 1400, "exp": 300}), "destruct")
+        self.assertEqual(bp.deep_pick("mega", counts={"exp": None, "plenty": None, "transmuter": None,
+                                                      "veinmorph": None}, applied="mega", vein_ok=True,
+                                      ex=1500, ex_range=100, waste_at=2550), ("mega", ""))
+
+    def test_arbiter_deep_run_only(self):
+        kw = dict(floor=62, exp=1298, plenty=2649, transmuter=2621, slot="veinmorph", memory="veinmorph",
+                  world1_done=True, cfg={"excess": 1500, "resource_min": "excess"})
+        deep = vein(make(wf={"auto_prestige": False}, **kw), 1343, cap=60, prefer=None)
+        d = run(deep)
+        self.assertEqual(d.autofire, "plenty", d.because)     # floor 62: past the destruct floor, no Mega
+        prestige = vein(make(wf={"auto_prestige": True}, **kw), 1343, cap=60, prefer=None)
+        self.assertNotIn(run(prestige).autofire, ("plenty",))  # prestige runs: unchanged rules

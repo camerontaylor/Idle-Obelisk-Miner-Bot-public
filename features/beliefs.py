@@ -178,6 +178,7 @@ def config_belief(step=None):
         "resource_min": step.get("resource_min"),
         "excess": int(getattr(s, "BOMB_EXCESS", 1050)),
         "excess_range": int(getattr(s, "BOMB_EXCESS_RANGE", 100)),
+        "waste_at": int(getattr(s, "BOMB_WASTE_AT", 2550)),
         "destruct_floor": int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),

@@ -191,6 +191,38 @@ def contract_hold(want, *, hold, delve, farming, parked):
     return "early", want != "early"
 
 
+# Owner 2026-12-11, deep runs: "vein > transmuter > plenty > exp are in descending
+# order of value. Waste >>>>." and no destructive bombs while any of them is in excess.
+DEEP_VALUE = ("veinmorph", "transmuter", "plenty", "exp")
+
+
+def deep_pick(want, *, counts, applied, vein_ok, ex, ex_range, waste_at, vein_wanted=False):
+    """The auto-fire bomb of a deep run (auto_prestige off). A stock at
+    `waste_at` (near the cap; once firing down to `waste_at` - `ex_range`)
+    fires first: the fullest (ties by value); the applied one stays while
+    it qualifies and the fullest is at most `ex_range` / 2 fuller. Else the most valuable stock in excess (`ex`, once firing
+    down to `ex` - `ex_range`); the Veinmorpher also where its own rule
+    wants it (`vein_wanted`: the star preference). It only fires where `vein_ok`. None
+    of the four in excess: `want` (the other rules, destructive bombs
+    included). Returns (bomb, reason)."""
+    order = [n for n in DEEP_VALUE if n != "veinmorph" or vein_ok]
+
+    def over(n, level):
+        c = counts.get(n)
+        return c is not None and c >= (level - ex_range if applied == n else level)
+
+    near = [n for n in order if over(n, waste_at)]
+    if near:
+        pick = max(near, key=lambda n: (counts[n], -order.index(n)))
+        if applied in near and counts[applied] >= counts[pick] - ex_range // 2:
+            pick = applied   # no flicker between two full stocks: the other is at most half a range fuller
+        return pick, f"{pick} {counts[pick]} near the cap (BOMB_WASTE_AT {waste_at})"
+    rich = [n for n in order if over(n, ex) or (n == "veinmorph" and vein_wanted)]
+    if rich:
+        return rich[0], f"{rich[0]} {counts[rich[0]]} in excess, most valuable (order {', '.join(order)})"
+    return want, ""
+
+
 def farm_bomb(early, applied, ex, ex_range, ore=False):
     """While a target farms: the Transmuter, Plenty while Plenty is in excess
     or the Transmuter is empty. `ore` (a challenge counting mined ore, owner

@@ -1303,6 +1303,16 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # excess keeps the slot (else Exp / Veinmorpher fire and Deep Delve never ends).
     want, _held = bp.contract_hold(want, hold=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
                                    delve=delve_on(), farming=farming, parked=parked)
+    if exact and not farming and not hunting and not prestige_runs() and not arbiter_autofire():
+        # The arbiter applies deep_pick itself (fresh counts only); this is the legacy path.
+        cap = star_max_floor()
+        ex, ex_range = excess()
+        pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
+                                    applied=_applied, vein_ok=cap is None or int(exact) <= cap, ex=ex,
+                                    ex_range=ex_range, waste_at=int(getattr(s, "BOMB_WASTE_AT", 2550)),
+                                    vein_wanted=bool(vein))
+        if reason:
+            want = pick
     if force:
         want = force
     last_trace["autofire"] = want

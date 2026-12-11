@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Deep runs: bomb value order, waste first, destructive bombs last
+
+- Owner ~17:15: "For the purpose of this kind of run vein > transmuter >
+  plenty > exp are in descending order of value. Waste >>>>. We also don't
+  want to switch to the destructive bombs until all 4 are out of excess."
+  Seen 17:11: Plenty 2649 and Transmuter 2621 at the cap (every bomb's highest
+  count today was ~2647-2649, so the cap looks like ~2650) while the
+  Veinmorpher fired.
+- Change: `bomb_policy.deep_pick`, applied while auto_prestige is off (not
+  farming, not Grainbow hunting, exact floor), in the arbiter and on the
+  legacy path when the arbiter is off. (1) A stock at BOMB_WASTE_AT (new
+  setting, Bombs, live, default 2550; down to it minus BOMB_EXCESS_RANGE once
+  firing) fires first: the fullest; the applied one stays unless another is
+  more than half a range fuller. (2) Else the most valuable in excess:
+  Veinmorpher (floors up to STAR_MAX_FLOOR; also where its star preference
+  wants it), Transmuter, Plenty, Exp. (3) None in excess: the old rules
+  (Mega / Infinity from BOMB_DESTRUCT_FLOOR).
+- Mine holds (the background holds) were already on from
+  MINE_HOLDS_MIN_FLOOR 55 and do not depend on the bomb choice: no change.
+- Verified: test_veinmorph DeepPickTest (+ updated ContractHoldTest),
+  test_arbiter (deep-run cases updated: Plenty instead of "early", Exp in
+  excess before Mega on floor 60), test_arbiter_cutover, test_autoplay,
+  test_econ, test_targets, test_challenges, test_drone_pause, test_registry
+  (golden regenerated: only BOMB_WASTE_AT added), test_settings_patch_api,
+  test_config_safety, test_mine_holds, node 59.
+
 ### Veinmorpher ahead of Exp outside prestige runs
 
 - Owner ~17:05: "Make the exp > vein check specific for the relevant

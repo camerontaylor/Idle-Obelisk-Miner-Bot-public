@@ -305,8 +305,16 @@ def decide(beliefs, intents, now):
     want, held = bp.contract_hold(want, hold=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
                                   delve=delve, farming=farming, parked=parked)
     if held:
-        why.append(f"contract floor hold with Deep Delve: resource bomb ahead of the Veinmorpher / Exp "
+        why.append(f"contract floor hold with Deep Delve: resource bomb ahead of the Exp Bomb "
                    f"(early {early})")
+    if exact and not farming and not hunt and not _v(beliefs, "wf.auto_prestige", False):
+        cap = cfg.get("star_max_floor")
+        pick, reason = bp.deep_pick(want, counts={"exp": exp_count, "veinmorph": vein_count, **early},
+                                    applied=applied, vein_ok=cap is None or f <= cap, ex=ex, ex_range=ex_range,
+                                    waste_at=cfg.get("waste_at", 2550), vein_wanted=bool(vein))
+        if reason:
+            want = pick
+            why.append(f"deep run: {reason}")
     if want == "destruct":
         want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
         if want == applied and applied in DESTRUCT:

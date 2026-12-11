@@ -71,7 +71,7 @@ CASES = [
     ("once on: down to 0", dict(floor=40, exp=5, applied="exp"), {"autofire": "exp"}),
     ("empty Exp", dict(floor=40, exp=0, applied="exp"), {"autofire": "early"}),
     ("deep run prefers resources", dict(floor=59, exp=1300, plenty=1100, transmuter=900, world1_done=True,
-                                        wf={"auto_prestige": False}, **EX), {"autofire": "early"}),
+                                        wf={"auto_prestige": False}, **EX), {"autofire": "plenty"}),
     ("deep run, no excess", dict(floor=59, exp=1300, plenty=800, transmuter=700, world1_done=True,
                                  wf={"auto_prestige": False}, **EX), {"autofire": "exp"}),
     ("parked: no resource bombs", dict(floor=29, exp=200, star=True, parked=29), {"autofire": "off"}),
@@ -116,7 +116,10 @@ CASES = [
     ("delve, both empty", dict(floor=59, exp=1300, plenty=0, transmuter=0, delve_live=True,
                                wf={"contracts_delve": True}, **EX), {"autofire": "exp"}),
     # --- test_destructive_bombs_from_floor_60 / test_guessed_deep_floor_changes_nothing
-    ("floor 60: destructive", dict(floor=60, exp=1300, wf={"auto_prestige": False}), {"autofire": "mega", "chain": "running"}),
+    # owner 2026-12-11: deep runs fire a stock in excess (Exp 1300 >= 1050) before Mega
+    ("floor 60: Exp in excess first", dict(floor=60, exp=1300, wf={"auto_prestige": False}),
+     {"autofire": "exp", "chain": "running"}),
+    ("floor 60: destructive", dict(floor=60, exp=900, wf={"auto_prestige": False}), {"autofire": "mega", "chain": "running"}),
     # owner 2026-12-10: in prestige runs the Exp Bomb comes before the destruct floor
     ("prestige run, floor 61: Exp", dict(floor=61, exp=1300), {"autofire": "exp"}),
     ("prestige run, floor 61, Exp empty: destructive", dict(floor=61, exp=0, mega=500),
