@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Architecture proposal, revision 3: shape accepted, all questions answered (docs only)
+
+- Owner ~19:20: "Shape fine." Both reading assumptions confirmed ("veins" =
+  the Veinseeker suit; "BoP in use" = Plenty on auto-fire or a Plenty
+  pulse). Vein spending in the prestige presets "sounds right as long as
+  that premise holds" (the hold floor has veins).
+- Owner answers to the behaviour questions: (a) resource bombs on while
+  holding the climb floor, "vein preferred"; (b) Exp only from its start
+  floor; (c) the resource bomb keeps a contract floor, and an excess
+  "should pre-empt the next contract hold itself, not play inside it" (the
+  owner wrote "Veinseeker excess"; read as the Veinmorpher bomb); (d) the
+  `contracts_buy` floor jump only through delving; (e) the lootbug bank is
+  "definitely" not skipped while a gem-cost target is armed.
+- Doc: section 10 is now one table of decisions with nothing open;
+  `vein_spend` is on in every preset and claims only when the Veinmorpher
+  cannot be spent where the miner is; `delve` makes no claim while the
+  Veinmorpher is in excess; the contract-floor bomb row has no Veinmorpher
+  entry. AGENTS.md says the shape is accepted.
+- Not built: at `f11ca57` the running bot still does the old behaviour for
+  a, b, c, d, e, g and h (listed in the document's section 10).
+- Verified: read-through only (docs).
+
 ### Deep runs: star floors burn excess first; the 3x XP buff spares a Veinmorpher in excess
 
 - Owner decisions on the architecture review (~19:10, questions g and h,

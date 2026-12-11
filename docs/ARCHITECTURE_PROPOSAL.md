@@ -1,15 +1,17 @@
 # Architecture Proposal: Strategy, Activities and One Decision (2026-12-11)
 
-A target shape for how the bot is configured and how it decides. Proposal
-only: nothing here is built and no behaviour changes.
+A target shape for how the bot is configured and how it decides. The owner
+accepted the shape on 2026-12-11. Nothing here is built, and this document
+changes no behaviour.
 
 It takes the intent and function recorded in
 [DECISION_INVENTORY.md](DECISION_INVENTORY.md) ("inv." below) and lays them
 out explicitly. Code references are to fork branch `saturn-autoplay` at
 `f11ca57`.
 
-Revision 2 (2026-12-11 evening): reviewed with the automator session, and
-the owner answered three behaviour questions (section 10, "Decided").
+Revision 3 (2026-12-11 evening): reviewed with the automator session; the
+owner accepted the shape and answered every behaviour question (section
+10).
 
 ---
 
@@ -207,6 +209,7 @@ Strategy(
     activities={                      # absent = not done in this strategy
         "target_farm": {},
         "star_park":   {"from_floor": 19},
+        "vein_spend":  {},
         "hold":        {"floor": 60},
     },
     veins=Veins(zone="deepest"),
@@ -253,7 +256,7 @@ are reconstructions from inv. 3.1, which marks its own rows as inferred.
 
 | Preset | Prestige | Activities | Bomb order | Buy |
 |---|---|---|---|---|
-| `prestige` ("back to prestige runs") | level 160, latest 185, buff and XP-bar holds | target farm, star park, hold 60 | Exp (after Exp Gain 24), Veinmorpher, destructive from 60, resource in excess; on a star park Exp, Veinmorpher, else off | Exp Gain first, 2 Buy All passes, contracts `prestige`, Transmuter before the prestige |
+| `prestige` ("back to prestige runs") | level 160, latest 185, buff and XP-bar holds | target farm, star park, vein spend, hold 60 | Exp (after Exp Gain 24), Veinmorpher, destructive from 60, resource in excess; on a star park Exp, Veinmorpher, else off | Exp Gain first, 2 Buy All passes, contracts `prestige`, Transmuter before the prestige |
 | `pets` (extends prestige) | level 160, no buffer | same | same | Buy All unlimited, Buy All before the prestige |
 | `happybot` (extends pets) | level 135 | same | Exp from floor 30 (22 in excess), no Exp Gain gate, floor estimate allowed | same |
 | `deep` ("deep dive", "deep run") | never | target farm, star park, vein spend, delve | in excess first: Veinmorpher, Transmuter, Plenty, Exp; then destructive from 60; then the same four while available. No park order: star floors use the same order | Buy All, contracts `deep` |
@@ -291,9 +294,9 @@ chooses which activities exist and their parameters, not their rank.
 | 2 | `target_farm` | a target is armed and its farm floor is known | the farm floor | (the targets queue) |
 | 3 | `rainbow` | drones are paused on a rainbow floor | hold, with a deadline | hunt up to floor, pause mode |
 | 4 | `star_park` | a star buff shows | deepest star floor in the zone | from floor |
-| 5 | `vein_spend` | the Veinmorpher is in excess | a floor with the wanted veins | (uses `veins.zone`) |
+| 5 | `vein_spend` | the Veinmorpher is in excess and the floor the miner is otherwise held on or headed for has no wanted veins | a floor with the wanted veins | (uses `veins.zone`) |
 | 6 | `star_follow` | a star floor exists, no buff needed | deepest star floor in the zone | after floor |
-| 7 | `delve` | a contract floor is offered and a resource bomb is in excess | the contract floor, for a hold time | hold seconds |
+| 7 | `delve` | a contract floor is offered, a resource bomb is in excess, and the Veinmorpher is not in excess | the contract floor, for a hold time | hold seconds |
 | 8 | `hold` | the run's deepest floor reached the hold floor | the hold floor | floor |
 | 9 | `climb` | always | free | - |
 
@@ -311,6 +314,22 @@ zone when there is one), and the claim ends when the stock leaves excess.
 floors are where Exp is spent. A bomb that can go to waste should have
 one such activity. This matters more now that star floors no longer give
 the Veinmorpher the slot by themselves (section 10, h).
+
+Two owner conditions shape the claim:
+
+- **No detour where none is needed.** `vein_spend` is on in every preset,
+  and claims only when the Veinmorpher cannot be spent where the miner
+  already is. In the prestige presets the hold floor (60) has veins, so
+  the stock is spent there and the claim stays silent. The owner accepted
+  this "as long as that premise holds", so the claim checks the premise
+  itself: if the hold floor moves past the unlocked veins, the claim
+  starts.
+- **It comes before a contract hold, not inside one.** Owner: an excess
+  "should pre-empt the next contract hold itself, not play inside it".
+  While the Veinmorpher is in excess, `delve` makes no claim, and the
+  contract-floor bomb row (7.1 row 5) has no Veinmorpher entry. This
+  replaces the earlier exception that kept a Veinmorpher choice inside a
+  contract hold.
 
 What the activity model buys:
 
@@ -369,7 +388,7 @@ in every strategy; the value rows are the strategy's bomb order.
 | 2 | target farming | activity `target_farm` | Veinmorpher when farming veins, else Transmuter / Plenty |
 | 3 | Grainbow hunting | `rainbow` enabled, exact floor in its range | Veinmorpher if worth firing, Exp in excess on a star floor (if allowed), Transmuter in excess, else off |
 | 4 | 3x Experience buff | the buff shows and Exp is available | Exp. In a strategy that never prestiges: not over a Veinmorpher in excess, and from the destruct floor only while Exp is in excess |
-| 5 | contract floor | activity `delve` | Veinmorpher if worth firing, else the resource bomb (a destructive floor keeps its bomb) |
+| 5 | contract floor | activity `delve` | the resource bomb (a destructive floor keeps its bomb) |
 | 6 | star floor | activity `star_park` or `star_follow` | the strategy's `park` order, if it has one; if no entry applies, continue with the value rows |
 | 7+ | value rows | otherwise | the strategy's `order`: first entry that is worth firing at its stock level |
 | last | nothing applies | | off |
@@ -574,48 +593,46 @@ farming. Stage 3 therefore waits on data, not only on code.
 
 ---
 
-## 10. Decisions
+## 10. Decisions (owner, 2026-12-11)
 
-### Decided (owner, 2026-12-11)
+Everything this document asked is answered. Nothing is open.
 
-| # | Question | Answer |
-|---|---|---|
-| g | The 3x Experience buff against the other bombs in a run that never prestiges | Exp takes the slot, except over a Veinmorpher in excess (7.1 row 4) |
-| h | Star floors in deep runs: the Veinmorpher whenever it has charges, or excess first | Excess first: star floors use the deep order (7.1 row 6). In return a Veinmorpher in excess must be able to move to a relevant floor and spend (`vein_spend`, section 6) |
-| - | Chain | Flexible, running by default, always on crit-requirement floors (7.3) |
-| - | Drones | Rows with conditions, for example Midas only while the Bomb of Plenty is in use, otherwise Veinseeker (7.4) |
+### Shape
 
-These are recorded as design. (g) and (h) also describe a change to the
-running bot (`bomb_policy.exp_buff_fire`, `floors.star_park_bomb`); that
-is a separate, bot-changing commit.
+| Question | Answer |
+|---|---|
+| The names Strategy and Activity | accepted |
+| Tables in code, parameters and choices on the dashboard | accepted. The bomb order, the activity list and the drone rows are strategy data; the situation rows, the facts and the guards are code |
+| One fixed activity priority for all strategies | accepted |
 
-### Open: shape
+### Behaviour
 
-1. The names Strategy and Activity (section 3).
-2. Tables in code, parameters and choices on the dashboard. The bomb
-   order, the activity list and the drone rows are strategy data; the
-   situation rows, the facts and the guards are code. Recommended over a
-   user-editable rule language (section 12).
-3. A fixed activity priority for all strategies (section 6). Recommended;
-   a per-strategy order can be added later without changing the shape.
-
-### Open: behaviour the explicit form forces a choice on
-
-Today each is decided by override order or by which switch happens to be
-set.
-
-| # | Question | Today | Suggested |
+| # | Question | Today | Decided |
 |---|---|---|---|
-| a | Resource bombs while holding the climb floor in prestige runs | off, as a side effect of `star_floor_active` (inv. 2.2 item 7) | on: the hold is not a star park |
+| a | Resource bombs while holding the climb floor in prestige runs | off, as a side effect of `star_floor_active` (inv. 2.2 item 7) | on: the hold is not a star park. The Veinmorpher is preferred over them there |
 | b | After the Exp Gain gate opens, Exp against the Veinmorpher on a floor below the Exp start floor | Exp wins only where the Veinmorpher would have fired (`exp_after_gain`) | Exp only from its start floor; star parks use the `park` order |
-| c | Contract hold against the deep-run order | differs with `ARBITER_AUTOFIRE` (inv. 5.4) | row 5 above the value rows: the resource bomb keeps the contract floor |
+| c | Contract hold against the deep-run order | differs with `ARBITER_AUTOFIRE` (inv. 5.4) | the resource bomb keeps the contract floor (7.1 row 5 above the value rows). A Veinmorpher in excess pre-empts the next contract hold and does not fire inside one (section 6) |
 | d | `contracts_buy` floor jump | in every floor mode (inv. 5.8) | only through the `delve` activity |
-| e | Lootbug bank while a gem-cost target is armed | skipped, against the 2026-12-05 owner rule (inv. 5.17) | not skipped |
-| i | `vein_spend` in the prestige presets | no such move; the Veinmorpher fires where the run happens to be | off there: the hold floor (60) has veins, so the stock is spent without a detour |
-| j | "Plenty in use" for the Midas row | - | Plenty on auto-fire, or a Plenty pulse (rainbow run, farm pulse) |
+| e | Lootbug bank while a gem-cost target is armed | skipped, against the 2026-12-05 owner rule (inv. 5.17) | not skipped ("definitely") |
+| f | Chain | paused shallower than `CHAIN_RUN_FLOOR`; always running while upgrade buying is off | flexible, running by default, always on crit-requirement floors (7.3) |
+| g | The 3x Experience buff in a run that never prestiges | Exp over every other bomb below the destruct floor | Exp takes the slot, except over a Veinmorpher in excess (7.1 row 4) |
+| h | Star floors in deep runs | the Veinmorpher whenever it has charges (`star_park_bomb`) | excess first: star floors use the deep order (7.1 row 6). In return a Veinmorpher in excess must be able to move to a relevant floor and spend (`vein_spend`) |
+| i | `vein_spend` in the prestige presets | no such move | enabled, silent while the hold floor has veins (section 6) |
+| j | Drone suits | one fixed swap for golden clears | rows with conditions: Midas while the Bomb of Plenty is on auto-fire or a Plenty pulse fires, otherwise Veinseeker (7.4) |
 
-Question f of revision 1 (Chain running while upgrade buying is off) is
-answered by the Chain decision.
+In (c) the owner wrote "Veinseeker excess"; it is read here as the
+Veinmorpher bomb, since the Veinseeker is a suit and has no stock.
+
+### What the running bot does not do yet
+
+These answers are rules for the bot, not only for the redesign. At
+`f11ca57` the code still does the "Today" column for a, b, c, d, e, g
+and h, and has nothing for i and j. Each is a bot-changing commit of its
+own, or arrives with the stage that replaces the code concerned (stage 3
+for the bomb rows, stage 4 for the activities, Chain and suits). When (h)
+is applied before stage 4, check per floor mode that a Veinmorpher in
+excess still has a floor to move to: that holds in `veinmorph`, not in
+`progression` or `stars` with prestiging off.
 
 ---
 
