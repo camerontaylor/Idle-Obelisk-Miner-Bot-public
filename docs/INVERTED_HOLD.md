@@ -103,17 +103,23 @@ value rows, off; then `_transmute_hold`, then guards.
   `transmuter` (with `long` it stays `plenty`). Same exceptions as today:
   not while Grainbow hunts, guessed floors keep what is applied, the 3x
   Exp buff row and the prestige's forced bomb still win, guards last.
-- **Veinmorpher picks.** Where the value rows pick the Veinmorpher and
-  `TRANSMUTE_HOLD_HAND_BOMB` is auto or veinmorph, the inverted mode also
-  answers `transmuter` and hand-fires the Veinmorpher. Owner question A:
-  should the inverted mode take over Veinmorpher picks at all (they spend
-  veins at the hand rate, slower than auto), or only resource picks? The
-  default proposed: resource picks only; Veinmorpher picks only with
-  `TRANSMUTE_HOLD_HAND_BOMB=veinmorph`.
-- **Hand fire is a second output** of the decision, like today's hold:
-  `Decision.hand_fire = {"bomb": "plenty"|"veinmorph", "every_ms": N,
-  "press_ms": N}` or None. The worker (`features/transmute_hold.py`, mode
-  `inverted`) reads it; it never decides the slot itself.
+- **Veinmorpher picks** (coordinator 2026-12-12): the mode reshapes only
+  resource picks (early, Plenty, Transmuter). A Veinmorpher pick from the
+  value rows stays a Veinmorpher on auto-fire. The hand bomb may be the
+  Veinmorpher only with `TRANSMUTE_HOLD_HAND_BOMB=veinmorph` (or `auto` where
+  `bp.veinmorph` qualifies) and only where the rows already chose a resource
+  pick. Converting Veinmorpher picks would be a bomb-order row in the
+  strategy, not a hold option (owner question A, default until answered).
+- **Hand output** (coordinator 2026-12-12): the decision carries *what*, not
+  *how*. One field for both holds, journaled:
+  `Decision.hand = {"bomb": "transmuter"|"plenty"|"veinmorph",
+  "style": "hold"|"press"}` or None. `long` -> slot `plenty`, hand
+  `{transmuter, hold}`; `inverted` -> slot `transmuter`, hand
+  `{plenty|veinmorph, press}`. Timing (`TRANSMUTE_HOLD_HAND_EVERY_MS`,
+  `_HAND_PRESS_MS`, `_MIN_FLOOR`) stays worker-side tuning read at call
+  time (`LIVE_KEYS`), later a strategy tuning field. The worker never
+  chooses the bomb; it acts on `hand` only. Phase 3c adds `hand` to the
+  Decision and expresses the long hold through it.
 - **Legacy path until 3c:** if code comes before the cutover, it lives in
   `floors.manage_autofire` next to `transmute_hold_pick` behind the
   off-by-default mode, with the matching row in the shadow table so the
@@ -128,9 +134,14 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   auto-fire with Stop, the hand bomb stocked;
 - setup (action lock, non-blocking, at most every 20 s): open the panel,
   select the hand bomb, cycle the mode button to slow;
-- a press goes out only if the frame shows the hand bomb selected and the
-  slow icon, on a frame newer than the last active input (passive input,
-  `hold_until` with a fixed length); frame reuse as in pulse/alternate;
+- **hard gate** (coordinator 2026-12-12): never press Fire unless the
+  **slow** icon is verified on a fresh frame (newer than the last active
+  input) together with the hand bomb's selection frame. In Fire All mode one
+  press arms and the next spends every charge; in rapid mode a press fires
+  hundreds. Unknown, rapid or Fire All -> no press, setup instead. Tests:
+  a press is refused for each of those three mode readings;
+- presses are passive input (`hold_until` with a fixed length); frame reuse
+  as in pulse/alternate;
 - the cycle runs from the start of the step, as fixed for pulse/alternate.
 - The bomb rotation (Fire All every 10 min) and other workflows undo the
   selection; the next setup redoes it.
@@ -157,12 +168,13 @@ the driver sets it at the start and at the end restores `DEEP_HOLD_FLOOR` 0,
 values). Force as in the long trial if the policy rarely picks a resource
 bomb there.
 
-| Run | Mode | Hand bomb | Interval (ms) | Floor |
-|---|---|---|---|---|
-| baseline 1 | long | - | - | 65 |
-| baseline 2 | off (Transmuter on auto only) | - | - | 65 |
-| 1-4 | inverted | plenty | 1250*, 2500, 3750, 5000 | 65 |
-| 5-6 | inverted | veinmorph | best two from 1-4 | a star floor with veins, <= `STAR_MAX_FLOOR` (60) |
+| Run | Mode | Hand bomb | Interval (ms) | Floor | Drones |
+|---|---|---|---|---|---|
+| baseline 1 | long | - | - | 65 | running |
+| baseline 2 | off (Transmuter on auto only) | - | - | 65 | running |
+| 1 | inverted | plenty | 1250* (continuous) | 65 | running |
+| 2-4 | inverted | plenty | 2500, 3750, 5000 | 65 | running |
+| 5-6 | inverted | veinmorph | best two from 2-4 | a star floor with veins, <= `STAR_MAX_FLOOR` (60) | paused if <= 54 |
 
 \* 1250 ms with the default 1300 ms press means back-to-back presses, so the
 hand bomb is in effect held continuously (the mirror image of `long`). That
@@ -181,6 +193,8 @@ bomb, at a clear pace close to plain auto-fire.
 
 ## 9. Owner questions
 
-A. Should the inverted mode also take over Veinmorpher picks (5)?
+A. Should Veinmorpher picks also become Transmuter auto + hand Veinmorpher?
+   Default until answered (coordinator): no; that would be a strategy
+   bomb-order row, not a hold option (5).
 B. Which floors for the trial besides 65 (the instant-floor note: +500 %
    health and ultra-crit floors may behave differently)?
