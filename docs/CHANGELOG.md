@@ -73,6 +73,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   contract-hold explanation needs the expected legacy/arbiter pair and the
   hold facts. Tests added for each; the table follows the delve claim under
   the new `delve_stars` floor mode (it never reads the mode name).
+- Merged the phase 2 base head `8aff5ec` (which merged `saturn-autoplay`
+  `df09028`): `delve_stars` is offered by
+  `config/strategies.FLOOR_MODE_CHOICES` and `features/policy/strategy.py`
+  derives its own list from it. The table needed no new branch: it follows
+  the `delve` activity that `delve_stars` resolves to (and a star floor
+  otherwise), never the mode name; a test pins both resolutions.
 - Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
   and the owner's difference review; the cutover that actuates the table is
   phase 3c.

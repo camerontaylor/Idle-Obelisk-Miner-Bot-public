@@ -1544,6 +1544,13 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `sys.path` (so the documented direct command works) and exits 2 only when
   no input could be opened. The new `delve_stars` floor mode reaches the
   table only through the `delve` activity; never branch on the mode name.
+  Base merge `8aff5ec` brings `delve_stars` into
+  `config/strategies.FLOOR_MODE_CHOICES`; `features/policy/strategy.py`
+  derives its accepted list from that one tuple, so add a new mode there and
+  to the floors map/registry together (`test_strategy_store` pins the three).
+  Pitfall: `tests/test_veinmorph.py` imports `test_arbiter` by module name
+  and fails only when run as `tools/run_tests.sh tests.test_veinmorph`;
+  `discover -s tests` (the full suite) is fine.
   Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the

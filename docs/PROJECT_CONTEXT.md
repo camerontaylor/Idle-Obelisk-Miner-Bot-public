@@ -1110,7 +1110,10 @@ setting.
   The adopted `TRANSMUTE_HOLD=long` rule is an input after the rows: a
   resource pick with both stocks charged puts Plenty on auto-fire and holds
   the Transmuter. The trial variants (`pulse`, `alternate`) and
-  `TRANSMUTE_HOLD_FORCE` are not owner rules and are not modelled.
+  `TRANSMUTE_HOLD_FORCE` are not owner rules and are not modelled. Floor
+  modes never branch here: `floors.active_priority` resolves `delve_stars`
+  to Contracts (the `delve` activity) while Deep Delve is live and to Stars
+  otherwise, and the table only follows those claims.
 - **`features/policy/guards.py`**: guards 1-4 and 6 of design 7.8 (guard 5
   is drones, phase 4). A guessed floor keeps the applied bomb (switching off
   is not safer, owner 2026-12-12), destructive bombs need an exact floor, an
