@@ -12,8 +12,6 @@ exception while reading the runtime state means *not allowed*. Callers treat
 a refusal as a hard stop (the workflow ends as failed, nothing is tapped).
 `why` is meant for the `[PRESTIGE] refused: <why>` log line.
 """
-import config.app_state as state
-
 AUTO_PRESTIGE = "auto_prestige"
 PRESTIGE = "prestige"
 
