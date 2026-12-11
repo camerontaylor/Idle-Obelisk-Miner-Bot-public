@@ -914,8 +914,12 @@ exception suppression makes troubleshooting harder.
 
 Phase 2 of the redesign (plan section 5). The owner's mode is one record:
 `features/policy/strategy.current()` returns a frozen `Strategy` from the
-store below on every call (the parsed store is cached by the file's mtime and
-size, so a dashboard change applies at once).
+store below on every call (the parsed store is cached by the file's identity,
+inode change time, mtime and size, so a dashboard change, an in-place edit and
+a replacing write all apply at once). One decision reads one record: the floor
+bomb override (`floors.econ_override`, `exp_gate_open(floor, record)`) and
+`econ.buy_all_spent()` take a single record, so a preset switch inside a
+decision cannot combine two presets.
 
 - **Presets** (`config/strategies.py`, pure data): `deep`, `farm`, `leveling`,
   `prestige`, `pets` (extends `prestige`) and `happybot` (extends `pets`),
@@ -941,7 +945,12 @@ size, so a dashboard change applies at once).
   override per differing field, seeds `PETS_PRESTIGE_LEVEL` /
   `HAPPYBOT_PRESTIGE_LEVEL` / the generic target and latest levels onto their
   presets, and logs `[STRATEGY] migration: ...`. Anything unreadable gives
-  `deep` with prestige never and a warning; a corrupt file is not replaced.
+  `deep` with prestige never and a warning; a corrupt file is not replaced. A
+  negative legacy level is dropped with a migration warning rather than
+  failing the whole candidate (dropped, not clamped to 0: it is not a level
+  the owner configured), and the migration writes only while the store is
+  still absent (checked under the commit lock): a section written during
+  start is kept and logged.
   The old keys stay in the file and are no longer read (phase 6 removes
   them), so reverting the phase restores the old behaviour.
 - **Policy switches**: `auto_prestige`, `contracts_delve`, `grainbow_fire`,
@@ -952,7 +961,9 @@ size, so a dashboard change applies at once).
   the runtime entries (the rollback mirror). The Auto-Prestige switch on a
   prestiging preset with an overridden rule clears the override (back to the
   preset's rule); off sets `never` on a prestiging preset; on a never preset
-  it asks for confirmation and then writes the armed marker (see below).
+  it writes the armed marker (see below). The click on the switch *is* the
+  arming: the toggle passes `confirm` itself, so that path shows no separate
+  prompt (preset switches, resets and field saves that would arm do ask).
 - **How a prestige can start**: three ways, and the docs must not claim
   fewer. (1) The owner's dashboard actions, after the confirmation below.
   (2) A hand-edited or scripted `config/user_settings.json` can arm: a raw
@@ -974,14 +985,22 @@ size, so a dashboard change applies at once).
   preset's own rule, and an unknown `active` falls back to `deep` with that
   preset's own arming marker dropped (an unknown name is not a permission).
   The normalized section keeps `prestige.rule: never` for the fallback so a
-  later save cannot rediscover the preset's default. If the file cannot be
+  later save cannot rediscover the preset's default. A present but invalid
+  `prestige.at_level` or `prestige.mode_level` does the same for that preset:
+  the unreadable threshold means never, not the preset's own level (an absent
+  threshold still inherits). If the file cannot be
   read at all, `ensure_store()` runs on the conservative record
   (`Strategy()`: prestige never, no activities, contracts off, upgrades on),
   logs it, and mirrors the switches in memory only: `temp/workflow_auto.json`
   is not rewritten, so a failed start leaves the saved switches as they were.
   The card then shows that same conservative record with a
   "strategy store unavailable" note (`payload()["store_unavailable"]`), never
-  the deep preset's defaults (which would turn Deep Delve back on).
+  the deep preset's defaults (which would turn Deep Delve back on). The
+  fallback belongs to the root it was made in: a start in another root (tests,
+  tools, the preview) migrates instead of inheriting it. While the store is
+  unavailable the six Auto switches are refused (the fallback is not what a
+  save would start from); `toggle_wf` logs the refusal and reports the state
+  still shown.
 - **A null strategy section costs nothing else**: `normalize_user_settings()`
   takes `strategy` out before the generic section check, so
   `"strategy": null` or a broken value is normalized on its own (warning, deep
@@ -999,9 +1018,13 @@ size, so a dashboard change applies at once).
   `confirm: true` and `expect: {preset, rule, at_level}`. Inside the lock the
   server recomputes the candidate: if it no longer matches `expect` (another
   tab or a restart changed the store meanwhile) it answers 409 again and
-  writes nothing, and the card reloads instead of retrying blindly. A
-  `confirm: true` without `expect` is the unbound form used by the switch and
-  scripted calls; the card always binds. The card captures the preset it
+  writes nothing, and the card reloads instead of retrying blindly. The
+  check applies to every confirmed change, not only an arming one: an
+  armed-to-armed edit with a stale `expect` asks again too. Over HTTP a
+  confirmation needs both `confirm: true` and a valid `expect`; a `confirm:
+  true` without it cannot arm. The unbound form (the Auto-Prestige switch
+  calling the store directly, and scripts) is unchanged, and the card always
+  binds. The card captures the preset it
   showed once and sends it with both posts, so a refresh between them cannot
   move the edit; a `GET /api/strategy` that resolves while the owner is typing
   is dropped, and a mutation response never replaces a control the owner is

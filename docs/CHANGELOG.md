@@ -105,9 +105,12 @@ Local, unversioned changes (`config/user_workflows.json`,
     and the runtime entries through the existing `_save_auto` (coordinator
     decision: the mirror stays, so a rollback sees the same switches).
     The Auto-Prestige switch on a prestiging preset with an overridden
-    rule clears the override; off sets `never`; on a never preset it asks
-    for confirmation and then writes the armed marker (review follow-up 2
-    below) and logs `[STRATEGY] owner: ...`.
+    rule clears the override; off sets `never`; on a never preset it writes
+    the armed marker (review follow-up 2 below) and logs
+    `[STRATEGY] owner: ...`. The switch click is the owner's arming: the
+    toggle passes `confirm` itself, so there is no separate confirmation
+    prompt on that path (the cards ask for preset switches, resets and
+    field saves that would arm).
   - The buy conditions (`upgrades_buy_on/off`, `sell_surplus_on`,
     `contract_plan_deep/fight`, `prestige_transmuter_on`), the Buy All
     pass limit, the prestige Transmuter override and the Chain belief now
@@ -282,6 +285,56 @@ Local, unversioned changes (`config/user_workflows.json`,
       prestiging preset, only a raw non-never `prestige.rule` is rejected,
       the dashboard confirmation covers dashboard changes only, and the
       Auto-Prestige switch is `confirm=True` itself.
+  - Review follow-up 5 (final) (2026-12-11, CodeRabbit full diff of the
+    follow-up 4 head; Muse passed, the coordinator's review closes the
+    follow-up):
+    - A present but invalid `prestige.at_level` / `prestige.mode_level` in a
+      stored preset disables that preset's prestige (`prestige.rule: never`)
+      instead of dropping the key and letting the preset's own level come
+      back; an absent threshold still inherits (CR F2).
+    - The store cache key includes the file identity and inode change time
+      as well as mtime and size (CR F3), so an in-place edit or a replacing
+      write with a restored mtime is read again.
+    - A confirmation is checked even when the change is armed-to-armed (CR
+      F8): a stale `expect` asks again. The unbound form (the Auto-Prestige
+      switch, scripts) is unchanged.
+    - Over HTTP a confirmation needs both `confirm: true` and the `expect`
+      candidate (CR F10): a direct API client cannot arm without naming what
+      it was shown. The Auto-Prestige switch still calls the store with its
+      own unbound confirm.
+    - A negative legacy prestige level is dropped with a
+      `[STRATEGY] migration:` warning instead of failing the whole migration
+      through `validate_section()`; the prestige, pets and Happy-Bot seeds
+      and the derived active fields all handle it the same way (CR F13).
+    - One decision reads one strategy record: the floor bomb override uses
+      the same record for the Exp gate, its log line and the Transmuter
+      check (`exp_gate_open(floor, record)`, `econ.summary(record)`), and
+      `econ.buy_all_spent()` reads one `Buy` record for the limit and the
+      unlimited flag (CR F4, F9).
+    - The startup fallback is scoped to its root (CR F5): a corrupt file in
+      one root no longer keeps another root from migrating.
+    - The migration only writes when the store is still absent, checked under
+      `_commit`'s lock, and logs `a strategy section appeared during start;
+      kept it` otherwise (CR F16).
+    - Policy switch toggles are refused while the store is unavailable (CR
+      F12): the fallback record is not what a save would start from, so a
+      toggle would write the deep defaults and change the other five
+      switches. `toggle_wf` logs the refusal and reports the state that is
+      still shown.
+    - Tests (CR F1, F6, F7, F11): `STAR_PREFER_ZONE` pinned in the settings
+      fixture, the mirror doubles accept `persist` and the migration test
+      asserts the six calls, the lost-update test holds worker 1 between its
+      read and its write and checks worker 2 cannot read until it commits,
+      and the arming fixture stubs `saved_auto_raw`.
+    - Docs (CR F14, F15): the plan and the changelog limit "a file cannot
+      arm" to raw `prestige.rule` edits and say the Auto-Prestige click is
+      the arming, with no separate prompt.
+    - Test isolation found while verifying this round: the strategy API tests
+      left the policy-switch mirror in the checkout (`temp/workflow_auto.json`
+      and `state.workflows`), so `tests/test_strategy_api` followed by
+      `tests/test_autoplay` read `auto_prestige: true` from the phase 1 record
+      and six tests failed. The fixture now points `s.TEMP_DIR` at the test
+      root and gives `state.workflows` a fresh dict.
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,

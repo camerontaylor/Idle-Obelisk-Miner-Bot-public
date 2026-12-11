@@ -410,11 +410,14 @@ strategy) instead of several.
    The Auto-Prestige switch on a never preset sets
    `prestige.rule` to `level` with that preset's `at_level`; this is an
    owner action and is logged. Review follow-up 2 (2026-12-11) stores it
-   as the internal marker `prestige.armed_by_owner`, because a file may
-   only ever disarm (`prestige.rule: never`): every write goes through
-   `strategy._commit()` under one lock, and a change that would take a
-   preset from `never` to `level`/`xp` needs the owner's `confirm` (the
-   API answers 409). Triggered runs (the rest of inv. 5.7): a
+   as the internal marker `prestige.armed_by_owner`, because a raw
+   `prestige.rule` other than `never` is not accepted from the file: every
+   write goes through `strategy._commit()` under one lock, and a change
+   that would take a preset from `never` to `level`/`xp` needs the owner's
+   `confirm` (the API answers 409). That is a limit on *raw rule edits*
+   only: a hand-edited file can still arm through the marker, and
+   selecting `prestige`, `pets` or `happybot` as `active` prestiges at that
+   preset's level (DEVELOPMENT_NOTES, "Strategy store"). Triggered runs (the rest of inv. 5.7): a
    trigger for a workflow that serves a strategy field runs only when the
    strategy enables it. The two cases that run today with the switch off
    (`floor_manager` from the buff watchers, `grainbow_fire` during a
@@ -427,8 +430,9 @@ strategy) instead of several.
    did not ("This strategy prestiges at level N. Switch?"). Verify only in
    `tools/dashboard_preview.py` and `tools/dashboard_shots.mjs`.
 7. Prestige safety cases 10 to 12 (13 to 16 added by review follow-up 2:
-   arming asks first, a file cannot arm, Reset all that would arm asks,
-   a store removed after init stays never).
+   a dashboard arming asks first, a raw `prestige.rule` in a file cannot
+   arm, Reset all that would arm asks, a store removed after init stays
+   never).
 
 **Tests.** `test_prestige_safety`, `test_strategy_adapter` (now against
 presets), new `test_strategy_store` (overrides survive preset switches,

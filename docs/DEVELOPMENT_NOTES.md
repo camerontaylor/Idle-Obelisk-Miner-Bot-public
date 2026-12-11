@@ -1032,6 +1032,26 @@ Pitfalls:
   second 409 and nothing written. The Auto-Prestige switch is the one caller
   that passes `confirm=True` without `expect` (the click is the arming); keep
   it that way or the switch needs its own candidate.
+- One decision reads one record. Call `strategy.current()` once and pass it
+  on (`floors.exp_gate_open(floor, record)`, `econ.summary(record)`); a
+  function that reads `current()` twice can combine two presets across a
+  switch. `econ.buy_all_spent()` and `floors.econ_override()` do this.
+- The store cache is keyed by the file's identity, inode change time, mtime
+  and size, so an in-place edit or a replacing write with a restored mtime is
+  read again. If you change what the store reads, keep a change time in the
+  key.
+- A present but invalid `prestige.at_level` / `prestige.mode_level` in the
+  file means `never` for that preset (an absent one still inherits); the same
+  applies to a negative legacy level in the migration, which is dropped with a
+  `[STRATEGY] migration:` warning rather than blocking the candidate.
+- While the store is unavailable (`store_unavailable()`) the six Auto
+  switches refuse with `RuntimeError`; `toggle_wf` logs it and returns the
+  state the card still shows. Do not "fix" this by writing from the fallback:
+  a save would start from the deep defaults and move all six switches.
+- Over HTTP `confirm` alone is not a confirmation: `_strategy_confirmation()`
+  requires `confirm: true` plus an `expect` object, so a direct API client
+  cannot arm without naming the candidate it saw. The Auto-Prestige switch
+  keeps its unbound `confirm=True` because it calls `_commit` itself.
 - Any commit that takes a preset's rule out of `never` needs
   `confirm=True`; without it the call returns
   `{"needs_confirm": true, "preset", "rule", "at_level"}` and changes
