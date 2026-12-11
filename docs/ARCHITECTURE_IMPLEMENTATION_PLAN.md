@@ -637,5 +637,5 @@ first.
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
-| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | | | Tasks 1-8 and safety cases 1-7; waiting for review. |
-| 1 | `arch/p1-strategy-adapter` | | | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; full suite 1222 tests with the five pre-existing `test_screen_cache` `OBELISK_NO_DEVICE` failures on triton. |
+| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | | Tasks 1-8 and safety cases 1-7. |
+| 1 | `arch/p1-strategy-adapter` (PR open) | | | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9. Commits `ebb4018`, `c2a488f`, `9d9207a`; full suite 1222 tests with the five pre-existing `test_screen_cache` `OBELISK_NO_DEVICE` failures on triton; CI pending. |
