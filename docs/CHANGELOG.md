@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### STAR_PREFER_ZONE "valley+stone"
+
+- Owner ~09:30: "Star buff target priority to valley -> stone." New choice
+  `valley+stone` (Valley 55-60 and Stone 1-8; the deepest star floor inside
+  either, so Valley first, then Stone, else the deepest). Local
+  STAR_PREFER_ZONE auto -> valley+stone. It applies to every star floor pick
+  (buff parks and star following) and, below its excess, to the floors where
+  the Veinmorpher fires.
+- Tests: test_veinmorph TwoZonePreferenceTest.test_valley_then_stone,
+  test_registry, test_settings_patch_api, test_config_safety.
+
 ### A yielded target stays armed and keeps holding the prestige
 
 - Coordinator on 2d21469: close the named trade-off; the prestige hold must
