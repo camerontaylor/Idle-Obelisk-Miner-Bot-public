@@ -19,6 +19,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   instead of the floor manager's prefer_floors (19-24). This also makes the
   Veinmorpher's below-excess range (`floors.vein_prefer`) empty in that case,
   as with "deepest". Local STAR_PREFER_ZONE deepest -> auto after the deploy.
+- Local VEINMORPH_MIN_FLOOR 19 -> 1 (~05:45, owner: "Stone is next after this
+  unlock"): the Veinmorpher may fire on every floor (still up to STAR_MAX_FLOOR).
 - Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
   test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
   test_settings_patch_api, test_buff_zone, test_challenges.
