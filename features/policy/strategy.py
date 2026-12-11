@@ -67,9 +67,10 @@ import config.settings as s
 from config import strategies
 from config.user_overrides import load_strategy_section, save_strategy_section
 
-# The real floor modes (features/floors.FLOOR_PRIORITY_MODES). Unknown values
-# read as "contracts", like the old floors.floor_priority().
-FLOOR_MODE_CHOICES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
+# The real floor modes (features/floors.FLOOR_PRIORITY_MODES), derived from the
+# stored field's list without the "setting" sentinel. Unknown values read as
+# "contracts", like the old floors.floor_priority().
+FLOOR_MODE_CHOICES = tuple(mode for mode in strategies.FLOOR_MODE_CHOICES if mode != "setting")
 DEFAULT_FLOOR_MODE = "contracts"
 
 # The activity names of the design (section 5) that phase 2 derives.

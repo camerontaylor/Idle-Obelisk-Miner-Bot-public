@@ -163,14 +163,14 @@ WORLD1_LAST = 42
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
                         "leveling": "off", "veinmorph": None, "pets": "after_world1",
-                        "happybot": "after_world1"}
+                        "happybot": "after_world1", "delve_stars": None}
 _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
 def floor_priority():
     """settings.FLOOR_PRIORITY as the strategy's floor mode (progression |
-    stars | contracts | leveling | veinmorph | pets | happybot);
-    active_priority() resolves veinmorph, pets and happybot."""
+    stars | contracts | leveling | veinmorph | pets | happybot | delve_stars);
+    active_priority() resolves veinmorph, pets, happybot and delve_stars."""
     from features.policy import strategy
     return strategy.current().floor_mode
 
@@ -264,6 +264,12 @@ def active_priority(log=None):
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
+    if mode == "delve_stars":
+        # Owner 2026-12-12: "Turn on contracts deep dive. When that isn't active
+        # set star chasing on (which implicitly does the next target vein
+        # collection)": Deep Delve's contract jumps while Plenty / the
+        # Transmuter is in excess (delve_on), else follow star floors.
+        return "contracts" if delve_on() else "stars"
     if mode != "veinmorph":
         return mode
     ex, ex_range = excess()

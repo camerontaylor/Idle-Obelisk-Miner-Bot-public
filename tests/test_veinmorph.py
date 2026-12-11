@@ -237,6 +237,27 @@ class VeinmorphPriorityTest(unittest.TestCase):
             self.assertEqual(delve, want == "buff_only")
 
 
+class DelveStarsPriorityTest(unittest.TestCase):
+    """Owner 2026-12-12: FLOOR_PRIORITY "delve_stars" = Deep Delve contract
+    jumps while it is live (Plenty / Transmuter in excess), else star chasing."""
+
+    def test_follows_delve_on(self):
+        from features import workflows
+        for live, prio, mode in ((True, "contracts", "buff_only"), (False, "stars", "always")):
+            seen = []
+            with mock.patch.object(s, "FLOOR_PRIORITY", "delve_stars", create=True), \
+                    mock.patch.object(floors, "delve_on", return_value=live), \
+                    mock.patch.object(floors, "manage_star_floor",
+                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
+                    mock.patch.object(workflows, "_floor_held", return_value=False), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+                self.assertEqual(floors.active_priority(log=lambda m: None), prio)
+                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
+                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
+            self.assertEqual(seen[-1], mode)
+            self.assertEqual(delve, live)
+
+
 if __name__ == "__main__":
     unittest.main()
 

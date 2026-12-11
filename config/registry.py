@@ -199,8 +199,12 @@ SETTINGS = (
                  'Dwarf quest (World 2 upgrade buys): prestige at PETS_PRESTIGE_LEVEL, Buy All without the '
                  'BUY_ALL_PASSES limit and once more right before the prestige; '
                  'happybot: pets with shorter runs for Happy-Bot: prestige at HAPPYBOT_PRESTIGE_LEVEL, the Exp '
-                 'Bomb from HAPPYBOT_EXP_FLOOR (HAPPYBOT_EXP_EXCESS_FLOOR while in excess) instead of after Exp Gain',
-            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot"), retired=True),
+                 'Bomb from HAPPYBOT_EXP_FLOOR (HAPPYBOT_EXP_EXCESS_FLOOR while in excess) instead of after Exp Gain; '
+                 'delve_stars: Deep Delve contract jumps while Plenty / the Transmuter is in excess (workflow '
+                 'Contracts: Deep Delve on), else follow star floors (STAR_PREFER_ZONE auto: the zone a waiting '
+                 'target is short of)',
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot", "delve_stars"),
+            retired=True),
     # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
     # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
     # into a run. 160 (owner 2026-12-10, from the ore timing: ~49 min, through Crabrock on 53 and
