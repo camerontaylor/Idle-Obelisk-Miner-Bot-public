@@ -14,6 +14,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Phase 3c: the bomb table actuates (legacy chain deleted)
 
+Branch `arch/p3c-bomb-cutover`, commit `46f93fe` (this record follows in
+the next commit), PR #7 against `arch/p3a-bomb-table-shadow`.
+Verified: full Python suite 1488 tests OK, `node --test tests/*.cjs` 74 pass.
+Not deployed.
+
 - Owner decision a (holds are not star parks) and b (Exp starts at its own
   floor) go live with the whole table: `floors.manage_autofire` reads the
   panel, the slot and the floor as before, asks `arbiter.decide` (the table's

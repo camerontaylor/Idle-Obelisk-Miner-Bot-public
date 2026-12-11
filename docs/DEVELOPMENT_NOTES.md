@@ -1565,8 +1565,8 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
-- Phase 3c cutover (branch `arch/p3c-bomb-cutover`, 2026-12-12): the bomb
-  table actuates. `floors.manage_autofire` keeps its screen reads and its
+- Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commit `46f93fe`, PR #7,
+  2026-12-12): the bomb table actuates. `floors.manage_autofire` keeps its screen reads and its
   taps, asks `arbiter.decide` (the table's `judge` plus the shadow floor
   owner) and switches to `decision.bomb`. `floors.last_decision` holds
   `(Decision, beliefs)` and `_log_decide` writes one `[DECIDE]` line per
