@@ -262,9 +262,28 @@ def restore_after_restart():
     if getattr(state, "target_floor", None):
         return
     name, farm = _armed_saved(), _load().get("_farm_floor")
+    if name and not _step_active(name):
+        # 2026-12-11: a step switched off (or done) while armed must not hold
+        # the floor and the prestige after a restart.
+        _set_armed_saved(None)
+        return
     if name and farm:
         state.target_hold = name
         state.target_floor = int(farm)
+
+
+def _step_active(name):
+    """False when the target step `name` is `_disabled` or done; an unknown
+    name (a user workflow, a test) counts as active."""
+    try:
+        from config import config_workflows as cfg_wf
+        steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
+    except Exception:
+        return True
+    for st in steps:
+        if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
+            return not st.get("_disabled") and bought(name) < int(st.get("purchases", 1) or 1)
+    return True
 
 
 def parse_costs(text):

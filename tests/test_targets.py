@@ -93,9 +93,21 @@ class TargetPageTest(unittest.TestCase):
         from config import config_workflows as cfg_wf
         steps = {st.get("name"): st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]}
         self.assertTrue(steps["Platinize Statue 1 (Stone)"]["_disabled"])      # owner: "Add it disabled"
-        self.assertFalse(steps["Unlock Jungle Zone Veins"].get("_disabled", False))
+        self.assertTrue(steps["Unlock Jungle Zone Veins"]["_disabled"])            # owner 21:05: floor 65 first
         self.assertEqual(targets.parse_costs(steps["Platinize Statue 1 (Stone)"]["costs"]),
                          [None, "Tin", "Copper", "Mithril", "Adamant", None])
+
+    def test_restore_skips_a_disabled_step(self):
+        # 2026-12-11: the Jungle step was switched off while armed; a restart must not
+        # restore its floor hold.
+        data = {"_armed": "Unlock Jungle Zone Veins", "_farm_floor": 62}
+        with mock.patch.object(targets, "_load", return_value=data), \
+                mock.patch.object(targets, "_set_armed_saved") as cleared:
+            state.target_floor = None
+            state.target_hold = ""
+            targets.restore_after_restart()
+            self.assertIsNone(state.target_floor)
+            cleared.assert_called_once_with(None)
 
     def test_armed_buy_button(self):
         armed, lit = _img("construct_statues_armed.png"), _img("construct_statues_lit.png")

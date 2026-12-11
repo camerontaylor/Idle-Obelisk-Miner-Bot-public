@@ -2041,6 +2041,32 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertEqual(self.run_once(mode="buff_only"), "buff ended")      # then leaves
         self.assertFalse(state.star_floor_active)
 
+    def test_deep_hold_floor_holds_and_star_parks_leave_it(self):
+        # Owner 2026-12-11: DEEP_HOLD_FLOOR 65 in a run without prestige.
+        from features import floors, detect_floor
+        floors._world1_done = True
+        floors._max_floor = 70
+        self.buff = False
+        import config.settings as s
+        with mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(floors, "_open_panel", return_value=np.zeros((4, 4, 3), np.uint8)), \
+                mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(detect_floor, "known_floor", return_value=65):
+            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 65")
+            self.assertTrue(state.star_floor_active and floors._parked_final)
+            self.assertEqual(self.run_once(mode="buff_only"), "holding floor 65")
+            self.assertEqual(floors.star_park_bomb("veinmorph", True, None), "veinmorph")   # want kept
+            with mock.patch.object(floors, "_last_vein", 2500):
+                self.assertEqual(floors.star_park_bomb("transmuter", True, None), "transmuter")  # no Veinmorpher on 65
+            self.buff = True                                   # a star buff: park on the star floor
+            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")
+            self.assertTrue(floors.buff_parked())
+            self.buff = False
+            self.run_once(mode="buff_only")
+            self.assertEqual(self.run_once(mode="buff_only"), "buff ended")
+            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 65")   # back to the hold
+
     def test_immediate_mode_moves_before_world1(self):
         self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")
 

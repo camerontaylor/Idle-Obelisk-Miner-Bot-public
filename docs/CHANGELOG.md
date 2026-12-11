@@ -67,6 +67,37 @@ Local, unversioned changes (`config/user_workflows.json`,
   watches `[PRESTIGE]`, the `prestige` workflow and the new journal fields
   after the deploy.
 
+### Local settings: DEEP_HOLD_FLOOR 65, MINE_HOLDS off (21:05)
+
+- DEEP_HOLD_FLOOR 0 -> 65 (owner: triple contract upgrade resources); live at
+  21:05:16 "holding floor 65 (DEEP_HOLD_FLOOR) (was on 72)", Transmuter on.
+- MINE_HOLDS on -> off. Owner finding: bombs / drones take ~1.25x as long as
+  clicks to clear a floor, and clicks land first, so they take the bomb
+  effects away. The Grainbow run's centre holds stay (after its bombs). Turn
+  back on for happy-bot farming, to rush the early floors.
+
+### DEEP_HOLD_FLOOR: hold floor 65 in the deep run; Jungle target off
+
+- Owner ~21:00: "we have delved to the end of W2. Now we need to target getting
+  the resources for the 20 levels of triple contract upgrade. That means floor
+  65. Except with veinmorpher bombs which need to target something within
+  range (currently they are running on veinmorpher on 65)." Answers: floor 65
+  before the Jungle target; a plain floor hold (the owner buys the levels).
+- New setting DEEP_HOLD_FLOOR (Floors, live, 0 = off; local 65): in runs
+  without prestige `manage_star_floor` holds that floor (`_hold_floor`, floor
+  Auto and Deep Delve stay off: the hold is a floor hold). A star buff park and
+  the "veinmorph" star follow (Veinmorpher in excess, Stone star floors) leave
+  it and come back. `star_park_bomb` leaves the hold floor alone, so the
+  Veinmorpher does not fire there (the deep order already excludes it past
+  STAR_MAX_FLOOR); the resource bombs in excess fire.
+- Jungle target step `_disabled` (turn back on after the contract levels).
+  `targets.restore_after_restart` no longer restores an armed target whose step
+  is disabled or done (it would have held floor 62 after the restart).
+- Verified: new StarFloorModeTest and TargetPageTest cases; test_autoplay,
+  test_targets, test_registry, test_settings_patch_api, test_veinmorph,
+  test_econ, test_arbiter, test_arbiter_cutover, test_config_safety,
+  test_workflow_engine pass.
+
 ### Mine holds: one hold instead of two
 
 - Owner ~20:30: "Pickup radius appears to be sufficient to clear all with a
