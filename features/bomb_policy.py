@@ -350,7 +350,7 @@ def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_
 
 
 def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hunting, floor, destruct_floor,
-                  prestige):
+                  prestige, vein_count=None):
     """Owner 2026-12-11: while the Elixir "3x Experience" buff is on (`active`),
     the Exp Bomb goes on auto-fire whenever it has charges (buffered: from
     `ex_range`, once firing down to 0). It overrides every other choice (the
@@ -364,7 +364,12 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
       last and fire destructive bombs only when none of the four is in excess
       (owner 2026-12-11). In prestige runs (`prestige`) XP is the run's goal:
       the Exp Bomb already fires past the destruct floor there (wanted
-      exp_first), and a charge is worth 3x under the buff, so it fires.
+      exp_first), and a charge is worth 3x under the buff, so it fires;
+    - outside prestige runs a Veinmorpher in excess (`vein_count`, same
+      hysteresis) keeps the slot when it is the choice (owner 2026-12-11,
+      architecture review (g): "Confirm lift" - the buff lifts Exp over the
+      Transmuter and Plenty, in excess or not, never over a Veinmorpher that
+      would be wasted).
     Returns (bomb, reason); reason "" = `want` unchanged."""
     if not active or farming or hunting is not False or exp_count is None:
         return want, ""
@@ -373,6 +378,9 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
         return want, ""
     excess = exp_count >= (ex - ex_range if on else ex)
     if not prestige and not excess and (floor is None or floor >= destruct_floor):
+        return want, ""
+    if not prestige and want == "veinmorph" \
+            and deep_category(vein_count, applied == "veinmorph", ex, ex_range) == "excess":
         return want, ""
     if want == "exp":
         return want, ""

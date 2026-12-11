@@ -1059,6 +1059,17 @@ def star_park_bomb(want, parked, farming):
     # parked; only a star floor away from the climb / hold floor counts.
     if not parked or farming or _parked_floor is None or _parked_floor == climb_floor():
         return want
+    if not prestige_runs():
+        # Owner 2026-12-11 (architecture review (h), "Confirm"): on a deep-run
+        # star floor the deep order holds - the most valuable stock in excess
+        # first (Veinmorpher, Transmuter, Plenty, Exp), else the most valuable
+        # available one (the Veinmorpher first). Star floors have veins.
+        ex, ex_range = excess()
+        pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
+                                    applied=_applied, vein_ok=True, vein_avail_ok=True, deep=False,
+                                    ex=ex, ex_range=ex_range)
+        if reason:
+            return pick
     if _last_vein is None or _last_vein > 0:
         return "veinmorph"
     return "off" if want == "exp" else want
@@ -1339,7 +1350,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
                                         ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
                                         floor=int(exact) if exact else None, destruct_floor=destruct_floor(),
-                                        prestige=prestige_runs())
+                                        prestige=prestige_runs(), vein_count=_last_vein)
         if reason:
             last_trace["exp_buff"] = reason
             want = pick

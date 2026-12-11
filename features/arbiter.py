@@ -338,14 +338,16 @@ def decide(beliefs, intents, now):
     if _v(beliefs, "exp_buff", False) and cfg.get("exp_buff_autofire", True):
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
                                         ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
-                                        destruct_floor=df, prestige=bool(_v(beliefs, "wf.auto_prestige", False)))
+                                        destruct_floor=df, prestige=bool(_v(beliefs, "wf.auto_prestige", False)),
+                                        vein_count=vein_count)
         if reason:
             want = pick
             why.append(reason)
         else:
             why.append(f"3x Experience buff on: auto-fire {want} kept"
                        + (" (target farms its floor)" if farming else " (Grainbow hunting)" if hunt is not False
-                          else " (Exp Bomb already)" if want == "exp" else ""))
+                          else " (Exp Bomb already)" if want == "exp"
+                          else " (Veinmorpher in excess)" if want == "veinmorph" else ""))
     d.autofire = want
     return d
 

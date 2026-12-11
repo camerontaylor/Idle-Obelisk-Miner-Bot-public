@@ -287,6 +287,7 @@ class AutofireOverrideTest(unittest.TestCase):
     def test_star_floor_parking_uses_the_veinmorpher(self):
         # owner 2026-12-09 21:00: star chase to floor 34 kept the Exp Bomb firing
         with mock.patch.object(floors, "climb_floor", return_value=54), \
+                mock.patch.object(floors, "prestige_runs", return_value=True), \
                 mock.patch.object(floors, "_last_vein", 400):
             with mock.patch.object(floors, "_parked_floor", 34):
                 self.assertEqual(floors.star_park_bomb("exp", True, None), "veinmorph")
@@ -297,6 +298,26 @@ class AutofireOverrideTest(unittest.TestCase):
                 self.assertEqual(floors.star_park_bomb("exp", True, None), "exp")       # the deep hold
             with mock.patch.object(floors, "_parked_floor", 34), mock.patch.object(floors, "_last_vein", 0):
                 self.assertEqual(floors.star_park_bomb("exp", True, None), "off")       # no vein charges
+
+    def test_deep_run_star_floor_burns_excess_first(self):
+        # Owner 2026-12-11 (architecture review (h), "Confirm"): on a deep-run star
+        # floor the deep order holds, not "the Veinmorpher whenever it has charges".
+        with mock.patch.object(floors, "climb_floor", return_value=60), \
+                mock.patch.object(floors, "excess", return_value=(2000, 100)), \
+                mock.patch.object(floors, "_parked_floor", 59), \
+                mock.patch.object(floors, "_applied", "veinmorph"), \
+                mock.patch.object(floors, "_last_exp_count", 2670), \
+                mock.patch.object(floors, "_last_vein", 1500), \
+                mock.patch.object(floors, "_last_early", {"transmuter": 2500, "plenty": 2250}):
+            with mock.patch.object(floors, "prestige_runs", return_value=False):
+                self.assertEqual(floors.star_park_bomb("veinmorph", True, None), "transmuter")
+                with mock.patch.object(floors, "_last_early", {"transmuter": 900, "plenty": 800}), \
+                        mock.patch.object(floors, "_last_exp_count", 900):
+                    self.assertEqual(floors.star_park_bomb("off", True, None), "veinmorph")   # none in excess
+                with mock.patch.object(floors, "_last_vein", 2100):
+                    self.assertEqual(floors.star_park_bomb("transmuter", True, None), "veinmorph")
+            with mock.patch.object(floors, "prestige_runs", return_value=True):
+                self.assertEqual(floors.star_park_bomb("transmuter", True, None), "veinmorph")  # prestige: as before
 
     def test_transmuter_kept_on_world1_floors(self):
         with mock.patch.object(s, "PRESTIGE_TRANSMUTER", True, create=True), \

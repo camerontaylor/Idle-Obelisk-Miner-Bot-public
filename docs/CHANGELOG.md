@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Deep runs: star floors burn excess first; the 3x XP buff spares a Veinmorpher in excess
+
+- Owner decisions on the architecture review (~19:10, questions g and h,
+  docs/ARCHITECTURE_PROPOSAL.md revision 2):
+  - (h) "Confirm": on a deep-run star floor (`auto_prestige` off) the deep
+    order holds. `floors.star_park_bomb` now runs `bp.deep_pick` there: the
+    most valuable stock in excess (Veinmorpher, Transmuter, Plenty, Exp),
+    else the most valuable available one (the Veinmorpher first). Before:
+    the Veinmorpher whenever it had charges, so a Transmuter / Plenty in
+    excess went unspent for the whole park. Prestige runs keep the 12-09
+    rule. The owner's pairing ("Veinmorpher in excess does need to be able to
+    move to a relevant floor and spend") holds where the miner is on a floor
+    up to STAR_MAX_FLOOR (deep_pick fires it first there, and "veinmorph"
+    floor priority follows the star floors while it is in excess); past it
+    the planned `vein_spend` activity is not built.
+  - (g) "Confirm lift": `bp.exp_buff_fire` outside prestige runs no longer
+    replaces a Veinmorpher in excess (`vein_count`, BOMB_EXCESS with the
+    usual hysteresis). It still lifts Exp over the Transmuter and Plenty, in
+    excess or not. Arbiter and legacy path both pass the count.
+- Verified: new cases in test_veinmorph (ExpBuffTest) and test_econ
+  (deep-run star floor); test_veinmorph, test_econ, test_arbiter,
+  test_arbiter_cutover, test_autoplay, test_targets, test_watch_display,
+  test_buff_zone pass. Live: not yet seen.
+
 ### Architecture proposal, revision 2 (docs only)
 
 - [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md) revised after a

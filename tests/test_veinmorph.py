@@ -441,10 +441,10 @@ class ExpBuffTest(unittest.TestCase):
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
 
     def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
-             prestige=True, active=True):
+             prestige=True, active=True, vein=None):
         return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
                                 farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
-                                prestige=prestige)
+                                prestige=prestige, vein_count=vein)
 
     def test_overrides_any_choice_while_exp_has_charges(self):
         for want in ("veinmorph", "early", "plenty", "transmuter", "off", "destruct", "mega", None):
@@ -477,17 +477,33 @@ class ExpBuffTest(unittest.TestCase):
         self.assertEqual(self.fire("destruct", floor=65, exp=1950, applied="exp", prestige=False)[0], "exp")
         self.assertEqual(self.fire("plenty", floor=59, prestige=False)[0], "exp")   # above it: deep_pick loses
 
-    def test_arbiter_overrides_the_deep_run_value_order_and_the_veinmorpher(self):
+    def test_veinmorpher_in_excess_kept_outside_prestige_runs(self):
+        # Owner 2026-12-11 (architecture review (g), "Confirm lift"): never over a
+        # Veinmorpher in excess; over the Transmuter / Plenty in excess or not.
+        self.assertEqual(self.fire("veinmorph", vein=2100, prestige=False), ("veinmorph", ""))
+        self.assertEqual(self.fire("veinmorph", vein=1950, applied="veinmorph", prestige=False)[0], "veinmorph")
+        self.assertEqual(self.fire("veinmorph", vein=1950, prestige=False)[0], "exp")     # available only
+        self.assertEqual(self.fire("veinmorph", vein=None, prestige=False)[0], "exp")     # count unknown
+        self.assertEqual(self.fire("transmuter", vein=2100, prestige=False)[0], "exp")    # not the choice
+        self.assertEqual(self.fire("veinmorph", vein=2100, prestige=True)[0], "exp")      # prestige runs
+
+    def test_arbiter_overrides_the_deep_run_value_order_not_a_veinmorpher_in_excess(self):
         kw = dict(floor=50, exp=600, plenty=2635, transmuter=2635, slot="transmuter", memory="transmuter",
                   world1_done=True, cfg={"excess": 2000, "resource_min": "excess"})
         b = vein(make(wf={"auto_prestige": False}, **kw), 2100, cap=60, prefer=None)
         self.assertEqual(run(b).autofire, "veinmorph")                  # deep run: Veinmorpher in excess first
         b["exp_buff"] = Belief(True, "test", 999_999.0, True)
         d = run(b)
-        self.assertEqual(d.autofire, "exp", d.because)
+        self.assertEqual(d.autofire, "veinmorph", d.because)            # (g): the buff does not waste it
+        self.assertTrue(any("Veinmorpher in excess" in line for line in d.because), d.because)
+        b = vein(make(wf={"auto_prestige": False}, **kw), 1500, cap=60, prefer=None)
+        self.assertEqual(run(b).autofire, "transmuter")                 # Transmuter in excess first
+        b["exp_buff"] = Belief(True, "test", 999_999.0, True)
+        d = run(b)
+        self.assertEqual(d.autofire, "exp", d.because)                  # the buff lifts Exp over it
         self.assertTrue(any("3x Experience buff" in line for line in d.because), d.because)
         b["cfg"].value["exp_buff_autofire"] = False                      # EXP_BUFF_AUTOFIRE off
-        self.assertEqual(run(b).autofire, "veinmorph")
+        self.assertEqual(run(b).autofire, "transmuter")
 
     def test_arbiter_exceptions(self):
         buff = Belief(True, "test", 999_999.0, True)
