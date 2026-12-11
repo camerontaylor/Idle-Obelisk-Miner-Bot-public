@@ -250,6 +250,14 @@ class BuffTest(unittest.TestCase):
 
 
 class OwnerDecisionTest(unittest.TestCase):
+    def test_c_an_excess_veinmorpher_preempts_a_contract_hold(self):
+        b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1200)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "veinmorph")
+        # Also ahead of a prestige order whose Exp is first (owner 2026-12-09).
+        b = make(floor=30, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b, prestige())[0], "veinmorph")
+
     def test_a_a_hold_floor_is_not_a_star_park(self):
         b = make(floor=75, applied="off", exp=1200,
                  cfg={"deep_hold_floor": 75})
