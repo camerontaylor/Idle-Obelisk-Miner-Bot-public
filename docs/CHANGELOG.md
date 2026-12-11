@@ -47,6 +47,41 @@ Local, unversioned changes (`config/user_workflows.json`,
   `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone`,
   `suit_table`/`legacy_suit` and `right_table`/`legacy_right` fields.
 
+### Phase 4c review follow-up 1 (commit `3399885`)
+
+- Problem: the coordinator's review round 1 (Muse M1-M5, CodeRabbit F1-F8)
+  found gaps at the cutover edges: a table "leave it" was indistinguishable
+  from no answer and tapped the pause-mode button, a malformed table could
+  raise inside the floor check, a version-2 store could have its Chain and
+  suit rows overwritten by a reseed, migration seeds outside a row's range
+  failed the whole commit closed, `plenty_firing` claimed Plenty on a vein
+  target, the arbiter published the mine-hold permission from stale beliefs,
+  the hold permission outlived a floor change, and the suit actuator neither
+  freed a remembered suit when the configured replacement moved out nor
+  forgot its memory after a failed swap.
+- Change: the actuator treats a `None` table answer as "leave it" (a
+  sentinel marks no answer), guards the table calls with a legacy fallback
+  and `last_trace["table_error"]`, passes the real pause flag from
+  `grainbow_mark`, and makes `suit=off` disable the golden clear too. The
+  Cherry toggle is the constant `drones.FIXED_TOGGLES` (owner 2026-12-12: it
+  should always be paused; not a strategy field, setting, dashboard control
+  or row with alternatives); while paused no toggle is tapped and the next
+  active tick re-enforces it. A version-2 store seeds only
+  `drones.pause_below_floor`; out-of-range seeds are dropped with a note.
+  Only the floor check publishes `state.mine_holds_allowed`, now with
+  `state.mine_holds_floor`; `arbiter._finish` journals but never publishes,
+  and the worker denies a hold when `state.current_floor` differs.
+  `drone_suits` frees the remembered suit instead of giving up when the
+  replacement moved out, and clears the memory after a failed attempt.
+- Verified: one new test per fix in `test_arbiter`, `test_mine_holds`,
+  `test_policy_facts`, `test_strategy_store`, `test_drone_suits` and
+  `test_policy_chain_drones`; full suite 1527 tests OK, node 74/74; CI on
+  3.10/3.13/3.14 is recorded in PR #6.
+- Still unverified: as for the phase 4c entry above (live Chain pause, suit
+  and right-toggle comparison, prestige-run rows). `features/targets.py`
+  findings F9/F10 are base code from the merged `saturn-autoplay` commits and
+  are routed to the automator, not changed here.
+
 ### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
 
 - Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
