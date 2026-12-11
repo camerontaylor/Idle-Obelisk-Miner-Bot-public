@@ -56,9 +56,10 @@ Local, unversioned changes (`config/user_workflows.json`,
     every change mirrors the derived on/off into `temp/workflow_auto.json`
     and the runtime entries through the existing `_save_auto` (coordinator
     decision: the mirror stays, so a rollback sees the same switches).
-    The Auto-Prestige switch on a never preset sets `prestige.rule` to
-    `level` with the preset's level (else `xp`) and logs
-    `[STRATEGY] owner: ...`; turning it off sets `never`.
+    The Auto-Prestige switch on a prestiging preset with an overridden
+    rule clears the override; off sets `never`; on a never preset it asks
+    for confirmation and then writes the armed marker (review follow-up 2
+    below) and logs `[STRATEGY] owner: ...`.
   - The buy conditions (`upgrades_buy_on/off`, `sell_surplus_on`,
     `contract_plan_deep/fight`, `prestige_transmuter_on`), the Buy All
     pass limit, the prestige Transmuter override and the Chain belief now
@@ -83,6 +84,59 @@ Local, unversioned changes (`config/user_workflows.json`,
     `buy.buy_all_unlimited`, the flag the pets and Happy-Bot floor modes
     derive. The `Buy` record docstring, the module note and the field hint
     say the same. Labels and documentation only, no behaviour change.
+  - Review follow-up 2 (2026-12-11, after the Muse and CodeRabbit
+    reviews; nothing was live-triggerable with the 2026-12-11
+    configuration but every finding is fixed):
+    - One choke point: every store mutation (actions, policy switches,
+      migration, reset) goes through `strategy._commit(mutate, *,
+      confirm, owner_action, preset)`. It re-reads the store under a module
+      `RLock`, applies the change, validates, saves atomically, invalidates
+      the cache and mirrors the derived switches, so two dashboard saves
+      on different keys both persist instead of one overwriting the
+      other, and a save that follows a concurrent preset switch cannot
+      land on the wrong preset: `set_field` / `reset_field` / `reset_all`
+      take the preset the card had selected and are rejected as stale when
+      the active preset changed: `strategy.StalePreset` answers 409 with
+      `stale: true`, changes nothing, and the card reloads itself and asks
+      the owner to repeat the edit.
+    - The file cannot start a prestige. `config/strategies.py` gained the
+      internal marker field `prestige.armed_by_owner` (bool, accepted from
+      a hand-edited file); a stored `prestige.rule` other than `never` is
+      dropped on load with a warning (`... needs the Auto-Prestige
+      switch (dropped)`), an unknown value stays `never`, and
+      `validate_section()` now rejects a non-never rule on save. The
+      Auto-Prestige switch stores the intent as the marker, which
+      `current()` turns back into `level` (preset level) or `xp` (level
+      0); the phase 2 migration writes the marker for a derived
+      `auto_prestige` too, so a migrated armed config keeps its answer
+      and a `reset_field("prestige.rule")` / `("prestige.
+      armed_by_owner")` is refused because the switch owns them. A
+      contradictory hand-edited pair (explicit `never` plus the marker)
+      reads as `never`.
+    - Confirmations cover every transition out of `never`: any commit
+      whose preset rule goes `never` -> `level` / `xp` returns
+      `{"needs_confirm": true, "preset", "rule", "at_level"}` unless
+      called with `confirm=True`. That catches selecting a prestiging
+      preset from a never preset, the Auto-Prestige switch, and Reset /
+      Reset all on a prestiging preset whose rule had been overridden to
+      `never` (the earlier reset path could start a prestige without
+      asking). `/api/strategy/active` reports the target preset's
+      effective rule (overrides included), not the preset's base rule.
+    - `current()` no longer falls back to the legacy settings adapter
+      once `ensure_store()` has run: a store that is deleted or becomes
+      unreadable afterwards reads as `deep` with prestige never, so a
+      broken file cannot revive an old armed configuration.
+    - The full-replace `POST /api/config/settings` never writes a
+      strategyless document: it carries the current section over, and if
+      the current store cannot be read it answers 500 and writes nothing.
+    - Dashboard: every store action goes through one `stratSend()` helper
+      that posts with the selected preset, reads the server's 409 payload,
+      prompts with the server's own sentence (e.g. "happybot prestiges at
+      level 135; confirm the change") and repeats the request with
+      `confirm: true` only after the owner clicked OK; a cancelled prompt
+      sends nothing more. Field saves, resets, Reset all and preset
+      switches share it, and the helpers return their promise so a test
+      can await the flow (`web/static/js/dashboard-strategy.js`).
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,
@@ -101,6 +155,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   the repo, `/home/ctaylor/.jcode/scratch/shots/home-390.png` and
   `strategy-changed-390.png`); the API's field save, 409 confirmation and
   reset were exercised in the preview only.
+- Review follow-up 2 verified on triton with `OBELISK_NO_DEVICE=1`:
+  `test_strategy_store` 24, `test_strategy_adapter` + `test_prestige_safety`
+  (cases 13-16 new), `test_settings_patch_api` 36 with the store,
+  `test_floor_priority_api` (new stale-409 case), the affected suites, the
+  workflow suites via discover (52), `node --test tests/*.cjs` 67 pass
+  (8 in `test_dashboard_strategy.cjs`), and the full suite `Ran 1321 tests`,
+  `OK` at `4f984f2`. Not re-checked live: nothing was run against a device
+  or the live dashboard; the dashboard flow is tested through the VM
+  harness, not in a browser.
 - CI (Windows, Python 3.10 / 3.13 / 3.14) green at `8eed20c` on
   `arch/p2-strategy-source` (1310 tests per version, after the Freebies
   scroll-strip base merge `a3c7fb2` and the two Buy All labels). The first run on the branch had one error on 3.10 only, the

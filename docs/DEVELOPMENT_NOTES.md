@@ -970,6 +970,31 @@ Pitfalls:
   `toggle_wf` routes it to the strategy store, and every change mirrors the
   derived on/off into `temp/workflow_auto.json` (rollback mirror). Do not
   write those six entries directly: edit the strategy field instead.
+- Never write the store section directly (in code, a script or by hand) for
+  a live change: call `strategy._commit(mutate, ...)` or one of the public
+  actions. `_commit` is the one choke point: module `RLock`, re-read, apply,
+  validate, atomic save, cache invalidation and the switch mirror, so a
+  path that writes without it can lose a concurrent save and skip the
+  checks. A dashboard mutation also passes the preset the card showed; a
+  mismatch raises `strategy.StalePreset` (409 `stale: true` from the API,
+  the card reloads) instead of landing on the new preset.
+- Hand-editing `config/user_settings.json`: the file may set any field
+  except a prestige rule. `prestige.rule: level|xp` is dropped on load with
+  `needs the Auto-Prestige switch (dropped)` and the preset keeps `never`;
+  the owner arms a preset with the Auto-Prestige switch (or the API with
+  `confirm: true`), which stores the internal marker
+  `prestige.armed_by_owner: true` on that preset. To see why a preset
+  prestiges, read the marker through `strategy.payload()` (`rule`,
+  `at_level`) rather than the raw file.
+- Any commit that takes a preset's rule out of `never` needs
+  `confirm=True`; without it the call returns
+  `{"needs_confirm": true, "preset", "rule", "at_level"}` and changes
+  nothing. `tests/test_prestige_safety.py` cases 13-16 and
+  `tests/test_strategy_store.py` pin that, and
+  `tests/test_dashboard_strategy.cjs` pins that the card only adds
+  `confirm` after the owner clicked OK (its `stratSend` helper needs the
+  `fetch` promises returned; the card's helpers return their promise so a
+  test can await the whole flow).
 
 ## Adding a setting
 

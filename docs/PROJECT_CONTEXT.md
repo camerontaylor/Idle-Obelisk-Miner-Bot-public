@@ -927,6 +927,14 @@ size, so a dashboard change applies at once).
   value}}}`. Overrides stay with their preset, so tuning one does not touch
   another. Writes merge into the existing document atomically under
   `config.json_store.document_lock()` (also held by the settings patch route).
+  Every write goes through one choke point, `strategy._commit()`: it re-reads
+  the store under a module lock, applies the change, validates, saves and
+  mirrors the derived policy switches, so no path can overwrite a concurrent
+  write or skip the checks. Two dashboard saves on different keys both
+  persist. `set_field` / `reset_field` / `reset_all` also take the preset the
+  owner had selected and reject the edit if the active preset changed in the
+  meantime: `strategy.StalePreset` answers 409 `stale: true` and the card
+  reloads, so a stale click does not land on another preset.
 - **Migration**: `web.app.run_server` calls `strategy.ensure_store()` before
   the bot thread. With no section it derives the nearest preset from the old
   settings and `temp/workflow_auto.json` (the phase 1 adapter), stores one
@@ -942,18 +950,48 @@ size, so a dashboard change applies at once).
   the Workflows card writes the field and logs `[STRATEGY] owner: ...`. Every
   change also mirrors the derived on/off into `temp/workflow_auto.json` and
   the runtime entries (the rollback mirror). The Auto-Prestige switch on a
-  never preset sets `prestige.rule` to `level` with the preset's level (else
-  `xp`); off sets `never`.
+  prestiging preset with an overridden rule clears the override (back to the
+  preset's rule); off sets `never` on a prestiging preset; on a never preset
+  it asks for confirmation and then writes the armed marker (see below).
+- **Starting a prestige needs the owner**: the file cannot start one. A
+  stored `prestige.rule` other than `never` is dropped on load with a warning
+  (`prestige.rule: ... needs the Auto-Prestige switch (dropped)`), and an
+  unknown value stays `never`; only a dashboard action writes a rule, and
+  only after the owner confirmed. `validate_section()` therefore rejects a
+  non-never rule on save; the Auto-Prestige switch stores the intent as the
+  internal marker field `prestige.armed_by_owner` (bool), which `current()`
+  turns back into `level` (preset level, else `xp`) or `xp` (level 0) and
+  `config/strategies.resolve()` treats as internal-only.
+- **Confirming a change that starts a prestige**: any store call that would
+  take a preset from `never` to `level` / `xp` returns
+  `{"needs_confirm": true, "preset", "rule", "at_level"}` instead of writing
+  unless called with `confirm=True`. That covers the Auto-Prestige switch,
+  selecting a prestiging preset from a never preset, and Reset / Reset all on
+  a preset whose rule was overridden to `never`. The server answers 409 with
+  that payload and a sentence naming the rule and level; the dashboard prompts
+  with it and repeats the request with `confirm` only after the owner clicked
+  OK, so the same flow covers field saves, resets and preset switches.
 - **Prestige safety**: the store is validated on load and save; a missing,
   unreadable or unknown value means never; a `level` rule with no level reads
-  as `xp`. `features/prestige_gate.prestige_allowed()` still allows a
-  prestige only for `level` / `xp`, and the engine interlocks are unchanged
-  (safety cases 10-12 cover the migration).
+  as `xp`; `current()` never falls back to the legacy settings adapter once
+  `ensure_store()` has run (a store that disappears afterwards reads as
+  `deep` with prestige never, not as the old keys, so a broken file cannot
+  revive a stale prestige config). `features/prestige_gate.prestige_allowed()`
+  still allows a prestige only for `level` / `xp`, and the engine interlocks
+  are unchanged (safety cases 10-16 cover the migration, the arming marker and
+  the fallback).
+- **Settings save**: a full-replace save that posts a document without the
+  `strategy` section never writes one. It carries the current section over,
+  and if the current store cannot be read it aborts with an error and writes
+  nothing (no `strategyless` document, and no silent reset to `deep`).
 - **Tests**: `tests/test_strategy_store.py` (store actions, preset switches,
-  reset, validation, migration parity with the phase 1 record, corrupt
-  files), `tests/test_strategy_adapter.py` (the legacy adapter and the parity
-  grid), `tests/test_prestige_safety.py` cases 8-12,
-  `tests/test_floor_priority_api.py`, `tests/test_settings_patch_api.py`.
+  reset, validation, migration parity with the phase 1 record, the armed
+  marker, two concurrent saves, a stale preset click, corrupt files),
+  `tests/test_strategy_adapter.py` (the legacy adapter and the parity grid),
+  `tests/test_prestige_safety.py` cases 8-16,
+  `tests/test_floor_priority_api.py`, `tests/test_settings_patch_api.py`,
+  `tests/test_dashboard_strategy.cjs` (the card's confirm flow: `confirm` is
+  only sent after OK, a cancelled prompt sends nothing).
   Tests point `strategy.BASE_DIR` at a temporary root: a local
   `config/user_settings.json` must not decide a test's answer.
 
