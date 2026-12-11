@@ -728,10 +728,12 @@ rationale is not documented:
   Smart Craft floor trip, while paused, and when the button is not visible.
 - Prestige interlock (`features/prestige_gate.py`, phase 1 of the redesign):
   `prestige_allowed()` allows the `prestige` workflow only while
-  `features/policy/strategy.current().prestige.rule` is not `never`. The
-  adapter reads `auto_prestige` as on only when its runtime entry exists and
-  its `enabled` is exactly `True`, and fails closed to `never` on any error,
-  so a missing entry or key still means never. `_run_workflow` and
+  `features/policy/strategy.current().prestige.rule` is `level` or `xp`; an
+  unknown rule string is refused like `never`. The adapter reads
+  `auto_prestige` as on only when its runtime entry exists and its `enabled`
+  is exactly `True`, and fails closed to `never` on any error or on a
+  prestige level setting that is present but not an integer, so a missing
+  entry or key still means never. `_run_workflow` and
   `_step_call_workflow` refuse
   the `prestige` slug (manual "Run now" included), `_step_click_template`
   refuses before either prestige tap, `queue_run("auto_prestige")` is

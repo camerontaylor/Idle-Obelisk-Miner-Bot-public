@@ -1027,11 +1027,10 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   `OBELISK_NO_DEVICE=1`; `core/adb_helper.adb()` then raises
   `RuntimeError("OBELISK_NO_DEVICE is set")` before a subprocess starts
   (phase 0, plan 2.2 item 1), so a test that reaches a real ADB call fails
-  instead of tapping. Known conflict (2026-12-11): with the variable set,
-  the five `tests/test_screen_cache.py` `PinnedAdbTests` cases that call
-  `adb()` with `subprocess.run` mocked fail with `OBELISK_NO_DEVICE is set`.
-  This exists on the phase 0 base `5150385`; CI does not set the variable and
-  passes them. One intermittent error was
+  instead of tapping. Resolved 2026-12-11 (fork base `6154fc9`): the five
+  `tests/test_screen_cache.py` `PinnedAdbTests` cases that mock
+  `subprocess.run` lift the guard for their class, so the full suite is
+  green under `tools/run_tests.sh`. One intermittent error was
   seen in unrelated tests (2026-11-24: `test_gem_statistics` and `test_secret_key`; cause: `os.replace` raised `PermissionError` [WinError 5] while the target was briefly open; now retried, see RELIABILITY.md) and did not reproduce on rerun.
 - Offline checks: save frames from a read-only pass (open page, scroll, close)
   and run the feature's readers on them (`read_upgrade_rows`, `read_craft_row`,
@@ -1721,13 +1720,6 @@ grouped into tracks: tap on the first detection, retap a track still seen
   Stars worker's own captures, track matching on real stars.
 
 ## Open Items
-
-- `test_screen_cache.PinnedAdbTests` vs the device guard (2026-12-11): the
-  five cases call `core/adb_helper.adb()` with `subprocess.run` mocked, so
-  `tools/run_tests.sh` (`OBELISK_NO_DEVICE=1`) makes them fail before the
-  mock. Reproduced on `5150385`. Fix in that test (clear the variable around
-  the calls) or give unit tests a guard bypass; not phase 1's scope and no
-  test was edited.
 
 - 3x Experience buff and prestige holds (2026-12-11, not yet seen live):
   check `[BUFFZONE] 3x Experience buff started/ended` lines against the
