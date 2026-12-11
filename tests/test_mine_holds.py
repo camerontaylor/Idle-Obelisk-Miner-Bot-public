@@ -17,11 +17,14 @@ class _Env:
         self.over = {"MINE_HOLDS": "on", "MINE_HOLDS_MS": 500, "BOMB_GRAINBOW_MAX_FLOOR": 60,
                      "BOMB_DESTRUCT_FLOOR": 60, **over}
         self.allowed = self.over.pop("mine_holds_allowed", True)
+        self.floor = self.over.pop("floor", 70)
 
     def __enter__(self):
         self.patches = [mock.patch.object(s, k, v, create=True) for k, v in self.over.items()]
         self.patches += [mock.patch.object(state, "automation_paused", False),
                          mock.patch.object(state, "mine_holds_allowed", self.allowed, create=True),
+                         mock.patch.object(state, "mine_holds_floor", self.floor, create=True),
+                         mock.patch.object(state, "current_floor", self.floor),
                          mock.patch.object(state, "emulator_restarting", False, create=True),
                          mock.patch.object(state, "game_running", True, create=True),
                          mock.patch.object(state, "workflows_waiting", {}),
@@ -75,6 +78,14 @@ class BlockedTest(unittest.TestCase):
         with _Env(mine_holds_allowed=None):
             _w, sent, logs, _ = _run()
         self.assertEqual((sent, logs), ([], []))
+
+    def test_a_permission_does_not_survive_a_floor_change(self):
+        """Review follow-up 1, F8: the decision was published on floor 70; a
+        hold must wait for the next floor check once the floor moved."""
+        with _Env():
+            state.current_floor = 71
+            self.assertEqual(mh.blocked(), "floor changed")
+            self.assertEqual(_run()[1], [])
 
     def test_never_while_the_lock_is_held_or_wanted_or_paused(self):
         with _Env():

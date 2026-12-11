@@ -333,8 +333,11 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
         exp_buff=exp_buff_active(beliefs), hunting=hunted,
+        # A vein target pulses the Veinmorpher, not Plenty
+        # (review follow-up 1, F3).
         plenty_firing=(applied == "plenty"
-                       or (bool(cfg.get("farm_pulse")) and bool(target_floor))),
+                       or (bool(cfg.get("farm_pulse")) and bool(target_floor)
+                           and not bool(_v(beliefs, "target_veins", "")))),
         crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
         order=tuple(bomb_entries(bombs.get("order"))),

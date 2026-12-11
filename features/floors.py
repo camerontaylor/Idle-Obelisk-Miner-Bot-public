@@ -827,7 +827,7 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         # follows within a second, so the minimum interval does not apply.
         gf = policy_facts.live(floor=floor, exact=True, applied=_applied, hunting=True,
                                golden_clear=True, plenty_firing=True, strategy=policy.current(),
-                               paused=False,
+                               paused=bool(getattr(state, "automation_paused", False)),
                                cfg={"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE",
                                                                       "grainbow")),
                                     "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
@@ -928,7 +928,8 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         from features.policy import drones as drone_policy, facts as policy_facts
         after_facts = policy_facts.live(floor=floor, exact=True, applied="off", hunting=True,
                                         golden_clear=False, plenty_firing=False,
-                                        strategy=policy.current(), paused=False,
+                                        strategy=policy.current(),
+                                        paused=bool(getattr(state, "automation_paused", False)),
                                         cfg={"grainbow_pause_mode": str(
                                             getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
                                             "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
@@ -973,7 +974,10 @@ def star_exp(floor=None, exp_count=None):
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
 
 
-def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=None, why=None):
+_UNSET = object()
+
+
+def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=None):
     """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
     2026-12-04: never leave a pause mode on unless the bot handles it).
     Phase 4c: `want` is the drone table's answer (features/policy/drones);
@@ -981,7 +985,7 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=None, why=Non
     from features import drone_pause
     legacy = None if hunting is None else (
         str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
-    if want is None:
+    if want is _UNSET:
         want = legacy
     last_trace.update(drone=want, legacy_drone=legacy, drone_because=why)
     if want is None:
@@ -1369,29 +1373,47 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             legacy_chain = "running"
         # Reverse shadow: the old right-toggle rule (DRONE_PAUSE_BELOW_FLOOR).
         legacy_right = drones_wanted(floor, exact)
+        legacy_drone = None if hunting is None else (
+            str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
         table_cfg = {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
                      "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
                      "destruct_floor": destruct_floor(),
                      "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
                      "mine_holds": mine_holds_on(), "mine_holds_min_floor":
                          int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
-        table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
-                                 strategy=policy.current(), cfg=table_cfg,
-                                 paused=bool(getattr(state, "automation_paused", False)),
-                                 target_floor=getattr(state, "target_floor", None))
-        chain_want, chain_why = chain_policy.decide(table_facts)
-        pause_want, pause_why = drone_policy.pause_mode(table_facts)
-        fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
-        right_want, right_why = drone_policy.right_toggle(table_facts)
-        # Design 7.5: the one field the mine-hold worker reads. Published on
-        # every floor check, also while the arbiter is in shadow only.
-        state.mine_holds_allowed = mine_holds.allowed(table_facts)
+        try:
+            table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+                                     strategy=policy.current(), cfg=table_cfg,
+                                     paused=bool(getattr(state, "automation_paused", False)),
+                                     target_floor=getattr(state, "target_floor", None))
+            chain_want, chain_why = chain_policy.decide(table_facts)
+            pause_want, pause_why = drone_policy.pause_mode(table_facts)
+            fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
+            right_want, right_why = drone_policy.right_toggle(table_facts)
+            # Design 7.5: the one field the mine-hold worker reads. Published on
+            # every floor check, also while the arbiter is in shadow only.
+            state.mine_holds_allowed = mine_holds.allowed(table_facts)
+            state.mine_holds_floor = table_facts.floor
+        except Exception as exc:
+            # The tables are pure, but a malformed strategy or belief must not
+            # break the floor check: fall back to the legacy answers computed
+            # above and leave the right toggle alone.
+            reason = f"table error: {type(exc).__name__}: {exc}"
+            chain_want, chain_why = legacy_chain, reason
+            pause_want, pause_why = legacy_drone, reason
+            right_want, right_why = None, reason
+            fixed, fixed_why = {"cherry": "paused"}, reason
+            state.mine_holds_allowed = None
+            state.mine_holds_floor = None
+            last_trace["table_error"] = reason
         last_trace.update(chain=legacy_chain, legacy_chain=legacy_chain, hunting=hunting,
                           chain_table=chain_want, chain_because=chain_why,
                           drone_table=pause_want, drone_because=pause_why,
                           toggles=fixed, toggles_because=fixed_why, legacy_suit=None,
                           right=right_want, right_because=right_why, legacy_right=legacy_right)
         want = {"chain": chain_want, **fixed, "right": right_want}
+        if getattr(state, "automation_paused", False):
+            want["cherry"] = None      # guard 6: no toggle is tapped while paused
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log,

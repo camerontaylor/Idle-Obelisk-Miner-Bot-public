@@ -2220,7 +2220,13 @@ class CatcherTest(unittest.TestCase):
 
     def tap_window(self, win):
         taps, tally = [], {}
-        with mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+        # Frame 2 is the fresh one; pin the clock to it so a slow host (or a
+        # slow image read before this call) cannot make _tap_flakes age it and
+        # project the flake further down than the aim (a 2026-12-12 flake under
+        # load: 88 px lower, outside the test's box).
+        clock = mock.Mock(time=lambda: win.stamps[2])
+        with mock.patch.object(event_collect, "time", clock), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 mock.patch.object(event_collect, "bot_log") as log, \
                 mock.patch.object(event_collect.catcher, "_save_set", return_value="x"), \
                 mock.patch.object(event_collect, "_candidate_saved", 0.0):

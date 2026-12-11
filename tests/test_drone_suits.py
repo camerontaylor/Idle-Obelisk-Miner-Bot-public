@@ -166,6 +166,22 @@ class SwapTest(unittest.TestCase):
             self.assertTrue(ds.chain_off(screen, game.tap, lambda s: None, logs.append))
         self.assertEqual((game.eq, state.chain_suit_on, logs), ({"midas", "veinseeker"}, False, []))
 
+    def test_a_missing_replacement_frees_the_remembered_suit(self):
+        """Review follow-up 1, F6: the configured replacement moved out by hand;
+        the actuator frees the suit it last equipped instead of giving up with
+        both slots full."""
+        ds.reset_actuator()
+        self.addCleanup(ds.reset_actuator)
+        game, logs = _Game({"midas", "chain"}), []
+        real = frame("suits_chain_midas_equipped")
+        orig_screen = game.screen
+        screen = lambda: real if game.page == "suits" else orig_screen()
+        with mock.patch.object(ds, "_current", "midas"), \
+                mock.patch.object(ds, "equipped", lambda img, top=None: set(game.eq)):
+            self.assertTrue(ds.swap(screen, game.tap, lambda s: None, logs.append, "frogger", "veinseeker"))
+        self.assertEqual(game.eq, {"chain", "frogger"})
+        self.assertIn("freeing the remembered suit midas", " ".join(logs))
+
 
 if __name__ == "__main__":
     unittest.main()

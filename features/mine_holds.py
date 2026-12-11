@@ -73,6 +73,10 @@ def blocked():
     policy is the decision field; these are the operational guards only."""
     if not enabled():
         return "not allowed by the arbiter decision"
+    if getattr(state, "current_floor", None) != getattr(state, "mine_holds_floor", None):
+        # The permission was published on another floor: wait for the next
+        # floor check instead of holding on an unjudged floor (F8).
+        return "floor changed"
     if getattr(state, "automation_paused", False):
         return "paused"
     if getattr(state, "emulator_restarting", False):

@@ -1165,7 +1165,10 @@ into pure tables. Their answers actuate today; the old code path stays in
   toggle row (`drones.pause_below_floor`: paused on an exact floor below it
   while Grainbow is off, running from it or with Grainbow on, left alone on
   a guessed floor; 0 keeps the old always-running rule), the fixed look
-  guard 5 (`cherry` paused; the right toggle belongs to its row) and the
+  guard 5 (`cherry` paused; the right toggle belongs to its row; the owner,
+  2026-12-12: "Cherry should always be paused. There is no reason for that
+  feature to even exist." It is a constant, not a strategy field, setting or
+  dashboard control, and the next active tick re-enforces it) and the
   suit rows: golden clear -> Chain Bomber (row 1), Plenty in the auto-fire
   slot or a pulse -> `drones.plenty_suit` (Midas), otherwise `drones.suit`
   (Veinseeker; `off` disables the normal rows). The interval is the
@@ -1174,14 +1177,19 @@ into pure tables. Their answers actuate today; the old code path stays in
   allowed only with the setting on, an exact floor at or under
   `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow
   hunts in its range. `floors.manage_autofire` publishes it on
-  `state.mine_holds_allowed`; `features/mine_holds.py` reads only that plus
-  its operational guards (lock, waiting workflow, pause, game, rainbow).
+  `state.mine_holds_allowed`, with the floor it judged on
+  `state.mine_holds_floor`; no shadow or pre-step decision publishes it.
+  `features/mine_holds.py` reads only that plus its operational guards
+  (lock, waiting workflow, pause, game, rainbow) and denies a hold when
+  `state.current_floor` differs from the judged floor.
 - **`features/drone_suits.py`**: `ensure(on, off, urgent)` remembers the
   suit the actuator equipped and enforces the interval; `unequip(name)`
   leaves the slot free. The Grainbow run's golden clear and its restore pass
   `urgent=True` (the clear follows within a second). `swap` frees `off`
   before equipping when both slots are full, and only frees it when `on` is
-  already in the other slot.
+  already in the other slot; when `off` is no longer equipped (a manual
+  change) it frees the remembered suit instead, and a failed attempt clears
+  that memory.
 - **Strategy rows and store version 3**: `chain.run_floor`,
   `chain.default`, `chain.always_running`, `drones.suit`,
   `drones.plenty_suit`, `drones.chain_clear`, `drones.chain_restore` and

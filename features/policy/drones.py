@@ -25,7 +25,7 @@ Suits (one row list, top row wins; owner decision j):
                     pulse fires it: the strategy's `drones.plenty_suit`
                     (Midas by default)
    3 otherwise     - the strategy's `drones.suit` (Veinseeker by default;
-                     `off` disables the two normal rows)
+                     `off` disables every suit row, the golden clear too)
 
 The minimum time between suit changes is the actuator's
 (features/drone_suits.ensure, SUIT_SWAP_MIN_INTERVAL_S); the table does not
@@ -42,7 +42,12 @@ DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
    5 otherwise     - running
 
 The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
-keep the Cherry toggle paused. They are not decisions.
+keep the Cherry toggle paused. They are not decisions. The owner, 2026-12-12:
+"Cherry should always be paused. There is no reason for that feature to
+even exist." `FIXED_TOGGLES` is therefore a constant: not a strategy field,
+not a settings key, not a dashboard control and not a row with alternatives.
+Guard 6 leaves it alone while the bot is paused ("Pause after current": no
+toggle is tapped); the next active tick re-enforces it.
 """
 from features.policy import facts
 
@@ -108,11 +113,11 @@ def suit(f):
     chain_clear = drones.get("chain_clear")
     chain_clear = True if chain_clear is None else (
         chain_clear not in (False, "off", "no", 0))
+    if otherwise == "off":
+        return None, None, "otherwise: suit management off"
     if f.golden_clear and chain_clear:
         return (GOLDEN_SUIT, otherwise if otherwise in STATES else None,
                 f"golden clear: Chain Bomber in place of the configured suit ({otherwise})")
-    if otherwise == "off":
-        return None, None, "otherwise: suit management off"
     if f.plenty_firing:
         return (plenty, otherwise,
                 f"Plenty in use: {plenty} in place of {otherwise}")

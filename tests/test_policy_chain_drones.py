@@ -156,9 +156,11 @@ class SuitTableTest(unittest.TestCase):
         rows = strategy(drones={"suit": "off", "chain_clear": "off"})
         self.assertEqual(drones.suit(live(plenty_firing=True, strategy=rows))[0], None)
 
-    def test_golden_clear_still_works_with_the_normal_suit_off(self):
+    def test_suit_off_disables_the_golden_clear_row_too(self):
+        """The card says off means no normal suit changes and the golden-clear
+        row is off too (review follow-up 1, M3)."""
         rows = strategy(drones={"suit": "off"})
-        self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[:2], ("chain", None))
+        self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[0], None)
 
     def test_guard_6_paused(self):
         self.assertEqual(drones.suit(live(paused=True))[0], None)
@@ -247,6 +249,18 @@ class SuitActuatorTest(unittest.TestCase):
         with mock.patch.object(s, "SUIT_SWAP_MIN_INTERVAL_S", 0.0, create=True):
             self.call("midas", off="veinseeker", now=1000)
             ok, swap, _ = self.call("veinseeker", off="midas", now=1001)
+        self.assertTrue(ok)
+        swap.assert_called_once()
+
+    def test_a_failed_swap_forgets_the_remembered_suit(self):
+        """Review follow-up 1, F7: a failed attempt may have changed the page,
+        so `_current` must not keep claiming the target is equipped (the next
+        check would otherwise skip the needed swap)."""
+        with mock.patch.object(drone_suits, "swap", return_value=False):
+            self.assertFalse(drone_suits.ensure(None, None, None, lambda _m: None,
+                                                "midas", off="veinseeker", now=1000))
+        self.assertIsNone(drone_suits.current_suit())
+        ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
         self.assertTrue(ok)
         swap.assert_called_once()
 

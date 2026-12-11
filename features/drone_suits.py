@@ -206,7 +206,20 @@ def swap(screen, tap, sleep, log, on, off):
                 if not ok:
                     log(f"[SUITS] {on} did not equip")
         elif len(eq) >= 2 and off not in eq:
-            log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
+            # The configured replacement moved out (a manual change): free the
+            # suit the actuator remembers instead (review follow-up 1, F6).
+            alt = _current if _current in eq and _current != on else None
+            if alt is None:
+                log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
+            else:
+                log(f"[SUITS] {off} is not equipped; freeing the remembered suit {alt}")
+                ok = _tap_until(screen, tap, sleep, alt, False, top)
+                if not ok:
+                    log(f"[SUITS] {alt} did not unequip")
+                else:
+                    ok = _tap_until(screen, tap, sleep, on, True, top)
+                    if not ok:
+                        log(f"[SUITS] {on} did not equip")
     page = ui_nav.back_to_mine(screen, tap, sleep, log)
     return ok and page == "mine"
 
@@ -282,6 +295,8 @@ def ensure(screen, tap, sleep, log, on, off=None, urgent=False, now=None):
     if ok:
         _current = on
         _last_change_ts = now
+    else:
+        _current = None       # the attempt changed the page: memory may be stale
     return ok
 
 
@@ -294,4 +309,6 @@ def unequip(screen, tap, sleep, log, name="chain", now=None):
         if _current == name:
             _current = None
         _last_change_ts = now
+    else:
+        _current = None
     return ok

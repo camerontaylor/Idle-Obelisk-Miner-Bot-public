@@ -2,6 +2,7 @@
 tests for decide() covering the scenarios of tests/test_autoplay.py,
 tests/test_targets.py and tests/test_drone_pause.py, a parity grid against
 the legacy floors.wanted_bomb(), and the shadow journal."""
+import dataclasses
 import itertools
 import json
 import os
@@ -441,6 +442,20 @@ class ShadowTest(unittest.TestCase):
         d = run(make(floor=22, star=True, parked=22))
         self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])
         self.assertEqual(len(arbiter.compare_star(d, "paused for a targeted upgrade")), 1)
+
+    def test_a_shadow_decision_never_publishes_the_mine_hold_permission(self):
+        """Review follow-up 1, F4/F5: only the floor check may grant or clear
+        the hold permission; a journaled decision (shadow, star or pre-step)
+        leaves state.mine_holds_allowed alone."""
+        d = run(make(floor=70))
+        snap = make(floor=70)
+        for permission in (False, True):
+            for answer in (True, False, None):
+                with mock.patch.object(state, "mine_holds_allowed", permission), \
+                        mock.patch.object(arbiter, "write_journal"):
+                    arbiter._finish("star_floor", NOW, "", {}, dataclasses.replace(d, mine_holds=answer),
+                                    [], [], [], snap, [], None)
+                    self.assertIs(state.mine_holds_allowed, permission, answer)
 
     def test_shadow_logs_only_changes(self):
         from features import floors

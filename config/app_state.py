@@ -22,6 +22,9 @@ gem_cooldown_until = 0.0
 # Phase 4c: the arbiter's one mine_holds decision field (design 7.5).
 # None = no answer yet; the worker then never holds.
 mine_holds_allowed = None
+# The exact floor the last floor check published with the permission; the
+# worker denies a hold when the floor moved before the next check.
+mine_holds_floor = None
 
 # ========= Workflows =========
 # Short-lived metadata lock; never held over game actions or waits.

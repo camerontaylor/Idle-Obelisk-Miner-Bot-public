@@ -624,12 +624,9 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["legacy_drone"] = (legacy or {}).get("legacy_drone", (legacy or {}).get("drone"))
     record["legacy_suit"] = (legacy or {}).get("legacy_suit")
     write_journal(record)
-    try:
-        import config.app_state as state
-        if getattr(decision, "mine_holds", None) is not None:
-            state.mine_holds_allowed = bool(decision.mine_holds)
-    except Exception:
-        pass
+    # `state.mine_holds_allowed` is published by the floor check only: a shadow
+    # or pre-step decision must never grant permission from stale beliefs
+    # (review follow-up 1, F4/F5).
     with _lock:
         _latest = (record, snap)
     if log and key != prev:

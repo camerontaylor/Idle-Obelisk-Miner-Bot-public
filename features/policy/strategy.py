@@ -848,8 +848,13 @@ def _seed_chain_drones(raw):
             # The old 0 meant "from the destruct floor"; the old pause above
             # the floor is kept by the paused default, so the row stays
             # meaningful with Chain running by default elsewhere (owner f).
-            seeds["chain.run_floor"] = value or max(0, int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)))
-            seeds["chain.default"] = "paused"
+            run_floor = value or max(0, int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)))
+            if not _field_in_bounds("chain.run_floor", run_floor):
+                notes.append(f"CHAIN_RUN_FLOOR {floors['CHAIN_RUN_FLOOR']!r} ignored "
+                             f"(outside the row's range)")
+            else:
+                seeds["chain.run_floor"] = run_floor
+                seeds["chain.default"] = "paused"
     if floors.get("CRAFT_BUY_UPGRADES") is False:
         # The old challenge coupling; the buying switch no longer drives Chain.
         seeds["chain.always_running"] = True
@@ -878,9 +883,25 @@ def _seed_chain_drones(raw):
         if value is None or value < 0:
             notes.append(f"DRONE_PAUSE_BELOW_FLOOR {floors['DRONE_PAUSE_BELOW_FLOOR']!r} ignored "
                          f"(not a floor)")
+        elif not _field_in_bounds("drones.pause_below_floor", value):
+            notes.append(f"DRONE_PAUSE_BELOW_FLOOR {floors['DRONE_PAUSE_BELOW_FLOOR']!r} ignored "
+                         f"(outside the row's range)")
         else:
             seeds["drones.pause_below_floor"] = value
     return seeds, notes
+
+
+def _field_in_bounds(key, value):
+    """True when `value` passes the strategy field's own min/max. A migration
+    seed outside the range would make _commit reject the whole section."""
+    field = strategies.FIELD_BY_KEY.get(key)
+    if field is None:
+        return True
+    if field.min is not None and value < field.min:
+        return False
+    if field.max is not None and value > field.max:
+        return False
+    return True
 
 
 def _migration_seeds(raw, base):
@@ -932,7 +953,12 @@ def migration_section(workflows, raw=None):
     for key in ("chain.run_floor", "chain.default", "chain.always_running",
                 "drones.suit", "drones.plenty_suit", "drones.chain_clear",
                 "drones.chain_restore"):
-        derived[key] = flat[key]
+        value = flat[key]
+        if not _field_in_bounds(key, value):
+            # A hand-edited old setting outside the row's range must not make
+            # the first migration fail closed: the preset value wins.
+            value = base[key]
+        derived[key] = value
     active = {}
     for key, value in derived.items():
         base_value = base[key]
@@ -973,11 +999,17 @@ def _upgrade_store(raw):
     state = {"seeded": []}
 
     def mutate(section):
-        if _safe_int(section.get("version"), 1) >= strategies.STORE_VERSION:
+        version = _safe_int(section.get("version"), 1)
+        if version >= strategies.STORE_VERSION:
             return None
         name = section["active"]
         base = strategies.preset(name)
         seeds = _migration_seeds(raw, base)
+        if version >= 2:
+            # A version-2 store already has the Chain and suit rows: only the
+            # row added by version 3 may be seeded.
+            seeds = {key: value for key, value in seeds.items()
+                     if key == "drones.pause_below_floor"}
         overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
         fields = overrides.setdefault(name, {})
         for key, value in seeds.items():

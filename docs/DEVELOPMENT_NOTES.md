@@ -1615,6 +1615,30 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     `GRAINBOW_CHAIN_SUIT` off disables the normal suit rows and the
     golden-clear row; an absent key adopts Veinseeker + Chain Bomber.
     `DRONE_PAUSE_BELOW_FLOOR` 0 becomes the always-running row.
+  - Review follow-up 1 (PR #6, commit in the changelog):
+    - A store already at version 2 seeds only `drones.pause_below_floor`;
+      the Chain and suit rows it already has must not be reseeded from the
+      old keys (that would overwrite the owner's edits).
+    - A migration seed outside its row's range (`chain.run_floor`,
+      `drones.pause_below_floor`, and the derived old-setting rows in the
+      first migration) is dropped with a note; otherwise `_commit` rejects
+      the whole section and the migration fails closed.
+    - `facts.plenty_firing` excludes a vein target: `BOMB_FARM_PULSE` there
+      pulses the Veinmorpher, and the Midas suit row would otherwise fire.
+    - Only `floors.manage_autofire` publishes `state.mine_holds_allowed`
+      (with `state.mine_holds_floor`); `arbiter._finish` journals the field
+      but never publishes it, and the worker denies a hold when
+      `state.current_floor` differs from the judged floor. Tests that patch
+      the permission must also patch both floor fields.
+    - The Cherry toggle is the constant `drones.FIXED_TOGGLES`, never a
+      strategy field or control (owner 2026-12-12); guard 6 skips every tap
+      while paused and the next active tick re-enforces it.
+    - `drone_suits.swap` frees the remembered `_current` suit when the
+      configured replacement moved out; `ensure`/`unequip` clear `_current`
+      after a failed attempt.
+    - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
+      fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
+      a slow host made the tap land ~88 px lower than the aim.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
   actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
