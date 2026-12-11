@@ -295,7 +295,8 @@ def step(host, io=None, log=None, now=None):
         host.counts_last[name] = n
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else "rainbow floor" if view["rainbow"]
-           else "Bomb of Plenty not on auto-fire" if not view["plenty_auto"] else "")
+           else "Bomb of Plenty not on auto-fire" if not view["plenty_auto"]
+           else "Transmuter empty" if view["counts"].get("transmuter") == 0 else "")
     if why:
         _note(host, why, log)
         _set_status(host, "waiting")

@@ -248,6 +248,26 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
     return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
 
 
+def transmute_hold_pick(want, early, *, on, hunting, exact, applied):
+    """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
+    features/transmute_hold.py), wherever the policy picks a resource bomb
+    ("early", Plenty or the Transmuter) and neither stock is empty, Bomb of
+    Plenty goes on auto-fire and the hold fires the Transmuter in slow mode.
+    Not while Grainbow hunts (its own Transmuter rule), and on a guessed floor
+    only where Plenty is already applied (the owner's guessed-floor rule).
+    Returns (want, reason); reason "" when nothing changed."""
+    if not on or hunting or want not in ("early", "plenty", "transmuter"):
+        return want, ""
+    plenty, trans = early.get("plenty"), early.get("transmuter")
+    if not plenty or not trans:          # empty or unread: the normal rule
+        return want, ""
+    if not exact and applied != "plenty":
+        return want, ""
+    if want == "plenty":
+        return want, ""
+    return "plenty", f"transmute hold: Plenty on auto-fire, the Transmuter held ({plenty} / {trans} charges)"
+
+
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
     """Owner 2026-12-06: while star hunting (parked on a star floor) from
     `min_floor` (STAR_EXP_MIN_FLOOR, 0 = never), Exp charges in excess

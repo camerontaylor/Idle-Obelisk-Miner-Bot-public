@@ -19,7 +19,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 - New `features/transmute_hold.py` worker (off by default; live setting with
   five tuning keys), `core.tapper.hold_until` and waiter counting on the input
   gate. See DEVELOPMENT_NOTES.md "Transmute hold".
-- Verified: tests/test_transmute_hold.py (gates, variants, setup safety,
+- With the setting on, the bomb policy puts Plenty on auto-fire wherever it
+  would pick either resource bomb and both are stocked (owner), so the hold
+  has Plenty to run beside; Grainbow hunting and guessed floors excepted.
+- Verified: tests/test_transmute_hold.py (gates, variants, setup safety, policy pick,
   frame reads on two live frames, hold_until lift on stop / max / queued
   input); tests/test_tapper.py. Not yet run against the live game.
 
