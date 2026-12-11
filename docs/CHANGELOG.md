@@ -10,6 +10,24 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-12
+
+### Uncertain floor keeps the applied auto-fire bomb (no more "off")
+
+- Owner ~00:15: "Change the autofire policy when uncertain back to continuing
+  with whatever it was doing." 00:07:19: the floor reading of the 65 hold was
+  lost for a moment, the parked rule said off, and the guessed-floor exit let
+  "off" through as the safer action, so Plenty (with the transmute hold)
+  stopped until the floor was read again.
+- The guessed-floor exit (arbiter.decide and the legacy chain in
+  floors.manage_autofire) now keeps the applied bomb for any change, "off"
+  included. Exceptions: target farming (as before), Grainbow hunting known to
+  be on (keeps its off), and resource bombs switched off by the step setting.
+- Verified: new DecideTableTest case "unknown floor keeps the applied bomb"
+  (parked, guessed floor: was off, now Plenty); test_arbiter,
+  test_arbiter_cutover, test_veinmorph, test_econ, test_autoplay,
+  test_targets, test_drone_pause, test_transmute_hold, test_challenges pass.
+
 ## 2026-12-11
 
 ### Freebies: scrolls only in the left margin (a scroll opened a real-money purchase)

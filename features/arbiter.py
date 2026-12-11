@@ -20,8 +20,9 @@ actions. By construction: the floor-dependent rules (Exp tiers, destructive
 bombs, Grainbow hunting, Chain, drone pause) see only an exact floor, bomb
 counts older than beliefs.COUNT_STALE_S count as unknown, and at the single
 exit point an auto-fire change on a guessed floor is accepted only when it
-is "off" or keeps what is applied (target farming excepted: the target's own
-floor move is the evidence).
+keeps what is applied (target farming excepted: the target's own floor move is
+the evidence; Grainbow hunting keeps its off). Owner 2026-12-12: switching off
+is no longer accepted on a guess ("continuing with whatever it was doing").
 
 SHADOW mode: shadow_check() (after the exp_autofire step) and shadow_star()
 (after the star_floor step) compare the arbiter with what legacy did, append
@@ -352,7 +353,11 @@ def decide(beliefs, intents, now):
                        + f" (charges {destruct})")
         else:
             why.append(f"destructive bomb: {want} (charges {destruct})")
-    if not exact and not farming and want is not None and want != "off" and not _same_slot(want, applied):
+    # Owner 2026-12-12: "when uncertain ... continuing with whatever it was doing":
+    # "off" is refused on a guessed floor too (was let through as the safer action).
+    disabled = want == "off" and applied in EARLY and not cfg.get("resource_bombs", True)   # a setting, not a guess
+    if not exact and not farming and hunt is not True and not disabled and want is not None \
+            and not _same_slot(want, applied):
         keep = applied if applied not in (None, "pulse") else None
         why.append(f"owner rule: {want} on a guessed floor refused, keep {keep or 'as is'}")
         want = keep
