@@ -95,9 +95,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   the repo, `/home/ctaylor/.jcode/scratch/shots/home-390.png` and
   `strategy-changed-390.png`); the API's field save, 409 confirmation and
   reset were exercised in the preview only.
-- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `33a0704` on
-  `arch/p2-strategy-source` (1308 tests per version; later commits are
-  docs-only). The first run on the branch had one error on 3.10 only, the
+- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `27defdb` on
+  `arch/p2-strategy-source` (1309 tests per version, after merging the
+  Freebies scroll-strip base commit `a3c7fb2`). The first run on the branch had one error on 3.10 only, the
   known `test_secret_key` concurrent starts flake (a read still denied after
   the loader's retries; `web/secret_key.py` is not touched by this change);
   the re-run of that job passed.
