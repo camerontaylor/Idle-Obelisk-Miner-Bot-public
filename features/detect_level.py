@@ -233,12 +233,14 @@ def prestige_level_detect(img, gray=None, now=None):
     a hit once the run's best level reaches that level, so auto_prestige runs
     within seconds instead of up to two 60 s cycles later.
 
-    A hit is only possible while the prestige interlock allows one (phase 0:
-    auto_prestige is on): a trigger must never start a prestige itself."""
-    from features import floors, prestige_gate, run_tracker
+    A hit is only possible while the prestige interlock allows one (phase 1:
+    the strategy's prestige rule is not never): a trigger must never start a
+    prestige itself."""
+    from features import prestige_gate, run_tracker
+    from features.policy import strategy
     if not prestige_gate.prestige_allowed()[0]:
         return None
-    target = floors.mode_prestige_level()
+    target = strategy.current().prestige.mode_level
     if not target or img is None:
         return None
     level, _reason = parse_level(gray if gray is not None else img)

@@ -432,8 +432,8 @@ def _floor_priority_setting():
 @config_bp.route("/api/floor_priority", methods=["GET"])
 def floor_priority_get():
     """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
-    from features import floors
-    return jsonify({"mode": floors.floor_priority(), "choices": list(_floor_priority_setting().choices),
+    from features.policy import strategy
+    return jsonify({"mode": strategy.current().floor_mode, "choices": list(_floor_priority_setting().choices),
                     "hint": _floor_priority_setting().hint})
 
 

@@ -231,6 +231,16 @@ def saving_belief(r, resource_min):
     return r.memory("saving", value, "targets.saving()")
 
 
+def strategy_belief():
+    """The strategy record as plain data (features/policy/strategy.py). The
+    arbiter decides from this; the wf.* beliefs stay for the dashboard."""
+    try:
+        from features.policy import strategy
+        return Belief(strategy.current().as_dict(), "features.policy.strategy.current()", None)
+    except Exception as exc:
+        return Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
+
+
 def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False):
     """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
     (tiers, resource_bombs, resource_min). `memory_from`: an earlier snapshot
@@ -247,6 +257,7 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     out.update(flag_beliefs(r))
     out.update(drone_beliefs(r))
     out.update(workflow_beliefs(r))
+    out["strategy"] = strategy_belief()
     out["cfg"] = config_belief(step)
     out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
     if memory_from:

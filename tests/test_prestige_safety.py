@@ -8,9 +8,12 @@ Nothing here touches a device: the suite runs with OBELISK_NO_DEVICE=1 (case
 7 checks that guard itself).
 """
 import copy
+import contextlib
+import json
 import os
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -20,6 +23,9 @@ import config.config_workflows as cfg_wf
 import config.settings as s
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
+from features.policy import strategy
+
+DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
 
 IMG = np.zeros((1600, 900, 3), dtype=np.uint8)
 HIT = {"found": True, "score": 1.0, "cx": 300, "cy": 500, "angle": 0, "rotations_tried": 1}
@@ -213,6 +219,46 @@ class FailClosedTests(_Engine):
                     allowed, why = prestige_gate.prestige_allowed()
                 self.assertFalse(allowed)
                 self.assertTrue(why)
+
+
+class StrategyAdapterTests(unittest.TestCase):
+    """Phase 1 prestige safety (plan section 2.3, cases 8 and 9)."""
+
+    def apply_fixture(self, stack, data):
+        for section in ("floors", "arbiter"):
+            for key, value in (data.get(section) or {}).items():
+                stack.enter_context(mock.patch.object(s, key, value, create=True))
+        workflows_now = {name: {"enabled": value} for name, value in (data.get("workflows") or {}).items()}
+        stack.enter_context(mock.patch.object(state, "workflows", workflows_now, create=True))
+
+    def test_8_live_config_fixture_is_deep_with_a_never_rule(self):
+        data = json.loads(DATA.read_text(encoding="utf-8"))
+        with contextlib.ExitStack() as stack:
+            self.apply_fixture(stack, data)
+            record = strategy.current()
+        self.assertEqual(record.name, "deep")
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.floor_mode, "veinmorph")
+
+    def test_9_rule_is_never_unless_auto_prestige_is_on(self):
+        modes = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
+        switches = (("on", {"auto_prestige": {"enabled": True}}),
+                    ("off", {"auto_prestige": {"enabled": False}}),
+                    ("missing", {}))
+        for mode in modes:
+            for label, workflows_now in switches:
+                with self.subTest(mode=mode, auto_prestige=label), \
+                        mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True), \
+                        mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 163, create=True), \
+                        mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
+                        mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 0, create=True), \
+                        mock.patch.object(state, "workflows", workflows_now, create=True):
+                    record = strategy.current()
+                self.assertEqual(record.floor_mode, mode)
+                if label == "on":
+                    self.assertNotEqual(record.prestige.rule, "never")
+                else:
+                    self.assertEqual(record.prestige.rule, "never")
 
 
 class NoDeviceTests(unittest.TestCase):

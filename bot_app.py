@@ -89,6 +89,8 @@ def run():
     emulator_restart_feature.start()
     star_catcher_feature.start()
     mine_holds_feature.start()
+    from features.policy import strategy as strategy_policy
+    strategy_policy.current()   # [STRATEGY] line at start (phase 1)
     bot_log(f"[STARTUP] Freebies feature armed (enabled={state.freebies_enabled})")
     bot_log(f"[STARTUP] Lootbug feature armed (enabled={state.lootbug_enabled})")
     bot_log(f"[STARTUP] Founders feature armed (enabled={state.founders_enabled})")
