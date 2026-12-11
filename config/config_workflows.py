@@ -234,8 +234,11 @@ WORKFLOWS = {
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts)',
-             'branches': [{'condition': {'kind': 'upgrades_buy_on'}, 'steps': [
+             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts). '
+                     'Owner 2026-12-12: no buying at all while a target collects its resources (armed, also while it gave its floor '
+                     'to a star buff); a target only waiting for gems/veins does not stop it',
+             'branches': [{'condition': {'kind': 'all', 'conditions': [
+                 {'kind': 'upgrades_buy_on'}, {'kind': 'not', 'condition': {'kind': 'target_collecting'}}]}, 'steps': [
                     _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
                                'Upgrades tile'),
                     {'type': 'if', 'on_missing_template': 'false',

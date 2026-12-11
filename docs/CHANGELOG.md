@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### No upgrade buying while a target collects its resources
+
+- Owner ~10:20: "For some reason the bot went back to the jungle when it
+  already had those resources. Then it collected to the threshold where the
+  resources could be used to buy an upgrade. Now they are lacking. Disable
+  auto-buy during active target seeking. (Not when they are queued but
+  waiting on gems, when they are actually collecting resources.)"
+- Cause (bot.log): 10:02:47 the Jungle target read Macawrock ok, Cocore ok;
+  10:03 the star buff made it give up its floor (still armed); craft_and_buy
+  at 10:04, 10:08 and 10:14 then ran Buy All, because its pickaxe-only branch
+  used `target_farming_w2` (a held World 2 farm floor), which a yielded target
+  does not have; Buy All spent the Cocore (World 2 Bomb Damage row) and the
+  target went back to floor 63 (10:10:43 "Cocore=short").
+- New condition `target_collecting` (armed via `targets.armed_name()`, not
+  `waiting_nonbar`). craft_and_buy's Buy part now runs only under
+  all[upgrades_buy_on, not target_collecting]: no Upgrades visit at all while
+  a target collects (Craft All still runs: it turns ores into the bars). A
+  target waiting for gems / veins releases its arm, so buying runs then.
+  Workflow editor option added.
+- Tests: test_targets TargetCollectingTest + the farming test; test_autoplay
+  CraftBuySettingTest (new gate); test_workflow_engine, test_config_safety,
+  test_veinmorph; node 59/59; load_workflow_definitions OK.
+
 ### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
 
 - Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
