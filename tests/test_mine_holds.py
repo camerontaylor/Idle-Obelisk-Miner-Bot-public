@@ -50,10 +50,11 @@ def _run(host=None, result="tapped", during=None):
 
 
 class BlockedTest(unittest.TestCase):
-    def test_holds_both_points_on_a_deep_floor(self):
+    def test_one_hold_on_a_deep_floor(self):
+        # owner 2026-12-11: the pickup radius clears the field with a single hold
         with _Env():
             wait, sent, logs, _ = _run()
-        self.assertEqual(sent, [(420, 590, 500), (440, 1025, 500)])
+        self.assertEqual(sent, [(430, 810, 500)])
         self.assertLess(wait, 0.5)
         self.assertEqual(logs, ["[MINE_HOLDS] holding the mine field"])
 
@@ -100,12 +101,12 @@ class BlockedTest(unittest.TestCase):
             self.assertEqual(_run()[1], [])
 
     def test_a_feature_taking_the_lock_stops_the_next_hold(self):
-        with _Env():
+        with _Env(), mock.patch.object(mh, "HOLDS", ((1, 2), (3, 4))):
             wait, sent, _l, _ = _run(during=lambda: state.ingame_action_lock.acquire(blocking=False))
         self.assertEqual(len(sent), 1)
 
     def test_a_skipped_passive_hold_ends_the_round(self):
-        with _Env():
+        with _Env(), mock.patch.object(mh, "HOLDS", ((1, 2), (3, 4))):
             _w, sent, _l, host = _run(result="skipped")
         self.assertEqual((len(sent), host.skipped), (1, 1))
 

@@ -41,7 +41,11 @@ SLOT = "mine_holds_scr"
 # works row 1 and B1-B4, (440, 1025) B2-B5 and row 3 (the finger stays just above
 # the panel's top bar). The old (450, 480) / (450, 820) worked y ~340 / ~680:
 # the top disc lit the HUD and row 3 was mostly missed.
-HOLDS = ((420, 590), (440, 1025))
+# Owner 2026-12-11 ~20:30: "Pickup radius appears to be sufficient to clear all
+# with a single hold" (a larger range since): one hold between the two, its
+# disc centred ~(430, 670), the middle of the visible lattice (rows 1-2 and the
+# top of row 3). The loop still takes any number of points.
+HOLDS = ((430, 810),)
 IDLE_S = 2.0                       # wait while blocked
 SETTLE_S = 0.6
 SUMMARY_EVERY_S = 300.0

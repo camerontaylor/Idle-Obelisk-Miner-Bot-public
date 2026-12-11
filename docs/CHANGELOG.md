@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Mine holds: one hold instead of two
+
+- Owner ~20:30: "Pickup radius appears to be sufficient to clear all with a
+  single hold." `mine_holds.HOLDS` = ((430, 810),): one hold between the
+  old two (420,590 / 440,1025), its disc (centred ~140 px above the finger)
+  on the middle of the visible rock lattice. Halves the input per round, so
+  other features wait less for a free moment.
+- Verified: test_mine_holds pass (two-point cases keep their own HOLDS).
+  Live: not measured by the bot (the owner's observation); watch that the
+  top row and the row under the bomb panel still clear.
+
 ### Targets: Unlock Jungle Zone Veins (armed) and Platinize Statue 1 (disabled)
 
 - Owner ~19:40: "We now have platinizing of statues available, so add that to
