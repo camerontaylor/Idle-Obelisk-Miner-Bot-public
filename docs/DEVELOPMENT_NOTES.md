@@ -113,9 +113,13 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - Logs `[TRANSMUTE_HOLD] ...`: start, each change of what it waits for, setup
   results, and a 5-minute summary (holds and seconds held, Fire taps, mine
   holds, skipped, gave way, setups, Transmuter / Plenty counts first -> last).
-- Not verified live yet: what slow fire does when held (rate per charge) and
-  whether a tap in slow mode fires exactly one charge. Selecting a bomb does
-  not change the auto-fire slot (bomb panel notes), so Plenty keeps firing.
+- Fire rates (owner, 2026-12-11): a single Fire tap fires one charge; Fire
+  held in **slow** mode fires one per 1.25 s, the same as auto-fire (so a
+  long hold doubles the marking: Plenty from auto-fire, the Transmuter from
+  the hold, about 0.8 charges/s each); held in **rapid** mode it fires
+  hundreds per second. Hence the slow-mode check before every Fire input.
+  `pulse` defaults to 1250 ms to match. Selecting a bomb does not change the
+  auto-fire slot (bomb panel notes), so Plenty keeps firing.
 
 ### Upgrades and Craft
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
