@@ -46,7 +46,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Tests: new `tests/test_policy_activities.py` (24: one per activity, the
   owner priorities, the fixed order, purity and claim memory); journal and
   replay tests extended for the new fields; the parity grid and the store
-  expectation updated for the activity fields. Full Python suite 1513 tests
+  expectation updated for the activity fields. Full Python suite 1517 tests
   OK; `node --test tests/*.cjs` 74 pass. CI on the PR head is the authority.
 - Missing data: no prestige run has happened (the owner's upgrade tasks come
   first), so the `prestige` claim and the climb-floor hold in a real

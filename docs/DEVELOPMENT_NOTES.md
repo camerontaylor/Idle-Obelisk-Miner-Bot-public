@@ -1602,7 +1602,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     owner chose.
   Tests: `tests/test_policy_activities.py` (24; one per activity, the owner
   priorities, the order, live-picker parity, purity, memory), the journal
-  and replay tests. Full suite 1513 tests OK; JS 74 pass.
+  and replay tests. Full suite 1517 tests OK; JS 74 pass.
   Missing data: no prestige run yet (the owner's upgrade tasks come first),
   so the `prestige` claim and the climb-floor hold in a real prestiging run
   are unverified. Never induce a prestige to test them.
