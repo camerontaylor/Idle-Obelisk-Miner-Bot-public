@@ -9,6 +9,9 @@
 #   saturn's 10 cores, owner 2026-12-06). Prefer named test files.
 # Extra arguments go to unittest (default: discover -s tests).
 cd "$(dirname "$0")/.." || exit 1
+# Development hosts have no emulator: any ADB call in a test fails at once
+# (core/adb_helper.adb) instead of reaching a device.
+export OBELISK_NO_DEVICE=1
 PY="${PYTHON:-$HOME/repos/Idle-Obelisk-Miner-Bot/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
 [ $# -gt 0 ] || set -- discover -s tests
