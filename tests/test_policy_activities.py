@@ -289,6 +289,12 @@ class OrderAndPurityTest(unittest.TestCase):
             self.assertIs(floors._delve_live, False)
             self.assertEqual((state.target_hold, state.target_floor), ("Jungle", 62))
 
+    def test_a_prestige_clears_the_claim_memory(self):
+        from features import floors
+        with mock.patch.object(state, "policy_claims", {"delve": {"floor": 35, "expires": NOW + 30}}):
+            floors.reset_after_prestige()
+            self.assertEqual(state.policy_claims, {})
+
     def test_claim_memory_is_pruned_and_updated_once_per_tick(self):
         with mock.patch.object(state, "policy_claims", {}):
             activities.remember(activities.Claim("delve", 35, NOW + 45, "hold"), NOW)

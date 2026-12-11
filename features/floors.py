@@ -398,6 +398,9 @@ def reset_after_prestige():
     _sign_looked = 0.0
     _sign_floors = ()
     _sign_floors_ts = 0.0
+    # The phase 4a claim memory belongs to the run: a contract hold from the
+    # old run must not claim a floor in the new one.
+    state.policy_claims = {}
     _tele_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
