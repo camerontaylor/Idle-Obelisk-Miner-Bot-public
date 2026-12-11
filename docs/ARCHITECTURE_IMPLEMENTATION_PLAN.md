@@ -637,4 +637,4 @@ first.
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
-| 0 | `arch/p0-prestige-safety` (PR pending) | | | Tasks 1-8 and safety cases 1-7; waiting for review. |
+| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | | | Tasks 1-8 and safety cases 1-7; waiting for review. |
