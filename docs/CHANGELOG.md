@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Floor reader: banners read on star stream frames; real floor age (owner)
+
+- Owner: "Send opus to look into the floor reader stall and look for
+  enhancement options." Findings (Opus, read-only): the floor-change banner
+  shows about 1 s, but the tracker only read cached slot files, and the star
+  stream's `star_stream_scr` was not among them (`star_scr` unused since
+  12-10 13:34). On a climb the worker's own capture every ~15 s caught 9
+  banners for 38 floor changes (11:16-11:20); 20% of `exp_autofire` checks
+  (12-10 17:42 to 12-11 11:36) ran on a guessed floor, longest 320 s. A look
+  that confirmed the ore pair refreshed the floor timestamp, and the arbiter
+  stamped the floor with `now`, so the read always showed "0s old".
+- `detect_floor.offer_frame(img, ts, on_mine)`: star stream `step()` hands
+  every frame (~0.43 s) to the tracker; banner reads go through the same
+  checks as cached frames (`_consider_banner`: fade check, deep-jump
+  second-frame rule, which two frames in a row now satisfy). Looks use an
+  offered frame up to 10 s old (2 s for samples) instead of capturing.
+- A confirming look keeps the timestamp of the last exact read; the arbiter's
+  floor belief carries `state.current_floor_ts`. Its age shows in the
+  decision text only (no gate reads it).
+- Fixtures `tests/data/floors/stream_banner_floor_{34,35,36}.png` (stream
+  frames 2026-12-05 17:37:05) and `stream_banner_fading_32.png`; tests in
+  test_detect_floor (stream climb, stale floor, fading banner, disabled,
+  frame reuse, confirm keeps the age) and test_star_stream (each frame
+  offered, an error does not stop the stream). test_detect_floor,
+  test_star_stream, test_autoplay, test_arbiter, test_floor_auto,
+  test_veinmorph, test_drone_pause, test_star_catcher, test_watchers,
+  test_buff_zone, test_settings_patch_api pass.
+- Not done (Opus options 3-4): a climb-rate check to accept a deep banner at
+  once, and an "at least floor F" bound for the Exp gate. Live check over the
+  next runs: accepted banners per floor change (was ~25%), guessed
+  `exp_autofire` checks (was 20%).
+
 ### Whale skin bought; auto-fire switch diagnostics
 
 - Owner: "Allow exp bomb switch based on guessed floors". In happybot, once

@@ -457,6 +457,11 @@ def step(host, screen=None, tap=None):
         return interval
     # Rainbows only matter while a drone pause mode is set (Grainbow's business).
     r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES)
+    try:
+        from features import detect_floor
+        detect_floor.offer_frame(img, ts, on_mine=r.get("on_mine"))
+    except Exception:
+        pass
     _end_tracks(r["ended"], live)
     fast = _hold_step(host, r, img)
     if r["rainbow"] and not live:

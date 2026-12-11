@@ -68,7 +68,7 @@ detect_level_last_error = ""         # last failure reason (for UI tooltip)
 # --- Detect Floor (features/detect_floor.py) ---
 detect_floor_enabled = True
 current_floor = None                 # int or None when unknown
-current_floor_ts = 0.0               # unix ts of the last confirmation (event or look)
+current_floor_ts = 0.0               # unix ts of the last exact read (banner, panel, tap, step look); a confirming look keeps it
 current_floor_source = ""            # panel | move | prestige | look | restored
 current_floor_stale = False          # the picture stopped matching; value may be off
 current_floor_stale_since = 0.0      # when the floor became unknown/stale (floor_confirm step)

@@ -206,6 +206,12 @@ class LookTests(Base):
         self.assertEqual(self.look(3), "change")      # floor 19 closest: same pair
         self.assertEqual(df.pair_of(state.current_floor), df.pair_of(20))
 
+    def test_a_confirming_look_keeps_the_age_of_the_exact_read(self):
+        df.note(9, "banner")
+        state.current_floor_ts = 1000.0
+        self.assertEqual(self.look(0), "confirm")
+        self.assertEqual((state.current_floor, state.current_floor_ts), (9, 1000.0))
+
     def test_unknown_picture_marks_the_floor_stale_after_two_looks(self):
         df.note(10, "panel")
         self.assertEqual(self.look(5), "unsure")
@@ -331,6 +337,74 @@ class BannerGuardTests(Base):
         self.assertEqual(self.check(_img(DATA / "floors" / "banner_floor_17.png"), 100.0), 17)
         df.note(30, "banner")
         self.assertEqual(self.check(_img(DATA / "floors" / "banner_floor_9.png"), 101.0), 9)
+
+
+class StreamFrameTests(Base):
+    """Star stream frames (features/star_stream.py step) handed to the
+    tracker: the 2026-12-05 17:37:05 climb, banners 34, 35, 36 on three
+    frames 0.43 s apart, and a fading banner (2026-12-11 10:35:55)."""
+    def setUp(self):
+        super().setUp()
+        self.p = [patch.object(s, "IMG_DIR", REPO / "images"), patch("features.metrics.record")]
+        for p in self.p:
+            p.start()
+        df._banner_tpl = None
+        df._banner_doubt = None
+        df._stream_frame = None
+        self.saved_enabled = getattr(state, "detect_floor_enabled", True)
+        state.detect_floor_enabled = True
+        self.frames = [_img(DATA / "floors" / f"stream_banner_floor_{f}.png") for f in (34, 35, 36)]
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        df._banner_tpl = None
+        df._stream_frame = None
+        state.detect_floor_enabled = self.saved_enabled
+        super().tearDown()
+
+    def test_a_climb_on_stream_frames_ends_exact(self):
+        df.note(31, "banner")
+        got = [df.offer_frame(img, 100.0 + 0.43 * i) for i, img in enumerate(self.frames)]
+        self.assertEqual(got, [None, 35, 36])     # 31 -> 34 waits; 35 follows it
+        self.assertEqual((state.current_floor, state.current_floor_source, state.current_floor_stale),
+                         (36, "banner", False))
+
+    def test_a_stale_floor_takes_the_first_banner(self):
+        df.note(29, "banner")
+        state.current_floor_stale = True
+        self.assertEqual(df.offer_frame(self.frames[0], 100.0), 34)
+        self.assertFalse(state.current_floor_stale)
+
+    def test_a_fading_banner_is_not_read_and_the_frame_kept(self):
+        df.note(32, "banner")
+        img = _img(DATA / "floors" / "stream_banner_fading_32.png")
+        self.assertIsNone(df.offer_frame(img, 100.0, on_mine=True))
+        self.assertIs(df._last_mine_frame[1], img)
+
+    def test_nothing_is_read_while_tracking_is_off_or_on_a_bad_frame(self):
+        state.detect_floor_enabled = False
+        self.assertIsNone(df.offer_frame(self.frames[0], 100.0))
+        self.assertIsNone(df._stream_frame)
+        state.detect_floor_enabled = True
+        self.assertIsNone(df.offer_frame(None, 100.0))
+        self.assertIsNone(df.offer_frame(np.zeros((10, 10), np.uint8), 100.0))
+        with patch.object(df, "read_banner", side_effect=RuntimeError("boom")):
+            self.assertIsNone(df.offer_frame(self.frames[0], 100.0))   # never raises
+
+    def test_looks_use_a_recent_stream_frame_without_a_capture(self):
+        img = self.frames[0]
+        with patch.object(df, "read_banner", return_value=None):
+            df.offer_frame(img, time.time(), on_mine=False)
+        with patch.object(df, "get_latest_cached_screen") as cached, patch.object(df, "get_screen") as cap:
+            self.assertIs(df._get_frame(), img)
+            self.assertIs(df._get_frame(fresh=True), img)
+            cached.assert_not_called()
+            cap.assert_not_called()
+        df._stream_frame = (time.time() - 5.0, img)          # too old for a fresh frame
+        with patch.object(df, "get_latest_cached_screen", return_value=(None, 0, 0, None, None)), \
+             patch.object(df, "get_screen", return_value=("captured", 900, 1600)):
+            self.assertEqual(df._get_frame(fresh=True), "captured")
 
 
 class UnusualBannerTests(Base):

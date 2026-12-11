@@ -102,6 +102,9 @@ _banner_seen = (None, 0.0)  # (floor, ts) of the last banner collected
 _banner_doubt = None        # (floor, frame time) of a deep jump read once, waiting for a second frame
 _last_banner_frame = 0.0   # capture time of the last frame checked for a banner
 _last_mine_frame = None    # last mine frame a look or banner check saw (for audit saves)
+_stream_frame = None       # (capture ts, img) newest frame the star stream offered
+_banner_lock = threading.Lock()  # the worker and the star stream both read banners
+STREAM_FRAME_MAX_AGE_S = 10.0    # a look uses an offered frame up to this old
 
 
 def _log(msg, level=None):
@@ -683,10 +686,34 @@ def _plausible(floor, frame_ts):
     return False
 
 
+def _consider_banner(img, frame_ts, on_mine=None):
+    """Read a banner on one frame and note it when plausible. `on_mine`
+    (known by the caller, else computed) keeps the frame for audit saves."""
+    global _last_mine_frame
+    with _banner_lock:
+        floor = read_banner(img)
+        if floor is None:
+            if on_mine is None:
+                on_mine = img.ndim == 3 and _on_mine(img)
+            if on_mine:
+                _last_mine_frame = (time.time(), img)
+            return None
+        if not _plausible(floor, frame_ts):
+            return None
+        note(floor, "banner")
+        try:
+            _collect_banner(img, floor)
+            if floor not in _shipped:
+                _save_new_floor(floor, img, banner=True)
+        except Exception as e:
+            _log(f"[FLOOR] banner collect failed: {type(e).__name__}: {e}")
+        return floor
+
+
 def _check_banner():
     """Read the newest cached frame (never capture) when a slot file changed
     since the last check. Returns the floor read or None."""
-    global _last_banner_frame, _last_mine_frame
+    global _last_banner_frame
     slots = _accept_slots()
     newest = _newest_mtime(slots)
     if newest <= _last_banner_frame:
@@ -695,20 +722,25 @@ def _check_banner():
     img, _w, _h, _slot, _age = get_latest_cached_screen(slots, 3.0, color=True)
     if img is None:
         return None
-    floor = read_banner(img)
-    if floor is None and img.ndim == 3 and _on_mine(img):
-        _last_mine_frame = (time.time(), img)
-    if floor is not None and not _plausible(floor, newest):
+    return _consider_banner(img, newest)
+
+
+def offer_frame(img, ts, on_mine=None):
+    """A frame the star stream captured (every ~0.43 s). The floor-change
+    banner shows for about a second, so the worker's own reads (every
+    ~15 s on a climb) caught 9 of 38 banners (2026-12-11 11:16-11:20); the
+    stream sees most of them, often on two frames in a row, which also
+    satisfies the deep-jump second-frame rule. The frame is kept for looks
+    too. Never raises: the caller is the star stream."""
+    global _stream_frame
+    try:
+        if img is None or getattr(img, "ndim", 0) != 3 or not getattr(state, "detect_floor_enabled", True):
+            return None
+        _stream_frame = (float(ts), img)
+        return _consider_banner(img, float(ts), on_mine)
+    except Exception as e:
+        _log(f"[FLOOR] stream frame failed: {type(e).__name__}: {e}")
         return None
-    if floor is not None:
-        note(floor, "banner")
-        try:
-            _collect_banner(img, floor)
-            if floor not in _shipped:
-                _save_new_floor(floor, img, banner=True)
-        except Exception as e:
-            _log(f"[FLOOR] banner collect failed: {type(e).__name__}: {e}")
-    return floor
 
 
 # ------------------------------------------------------------------ looks
@@ -778,7 +810,10 @@ def _look(img_bgr):
         approx = source in ("look?", "restored")
         if getattr(state, "current_floor_stale", False) and not approx:
             _log(f"[FLOOR] floor {current} confirmed by a look ({info})")
-        _publish(current, source or "look", stale=approx)
+        # The age stays that of the last exact read: a look confirms the
+        # pair, not the floor (11:16-11:18: 29 "0s old" while the miner was on 33).
+        _publish(current, source or "look", stale=approx,
+                 ts=getattr(state, "current_floor_ts", 0.0) or None)
         return "confirm"
     if action == "change" and current is not None and not getattr(state, "current_floor_stale", False) \
             and not _profiles.get(current):
@@ -811,6 +846,9 @@ def _look(img_bgr):
 
 def _get_frame(fresh=False):
     max_age = 2.0 if fresh else float(getattr(s, "DETECT_FLOOR_CACHE_MAX_AGE_S", 10.0))
+    offered = _stream_frame
+    if offered is not None and time.time() - offered[0] <= min(max_age, STREAM_FRAME_MAX_AGE_S):
+        return offered[1]
     img, _w, _h, _slot, _age = get_latest_cached_screen(_accept_slots(), max_age, color=True)
     if img is not None:
         return img

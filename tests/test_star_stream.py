@@ -193,6 +193,21 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(taps[0], 0 * DT - 0.17)
         self.assertFalse((Path(self.tmp.name) / "shadow").exists(), "live mode writes no journal")
 
+    def test_each_frame_is_offered_to_the_floor_tracker(self):
+        host = star_stream._Host(live=True)
+        with patch("features.detect_floor.offer_frame") as offer:
+            self.run_steps(host, 3, tap=lambda *a: "tapped")
+        self.assertEqual(offer.call_count, 3)
+        img, ts = offer.call_args.args
+        self.assertEqual(img.ndim, 3)
+        self.assertAlmostEqual(ts, 2 * DT)
+        self.assertTrue(offer.call_args.kwargs["on_mine"])
+
+    def test_a_floor_tracker_error_does_not_stop_the_stream(self):
+        host = star_stream._Host(live=True)
+        with patch("features.detect_floor.offer_frame", side_effect=RuntimeError("boom")):
+            self.run_steps(host, 2, tap=lambda *a: "tapped")
+
     def test_live_skipped_tap_is_tried_on_the_next_set(self):
         results = iter(["skipped", "tapped"])
         taps = []

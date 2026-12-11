@@ -995,8 +995,9 @@ def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
         snap = beliefs.snapshot(now, params, remember=False, slot_from_screen=True)
         b = beliefs.Belief
+        floor_ts = getattr(state, "current_floor_ts", 0.0) or now
         snap["floor"] = b(int(exact) if exact else None, "detect_floor.known_floor (manage_autofire)",
-                          now, bool(exact))
+                          floor_ts if exact else now, bool(exact))
         snap["floor_guess"] = (snap["floor"] if exact else
                                b(guess, "floors.current_floor() (guess)", now if guess is not None else None, False))
         if exp_count is not None:
