@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Whale skin bought; auto-fire switch diagnostics
+
+- Owner ("Whale skin soon"): bought Meltdown Moby (Whale skin, 1600 gems;
+  lootbug gem cost -2) at 11:00, gems 1977 -> 377 (bot paused for the menu
+  visit).
+- Run 10:47: 138 in 11.3 min, 3.36 level-ups per minute; the Veinmorpher ->
+  Exp switch on floor 30 logged "switch not confirmed" four times
+  (10:54-10:56) before the slot read showed Exp, so the slot may have held Exp
+  from 10:54. A failed confirmation now logs the Stop score and every slot
+  template's score and saves `temp/autofire_unconfirmed_<bomb>.png`.
+- Run 10:27 was paused by the owner 10:36-10:47: the game's own auto-fire
+  kept firing Exp (1530 -> 786) on floor 31 meanwhile.
+
 ### Passive prestige check: level read on star stream frames (owner)
 
 - Owner: "Prestige check can be faster (since it is passive)". The level was

@@ -1345,6 +1345,15 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                    else f"charges {counts}")
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
             return f"switched to {want}"
+        if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min
+            try:
+                g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                scores = {n: round(_found(g, tpl, AF_SLOT_ROI, 0.0)["score"], 2) for n, tpl in AF_SLOT.items()}
+                stop_sc = round(_found(g, AF_STOP, AF_ROI, 0.0)["score"], 2)
+                log(f"[FLOORS] auto-fire switch to {want} not confirmed: Stop {stop_sc}, slot scores {scores}")
+                cv2.imwrite(str(s.TEMP_DIR / f"autofire_unconfirmed_{want}.png"), img)
+            except Exception:
+                pass
         return "switch not confirmed"
     finally:
         if opened:
