@@ -14,6 +14,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Whale skin bought; auto-fire switch diagnostics
 
+- Run 11:10 (2.93 per minute): Exp fired only ~76 charges, from floor 39.
+  The arbiter's floor read stayed at 29 (11:16:41-11:17:43) and then became a
+  guess while the climb passed 30-38 (metrics `floor` 33-37), and a guessed
+  floor keeps the applied bomb (the Veinmorpher). In happybot mode the Exp
+  gate now uses the run's deepest floor (`econ.deepest_floor()`) when the
+  floor is not read exactly (Exp is not destructive); test_autoplay updated.
+
 - Diagnosed 11:06-11:09 (run 10:59): every switch to Exp showed Stop 1.0 but
   the Exp slot template only 0.68 (Veinmorpher 0.66; threshold 0.7): the
   template's left edge holds the background it was cut on, and the floor was

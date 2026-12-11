@@ -231,9 +231,15 @@ class RunTrackerTest(unittest.TestCase):
                 floors._last_exp_count = 2500
                 self.assertTrue(floors.exp_gate_open(22))
                 self.assertFalse(floors.exp_gate_open(21))
-                self.assertFalse(floors.exp_gate_open(None))    # guessed floor: keep (not applied)
-                floors._applied = "exp"
-                self.assertTrue(floors.exp_gate_open(None))     # guessed floor: keep (applied)
+                with patch.object(econ, "deepest_floor", return_value=0):
+                    self.assertFalse(floors.exp_gate_open(None))    # no floor at all: keep (not applied)
+                    floors._applied = "exp"
+                    self.assertTrue(floors.exp_gate_open(None))     # no floor at all: keep (applied)
+                    floors._applied = "veinmorph"
+                with patch.object(econ, "deepest_floor", return_value=35):
+                    floors._last_exp_count = 800
+                    self.assertTrue(floors.exp_gate_open(None))     # guessed floor: the run's deepest decides
+                floors._applied, floors._last_exp_count = "exp", 2500
                 want = floors.econ_override("exp", False, None, True, lambda m: None, floor=25)
                 self.assertEqual(want, "exp")
                 floors._last_exp_count, floors._applied = 800, "transmuter"

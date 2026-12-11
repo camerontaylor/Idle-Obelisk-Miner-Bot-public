@@ -214,8 +214,17 @@ def exp_gate_open(floor):
     Bomb is already applied). Every other mode: the
     Exp Gain gate (features/econ.exp_gain_ready, owner 2026-12-09)."""
     if happybot_mode():
+        if floor is None:
+            # 2026-12-11 11:16-11:20: the floor read stuck at 29 while the climb
+            # passed 30-38, so Exp waited until floor 39. Exp is no destructive
+            # bomb: on a guessed floor the run's deepest floor decides.
+            try:
+                from features import econ
+                floor = econ.deepest_floor() or None
+            except Exception:
+                floor = None
         if floor is None or _last_exp_count is None:
-            return _applied == "exp"    # a guessed floor or unread count: keep what is applied
+            return _applied == "exp"    # floor or count unknown: keep what is applied
         hyst = bp.EXP_TIER_HYST if _applied == "exp" else 0
         return floor >= exp_min_floor(_last_exp_count, happybot_tiers(), hyst)
     from features import econ
