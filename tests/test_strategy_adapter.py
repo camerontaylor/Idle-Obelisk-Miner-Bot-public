@@ -22,6 +22,21 @@ from features.policy import strategy as policy
 FLOOR_MODES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
 SWITCHES = (("on", True), ("off", False), ("missing", None))
 
+# These tests exercise the phase 1 adapter, which answers only while no strategy
+# store exists. Point the store at an empty directory so a developer's
+# config/user_settings.json cannot decide the answers (CI has none).
+_store_root = tempfile.TemporaryDirectory(prefix="strategy-adapter-")
+_store_patch = mock.patch.object(policy, "BASE_DIR", _store_root.name)
+
+
+def setUpModule():
+    _store_patch.start()
+
+
+def tearDownModule():
+    _store_patch.stop()
+    _store_root.cleanup()
+
 
 def _on(workflows_now, name):
     entry = workflows_now.get(name) if hasattr(workflows_now, "get") else None

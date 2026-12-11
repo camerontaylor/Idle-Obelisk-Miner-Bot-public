@@ -602,9 +602,13 @@ class ContractPlanTest(unittest.TestCase):
         for name in ("exp_gain", "prestige_point_gain"):    # no E1/E2: gate levels only
             self.assertEqual({t for rows in fight for n, t in rows if n == name}, {"unlock"}, name)
 
-    def test_condition_follows_the_setting(self):
+    def test_condition_follows_the_strategy(self):
+        from features.policy import strategy as policy
+
+        def record(plan):
+            return policy.Strategy(buy=policy.Buy(contracts=plan))
         for value, deep, fight in (("prestige", False, False), ("deep", True, False), ("fight", False, True)):
-            with mock.patch.object(workflows.s, "CONTRACT_PLAN", value, create=True):
+            with mock.patch.object(policy, "current", lambda value=value: record(value)):
                 self.assertEqual(workflows._eval_condition({"kind": "contract_plan_deep"}, {}, True, "false"),
                                  (deep, False))
                 self.assertEqual(workflows._eval_condition({"kind": "contract_plan_fight"}, {}, True, "false"),
@@ -625,13 +629,14 @@ class ContractPlanTest(unittest.TestCase):
         self.assertEqual(len(ran), 3, ran)
         self.assertTrue(ran[2].startswith("deep plan D7+D8"), ran)
 
-    def test_setting_is_a_live_quick_choice(self):
+    def test_the_setting_is_retired_and_the_strategy_owns_the_plan(self):
         from config import registry, validation
         setting = registry.by_key("CONTRACT_PLAN")
         self.assertEqual((setting.section, setting.kind, setting.default, setting.choices),
                          ("floors", "choice", "prestige", ("prestige", "deep", "fight")))
         self.assertIn("CONTRACT_PLAN", registry.LIVE_KEYS)
-        self.assertIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
+        self.assertTrue(setting.retired)                       # phase 2: set on the Strategy card
+        self.assertNotIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
         self.assertEqual(s.CONTRACT_PLAN, "prestige")
         validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
         for bad in ("resources", "", 1, None):

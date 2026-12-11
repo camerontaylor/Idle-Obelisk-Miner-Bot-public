@@ -106,16 +106,25 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(s.FLOOR_PRIORITY, "veinmorph")
 
     def test_live_endpoint_lists_the_quick_fields_with_the_values_in_use(self):
-        self.post({"floors": {"FLOOR_PRIORITY": "contracts"}})
         fields = self.client.get("/api/config/live").get_json()["fields"]
         self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
-        mode = fields[0]
-        self.assertEqual((mode["key"], mode["label"], mode["section"], mode["value"]),
-                         ("FLOOR_PRIORITY", "Floor mode", "floors", "contracts"))
-        self.assertIn("progression", mode["choices"])
-        level = next(f for f in fields if f["key"] == "PRESTIGE_TARGET_LEVEL")
-        self.assertEqual((level["kind"], level["min"], level["max"]), ("int", 0, 999))
+        zone = fields[0]
+        self.assertEqual((zone["key"], zone["label"], zone["section"], zone["value"]),
+                         ("STAR_PREFER_ZONE", "Star zone", "floors", "auto"))
+        self.assertIn("deepest", zone["choices"])
+        excess = next(f for f in fields if f["key"] == "BOMB_EXCESS")
+        self.assertEqual((excess["kind"], excess["min"], excess["max"]), ("int", 1, 100000))
         self.assertTrue(all(f["restart_required"] is False and f["hint"] for f in fields))
+        # Phase 2: the strategy-owned settings are retired from the Home card and the
+        # settings form, but stay saved and validated (the old keys, plan section 5).
+        retired = {key for key in ("FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
+                                   "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES", "BUY_ALL_PASSES",
+                                   "SELL_SURPLUS", "CONTRACT_PLAN", "PRESTIGE_TRANSMUTER")
+                   if registry.by_key(key).retired}
+        self.assertEqual(len(retired), 9)
+        self.assertFalse(retired & set(registry.QUICK_KEYS))
+        shown = {f["key"] for f in registry.schema()["floors"]["fields"]}
+        self.assertFalse(retired & shown)
 
     def test_full_document_route_still_replaces_the_file_without_applying(self):
         r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
