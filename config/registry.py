@@ -378,6 +378,12 @@ SETTINGS = (
                  'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
                  'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',
             choices=("off", "long", "pulse", "alternate")),
+    # Owner 2026-12-11 trial: "force on hold floor only".
+    Setting("TRANSMUTE_HOLD_FORCE", "floors", "off", "choice",
+            hint='hold_floor: while TRANSMUTE_HOLD is on, Plenty + the hold replace any auto-fire pick '
+                 '(Exp, Veinmorpher, Mega ...) on DEEP_HOLD_FLOOR in runs without prestige (not while parked '
+                 'on a star floor or farming a target); off: only where a resource bomb is picked',
+            choices=("off", "hold_floor")),
     Setting("TRANSMUTE_HOLD_MIN_FLOOR", "floors", 0, "int",
             hint='transmute hold only from this floor on; 0 = any known floor',
             min=0, max=1000),
@@ -434,7 +440,7 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "EXP_BUFF_AUTOFIRE", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })

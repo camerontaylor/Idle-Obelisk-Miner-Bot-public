@@ -113,6 +113,14 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   switch logs `[FLOORS] auto-fire: Bomb of Plenty (..., transmute hold: ...)`.
   Exp-over-Transmuter (`early_or_exp`) still wins: it picks the Exp Bomb, not
   a resource bomb. The worker waits while the Transmuter is empty.
+- Trial forcing (owner 2026-12-11, "force on hold floor only"): the deep run
+  rarely picks a resource bomb (star parks take the Veinmorpher / Exp), so
+  `TRANSMUTE_HOLD_FORCE` `hold_floor` makes Plenty + the hold replace any pick
+  on `DEEP_HOLD_FLOOR` in runs without prestige, not on a real star park or
+  while a target farms (`floors.transmute_force_here`; the hold itself sets
+  `star_floor_active` with `_parked_final` on that floor, which counts as not
+  parked, as in `star_park_bomb`). The 3x Exp buff and the prestige's forced bomb still come
+  after it. Set it back to `off` after the trial.
 - Gates: Plenty in the auto-fire slot with "Stop" shown, mine HUD, known floor
   >= `TRANSMUTE_HOLD_MIN_FLOOR`, no rainbow, not paused, action lock free and
   no workflow waiting. A Fire input needs the frame to show the Transmuter

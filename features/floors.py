@@ -1018,6 +1018,27 @@ def transmute_hold_on():
     return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
 
 
+def transmute_hold_force():
+    """Settings TRANSMUTE_HOLD_FORCE "hold_floor" (owner 2026-12-11 trial):
+    Plenty + the transmute hold over any pick on DEEP_HOLD_FLOOR."""
+    return str(getattr(s, "TRANSMUTE_HOLD_FORCE", "off")).strip().lower() == "hold_floor"
+
+
+def transmute_force_here(exact, parked, farming):
+    """TRANSMUTE_HOLD_FORCE hold_floor applies: the exact floor is
+    DEEP_HOLD_FLOOR in a run without prestige, no target farms, and the miner
+    is not on a real star park. The DEEP_HOLD_FLOOR hold itself sets
+    star_floor_active with _parked_final on that floor (automator review
+    2026-12-11; the same test as star_park_bomb), so that counts as not parked."""
+    hold_floor = deep_hold_floor()
+    if not transmute_hold_force() or hold_floor is None or exact is None or farming or prestige_runs():
+        return False
+    if int(exact) != hold_floor:
+        return False
+    holding = _parked_final and _parked_floor == hold_floor
+    return not (parked and not holding)
+
+
 def arbiter_autofire():
     """settings.ARBITER_AUTOFIRE is "on" (default "off": legacy decides)."""
     return str(getattr(s, "ARBITER_AUTOFIRE", "off")).strip().lower() == "on"
@@ -1363,8 +1384,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want = pick
     # Owner 2026-12-11: the transmute hold replaces either resource bomb with
     # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
+    force = transmute_force_here(exact, parked, farming)
     want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
-                                          exact=bool(exact), applied=_applied)
+                                          exact=bool(exact), applied=_applied, force=force)
     if reason:
         last_trace["transmute_hold"] = reason
     # Owner 2026-12-11: the 3x Experience buff, after every other override so

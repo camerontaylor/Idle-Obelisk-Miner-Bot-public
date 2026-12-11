@@ -66,6 +66,7 @@ IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
 SUMMARY_EVERY_S = 300.0
+WAIT_LOG_EVERY_S = 60.0
 
 _thread = None
 _stop_evt = threading.Event()
@@ -75,6 +76,7 @@ _status = "off"
 class _Host:
     def __init__(self):
         self.reason = None        # last blocked reason (logged on change)
+        self.wait_log_ts = 0.0    # last "waiting" line (at most one a minute)
         self.phase = "idle"
         self.setup_ts = 0.0
         self.holds = 0            # since the last summary
@@ -182,10 +184,18 @@ def _note(host, reason, log):
     way to another feature is counted in the summary, not logged."""
     if reason in _YIELDS or reason == host.reason:
         return
+    now = time.time()
     if not reason:
         log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
+    elif host.reason == "":
+        log(f"[TRANSMUTE_HOLD] stopped: {reason}")
     elif not (reason == "off" and host.reason is None):
-        log(f"[TRANSMUTE_HOLD] {'stopped' if host.reason == '' else 'waiting'}: {reason}")
+        # what it waits for flips with every menu a workflow opens: at most one line a minute
+        if now - host.wait_log_ts < WAIT_LOG_EVERY_S:
+            host.reason = reason
+            return
+        log(f"[TRANSMUTE_HOLD] waiting: {reason}")
+    host.wait_log_ts = now if reason else host.wait_log_ts
     host.reason = reason
 
 

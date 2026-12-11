@@ -105,6 +105,24 @@ class GateTest(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertIn("Transmuter empty", logs[-1])
 
+    def test_waiting_lines_at_most_one_a_minute(self):
+        host, logs = th._Host(), []
+        env = _Env()
+        env.__enter__()
+        self.addCleanup(env.__exit__)
+        with mock.patch.object(th.time, "time", return_value=1000.0):
+            th._note(host, "not on the mine", logs.append)
+            th._note(host, "Bomb of Plenty not on auto-fire", logs.append)
+            th._note(host, "not on the mine", logs.append)
+        self.assertEqual(logs, ["[TRANSMUTE_HOLD] waiting: not on the mine"])
+        with mock.patch.object(th.time, "time", return_value=1061.0):
+            th._note(host, "rainbow floor", logs.append)
+            th._note(host, "", logs.append)                  # start: always
+            th._note(host, "not on the mine", logs.append)   # stop: always
+        self.assertEqual(logs[1:], ["[TRANSMUTE_HOLD] waiting: rainbow floor",
+                                    "[TRANSMUTE_HOLD] long: firing the Transmuter (slow) while Plenty auto-fires",
+                                    "[TRANSMUTE_HOLD] stopped: not on the mine"])
+
     def test_rainbow_frame_blocks(self):
         with _Env(view={"rainbow": True}):
             _wait, sent, _logs, _ = _run()
@@ -135,6 +153,51 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(self.pick("transmuter", plenty=0), ("transmuter", ""))
         self.assertEqual(self.pick("early", trans=0), ("early", ""))
         self.assertEqual(self.pick("early", trans=None), ("early", ""))
+
+    def test_force_on_the_hold_floor(self):
+        from features import bomb_policy as bp
+        for want in ("exp", "veinmorph", "mega", "infinity", "off", "early"):
+            got, reason = bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, on=True, hunting=False,
+                                                 exact=True, applied="exp", force=True)
+            self.assertEqual(got, "plenty", want)
+            self.assertIn("transmute hold", reason)
+        for want in (None, "pulse"):
+            self.assertEqual(bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, on=True,
+                                                    hunting=False, exact=True, applied="exp", force=True),
+                             (want, ""))
+        # forced but the setting off, a stock empty, or hunting: unchanged
+        self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 800}, on=False,
+                                                hunting=False, exact=True, applied="exp", force=True), ("exp", ""))
+        self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 0}, on=True,
+                                                hunting=False, exact=True, applied="exp", force=True), ("exp", ""))
+        self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 800}, on=True,
+                                                hunting=True, exact=True, applied="exp", force=True), ("exp", ""))
+
+    def test_force_floor_gate(self):
+        # Automator review 2026-12-11: the DEEP_HOLD_FLOOR hold sets star_floor_active
+        # with _parked_final on floor 65; that is the hold floor, not a star park.
+        from features import floors
+        with mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "hold_floor", create=True), \
+                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True), \
+                mock.patch.object(floors, "prestige_runs", return_value=False):
+            with mock.patch.object(floors, "_parked_final", True), mock.patch.object(floors, "_parked_floor", 65):
+                self.assertTrue(floors.transmute_force_here(65, True, None))     # the hold on 65
+                self.assertFalse(floors.transmute_force_here(64, True, None))    # another floor
+                self.assertFalse(floors.transmute_force_here(65, True, 65))      # a target farms
+            with mock.patch.object(floors, "_parked_final", False), mock.patch.object(floors, "_parked_floor", 46):
+                self.assertFalse(floors.transmute_force_here(46, True, None))    # real star park on 46
+                self.assertTrue(floors.transmute_force_here(65, False, None))    # on 65, not parked
+            with mock.patch.object(floors, "_parked_final", False), mock.patch.object(floors, "_parked_floor", 65):
+                self.assertFalse(floors.transmute_force_here(65, True, None))    # a real star park on 65
+            with mock.patch.object(floors, "prestige_runs", return_value=True):
+                self.assertFalse(floors.transmute_force_here(65, False, None))   # prestige run
+            self.assertFalse(floors.transmute_force_here(None, False, None))     # floor not read
+        with mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "off", create=True), \
+                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True):
+            self.assertFalse(floors.transmute_force_here(65, False, None))
+
+    def test_no_force_keeps_exp(self):
+        self.assertEqual(self.pick("exp"), ("exp", ""))
 
     def test_grainbow_hunting_and_guessed_floors(self):
         self.assertEqual(self.pick("transmuter", hunting=True), ("transmuter", ""))
