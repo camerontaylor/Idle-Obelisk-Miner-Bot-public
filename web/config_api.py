@@ -9,7 +9,7 @@ from flask import Blueprint, request, jsonify
 from config import registry
 from config.user_overrides import normalize_user_settings
 from config.validation import validate_workflows
-from config.json_store import atomic_write_json, read_json
+from config.json_store import atomic_write_json, document_lock, read_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -315,7 +315,7 @@ def settings_save():
     the dashboard form uses /api/config/settings/patch)."""
     try:
         data = normalize_user_settings(request.json)
-        with _settings_file_lock:
+        with _settings_file_lock, document_lock():
             atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})
@@ -339,7 +339,7 @@ def patch_settings(patch):
     from config import settings as s
     if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
         raise ValueError("settings: expected {section: {key: value}}")
-    with _settings_file_lock:
+    with _settings_file_lock, document_lock():
         saved = _saved_overrides()
         before = _effective(saved)
         merged = {section: dict(vals) for section, vals in saved.items()}
@@ -439,18 +439,82 @@ def floor_priority_get():
 
 @config_bp.route("/api/floor_priority", methods=["POST"])
 def floor_priority_set():
-    """Set FLOOR_PRIORITY live and save it to user_settings.json (floors section).
-    The floor manager reads the setting on every run (features/floors.py
-    floor_priority), so no restart is needed."""
+    """Set the floor mode through the strategy store (phase 2: FLOOR_PRIORITY is
+    no longer read), and keep the old key in sync for a rollback."""
     try:
         body = request.get_json(silent=True) or {}
         mode = str(body.get("mode", "")).strip().lower()
         choices = _floor_priority_setting().choices
         if mode not in choices:
             return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
+        from features.policy import strategy
+        strategy.set_field("floor_mode", mode)
         patch_settings({"floors": {"FLOOR_PRIORITY": mode}})
         return jsonify({"ok": True, "mode": mode, "apply": "live"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+# ============ STRATEGY (the Strategy card and its selector) ============
+
+@config_bp.route("/api/strategy", methods=["GET"])
+def strategy_get():
+    """Active preset, presets, effective prestige and the active preset's fields."""
+    try:
+        from features.policy import strategy
+        return jsonify(strategy.payload())
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@config_bp.route("/api/strategy/active", methods=["POST"])
+def strategy_active():
+    """Switch the active preset. A change that starts prestiging needs
+    {"preset": ..., "confirm": true}: the card confirms first, and a stale or
+    accidental request cannot start a prestige run (plan section 5)."""
+    from features.policy import strategy
+    try:
+        body = request.get_json(silent=True) or {}
+        name = body.get("preset")
+        current = strategy.payload()
+        starts_prestige = (name in strategy.strategies.PRESETS
+                           and strategy.strategies.preset(name)["prestige.rule"] != "never"
+                           and current["prestige"]["rule"] == "never")
+        if starts_prestige and body.get("confirm") is not True:
+            return jsonify({"ok": False, "needs_confirm": True,
+                            "error": f"{name} prestiges; confirm the switch"}), 409
+        return jsonify({"ok": True, **strategy.set_active(name)})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@config_bp.route("/api/strategy/field", methods=["POST"])
+def strategy_field():
+    """Save one strategy field on the active preset ({"key", "value"})."""
+    from features.policy import strategy
+    try:
+        body = request.get_json(silent=True) or {}
+        return jsonify({"ok": True, **strategy.set_field(body.get("key"), body.get("value"))})
+    except (TypeError, ValueError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@config_bp.route("/api/strategy/reset", methods=["POST"])
+def strategy_reset():
+    """Drop one override ({"key"}) or every override of the active preset ({})."""
+    from features.policy import strategy
+    try:
+        body = request.get_json(silent=True) or {}
+        if body.get("key"):
+            return jsonify({"ok": True, **strategy.reset_field(str(body["key"]))})
+        return jsonify({"ok": True, **strategy.reset_all()})
+    except (TypeError, ValueError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
