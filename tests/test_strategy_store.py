@@ -119,10 +119,16 @@ class StoreActionsTest(StoreTestCase):
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
         self.assertTrue(any("strategy.active" in w for w in self.warnings), self.warnings)
         self.assertTrue(any("challenge" in w for w in self.warnings), self.warnings)
-        # A level rule without a level cannot become a prestige at 0.
+        # A file cannot arm: a non-never rule is dropped with a warning and
+        # the preset's own never rule stays (review follow-up 2, Muse M1).
         self.write({"strategy": {"active": "deep", "overrides": {
             "deep": {"prestige.rule": "level", "prestige.at_level": 0}}}})
-        self.assertEqual(strategy.current().prestige.rule, "xp")
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.assertTrue(any("Auto-Prestige" in w for w in self.warnings), self.warnings)
+        # A contradictory pair (marker and an explicit disarm) reads as never.
+        self.write({"strategy": {"active": "deep", "overrides": {
+            "deep": {"prestige.rule": "never", "prestige.armed_by_owner": True}}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
 
     def test_store_values_drive_the_record(self):
         save_strategy_section(self.root, {"active": "farm", "overrides": {}})
@@ -150,15 +156,17 @@ class PolicySwitchTest(StoreTestCase):
 
     def test_auto_prestige_on_a_never_preset_follows_decision_c(self):
         strategy.toggle_policy_switch("auto_prestige")
-        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"], {"prestige.rule": "xp"})
+        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"],
+                         {strategies.ARMED_KEY: True})
         self.assertEqual(strategy.current().prestige.rule, "xp")
         self.assertIn(("auto_prestige", True), self.mirrors)
         strategy.toggle_policy_switch("auto_prestige")
+        self.assertEqual(self.saved()["strategy"]["overrides"], {})
         self.assertEqual(strategy.current().prestige.rule, "never")
         self.assertIn(("auto_prestige", False), self.mirrors)
 
     def test_auto_prestige_uses_the_preset_level(self):
-        strategy.set_active("pets")          # the pets preset prestiges at 160
+        strategy.set_active("pets", confirm=True)   # the pets preset prestiges at 160
         strategy.toggle_policy_switch("auto_prestige")   # on -> off
         self.assertEqual(strategy.current().prestige.rule, "never")
         strategy.toggle_policy_switch("auto_prestige")   # off -> on again
@@ -172,12 +180,56 @@ class PolicySwitchTest(StoreTestCase):
             "target_upgrade": True, "contracts_buy": True, "exp_gain_rush": False})
         self.assertFalse(strategy.policy_switch_enabled("nope"))
 
+    def test_reset_field_refuses_the_prestige_rule(self):
+        with self.assertRaises(ValueError):
+            strategy.reset_field("prestige.rule")
+        self.assertFalse(self.path.exists())      # nothing was written
+
+    def test_a_stale_preset_edit_is_rejected(self):
+        save_strategy_section(self.root, {"active": "farm", "overrides": {}})
+        with self.assertRaises(strategy.StalePreset):     # the API answers 409
+            strategy.set_field("floor_mode", "stars", preset="deep")
+        self.assertEqual(strategy.payload()["active"], "farm")
+        self.assertEqual(strategy.payload()["floor_mode"], "stars")   # farm's own value
+
+    def test_two_threads_saving_different_fields_both_persist(self):
+        import threading
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        barrier, errors = threading.Barrier(2), []
+
+        def save(key, value):
+            try:
+                barrier.wait(timeout=5)
+                strategy.set_field(key, value)
+            except Exception as exc:      # pragma: no cover - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=save, args=("prestige.at_level", 165)),
+                   threading.Thread(target=save, args=("buy.buy_all_passes", 3))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(errors, [])
+        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"],
+                         {"prestige.at_level": 165, "buy.buy_all_passes": 3})
+
+    def test_toggle_arming_survives_a_reload(self):
+        strategy.toggle_policy_switch("auto_prestige")
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["overrides"]["deep"], {strategies.ARMED_KEY: True})
+        strategy._invalidate_store()
+        record = strategy.current()
+        self.assertEqual((record.prestige.rule, record.prestige.at_level), ("xp", 0))
+        rules = {preset["name"]: preset["rule"] for preset in strategy.payload()["presets"]}
+        self.assertEqual((rules["deep"], rules["farm"]), ("xp", "never"))
+
     def test_the_card_separates_the_stored_limit_from_the_every_pass_flag(self):
         payload = strategy.payload()
         self.assertEqual(self.field(payload, "buy.buy_all_passes")["label"],
                          "Buy All passes (0 = no limit)")
         self.assertFalse(payload["buy_all_unlimited"])
-        strategy.set_active("pets")
+        strategy.set_active("pets", confirm=True)
         self.assertTrue(strategy.payload()["buy_all_unlimited"])
 
 
@@ -215,6 +267,16 @@ class MigrationTest(StoreTestCase):
                         self.warnings)
         # The record is exactly the phase 1 answer for the same configuration.
         self.assertEqual(strategy.current(), expected)
+
+    def test_a_migrated_auto_prestige_becomes_the_armed_marker(self):
+        data = json.loads(DATA.read_text(encoding="utf-8"))
+        workflows = dict(data["workflows"], auto_prestige=True)
+        section, expected = self.migrate(workflows)
+        self.assertEqual(expected.prestige.rule, "xp")
+        self.assertEqual(strategy.current().prestige.rule, "xp")  # same answer, marker or not
+        overrides = self.saved()["strategy"]["overrides"][section["active"]]
+        self.assertTrue(overrides[strategies.ARMED_KEY])
+        self.assertNotIn("prestige.rule", overrides)
 
     def test_an_empty_or_missing_file_migrates_to_a_never_preset(self):
         for label, writer in (("missing", lambda: None), ("empty", lambda: self.write({}))):

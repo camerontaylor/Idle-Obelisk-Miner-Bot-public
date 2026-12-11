@@ -312,20 +312,30 @@ def settings_schema():
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
-    the dashboard form uses /api/config/settings/patch). The strategy store is
-    carried over when the posted document has no strategy section, so an old
-    script cannot wipe the owner's strategy with a full replace."""
+    the dashboard form uses /api/config/settings/patch).
+
+    The strategy store is never lost to a full replace: the current section is
+    carried over when the posted document has none, an unreadable current file
+    aborts without writing, and once the bot has initialized the store a
+    document without a section gets the deep/never one instead of none (review
+    follow-up 2, Muse M2 / CR F4)."""
     try:
         data = normalize_user_settings(request.json)
         with _settings_file_lock, document_lock():
             if "strategy" not in data:
+                from config import strategies as strategy_schema
                 from config.user_overrides import load_strategy_section
+                from features.policy import strategy as policy
                 try:
                     kept = load_strategy_section(BASE_DIR)
-                except (OSError, ValueError):
-                    kept = None
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(
+                        f"settings: cannot read the current strategy store "
+                        f"({type(exc).__name__}: {exc}); nothing was written")
                 if kept:
                     data["strategy"] = kept[0]
+                elif policy.store_initialized():
+                    data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
             atomic_write_json(_settings_path(), data)
         _push_log("[CONFIG] Settings saved - Restart the bot to apply")
         return jsonify({"ok": True, "apply": "restart"})
@@ -481,34 +491,50 @@ def strategy_get():
 
 @config_bp.route("/api/strategy/active", methods=["POST"])
 def strategy_active():
-    """Switch the active preset. A change that starts prestiging needs
-    {"preset": ..., "confirm": true}: the card confirms first, and a stale or
+    """Switch the active preset ({"preset", "confirm"}). A change that would
+    arm prestige, judged on the target preset's effective rule including its
+    overrides, needs {"confirm": true}: the card asks first, and a stale or
     accidental request cannot start a prestige run (plan section 5)."""
     from features.policy import strategy
     try:
         body = request.get_json(silent=True) or {}
-        name = body.get("preset")
-        current = strategy.payload()
-        starts_prestige = (name in strategy.strategies.PRESETS
-                           and strategy.strategies.preset(name)["prestige.rule"] != "never"
-                           and current["prestige"]["rule"] == "never")
-        if starts_prestige and body.get("confirm") is not True:
-            return jsonify({"ok": False, "needs_confirm": True,
-                            "error": f"{name} prestiges; confirm the switch"}), 409
-        return jsonify({"ok": True, **strategy.set_active(name)})
+        result = strategy.set_active(body.get("preset"), confirm=body.get("confirm") is True)
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+def _strategy_needs_confirm(result):
+    """409 for a change that would arm prestige, with the server's own text."""
+    rule, level = result.get("rule"), result.get("at_level")
+    what = (f"prestiges at level {level}" if rule == "level"
+            else "prestiges by the XP bar" if rule == "xp" else "would start prestiging")
+    return jsonify({"ok": False, **result,
+                    "error": f"{result.get('preset')} {what}; confirm the change "
+                             f"(server: {result.get('preset')} {rule}"
+                             + (f" at {level}" if rule == "level" else "") + ")"}), 409
+
+
 @config_bp.route("/api/strategy/field", methods=["POST"])
 def strategy_field():
-    """Save one strategy field on the active preset ({"key", "value"})."""
+    """Save one strategy field on the active preset ({"key", "value", "preset",
+    "confirm"}). `preset` is the active preset the card was showing; a stale
+    edit is refused instead of landing on another preset."""
     from features.policy import strategy
     try:
         body = request.get_json(silent=True) or {}
-        return jsonify({"ok": True, **strategy.set_field(body.get("key"), body.get("value"))})
+        result = strategy.set_field(body.get("key"), body.get("value"),
+                                    preset=body.get("preset"),
+                                    confirm=body.get("confirm") is True)
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
+    except strategy.StalePreset as e:
+        return jsonify({"ok": False, "stale": True, "error": str(e)}), 409
     except (TypeError, ValueError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
@@ -517,13 +543,22 @@ def strategy_field():
 
 @config_bp.route("/api/strategy/reset", methods=["POST"])
 def strategy_reset():
-    """Drop one override ({"key"}) or every override of the active preset ({})."""
+    """Drop one override ({"key"}) or every override of the active preset
+    ({"all": true}); both take the same preset and confirm fields as the other
+    store actions, because a reset can arm prestige."""
     from features.policy import strategy
     try:
         body = request.get_json(silent=True) or {}
+        kwargs = {"preset": body.get("preset"), "confirm": body.get("confirm") is True}
         if body.get("key"):
-            return jsonify({"ok": True, **strategy.reset_field(str(body["key"]))})
-        return jsonify({"ok": True, **strategy.reset_all()})
+            result = strategy.reset_field(str(body["key"]), **kwargs)
+        else:
+            result = strategy.reset_all(**kwargs)
+        if result.get("needs_confirm"):
+            return _strategy_needs_confirm(result)
+        return jsonify({"ok": True, **result})
+    except strategy.StalePreset as e:
+        return jsonify({"ok": False, "stale": True, "error": str(e)}), 409
     except (TypeError, ValueError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:

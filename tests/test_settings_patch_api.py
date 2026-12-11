@@ -106,6 +106,15 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(posted.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
 
+    def test_a_full_settings_save_with_an_unreadable_store_writes_nothing(self):
+        from features.policy import strategy
+        self.path.write_text("{not json", encoding="utf-8")
+        with patch.object(strategy, "_initialized_dir", str(Path(self.folder.name))):
+            r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        self.assertEqual(r.status_code, 500)
+        self.assertFalse(r.get_json()["ok"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
+
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
         self.post({"bombs": {"BOMB_EXCESS": 1500.0}})
         self.assertIs(type(s.BOMB_EXCESS), int)

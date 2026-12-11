@@ -355,6 +355,77 @@ class StoreMigrationSafetyTests(unittest.TestCase):
                          "never")
 
 
+class StoreArmingSafetyTests(unittest.TestCase):
+    """Review follow-up 2 (plan section 2.3, cases 13 to 16): every path that
+    can arm prestige asks the owner first, and a file cannot arm it at all."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="strategy-arming-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.warnings = []
+        self.mirrors = []
+        for p in (mock.patch.object(strategy, "BASE_DIR", self.root),
+                  mock.patch.object(strategy, "_fallback_section", None),
+                  mock.patch.object(strategy, "_warn", self.warnings.append),
+                  mock.patch.object(strategy, "_log_change", lambda record: None),
+                  mock.patch.object(workflows, "apply_policy_switch",
+                                    lambda slug, enabled, log=True: self.mirrors.append(slug))):
+            p.start()
+            self.addCleanup(p.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def write(self, doc):
+        self.path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
+
+    def test_13_switching_to_an_armed_preset_asks_first(self):
+        # The farm preset carries the owner's earlier arming as an override:
+        # its effective rule, not its base rule, is what the switch judges.
+        from config.user_overrides import save_strategy_section
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "farm": {strategies.ARMED_KEY: True}}})
+        result = strategy.set_active("farm")
+        self.assertTrue(result.get("needs_confirm"), result)
+        self.assertEqual((result["rule"], result["at_level"]), ("xp", 0))
+        self.assertEqual(strategy.payload()["active"], "deep")       # nothing changed
+        self.assertEqual(strategy.set_active("farm", confirm=True)["active"], "farm")
+        self.assertEqual(strategy.current().prestige.rule, "xp")
+
+    def test_14_a_file_cannot_arm_prestige(self):
+        self.write({"strategy": {"active": "deep", "overrides": {
+            "deep": {"prestige.rule": "level"}}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.assertTrue(any("Auto-Prestige" in w for w in self.warnings), self.warnings)
+        self.write({"strategy": {"active": "happybot", "overrides": {
+            "happybot": {"prestige.rule": "sometimes"}}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")  # not the preset default
+        self.assertTrue(any("using never" in w for w in self.warnings), self.warnings)
+
+    def test_15_reset_all_that_would_arm_asks_first(self):
+        from config.user_overrides import save_strategy_section
+        save_strategy_section(self.root, {"active": "pets", "overrides": {
+            "pets": {"prestige.rule": "never"}}})
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        result = strategy.reset_all()
+        self.assertTrue(result.get("needs_confirm"), result)
+        self.assertEqual((result["rule"], result["at_level"]), ("level", 160))
+        self.assertEqual(strategy.current().prestige.rule, "never")  # nothing changed
+        strategy.reset_all(confirm=True)
+        self.assertEqual(strategy.current().prestige.rule, "level")
+
+    def test_16_a_store_removed_after_init_stays_never(self):
+        strategy.ensure_store()
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.path.unlink()
+        strategy._invalidate_store()
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
+        self.assertEqual(record, strategy.Strategy())
+
+
 class NoDeviceTests(unittest.TestCase):
     def test_7_adb_raises_before_any_subprocess(self):
         with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": "1"}), \

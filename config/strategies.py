@@ -39,6 +39,13 @@ CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
 
+# The owner's Auto-Prestige switch on a preset whose own rule is never. It is
+# not a field (the dashboard has no row for it); the switch writes it, and a
+# hand-edited file may carry it. `prestige.rule` itself is never accepted from
+# a file unless it is "never", so a preset default cannot be armed by editing
+# the JSON (review follow-up 2, Muse M1 / CR F1).
+ARMED_KEY = "prestige.armed_by_owner"
+
 # Dashboard order (the selector). PRESETS also holds the extends links.
 PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
 
@@ -281,6 +288,16 @@ def resolve(name, overrides=None):
     for key, value in (overrides or {}).items():
         if key in FIELD_BY_KEY:
             fields[key] = value
+    if (overrides or {}).get(ARMED_KEY) is True:
+        # The owner armed Auto-Prestige on a never preset: level at the
+        # preset's own level, or the XP rule at level 0 (decision C).
+        at_level = fields.get("prestige.at_level")
+        at_level = at_level if isinstance(at_level, int) and not isinstance(at_level, bool) else 0
+        fields["prestige.rule"] = "level" if at_level > 0 else "xp"
+    if (overrides or {}).get("prestige.rule") == "never":
+        # An explicit disarm wins over the marker: a contradictory hand-edited
+        # pair reads as never, the safe answer.
+        fields["prestige.rule"] = "never"
     return fields
 
 
@@ -334,7 +351,21 @@ def validate_section(value):
             raise ValueError(f"strategy.overrides.{preset_name}: unknown preset")
         if not isinstance(fields, dict):
             raise ValueError(f"strategy.overrides.{preset_name}: expected object")
-        clean["overrides"][preset_name] = {key: check_field(key, item) for key, item in fields.items()}
+        kept = {}
+        for key, item in fields.items():
+            if key == ARMED_KEY:
+                if not isinstance(item, bool):
+                    raise ValueError(f"{ARMED_KEY}: expected true or false")
+                kept[key] = item
+            elif key == "prestige.rule":
+                # Only the Auto-Prestige switch may write a non-never rule,
+                # and it does so through the armed marker.
+                if item != "never":
+                    raise ValueError("prestige.rule: set it with the Auto-Prestige switch")
+                kept[key] = "never"
+            else:
+                kept[key] = check_field(key, item)
+        clean["overrides"][preset_name] = kept
     return clean
 
 
@@ -367,6 +398,30 @@ def normalize_section(value):
             continue
         kept = {}
         for key, item in fields.items():
+            if key == "prestige.rule":
+                # A file may only disarm; arming is the owner's dashboard
+                # switch. An unreadable value still reads as never, so the
+                # preset's own default cannot come back as a surprise.
+                if item == "never":
+                    kept[key] = "never"
+                elif item in PRESTIGE_RULES:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.prestige.rule: "
+                        f"{item!r} needs the Auto-Prestige switch (dropped)")
+                else:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.prestige.rule: "
+                        f"unknown rule {item!r}; using never")
+                    kept[key] = "never"
+                continue
+            if key == ARMED_KEY:
+                if isinstance(item, bool):
+                    kept[key] = item
+                else:
+                    warnings.append(
+                        f"strategy.overrides.{preset_name}.{ARMED_KEY}: "
+                        f"expected true or false (dropped)")
+                continue
             try:
                 kept[key] = check_field(key, item)
             except ValueError as exc:

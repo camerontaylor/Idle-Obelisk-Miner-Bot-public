@@ -47,6 +47,26 @@ class FloorPriorityApiTest(unittest.TestCase):
                 self.assertEqual(s.FLOOR_PRIORITY, "contracts")
                 self.assertEqual(path.read_text(encoding="utf-8"), before)
 
+    def test_a_stale_field_edit_answers_409_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            path = root / "config/user_settings.json"
+            path.write_text(json.dumps({"strategy": {"active": "farm", "overrides": {}}}),
+                            encoding="utf-8")
+            app = Flask(__name__)
+            app.register_blueprint(api.config_bp)
+            with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"), \
+                    patch.object(policy, "BASE_DIR", root):
+                client = app.test_client()
+                r = client.post("/api/strategy/field",
+                                json={"key": "floor_mode", "value": "stars", "preset": "deep"})
+                self.assertEqual(r.status_code, 409)                     # reload, do not land
+                self.assertTrue(r.get_json()["stale"])
+                self.assertFalse(r.get_json()["ok"])
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["strategy"],
+                                 {"active": "farm", "overrides": {}})
+
 
 if __name__ == "__main__":
     unittest.main()

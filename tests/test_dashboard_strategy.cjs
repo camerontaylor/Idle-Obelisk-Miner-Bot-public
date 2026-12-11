@@ -48,3 +48,83 @@ test('no derived row when the stored field is not on the card', () => {
   const rows = render(payload({fields: [field('buy.upgrades', 'Buy upgrades', 1)]}));
   assert.doesNotMatch(rows, /Buy All every pass/);
 });
+
+function harness(confirmAnswer) {
+  const els = {'strat-top': {innerHTML: ''}, 'strat-rows': {innerHTML: ''}};
+  const calls = [], prompts = [], toasts = [];
+  const ctx = {
+    document: {getElementById: id => els[id] ?? null, activeElement: null},
+    esc, jsArg: JSON.stringify,
+    confirm: message => { prompts.push(message); return confirmAnswer; },
+    showToast: (message, isError) => toasts.push({message, isError}),
+    loadRunSettings: () => {},
+    fetch: (url, options) => {
+      calls.push({url, body: options && options.body ? JSON.parse(options.body) : undefined});
+      const reply = ctx.replies.shift();
+      return Promise.resolve({status: reply.status, json: async () => reply.data});
+    },
+    replies: [],
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
+  vm.runInContext(`stratRender(${JSON.stringify(payload())})`, ctx);
+  return {ctx, calls, prompts, toasts};
+}
+
+const okReply = () => ({status: 200, data: {ok: true, ...payload()}});
+const needsConfirm = (preset, rule, at_level) => ({status: 409, data: {
+  ok: false, needs_confirm: true, preset, rule, at_level, error: `${preset} would start prestiging`}});
+
+test('a field save sends confirm only after the owner clicked OK', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('deep', 'xp', 0), okReply());
+  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[0].url, '/api/strategy/field');
+  assert.equal(h.calls[0].body.confirm, undefined);            // never before the OK
+  assert.equal(h.calls[0].body.preset, 'deep');               // the preset the card showed
+  assert.equal(h.calls[1].body.confirm, true);
+  assert.equal(h.prompts.length, 1);
+  assert.match(h.prompts[0], /prestiges by the XP bar/);       // the server's rule, not a base one
+});
+
+test('cancelling the prompt sends nothing more and keeps the store as it was', async () => {
+  const h = harness(false);
+  h.ctx.replies.push(needsConfirm('deep', 'xp', 0));
+  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].body.confirm, undefined);
+  assert.equal(h.toasts.filter(t => t.isError).length, 0);
+});
+
+test('a preset switch uses the server effective rule for the prompt', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('happybot', 'level', 135),
+                     {status: 200, data: {ok: true, ...payload({active: 'happybot'})}});
+  await vm.runInContext(`stratSelect('happybot')`, h.ctx);
+  assert.equal(h.calls[0].body.preset, 'happybot');
+  assert.equal(h.calls[0].body.confirm, undefined);
+  assert.equal(h.calls[1].body.confirm, true);
+  assert.match(h.prompts[0], /happybot prestiges at level 135/);
+});
+
+test('a reset goes through the same confirmation flow', async () => {
+  const h = harness(true);
+  h.ctx.replies.push(needsConfirm('pets', 'level', 160), okReply());
+  await vm.runInContext(`stratReset('buy.buy_all_passes')`, h.ctx);
+  assert.equal(h.calls[0].url, '/api/strategy/reset');
+  assert.equal(h.calls[0].body.confirm, undefined);
+  assert.equal(h.calls[1].body.confirm, true);
+});
+
+test('a stale edit is refused, asks for no confirmation and reloads the card', async () => {
+  const h = harness(true);
+  h.ctx.replies.push({status: 409, data: {ok: false, stale: true,
+                        error: "the active preset is 'farm', not 'deep'; reload the card"}},
+                     {status: 200, data: payload()});
+  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
+  assert.equal(h.calls[0].url, '/api/strategy/field');
+  assert.equal(h.prompts.length, 0);                          // nothing to confirm
+  assert.equal(h.calls[1].url, '/api/strategy');               // reloaded instead
+  assert.equal(h.toasts.filter(t => t.isError).length, 1);
+});

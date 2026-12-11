@@ -106,12 +106,8 @@ function stratSet(key,raw){
   if(value===f.value) return;
   const previous=f.value;
   stratMark(key,'saving');
-  fetch('/api/strategy/field',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({key,value})})
-    .then(r=>r.json()).then(r=>{
-      if(!r.ok) throw new Error(r.error||'not saved');
-      stratApply(r,`${f.label}: ${previous} → ${value}`);
-    }).catch(error=>{
+  return stratSend('/api/strategy/field',{key,value},()=>`${f.label}: ${previous} → ${value}`)
+    .catch(error=>{
       stratMark(key,'error');
       const el=document.getElementById('strat-'+key);
       if(el){if(f.kind==='bool'){el.classList.toggle('on',!!previous);el.classList.toggle('off',!previous);}else el.value=previous;}
@@ -127,42 +123,61 @@ function stratToggle(key){
 function stratReset(key){
   const f=stratField(key);
   if(!f) return;
-  fetch('/api/strategy/reset',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({key})})
-    .then(r=>r.json()).then(r=>{
-      if(!r.ok) throw new Error(r.error||'not reset');
-      stratApply(r,`${f.label}: back to the preset (${f.preset_value})`);
-    }).catch(error=>showToast(`${f.label} not reset: ${error.message||error}`,true));
+  return stratSend('/api/strategy/reset',{key},()=>`${f.label}: back to the preset (${f.preset_value})`)
+    .catch(error=>showToast(`${f.label} not reset: ${error.message||error}`,true));
 }
 
 function stratResetAll(){
   if(!confirm('Reset every change on this preset?')) return;
-  fetch('/api/strategy/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-    .then(r=>r.json()).then(r=>{
-      if(!r.ok) throw new Error(r.error||'not reset');
-      stratApply(r,'Every change reset');
-    }).catch(error=>showToast(`Not reset: ${error.message||error}`,true));
+  return stratSend('/api/strategy/reset',{all:true},()=> 'Every change reset')
+    .catch(error=>showToast(`Not reset: ${error.message||error}`,true));
 }
 
-/* A switch to a prestiging preset needs the owner's confirmation; the API
-   refuses the same change without `confirm` (plan section 5 task 6). */
+/* One POST path for every store change. `confirm` is sent only after the
+   owner clicked OK in the browser confirm, and the prompt text comes from the
+   server's 409 (the target preset's effective rule, overrides included), not
+   from a base preset. The server refuses without it (plan section 5 task 6;
+   review follow-up 2, CR F5). */
+function stratSend(url,body,okText){
+  const post=extra=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(Object.assign({preset:stratData&&stratData.active},body,extra))})
+    .then(r=>r.json().then(data=>({status:r.status,data})));
+  return post({}).then(reply=>{
+    if(reply.status===409&&reply.data&&reply.data.needs_confirm){
+      if(!stratAsk(reply.data)){if(stratData) stratRender(stratData); return null;}
+      return post({confirm:true});          // the owner's OK is the confirmation
+    }
+    return reply;
+  }).then(reply=>{
+    if(!reply) return null;
+    if(reply.status===409&&reply.data&&reply.data.needs_confirm){
+      if(stratData) stratRender(stratData);
+      showToast(reply.data.error||'not changed',true);
+      return null;
+    }
+    if(reply.status===409&&reply.data&&reply.data.stale){
+      /* The active preset changed in another tab or by an earlier click:
+         reload the card with the server's preset and ask again. */
+      loadStrategy();
+      showToast(reply.data.error||'the preset changed; repeat the change',true);
+      return null;
+    }
+    if(!reply.data||!reply.data.ok) throw new Error((reply.data&&reply.data.error)||'not saved');
+    stratApply(reply.data,okText?okText(reply.data):null);
+    if(typeof loadRunSettings==='function') loadRunSettings();
+    return reply.data;
+  });
+}
+
+function stratAsk(need){
+  const what=need.rule==='level'?`prestiges at level ${need.at_level}`
+    :need.rule==='xp'?'prestiges by the XP bar':'would start prestiging';
+  return confirm(`${need.preset||'This strategy'} ${what}. Continue?`);
+}
+
 function stratSelect(name){
-  const target=(stratData&&stratData.presets||[]).find(p=>p.name===name);
-  const prestiging=!!(target&&target.prestiges);
-  const already=stratData&&stratData.prestige.rule!=='never';
-  const level=target?target.at_level:0;
-  if(prestiging&&!already&&!confirm(`This strategy prestiges at level ${level}. Switch?`)){
-    const select=document.getElementById('strat-preset');
-    if(select&&stratData) select.value=stratData.active;
-    return;
-  }
-  fetch('/api/strategy/active',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({preset:name,confirm:true})})
-    .then(r=>r.json()).then(r=>{
-      if(!r.ok) throw new Error(r.error||'not switched');
-      stratApply(r,`Strategy: ${name}`);
-      if(typeof loadRunSettings==='function') loadRunSettings();
-    }).catch(error=>{
+  return stratSend('/api/strategy/active',{preset:name},()=>`Strategy: ${name}`)
+    .catch(error=>{
       showToast(`Strategy not changed: ${error.message||error}`,true);
       if(stratData) stratRender(stratData);
     });
