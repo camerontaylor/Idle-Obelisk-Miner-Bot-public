@@ -66,6 +66,11 @@ IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
 SUMMARY_EVERY_S = 300.0
+# pulse / alternate (owner 2026-12-12: "close to the 1.25 tick"): a frame on which
+# the Transmuter was verified selected in slow mode is reused for this long while
+# no active input went out since it (the Fire tap is passive: dropped otherwise);
+# saves the ~0.2 s capture + read per cycle.
+REUSE_S = 3.0
 WAIT_LOG_EVERY_S = 60.0
 
 _thread = None
@@ -86,6 +91,11 @@ class _Host:
         self.skipped = 0
         self.yields = 0           # a hold lifted for another input / the lock
         self.setups = 0
+        self.ready_ts = 0.0       # capture time of the last verified ready frame (reused in pulse / alternate)
+        self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
+        self.cycle_sum = 0.0      # Fire-to-Fire intervals in the window (pulse / alternate)
+        self.cycle_n = 0
+        self.reused = 0           # cycles on a reused frame
         self.counts_first = {}    # bomb -> first count read in the window
         self.counts_last = {}
         self.summary_ts = time.time()
@@ -205,12 +215,15 @@ def _summary(host, now, log):
     if host.holds or host.taps or host.mine_holds or host.setups or host.skipped:
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
+        cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n} ({host.reused} on a reused frame)"
+               if host.cycle_n else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
-            f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min"
+            f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.held_s = 0.0
+    host.cycle_sum, host.cycle_n, host.reused = 0.0, 0, 0
     host.counts_first, host.counts_last = {}, {}
     host.summary_ts = now
 
@@ -262,6 +275,14 @@ def _setup(view, screen, tap, sleep, log):
         lock.release()
 
 
+def _off_mine_since(ts):
+    try:
+        from features import star_stream
+        return star_stream.off_mine_since(ts)
+    except Exception:
+        return True            # unknown: no reuse
+
+
 def _default_io():
     from core import tapper
     from core.screen_cache import get_screen
@@ -280,7 +301,9 @@ def _default_io():
     def hold(x, y, since, stop, max_s):
         return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
 
-    return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait}
+    return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
+            "last_active": tapper.last_active_input_ts, "clock": time.time,
+            "off_mine_since": _off_mine_since}
 
 
 def step(host, io=None, log=None, now=None):
@@ -290,14 +313,25 @@ def step(host, io=None, log=None, now=None):
     -> (result, held_s, why), sleep(s)."""
     log = log or (lambda m: bot_log(m, "TXT"))
     io = io or _default_io()
-    now = time.time() if now is None else now
+    clock = io.get("clock", time.time)
+    start = clock()                     # the cycle runs from here (capture included)
+    now = start if now is None else now
     _summary(host, now, log)
     m = mode()
     reason = blocked()
     if reason:
         _note(host, reason, log)
         _set_status(host, "off" if m == "off" else "blocked")
+        host.ready_ts = 0.0
         return IDLE_S
+    last_active = io.get("last_active", lambda: 0.0)()
+    # Automator review 2026-12-12: a menu opened by hand is no tapper input, so a
+    # star stream frame off the mine since the verified frame also ends the reuse.
+    if m in ("pulse", "alternate") and host.ready_ts and start - host.ready_ts < REUSE_S \
+            and last_active <= host.ready_ts and not io.get("off_mine_since", lambda _ts: False)(host.ready_ts):
+        host.reused += 1
+        return _fire(host, io, m, host.ready_ts, start, clock)
+    host.ready_ts = 0.0
     img, ts = io["screen"]()
     view = read(img)
     for name, n in view["counts"].items():
@@ -324,6 +358,9 @@ def step(host, io=None, log=None, now=None):
             host.setups += 1
         return 0.3
     _note(host, "", log)
+    host.ready_ts = ts if m in ("pulse", "alternate") else 0.0
+    if m in ("pulse", "alternate"):
+        return _fire(host, io, m, ts, start, clock)
     if m == "long":
         _set_status(host, "holding")
         max_s = float(getattr(s, "TRANSMUTE_HOLD_MAX_S", 20.0))
@@ -342,31 +379,52 @@ def step(host, io=None, log=None, now=None):
         else:
             host.skipped += 1
         return 0.05
+    return 0.05
+
+
+def _note_fire(host, at):
+    """Fire-to-Fire interval for the summary (consecutive cycles only)."""
+    if host.last_fire_ts and at - host.last_fire_ts < 3.0:
+        host.cycle_sum += at - host.last_fire_ts
+        host.cycle_n += 1
+    host.last_fire_ts = at
+
+
+def _fire(host, io, m, ts, start, clock):
+    """One pulse / alternate cycle on a verified frame (captured at `ts`).
+    The cycle (TRANSMUTE_HOLD_TAP_EVERY_MS / _CYCLE_MS) runs from `start`,
+    the beginning of the step, so the capture and checks are inside it."""
     if m == "pulse":
         _set_status(host, "tapping")
         if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) == "tapped":
             host.taps += 1
+            _note_fire(host, clock())
         else:
             host.skipped += 1
-        return max(0.05, int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0 - TAP_MS / 1000.0)
+            host.ready_ts = 0.0
+            return 0.3
+        every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
+        return max(0.02, every - (clock() - start))
     # alternate: Fire tap, then a mine-field hold, once per cycle
     _set_status(host, "alternating")
-    start = time.time()
     if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
         host.skipped += 1
+        host.ready_ts = 0.0
         return 0.3
     host.taps += 1
+    _note_fire(host, clock())
     if busy():
         return 0.05
     from features import mine_holds
     mx, my = mine_holds.HOLDS[0]
-    mine_ms = int(getattr(s, "TRANSMUTE_HOLD_MINE_MS", 800))
+    mine_ms = int(getattr(s, "TRANSMUTE_HOLD_MINE_MS", 700))
     if io["ptap"](mx, my, ts, mine_ms) == "tapped":
         host.mine_holds += 1
     else:
         host.skipped += 1
-    cycle = int(getattr(s, "TRANSMUTE_HOLD_CYCLE_MS", 1500)) / 1000.0
-    return max(0.05, cycle - (time.time() - start))
+        host.ready_ts = 0.0
+    cycle = int(getattr(s, "TRANSMUTE_HOLD_CYCLE_MS", 1250)) / 1000.0
+    return max(0.02, cycle - (clock() - start))
 
 
 def _worker():

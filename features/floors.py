@@ -1344,10 +1344,13 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want = "veinmorph"
     if want == "destruct":
         want = pick_destruct()
-    if not exact and not farming and want not in (None, "off") and want != _applied \
+    disabled = want == "off" and _applied in EARLY_BOMBS and not resource_bombs   # a setting, not a guess
+    if not exact and not farming and hunting is not True and not disabled and want is not None and want != _applied \
             and not (want == "early" and _applied in EARLY_BOMBS):
-        # Owner rule: on a guessed floor only keep what is applied or switch
-        # off (the arbiter's single exit rule; target farming excepted).
+        # Owner rule: on a guessed floor keep what is applied (the arbiter's
+        # single exit rule; target farming excepted). Owner 2026-12-12: "when
+        # uncertain ... continuing with whatever it was doing" - switching off
+        # is no longer a "safer" exit (00:07:19: Plenty went off on a guessed 65).
         want = _applied if _applied not in (None, "pulse") else None
     if arbiter_autofire():
         # Cutover step 2: the arbiter picks the bomb from this check's own

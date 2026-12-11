@@ -81,6 +81,12 @@ CASES = [
     ("resource bombs off, Exp", dict(floor=38, exp=100, cfg={"resource_bombs": False}), {"autofire": "exp"}),
     ("resource bombs off, unknown floor", dict(floor=None, exact=False, applied="plenty",
                                                cfg={"resource_bombs": False}), {"autofire": "off"}),
+    # Owner 2026-12-12 (00:07:19, Plenty off on a guessed floor 65): an uncertain floor
+    # keeps what is applied, also when the policy would switch off.
+    ("unknown floor keeps the applied bomb", dict(floor=None, exact=False, applied="plenty", exp=2500,
+                                                  plenty=2600, transmuter=2700, star=True, parked=65,
+                                                  cfg={"resource_min": 700}),
+     {"autofire": "plenty"}),
     ("resource_min unread", dict(floor=30, exp=0, cfg={"resource_min": 700}), {"autofire": "off"}),
     ("resource_min below", dict(floor=30, exp=0, plenty=690, transmuter=650, cfg={"resource_min": 700}),
      {"autofire": "off"}),

@@ -397,10 +397,10 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "floors", 1250, "int",
             hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate',
             unit="ms", min=200, max=60000),
-    Setting("TRANSMUTE_HOLD_CYCLE_MS", "floors", 1500, "int",
+    Setting("TRANSMUTE_HOLD_CYCLE_MS", "floors", 1250, "int",
             hint='alternate: total time of one Fire tap + mine-field hold cycle',
             unit="ms", min=300, max=60000),
-    Setting("TRANSMUTE_HOLD_MINE_MS", "floors", 800, "int",
+    Setting("TRANSMUTE_HOLD_MINE_MS", "floors", 700, "int",
             hint='alternate: length of the mine-field hold after each Fire tap',
             unit="ms", min=100, max=5000),
     # Owner 2026-12-05: rolling star/rainbow tracker, first as a shadow dry run

@@ -129,6 +129,20 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   cycle the mode button (658,1328) to slow, at most 3 taps) takes the action
   lock without waiting, at most every 20 s; the bomb rotation's Fire All
   helper undoes it every 10 min and the next setup redoes it.
+- Cycle timing (owner 2026-12-12: "close to the 1.25 tick"): live, `alternate`
+  managed ~87 Fire taps per 5 min. Measured per step: forced capture 185 ms,
+  `read()` 10-40 ms, an ADB `input` call 27-40 ms (Fire tap ~0.14 s, mine hold
+  ~0.84 s), and the cycle timer started after the capture with a 1.5 s
+  default, so a cycle took ~1.75-2.1 s. On top of that the worker yields to
+  workflows holding the action lock (~35-40 % of the wall time in that
+  window: event_collect, floor_manager, craft_and_buy, buff_totem); that is
+  intended. Fixed: the cycle runs from the start of the step,
+  `TRANSMUTE_HOLD_CYCLE_MS` 1250 / `TRANSMUTE_HOLD_MINE_MS` 700 by default,
+  and `pulse` / `alternate` reuse the last verified frame for up to
+  `REUSE_S` (3 s) while no active input went out since (Fire taps stay
+  passive, so they are dropped if one did; lock, pause and rainbow checks
+  still run every cycle). The 5-minute summary reports the measured
+  Fire-to-Fire interval (`cycle X.XXs avg over N (M on a reused frame)`).
 - Logs `[TRANSMUTE_HOLD] ...`: start, each change of what it waits for, setup
   results, and a 5-minute summary (holds and seconds held, Fire taps, mine
   holds, skipped, gave way, setups, Transmuter / Plenty counts first -> last).
