@@ -198,7 +198,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   `Ran 1334 tests`, `OK`. Not re-checked live: nothing was run against a
   device or the live dashboard; the dashboard flow is tested through the VM
   harness, not in a browser.
-- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `8eed20c` on
+- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `559e174` (1334 tests
+  per version; the 3.13 job failed once on the known `test_secret_key`
+  concurrent-starts flake and passed on the rerun; `web/secret_key.py` is
+  not touched here). Earlier green at `8eed20c` on
   `arch/p2-strategy-source` (1310 tests per version, after the Freebies
   scroll-strip base merge `a3c7fb2` and the two Buy All labels). The first run on the branch had one error on 3.10 only, the
   known `test_secret_key` concurrent starts flake (a read still denied after
