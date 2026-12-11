@@ -232,8 +232,9 @@ def buy_all_spent():
     floor (floors.climb_floor(), STAR_CHASE_FROM_FLOOR), where every World 2
     row up to it has its bars."""
     from features import floors
+    from features.policy import strategy
     limit = buy_all_limit()
-    if limit <= 0 or not in_world2() or floors.pets_mode():
+    if limit <= 0 or not in_world2() or strategy.current().buy.buy_all_unlimited:
         return False    # floor mode pets (owner 2026-12-10): every World 2 row bought feeds the Dwarf quest
     done = buy_all_passes()
     if done >= limit:

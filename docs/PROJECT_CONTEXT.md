@@ -36,7 +36,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
-| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. |
+| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` (phase 1) builds one frozen `Strategy` record per call from the settings and workflow toggles and answers every "which mode?" question. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings". |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow it, legacy then the shadow. See DEVELOPMENT_NOTES.md "Arbiter experiment". |
@@ -726,16 +726,22 @@ rationale is not documented:
   cached `game_scr` (no lock); only if it is dark red (off) it takes the action
   lock, confirms on a fresh frame, taps it and verifies green. Skipped during a
   Smart Craft floor trip, while paused, and when the button is not visible.
-- Prestige interlock (`features/prestige_gate.py`, phase 0 of the redesign):
-  `prestige_allowed()` allows the `prestige` workflow only while the
-  `auto_prestige` runtime entry exists and its `enabled` is `True`; a missing
-  entry or key means never. `_run_workflow` and `_step_call_workflow` refuse
+- Prestige interlock (`features/prestige_gate.py`, phase 1 of the redesign):
+  `prestige_allowed()` allows the `prestige` workflow only while
+  `features/policy/strategy.current().prestige.rule` is `level` or `xp`; an
+  unknown rule string is refused like `never`. The adapter reads
+  `auto_prestige` as on only when its runtime entry exists and its `enabled`
+  is exactly `True`, and fails closed to `never` on any error or on a
+  prestige level setting that is present but not an integer, so a missing
+  entry or key still means never. `_run_workflow` and
+  `_step_call_workflow` refuse
   the `prestige` slug (manual "Run now" included), `_step_click_template`
   refuses before either prestige tap, `queue_run("auto_prestige")` is
   refused and `prestige_level_detect` returns nothing; each refusal logs
-  `[PRESTIGE] refused: ...`. A missing `auto_prestige` entry also reads as off
-  in `floors.deep_run()` and the workflow beliefs. Tests:
-  `tests/test_prestige_safety.py`; rules in
+  `[PRESTIGE] refused: ...`. `floors.deep_run()` and the arbiter read the
+  same rule. Tests:
+  `tests/test_prestige_safety.py` and `tests/test_strategy_adapter.py`;
+  rules in
   [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
   section 2.
 - Workflow step `defer` (`seconds`): the next automatic run of the top-level

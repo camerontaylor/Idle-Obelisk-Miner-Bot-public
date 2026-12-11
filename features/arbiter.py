@@ -138,10 +138,33 @@ def _same_slot(want, applied):
     return want == applied or (want == "early" and applied in EARLY)
 
 
+def _strategy_modes(beliefs):
+    """The mode fields decide() needs, from the `strategy` belief (phase 1).
+    Beliefs built without it (older unit tests) fall back to the wf.* beliefs
+    and the cfg chain flag, which is how the arbiter read them before."""
+    record = _v(beliefs, "strategy")
+    if isinstance(record, dict):
+        prestige = record.get("prestige") or {}
+        rule = prestige.get("rule") or "never"
+        activities = set(record.get("activities") or [])
+        exp = (record.get("bombs") or {}).get("exp") or {}
+        chain = record.get("chain") or {}
+        return {"prestige": rule, "prestige_on": rule in ("level", "xp"),
+                "rainbow": "rainbow" in activities, "delve": "delve" in activities,
+                "exp_first": bool(exp.get("first")), "chain_always": bool(chain.get("always_running"))}
+    auto = bool(_v(beliefs, "wf.auto_prestige", False))
+    return {"prestige": "level" if auto else "never", "prestige_on": auto,
+            "rainbow": bool(_v(beliefs, "wf.grainbow_fire", False)),
+            "delve": bool(_v(beliefs, "wf.contracts_delve", False)),
+            "exp_first": auto,
+            "chain_always": bool((_v(beliefs, "cfg") or {}).get("chain_kept_running"))}
+
+
 def decide(beliefs, intents, now):
     """The whole policy for one check. Pure: reads only its arguments."""
     d = Decision()
     why = d.because
+    st = _strategy_modes(beliefs)
     cfg = beliefs["cfg"].value
     fb, gb = beliefs.get("floor"), beliefs.get("floor_guess")
     exact = bool(fb and fb.exact and fb.value is not None)
@@ -217,7 +240,7 @@ def decide(beliefs, intents, now):
     if not exact and floor is not None:
         why.append(f"guessed floor {floor} treated as unknown: no Exp tier, destructive or Chain change")
     deep = (f >= df) if f is not None else None
-    grainbow_on = bool(_v(beliefs, "wf.grainbow_fire", False))
+    grainbow_on = st["rainbow"]
     released = now < float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0)
     hunt = bp.hunting(grainbow_on, released, f, cfg["grainbow_max_floor"])
     if grainbow_on:
@@ -226,7 +249,7 @@ def decide(beliefs, intents, now):
                                             None: "unknown (floor guessed): keep"}[hunt])
     chain_deep = (f >= cfg.get("chain_floor", df)) if f is not None else None   # CHAIN_RUN_FLOOR
     d.chain = "running" if chain_deep or hunt else ("paused" if hunt is False and chain_deep is False else None)
-    kept = bool(cfg.get("chain_kept_running"))   # owner 2026-12-09: no-upgrades challenge
+    kept = st["chain_always"]   # owner 2026-12-09: no-upgrades challenge
     if kept:
         d.chain = "running"
     why.append(f"Chain {d.chain or 'left as is'}" + (" (upgrade buying off: kept running)" if kept else
@@ -240,9 +263,9 @@ def decide(beliefs, intents, now):
     parked = bool(_v(beliefs, "star_floor_active", False))
     farming = _v(beliefs, "target_floor")
     vein_farm = bool(farming and _v(beliefs, "target_veins", ""))
-    delve = bp.delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
+    delve = bp.delve_next(st["delve"], bool(_v(beliefs, "delve_live", False)),
                           early, ex, ex_range)
-    deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", False)
+    deep_run = bool(_v(beliefs, "world1_done", False)) and not st["prestige_on"]
     want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
                      resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
                      saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
@@ -250,7 +273,7 @@ def decide(beliefs, intents, now):
                      contract=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
                      deep_resource=bp.deep_early(cfg.get("mine_holds", False), applied, early,
                                                  cfg.get("mine_holds_bomb_min", 300)),
-                     exp_first=bool(_v(beliefs, "wf.auto_prestige", False)))
+                     exp_first=st["exp_first"])
     why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
                + (", parked" if parked else "") + (f", {saving}" if saving else "")
                + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")
@@ -281,7 +304,7 @@ def decide(beliefs, intents, now):
         if not farming else False
     # Owner 2026-12-11: Exp ahead of the Veinmorpher only in prestige runs (auto_prestige on);
     # otherwise the Veinmorpher has priority ("never wasted").
-    if vein and _v(beliefs, "wf.auto_prestige", False) \
+    if vein and st["prestige_on"] \
             and bp.exp_over_vein(exp_count, vein_count, applied, ex, ex_range):
         want = "exp"
         why.append(f"Exp Bomb ahead of the Veinmorpher: Exp {exp_count} in excess, Veinmorpher {vein_count}")
@@ -308,7 +331,7 @@ def decide(beliefs, intents, now):
     if held:
         why.append(f"contract floor hold with Deep Delve: the resource bomb keeps the slot "
                    f"(early {early})")
-    if exact and not farming and not hunt and not _v(beliefs, "wf.auto_prestige", False):
+    if exact and not farming and not hunt and not st["prestige_on"]:
         cap = cfg.get("star_max_floor")
         vein_ok = cap is None or f <= cap
         # In a contract hold only the resource bombs compete (owner 2026-12-11, review c).
@@ -340,7 +363,7 @@ def decide(beliefs, intents, now):
     if _v(beliefs, "exp_buff", False) and cfg.get("exp_buff_autofire", True):
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
                                         ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
-                                        destruct_floor=df, prestige=bool(_v(beliefs, "wf.auto_prestige", False)),
+                                        destruct_floor=df, prestige=st["prestige_on"],
                                         vein_count=vein_count)
         if reason:
             want = pick
@@ -513,7 +536,8 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record = {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
               "stage": stage, "mode": mode, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
-              "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now)}
+              "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now),
+              "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
     record.update(_journal_state(stage, legacy, snap))
     write_journal(record)
     with _lock:

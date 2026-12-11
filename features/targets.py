@@ -177,8 +177,8 @@ def saving():
     armed = armed_name()
     if armed:
         return f"target {armed} armed"
-    rt = (getattr(state, "workflows", None) or {}).get("target_upgrade") or {}
-    if not rt.get("enabled"):
+    from features.policy import strategy as policy
+    if "target_farm" not in policy.current().activities:
         return ""
     try:
         from config import config_workflows as cfg_wf

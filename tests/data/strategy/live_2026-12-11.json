@@ -1,0 +1,22 @@
+{
+  "floors": {
+    "FLOOR_PRIORITY": "veinmorph",
+    "PETS_PRESTIGE_LEVEL": 163,
+    "HAPPYBOT_PRESTIGE_LEVEL": 137,
+    "CONTRACT_PLAN": "deep",
+    "BUY_ALL_PASSES": 0
+  },
+  "arbiter": {
+    "ARBITER_AUTOFIRE": "on"
+  },
+  "workflows": {
+    "auto_prestige": false,
+    "prestige": false,
+    "floor_manager": true,
+    "contracts_delve": false,
+    "grainbow_fire": false,
+    "target_upgrade": true,
+    "contracts_buy": false,
+    "exp_gain_rush": false
+  }
+}

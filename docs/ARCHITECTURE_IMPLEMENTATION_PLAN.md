@@ -637,4 +637,5 @@ first.
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
-| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | | | Tasks 1-8 and safety cases 1-7; waiting for review. |
+| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | | Tasks 1-8 and safety cases 1-7. |
+| 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | | | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |

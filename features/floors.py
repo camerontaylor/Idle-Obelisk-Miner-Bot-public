@@ -48,6 +48,7 @@ from core import stuck_guard
 from core.file_logger import bot_log
 from core.vision import IMG_DIR, find_template
 from features import bomb_policy as bp
+from features.policy import strategy as policy
 
 HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
 # On floor 1 the up arrow is greyed (no floor above; 2026-12-06 floor 1
@@ -167,11 +168,11 @@ _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher i
 
 
 def floor_priority():
-    """settings.FLOOR_PRIORITY: progression | stars | contracts | leveling |
-    veinmorph | pets | happybot (the setting as chosen; active_priority()
-    resolves veinmorph, pets and happybot)."""
-    value = str(getattr(s, "FLOOR_PRIORITY", "contracts")).strip().lower()
-    return value if value in FLOOR_PRIORITY_MODES else "contracts"
+    """settings.FLOOR_PRIORITY as the strategy's floor mode (progression |
+    stars | contracts | leveling | veinmorph | pets | happybot);
+    active_priority() resolves veinmorph, pets and happybot."""
+    from features.policy import strategy
+    return strategy.current().floor_mode
 
 
 def pets_mode():
@@ -182,7 +183,8 @@ def pets_mode():
     without the BUY_ALL_PASSES limit (features/econ.buy_all_spent) and once
     more before the prestige (workflow prestige, condition pets_mode).
     True in happybot mode too (its runs buy the same way)."""
-    return floor_priority() in ("pets", "happybot")
+    from features.policy import strategy
+    return strategy.current().buy.buy_all_unlimited
 
 
 def happybot_mode():
@@ -191,17 +193,16 @@ def happybot_mode():
     (no floor cap: World 2 is reached when the run gets there), the prestige
     at HAPPYBOT_PRESTIGE_LEVEL, and the Exp Bomb from a World 1 floor
     (happybot_tiers) instead of after Exp Gain."""
-    return floor_priority() == "happybot"
+    from features.policy import strategy
+    return strategy.current().floor_mode == "happybot"
 
 
 def mode_prestige_level():
     """The floor mode's own prestige level: HAPPYBOT_PRESTIGE_LEVEL in
-    happybot, PETS_PRESTIGE_LEVEL in pets, else 0 (the XP rules decide)."""
-    key = "HAPPYBOT_PRESTIGE_LEVEL" if happybot_mode() else "PETS_PRESTIGE_LEVEL" if pets_mode() else None
-    try:
-        return max(0, int(getattr(s, key, 0) or 0)) if key else 0
-    except (TypeError, ValueError):
-        return 0
+    happybot, PETS_PRESTIGE_LEVEL in pets, else 0 (the XP rules decide).
+    Phase 1 delegate; detect_level reads prestige.mode_level."""
+    from features.policy import strategy
+    return strategy.current().prestige.mode_level
 
 
 def happybot_tiers():
@@ -222,7 +223,7 @@ def exp_gate_open(floor):
     stock's happybot tier floor (floor or charges unknown: only if the Exp
     Bomb is already applied). Every other mode: the
     Exp Gain gate (features/econ.exp_gain_ready, owner 2026-12-09)."""
-    if happybot_mode():
+    if policy.current().floor_mode == "happybot":
         if floor is None:
             # 2026-12-11 11:16-11:20: the floor read stuck at 29 while the climb
             # passed 30-38, so Exp waited until floor 39. Exp is no destructive
@@ -256,7 +257,7 @@ def active_priority(log=None):
     (contracts: Deep Delve contract jumps, star floor only with the buff).
     An unread count keeps the last choice."""
     global _vein_stars
-    mode = floor_priority()
+    mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
     if mode != "veinmorph":
@@ -346,7 +347,7 @@ def final_stretch():
     (2026-12-07) the climb floor instead of World 1: floors 43-48 still
     insta-clear with rising XP per ore, and the 5% rule at floor 42 ended a
     third of the night's runs at level ~125 after ~19 min."""
-    if prestige_runs():
+    if policy.current().prestige.rule != "never":
         return climb_done() or _parked_final
     return _world1_done or _parked_final
 
@@ -542,7 +543,7 @@ def vein_prefer():
     preference; in happybot mode (owner 2026-12-11: Exp and Veinmorpher both
     used to the full) every floor, so the slot holds the Veinmorpher whenever
     the Exp Bomb does not (VEINMORPH_MIN_FLOOR and STAR_MAX_FLOOR still apply)."""
-    if happybot_mode():
+    if policy.current().floor_mode == "happybot":
         return (1, 10 ** 6)
     return star_prefer(STAR_PREFER_DEFAULT)[0]
 
@@ -594,8 +595,7 @@ def delve_on():
     Plenty / Transmuter is at BOMB_EXCESS; it stays live down to
     BOMB_EXCESS - BOMB_EXCESS_RANGE."""
     global _delve_live
-    rt = (getattr(state, "workflows", None) or {}).get(DELVE_WORKFLOW) or {}
-    _delve_live = bp.delve_next(rt.get("enabled", False), _delve_live, _last_early, *excess())
+    _delve_live = bp.delve_next("delve" in policy.current().activities, _delve_live, _last_early, *excess())
     return _delve_live
 
 
@@ -615,8 +615,7 @@ def grainbow_hunting(floor=None):
     back to safer actions", so callers then change nothing. Only a fresh
     floor (detect_floor.known_floor) or an explicit `floor` decides. The
     reaction to a paused rainbow floor does not use this gate."""
-    rt = (getattr(state, "workflows", None) or {}).get(GRAINBOW_WORKFLOW) or {}
-    enabled = rt.get("enabled", False)
+    enabled = "rainbow" in policy.current().activities
     released = time.time() < getattr(state, "grainbow_release_until", 0.0)
     if enabled and not released and floor is None:
         from features import detect_floor
@@ -917,8 +916,9 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
 def chain_kept_running():
     """Owner 2026-12-09: while upgrade buying is off (CRAFT_BUY_UPGRADES false,
     the "reach floor 46 without upgrades" challenge) the Chain bomb stays
-    unpaused on every floor. Any check that pauses Chain tests this flag."""
-    return not bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
+    unpaused on every floor. Phase 1 delegate to strategy.chain.always_running."""
+    from features.policy import strategy
+    return strategy.current().chain.always_running
 
 
 def destruct_floor():
@@ -969,17 +969,19 @@ def farm_bomb():
 
 
 def prestige_runs():
-    """auto_prestige is switched on (owner 2026-12-07: prestige runs)."""
-    rt = (getattr(state, "workflows", None) or {}).get("auto_prestige") or {}
-    return bool(rt.get("enabled", False))
+    """The strategy prestiges (prestige.rule is not never). Phase 1 delegate;
+    auto_prestige on is the only source today."""
+    from features.policy import strategy
+    return strategy.current().prestige.rule != "never"
 
 
 def deep_run():
-    """Owner 2026-12-04: on a deep run (auto_prestige switched off, World 1
-    cleared this run) Plenty / Transmuter come before the Exp Bomb. A missing
-    auto_prestige entry reads as off (never prestiges), like prestige_runs().
+    """Owner 2026-12-04: on a deep run (no prestige rule, World 1 cleared this
+    run) Plenty / Transmuter come before the Exp Bomb. Missing means never
+    (plan 2.2 item 4): a missing auto_prestige entry reads as no prestige.
     """
-    return bool(_world1_done) and not prestige_runs()
+    from features.policy import strategy
+    return bool(_world1_done) and strategy.current().prestige.rule == "never"
 
 
 def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True,
@@ -1005,7 +1007,7 @@ def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS,
                      contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
                      deep_resource=bp.deep_early(mine_holds_on(), _applied, _last_early,
                                                  int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300))),
-                     exp_first=prestige_runs())
+                     exp_first=policy.current().bombs.exp.first)
 
 
 def mine_holds_on():
@@ -1152,7 +1154,7 @@ def econ_override(want, vein, farming, resource_bombs, log, floor=None):
         want = "veinmorph" if vein else ("early" if resource_bombs else "off")
         if time.time() - _exp_held_logged > 600:
             _exp_held_logged = time.time()
-            if happybot_mode():
+            if policy.current().bombs.exp.rule == "tiers_happybot":
                 log(f"[FLOORS] Exp Bomb held below floor {exp_min_floor(_last_exp_count or 0, happybot_tiers())} "
                     f"(floor mode happybot, {_last_exp_count} charges, floor {floor}) -> {want}")
             else:
@@ -1248,7 +1250,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
         # Chain: running deep or while hunting (owner: the pause stops it too).
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-        if chain_kept_running():   # owner 2026-12-09: no-upgrades challenge
+        if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
             chain = "running"
         last_trace.update(chain=chain, hunting=hunting)
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
@@ -1319,12 +1321,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # is switched off in the game options) while its stock is in excess.
         want = hunt_bomb()
     elif hunting is None and not farming and _applied in ("off", "transmuter") \
-            and getattr(state, "workflows", {}).get(GRAINBOW_WORKFLOW, {}).get("enabled"):
+            and "rainbow" in policy.current().activities:
         want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
     vein = veinmorph_wanted(floor) if not farming else False
     # Owner 2026-12-11: Exp ahead of the Veinmorpher only in prestige runs (there the
     # Veinmorpher fires earlier); otherwise the Veinmorpher has priority (never wasted).
-    if vein and prestige_runs() and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
+    if vein and policy.current().bombs.exp.first and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
         # Watcher 2026-12-09: Exp in excess takes the slot unless the Veinmorpher is in excess too (owner 17:45: vein first).
         want = "exp"
     elif vein:
@@ -1356,11 +1358,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     want = econ_override(want, vein, farming, resource_bombs, log, floor=floor)
     # Owner 2026-12-11: the Exp-over-Veinmorpher rule only in prestige runs (auto_prestige on).
     want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming,
-                                        gain_ready=prestige_runs() and exp_gate_open(floor),
+                                        gain_ready=policy.current().bombs.exp.first and exp_gate_open(floor),
                                         exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
     if not exp_rules:
         want = star_park_bomb(want, parked, farming)
-    elif happybot_mode() and not hunting and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
+    elif policy.current().bombs.exp.rule == "tiers_happybot" and not hunting and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
         # Owner 2026-12-11: "Allow exp bomb switch based on guessed floors" - in
         # happybot the open Exp gate (exp_gate_open: the run's deepest floor on a
         # guess) puts the Exp Bomb on over any non-destructive choice, also where
@@ -1370,7 +1372,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # excess keeps the slot (else Exp / Veinmorpher fire and Deep Delve never ends).
     want, _held = bp.contract_hold(want, hold=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
                                    delve=delve_on(), farming=farming, parked=parked)
-    if exact and not farming and not hunting and not prestige_runs() and not arbiter_autofire():
+    if exact and not farming and not hunting and policy.current().prestige.rule == "never" and not arbiter_autofire():
         # The arbiter applies deep_pick itself (fresh counts only); this is the legacy path.
         cap = star_max_floor()
         ex, ex_range = excess()
@@ -1399,7 +1401,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
                                         ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
                                         floor=int(exact) if exact else None, destruct_floor=destruct_floor(),
-                                        prestige=prestige_runs(), vein_count=_last_vein)
+                                        prestige=policy.current().bombs.exp.first, vein_count=_last_vein)
         if reason:
             last_trace["exp_buff"] = reason
             want = pick
@@ -1757,7 +1759,7 @@ def _hold_floor(screen, tap, sleep, log, target):
     sleep(1.5)
     _parked_floor = target
     _note_move(target)
-    log((f"[FLOORS] prestige run: holding the climb floor {target} until the prestige" if prestige_runs()
+    log((f"[FLOORS] prestige run: holding the climb floor {target} until the prestige" if policy.current().prestige.rule != "never"
          else f"[FLOORS] holding floor {target} (DEEP_HOLD_FLOOR)")
         + (f" (was on {here})" if here is not None else ""))
     return f"moved to floor {target}", target
@@ -2058,13 +2060,13 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
     following = mode == "always" or (mode == "after_world1" and climb_done())
-    if mode == "after_world1" and prestige_runs():
+    if mode == "after_world1" and policy.current().prestige.rule != "never":
         parked = _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer)
         if parked is not None:
             return parked
         if not following:
             return "climbing (prestige run)"
-    if following and mode == "after_world1" and prestige_runs():
+    if following and mode == "after_world1" and policy.current().prestige.rule != "never":
         result, target = _hold_floor(screen, tap, sleep, log, climb_floor())
         if target is not None:
             state.star_floor_active = True
@@ -2088,7 +2090,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         return result
     buff = star_buff(gray)
     hold_to = deep_hold_floor()
-    if hold_to and not prestige_runs() and not buff and not buff_parked():
+    if hold_to and policy.current().prestige.rule == "never" and not buff and not buff_parked():
         # Owner 2026-12-11: hold DEEP_HOLD_FLOOR (no delving, no climb); a star
         # buff park or the "veinmorph" star follow (mode "always") leaves it and
         # comes back here when it ends.

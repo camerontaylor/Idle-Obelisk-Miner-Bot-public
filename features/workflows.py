@@ -1153,22 +1153,10 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
     the plain ratio decides; max_stall_s stays as a safety net."""
     global _last_click_template_missed
     from features import run_tracker
+    from features.policy import strategy
     min_level, min_run = int(_opt("min_level", 50)), _opt("min_run_s", 600.0)
-    from features import floors
-    target = int(getattr(s, "PRESTIGE_TARGET_LEVEL", 0) or 0)
-    top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
-    source = "PRESTIGE_TARGET_LEVEL"
-    if floors.happybot_mode():
-        pets, source_pets = int(getattr(s, "HAPPYBOT_PRESTIGE_LEVEL", 0) or 0), "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
-    elif floors.pets_mode():
-        pets, source_pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0), "PETS_PRESTIGE_LEVEL, floor mode pets"
-    else:
-        pets, source_pets = 0, ""
-    if pets:
-        # Owner 2026-12-10, floor mode pets: a faster cycle (more level-ups at
-        # 100+ for Happy-Bot, more cheap World 2 rows for the Dwarf quest), no
-        # Exp buffer. Owner 2026-12-11, happybot: shorter still (~130-140).
-        target, top, source = pets, 0, source_pets
+    prestige = strategy.current().prestige
+    target, top, source = prestige.at_level, prestige.latest_level, prestige.source
     if target:
         # Owner 2026-12-08: a level picked offline; the run's interruptions
         # (manual play, star watching, bomb toggling) do not move it.
@@ -1301,9 +1289,10 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     and never while a target saves them, features/targets.saving). `bomb`
     (exp / plenty / transmuter / veinmorph) forces that bomb. Never fails."""
     from features import floors
+    from features.policy import strategy
     screen, tap_, sleep = _game_io()
     tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
-    if floors.happybot_mode():
+    if strategy.current().bombs.exp.rule == "tiers_happybot":
         tiers = floors.happybot_tiers()   # owner 2026-12-11: the Exp Bomb from a World 1 floor
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
@@ -2318,8 +2307,8 @@ def _cond_prestige_transmuter(cond, kind, ctx):
 @condition("pets_mode")
 def _cond_pets_mode(cond, kind, ctx):
     # settings FLOOR_PRIORITY "pets" (owner 2026-12-10): Buy All once more before the prestige.
-    from features import floors
-    return floors.pets_mode(), False
+    from features.policy import strategy
+    return strategy.current().buy.craft_buy_before_prestige, False
 
 
 @condition("delve_on")
