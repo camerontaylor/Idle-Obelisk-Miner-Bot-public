@@ -309,9 +309,11 @@ def decide(beliefs, intents, now):
                    f"(early {early})")
     if exact and not farming and not hunt and not _v(beliefs, "wf.auto_prestige", False):
         cap = cfg.get("star_max_floor")
+        vein_ok = cap is None or f <= cap
         pick, reason = bp.deep_pick(want, counts={"exp": exp_count, "veinmorph": vein_count, **early},
-                                    applied=applied, vein_ok=cap is None or f <= cap, ex=ex, ex_range=ex_range,
-                                    waste_at=cfg.get("waste_at", 2550), vein_wanted=bool(vein))
+                                    applied=applied, vein_ok=vein_ok,
+                                    vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
+                                    deep=f >= df, ex=ex, ex_range=ex_range)
         if reason:
             want = pick
             why.append(f"deep run: {reason}")

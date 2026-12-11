@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Deep runs: excess / available / empty categories (replaces the near-cap tier)
+
+- Owner ~17:30: "Waste >>>>" meant waste the ones on the right (Exp before
+  Plenty before Transmuter before Veinmorpher), not avoid waste above all;
+  the near-cap tier "just moved the same decision one step up, with a smaller
+  buffer". BOMB_EXCESS becomes the avoid-waste threshold (local 1500 ->
+  2000) and the categories are excess / available / empty.
+- Change: `bomb_policy.deep_category` (excess from BOMB_EXCESS, once firing
+  down to BOMB_EXCESS - BOMB_EXCESS_RANGE; available from
+  BOMB_EXCESS_RANGE, once firing down to 0; else empty) and `deep_pick`: the
+  most valuable stock in excess; none in excess: from BOMB_DESTRUCT_FLOOR the
+  old rules (Mega / Infinity, mine-holds resource bomb), above it the most
+  valuable available stock. Veinmorpher up to STAR_MAX_FLOOR, when merely
+  available also from VEINMORPH_MIN_FLOOR. BOMB_WASTE_AT removed again
+  (registry golden back to its previous state).
+- Verified: test_veinmorph (DeepPickTest rewritten), test_arbiter,
+  test_arbiter_cutover, test_autoplay, test_registry, test_settings_patch_api,
+  test_econ, test_targets, test_challenges, test_drone_pause, test_mine_holds.
+
 ### Deep runs: bomb value order, waste first, destructive bombs last
 
 - Owner ~17:15: "For the purpose of this kind of run vein > transmuter >

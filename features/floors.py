@@ -1307,10 +1307,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         # The arbiter applies deep_pick itself (fresh counts only); this is the legacy path.
         cap = star_max_floor()
         ex, ex_range = excess()
+        vein_ok = cap is None or int(exact) <= cap
         pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
-                                    applied=_applied, vein_ok=cap is None or int(exact) <= cap, ex=ex,
-                                    ex_range=ex_range, waste_at=int(getattr(s, "BOMB_WASTE_AT", 2550)),
-                                    vein_wanted=bool(vein))
+                                    applied=_applied, vein_ok=vein_ok,
+                                    vein_avail_ok=vein_ok and int(exact) >= int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
+                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
         if reason:
             want = pick
     if force:

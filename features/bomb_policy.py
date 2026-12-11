@@ -192,34 +192,41 @@ def contract_hold(want, *, hold, delve, farming, parked):
 
 
 # Owner 2026-12-11, deep runs: "vein > transmuter > plenty > exp are in descending
-# order of value. Waste >>>>." and no destructive bombs while any of them is in excess.
+# order of value" (waste the ones on the right), BOMB_EXCESS is the avoid-waste
+# threshold, and no destructive bombs while any of the four is in excess.
 DEEP_VALUE = ("veinmorph", "transmuter", "plenty", "exp")
 
 
-def deep_pick(want, *, counts, applied, vein_ok, ex, ex_range, waste_at, vein_wanted=False):
-    """The auto-fire bomb of a deep run (auto_prestige off). A stock at
-    `waste_at` (near the cap; once firing down to `waste_at` - `ex_range`)
-    fires first: the fullest (ties by value); the applied one stays while
-    it qualifies and the fullest is at most `ex_range` / 2 fuller. Else the most valuable stock in excess (`ex`, once firing
-    down to `ex` - `ex_range`); the Veinmorpher also where its own rule
-    wants it (`vein_wanted`: the star preference). It only fires where `vein_ok`. None
-    of the four in excess: `want` (the other rules, destructive bombs
-    included). Returns (bomb, reason)."""
-    order = [n for n in DEEP_VALUE if n != "veinmorph" or vein_ok]
+def deep_category(count, on, ex, ex_range):
+    """'excess' (from `ex`, once firing down to `ex` - `ex_range`),
+    'available' (from `ex_range`, once firing down to 0: buffered()) or
+    'empty' (also when the count is unknown)."""
+    if count is None:
+        return "empty"
+    if count >= (ex - ex_range if on else ex):
+        return "excess"
+    return "available" if buffered(count, on, ex_range) else "empty"
 
-    def over(n, level):
-        c = counts.get(n)
-        return c is not None and c >= (level - ex_range if applied == n else level)
 
-    near = [n for n in order if over(n, waste_at)]
-    if near:
-        pick = max(near, key=lambda n: (counts[n], -order.index(n)))
-        if applied in near and counts[applied] >= counts[pick] - ex_range // 2:
-            pick = applied   # no flicker between two full stocks: the other is at most half a range fuller
-        return pick, f"{pick} {counts[pick]} near the cap (BOMB_WASTE_AT {waste_at})"
-    rich = [n for n in order if over(n, ex) or (n == "veinmorph" and vein_wanted)]
+def deep_pick(want, *, counts, applied, vein_ok, vein_avail_ok, deep, ex, ex_range):
+    """The auto-fire bomb of a deep run (auto_prestige off): the most
+    valuable stock in excess; with none in excess, `want` from the
+    destruct floor (`deep`: Mega / Infinity or the mine-holds resource
+    bomb), else the most valuable available stock. The Veinmorpher only
+    where `vein_ok` (up to STAR_MAX_FLOOR), when merely available also
+    `vein_avail_ok` (from VEINMORPH_MIN_FLOOR). Returns (bomb, reason);
+    reason "" = `want` unchanged."""
+    cats = {n: deep_category(counts.get(n), applied == n, ex, ex_range) for n in DEEP_VALUE}
+    ok = {n: n != "veinmorph" or vein_ok for n in DEEP_VALUE}
+    rich = [n for n in DEEP_VALUE if ok[n] and cats[n] == "excess"]
     if rich:
-        return rich[0], f"{rich[0]} {counts[rich[0]]} in excess, most valuable (order {', '.join(order)})"
+        return rich[0], f"{rich[0]} {counts[rich[0]]} in excess (>= {ex}), most valuable"
+    if deep:
+        return want, ""
+    avail = [n for n in DEEP_VALUE if ok[n] and cats[n] == "available"
+             and (n != "veinmorph" or vein_avail_ok)]
+    if avail:
+        return avail[0], f"{avail[0]} {counts[avail[0]]} available, most valuable (none in excess)"
     return want, ""
 
 

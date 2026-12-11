@@ -142,12 +142,6 @@ SETTINGS = (
     _b("BOMB_EXCESS_RANGE", 100, "int",
        'auto-fire (Plenty/Transmuter, Exp on any floor) stays on until the stock is this far below the excess count',
        min=0, max=100000),
-    _b("BOMB_WASTE_AT", 2550, "int",
-       'deep runs (auto-prestige off, owner 2026-12-11): a Veinmorpher / Transmuter / Plenty / Exp stock '
-       'at this count is close to the cap (about 2650) and goes on auto-fire first (the fullest), until '
-       'BOMB_EXCESS_RANGE below it; then the most valuable in excess (Veinmorpher, Transmuter, Plenty, '
-       'Exp); destructive bombs only when none of the four is in excess',
-       min=1, max=100000),
     _b("BOMB_EXCESS_CLEAR", False, "bool",
        'on: the bomb rotation also Fire-Alls Basic, Mega and Infinity when above the excess count '
        '(Chain fires above it regardless, owner 2026-12-06); '
@@ -363,7 +357,7 @@ SETTINGS = (
 # 2026-12-10. Not live: STAR_STREAM_MODE (features/star_catcher.start picks the worker once).
 # A setting that is not listed stays restart_required, which is always safe.
 LIVE_KEYS = frozenset({
-    "BOMB_EXCESS", "BOMB_EXCESS_RANGE", "BOMB_WASTE_AT", "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
+    "BOMB_EXCESS", "BOMB_EXCESS_RANGE", "BOMB_EXCESS_CLEAR", "BOMB_FARM_PULSE",
     "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
     "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
