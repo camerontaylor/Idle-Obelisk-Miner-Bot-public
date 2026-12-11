@@ -229,7 +229,7 @@ class GrainbowHuntTest(unittest.TestCase):
             self.assertIn(want, out)
             self.assertEqual(len(holds), n_holds)
             if n_holds:
-                self.assertEqual(holds[:2], list(floors.GRAINBOW_HOLDS))         # alternating
+                self.assertEqual(holds[:2], [floors.GRAINBOW_HOLDS[0]] * 2)        # one point (owner 12-11)
             B, AF = floors.AF_BOMBS, floors.AF_BUTTON
             self.assertEqual(taps[:7], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
             self.assertEqual(taps[7:], [AF] if n_holds else [])                  # Infinity on only if needed

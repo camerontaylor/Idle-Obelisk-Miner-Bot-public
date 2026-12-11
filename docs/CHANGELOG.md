@@ -18,7 +18,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   single hold." `mine_holds.HOLDS` = ((430, 810),): one hold between the
   old two (420,590 / 440,1025), its disc (centred ~140 px above the finger)
   on the middle of the visible rock lattice. Halves the input per round, so
-  other features wait less for a free moment.
+  other features wait less for a free moment. The Grainbow run's centre
+  holds (`floors.GRAINBOW_HOLDS`) use the same single point.
 - Verified: test_mine_holds pass (two-point cases keep their own HOLDS).
   Live: not measured by the bot (the owner's observation); watch that the
   top row and the row under the bomb panel still clear.
