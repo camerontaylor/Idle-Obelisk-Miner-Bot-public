@@ -74,7 +74,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   (failures=2, errors=3)`; all five are `test_screen_cache.PinnedAdbTests`
   calling `adb()` with `subprocess.run` mocked while the phase 0
   `OBELISK_NO_DEVICE=1` guard raises. Reproduced identically on the phase 0
-  base `5150385`; CI does not set the variable. No existing test was edited.
+  base `5150385`; CI does not set the variable. No existing test case was
+  removed, weakened or changed: `test_prestige_safety.py` only gained cases
+  8-9 and their imports.
 - Still unverified: live behaviour. Nothing was run against a device; the
   coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
   the journal's `strategy` field after the deploy, then compares the
