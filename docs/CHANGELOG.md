@@ -87,9 +87,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_workflow_safety`, `test_triggers`, `test_config_safety`,
   `test_replay`, `test_arbiter`, plus the full suite on triton (count in
   the PR). Dashboard preview at 390x844: zero horizontal overflow, the
-  changed mark, reset and preset selector render (screenshots attached to
-  the PR); the API's field save, 409 confirmation and reset were exercised
-  in the preview only.
+  changed mark, reset and preset selector render (screenshots kept outside
+  the repo, `/home/ctaylor/.jcode/scratch/shots/home-390.png` and
+  `strategy-changed-390.png`); the API's field save, 409 confirmation and
+  reset were exercised in the preview only.
+- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `0a40e29` on
+  `arch/p2-strategy-source` (1307 tests per version). The first run on the
+  branch had one error on 3.10 only, the known `test_secret_key` concurrent
+  starts flake (a read still denied after the loader's retries;
+  `web/secret_key.py` is not touched by this change); the re-run of that job
+  passed.
 - Still unverified: live behaviour (nothing was run against a device), the
   real migration on saturn's `user_settings.json` /
   `temp/workflow_auto.json`, and the Workflows card's Auto button for a
