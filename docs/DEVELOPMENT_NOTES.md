@@ -1556,6 +1556,11 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   excess. `config_belief` carries `vein_yield` and `_claims` skips
   `target_farm` then, so `vein_spend` claims the tick; this is the one place
   the floor mode reaches the claims, through a fact, not a mode-name branch.
+  Review follow-up 2: `config_belief` must call the pure
+  `floors.vein_yield(peek=True)`; `vein_yield()`/`_vein_excess()` move the
+  live `_vein_stars` latch and write the `[FLOORS]` transition line, and the
+  shadow path may not do either. `econ.exp_gain_ready()` in the same
+  function only does its idempotent `_loaded` file load, which is fine.
   Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the

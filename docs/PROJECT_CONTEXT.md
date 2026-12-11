@@ -1104,7 +1104,10 @@ setting.
   `config_belief` also carries `vein_yield` (`floors.vein_yield()`,
   `delve_stars` only): while it is set, a target has released its farm floor
   for an excess Veinmorpher, so the claims skip `target_farm` and the vein
-  spend fires (saturn `305fa2a`).
+  spend fires (saturn `305fa2a`). The belief uses the pure
+  `vein_yield(peek=True)` / `floors.vein_excess_peek()`: `_last_vein`,
+  `excess()` and the current latch are read, but the latch is not moved and
+  no `[FLOORS]` line is logged; the live callers keep the mutating path.
 - **`features/policy/autofire.py`**: eligibility per bomb (Exp start floor
   and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
   and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one

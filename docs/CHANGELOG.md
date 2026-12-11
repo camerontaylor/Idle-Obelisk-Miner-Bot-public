@@ -102,6 +102,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   activity claims skip `target_farm` on that tick, so the vein-spend row
   fires; a test pins both states. The table still never branches on the mode
   name.
+- **Review follow-up 2** (coordinator, Muse delta at `8decf4b`: PASS): the
+  shadow read must not move live state. `floors.vein_excess_peek()` is the
+  pure read (same answer from `_last_vein`, `excess()` and the current
+  `_vein_stars`, no latch move, no `[FLOORS]` transition log) and
+  `vein_yield(peek=True)` uses it; `config_belief` calls the peek, while
+  `active_priority` and `targets` keep the mutating path. Tested across both
+  threshold directions: `floors._vein_stars` is unchanged and nothing is
+  logged, the belief reports the would-be value, and the live call still
+  latches. `econ.exp_gain_ready()`'s lazy `_loaded` file load is left as is
+  and documented as an idempotent load, not a decision.
 - Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
   and the owner's difference review; the cutover that actuates the table is
   phase 3c.

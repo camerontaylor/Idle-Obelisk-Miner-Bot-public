@@ -226,6 +226,39 @@ class RobustnessTest(unittest.TestCase):
         b["parked_floor"] = belief(65)
         self.assertEqual(facts.build(b, deep(), now=NOW).activity, "star_follow")
 
+    def test_config_belief_peeks_the_vein_latch_without_moving_it(self):
+        """Review follow-up 2: the shadow read must not move the live
+        `floors._vein_stars` latch or write the [FLOORS] transition log."""
+        from unittest import mock
+        from config import settings as s
+        from features import beliefs as bs, econ, floors
+
+        mode = ps.Strategy(floor_mode="delve_stars")
+        logs = []
+        for count, latch, expected in ((1200, False, True), (940, True, False)):
+            with self.subTest(count=count, latch=latch), \
+                    mock.patch.object(floors, "_last_vein", count), \
+                    mock.patch.object(floors, "_vein_stars", latch), \
+                    mock.patch.object(s, "BOMB_EXCESS", 1050), \
+                    mock.patch.object(s, "BOMB_EXCESS_RANGE", 100), \
+                    mock.patch.object(ps, "current", return_value=mode), \
+                    mock.patch.object(econ, "exp_gain_ready", return_value=True), \
+                    mock.patch.object(floors, "bot_log", lambda m: logs.append(m), create=True):
+                cfg = bs.config_belief().value
+                self.assertIs(cfg["vein_yield"], expected)
+                self.assertIs(floors._vein_stars, latch)
+        self.assertEqual(logs, [])
+        # The live path still latches and logs.
+        with mock.patch.object(floors, "_last_vein", 1200), \
+                mock.patch.object(floors, "_vein_stars", False), \
+                mock.patch.object(s, "BOMB_EXCESS", 1050), \
+                mock.patch.object(s, "BOMB_EXCESS_RANGE", 100), \
+                mock.patch.object(ps, "current", return_value=mode), \
+                mock.patch.object(floors, "bot_log", lambda m: logs.append(m), create=True):
+            self.assertTrue(floors.vein_yield())
+            self.assertTrue(floors._vein_stars)
+        self.assertEqual(len(logs), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

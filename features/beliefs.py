@@ -219,6 +219,9 @@ def config_belief(step=None):
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
     try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
+        # econ.exp_gain_ready() lazily loads the per-run metrics file once
+        # (`_loaded`); that is an idempotent load of this process's own state
+        # from disk, not a decision or a screen read (review follow-up 2).
         from features import econ
         cfg["exp_gain_ready"] = bool(econ.exp_gain_ready())
     except Exception:
@@ -234,9 +237,11 @@ def config_belief(step=None):
         cfg["deep_hold_floor"], cfg["climb_floor"] = 0, 0
     try:   # owner 2026-12-12: in delve_stars a target yields its farm floor
         # while the Veinmorpher is in excess (features/targets.release), so the
-        # claims must not keep target farming first on that tick.
+        # claims must not keep target farming first on that tick. `peek=True`
+        # (review follow-up 2): the shadow path must not move the live
+        # `floors._vein_stars` latch or write the `[FLOORS]` transition log.
         from features import floors
-        cfg["vein_yield"] = bool(floors.vein_yield())
+        cfg["vein_yield"] = bool(floors.vein_yield(peek=True))
     except Exception:
         cfg["vein_yield"] = False
     return Belief(cfg, "settings + exp_autofire step", None)
