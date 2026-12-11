@@ -178,8 +178,9 @@ def workflow_beliefs(r):
     out = {}
     for name in WATCHED_WORKFLOWS:
         rt = wfs.get(name) or {}
-        # auto_prestige defaults to on in floors.deep_run(); the others to off
-        enabled = bool(rt.get("enabled", name == "auto_prestige"))
+        # A missing entry or enabled flag reads as off (never prestiges):
+        # missing means never (plan 2.2 item 4), like floors.prestige_runs().
+        enabled = rt.get("enabled", False) is True
         out[f"wf.{name}"] = r.memory(f"wf.{name}", enabled, "state.workflows")
     return out
 

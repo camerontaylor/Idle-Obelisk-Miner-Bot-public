@@ -231,8 +231,13 @@ def prestige_level_detect(img, gray=None, now=None):
     it is passive)"). In a floor mode with its own prestige level (happybot,
     pets) read the HUD level from the shared frame and feed the run tracker;
     a hit once the run's best level reaches that level, so auto_prestige runs
-    within seconds instead of up to two 60 s cycles later."""
-    from features import floors, run_tracker
+    within seconds instead of up to two 60 s cycles later.
+
+    A hit is only possible while the prestige interlock allows one (phase 0:
+    auto_prestige is on): a trigger must never start a prestige itself."""
+    from features import floors, prestige_gate, run_tracker
+    if not prestige_gate.prestige_allowed()[0]:
+        return None
     target = floors.mode_prestige_level()
     if not target or img is None:
         return None

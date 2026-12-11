@@ -6,6 +6,7 @@ Handles the full ADB lifecycle:
   3. If unreachable -> scan common emulator ports
   4. On runtime failure -> auto-reconnect before retrying
 """
+import os
 import subprocess
 import sys
 import time
@@ -162,7 +163,13 @@ def adb(*args, device: str = None, log_fn=None, binary: bool = False):
     If reconnect selects another emulator, a pinned caller must restart its
     entire transaction instead of continuing its pull/cleanup on that device.
     binary=True returns stdout as bytes (e.g. `exec-out screencap -p`).
+
+    OBELISK_NO_DEVICE=1 (tools/run_tests.sh) makes every call raise before a
+    subprocess starts: development hosts have no emulator, and a test that
+    reaches a real ADB call must fail instead of tapping.
     """
+    if str(os.environ.get("OBELISK_NO_DEVICE", "")).strip() == "1":
+        raise RuntimeError("OBELISK_NO_DEVICE is set")
     global _active_device
 
     def _retry_connection(error: str, attempt: int) -> bool:

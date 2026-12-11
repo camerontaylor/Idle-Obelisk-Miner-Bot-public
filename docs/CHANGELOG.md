@@ -12,6 +12,61 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Phase 0 of the redesign: prestige safety, journal inputs, setting logs
+
+- Problem: with `auto_prestige` off, the `prestige_level` watcher, a
+  `queue_run` trigger or the dashboard "Run now" could still run the
+  `prestige` workflow (inv. 5.7); the decisions journal lacked the inputs the
+  stage 3 replay needs; live setting changes reached only the dashboard
+  (inv. 5.16).
+- Change (plan phase 0, behaviour: bug fix only):
+  - `core/adb_helper.adb()` raises `RuntimeError("OBELISK_NO_DEVICE is set")`
+    when `OBELISK_NO_DEVICE=1`, before a subprocess starts;
+    `tools/run_tests.sh` exports the variable.
+  - New `features/prestige_gate.prestige_allowed()` (fail closed): allowed
+    only while the `auto_prestige` runtime entry exists and its `enabled` is
+    exactly `True`. Checked at the start of `_run_workflow` and
+    `_step_call_workflow` for the `prestige` slug (manual "Run now" included),
+    before either prestige tap in `_step_click_template`, in
+    `queue_run("auto_prestige")` and in
+    `detect_level.prestige_level_detect`. A refusal logs
+    `[PRESTIGE] refused: <why>` (or
+    `[WORKFLOWS] 'auto_prestige' trigger by <source> refused: <why>` for the
+    trigger) and nothing is tapped.
+  - A missing `auto_prestige` entry now reads as off (never prestiges) in
+    `floors.deep_run()` and `features/beliefs.workflow_beliefs`, as it
+    already did in `floors.prestige_runs()`. The live bot always has the
+    entry (`temp/workflow_auto.json`), so its behaviour does not change.
+  - `arbiter._finish` journals `actuated`, `forced`, `exp_gain_level`,
+    `exp_gate_open`, `world2`, `deepest_floor`, `parked_floor`,
+    `parked_is_climb_floor` and `settings` (`PRESTIGE_TRANSMUTER`,
+    `FLOOR_PRIORITY`, `STAR_CHASE_FROM_FLOOR`), read from memory the code
+    already keeps; `tools/arbiter_journal.py` prints them and its `--ready`
+    check counts the records that carry them.
+  - The settings patch API logs
+    `[SETTINGS] <key>: <old> -> <new> (dashboard)` and the workflow Auto
+    toggle logs `[WORKFLOWS] '<slug>' Auto <on|off> (dashboard)` in
+    `bot.log`.
+- Review follow-up (`4a6332c`): a `call_workflow` or `trigger_workflow`
+  step aimed at `prestige` (`auto_prestige` for the trigger) is refused by
+  the gate too, with tests that fail if the gate is removed, and a missing
+  `wf.auto_prestige` belief reads as off in the arbiter.
+- Commits: `d19289b`, `80ae1cb`, `3e5af0c`, `094c764`, `61b3a3a`, `705cb69`,
+  plus the gate follow-ups `f8f64ce`, `1b835de`, `4a6332c`.
+- Verified: `tests/test_prestige_safety.py` cases 1 to 7 plus a fail-closed
+  gate case; `test_workflow_engine`, `test_workflow_safety`, `test_triggers`,
+  `test_watchers`, `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
+  `test_settings_patch_api`, `test_prestige_hold` and `test_verified_taps`
+  pass with `OBELISK_NO_DEVICE=1` on triton. Two existing tests were updated
+  because they encoded the old default/behaviour:
+  `test_autoplay.test_prestige_level_watcher_hits_at_the_mode_level` now
+  enables `auto_prestige` (a hit is gated), and `test_arbiter_cutover.STALE`
+  now names its prestige run explicitly (a missing entry is a deep run).
+  Neither test was weakened.
+- Still unverified: live behaviour. No device was touched; the coordinator
+  watches `[PRESTIGE]`, the `prestige` workflow and the new journal fields
+  after the deploy.
+
 ### Bomb-Rotation: Infinity back in (above BOMB_EXCESS)
 
 - Owner ~21:30: "Add infinity bomb back to the bomb fire all rotation."

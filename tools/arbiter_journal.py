@@ -30,6 +30,16 @@ from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parent.parent / "temp" / "decisions.jsonl"
 
+# What the stage 3 replay reads from every record (design section 9, added in
+# phase 0).
+STAGE3_FIELDS = ("actuated", "forced", "exp_gain_level", "exp_gate_open", "world2",
+                 "deepest_floor", "parked_floor", "parked_is_climb_floor", "settings")
+
+
+def stage3_count(records):
+    """Records carrying every stage-3 field (the replay's data coverage)."""
+    return sum(1 for rec in records if all(k in rec for k in STAGE3_FIELDS))
+
 
 def kind_of(diff):
     """'autofire legacy=exp arbiter=mega' -> 'autofire'; 'drone state shows ...' -> 'drone state';
@@ -192,7 +202,9 @@ def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXP
     last = records[-1].get("time") if records else None
     in_journal = journal_events(records)
     in_log = log_events(logs, first, last) if records else dict.fromkeys(EVENTS, 0)
-    items = [(len(checks) >= min_checks, "checks", f"{len(checks)} exp_autofire checks (need >= {min_checks})")]
+    items = [(len(checks) >= min_checks, "checks",
+              f"{len(checks)} exp_autofire checks (need >= {min_checks}); "
+              f"{stage3_count(records)} carry the stage-3 fields")]
     for name in EVENTS:
         items.append((in_journal[name] + in_log[name] > 0, name,
                       f"journal {in_journal[name]}, log {in_log[name]}"))
@@ -203,7 +215,8 @@ def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXP
     for rec in checks:
         modes[rec.get("mode", "shadow")] = modes.get(rec.get("mode", "shadow"), 0) + 1
     return {"items": items, "ready": all(ok for ok, _, _ in items), "first": first, "last": last,
-            "records": len(records), "explained": explained, "unexplained": unexplained, "other": other,
+            "records": len(records), "stage3": stage3_count(records),
+            "explained": explained, "unexplained": unexplained, "other": other,
             "modes": modes, "logs": list(logs)}
 
 
@@ -213,6 +226,7 @@ def print_readiness(out):
     if out["modes"]:
         print("  modes: " + ", ".join(f"{k} {v}" for k, v in sorted(out["modes"].items())))
     print(f"  log files: {len(out['logs'])}")
+    print(f"  stage-3 fields: {out['stage3']}/{out['records']} records carry them")
     for ok, label, detail in out["items"]:
         print(f"[{'x' if ok else ' '}] {label}: {detail}")
     for why, n in sorted(out["explained"].items(), key=lambda kv: -kv[1]):
@@ -248,6 +262,11 @@ def main(argv=None):
             print(f"  e.g. {when} [{stage}] {diff}")
             for line in because:
                 print(f"       - {line}")
+    recs = list(read(args.paths))
+    print(f"\nstage-3 fields: {stage3_count(recs)}/{len(recs)} records carry them")
+    if recs:
+        last = recs[-1]
+        print("  last record: " + ", ".join(f"{k}={last.get(k)!r}" for k in STAGE3_FIELDS))
     return 0
 
 

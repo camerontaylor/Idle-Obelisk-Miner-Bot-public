@@ -347,6 +347,7 @@ def patch_settings(patch):
             merged.setdefault(section, {}).update(vals)
         merged = normalize_user_settings(merged)
         live, restart = [], []
+        changes = []        # (key, old, new) in bot.log, phase 0 (inv. 5.16)
         for section, vals in patch.items():
             for key in vals:
                 if key not in merged.get(section, {}):
@@ -361,11 +362,18 @@ def patch_settings(patch):
                     old = getattr(s, setting.name, None)
                     if not _same(old, new):
                         live.append({"key": key, "old": old, "new": new, "name": setting.name})
+                        changes.append((key, old, new))
                 elif not _same(before.get(section, {}).get(key), new):
                     restart.append(key)
+                    changes.append((key, before.get(section, {}).get(key), new))
         atomic_write_json(_settings_path(), merged)
         for change in live:
             setattr(s, change.pop("name"), change["new"])
+    if changes:
+        # bot.log, not only the dashboard (inv. 5.16): a run review can see when a mode changed.
+        from core.file_logger import bot_log
+        for key, old, new in changes:
+            bot_log(f"[SETTINGS] {key}: {old} -> {new} (dashboard)", "TXT")
     for change in live:
         _push_log(f"[CONFIG] {change['key']} {change['old']} -> {change['new']} (live, saved)")
     if restart:

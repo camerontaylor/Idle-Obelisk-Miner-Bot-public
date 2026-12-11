@@ -242,7 +242,7 @@ def decide(beliefs, intents, now):
     vein_farm = bool(farming and _v(beliefs, "target_veins", ""))
     delve = bp.delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
                           early, ex, ex_range)
-    deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", True)
+    deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", False)
     want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
                      resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
                      saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
@@ -459,6 +459,46 @@ def _kind(diff):
     return diff.split(" (", 1)[0]
 
 
+def _journal_state(stage, legacy, snap):
+    """The run inputs the stage 3 replay needs (design section 9), read from
+    the memory manage_autofire already keeps and from the settings. No screen
+    reads; anything unreadable is None."""
+    out = {"actuated": None, "forced": None, "exp_gain_level": None,
+           "exp_gate_open": None, "world2": None, "deepest_floor": None,
+           "parked_floor": None, "parked_is_climb_floor": None,
+           "settings": {"PRESTIGE_TRANSMUTER": None, "FLOOR_PRIORITY": None,
+                        "STAR_CHASE_FROM_FLOOR": None}}
+    try:
+        from features import floors
+        out["actuated"] = getattr(floors, "_applied", None)
+        if stage == "exp_autofire":
+            out["forced"] = (legacy or {}).get("forced")
+        parked = _v(snap, "parked_floor")
+        out["parked_floor"] = parked
+        if parked is not None:
+            out["parked_is_climb_floor"] = parked == floors.climb_floor()
+        floor = (legacy or {}).get("floor") if stage == "exp_autofire" else _v(snap, "floor")
+        out["exp_gate_open"] = bool(floors.exp_gate_open(floor))
+    except Exception:
+        pass
+    try:
+        from features import econ
+        out["exp_gain_level"] = econ.exp_gain_level()
+        deepest = econ.run_deepest()
+        out["deepest_floor"] = deepest
+        out["world2"] = deepest >= econ.WORLD2_FIRST_FLOOR
+    except Exception:
+        pass
+    try:
+        import config.settings as s
+        out["settings"] = {"PRESTIGE_TRANSMUTER": getattr(s, "PRESTIGE_TRANSMUTER", None),
+                           "FLOOR_PRIORITY": getattr(s, "FLOOR_PRIORITY", None),
+                           "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None)}
+    except Exception:
+        pass
+    return out
+
+
 def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log, mode="shadow"):
     """Journal the check, remember it for the dashboard, log a changed set of
     differences (repeats are counted in the journal, not logged). `mode`
@@ -474,6 +514,7 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
               "stage": stage, "mode": mode, "legacy_result": str(result), "evaluated": evaluated, "legacy": legacy,
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
               "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now)}
+    record.update(_journal_state(stage, legacy, snap))
     write_journal(record)
     with _lock:
         _latest = (record, snap)

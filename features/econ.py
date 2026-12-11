@@ -175,6 +175,13 @@ def deepest_floor():
     return _run_deepest
 
 
+def run_deepest():
+    """The deepest floor recorded for this run so far, read-only (the
+    decisions journal needs it without noting a new floor)."""
+    _ensure_loaded()
+    return _run_deepest
+
+
 def in_world2():
     return deepest_floor() >= WORLD2_FIRST_FLOOR
 

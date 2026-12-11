@@ -276,13 +276,16 @@ class RunTrackerTest(unittest.TestCase):
 
     def test_prestige_level_watcher_hits_at_the_mode_level(self):
         """Owner 2026-12-11: the passive level read on stream frames queues
-        auto_prestige once the mode's prestige level is reached (after min run)."""
+        auto_prestige once the mode's prestige level is reached (after min run).
+        Since phase 0 a hit also needs the prestige interlock (auto_prestige
+        on): the watcher must never start a prestige by itself."""
         from features import detect_level, floors
         snap = {"best_level": 137, "run_s": 700.0}
         with patch.object(detect_level, "parse_level", return_value=(137, "")), \
                 patch.object(run_tracker, "note_level") as noted, \
                 patch.object(run_tracker, "snapshot", side_effect=lambda: dict(snap)), \
-                patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True):
+                patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
+                patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": True}}, create=True):
             with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
                 self.assertIn("137", detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
                 noted.assert_called()
@@ -293,6 +296,18 @@ class RunTrackerTest(unittest.TestCase):
             snap["best_level"] = 200
             with patch.object(floors.s, "FLOOR_PRIORITY", "progression", create=True):
                 self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
+
+    def test_prestige_level_watcher_silent_while_auto_prestige_is_off(self):
+        """Phase 0 (inv. 5.7): off means no hit, even in happybot above the
+        mode's prestige level after the minimum run."""
+        from features import detect_level, floors
+        with patch.object(detect_level, "parse_level", return_value=(200, "")), \
+                patch.object(run_tracker, "note_level"), \
+                patch.object(run_tracker, "snapshot", return_value={"best_level": 200, "run_s": 900.0}), \
+                patch.object(floors.s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
+                patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
+                patch.object(floors.state, "workflows", {"auto_prestige": {"enabled": False}}, create=True):
+            self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
 
     def test_exp_slot_read_on_a_yellow_floor(self):
         """2026-12-11: the old Exp slot template scored 0.68 on a yellow floor (its left edge
