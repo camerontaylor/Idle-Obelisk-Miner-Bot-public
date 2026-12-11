@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### A target gives up its farm floor while the star buff runs (every mode)
+
+- Owner ~09:20: "Is target chasing taking priority over star tracking when buff
+  is on?" (yes: 09:09:55 buff start, the Jungle target held floor 62 until the
+  Veinmorpher's excess released it at 09:12:23) -> "Yes, apply fix as standard."
+- `floors.target_yield()`: "the star buff is on" (`star_buff_active`, any floor
+  mode) or "the Veinmorpher is in excess" (delve_stars). `targets.tick`
+  releases its hold for either; `manage_star_floor` also releases a held target
+  at once while the buff runs (the star_buff_start watcher queues the floor
+  manager, which no longer waits for the next target check). The target
+  re-arms on its next check after the buff.
+- Note: a released target no longer holds the prestige during the buff (the
+  prestige rule is "never" in the current deep run).
+- Tests: test_veinmorph (star buff yields in every mode; manage_star_floor
+  releases the target), test_targets, test_autoplay, test_buff_zone,
+  test_arbiter, test_econ, test_challenges, test_prestige_safety,
+  test_workflow_engine, test_watchers.
+
 ### Architecture plan: owner decisions on triggered workflows and the challenge preset
 
 - Owner 2026-12-12: `floor_manager` keeps triggering from the buff watchers,
