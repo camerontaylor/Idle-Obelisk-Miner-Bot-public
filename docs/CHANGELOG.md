@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Run 14:03 review; HAPPYBOT_EXP_EXCESS_FLOOR 18 (local); star park below floor 19
+
+- Run 14:03: 43 level-ups at 100+ in 11.7 min = 3.69 per minute (level 143,
+  floor 40). Exp from floor 23 at 4 min, on in 64% of the checks, stock
+  2030 -> 2110 and 1.9 min at the cap: charges wasted. Local setting
+  `HAPPYBOT_EXP_EXCESS_FLOOR` 22 -> 18 at 14:20 (live patch; backup in
+  ~/scratch/obs/).
+- Owner 14:18: "not star tracking despite buff present". The buff started at
+  ~14:15:50 on floor ~11; the climb parks only from `MIN_SIGN_FLOOR` 19 (a
+  constant), and the deploy restart at 14:17:49 cleared the floor memory.
+  The park on floor 19 followed at 14:19:07. Same at 14:04 (buff on floors
+  ~10-17, ended before 19).
+
 ### Pause ends by itself after 15 min (owner)
 
 - Run 12:46: the bot was paused 12:47-12:53, 12:53-13:54 and 13:55-14:02;
