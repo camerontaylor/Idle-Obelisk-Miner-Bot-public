@@ -160,6 +160,23 @@ def release(log=None, why=""):
     state.target_ore = False
 
 
+def yield_floor(log=None, why=""):
+    """Give up the farm floor but stay armed (coordinator 2026-12-12 on the
+    owner's star-buff / Veinmorpher yields): the target still holds back the
+    prestige (`_armed` and the saved `_armed` stay, workflows
+    `_saved_target_enabled`) until it is bought, released or its step is
+    disabled. The next tick without a yield takes the floor back."""
+    global _farm_floor
+    if getattr(state, "target_hold", "") and log:
+        log(f"[TARGET] floor given up ({why}); still armed, prestige held")
+    _farm_floor = None
+    _set_saved("_farm_floor", None)
+    state.target_hold = ""
+    state.target_floor = None
+    state.target_veins = ""
+    state.target_ore = False
+
+
 def armed_name():
     """The target that is armed now (this process or saved before a restart), or ""."""
     return _armed_saved() or getattr(state, "target_hold", "") or ""
@@ -586,9 +603,9 @@ def tick(screen, tap, sleep, log, cfg):
     if why:
         # Owner 2026-12-12: the star buff, and the Veinmorpher in excess in
         # delve_stars, go first (star floors); the target re-arms afterwards.
-        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-            release(log, f"{name}: {why} -> star floors first")
-        return f"yielding the floor ({why})"
+        if getattr(state, "target_hold", "") == name:
+            yield_floor(log, f"{name}: {why} -> star floors first")
+        return f"yielding the floor ({why}; still armed)"
     img = screen()
     if img is None:
         return "no screenshot"

@@ -1209,7 +1209,9 @@ def _saved_target_enabled() -> str:
     that target step is enabled. Covers the first minutes after a bot
     restart, before the target step has run once and set the hold again
     (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
-    10 min of Obsidian). Turning the target workflow off frees prestige."""
+    10 min of Obsidian). Also a target that gave up its floor to a star buff
+    or the Veinmorpher (targets.yield_floor) stays saved and keeps holding.
+    Turning the target workflow off, or disabling the step, frees prestige."""
     from features import targets
     name = targets._armed_saved()
     if not name:
@@ -1218,7 +1220,7 @@ def _saved_target_enabled() -> str:
         if not (state.workflows.get(slug) or {}).get("enabled"):
             continue
         for st in wfd.get("steps") or []:
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" and not st.get("_disabled") \
                     and str(st.get("name") or st.get("row_template") or "target") == name:
                 return name
     return ""
