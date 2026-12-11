@@ -67,6 +67,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   watches `[PRESTIGE]`, the `prestige` workflow and the new journal fields
   after the deploy.
 
+### Bomb-Rotation: Infinity back in (above BOMB_EXCESS)
+
+- Owner ~21:30: "Add infinity bomb back to the bomb fire all rotation."
+  `bomb_rotation_fire`: Infinity's Fire All now runs when its count is above
+  BOMB_EXCESS (`bomb_count_gt` value "excess", as Chain since 12-06), no
+  longer only with BOMB_EXCESS_CLEAR on. Fire All spends every charge.
+- Verified: definitions load; test_config_safety, test_workflow_engine,
+  test_registry, test_autoplay, test_drone_pause pass. Live: next rotation run.
+
 ### Local settings: DEEP_HOLD_FLOOR 65, MINE_HOLDS off (21:05)
 
 - DEEP_HOLD_FLOOR 0 -> 65 (owner: triple contract upgrade resources); live at

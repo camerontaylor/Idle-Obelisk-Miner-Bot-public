@@ -827,7 +827,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain above the excess count (settings BOMB_EXCESS), and Basic, Mega and Infinity above it only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Infinity above the excess count (settings BOMB_EXCESS), and Basic and Mega above it only with BOMB_EXCESS_CLEAR on; reopens the panel only when it was closed',
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': True,
         'inactive': False,
@@ -858,7 +858,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain when above the excess count (settings BOMB_EXCESS; owner 2026-12-06, after D20 since 2026-12-08), and Basic, Mega and Infinity above it only with BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain when above the excess count (settings BOMB_EXCESS; owner 2026-12-06, after D20 since 2026-12-08), Infinity likewise (owner 2026-12-11), and Basic and Mega above it only with BOMB_EXCESS_CLEAR on (owner 2026-12-03: less lock time, the next run takes the rest)',
         'yield_urgent': True,   # gives way to Grainbow between taps (owner 2026-12-05)
         'enabled_default': False,
         'inactive': True,
@@ -902,8 +902,8 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: only above the excess count (settings BOMB_EXCESS, BOMB_EXCESS_CLEAR)',
-             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity'}, 'steps': [
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'infinity: above the excess count (settings BOMB_EXCESS; owner 2026-12-11: back in the rotation like Chain, not gated by BOMB_EXCESS_CLEAR)',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'infinity', 'value': 'excess'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Infinity bomb', 'template': 'bomb_interface/infinity_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
                  {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
