@@ -33,3 +33,27 @@ def due(now=None):
         return None
     paused_min = (now - since) / 60.0
     return paused_min if paused_min >= limit else None
+
+
+def status(now=None):
+    """/api/state "pause" (owner 2026-12-12): when the pause began, how long it
+    lasts, and when the auto-resume ends it. Read only (due() starts an
+    untracked clock; this never writes). auto_resume_min 0 = auto-resume off;
+    a restart re-pauses and starts the clock again."""
+    now = time.time() if now is None else now
+    paused = bool(getattr(state, "automation_paused", False))
+    try:
+        limit = float(getattr(s, "AUTO_RESUME_PAUSE_MIN", 15) or 0)
+    except (TypeError, ValueError):
+        limit = 0.0
+    since = float(getattr(state, "automation_paused_since", 0.0) or 0.0) if paused else 0.0
+    at = since + limit * 60.0 if (paused and since and limit > 0) else None
+    return {
+        "paused": paused,
+        "since_ts": since or None,
+        "paused_s": int(now - since) if since else None,
+        "auto_resume_min": limit,
+        "auto_resume_at_ts": at,
+        "auto_resume_in_s": max(0, int(at - now)) if at else None,
+    }
+

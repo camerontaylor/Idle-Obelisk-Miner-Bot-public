@@ -28,6 +28,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_arbiter_cutover, test_veinmorph, test_econ, test_autoplay,
   test_targets, test_drone_pause, test_transmute_hold, test_challenges pass.
 
+## 2026-12-12
+
+### `/api/state` reports the pause and its auto-resume
+
+- Owner: expose the pause state in the API. `/api/state` keeps
+  `automation_paused` and adds `pause`: `paused`, `since_ts`, `paused_s`,
+  `auto_resume_min` (`AUTO_RESUME_PAUSE_MIN`, 0 = off), `auto_resume_at_ts`
+  and `auto_resume_in_s` (`features/auto_resume.status`, read only; a bot
+  restart re-pauses and starts the clock again).
+- Verified: tests/test_auto_resume.py (status values, auto-resume off, never
+  writes, carried by `build_state_dict`), test_game_state,
+  test_floor_priority_api, test_incidents_api, test_settings_patch_api,
+  test_autoplay.
+
 ## 2026-12-11
 
 ### Freebies: scrolls only in the left margin (a scroll opened a real-money purchase)

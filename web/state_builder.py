@@ -15,6 +15,15 @@ def _get_gem_statistics():
         return {}
 
 
+def _pause_status(now):
+    """features.auto_resume.status(); a failure must never break /api/state."""
+    try:
+        from features import auto_resume
+        return auto_resume.status(now)
+    except Exception:
+        return None
+
+
 def build_state_dict():
     """Build state dict for the web UI."""
     try:
@@ -129,6 +138,7 @@ def build_state_dict():
                 "last_error": getattr(state, 'detect_floor_last_error', ""),
             },
             "automation_paused": bool(getattr(state, 'automation_paused', False)),
+            "pause": _pause_status(now),
             "action_lock": {
                 "locked": bool(getattr(state, 'ingame_action_lock', None) and state.ingame_action_lock.locked()),
             },

@@ -278,7 +278,7 @@ only; it does not act.
 | Mechanism | Code | Rule |
 |---|---|---|
 | Pause after current | `state.automation_paused` (`bot_app.py:134-143`) | read by the scheduler (`workflows._automation_paused` :2899), floor_auto, mine holds, the Stars worker, action_hold, stuck guard; the floor guard is idle |
-| Auto resume | `features/auto_resume.py` | AUTO_RESUME_PAUSE_MIN 15 (owner 12-11) |
+| Auto resume | `features/auto_resume.py` (state in `/api/state` `pause`, 12-12) | AUTO_RESUME_PAUSE_MIN 15 (owner 12-11) |
 | Action lock | `state.ingame_action_lock`; `features/action_hold.py` reserves it for Grainbow | workflows are non-blocking; `yield_urgent` lets rotations give way |
 | Guessed floor | `detect_floor.known_floor` (:517) | the owner rule "only safer actions on a guess" (rows 1, 10; arbiter exit) |
 | Floor unknown | `floor_confirm` | Floor Select after 60 s stale |
