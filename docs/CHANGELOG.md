@@ -14,6 +14,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Whale skin bought; auto-fire switch diagnostics
 
+- Diagnosed 11:06-11:09 (run 10:59): every switch to Exp showed Stop 1.0 but
+  the Exp slot template only 0.68 (Veinmorpher 0.66; threshold 0.7): the
+  template's left edge holds the background it was cut on, and the floor was
+  yellow. Added the icon-interior variant `autofire_slot_exp_icon_tpl.png`
+  (1.00 on the live frame, <= 0.65 on the other slot templates; `slot_bomb`
+  takes the best variant); fixture `tests/data/bombs/autofire_slot_exp_yellow_floor.png`.
+  Runs 10:47 and 10:59: 3.36 and 3.27 level-ups per minute.
+
 - Owner ("Whale skin soon"): bought Meltdown Moby (Whale skin, 1600 gems;
   lootbug gem cost -2) at 11:00, gems 1977 -> 377 (bot paused for the menu
   visit).

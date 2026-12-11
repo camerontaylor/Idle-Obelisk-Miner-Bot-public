@@ -98,6 +98,11 @@ AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
                                                           # cut with auto-fire on (icon dimmed when off);
                                                           # veinmorph: from the live slot frame of 2026-12-06
                                                           # 23:56 (1.00; other bombs' templates <= 0.46 on it)
+# 2026-12-11: the Exp template's left edge holds the background it was cut on;
+# on a yellow floor it scored 0.68 (switches "not confirmed" for minutes). The
+# icon interior (live frame temp/autofire_unconfirmed_exp.png, 1.00; <= 0.65 on
+# the other slot templates, Megabomb highest) is a second variant.
+AF_SLOT_VARIANTS = {"exp": ("workflows/bomb_interface/autofire_slot_exp_icon_tpl.png",)}
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
             "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131),
             "veinmorph": (591, 1131)}                     # unlocked 2026-12-06: row 1, right of Founders
@@ -476,7 +481,7 @@ def slot_bomb(gray):
     the Megabomb, so a single template above the threshold is not proof)."""
     best, score = None, AF_SLOT_THR
     for name, tpl in AF_SLOT.items():
-        sc = _found(gray, tpl, AF_SLOT_ROI, 0.0)["score"]
+        sc = max(_found(gray, v, AF_SLOT_ROI, 0.0)["score"] for v in (tpl,) + AF_SLOT_VARIANTS.get(name, ()))
         if sc >= score:
             best, score = name, sc
     return best

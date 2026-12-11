@@ -282,6 +282,13 @@ class RunTrackerTest(unittest.TestCase):
             with patch.object(floors.s, "FLOOR_PRIORITY", "progression", create=True):
                 self.assertIsNone(detect_level.prestige_level_detect(np.zeros((1600, 900), np.uint8)))
 
+    def test_exp_slot_read_on_a_yellow_floor(self):
+        """2026-12-11: the old Exp slot template scored 0.68 on a yellow floor (its left edge
+        holds the background it was cut on); the icon-interior variant reads it."""
+        from features import floors
+        img = cv2.imread(str(Path(__file__).parent / "data" / "bombs" / "autofire_slot_exp_yellow_floor.png"))
+        self.assertEqual(floors.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "exp")
+
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
         start = run_tracker._run["run_start_ts"]
