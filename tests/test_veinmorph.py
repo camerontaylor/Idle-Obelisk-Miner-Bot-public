@@ -1,6 +1,7 @@
 """Veinmorpher Bomb on auto-fire while it qualifies (owner 2026-12-06):
 features/bomb_policy.veinmorph, the arbiter and legacy rules, the panel read."""
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -273,7 +274,7 @@ class DelveStarsPriorityTest(unittest.TestCase):
         import config.app_state as state
         state.target_hold, state.target_floor = "Unlock Jungle Zone Veins", 62
         logs = []
-        with mock.patch.object(floors, "vein_yield", return_value=True), \
+        with mock.patch.object(floors, "target_yield", return_value="the Veinmorpher is in excess"), \
                 mock.patch.object(targets, "bought", return_value=0), \
                 mock.patch.object(targets, "_armed_saved", return_value="Unlock Jungle Zone Veins"), \
                 mock.patch.object(targets, "_set_armed_saved"), \
@@ -283,6 +284,31 @@ class DelveStarsPriorityTest(unittest.TestCase):
         self.assertIn("Veinmorpher", res)
         self.assertEqual((state.target_hold, state.target_floor), ("", None))
         self.assertTrue(any("star floors first" in m for m in logs))
+
+    def test_star_buff_yields_in_every_mode(self):
+        import config.app_state as state
+        from features import targets
+        saved = getattr(state, "star_buff_seen_ts", 0.0)
+        try:
+            state.star_buff_seen_ts = time.time()
+            for mode in ("contracts", "delve_stars", "happybot"):
+                with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
+                    self.assertEqual(floors.target_yield(), "the star buff is on")
+            state.star_buff_seen_ts = 0.0
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
+                self.assertEqual(floors.target_yield(), "")
+            # manage_star_floor releases a held target while the buff runs
+            state.star_buff_seen_ts = time.time()
+            state.target_hold, state.target_floor = "T", 62
+            logs = []
+            with mock.patch.object(targets, "_armed_saved", return_value="T"), \
+                    mock.patch.object(targets, "_set_armed_saved"), mock.patch.object(targets, "_set_saved"):
+                floors.manage_star_floor(lambda: None, None, None, logs.append, mode="buff_only")
+            self.assertEqual((state.target_hold, state.target_floor), ("", None))
+            self.assertTrue(any("star buff is on" in m for m in logs))
+        finally:
+            state.star_buff_seen_ts = saved
+            state.target_hold, state.target_floor = "", None
 
     def test_follows_delve_on(self):
         from features import workflows

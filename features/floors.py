@@ -297,6 +297,18 @@ def vein_yield():
     return policy.current().floor_mode == "delve_stars" and _vein_excess()
 
 
+def target_yield():
+    """Why a targeted upgrade gives up its farm floor now, or "": the star
+    buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
+    before target farming while the buff is on, every floor mode), or the
+    Veinmorpher is in excess in "delve_stars" (vein_yield)."""
+    if star_buff_active():
+        return "the star buff is on"
+    if vein_yield():
+        return "the Veinmorpher is in excess"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
@@ -2075,6 +2087,10 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _parked_final = False
             log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
         return "leveling mode: no star floor"
+    if getattr(state, "target_hold", "") and star_buff_active():
+        # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
+        from features import targets
+        targets.release(log, f"{state.target_hold}: the star buff is on -> star floors first")
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):
