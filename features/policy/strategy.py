@@ -107,6 +107,25 @@ def _int_setting(key, default=0):
         return default
 
 
+def _level_setting(key):
+    """(value, error) for a prestige level setting. A missing key or an
+    empty value reads 0, as the old `int(getattr(s, KEY, 0) or 0)` did. A
+    present value that does not parse gives (0, key); `_prestige_fields`
+    then makes the rule never instead of prestiging by XP, while the rest of
+    the record keeps today's values (review 2026-12-11). A valid 0 still
+    means the XP rule and a positive value the level rule. Negative values
+    are kept as the old code kept them."""
+    if not hasattr(s, key):
+        return 0, None
+    raw = getattr(s, key)
+    if raw is None or raw == "":
+        return 0, None
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return 0, key
+
+
 def _bool_setting(key, default=False):
     try:
         return bool(getattr(s, key, default))
@@ -141,20 +160,27 @@ def _prestige_fields(workflows, mode):
     floors.mode_prestige_level and are independent of `rule`, so the check
     can read its own levels even while the rule is never. `mode_level` is only
     the floor mode's level (floors.mode_prestige_level)."""
-    mode_level = 0
+    target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL")
+    latest, bad_latest = _level_setting("PRESTIGE_MAX_LEVEL")
+    mode_level, bad_mode = 0, None
     source = "PRESTIGE_TARGET_LEVEL"
     if mode == "happybot":
-        mode_level, source = _int_setting("HAPPYBOT_PRESTIGE_LEVEL", 0), \
-            "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
+        mode_level, bad_mode = _level_setting("HAPPYBOT_PRESTIGE_LEVEL")
+        source = "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
     elif mode == "pets":
-        mode_level, source = _int_setting("PETS_PRESTIGE_LEVEL", 0), \
-            "PETS_PRESTIGE_LEVEL, floor mode pets"
+        mode_level, bad_mode = _level_setting("PETS_PRESTIGE_LEVEL")
+        source = "PETS_PRESTIGE_LEVEL, floor mode pets"
     if mode_level:
         at, latest = mode_level, 0
     else:
-        at = _int_setting("PRESTIGE_TARGET_LEVEL", 0)
-        latest = _int_setting("PRESTIGE_MAX_LEVEL", 0)
-        source = "PRESTIGE_TARGET_LEVEL"
+        # The old check fell back to the PRESTIGE_* levels and source when the
+        # floor mode's own level was 0 (and in every other mode).
+        at, source = target, "PRESTIGE_TARGET_LEVEL"
+    bad = bad_target or bad_latest or bad_mode
+    if bad:
+        # A present but unparseable level made the old check raise, so no
+        # prestige happened. Keep that: never prestige and say why.
+        return "never", at, latest, f"invalid {bad}", mode_level
     if not _workflow_enabled(workflows, "auto_prestige"):
         return "never", at, latest, source, mode_level
     if at:
@@ -164,7 +190,13 @@ def _prestige_fields(workflows, mode):
 
 def _buy_fields(workflows, mode):
     pets = mode in ("pets", "happybot")
-    contracts = _str_setting("CONTRACT_PLAN", "prestige") or "prestige"
+    # The old contract-plan condition compared str(CONTRACT_PLAN) as it is
+    # (features/workflows.py, _cond_contract_plan): no strip or lowercase, so
+    # phase 2 inherits the same case-sensitive semantics.
+    try:
+        contracts = str(getattr(s, "CONTRACT_PLAN", "prestige"))
+    except Exception:
+        contracts = "prestige"
     if not _workflow_enabled(workflows, "contracts_buy"):
         contracts = "off"
     return Buy(upgrades=_bool_setting("CRAFT_BUY_UPGRADES", True),

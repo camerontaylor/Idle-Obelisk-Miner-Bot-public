@@ -16,7 +16,7 @@ from unittest import mock
 
 import config.app_state as state
 import config.settings as s
-from features import arbiter, beliefs, floors
+from features import arbiter, beliefs, floors, prestige_gate
 from features.policy import strategy as policy
 
 FLOOR_MODES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
@@ -172,6 +172,119 @@ class ParityGridTest(unittest.TestCase):
         self.assertEqual(floors.active_priority(),
                          "progression" if mode in ("pets", "happybot") else
                          "contracts" if mode == "veinmorph" else mode)
+
+
+class ReviewFollowupTest(unittest.TestCase):
+    """The cases the 2026-12-11 review asked for, each in its own method so
+    the parity grid above stays untouched."""
+
+    KEYS = ("FLOOR_PRIORITY", "CRAFT_BUY_UPGRADES", "CONTRACT_PLAN", "BUY_ALL_PASSES",
+            "SELL_SURPLUS", "PRESTIGE_TRANSMUTER", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
+            "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL")
+
+    def setUp(self):
+        self._saved = {k: getattr(s, k, None) for k in self.KEYS}
+        self._saved_workflows = state.workflows
+        self.addCleanup(self.restore)
+        log = mock.patch.object(policy, "_log_change", lambda record: None)
+        log.start()
+        self.addCleanup(log.stop)
+
+    def restore(self):
+        for key, value in self._saved.items():
+            setattr(s, key, value)
+        state.workflows = self._saved_workflows
+        policy._last_record = None
+
+    def apply(self, mode="contracts", auto=True, target=0, top=185, pets=163, happybot=137,
+              contracts="deep", contracts_buy=True):
+        s.FLOOR_PRIORITY = mode
+        s.CRAFT_BUY_UPGRADES = True
+        s.CONTRACT_PLAN = contracts
+        s.PRESTIGE_TARGET_LEVEL = target
+        s.PRESTIGE_MAX_LEVEL = top
+        s.PETS_PRESTIGE_LEVEL = pets
+        s.HAPPYBOT_PRESTIGE_LEVEL = happybot
+        workflows_now = {"contracts_buy": {"enabled": contracts_buy}}
+        if auto is not None:
+            workflows_now["auto_prestige"] = {"enabled": auto}
+        state.workflows = workflows_now
+
+    def test_invalid_prestige_target_gives_never_but_keeps_the_other_fields(self):
+        self.apply(target="abc")
+        record = policy.current()
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.prestige.source, "invalid PRESTIGE_TARGET_LEVEL")
+        self.assertEqual((record.prestige.at_level, record.prestige.latest_level), (0, 185))
+        self.assertEqual(record.name, "deep")
+        self.assertEqual(record.floor_mode, "contracts")
+        self.assertEqual(record.buy.contracts, "deep")
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+        # A valid 0 still means the XP rule and a positive value the level rule.
+        s.PRESTIGE_TARGET_LEVEL = 0
+        self.assertEqual(policy.current().prestige.rule, "xp")
+        s.PRESTIGE_TARGET_LEVEL = 150
+        self.assertEqual(policy.current().prestige.rule, "level")
+        # An invalid max level is the same fail-closed edge.
+        self.apply(target=0, top="abc")
+        record = policy.current()
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.prestige.source, "invalid PRESTIGE_MAX_LEVEL")
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+
+    def test_invalid_happybot_level_gives_never(self):
+        self.apply(mode="happybot", happybot="abc")
+        record = policy.current()
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.prestige.source, "invalid HAPPYBOT_PRESTIGE_LEVEL")
+        self.assertEqual(record.prestige.mode_level, 0)
+        self.assertEqual(record.floor_mode, "happybot")
+        self.assertTrue(record.buy.buy_all_unlimited)
+        self.assertEqual(record.bombs.exp.rule, "tiers_happybot")
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+
+    def test_unknown_rule_strings_are_refused(self):
+        for rule in ("banana", "LEVEL", "Level", "xp "):
+            with mock.patch.object(policy, "current",
+                                   return_value=policy.Strategy(prestige=policy.Prestige(rule=rule))):
+                allowed, why = prestige_gate.prestige_allowed()
+            self.assertFalse(allowed, rule)
+            self.assertIn(rule, why)
+        for rule, want in (("never", False), ("banana", False), ("level", True), ("xp", True)):
+            modes = arbiter._strategy_modes(
+                {"strategy": beliefs.Belief({"prestige": {"rule": rule}}, "test")})
+            self.assertEqual(modes["prestige_on"], want, rule)
+
+    def test_enabled_must_be_exactly_true(self):
+        self.apply(auto=None)
+        state.workflows = {"auto_prestige": {"enabled": 1}}
+        record = policy.current()
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.name, "deep")
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+        state.workflows = {"auto_prestige": {"enabled": True}}
+        self.assertEqual(policy.current().prestige.rule, "xp")
+
+    def test_contract_plan_is_read_exactly(self):
+        self.apply(contracts=" DEEP ")
+        self.assertEqual(policy.current().buy.contracts, " DEEP ")
+        self.apply(contracts="DEEP")
+        self.assertEqual(policy.current().buy.contracts, "DEEP")
+        self.apply(contracts="deep", contracts_buy=False)
+        self.assertEqual(policy.current().buy.contracts, "off")
+
+    def test_prestige_level_grid_matches_the_old_logic(self):
+        for mode, target, top, pets_level, happybot_level in itertools.product(
+                FLOOR_MODES, (0, 120), (0, 185, 200), (0, 163), (0, 137)):
+            with self.subTest(mode=mode, target=target, top=top,
+                              pets=pets_level, happybot=happybot_level):
+                self.apply(mode=mode, target=target, top=top, pets=pets_level, happybot=happybot_level)
+                record = policy.current()
+                at, latest, source = old_prestige_fields()
+                self.assertEqual((record.prestige.rule, record.prestige.at_level,
+                                  record.prestige.latest_level, record.prestige.source),
+                                 ("level" if at else "xp", at, latest, source))
+                self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
 
 
 class RecordShapeTest(unittest.TestCase):

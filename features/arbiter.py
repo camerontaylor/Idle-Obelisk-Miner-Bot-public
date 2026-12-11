@@ -149,7 +149,7 @@ def _strategy_modes(beliefs):
         activities = set(record.get("activities") or [])
         exp = (record.get("bombs") or {}).get("exp") or {}
         chain = record.get("chain") or {}
-        return {"prestige": rule, "prestige_on": rule != "never",
+        return {"prestige": rule, "prestige_on": rule in ("level", "xp"),
                 "rainbow": "rainbow" in activities, "delve": "delve" in activities,
                 "exp_first": bool(exp.get("first")), "chain_always": bool(chain.get("always_running"))}
     auto = bool(_v(beliefs, "wf.auto_prestige", False))
