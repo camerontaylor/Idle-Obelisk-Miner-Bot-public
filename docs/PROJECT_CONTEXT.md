@@ -1101,6 +1101,10 @@ setting.
   `DEEP_HOLD_FLOOR` since the owner turned the floor 65 hold off on
   2026-12-12); a malformed strategy's `bombs`/`exp` reads as empty and a
   non-numeric parked floor skips only that claim, so the table still answers.
+  `config_belief` also carries `vein_yield` (`floors.vein_yield()`,
+  `delve_stars` only): while it is set, a target has released its farm floor
+  for an excess Veinmorpher, so the claims skip `target_farm` and the vein
+  spend fires (saturn `305fa2a`).
 - **`features/policy/autofire.py`**: eligibility per bomb (Exp start floor
   and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
   and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one

@@ -96,6 +96,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   derives its own list from it. The table needed no new branch: it follows
   the `delve` activity that `delve_stars` resolves to (and a star floor
   otherwise), never the mode name; a test pins both resolutions.
+- Merged `saturn-autoplay` `305fa2a` on top: in `delve_stars` a target
+  releases its farm floor while the Veinmorpher is in excess
+  (`floors.vein_yield()`). `config_belief` carries `vein_yield` and the
+  activity claims skip `target_farm` on that tick, so the vein-spend row
+  fires; a test pins both states. The table still never branches on the mode
+  name.
 - Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
   and the owner's difference review; the cutover that actuates the table is
   phase 3c.

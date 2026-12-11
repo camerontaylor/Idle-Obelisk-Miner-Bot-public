@@ -232,6 +232,13 @@ def config_belief(step=None):
         cfg["climb_floor"] = int(floors.climb_floor())
     except Exception:
         cfg["deep_hold_floor"], cfg["climb_floor"] = 0, 0
+    try:   # owner 2026-12-12: in delve_stars a target yields its farm floor
+        # while the Veinmorpher is in excess (features/targets.release), so the
+        # claims must not keep target farming first on that tick.
+        from features import floors
+        cfg["vein_yield"] = bool(floors.vein_yield())
+    except Exception:
+        cfg["vein_yield"] = False
     return Belief(cfg, "settings + exp_autofire step", None)
 
 

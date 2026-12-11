@@ -156,6 +156,17 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.activity, "delve")
         self.assertIn("delve", f.claims)
 
+    def test_a_target_yields_the_floor_to_an_excess_veinmorpher(self):
+        """Owner 2026-12-12 (delve_stars): floors.vein_yield releases the farm
+        floor, so the target no longer claims it and the vein spend fires."""
+        b = make(floor=18, applied="off", veinmorph=1200, plenty=300, transmuter=400)
+        b["target_floor"] = belief(18)
+        self.assertEqual(facts.build(b, deep(), now=NOW).activity, "target_farm")
+        b["cfg"] = belief({**CFG, "vein_yield": True})
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.activity, "vein_spend")
+        self.assertNotIn("target_farm", f.claims)
+
     def test_stock_levels_are_seeded_from_the_firing_bomb(self):
         f = facts.build(make(plenty=960, applied="plenty"), deep(), now=NOW)
         self.assertEqual(f.level("plenty"), facts.EXCESS)     # hysteresis
@@ -204,9 +215,11 @@ class RobustnessTest(unittest.TestCase):
         self.assertEqual(facts.build(b, deep(), now=NOW).activity, "hold")
         with mock.patch.object(s, "DEEP_HOLD_FLOOR", 0), \
                 mock.patch.object(ps, "current", return_value=deep()), \
-                mock.patch.object(econ, "exp_gain_ready", return_value=True):
+                mock.patch.object(econ, "exp_gain_ready", return_value=True), \
+                mock.patch("features.floors.vein_yield", return_value=True):
             cfg = bs.config_belief().value
         self.assertEqual(cfg["deep_hold_floor"], 0)
+        self.assertTrue(cfg["vein_yield"])
         b = make(floor=65, applied="off", cfg=cfg)
         b["star_floor_active"] = belief(True)
         b["parked_final"] = belief(True)

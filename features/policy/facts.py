@@ -268,7 +268,10 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     out = []
     if forced:
         out.append("prestige")
-    if _v(beliefs, "target_floor"):
+    if _v(beliefs, "target_floor") and not cfg.get("vein_yield"):
+        # delve_stars + Veinmorpher in excess: a target yields its floor
+        # (owner 2026-12-12, features/floors.vein_yield), so the vein spend
+        # claim below fires on that tick.
         out.append("target_farm")
     if hunted is True:
         out.append("rainbow")

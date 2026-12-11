@@ -1551,6 +1551,11 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   Pitfall: `tests/test_veinmorph.py` imports `test_arbiter` by module name
   and fails only when run as `tools/run_tests.sh tests.test_veinmorph`;
   `discover -s tests` (the full suite) is fine.
+  `saturn-autoplay` `305fa2a` (merged next) adds `floors.vein_yield()`: in
+  `delve_stars` a target releases its farm floor while the Veinmorpher is in
+  excess. `config_belief` carries `vein_yield` and `_claims` skips
+  `target_farm` then, so `vein_spend` claims the tick; this is the one place
+  the floor mode reaches the claims, through a fact, not a mode-name branch.
   Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the

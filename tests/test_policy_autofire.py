@@ -366,6 +366,15 @@ class FloorModeTest(unittest.TestCase):
         b = make(floor=30, applied="off", plenty=1000, transmuter=1000)
         self.assertEqual(run(b, delve_stars())[0], "transmuter")  # the value rows
 
+    def test_delve_stars_a_target_yields_the_floor_to_an_excess_veinmorpher(self):
+        """floors.vein_yield (saturn 305fa2a): the target releases its farm
+        floor, so target farming no longer claims it and the vein spend fires."""
+        b = make(floor=18, applied="off", plenty=300, transmuter=400, veinmorph=1200)
+        b["target_floor"] = belief(18)
+        self.assertEqual(run(b, delve_stars())[0], "transmuter")   # target farming
+        b["cfg"] = belief({**CFG, "vein_yield": True})
+        self.assertEqual(run(b, delve_stars())[0], "veinmorph")    # the vein spend
+
 
 if __name__ == "__main__":
     unittest.main()
