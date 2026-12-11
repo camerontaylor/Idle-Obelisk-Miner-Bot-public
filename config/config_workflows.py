@@ -794,9 +794,12 @@ WORKFLOWS = {
             # Valley veins 79275/385e3, two bars 2.85e9 each (icons yellow-blue cone, coconut
             # shell = Macawrock + Cocore, the zone's first two ores by the unlock pattern;
             # floors 61-62). Bars first, then the Valley veins on floor 60 (Veinmorpher).
+            # 21:05: switched off for now (owner: "Floor 65 first", DEEP_HOLD_FLOOR 65 for the
+            # triple contract upgrade); turn back on after that.
             {'type': 'target_upgrade', 'name': 'Unlock Jungle Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jungle_veins_tpl', 'veins': 'Valley',
-             'costs': '-,Macawrock,Cocore', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+             'costs': '-,Macawrock,Cocore', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300,
+             '_disabled': True},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,

@@ -925,6 +925,17 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
+def deep_hold_floor():
+    """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
+    of W2 ... the resources for the 20 levels of triple contract upgrade. That
+    means floor 65"): in runs without prestige the miner holds this floor
+    instead of delving or climbing. 0 / None = off."""
+    try:
+        return int(getattr(s, "DEEP_HOLD_FLOOR", 0) or 0) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def chain_floor():
     """settings CHAIN_RUN_FLOOR (owner 2026-12-11: Chain from floor 55 down);
     0 = BOMB_DESTRUCT_FLOOR, as before."""
@@ -1059,6 +1070,8 @@ def star_park_bomb(want, parked, farming):
     # parked; only a star floor away from the climb / hold floor counts.
     if not parked or farming or _parked_floor is None or _parked_floor == climb_floor():
         return want
+    if _parked_final and _parked_floor == deep_hold_floor() and not prestige_runs():
+        return want     # the deep hold floor is not a star floor (owner 2026-12-11: no Veinmorpher there)
     if not prestige_runs():
         # Owner 2026-12-11 (architecture review (h), "Confirm"): on a deep-run
         # star floor the deep order holds - the most valuable stock in excess
@@ -1706,7 +1719,8 @@ def _hold_floor(screen, tap, sleep, log, target):
     sleep(1.5)
     _parked_floor = target
     _note_move(target)
-    log(f"[FLOORS] prestige run: holding the climb floor {target} until the prestige"
+    log((f"[FLOORS] prestige run: holding the climb floor {target} until the prestige" if prestige_runs()
+         else f"[FLOORS] holding floor {target} (DEEP_HOLD_FLOOR)")
         + (f" (was on {here})" if here is not None else ""))
     return f"moved to floor {target}", target
 
@@ -2035,6 +2049,17 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _tele_misses = 0
         return result
     buff = star_buff(gray)
+    hold_to = deep_hold_floor()
+    if hold_to and not prestige_runs() and not buff and not buff_parked():
+        # Owner 2026-12-11: hold DEEP_HOLD_FLOOR (no delving, no climb); a star
+        # buff park or the "veinmorph" star follow (mode "always") leaves it and
+        # comes back here when it ends.
+        _buff_misses = 0
+        result, target = _hold_floor(screen, tap, sleep, log, hold_to)
+        if target is not None:
+            state.star_floor_active = True
+            _parked_final = True
+        return result
     if _parked_final:
         # The follow ended while parked (floor priority "veinmorph" flipped to
         # contracts when the Veinmorpher left excess, 2026-12-11 18:55: the

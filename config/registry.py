@@ -344,6 +344,11 @@ SETTINGS = (
             hint='the Chain bomb runs from this floor down (paused above it, except while Grainbow hunts); '
                  '0 (default): from BOMB_DESTRUCT_FLOOR',
             min=0, max=1000),
+    Setting("DEEP_HOLD_FLOOR", "floors", 0, "int",
+            hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
+                 'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
+                 'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
+            min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -388,7 +393,7 @@ LIVE_KEYS = frozenset({
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
-    "MINE_HOLDS_BOMB_MIN", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
+    "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE",
 })
 
