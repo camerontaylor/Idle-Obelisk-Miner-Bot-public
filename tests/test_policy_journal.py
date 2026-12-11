@@ -58,6 +58,15 @@ class JournalTest(unittest.TestCase):
         # The table is shadow: the arbiter's own choice is untouched.
         self.assertIn(d.autofire, ("exp", "early", "plenty", "transmuter", "off"))
 
+    def test_a_claim_error_is_journaled_not_raised(self):
+        snap = make()
+        with mock.patch.object(arbiter.claims_policy, "params_from",
+                               side_effect=ValueError("bad claim")):
+            d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        self.assertIsNone(d.claim)
+        self.assertEqual(d.claims, ())
+        self.assertIn("ValueError", d.claim_error)
+
     def test_the_table_error_is_journaled_not_raised(self):
         snap = make()
         malformed = deep().as_dict()
@@ -81,6 +90,12 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["table"], d.table)
         self.assertEqual(lines[0]["table_because"], d.table_because)
+        self.assertIn("claim", lines[0])
+        self.assertEqual(lines[0]["claim"]["activity"], "climb")
+        self.assertEqual(lines[0]["claims"], ["climb"])
+        self.assertIsNone(lines[0]["claim_error"])
+        self.assertIn("legacy_owner", lines[0])
+        self.assertIn("target_prestige_hold", lines[0])
         self.assertIn("settings", lines[0])
         self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
         self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])

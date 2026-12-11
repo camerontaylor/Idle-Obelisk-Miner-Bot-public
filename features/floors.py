@@ -374,6 +374,8 @@ def excess():
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_prefer = None    # the floor preference of the last star-floor pick
+_sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
+_sign_floors_ts = 0.0  # when that read happened
 _tele_misses = 0
 SIGN_RECHECK_S = 600.0
 
@@ -382,6 +384,7 @@ def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
     global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
+    global _sign_floors, _sign_floors_ts
     _applied = None
     _buff_parked = False
     _max_floor = None
@@ -393,6 +396,8 @@ def reset_after_prestige():
     _sign_checked_floor = None
     _parked_floor = None
     _sign_looked = 0.0
+    _sign_floors = ()
+    _sign_floors_ts = 0.0
     _tele_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
@@ -1842,7 +1847,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     """Open the floor panel, read the sign floors on the World 1 tab (and the
     World 2 tab once a World 2 floor was reached), tap the deepest sign floor
     >= min_floor (inside `prefer` first). Returns (result, target or None)."""
-    global _parked_floor, _sign_looked
+    global _parked_floor, _sign_looked, _sign_floors, _sign_floors_ts
     _sign_looked = time.time()
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
@@ -1858,6 +1863,10 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     if _max_floor is None or _max_floor > WORLD1_LAST:
         floors = floors + _world2_signs(screen, tap, sleep)
         tab = 2
+    # The shadow activities read the star floors from the beliefs; this is a
+    # record of the panel look, not a decision input for the live code.
+    _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
+    _sign_floors_ts = time.time()
     cap = star_max_floor()
     usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
     if not usable:

@@ -187,7 +187,9 @@ class StoreActionsTest(StoreTestCase):
         save_strategy_section(self.root, {"active": "farm", "overrides": {}})
         record = strategy.current()
         self.assertEqual((record.name, record.floor_mode), ("farm", "stars"))
-        self.assertEqual(record.activities, frozenset({"target_farm", "rainbow", "delve"}))
+        self.assertEqual(record.activities,
+                         frozenset({"target_farm", "rainbow", "delve",
+                                    "star_park", "star_follow", "vein_spend"}))
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.prestige.rule, "never")
 

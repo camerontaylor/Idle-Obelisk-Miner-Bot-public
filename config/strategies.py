@@ -41,6 +41,28 @@ import math
 # to the game cannot be silently mapped to "contracts" here.
 FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
                       "veinmorph", "pets", "happybot", "delve_stars")
+# The transitional floor modes as the activities they stand for (phase 4a,
+# plan section 7). While `floor_mode` exists it is still what the live floor
+# code reads; the record derives these four activity fields from it, and a
+# migration or a saved floor_mode override persists them as the matching
+# activity overrides (features/policy/strategy.py). `hold` is off in the
+# never-prestige modes until DEEP_HOLD_FLOOR is set again (owner, 2026-12-12).
+_STAR = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": False}
+_CLIMB_HOLD = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": True}
+FLOOR_MODE_ACTIVITIES = {
+    "progression": _CLIMB_HOLD,
+    "pets": _CLIMB_HOLD,
+    "happybot": _CLIMB_HOLD,
+    "stars": _STAR,
+    "veinmorph": _STAR,
+    "delve_stars": _STAR,
+    "contracts": {"star_park": True, "star_follow": False, "vein_spend": True, "hold": False},
+    "leveling": {"star_park": False, "star_follow": False, "vein_spend": False, "hold": False},
+}
+ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
+                   ("activities.star_follow", "star_follow"),
+                   ("activities.vein_spend", "vein_spend"),
+                   ("activities.hold", "hold"))
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
@@ -142,6 +164,23 @@ FIELDS = (
     Field("activities.delve", "Deep Delve", "bool",
           "Jump to contract floors and spend Plenty / the Transmuter there (workflow Contracts: Deep Delve).",
           "Activities"),
+    # Phase 4a: the floor activities the transitional floor modes stand for.
+    # The record derives them from the effective floor mode unless one is
+    # overridden here; phase 4b reads these fields instead of the mode.
+    Field("activities.star_park", "Star park", "bool",
+          "Park on a star floor while the star buff runs, ahead of target farming (owner 2026-12-12).",
+          "Activities"),
+    Field("activities.star_follow", "Star floors", "bool",
+          "Follow the deepest star floor when no buff needs parking, in the strategy's zone.",
+          "Activities"),
+    Field("activities.vein_spend", "Vein spending", "bool",
+          "Move to a floor with veins while the Veinmorpher is in excess and the floor it would hold "
+          "has none (owner 2026-12-11, decision i).",
+          "Activities"),
+    Field("activities.hold", "Hold a floor", "bool",
+          "Hold the run's climb floor after it is reached (prestige runs); DEEP_HOLD_FLOOR in "
+          "never-prestige runs.",
+          "Activities"),
     Field("buy.upgrades", "Buy upgrades", "bool",
           "Let Craft + Buy buy on the Upgrades page. Off: it only crafts.", "Buying"),
     Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
@@ -203,6 +242,10 @@ PRESETS = {
             "prestige.latest_level": 185,
             "floor_mode": "setting",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": True,
             "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,
@@ -255,6 +298,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "veinmorph",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": False,
             "activities.rainbow": False,
             "activities.delve": True,
             "buy.upgrades": True,
@@ -281,6 +328,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "stars",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": False,
             "activities.rainbow": True,
             "activities.delve": True,
             "buy.upgrades": True,
@@ -307,6 +358,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "leveling",
             "activities.target_farm": False,
+            "activities.star_park": False,
+            "activities.star_follow": False,
+            "activities.vein_spend": False,
+            "activities.hold": False,
             "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,

@@ -101,6 +101,28 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(out["agree_both"], 1)
         self.assertEqual(out["groups"]["table transmuter != actuated plenty"]["count"], 1)
 
+    def test_the_claim_is_compared_with_the_recorded_claim_and_legacy_owner(self):
+        rec = record()
+        rec["claim"] = {"activity": "climb", "floor": "free", "expires": None,
+                        "why": "no activity claims the floor"}
+        rec["legacy_owner"] = "floor_auto"
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_compared"], 1)
+        self.assertEqual(out["claim_owner_agree"], 1)
+        self.assertEqual(out["claim_recorded"], 1)
+        self.assertEqual(out["claim_recompute_agree"], 1)
+        self.assertEqual(out["claim_disagreements"], [])
+
+    def test_a_claim_owner_disagreement_is_grouped(self):
+        rec = record()
+        rec["claim"] = {"activity": "climb", "floor": "free", "expires": None,
+                        "why": "no activity claims the floor"}
+        rec["legacy_owner"] = "target"
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_owner_agree"], 0)
+        self.assertEqual(
+            out["claim_groups"]["claim climb (floor free) != legacy target"]["count"], 1)
+
     def test_a_record_without_a_strategy_is_counted_not_guessed(self):
         rec = record()
         rec["strategy"] = None

@@ -1,0 +1,466 @@
+# features/policy/activities.py - who owns the miner (design section 6)
+"""The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
+priority first, each a pure function `(beliefs, params) -> Claim | None`.
+Phase 4a runs them in shadow only: `arbiter.decide` journals the winning
+claim next to the arbiter's own floor owner; nothing actuates from it (the
+floor cutover is phase 4b).
+
+The priority is fixed for every strategy (the owner accepted one order); a
+strategy chooses which activities exist and their parameters, not their rank:
+
+    1 prestige      the prestige sequence runs              hold
+    2 rainbow       drones paused on a rainbow floor        hold, deadline
+    3 star_park     a star buff shows                       deepest star floor
+    4 target_farm   a target is armed and its floor is known the farm floor
+    5 vein_spend    the Veinmorpher is in excess and this floor has no veins
+                                                            a floor with veins
+    6 star_follow   a star floor exists, no buff needed     deepest star floor
+    7 delve         resource bombs in excess, Veinmorpher not
+                                                            the contract floor
+    8 hold          the climb / deep hold floor             that floor
+    9 climb         always                                  free
+
+Owner decisions encoded here:
+
+- 2026-12-11 (design 6): `vein_spend` moves the miner only when the
+  Veinmorpher cannot be spent where it already is (no detour), and an excess
+  Veinmorpher pre-empts the next contract hold (c). In `delve_stars` a
+  targeted upgrade yields its farm floor to the excess Veinmorpher
+  (features/targets.py `target_yield`), so the target claim is absent and the
+  spend claim fires.
+- 2026-12-12 (owner, live 09:17): in every floor mode a star buff outranks
+  target farming. The target yields its farm floor while the buff runs
+  (`floors.target_yield`) and re-arms afterwards; the claim table puts
+  `star_park` above `target_farm` for that reason. The target's prestige
+  hold is *not* the claim: it depends on "armed and unfinished" (recorded in
+  the journal as `target_prestige_hold`), so a yielded target still blocks a
+  prestige.
+- 2026-12-12 (`delve_stars`, commits df09028 and 305fa2a): while the
+  Veinmorpher is in excess the miner follows star floors; otherwise Deep
+  Delve owns the floor while the resource bombs are in excess; otherwise
+  star chasing. `star_follow` is quiet while `delve` is live, and
+  `vein_spend` is quiet when the current or held floor already lets the
+  Veinmorpher fire.
+- DEEP_HOLD_FLOOR is 0 (off) again (owner, 2026-12-12); `hold` claims the
+  climb floor only in a prestiging run. A nonzero deep hold floor claims in
+  a never-prestige run (the plan's phase 4 note).
+
+Pure: every function reads only the beliefs and `Params`. Nothing here reads
+settings, taps, or writes a module global. The one mutable thing is the claim
+memory (`app_state.policy_claims`), which `remember()` updates once per tick
+after a decision; it is read only by this module and is not a live input.
+"""
+from dataclasses import dataclass, field
+
+import config.app_state as state
+from features import bomb_policy as bp
+from features.policy import facts
+
+HOLD = "hold"          # Claim.floor: stay where the miner is
+FREE = "free"          # Claim.floor: floor Auto descends
+GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
+DEFAULT_DELVE_HOLD_S = 45.0   # contracts_delve click_template hold_floor_s
+MEMORY_KEY = "policy_claims"
+
+
+@dataclass(frozen=True)
+class Claim:
+    """What the winning activity wants the floor to be."""
+    activity: str
+    floor: object = FREE           # a floor number, HOLD or FREE
+    expires: object = None         # unix time, or None: until the trigger ends
+    why: str = ""
+
+    def to_json(self):
+        return {"activity": self.activity, "floor": self.floor,
+                "expires": self.expires, "why": self.why}
+
+
+@dataclass(frozen=True)
+class Params:
+    """The strategy and configuration an activity reads, built once per tick."""
+    activities: frozenset = frozenset()
+    floor_mode: str = "contracts"
+    prestige_rule: str = "never"
+    prestige_running: bool = False
+    now: float = 0.0
+    climb_floor: int = 0
+    deep_hold_floor: int = 0
+    star_max_floor: object = None      # int or None
+    star_zone: object = None           # (first, last) or several ranges
+    star_floors: tuple = ()            # the last star floors read on the panel
+    veinmorph_min_floor: int = 0
+    excess: int = 1050
+    excess_range: int = 100
+    vein_excess: object = None         # None: derive from the stock
+    vein_yield: bool = False
+    delve_live: bool = False
+    delve_hold_s: float = DEFAULT_DELVE_HOLD_S
+    memory: dict = field(default_factory=dict)
+
+
+def _v(beliefs, key, default=None):
+    b = beliefs.get(key)
+    return default if b is None or b.value is None else b.value
+
+
+def _fresh(beliefs, key):
+    b = beliefs.get(key)
+    return b.value if b is not None and b.exact else None
+
+
+def _int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _exact_floor(beliefs):
+    b = beliefs.get("floor")
+    if b is None or not b.exact or b.value is None:
+        return None
+    return _int(b.value, 0) or None
+
+
+def _parked_floor(beliefs):
+    value = _v(beliefs, "parked_floor")
+    return _int(value, 0) or None
+
+
+def _star_active(beliefs):
+    return bool(_v(beliefs, "star_floor_active", False))
+
+
+def _delve_live(beliefs):
+    return bool(_v(beliefs, "delve_live", False))
+
+
+def _stock_excess(beliefs, cfg):
+    count = _fresh(beliefs, "bombs.veinmorph")
+    if count is None:
+        return None
+    stocks = facts.Stocks.from_cfg(cfg)
+    return facts.stock_level(count, _v(beliefs, "applied") == "veinmorph", stocks) == facts.EXCESS
+
+
+def params_from(strategy, beliefs, now=0.0, memory=None):
+    """Build Params from the strategy record (dict or Strategy) and beliefs."""
+    record = facts.strategy_view(strategy)
+    cfg = dict(_v(beliefs, "cfg", {}) or {})
+    prestige = record.get("prestige") or {}
+    vein_excess = cfg.get("vein_excess")
+    if vein_excess is None:
+        vein_excess = _stock_excess(beliefs, cfg)
+    star_floors = _v(beliefs, "star_floors", ()) or cfg.get("star_floors") or ()
+    try:
+        star_floors = tuple(sorted({_int(f, 0) for f in star_floors if _int(f, 0) > 0}))
+    except Exception:
+        star_floors = ()
+    try:
+        delve_hold_s = float(cfg.get("delve_hold_s") or DEFAULT_DELVE_HOLD_S)
+    except (TypeError, ValueError):
+        delve_hold_s = DEFAULT_DELVE_HOLD_S
+    return Params(
+        activities=frozenset(record.get("activities") or ()),
+        floor_mode=str(record.get("floor_mode") or "contracts"),
+        prestige_rule=str(prestige.get("rule") or "never"),
+        prestige_running=bool(_v(beliefs, "prestige_running", False)),
+        now=float(now or 0.0),
+        climb_floor=_int(cfg.get("climb_floor"), 0),
+        deep_hold_floor=_int(cfg.get("deep_hold_floor"), 0),
+        star_max_floor=cfg.get("star_max_floor"),
+        star_zone=cfg.get("star_zone"),
+        star_floors=star_floors,
+        veinmorph_min_floor=_int(cfg.get("veinmorph_min_floor"), 0),
+        excess=_int(cfg.get("excess"), 1050),
+        excess_range=_int(cfg.get("excess_range"), 100),
+        vein_excess=vein_excess,
+        vein_yield=bool(cfg.get("vein_yield", False)),
+        delve_live=_delve_live(beliefs),
+        delve_hold_s=delve_hold_s,
+        memory=dict(memory or {}),
+    )
+
+
+def _pick_star(p, min_floor):
+    """The deepest star floor in the zone (or the deepest overall), bounded by
+    STAR_MAX_FLOOR. None when no star floor is known."""
+    usable = [f for f in p.star_floors
+              if f >= max(1, _int(min_floor, 1))
+              and (p.star_max_floor is None or f <= _int(p.star_max_floor, f))]
+    if not usable:
+        return None
+    inside = [f for f in usable if bp.in_prefer(p.star_zone, f)]
+    return (inside or usable)[-1]
+
+
+def _buff_only(p):
+    """The floor mode parks on a star floor only while the buff runs (min sign
+    floor 19), as opposed to following star floors from floor 1."""
+    if p.floor_mode in ("progression", "pets", "happybot", "contracts"):
+        return True
+    if p.floor_mode == "veinmorph":
+        return not p.vein_excess
+    if p.floor_mode == "delve_stars":
+        return not p.vein_excess and p.delve_live
+    return False
+
+
+def _climb_done(beliefs, p):
+    if p.climb_floor <= 0:
+        return False
+    return _int(_v(beliefs, "max_floor"), 0) >= p.climb_floor
+
+
+def _hold_floor(p):
+    if p.prestige_rule != "never":
+        return p.climb_floor if p.climb_floor > 0 else None
+    return p.deep_hold_floor if p.deep_hold_floor > 0 else None
+
+
+# --------------------------------------------------------------- the activities
+
+def prestige(beliefs, p):
+    """The prestige sequence owns the miner (this phase never starts it)."""
+    if not p.prestige_running:
+        return None
+    return Claim("prestige", HOLD, None, "the prestige workflow runs")
+
+
+def rainbow(beliefs, p):
+    """A drone-paused rainbow floor holds the miner for the Grainbow run."""
+    if "rainbow" not in p.activities:
+        return None
+    mode = _v(beliefs, "drone_mode")
+    lasting = float(_v(beliefs, "rainbow_lasting_s", 0.0) or 0.0)
+    if mode in (None, "off") or lasting <= 0:
+        return None
+    expires = p.now - lasting + GRAINBOW_HOLD_S
+    floor = _exact_floor(beliefs) or _parked_floor(beliefs)
+    return Claim("rainbow", HOLD, expires,
+                 f"drones paused ({mode}) on a rainbow floor for {lasting:.0f}s"
+                 + (f" (floor {floor})" if floor else ""))
+
+
+def star_park(beliefs, p):
+    """A star buff outranks target farming in every mode (owner 2026-12-12)."""
+    if "star_park" not in p.activities:
+        return None
+    if not _v(beliefs, "star_buff", False):
+        return None
+    min_floor = 19 if _buff_only(p) else 1
+    if min_floor == 19 and _int(_v(beliefs, "max_floor"), 0) < min_floor:
+        return None
+    target = _pick_star(p, min_floor)
+    if target is None:
+        if _star_active(beliefs) and _parked_floor(beliefs):
+            return Claim("star_park", HOLD, None,
+                         f"star buff: parked on floor {_parked_floor(beliefs)}")
+        return None
+    if _star_active(beliefs) and _parked_floor(beliefs) == target:
+        return Claim("star_park", HOLD, None, f"star buff: on star floor {target}")
+    return Claim("star_park", target, None,
+                 f"star buff: the deepest star floor in the zone is {target}")
+
+
+def target_farm(beliefs, p):
+    """An armed target farms its floor; a star buff or an excess Veinmorpher
+    makes it yield first (features/targets.py target_yield)."""
+    if "target_farm" not in p.activities:
+        return None
+    if not _v(beliefs, "target_hold", ""):
+        return None
+    floor = _int(_v(beliefs, "target_floor"), 0)
+    if floor <= 0:
+        return None
+    if p.vein_yield:
+        return None
+    return Claim("target_farm", floor, None,
+                 f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
+
+
+def vein_spend(beliefs, p):
+    """The excess Veinmorpher moves only where it cannot already be spent
+    (owner 2026-12-11, decision i)."""
+    if "vein_spend" not in p.activities or p.vein_excess is not True:
+        return None
+    count = _fresh(beliefs, "bombs.veinmorph")
+    applied = _v(beliefs, "applied")
+    anchor = _exact_floor(beliefs)
+    if anchor is None and _star_active(beliefs):
+        anchor = _parked_floor(beliefs)
+    anchors = [f for f in (anchor, _hold_floor(p)) if isinstance(f, int) and f > 0]
+    for floor in anchors:
+        if bp.veinmorph(floor, count, applied, p.star_max_floor, p.star_zone,
+                        p.excess, p.excess_range, p.veinmorph_min_floor):
+            return None
+    target = _pick_star(p, max(1, p.veinmorph_min_floor))
+    if target is None:
+        return None
+    if anchor == target and _star_active(beliefs):
+        return Claim("vein_spend", HOLD, None,
+                     f"Veinmorpher in excess: already on star floor {target}")
+    return Claim("vein_spend", target, None,
+                 f"Veinmorpher in excess ({count} charges) and no veins where the miner is held: "
+                 f"star floor {target}")
+
+
+def star_follow(beliefs, p):
+    """Follow the deepest star floor when no buff needs parking and no
+    contract floor owns the miner."""
+    if "star_follow" not in p.activities:
+        return None
+    if p.floor_mode in ("contracts", "leveling"):
+        return None
+    # Live `active_priority`: an excess Veinmorpher is star tracking even
+    # while Deep Delve is otherwise live (owner 2026-12-12, 305fa2a).
+    if p.floor_mode == "delve_stars" and _v(beliefs, "delve_live", False) \
+            and p.vein_excess is not True:
+        return None
+    if p.floor_mode == "veinmorph" and p.vein_excess is not True:
+        return None
+    if p.floor_mode in ("progression", "pets", "happybot"):
+        if p.prestige_rule != "never":
+            return None        # a prestiging run holds its climb floor
+        if not _climb_done(beliefs, p):
+            return None
+    target = _pick_star(p, 1)
+    if target is None:
+        if _star_active(beliefs) and _parked_floor(beliefs):
+            return Claim("star_follow", HOLD, None,
+                         f"following stars: parked on floor {_parked_floor(beliefs)}")
+        return None
+    if _star_active(beliefs) and _parked_floor(beliefs) == target:
+        return Claim("star_follow", HOLD, None, f"following stars: on star floor {target}")
+    return Claim("star_follow", target, None,
+                 f"following the deepest star floor {target}")
+
+
+def delve(beliefs, p):
+    """Deep Delve owns the floor while the resource bombs overflow (and an
+    excess Veinmorpher does not). The 45 s hold outlives the trigger."""
+    if "delve" not in p.activities:
+        return None
+    if p.floor_mode not in ("contracts", "delve_stars", "veinmorph"):
+        return None
+    if p.vein_excess is True:
+        return None                          # vein_spend pre-empts it (owner c)
+    live = _v(beliefs, "floor_hold_until", 0.0)
+    try:
+        live = float(live or 0.0)
+    except (TypeError, ValueError):
+        live = 0.0
+    memory = (p.memory or {}).get("delve") or {}
+    remembered = 0.0
+    try:
+        remembered = float(memory.get("expires") or 0.0)
+    except (TypeError, ValueError):
+        remembered = 0.0
+    if live > p.now:
+        floor = _exact_floor(beliefs)
+        return Claim("delve", floor if floor is not None else HOLD, live,
+                     f"contract floor hold, {live - p.now:.0f}s left")
+    if remembered > p.now:
+        return Claim("delve", memory.get("floor", HOLD), remembered,
+                     f"contract hold remembered, {remembered - p.now:.0f}s left")
+    if not _v(beliefs, "delve_live", False):
+        return None
+    floor = _exact_floor(beliefs)
+    return Claim("delve", floor if floor is not None else HOLD, p.now + p.delve_hold_s,
+                 "Deep Delve: the resource bombs are in excess, a contract floor is offered")
+
+
+def hold(beliefs, p):
+    """Hold the climb floor (prestige run) or DEEP_HOLD_FLOOR (never run)."""
+    if "hold" not in p.activities:
+        return None
+    floor = _hold_floor(p)
+    if not floor:
+        return None
+    if p.prestige_rule != "never":
+        if p.floor_mode not in ("progression", "pets", "happybot"):
+            return None
+        if not _climb_done(beliefs, p):
+            return None
+    elif p.floor_mode in ("stars", "leveling"):
+        return None
+    here = _exact_floor(beliefs)
+    if here == floor:
+        return Claim("hold", HOLD, None, f"holding floor {floor}")
+    return Claim("hold", floor, None,
+                 f"holding floor {floor} "
+                 + ("until the prestige" if p.prestige_rule != "never" else "(DEEP_HOLD_FLOOR)"))
+
+
+def climb(beliefs, p):
+    """No activity claims the miner: floor Auto descends."""
+    return Claim("climb", FREE, None, "no activity claims the floor")
+
+
+ACTIVITIES = (prestige, rainbow, star_park, target_farm, vein_spend,
+              star_follow, delve, hold, climb)
+ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
+
+
+def claims(beliefs, params):
+    """Every activity that claims the miner, highest priority first."""
+    out = []
+    for activity in ACTIVITIES:
+        claim = activity(beliefs, params)
+        if claim is not None:
+            out.append(claim)
+    return tuple(out)
+
+
+def decide(beliefs, params):
+    """The winning claim (the first one), or None when even climb is skipped."""
+    found = claims(beliefs, params)
+    return found[0] if found else None
+
+
+# ------------------------------------------------------------- claim memory
+
+def memory():
+    """The run state's claim memory (a plain dict in config.app_state). This
+    is new state for the shadow; no live path reads it."""
+    held = getattr(state, MEMORY_KEY, None)
+    if not isinstance(held, dict):
+        held = {}
+        setattr(state, MEMORY_KEY, held)
+    return held
+
+
+def remember(claim, now):
+    """Update the claim memory once per tick: keep a claim that must outlive
+    its trigger (the contract hold) until its expiry, prune the expired.
+    Accepts a Claim or the dict `Claim.to_json()` returns."""
+    held = memory()
+    for name in list(held):
+        entry = held.get(name) or {}
+        try:
+            if float(entry.get("expires") or 0.0) <= float(now):
+                held.pop(name, None)
+        except (TypeError, ValueError):
+            held.pop(name, None)
+    if claim is None:
+        return
+    if isinstance(claim, dict):
+        activity = claim.get("activity")
+        floor = claim.get("floor")
+        expires = claim.get("expires")
+        why = claim.get("why", "")
+    else:
+        activity = claim.activity
+        floor = claim.floor
+        expires = claim.expires
+        why = claim.why
+    if expires is None or not activity:
+        return
+    try:
+        expires = float(expires)
+    except (TypeError, ValueError):
+        return
+    if expires <= float(now):
+        return
+    held[activity] = {"floor": floor, "expires": expires, "why": why}

@@ -77,6 +77,11 @@ DEFAULT_FLOOR_MODE = "contracts"
 ACTIVITY_TARGET_FARM = "target_farm"
 ACTIVITY_RAINBOW = "rainbow"
 ACTIVITY_DELVE = "delve"
+# The floor activities phase 4a adds through `strategies.ACTIVITY_FIELDS`.
+ACTIVITY_STAR_PARK = "star_park"
+ACTIVITY_STAR_FOLLOW = "star_follow"
+ACTIVITY_VEIN_SPEND = "vein_spend"
+ACTIVITY_HOLD = "hold"
 
 # The six workflows whose Auto switch is a strategy control from phase 2.
 POLICY_SWITCHES = ("auto_prestige", "contracts_delve", "grainbow_fire",
@@ -312,6 +317,10 @@ def _build(workflows=None):
         activities.add(ACTIVITY_RAINBOW)
     if _workflow_enabled(workflows, "contracts_delve"):
         activities.add(ACTIVITY_DELVE)
+    # Phase 4a: the transitional floor mode stands for its activities.
+    for name, enabled in strategies.FLOOR_MODE_ACTIVITIES.get(mode, {}).items():
+        if enabled:
+            activities.add(name)
     name = _name(mode, rule, workflows)
     bombs = strategies.bomb_data(name)
     exp_flat = strategies.EXP_ORDER_HAPPYBOT if mode == "happybot" \
@@ -424,6 +433,10 @@ def _flat_for(record):
         "activities.target_farm": ACTIVITY_TARGET_FARM in record.activities,
         "activities.rainbow": ACTIVITY_RAINBOW in record.activities,
         "activities.delve": ACTIVITY_DELVE in record.activities,
+        "activities.star_park": ACTIVITY_STAR_PARK in record.activities,
+        "activities.star_follow": ACTIVITY_STAR_FOLLOW in record.activities,
+        "activities.vein_spend": ACTIVITY_VEIN_SPEND in record.activities,
+        "activities.hold": ACTIVITY_HOLD in record.activities,
         "buy.upgrades": record.buy.upgrades,
         "buy.buy_all_passes": record.buy.buy_all_passes,
         "buy.contracts": contracts if contracts in strategies.CONTRACT_PLANS else "prestige",
@@ -558,10 +571,22 @@ def _record(section):
     mode_level = _safe_int(flat.get("prestige.mode_level"), 0)
     if floor not in ("pets", "happybot"):
         mode_level = 0
-    activities = frozenset(
+    activities = {
         activity for key, activity in (("activities.target_farm", ACTIVITY_TARGET_FARM),
                                        ("activities.rainbow", ACTIVITY_RAINBOW),
-                                       ("activities.delve", ACTIVITY_DELVE)) if flat.get(key) is True)
+                                       ("activities.delve", ACTIVITY_DELVE))
+        if flat.get(key) is True}
+    # Phase 4a: the four floor activities. While `floor_mode` exists it is
+    # still the live input, so the effective mode supplies them unless the
+    # active preset overrides one explicitly. A migration (or the store
+    # upgrade below) writes the same values as overrides, so phase 4b can
+    # drop the mode without losing an owner's choice (plan section 7).
+    mode_activities = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+    for key, activity in strategies.ACTIVITY_FIELDS:
+        enabled = (flat.get(key) is True) if key in fields else mode_activities.get(activity, False)
+        if enabled:
+            activities.add(activity)
+    activities = frozenset(activities)
     plan = flat.get("buy.contracts")
     if plan not in strategies.CONTRACT_PLANS:
         plan = "prestige"
@@ -748,6 +773,7 @@ def migration_section(workflows):
             return base[field]
         return value
 
+    mode_activities = strategies.FLOOR_MODE_ACTIVITIES.get(legacy.floor_mode, {})
     derived = {
         "prestige.rule": legacy.prestige.rule,
         "prestige.at_level": level("prestige.at_level", legacy.prestige.at_level),
@@ -757,6 +783,10 @@ def migration_section(workflows):
         "activities.target_farm": ACTIVITY_TARGET_FARM in legacy.activities,
         "activities.rainbow": ACTIVITY_RAINBOW in legacy.activities,
         "activities.delve": ACTIVITY_DELVE in legacy.activities,
+        "activities.star_park": bool(mode_activities.get(ACTIVITY_STAR_PARK, False)),
+        "activities.star_follow": bool(mode_activities.get(ACTIVITY_STAR_FOLLOW, False)),
+        "activities.vein_spend": bool(mode_activities.get(ACTIVITY_VEIN_SPEND, False)),
+        "activities.hold": bool(mode_activities.get(ACTIVITY_HOLD, False)),
         "buy.upgrades": legacy.buy.upgrades,
         "buy.buy_all_passes": legacy.buy.buy_all_passes,
         "buy.contracts": legacy.buy.contracts if legacy.buy.contracts in strategies.CONTRACT_PLANS
@@ -793,6 +823,31 @@ def migration_section(workflows):
 def _saved_auto_raw():
     from features import workflows
     return workflows.saved_auto_raw()
+
+
+def _floor_mode_activity_upgrade(section):
+    """A store from phase 2 or 3 may carry a `floor_mode` override and no
+    activity overrides. Phase 4a reads the effective mode as those activities
+    already; this writes the matching overrides once, so phase 4b can stop
+    reading the mode without losing the owner's choice (plan section 7)."""
+    overrides = section.get("overrides") or {}
+    changed = False
+    for preset_name, preset_fields in overrides.items():
+        if preset_name not in strategies.PRESETS or not isinstance(preset_fields, dict):
+            continue
+        if "floor_mode" not in preset_fields:
+            continue
+        if any(key in preset_fields for key, _activity in strategies.ACTIVITY_FIELDS):
+            continue
+        floor = _floor_mode_from(preset_fields["floor_mode"])
+        mapping = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+        base = strategies.preset(preset_name)
+        for key, activity in strategies.ACTIVITY_FIELDS:
+            value = bool(mapping.get(activity, False))
+            if value != base[key]:
+                preset_fields[key] = value
+                changed = True
+    return _copy_section(section) if changed else None
 
 
 def ensure_store(base_dir=None):
@@ -856,6 +911,19 @@ def ensure_store(base_dir=None):
                   f"using deep with prestige never")
             _set_fallback(_fallback_store_section())
             section = None
+    elif section is not None:
+        # Phase 4a: turn a saved floor-mode override into the matching
+        # activity overrides. The record already derives them from the mode;
+        # this keeps the store explicit for phase 4b's cutover. No migration
+        # warning: an existing store stays an existing store.
+        try:
+            upgraded = _floor_mode_activity_upgrade(section)
+            if upgraded is not None:
+                section = _commit(lambda _fresh: upgraded, confirm=True)["section"]
+                _warn("[STRATEGY] activities: floor-mode overrides saved as activity overrides")
+        except Exception as exc:
+            _warn(f"[STRATEGY] activities: could not persist the floor-mode activities "
+                  f"({type(exc).__name__}: {exc}); the record still derives them")
     # From here on a missing store means deep with prestige never, not the
     # phase 1 adapter (review follow-up 2, CR F3).
     _initialized_dir = str(store_dir())
