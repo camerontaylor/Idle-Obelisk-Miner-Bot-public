@@ -135,6 +135,30 @@ class StarParkOutranksTargetTest(unittest.TestCase):
 
 
 class VeinSpendTest(unittest.TestCase):
+    def test_the_star_floor_is_the_one_the_live_picker_would_choose(self):
+        from features.floors import pick_sign
+        zone = ((1, 8), (55, 60))          # STAR_PREFER_ZONE valley+stone
+        for star_floors in ((5, 20, 58), (5, 20), (20,)):
+            with self.subTest(star_floors=star_floors):
+                b = make(floor=40, star_floors=star_floors)
+                b["strategy"] = belief(deep().as_dict())
+                params = activities.params_from(
+                    b["strategy"].value,
+                    {**b, "cfg": belief({**CFG, "star_zone": zone})})
+                self.assertEqual(activities._pick_star(params, 1),
+                                 pick_sign(sorted(star_floors), zone))
+
+    def test_the_veinmorpher_uses_the_vein_preference_not_the_star_zone(self):
+        # happybot: floors.vein_prefer() is every floor, while the star zone
+        # stays the configured one. The spend must follow the former.
+        b = make(floor=40, star_floors=(60, 20))
+        b["strategy"] = belief(deep(floor_mode="happybot").as_dict())
+        params = activities.params_from(
+            b["strategy"].value,
+            {**b, "cfg": belief({**CFG, "star_zone": ((1, 8),),
+                                 "star_prefer": (1, 10 ** 6)})})
+        self.assertEqual(activities._pick_star(params, 1, prefer=params.vein_prefer), 60)
+
     def test_excess_veinmorpher_moves_to_a_star_floor_when_the_held_floor_has_no_veins(self):
         b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
                  cfg={"vein_excess": True, "star_max_floor": 60})

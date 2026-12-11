@@ -87,7 +87,12 @@ class Params:
     climb_floor: int = 0
     deep_hold_floor: int = 0
     star_max_floor: object = None      # int or None
-    star_zone: object = None           # (first, last) or several ranges
+    # floors.star_prefer(...)[0]: None, one floor range, or several (the live
+    # STAR_PREFER_ZONE may name a zone, several ("valley+stone"), or deepest).
+    star_zone: object = None
+    # floors.vein_prefer(): where the Veinmorpher fires below its excess
+    # (the star zone, or every floor in happybot mode).
+    vein_prefer: object = None
     star_floors: tuple = ()            # the last star floors read on the panel
     veinmorph_min_floor: int = 0
     excess: int = 1050
@@ -171,6 +176,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         deep_hold_floor=_int(cfg.get("deep_hold_floor"), 0),
         star_max_floor=cfg.get("star_max_floor"),
         star_zone=cfg.get("star_zone"),
+        vein_prefer=cfg.get("star_prefer"),
         star_floors=star_floors,
         veinmorph_min_floor=_int(cfg.get("veinmorph_min_floor"), 0),
         excess=_int(cfg.get("excess"), 1050),
@@ -183,16 +189,19 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     )
 
 
-def _pick_star(p, min_floor):
-    """The deepest star floor in the zone (or the deepest overall), bounded by
-    STAR_MAX_FLOOR. None when no star floor is known."""
+def _pick_star(p, min_floor, prefer=None):
+    """The floor the live code would pick: `floors.pick_sign` over the star
+    floors recorded from the last panel look, bounded by STAR_MAX_FLOOR.
+    `prefer` defaults to floors.star_prefer(...)[0] (the star zone); the
+    Veinmorpher spend passes floors.vein_prefer() instead. None when no star
+    floor is known. No zone parsing here."""
     usable = [f for f in p.star_floors
               if f >= max(1, _int(min_floor, 1))
               and (p.star_max_floor is None or f <= _int(p.star_max_floor, f))]
     if not usable:
         return None
-    inside = [f for f in usable if bp.in_prefer(p.star_zone, f)]
-    return (inside or usable)[-1]
+    from features.floors import pick_sign   # the live chooser, pure
+    return pick_sign(usable, p.star_zone if prefer is None else prefer)
 
 
 def _buff_only(p):
@@ -292,10 +301,10 @@ def vein_spend(beliefs, p):
         anchor = _parked_floor(beliefs)
     anchors = [f for f in (anchor, _hold_floor(p)) if isinstance(f, int) and f > 0]
     for floor in anchors:
-        if bp.veinmorph(floor, count, applied, p.star_max_floor, p.star_zone,
+        if bp.veinmorph(floor, count, applied, p.star_max_floor, p.vein_prefer,
                         p.excess, p.excess_range, p.veinmorph_min_floor):
             return None
-    target = _pick_star(p, max(1, p.veinmorph_min_floor))
+    target = _pick_star(p, max(1, p.veinmorph_min_floor), prefer=p.vein_prefer)
     if target is None:
         return None
     if anchor == target and _star_active(beliefs):
