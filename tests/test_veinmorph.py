@@ -387,6 +387,17 @@ class TwoZonePreferenceTest(unittest.TestCase):
         self.assertFalse(bp.veinmorph(27, 200, None, 60, both, 1500, 100, min_floor=19))   # Space: excess only
         self.assertTrue(bp.veinmorph(27, 1600, None, 60, both, 1500, 100, min_floor=19))
 
+    def test_valley_then_stone(self):
+        """Owner 2026-12-12: "Star buff target priority to valley -> stone"."""
+        from features import floors
+        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "valley+stone", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, _note = floors.star_prefer("19-24")
+        self.assertEqual(prefer, ((1, 8), (55, 60)))
+        self.assertEqual(floors.pick_sign([4, 21, 39, 57], prefer), 57)     # Valley first
+        self.assertEqual(floors.pick_sign([4, 21, 39, 42], prefer), 4)      # then Stone
+        self.assertEqual(floors.pick_sign([12, 21, 39], prefer), 39)        # else the deepest
+
     def test_setting_and_star_floor_pick(self):
         from features import floors
         with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "virtual+cloud", create=True), \
