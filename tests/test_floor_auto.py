@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import threading
+import time
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -32,7 +33,7 @@ class FloorAutoTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, stubs):
             spec.loader.exec_module(module)
-        module.time = types.SimpleNamespace(sleep=Mock())
+        module.time = types.SimpleNamespace(sleep=Mock(), time=time.time)
         # 'import config.x as y' binds the already imported real package attribute: set explicitly.
         module.state, module.s = self.state, self.settings
         module.get_cached_screen, module.get_screen, module.tap = self.cached, self.fresh, self.tap
