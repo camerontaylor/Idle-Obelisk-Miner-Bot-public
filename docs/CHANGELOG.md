@@ -47,8 +47,12 @@ Local, unversioned changes (`config/user_workflows.json`,
     `[SETTINGS] <key>: <old> -> <new> (dashboard)` and the workflow Auto
     toggle logs `[WORKFLOWS] '<slug>' Auto <on|off> (dashboard)` in
     `bot.log`.
+- Review follow-up (`4a6332c`): a `call_workflow` or `trigger_workflow`
+  step aimed at `prestige` (`auto_prestige` for the trigger) is refused by
+  the gate too, with tests that fail if the gate is removed, and a missing
+  `wf.auto_prestige` belief reads as off in the arbiter.
 - Commits: `d19289b`, `80ae1cb`, `3e5af0c`, `094c764`, `61b3a3a`, `705cb69`,
-  plus the gate follow-ups `f8f64ce`, `1b835de`.
+  plus the gate follow-ups `f8f64ce`, `1b835de`, `4a6332c`.
 - Verified: `tests/test_prestige_safety.py` cases 1 to 7 plus a fail-closed
   gate case; `test_workflow_engine`, `test_workflow_safety`, `test_triggers`,
   `test_watchers`, `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
