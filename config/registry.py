@@ -359,6 +359,14 @@ SETTINGS = (
                  'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
             min=0, max=1000),
+    # Owner 2026-12-12: "Below that level [where a bomb no longer one-shots the
+    # ores] drones are to be paused unless grainbow activity is on. Note that
+    # drones do interfere with auto bomb."
+    Setting("DRONE_PAUSE_BELOW_FLOOR", "floors", 0, "int",
+            hint='0: off. Otherwise all drones paused (the bomb panel\'s right "Drones Paused" toggle) on read '
+                 'floors below this one, unless Grainbow (workflow grainbow_fire) is on; running from it '
+                 '(55: the first "Ultra crit+ only" floor, where clears take more than one tick)',
+            min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -447,7 +455,7 @@ LIVE_KEYS = frozenset({
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
-    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",

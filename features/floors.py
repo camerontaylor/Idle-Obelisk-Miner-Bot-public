@@ -960,6 +960,24 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
+def drones_wanted(floor, exact):
+    """The right drone toggle's wanted look (owner 2026-12-12, settings
+    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    Grainbow is off (drones interfere with the auto bomber, and bombs clear
+    those floors alone), "running" from it or with Grainbow on; None (leave
+    it) on a guessed floor. With the setting 0 the toggle keeps its old
+    rule: always running."""
+    try:
+        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if not exact or floor is None:
+        return None
+    return "paused" if floor < below else "running"
+
+
 def deep_hold_floor():
     """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
     of W2 ... the resources for the 20 levels of triple contract upgrade. That
@@ -1287,8 +1305,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
         if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
             chain = "running"
-        last_trace.update(chain=chain, hunting=hunting)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
+        drones = drones_wanted(floor, exact)
+        last_trace.update(chain=chain, hunting=hunting, drones=drones)
+        want = {"chain": chain}
+        if drones != "running":    # "running" is the right toggle's default look
+            want["right"] = drones
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
