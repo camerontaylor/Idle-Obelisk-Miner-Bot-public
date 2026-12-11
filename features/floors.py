@@ -2120,7 +2120,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     if getattr(state, "target_hold", "") and star_buff_active():
         # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
         from features import targets
-        targets.release(log, f"{state.target_hold}: the star buff is on -> star floors first")
+        targets.yield_floor(log, f"{state.target_hold}: the star buff is on -> star floors first")
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):

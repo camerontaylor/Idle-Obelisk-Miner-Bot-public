@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### A yielded target stays armed and keeps holding the prestige
+
+- Coordinator on 2d21469: close the named trade-off; the prestige hold must
+  follow "target armed and unfinished", not "target holds the floor".
+- New `targets.yield_floor()`: the star buff / excess-Veinmorpher yields clear
+  only the floor (target_hold, target_floor, target_veins, the farm floor)
+  and keep `_armed` and the saved `_armed`, so `prestige_check` stays held
+  through `_saved_target_enabled` ("[TARGET] floor given up (...); still
+  armed, prestige held"). The next tick without a yield takes the floor back.
+- `_saved_target_enabled` now skips a `_disabled` step, so disabling an armed
+  target's step frees the prestige (as turning its workflow off did).
+- Side effect: while yielded the target is still armed, so `targets.saving()`
+  keeps banking Plenty / the Transmuter as during its farm (the Veinmorpher is
+  not affected).
+- Tests: test_veinmorph test_yielded_target_still_blocks_prestige (held while
+  yielded; freed when disabled; freed when bought) and the yield tests check
+  the target stays armed; test_targets, test_autoplay, test_prestige_safety,
+  test_workflow_engine, test_arbiter, test_econ, test_challenges.
+
 ### A target gives up its farm floor while the star buff runs (every mode)
 
 - Owner ~09:20: "Is target chasing taking priority over star tracking when buff
