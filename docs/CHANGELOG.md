@@ -359,6 +359,21 @@ Local, unversioned changes (`config/user_workflows.json`,
       `tests/test_autoplay` read `auto_prestige: true` from the phase 1 record
       and six tests failed. The fixture now points `s.TEMP_DIR` at the test
       root and gives `state.workflows` a fresh dict.
+  - Follow-up 6 (2026-12-12, the base moved to `df09028` with the owner's
+    `delve_stars` floor mode): the base added the mode to
+    `floors.FLOOR_PRIORITY_MODES` and to the phase 1 adapter's list, but the
+    stored field still offered the old seven, so an unknown mode read as
+    `contracts` and the live `FLOOR_PRIORITY delve_stars` would have become
+    contracts on deploy. `config/strategies.FLOOR_MODE_CHOICES` now holds the
+    one list (with the `setting` sentinel), `features/policy/strategy` derives
+    its own from it, and a test compares both with
+    `floors.FLOOR_PRIORITY_MODES` and the registry's retired choices, so the
+    next mode cannot drift. Tests: the migration with
+    `FLOOR_PRIORITY=delve_stars` and the live-shaped settings gives deep,
+    never and that mode with `current() == legacy_snapshot()`; a stored
+    `floor_mode: delve_stars` override round-trips through the card; the
+    choice lists agree. Docs: PROJECT_CONTEXT (floor modes), DEVELOPMENT_NOTES
+    (adding a mode).
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,

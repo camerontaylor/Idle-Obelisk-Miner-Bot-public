@@ -1032,6 +1032,14 @@ Pitfalls:
   second 409 and nothing written. The Auto-Prestige switch is the one caller
   that passes `confirm=True` without `expect` (the click is the arming); keep
   it that way or the switch needs its own candidate.
+- Adding a floor mode: `features/floors.FLOOR_PRIORITY_MODES` decides the star
+  behaviour, but the strategy store validates against
+  `config/strategies.FLOOR_MODE_CHOICES` (the one list; `features/policy/
+  strategy` derives its own from it). A mode missing there reads as
+  `contracts`, i.e. a silent behaviour change on deploy (2026-12-12: the
+  owner's `delve_stars`). `tests/test_strategy_store.FloorModeChoicesTest`
+  compares the stored list, the record's list, the floors map and the
+  registry's retired `FLOOR_PRIORITY` choices, so CI catches the drift.
 - One decision reads one record. Call `strategy.current()` once and pass it
   on (`floors.exp_gate_open(floor, record)`, `econ.summary(record)`); a
   function that reads `current()` twice can combine two presets across a

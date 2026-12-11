@@ -34,8 +34,13 @@ from dataclasses import dataclass
 import math
 
 # features/floors.FLOOR_PRIORITY_MODES. "setting" is transitional: it keeps
-# today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes.
-FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
+# today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes. This is
+# the one list phase 2 validates against; features/policy/strategy.py derives
+# its own (without the sentinel) from it, and tests/test_strategy_store.py
+# checks it against the floors map and the registry choices, so a mode added
+# to the game cannot be silently mapped to "contracts" here.
+FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
+                      "veinmorph", "pets", "happybot", "delve_stars")
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")

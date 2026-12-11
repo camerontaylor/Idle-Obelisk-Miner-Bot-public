@@ -926,6 +926,15 @@ decision cannot combine two presets.
   with an owner rationale per preset. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
   form is generated from it. `challenge` is not built (open).
+- **Floor modes**: `config/strategies.FLOOR_MODE_CHOICES` is the one list
+  (`setting`, `progression`, `stars`, `contracts`, `leveling`, `veinmorph`,
+  `pets`, `happybot`, `delve_stars`); `features/policy/strategy` derives its
+  own from it without the `setting` sentinel, and
+  `tests/test_strategy_store.FloorModeChoicesTest` compares both with
+  `features/floors.FLOOR_PRIORITY_MODES` and the registry's retired
+  `FLOOR_PRIORITY` choices. A mode missing from the stored list reads as
+  `contracts`, so a new mode must be added here in the same commit (the
+  live `delve_stars` mode, 2026-12-12, was added by follow-up 6).
 - **Store**: the `strategy` section of `config/user_settings.json`:
   `{"active": "<preset>", "overrides": {"<preset>": {"<dotted.field>":
   value}}}`. Overrides stay with their preset, so tuning one does not touch
