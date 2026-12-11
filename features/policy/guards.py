@@ -15,6 +15,8 @@ the reason the journal records:
 2. Destructive bombs need an exact floor.
 3. An `unknown` stock keeps what is applied. It never counts as empty. The
    eligibility rules already do this per bomb; this is the final net.
+   Founders has no tracked stock at all (`facts.UNTRACKED`), so this guard
+   never rejects it.
 4. The screen is the truth for the slot: the stock hysteresis in
    features/policy/facts.py starts from the bomb that is firing, not from a
    remembered count.
@@ -53,8 +55,10 @@ def apply(f, bomb, reason):
         keep = _keep(f)
         return keep, f"guard 1 (uncertain floor): kept {keep or 'as is'} ({reason})"
     # Guard 3: a bomb with an unknown stock is never started; it may only be
-    # kept when it is already the applied bomb.
-    if bomb not in (None, "off") and bomb != f.applied and f.level(bomb) == facts.UNKNOWN:
+    # kept when it is already the applied bomb. Founders has no tracked stock
+    # (review follow-up 1, F1), so it is never rejected here.
+    if bomb not in (None, "off") and bomb not in facts.UNTRACKED \
+            and bomb != f.applied and f.level(bomb) == facts.UNKNOWN:
         keep = _keep(f)
         return keep, f"guard 3 (unknown stock): {bomb} stock not read, kept {keep or 'as is'}"
     return bomb, reason

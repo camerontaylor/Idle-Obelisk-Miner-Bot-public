@@ -163,5 +163,56 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.level("plenty"), facts.AVAILABLE)  # 960 < 1050
 
 
+class RobustnessTest(unittest.TestCase):
+    """Review follow-up 1: malformed inputs must not kill the table answer."""
+
+    def test_non_mapping_bombs_and_exp_read_as_empty(self):
+        for strategy in ({"bombs": "nope"}, {"bombs": {"exp": "nope"}},
+                         {"bombs": None}, {"bombs": ["exp"]}):
+            with self.subTest(strategy=strategy):
+                f = facts.build(make(), strategy, now=NOW)
+                self.assertEqual((f.order, f.park, f.exp), ((), (), {}))
+
+    def test_a_non_numeric_parked_floor_skips_only_that_claim(self):
+        b = make(floor=65, cfg={"deep_hold_floor": 65})
+        b["star_floor_active"] = belief(True)
+        b["parked_final"] = belief(True)
+        b["parked_floor"] = belief("floor 65")     # a bad read, not a floor
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.activity, "star_follow")
+        b["parked_floor"] = belief(65)
+        self.assertEqual(facts.build(b, deep(), now=NOW).activity, "hold")
+
+    def test_config_belief_carries_the_hold_floors(self):
+        """F3: the live beliefs must supply both hold floors, so a final park
+        on DEEP_HOLD_FLOOR claims hold (owner turned the floor 65 hold off at
+        05:00, df09028: 0 means no hold floor)."""
+        from unittest import mock
+        from config import settings as s
+        from features import beliefs as bs
+        from features import econ
+        with mock.patch.object(s, "DEEP_HOLD_FLOOR", 65), \
+                mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 48), \
+                mock.patch.object(ps, "current", return_value=deep()), \
+                mock.patch.object(econ, "exp_gain_ready", return_value=True):
+            cfg = bs.config_belief().value
+        self.assertEqual((cfg["deep_hold_floor"], cfg["climb_floor"]), (65, 48))
+        b = make(floor=65, applied="off", cfg=cfg)
+        b["star_floor_active"] = belief(True)
+        b["parked_final"] = belief(True)
+        b["parked_floor"] = belief(65)
+        self.assertEqual(facts.build(b, deep(), now=NOW).activity, "hold")
+        with mock.patch.object(s, "DEEP_HOLD_FLOOR", 0), \
+                mock.patch.object(ps, "current", return_value=deep()), \
+                mock.patch.object(econ, "exp_gain_ready", return_value=True):
+            cfg = bs.config_belief().value
+        self.assertEqual(cfg["deep_hold_floor"], 0)
+        b = make(floor=65, applied="off", cfg=cfg)
+        b["star_floor_active"] = belief(True)
+        b["parked_final"] = belief(True)
+        b["parked_floor"] = belief(65)
+        self.assertEqual(facts.build(b, deep(), now=NOW).activity, "star_follow")
+
+
 if __name__ == "__main__":
     unittest.main()

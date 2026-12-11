@@ -1086,7 +1086,12 @@ setting.
   four stock levels `unknown` / `empty` / `available` / `excess`. The levels
   come from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE` (the phase 6 split of
   `stocks.start` is not built); `unknown` is never `empty`, and the excess
-  hysteresis starts from the bomb firing in the slot (guard 4).
+  hysteresis starts from the bomb firing in the slot (guard 4). The hold
+  claims read `deep_hold_floor` and `climb_floor`, which
+  `features/beliefs.config_belief()` supplies (0 = off, the current
+  `DEEP_HOLD_FLOOR` since the owner turned the floor 65 hold off on
+  2026-12-12); a malformed strategy's `bombs`/`exp` reads as empty and a
+  non-numeric parked floor skips only that claim, so the table still answers.
 - **`features/policy/autofire.py`**: eligibility per bomb (Exp start floor
   and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
   and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one
@@ -1100,7 +1105,8 @@ setting.
 - **`features/policy/guards.py`**: guards 1-4 and 6 of design 7.8 (guard 5
   is drones, phase 4). A guessed floor keeps the applied bomb (switching off
   is not safer, owner 2026-12-12), destructive bombs need an exact floor, an
-  `unknown` stock is never started, and a paused bot keeps the slot.
+  `unknown` stock is never started, and a paused bot keeps the slot. Founders
+  has no tracked stock, so guard 3 never rejects it.
 - **Preset data**: `config/strategies.py` gains `bombs.order`, `bombs.park`
   and `bombs.exp` per preset (`bomb_data()`, `bomb_entries()`). They are
   internal preset data, not stored fields: `resolve()` and `field_names()`
@@ -1112,7 +1118,9 @@ setting.
   and compares it with `actuated` and the arbiter's `autofire`, grouped by
   table/actuated pair. It skips trial `TRANSMUTE_HOLD` records in a separate
   count (FORCE on, or a mode other than `long`/`off`); `long` is replayed
-  because it is the owner's adopted rule.
+  because it is the owner's adopted rule. The command runs from the repo root
+  and exits 2 only when no input file could be opened; a readable empty
+  journal succeeds.
 - **Tests**: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`
   (one per row, guard and owner decision a/b/c/g/h),
   `tests/test_policy_journal.py` (the journal fields and a table error

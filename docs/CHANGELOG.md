@@ -40,6 +40,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   the existing arbiter, strategy store and strategy adapter tests pass
   unchanged; full suite 1457 tests OK on triton with
   `OBELISK_NO_DEVICE=1`. Shadow only: no live check, no game action.
+- **Review follow-up 1** (Muse PASS; CodeRabbit 2 major, 4 minor): guard 3
+  no longer turns a Founders pick off (that bomb has no tracked stock); a
+  malformed `bombs`/`exp` strategy value reads as empty and a non-numeric
+  parked floor skips only the hold claim; `beliefs.config_belief` now carries
+  `deep_hold_floor` and `climb_floor`, so the live beliefs can claim a hold
+  (0 means off, the current `DEEP_HOLD_FLOOR` after the 2026-12-12 05:00
+  change); the replay tool exits 2 only when no input could be opened (a
+  readable empty journal succeeds) and runs as
+  `python tools/strategy_replay.py` from the repo root; the `--ready`
+  contract-hold explanation needs the expected legacy/arbiter pair and the
+  hold facts. Tests added for each; the table follows the delve claim under
+  the new `delve_stars` floor mode (it never reads the mode name).
 - Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
   and the owner's difference review; the cutover that actuates the table is
   phase 3c.

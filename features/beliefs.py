@@ -223,6 +223,15 @@ def config_belief(step=None):
         cfg["exp_gain_ready"] = bool(econ.exp_gain_ready())
     except Exception:
         cfg["exp_gain_ready"] = None    # unknown: the table does not block Exp
+    try:   # the hold floors the table's activity claims know: DEEP_HOLD_FLOOR
+        # (owner turned the floor 65 hold off 2026-12-12, df09028: 0 means
+        # off) and the prestige run's climb floor. climb_floor() only reads a
+        # setting; the once-per-run "floor reached" log is in note_floor().
+        from features import floors
+        cfg["deep_hold_floor"] = int(floors.deep_hold_floor() or 0)
+        cfg["climb_floor"] = int(floors.climb_floor())
+    except Exception:
+        cfg["deep_hold_floor"], cfg["climb_floor"] = 0, 0
     return Belief(cfg, "settings + exp_autofire step", None)
 
 

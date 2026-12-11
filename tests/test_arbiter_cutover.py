@@ -355,6 +355,23 @@ class ReadyTest(unittest.TestCase):
         rec["decision"]["because"] = ["bomb counts exp too old: unknown"]
         self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[1][1])
 
+    def test_contract_hold_explains_only_the_expected_pair_with_the_facts(self):
+        """F6: the hold reason must not excuse an unrelated mismatch."""
+        from tools import arbiter_journal as aj
+        because = ["contract floor hold with Deep Delve: the resource bomb keeps the slot "
+                   "(early plenty)"]
+        rec = self.rec(0, differs=["autofire legacy=exp arbiter=plenty"], because=because)
+        self.assertIsNone(aj.explain(rec, rec["differs"][0]))        # no hold fact
+        rec["beliefs"]["delve_live"] = {"value": True}
+        self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[6][1])
+        self.assertIsNone(aj.explain(rec, "autofire legacy=exp arbiter=off"))
+        self.assertIsNone(aj.explain(rec, "drone state shows mega"))
+        del rec["beliefs"]["delve_live"]
+        rec["beliefs"]["floor_hold_until"] = {"value": 2000.0}      # ts is 1000
+        self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[6][1])
+        rec["beliefs"]["floor_hold_until"] = {"value": 500.0}       # hold expired
+        self.assertIsNone(aj.explain(rec, rec["differs"][0]))
+
 
 if __name__ == "__main__":
     unittest.main()

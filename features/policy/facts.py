@@ -47,6 +47,9 @@ LEVEL_RANK = {UNKNOWN: 0, EMPTY: 1, AVAILABLE: 2, EXCESS: 3}
 EARLY = ("plenty", "transmuter")
 BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
 DESTRUCT = ("mega", "infinity")
+# Bombs the screen templates cannot count: only destructive picks, never a
+# stock guard (review follow-up 1, F1).
+UNTRACKED = ("founders",)
 # The design's activity priority, highest first (section 6).
 ACTIVITY_ORDER = ("prestige", "target_farm", "rainbow", "star_park", "vein_spend",
                   "star_follow", "delve", "hold", "climb")
@@ -71,6 +74,11 @@ def strategy_view(strategy):
         return strategy
     as_dict = getattr(strategy, "as_dict", None)
     return as_dict() if callable(as_dict) else {}
+
+
+def _mapping(value):
+    """A nested strategy value as a dict; malformed data reads as empty (F2)."""
+    return value if isinstance(value, dict) else {}
 
 
 def entry(entry):
@@ -267,7 +275,9 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     star = bool(_v(beliefs, "star_floor_active", False))
     parked = _v(beliefs, "parked_floor")
     final = bool(_v(beliefs, "parked_final", False))
-    hold = parked if final and parked is not None and int(parked) in _hold_floor(cfg) else None
+    # A non-numeric parked floor skips only this claim (review follow-up 1,
+    # Muse minor): the rest of the table still answers.
+    hold = parked if final and _int(parked, 0) in _hold_floor(cfg) else None
     if star and hold is None:
         out.append("star_follow" if final else "star_park")
     vein_excess = levels.get("veinmorph") == EXCESS
@@ -299,8 +309,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     levels = {name: stock_level(counts.get(name), applied == name, stocks) for name in BOMBS}
     hunted = hunting(beliefs, strategy, cfg, now)
     claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
-    bombs = strategy.get("bombs") or {}
-    exp = bombs.get("exp") or {}
+    bombs = _mapping(strategy.get("bombs"))
+    exp = _mapping(bombs.get("exp"))
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,

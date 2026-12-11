@@ -40,6 +40,16 @@ def happybot():
                                                  excess_from_floor=22)))
 
 
+def delve_stars():
+    """PR #3 follow-up: the new floor mode resolves to Contracts while Deep
+    Delve is live and to Stars otherwise. The table must only follow the
+    delve claim, never the mode name."""
+    return ps.Strategy(floor_mode="delve_stars", activities=frozenset({"delve"}),
+                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(),
+                                      exp=ps.Exp(after_exp_gain=24, from_floor=44,
+                                                 excess_from_floor=38)))
+
+
 def belief(value, exact=True):
     return Belief(value, "test", NOW, exact)
 
@@ -334,6 +344,27 @@ class GuardTest(unittest.TestCase):
         b = make(floor=44, applied="exp", no_exp_belief=True)
         f = facts.build(b, deep(), now=NOW)
         self.assertEqual(guards.apply(f, "exp", "a row wanted Exp")[0], "exp")
+
+    def test_guard_3_never_rejects_founders_which_has_no_count(self):
+        """F1: Founders has no tracked stock, so guard 3 must not turn it off."""
+        b = make(floor=64, applied="mega", mega=900, infinity=600)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.level("founders"), facts.UNKNOWN)
+        self.assertIn("founders", facts.UNTRACKED)
+        self.assertEqual(guards.apply(f, "founders", "the destruction row wanted Founders"),
+                         ("founders", "the destruction row wanted Founders"))
+
+
+class FloorModeTest(unittest.TestCase):
+    def test_delve_stars_follows_the_delve_claim_not_the_mode_name(self):
+        """The table reads the activities, so both resolutions work:
+        Deep Delve live -> the contract row; otherwise -> the value rows."""
+        self.assertEqual(delve_stars().as_dict()["floor_mode"], "delve_stars")
+        b = make(floor=30, applied="off", plenty=1000, transmuter=1000)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b, delve_stars())[0], "plenty")     # the contract row
+        b = make(floor=30, applied="off", plenty=1000, transmuter=1000)
+        self.assertEqual(run(b, delve_stars())[0], "transmuter")  # the value rows
 
 
 if __name__ == "__main__":

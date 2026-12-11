@@ -26,32 +26,41 @@ table models it as an input, so those records are replayed like any other.
 
     python tools/strategy_replay.py [journal ...] [--examples N] [--json]
 
-Exit status 0 when the journal could be read (even when the table disagrees);
-2 when no journal file was readable.
+Exit status 0 when a journal file could be opened (even when it is empty or
+when the table disagrees); 2 when no input file could be opened.
 """
 import argparse
 import json
 import sys
 from pathlib import Path
 
-DEFAULT = Path(__file__).resolve().parent.parent / "temp" / "decisions.jsonl"
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    # The documented `python tools/strategy_replay.py` runs from the repo root
+    # with tools/ as sys.path[0] (review follow-up 1, F5).
+    sys.path.insert(0, str(ROOT))
+DEFAULT = ROOT / "temp" / "decisions.jsonl"
 ADOPTED = ("long", "off")
 
 
-def read(paths):
+def read(paths, opened=None):
+    """Records from every readable path; `opened` collects the paths opened."""
     for path in paths:
         try:
-            with open(path, encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        yield json.loads(line)
-                    except ValueError:
-                        continue
+            fh = open(path, encoding="utf-8")
         except OSError:
             continue
+        if opened is not None:
+            opened.append(path)
+        with fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    continue
 
 
 def is_trial(record):
@@ -164,10 +173,11 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="print the result as one JSON object")
     args = ap.parse_args(argv)
     paths = args.paths or [str(DEFAULT)]
-    if not any(Path(p).exists() for p in paths):
-        print(f"no journal found: {', '.join(paths)}", file=sys.stderr)
+    opened = []
+    out = replay(read(paths, opened), examples=args.examples)
+    if not opened:
+        print(f"no journal could be opened: {', '.join(paths)}", file=sys.stderr)
         return 2
-    out = replay(read(paths), examples=args.examples)
     if args.json:
         print(json.dumps(out, indent=2, default=str))
         return 0

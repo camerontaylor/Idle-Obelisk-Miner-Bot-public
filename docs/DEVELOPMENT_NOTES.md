@@ -1523,7 +1523,18 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   differences (with `table != arbiter` counts too). It skips trial records
   (FORCE on, or `TRANSMUTE_HOLD` neither `long` nor `off`) in a separate
   count; `long` is replayed. `tools/arbiter_journal.py --ready` now explains
-  `deep run:`, `3x Experience buff on:` and `contract floor hold` reasons.
+  `deep run:`, `3x Experience buff on:` and `contract floor hold` reasons;
+  the last only for the expected legacy/arbiter pair (`arbiter=plenty` or
+  `transmuter`) with `delve_live` or an unexpired `floor_hold_until` in the
+  record's beliefs, so an unrelated mismatch stays unexplained.
+  Review follow-up 1: `config_belief` must also supply `deep_hold_floor`
+  (`floors.deep_hold_floor()`, 0 = off) and `climb_floor` (no log side
+  effect: the "reached" line is in `note_floor`, not `climb_floor`), or a
+  live hold is never claimed. Guard 3 must skip `facts.UNTRACKED`
+  (`founders`, no template count). The replay tool inserts the repo root in
+  `sys.path` (so the documented direct command works) and exits 2 only when
+  no input could be opened. The new `delve_stars` floor mode reaches the
+  table only through the `delve` activity; never branch on the mode name.
   Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the

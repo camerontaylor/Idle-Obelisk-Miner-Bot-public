@@ -4,8 +4,11 @@ Synthetic records only: no saturn journal, no store, no ADB.
 """
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from config import strategies
 from features import beliefs
@@ -123,6 +126,37 @@ class ReplayTest(unittest.TestCase):
                     fh.write(json.dumps(rec) + "\n")
             self.assertEqual(strategy_replay.main([path, "--json"]), 0)
             self.assertEqual(strategy_replay.main([os.path.join(tmp, "missing.jsonl")]), 2)
+
+
+class CommandTest(unittest.TestCase):
+    """Review follow-up 1: the documented command and its exit statuses."""
+
+    def test_an_empty_readable_journal_succeeds(self):
+        with tempfile.TemporaryDirectory(prefix="strategy-replay-") as tmp:
+            path = os.path.join(tmp, "empty.jsonl")
+            open(path, "w", encoding="utf-8").close()
+            with mock.patch("sys.stdout"):
+                self.assertEqual(strategy_replay.main([path]), 0)
+
+    def test_no_openable_input_exits_two(self):
+        """A directory that exists but cannot be opened is not a journal."""
+        with tempfile.TemporaryDirectory(prefix="strategy-replay-") as tmp:
+            path = os.path.join(tmp, "decisions.jsonl")
+            os.mkdir(path)
+            with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                self.assertEqual(strategy_replay.main([path]), 2)
+
+    def test_the_documented_command_runs_from_the_repo_root(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(strategy_replay.__file__)))
+        with tempfile.TemporaryDirectory(prefix="strategy-replay-") as tmp:
+            path = os.path.join(tmp, "empty.jsonl")
+            open(path, "w", encoding="utf-8").close()
+            proc = subprocess.run(
+                [sys.executable, os.path.join(root, "tools", "strategy_replay.py"), path],
+                cwd=root, capture_output=True, text=True, timeout=180,
+                env={**os.environ, "OBELISK_NO_DEVICE": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("exp_autofire records: 0", proc.stdout)
 
 
 if __name__ == "__main__":

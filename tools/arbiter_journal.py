@@ -106,6 +106,10 @@ EXPLANATIONS = (
 # the slot before deciding and keeps it on a guessed floor, so these classes
 # only explain records of the older legacy (no "slot_first" in its trace).
 PRE_SLOT_FIRST = {EXPLANATIONS[0][1], EXPLANATIONS[2][1], EXPLANATIONS[3][1]}
+HOLD_TEXT = EXPLANATIONS[6][1]
+# The expected contract-hold pair: the arbiter kept an early resource bomb
+# while legacy picked something else (review follow-up 1, F6).
+HOLD_PAIR = re.compile(r"^autofire legacy=\S+ arbiter=(plenty|transmuter)\b")
 LOG_EVENTS = (
     ("prestige", re.compile(r"\[WF\] mark_prestige: new run|\[RUN\] new run")),
     ("contract jump", re.compile(r"\[WF\] floor Auto held off for|\[WF\] contract floor button: floor \d")),
@@ -165,13 +169,33 @@ def default_logs(journal):
     return [str(p) for p in sorted(base.glob("bot.log*")) if re.fullmatch(r"bot\.log(\.\d+)?", p.name)]
 
 
+def _contract_hold_pair(rec, diff):
+    """F6: the contract-hold explanation needs the expected pair and the hold
+    facts: an early resource bomb kept by the arbiter while a contract floor
+    hold or Deep Delve was live. Any other mismatch stays unexplained."""
+    if not HOLD_PAIR.match(diff):
+        return False
+    beliefs = rec.get("beliefs") or {}
+    if (beliefs.get("delve_live") or {}).get("value"):
+        return True
+    until = (beliefs.get("floor_hold_until") or {}).get("value")
+    try:
+        return until is not None and float(until) > float(rec.get("ts") or 0.0)
+    except (TypeError, ValueError):
+        return False
+
+
 def explain(rec, diff):
     """The known explanation of an auto-fire difference, or None. Slot vs
     memory and guessed-floor classes count only for the older legacy."""
     old_legacy = not (rec.get("legacy") or {}).get("slot_first")
     because = " | ".join((rec.get("decision") or {}).get("because") or [])
     for needle, text in EXPLANATIONS:
-        if needle in because and (old_legacy or text not in PRE_SLOT_FIRST):
+        if needle not in because:
+            continue
+        if text == HOLD_TEXT and not _contract_hold_pair(rec, diff):
+            continue
+        if old_legacy or text not in PRE_SLOT_FIRST:
             return text
     # Journals written before those reasons existed: the same facts from the beliefs.
     beliefs = rec.get("beliefs") or {}
