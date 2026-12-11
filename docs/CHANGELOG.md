@@ -26,6 +26,36 @@ Local, unversioned changes (`config/user_workflows.json`,
   frame reads on two live frames, hold_until lift on stop / max / queued
   input); tests/test_tapper.py. Not yet run against the live game.
 
+### Resource panel reader and income log
+
+- Problem: no way to compare resource strategies (transmute hold variants,
+  plain auto-fire) by what they actually collect; the top-right
+  collected-resources panel was not read.
+- Change: `features/resource_panel.py` reads the panel (`read_panel(img)`:
+  boxes by their fill colour, glyph templates `images/digits/panel/`, icon
+  library `images/resource_panel/` with 33 labelled ores, bars, veins and
+  zodiac stars, kind inferred from the row order otherwise; fading rows are
+  not read). Watcher `resource_panel` on the star stream frames (registered
+  with the Stars worker's watchers; read only, no lock, no taps) appends the
+  rows to `temp/resource_panel.csv` (rotated at 5 MB, 3 kept) with floor,
+  auto-fire slot bomb and `features.transmute_hold.status()` (or `n/a`), and
+  learns unknown icons into `temp/resource_panel_icons/`. Registry section
+  "Resource panel": `RESOURCE_PANEL_LOG` on/off (default on) and
+  `RESOURCE_PANEL_INTERVAL_S` (1 s), both live. `tools/resource_rates.py`
+  reports rise/net/shown rates and bursts per icon, by strategy, floor,
+  auto-fire bomb or time window, and `--ready ICON=AMOUNT` estimates when a
+  stock gets there. Panel semantics ("+X" for the first ~5 s of a row, then
+  "/m" as an average since the row appeared) in AUTOPLAY.md, "Resource
+  panel".
+- Verified: `tests/test_resource_panel.py` (27 tests: six real panel bands,
+  parsers, watcher CSV/rate limit/switch/rotation/icon learning/strategy
+  fallback, registry, schema + live patch, the tool); the registry, settings
+  patch, star catcher, star stream, watchers, buff zone and config safety
+  tests pass. Offline on 1,912 saved and 1,677 live frames (accuracy in
+  AUTOPLAY.md); the dashboard preview shows the section with both fields
+  live. Not verified: the watcher inside the running bot (no restart was
+  done), icon kinds for floors not in the samples.
+
 ### Phase 0 of the redesign: prestige safety, journal inputs, setting logs
 
 - Problem: with `auto_prestige` off, the `prestige_level` watcher, a
