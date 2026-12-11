@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4a: activity claims in shadow
+
+- Plan phase 4a (design section 6), built on the phase 3a branch. New pure
+  `features/policy/activities.py`: the nine activities in one fixed order
+  (`prestige`, `rainbow`, `star_park`, `target_farm`, `vein_spend`,
+  `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) -> Claim |
+  None`. One claim memory in `config.app_state.policy_claims` keeps a claim
+  that outlives its trigger (the 45 s contract hold); it is new shadow state,
+  read by no live path.
+- Owner priorities encoded: a star buff outranks target farming in every
+  floor mode (`star_park` before `target_farm`); a yielded target loses its
+  floor claim but stays armed for the prestige hold; an excess Veinmorpher
+  pre-empts Deep Delve and moves the miner only where the current or held
+  floor cannot spend it (decision i).
+- The floor choice uses the live pickers, not a copy of the zone rules:
+  `floors.pick_sign` over `floors.star_prefer(...)[0]` for `star_park` and
+  `star_follow`, and `floors.vein_prefer()` for `vein_spend` (all floors in
+  happybot). The live `STAR_PREFER_ZONE valley+stone` and its several ranges
+  are covered.
+- Presets gain `activities`; the transitional `floor_mode` derives them. A
+  saved `floor_mode` override is persisted as the matching activity
+  overrides in the strategy store.
+- `arbiter.decide` runs the claims next to the table and journals `claim`,
+  `claims` and `claim_error`; `_finish` also records `legacy_owner` and
+  `target_prestige_hold`. Nothing actuates from a claim and the arbiter's own
+  decision is unchanged. `tools/strategy_replay.py` recomputes the claim and
+  reports claim vs legacy owner and recompute agreement.
+- No behaviour change, no new setting, no ADB. The branch merges
+  `fork/saturn-autoplay` `f302dcb` (`STAR_PREFER_ZONE valley+stone`); the
+  picker follow-up is `8d26fda`, the phase commit `604ec86`.
+- Tests: new `tests/test_policy_activities.py` (24: one per activity, the
+  owner priorities, the fixed order, purity and claim memory); journal and
+  replay tests extended for the new fields; the parity grid and the store
+  expectation updated for the activity fields. Full Python suite 1505 tests
+  OK; `node --test tests/*.cjs` 74 pass. CI on the PR head is the authority.
+- Missing data: no prestige run has happened (the owner's upgrade tasks come
+  first), so the `prestige` claim and the climb-floor hold in a real
+  prestiging run are unverified. The star-floor claims use the star floors
+  remembered from the last panel look (`exact=False`), not a fresh read.
+
 ### STAR_PREFER_ZONE "valley+stone"
 
 - Owner ~09:30: "Star buff target priority to valley -> stone." New choice

@@ -1565,6 +1565,47 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+- Phase 4a: activity claims in shadow (2026-12-12, branch
+  `arch/p4a-activities-shadow`, stacked on phase 3a). New pure
+  `features/policy/activities.py`: nine activities in one fixed order
+  (`prestige`, `rainbow`, `star_park`, `target_farm`, `vein_spend`,
+  `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) ->
+  Claim | None`. `arbiter.decide` journals `claim`, `claims` and
+  `claim_error`; `_finish` records `legacy_owner` and
+  `target_prestige_hold`. Nothing actuates (phase 4b is the cutover).
+  Design points learned while building it:
+  - A star buff outranks target farming in every floor mode (owner
+    2026-12-12). `targets.yield_floor()` clears the farm floor but keeps
+    `_armed`, so the target has no `target_farm` claim and still blocks a
+    prestige through `target_prestige_hold`. Do not model the prestige hold
+    as the target claim.
+  - Star/vein floor choice must use the live pickers, not a copy:
+    `floors.pick_sign` over `floors.star_prefer(...)[0]` for `star_park`
+    and `star_follow`, and `floors.vein_prefer()` for `vein_spend` (all
+    floors in happybot). `beliefs.config_belief` carries `star_zone` and
+    `star_prefer`; a several-range zone (`virtual+cloud`, `valley+stone`)
+    is a tuple of tuples, which `bp.in_prefer`/`pick_sign` handle. The
+    activities only choose among `floors._sign_floors` remembered from the
+    last panel look (`star_floors` belief, `exact=False`), so a claim can
+    rest on a stale list; a fresh panel read stays in the live step.
+  - `delve_stars` star following is active while Deep Delve is live only
+    when the Veinmorpher is in excess (live `active_priority`, saturn
+    `305fa2a`); `vein_spend` then claims before `delve` and moves only when
+    neither the current floor nor the hold floor lets the Veinmorpher fire.
+  - Claim memory (`config.app_state.policy_claims`) is shadow state, updated
+    by `activities.remember()` once per shadow tick; it keeps only claims
+    with an expiry (the 45 s contract hold). No live path reads it, and
+    `remember(None)` prunes without storing.
+  - Presets carry `activities`; the transitional `floor_mode` derives them.
+    A saved `floor_mode` override is persisted as matching activity
+    overrides (`_floor_mode_activity_upgrade`), so the store keeps what the
+    owner chose.
+  Tests: `tests/test_policy_activities.py` (24; one per activity, the owner
+  priorities, the order, live-picker parity, purity, memory), the journal
+  and replay tests. Full suite 1505 tests OK; JS 74 pass.
+  Missing data: no prestige run yet (the owner's upgrade tasks come first),
+  so the `prestige` claim and the climb-floor hold in a real prestiging run
+  are unverified. Never induce a prestige to test them.
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
   registry section `arbiter`, dashboard card "Arbiter", restart to apply).
