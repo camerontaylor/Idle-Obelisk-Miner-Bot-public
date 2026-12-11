@@ -525,3 +525,42 @@ class FreebieConfigTests(unittest.TestCase):
                         bad["freebies"][key] = invalid
                         self.assertEqual(client.post("/api/config/settings", json=bad).status_code, 400)
                         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+
+class LeaveStoreTests(unittest.TestCase):
+    """Owner 2026-12-12 ("add hardening"): a visit never leaves the Store open."""
+    def packs(self, banked):
+        action_results.FreebieResultTests.packs(self, banked)
+
+    def setUp(self):
+        action_results.FreebieResultTests.setUp(self)
+        import types
+        from unittest.mock import Mock
+        self.nav = types.ModuleType("features.ui_nav")
+        self.nav.where = Mock(return_value="menu_page")
+        self.nav.back_to_mine = Mock(return_value="mine")
+        import features
+        for p in (patch.dict(sys.modules, {"features.ui_nav": self.nav}),
+                  patch.object(features, "ui_nav", self.nav, create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_failed_visit_closes_the_store(self):
+        from unittest.mock import Mock
+        self.feature._run_claim_cycle = Mock(return_value=False)
+        self.assertFalse(self.feature._visit())
+        self.nav.back_to_mine.assert_called_once()
+
+    def test_visit_on_the_mine_does_nothing_more(self):
+        from unittest.mock import Mock
+        self.nav.where.return_value = "mine"
+        self.feature._run_claim_cycle = Mock(return_value=True)
+        self.assertTrue(self.feature._visit())
+        self.nav.back_to_mine.assert_not_called()
+
+    def test_an_error_in_the_visit_still_closes(self):
+        from unittest.mock import Mock
+        self.feature._run_claim_cycle = Mock(side_effect=RuntimeError("boom"))
+        with self.assertRaises(RuntimeError):
+            self.feature._visit()
+        self.nav.back_to_mine.assert_called_once()
+

@@ -213,6 +213,42 @@ log through the same detectors (read-only). A log has no frames, so
 targets, ui_nav) are missing; `no_progress` uses level scans, floor banners
 and star catches as mine evidence. Tests: `tests/test_stuck_guard.py`.
 
+## Windows Left Over the Game (overlay guard)
+
+Owner 2026-12-12 ("add hardening"), after the 2026-12-11 23:20 stall: a
+Freebies scroll opened a Google Play purchase, Play showed an error sheet,
+the sheet hid the running check, and every feature skipped "game not running"
+for 35 minutes until it was cleared by hand.
+
+- `features/overlay_guard.py` (setting `OVERLAY_GUARD`, on by default, live):
+  once the game has looked "not running" for 60 s (not while paused), every
+  10 s it takes a fresh frame (`overlay_scr`) and, with the action lock (never
+  waited for):
+  - **another app in front** (`dumpsys window` `mCurrentFocus` is not
+    `EMULATOR_GAME_PACKAGE`, e.g. `com.android.vending`'s billing sheet;
+    automator note 2026-12-12) gets the **Back key** once per stall. If the
+    focus cannot be read, an **Android sheet** stands in (rows 1100-1600 at
+    least 50 % near-white; 0.80 on the Play error sheet, at most 0.02 on every
+    full game frame in `tests/data`, snow floors included). Back only cancels
+    or dismisses, nothing inside such a window is ever tapped, and Back is
+    never sent while the game itself has the focus. A game menu found under
+    it is then closed;
+  - a **game menu, the main menu or the floor panel** left open is closed with
+    `ui_nav.back_to_mine` (known close buttons only), at most three times;
+  - **anything else** gets no input. After 5 minutes of stall one
+    `[OVERLAY] stalled: ...` line and an incident bundle (`temp/incidents/`)
+    report it for the watcher.
+  The guard only starts when the running check fails, and game menus never
+  make it fail: the top-left running icon scores 1.00 on every menu page, the
+  main menu and the floor panel in `tests/data` (0.42 under the Play sheet).
+  So a menu opened by hand is never closed by it.
+  Frames of each new screen kind go to `temp/overlay/`. Logs: `[OVERLAY] game
+  not running for Ns; screen: <kind>`, `... -> Back key (n/2; never a tap
+  inside it)`, `closed menus -> <page>`, `game visible again after N min`.
+- **Freebies** closes whatever its visit left open (`freebies._visit` ->
+  `_leave_store`), also after a failed or aborted visit, while it still holds
+  the action lock, with the same `back_to_mine`.
+
 ## Access from Multiple Devices on the Home Network
 
 The server continues to bind to `0.0.0.0:6001`. Phones, tablets and other

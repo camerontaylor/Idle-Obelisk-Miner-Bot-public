@@ -382,6 +382,12 @@ SETTINGS = (
                  'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
                  'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',
             choices=("off", "long", "pulse", "alternate")),
+    # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
+    Setting("OVERLAY_GUARD", "floors", "on", "choice",
+            hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
+                 'sheet (e.g. a Google Play dialog) with the Back key only, a game menu left open with its '
+                 'close button; anything else is left alone and reported after 5 min',
+            choices=("on", "off")),
     # Owner 2026-12-11 trial: "force on hold floor only".
     Setting("TRANSMUTE_HOLD_FORCE", "floors", "off", "choice",
             hint='hold_floor: while TRANSMUTE_HOLD is on, Plenty + the hold replace any auto-fire pick '
@@ -444,7 +450,7 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })

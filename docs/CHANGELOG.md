@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Hardening: windows left over the game, Freebies never leaves the Store open
+
+- Owner: "add hardening" after the 2026-12-11 23:20 stall (a Play billing
+  error sheet over the Store, 35 min of "game not running").
+- New `features/overlay_guard.py` (setting `OVERLAY_GUARD`, on, live): after
+  60 s of "game not running" another app in front (`dumpsys window` focus,
+  else a white Android sheet) gets the Back key once (never a tap inside it,
+  never while the game has the focus), a game menu left open is closed with its
+  known close button, anything else is reported once after 5 min with an
+  incident bundle. Freebies closes what its visit left open, also after a
+  failed visit. Details: RELIABILITY.md "Windows Left Over the Game".
+- Verified: tests/test_overlay_guard.py (the live Play sheet frame, every
+  full game frame in tests/data below 0.1 white, focus parsing, no Back while
+  the game has the focus, each action path, lock, pause, report once), tests/test_freebies.py LeaveStoreTests, and the
+  related test files (520 OK). Not yet seen live.
+
 ### Uncertain floor keeps the applied auto-fire bomb (no more "off")
 
 - Owner ~00:15: "Change the autofire policy when uncertain back to continuing
