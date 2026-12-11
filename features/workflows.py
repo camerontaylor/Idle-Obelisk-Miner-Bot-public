@@ -1061,7 +1061,8 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         min_level=int(_opt("min_level", 50)), ratio=ratio,
         min_run_s=_opt("min_run_s", 600.0), min_stall_s=min_stall,
         max_stall_s=_opt("max_stall_s", 1800.0))
-    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {phase}{why}", wf)
+    due, why = _prestige_hold(due, f"{phase}{why}", wf)
+    _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
     try:  # shadow only (2026-12-07): logged and kept for the run summary, never acts
         _pdue, pwhy = run_tracker.predict_due(ratio=ratio, min_level=int(_opt("min_level", 50)),
                                               min_run_s=_opt("min_run_s", 600.0))
@@ -1073,6 +1074,25 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     else:
         _note_hit("prestige due")
     return True
+
+
+def _prestige_hold(due, why, wf, hard=False):
+    """Owner 2026-12-11 (features/prestige_hold.py): a due prestige waits while
+    the 3x Experience buff or a star buff shows or the XP bar is past half the
+    level, up to PRESTIGE_HOLD_MAX_MIN per run; `hard` (PRESTIGE_MAX_LEVEL
+    reached) is never held. Returns (due, why)."""
+    from features import prestige_hold
+    if not due:
+        prestige_hold.not_due()
+        return due, why
+    try:
+        hold, text = prestige_hold.check(hard=hard)   # once-lines go to bot.log ([PRESTIGE])
+    except Exception as exc:   # a hold failure never blocks the prestige
+        _log_step(f"[WF] prestige_check: hold check failed ({type(exc).__name__}: {exc})", wf)
+        return due, why
+    if text:
+        why = f"{why}; {text}"
+    return (False, why) if hold else (due, why)
 
 
 PRESTIGE_EXP_OUT = 60        # Exp charges below this count as out (~45 s of auto-fire)
@@ -1134,6 +1154,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
                        f"({'unread' if exp is None else exp} charges)")
         if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+        due, why = _prestige_hold(due, why, wf, hard=bool(top > target and best >= top))
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
         if not due:
             _last_click_template_missed = True
@@ -1149,6 +1170,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
         snap = run_tracker.snapshot()
         if snap["stall_s"] is not None and snap["stall_s"] >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+    due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
     if not due:
         _last_click_template_missed = True
@@ -1190,6 +1212,8 @@ def _step_mark_prestige(step: dict, wf: dict) -> bool:
         detect_floor.reset_after_prestige()
         from features import econ
         econ.reset_after_prestige()
+        from features import prestige_hold
+        prestige_hold.reset()   # the hold clock is per run
     except Exception as exc:
         _log_step(f"[WF] mark_prestige: floors reset failed: {exc}", wf)
     _log_step("[WF] mark_prestige: new run started", wf)

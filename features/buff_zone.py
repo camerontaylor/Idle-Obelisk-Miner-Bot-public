@@ -26,6 +26,14 @@ mine HUD tells us two things the bot used to learn late or never.
    super star counts as absent (logged once) and the capture below keeps
    saving frames when a buff row appears.
 
+4. The Elixir 3x Experience buff (owner 2026-12-11). `exp_buff_detect`
+   feeds `floors.note_buffs` on every frame (state.exp_buff_seen_ts,
+   state.star_buff_seen_ts, state.buff_frame_ts: the auto-fire rule
+   bomb_policy.exp_buff_fire and the prestige hold read them) and queues the
+   floor manager on the rising edge (mode act, EXP_BUFF_AUTOFIRE on, the Exp
+   Bomb not on auto-fire already), so the switch to the Exp Bomb does not wait
+   for the next 30 s check.
+
 Detectors run on every star stream frame (Watcher.fast) and on the regular
 ticks; they hold no lock and send nothing. An edge is debounced: the first
 frame after start (or after a gap over GAP_S) is only a baseline, so a buff
@@ -124,7 +132,8 @@ class Edge:
 
 _star = Edge()
 _recharge = Edge()
-_zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None}
+_exp = Edge()
+_zone = {"rise_ts": 0.0, "box_seen": False, "box_ts": 0.0, "mismatch": False, "box": None, "exp_rise_ts": 0.0}
 _tpl_state = {"ts": 0.0, "exists": False}
 _cap = {"sig": None, "pending": None, "last_eval": 0.0, "last_saved": 0.0, "saved": 0}
 
@@ -133,7 +142,8 @@ def reset() -> None:
     """Forget every edge (tests, restarts)."""
     _star.reset()
     _recharge.reset()
-    _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None)
+    _exp.reset()
+    _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, box=None, exp_rise_ts=0.0)
     _tpl_state.update(ts=0.0, exists=False)
     _cap.update(sig=None, pending=None, last_eval=0.0, last_saved=0.0, saved=0)
 
@@ -144,7 +154,7 @@ def _log(text: str, level: str = "TXT") -> None:
 
 def _publish(**extra) -> None:
     info = dict(getattr(state, "buff_zone", None) or {})
-    info.update(star_buff=_star.present, recharge=_recharge.present, box=_zone["box"],
+    info.update(star_buff=_star.present, recharge=_recharge.present, exp_buff=_exp.present, box=_zone["box"],
                 mismatch=_zone["mismatch"], mode=mode())
     info.update(extra)
     state.buff_zone = info
@@ -225,6 +235,44 @@ def star_buff_start_detect(img, gray=None, now=None):
             _log(f"MISMATCH: star buff running {now - _zone['rise_ts']:.0f}s but no telescope+zodiac "
                  f"box (not parked on a star floor)")
             _publish()
+    return None
+
+
+# ---------- 3x Experience ----------
+
+def exp_buff_detect(img, gray=None, now=None):
+    """Watcher detect: keep the buff column state fresh (floors.note_buffs) and
+    hit on the rising edge of the 3x Experience buff when the floor manager
+    should put the Exp Bomb on auto-fire (mode act, EXP_BUFF_AUTOFIRE on, not
+    on auto-fire already). Logs the start and the end with its length."""
+    now = time.time() if now is None else now
+    m = mode()
+    if m == "off":
+        return None
+    from features import floors
+    gray = _gray(img, gray)
+    if gray is None:
+        return None
+    exp, _star_seen = floors.note_buffs(gray, now)
+    edge = _exp.update(exp, now)
+    if edge == "rise":
+        _zone["exp_rise_ts"] = now
+        want = m == "act" and floors.exp_buff_autofire() and floors._applied != "exp"
+        _log("3x Experience buff started" + (" (observe only)" if m == "observe" else
+                                             " -> floor manager (Exp Bomb)" if want else ""))
+        _publish(exp_start_ts=now)
+        return "3x Experience buff started" if want else None
+    if edge == "fall":
+        start, _zone["exp_rise_ts"] = _zone["exp_rise_ts"], 0.0
+        lasted = now - start if start else 0.0
+        _log(f"3x Experience buff ended after {lasted:.0f}s" if start
+             else "3x Experience buff ended (it was already running when tracking started)")
+        try:
+            from features import metrics
+            metrics.record("buffzone_exp_seconds", round(lasted, 1), log=False)
+        except Exception:
+            pass
+        _publish(exp_end_ts=now)
     return None
 
 
@@ -334,6 +382,9 @@ def register_watchers() -> None:
     watchers.register(W("star_buff_start", star_buff_start_detect, trigger=FLOOR_WORKFLOW,
                         priority="urgent", expires_s=60.0, cooldown_s=30.0, fast=True,
                         error_log="[BUFFZONE] star buff watcher error"))
+    watchers.register(W("exp_buff", exp_buff_detect, trigger=FLOOR_WORKFLOW,
+                        priority="urgent", expires_s=60.0, cooldown_s=60.0, fast=True,
+                        error_log="[BUFFZONE] 3x Experience buff watcher error"))
     watchers.register(W("buff_bomb_recharge", recharge_detect, trigger=TOTEM_WORKFLOW,
                         priority="urgent", expires_s=45.0, cooldown_s=30.0, fast=True,
                         error_log="[BUFFZONE] recharge watcher error"))

@@ -331,6 +331,21 @@ def decide(beliefs, intents, now):
         keep = applied if applied not in (None, "pulse") else None
         why.append(f"owner rule: {want} on a guessed floor refused, keep {keep or 'as is'}")
         want = keep
+    # Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire over
+    # every other choice (not a farming target, Grainbow hunting, or a destructive
+    # floor outside prestige runs unless Exp is in excess). After the guessed-floor
+    # rule: the Exp Bomb is not destructive and the buff needs no floor tier.
+    if _v(beliefs, "exp_buff", False) and cfg.get("exp_buff_autofire", True):
+        pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
+                                        ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
+                                        destruct_floor=df, prestige=bool(_v(beliefs, "wf.auto_prestige", False)))
+        if reason:
+            want = pick
+            why.append(reason)
+        else:
+            why.append(f"3x Experience buff on: auto-fire {want} kept"
+                       + (" (target farms its floor)" if farming else " (Grainbow hunting)" if hunt is not False
+                          else " (Exp Bomb already)" if want == "exp" else ""))
     d.autofire = want
     return d
 

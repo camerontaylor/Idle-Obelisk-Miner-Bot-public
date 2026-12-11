@@ -74,6 +74,15 @@ STAR_BUFF_THR = 0.8
 SUPER_STAR_BUFF = "workflows/hud/super_star_buff_tpl.png"
 SUPER_STAR_BUFF_ROI = STAR_BUFF_ROI
 SUPER_STAR_BUFF_THR = 0.8
+# Owner 2026-12-11: the Elixir drone's "3x Experience" buff (29x29 icon cut from a
+# live frame). TM_CCOEFF_NORMED: 1.00 on screenshots, >= 0.81 on star stream
+# frames, <= 0.56 on the 200 other test frames (also with the ROI down to 1000;
+# 1,516 saved frames scored <= 0.57 on 500-900). The ROI runs down to 1000 like
+# STAR_BUFF_ROI so lower buff rows are covered too.
+EXP_BUFF = "workflows/hud/exp_3x_buff_tpl.png"
+EXP_BUFF_ROI = (0, 500, 200, 1000)
+EXP_BUFF_THR = 0.75
+BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
 PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
@@ -1131,6 +1140,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
+    note_buffs(gray)   # this check's own frame feeds the 3x Experience buff state (and the arbiter's belief)
     # The deepest floor gates star parking (floor 19), marks "World 1 cleared"
     # (a floor above 42) and the progression climb (STAR_CHASE_FROM_FLOOR).
     # Owner 2026-12-09 21:50: no Floor Select opening for it (FLOOR_PANEL_READ
@@ -1320,6 +1330,19 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                     deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
         if reason:
             want = pick
+    # Owner 2026-12-11: the 3x Experience buff, after every other override so
+    # nothing undoes it (bomb_policy.exp_buff_fire: not a farming target, not
+    # Grainbow hunting, not a destructive floor outside prestige runs unless Exp
+    # is in excess). The prestige's forced bomb (`force`) still comes last.
+    if exp_buff_autofire() and exp_buff_active():
+        ex, ex_range = excess()
+        pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
+                                        ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
+                                        floor=int(exact) if exact else None, destruct_floor=destruct_floor(),
+                                        prestige=prestige_runs())
+        if reason:
+            last_trace["exp_buff"] = reason
+            want = pick
     if force:
         want = force
     last_trace["autofire"] = want
@@ -1394,7 +1417,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 pass
         if ok:
             _applied = want
-            why = (f"floor {floor}, Exp charges {_last_exp_count}" if want == "exp"
+            why = (f"floor {floor}, Exp charges {_last_exp_count}"
+                   + (", 3x Experience buff" if last_trace.get("exp_buff") else "") if want == "exp"
                    else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
                    else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
                    else f"charges {counts}")
@@ -1751,6 +1775,72 @@ def super_star_buff(gray):
 def star_buff(gray):
     """A star buff is on: the telescope 2x OR the 3x Super Star icon."""
     return bool(telescope_buff(gray) or super_star_buff(gray))
+
+
+_exp_tpl = {"ts": 0.0, "exists": False, "warned": False}
+
+
+def exp_buff_template_exists(now=None):
+    """True when the 3x Experience icon template is on disk (re-checked once a
+    minute). Logs once while it is missing; the buff then counts as absent."""
+    now = time.time() if now is None else now
+    if not _exp_tpl["ts"] or now - _exp_tpl["ts"] > 60.0:
+        _exp_tpl["ts"] = now
+        _exp_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, EXP_BUFF))
+    if not _exp_tpl["exists"] and not _exp_tpl["warned"]:
+        _exp_tpl["warned"] = True
+        bot_log(f"[FLOORS] 3x Experience buff template missing ({EXP_BUFF}); the buff counts as absent", "TXT")
+    return bool(_exp_tpl["exists"])
+
+
+def exp_buff(gray):
+    """The Elixir "3x Experience" buff shows in the HUD buff column (False without its template)."""
+    if gray is None or not exp_buff_template_exists():
+        return False
+    return _found(gray, EXP_BUFF, EXP_BUFF_ROI, EXP_BUFF_THR)["found"]
+
+
+def note_buffs(gray, now=None):
+    """Look at the buff column of one mine frame and keep when the 3x
+    Experience buff and a star buff were last seen (state.exp_buff_seen_ts,
+    state.star_buff_seen_ts, state.buff_frame_ts). Callers: the buff_zone
+    watcher on star stream frames, manage_autofire on its own frame, the
+    prestige hold on a fresh screenshot. Returns (exp, star) for this frame."""
+    now = time.time() if now is None else now
+    exp, star = bool(exp_buff(gray)), bool(star_buff(gray))
+    state.buff_frame_ts = now
+    if exp:
+        state.exp_buff_seen_ts = now
+    if star:
+        state.star_buff_seen_ts = now
+    return exp, star
+
+
+def buff_frame_fresh(now=None, max_age=BUFF_SEEN_S):
+    """A mine frame's buff column was looked at within `max_age` seconds."""
+    now = time.time() if now is None else now
+    ts = float(getattr(state, "buff_frame_ts", 0.0) or 0.0)
+    return bool(ts) and now - ts <= max_age
+
+
+def exp_buff_active(now=None):
+    """The 3x Experience buff was seen within BUFF_SEEN_S (a missed frame or
+    two does not end it; no frame for longer counts as not active)."""
+    now = time.time() if now is None else now
+    ts = float(getattr(state, "exp_buff_seen_ts", 0.0) or 0.0)
+    return bool(ts) and now - ts <= BUFF_SEEN_S
+
+
+def star_buff_active(now=None):
+    """A star buff (telescope 2x or 3x Super Star) was seen within BUFF_SEEN_S."""
+    now = time.time() if now is None else now
+    ts = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
+    return bool(ts) and now - ts <= BUFF_SEEN_S
+
+
+def exp_buff_autofire():
+    """settings.EXP_BUFF_AUTOFIRE (live, default on)."""
+    return bool(getattr(s, "EXP_BUFF_AUTOFIRE", True))
 
 
 BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)

@@ -203,6 +203,8 @@ def reset_features(why):
         targets.reset_after_prestige()
         detect_floor.reset_after_prestige()
         econ.reset_after_prestige()   # after detect_floor: floor 1 is the new run's deepest
+        from features import prestige_hold
+        prestige_hold.reset()         # the prestige hold clock is per run
         _log(f"[RUN] per-run floor/target state reset ({why})")
     except Exception as exc:
         _log(f"[RUN] per-run state reset failed ({why}): {exc}")
@@ -257,6 +259,29 @@ def _gain(a, b):
     if b[1] < a[1] or b[2] < a[2]:
         return None
     return b[2] - a[2]
+
+
+def latest_xp():
+    """The latest HUD XP reading (ts, level, xp, xp_needed) or None."""
+    with _LOCK:
+        if not _xp:
+            return None
+        ts, level, xp, need, _bomb = _xp[-1]
+        return ts, level, xp, need
+
+
+def level_fraction(xp, need):
+    """How far the XP bar is through the current level (0..1), or None for a
+    misread. The HUD shows cumulative XP and the cumulative threshold of the
+    next level (2026-12-08: "13.0e12 / 14.6e12" at level 136); the level
+    started at about need / XP_GROWTH (250 x 1.2^L, the -250 is negligible)."""
+    if not need or need <= 0 or xp is None:
+        return None
+    start = float(need) / XP_GROWTH
+    span = float(need) - start
+    if xp < start * 0.98 or xp > float(need) * 1.02:
+        return None
+    return min(1.0, max(0.0, (float(xp) - start) / span))
 
 
 def xp_rate(now=None):

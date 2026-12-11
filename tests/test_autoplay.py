@@ -21,8 +21,11 @@ DATA = ROOT / "tests/data"
 class RunTrackerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        from features import prestige_hold
         patches = [patch.object(run_tracker.s, "TEMP_DIR", Path(self.tmp.name)),
-                   patch.object(run_tracker, "bot_log", lambda *a, **k: None)]
+                   patch.object(run_tracker, "bot_log", lambda *a, **k: None),
+                   # the prestige hold (tests/test_prestige_hold.py) would take a screenshot
+                   patch.object(prestige_hold, "check", return_value=(False, ""))]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)

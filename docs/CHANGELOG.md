@@ -12,6 +12,59 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### 3x Experience buff: Exp Bomb on auto-fire; prestige holds for buffs and the XP bar
+
+- Owner ~18:10: "Do both. Holding back a prestige can also apply to the star
+  chasing buffs." Later: "Also hold back a prestige if the exp bar is more
+  than half way to the next level."
+- Detection: `floors.exp_buff(gray)` (template `exp_3x_buff_tpl.png`,
+  threshold 0.75, ROI (0, 500, 200, 1000)); `floors.note_buffs` keeps
+  `state.exp_buff_seen_ts`, `state.star_buff_seen_ts` and
+  `state.buff_frame_ts`; a buff seen within 10 s counts as on. Fed by the new
+  fast watcher `exp_buff` (features/buff_zone.py; it also queues the floor
+  manager on the rising edge, logs start / end with its length, metric
+  `buffzone_exp_seconds`) and by `manage_autofire`'s own frame.
+- Auto-fire: `bomb_policy.exp_buff_fire` (setting `EXP_BUFF_AUTOFIRE`, Floors,
+  live, default on): while the buff is on, the Exp Bomb whenever it has
+  charges (buffered: from BOMB_EXCESS_RANGE, down to 0), over the tiers, the
+  deep-run value order, the Veinmorpher rules, the Exp Gain hold, the
+  star-park bomb and the contract hold. Exceptions: a target farming its
+  floor, Grainbow hunting (also "unknown"), and outside prestige runs a floor
+  at or past BOMB_DESTRUCT_FLOOR (or an unread floor) unless Exp is in
+  excess. Judgement: in prestige runs XP is the run's goal and `wanted`
+  already lets Exp fire past the destruct floor (exp_first), so it fires there
+  too; deep runs rank Exp last and fire destructive bombs only with nothing in
+  excess (owner rule), so those keep their choice. Applied in `arbiter.decide`
+  (belief `exp_buff`, a "because" line) after the guessed-floor rule, and as
+  the last override in `manage_autofire` (only `force`, the prestige's
+  Transmuter, comes after).
+- Prestige hold: `features/prestige_hold.py`, asked by `prestige_check` once
+  due. Holds while the 3x Experience buff or a star buff (`floors.star_buff`:
+  telescope 2x, 3x Super Star) shows, or while the XP bar is past
+  `PRESTIGE_HOLD_XP_FRACTION` (Floors, live, 0.5, 0 = off) of the level
+  (latest HUD XP reading <= 150 s old; HUD XP is cumulative, so the fraction
+  is `(xp - need/1.2) / (need - need/1.2)`: "2.55e15/2.90e15" is ~28 %, not
+  88 %). Buffs from the latest star stream frame if < 10 s old, else one
+  fresh screenshot (a failed capture = unknown, no old image). Capped at
+  `PRESTIGE_HOLD_MAX_MIN` (Floors, live, 8, 0 = no holds) minutes per run in
+  total, then it prestiges anyway; the clock restarts with each run
+  (`run_tracker.run_start_ts`, `mark_prestige`, `reset_features`). Never held
+  at PRESTIGE_MAX_LEVEL. Logs `[PRESTIGE] prestige held: ...` once per hold,
+  `hold over after N min`, `hold cap reached`.
+- Also: tests/test_watch_display.py stub floors gains `happybot_mode` (failed
+  since the happybot commit).
+- Verified: new tests/test_prestige_hold.py (XP rule above / below / unknown /
+  stale, cap, per-run reset, frame source, step wiring), test_buff_zone
+  (detector on both fixtures and six non-buff frames, watcher edge and
+  wiring), test_veinmorph ExpBuffTest (pure rule and arbiter cases);
+  test_arbiter, test_arbiter_cutover, test_autoplay, test_econ, test_registry,
+  test_settings_patch_api, test_config_safety, test_star_stream,
+  test_watchers, test_watch_display, test_targets, test_bomb_chain,
+  test_star_catcher, test_detect_floor, test_workflow_*. test_floor_auto has 7
+  errors unrelated to this change (its stub `time` module lacks `time()`).
+- Unverified: nothing seen live yet (not deployed by this commit); detection
+  under a dimming menu; the hold's effect on PP/hour.
+
 ### Decision inventory (docs only)
 
 - Owner: the system works "mostly by emergence"; before the redesign, write
@@ -65,6 +118,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   so recall there is untested. A false track could also absorb a real target
   within TRACK_MATCH_PX (`star_stream._track` matches any kind); with the
   false hits gone this no longer matters in practice.
+||||||| parent of 0af586d (3x Experience buff: Exp Bomb on auto-fire; hold a due prestige for buffs and a half-full XP bar)
 
 ### Elixir 3x Experience buff template (cut from a live frame)
 

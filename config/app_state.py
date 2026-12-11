@@ -115,6 +115,11 @@ star_catcher_last_tap_ts = 0.0
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 star_catcher_last_check_ts = 0.0
 watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
+# Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
+# stream frames (buff_zone watcher) and the floor manager's own frame.
+buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at
+exp_buff_seen_ts = 0.0               # last frame that showed the Elixir 3x Experience buff
+star_buff_seen_ts = 0.0              # last frame that showed a star buff (telescope 2x or 3x Super Star)
 smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip
 
 # ========= Notices feature =========

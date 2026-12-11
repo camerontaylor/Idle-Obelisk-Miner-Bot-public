@@ -1657,6 +1657,15 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- 3x Experience buff and prestige holds (2026-12-11, not yet seen live):
+  check `[BUFFZONE] 3x Experience buff started/ended` lines against the
+  screen (the template was cut from one frame; a buff column dimmed by a menu
+  is untested), `[FLOORS] auto-fire: Exp Bomb (..., 3x Experience buff)`
+  within seconds of the start, and `[PRESTIGE] prestige held ...` /
+  `hold over` / `cap reached` around prestiges. The XP-bar rule assumes the
+  HUD's cumulative XP (level start = need / 1.2, DEVELOPMENT_NOTES XP per
+  level); if the held fractions look wrong, compare `xp` / `xp_needed` in
+  temp/metrics.csv with the bar on a screenshot.
 - Gold economy live since 2026-12-09 evening (AUTOPLAY "Gold economy"):
   check the first runs at PRESTIGE_TARGET_LEVEL 162: `[ECON]` lines (Exp
   Gain read and bought to 24 soon after floor 49), `[SELL]` lines (rows

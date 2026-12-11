@@ -434,3 +434,73 @@ class DeepPickTest(unittest.TestCase):
         self.assertEqual(d.autofire, "transmuter", d.because)
         self.assertNotEqual(run(vein(make(wf={"auto_prestige": True}, **kw), 1343, cap=60, prefer=None)).autofire,
                             "transmuter")
+
+
+class ExpBuffTest(unittest.TestCase):
+    """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
+    over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
+
+    def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
+             prestige=True, active=True):
+        return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
+                                farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
+                                prestige=prestige)
+
+    def test_overrides_any_choice_while_exp_has_charges(self):
+        for want in ("veinmorph", "early", "plenty", "transmuter", "off", "destruct", "mega", None):
+            bomb, reason = self.fire(want)
+            self.assertEqual(bomb, "exp", want)
+            self.assertIn("3x Experience", reason)
+        self.assertEqual(self.fire("exp"), ("exp", ""))                  # already: unchanged
+
+    def test_buffered_start_and_down_to_zero(self):
+        self.assertEqual(self.fire(exp=99)[0], "veinmorph")             # below BOMB_EXCESS_RANGE: not started
+        self.assertEqual(self.fire(exp=100)[0], "exp")
+        self.assertEqual(self.fire(exp=3, applied="exp")[0], "exp")     # once firing: down to 0
+        self.assertEqual(self.fire(exp=0, applied="exp")[0], "veinmorph")
+        self.assertEqual(self.fire(exp=None)[0], "veinmorph")           # count unknown
+
+    def test_exceptions(self):
+        self.assertEqual(self.fire(active=False)[0], "veinmorph")
+        self.assertEqual(self.fire("transmuter", farming=17)[0], "transmuter")      # target farming
+        self.assertEqual(self.fire("transmuter", hunting=True)[0], "transmuter")    # Grainbow hunting
+        self.assertEqual(self.fire("off", hunting=None)[0], "off")                   # hunting unknown
+
+    def test_destructive_floor(self):
+        # prestige runs: XP is the goal, fires past BOMB_DESTRUCT_FLOOR and on a guessed floor
+        self.assertEqual(self.fire("destruct", floor=65)[0], "exp")
+        self.assertEqual(self.fire("destruct", floor=None)[0], "exp")
+        # deep runs: the destructive choice stays unless Exp is in excess
+        self.assertEqual(self.fire("destruct", floor=65, prestige=False)[0], "destruct")
+        self.assertEqual(self.fire("destruct", floor=None, prestige=False)[0], "destruct")
+        self.assertEqual(self.fire("destruct", floor=65, exp=2000, prestige=False)[0], "exp")
+        self.assertEqual(self.fire("destruct", floor=65, exp=1950, applied="exp", prestige=False)[0], "exp")
+        self.assertEqual(self.fire("plenty", floor=59, prestige=False)[0], "exp")   # above it: deep_pick loses
+
+    def test_arbiter_overrides_the_deep_run_value_order_and_the_veinmorpher(self):
+        kw = dict(floor=50, exp=600, plenty=2635, transmuter=2635, slot="transmuter", memory="transmuter",
+                  world1_done=True, cfg={"excess": 2000, "resource_min": "excess"})
+        b = vein(make(wf={"auto_prestige": False}, **kw), 2100, cap=60, prefer=None)
+        self.assertEqual(run(b).autofire, "veinmorph")                  # deep run: Veinmorpher in excess first
+        b["exp_buff"] = Belief(True, "test", 999_999.0, True)
+        d = run(b)
+        self.assertEqual(d.autofire, "exp", d.because)
+        self.assertTrue(any("3x Experience buff" in line for line in d.because), d.because)
+        b["cfg"].value["exp_buff_autofire"] = False                      # EXP_BUFF_AUTOFIRE off
+        self.assertEqual(run(b).autofire, "veinmorph")
+
+    def test_arbiter_exceptions(self):
+        buff = Belief(True, "test", 999_999.0, True)
+        b = make(floor=17, exp=600, plenty=500, transmuter=500, target_floor=17)
+        b["exp_buff"] = buff
+        self.assertNotEqual(run(b).autofire, "exp")                      # target farming
+        b = make(floor=65, exp=600, mega=300, infinity=200, world1_done=True, wf={"auto_prestige": False})
+        b["exp_buff"] = buff
+        self.assertIn(run(b).autofire, ("mega", "infinity"))             # deep run, destruct floor, no excess
+        b = make(floor=65, exp=600, mega=300, infinity=200, wf={"auto_prestige": True})
+        b["exp_buff"] = buff
+        self.assertEqual(run(b).autofire, "exp")                          # prestige run
+        b = make(floor=20, exp=600, transmuter=1500, wf={"grainbow_fire": True},
+                 cfg={"resource_min": "excess"})
+        b["exp_buff"] = buff
+        self.assertNotEqual(run(b).autofire, "exp")                      # Grainbow hunting (floor <= 30)

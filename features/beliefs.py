@@ -138,7 +138,22 @@ def flag_beliefs(r):
     for name in ("floor_hold_until", "grainbow_release_until"):
         until = float(_get(name, 0.0) or 0.0)
         out[name] = Belief(until, f"state.{name}", until or None)
+    out["exp_buff"] = exp_buff_belief(r.now)
     return out
+
+
+def exp_buff_belief(now):
+    """The Elixir 3x Experience buff (owner 2026-12-11): seen in the buff column
+    within floors.BUFF_SEEN_S (star stream frames, the floor manager's frame).
+    Not exact while no mine frame was looked at recently."""
+    try:
+        from features import floors
+        active = floors.exp_buff_active(now)
+        fresh = floors.buff_frame_fresh(now)
+    except Exception:
+        return Belief(False, "floors unavailable", None, False)
+    seen = float(_get("exp_buff_seen_ts", 0.0) or 0.0)
+    return Belief(bool(active), "buff column (state.exp_buff_seen_ts)", seen or None, bool(fresh))
 
 
 def drone_beliefs(r):
@@ -191,6 +206,8 @@ def config_belief(step=None):
         "chain_kept_running": not bool(getattr(s, "CRAFT_BUY_UPGRADES", True)),
         # owner 2026-12-11: Chain from CHAIN_RUN_FLOOR down (0 = the destruct floor)
         "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
+        # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
+        "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

@@ -734,6 +734,14 @@ rationale is not documented:
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
     older than 3 scan intervals + 30 s blocks the decision.
+    A due prestige is then offered to `features/prestige_hold.py` (owner
+    2026-12-11): held while the Elixir 3x Experience buff or a star buff
+    shows (latest star stream frame under 10 s old, else one fresh
+    screenshot; a failed capture is "unknown", never an older image) or the
+    XP bar is past `PRESTIGE_HOLD_XP_FRACTION` of the level (cumulative HUD
+    XP, `run_tracker.level_fraction`), at most `PRESTIGE_HOLD_MAX_MIN` per run
+    (clock keyed on `run_tracker.run_start_ts`); never at
+    `PRESTIGE_MAX_LEVEL`.
   - `mark_prestige`: starts a new run in the tracker (the prestige workflow
     calls it right after Confirm, so the next check does not see the old
     run's stall).
@@ -786,7 +794,12 @@ rationale is not documented:
     order; docs/CONTRACTS.md). `exp_autofire` takes
     `bomb` to force a bomb (the prestige's Transmuter); `floors.econ_override`
     holds the Exp Bomb until Exp Gain reached the target and keeps the
-    Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. `buy_rows`
+    Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. The 3x Experience
+    buff (`floors.exp_buff`, state `exp_buff_seen_ts` from the `exp_buff`
+    watcher on star stream frames and from the check's own frame) puts the
+    Exp Bomb on auto-fire as the last override (`bomb_policy.exp_buff_fire`,
+    also in `arbiter.decide` via the `exp_buff` belief; setting
+    `EXP_BUFF_AUTOFIRE`). `buy_rows`
     entries ending in `@N` stop at level N. Per-run state (Exp Gain level,
     deepest floor from the exact floor readings, the previous sell pass's
     floor) resets with the prestige.

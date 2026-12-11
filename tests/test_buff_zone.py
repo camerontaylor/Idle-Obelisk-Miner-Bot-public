@@ -450,7 +450,7 @@ class Exp3xTemplateTests(unittest.TestCase):
     owner 2026-12-11 "grab shot, get exp gain template"), cut from a live frame
     (floor 58, 1:22 left, third buff row) as im[656:685, 14:43]. Scores 1.00 on screenshots and
     >= 0.81 on star stream frames with the buff in any row, <= 0.57 on 1,516 other saved frames
-    (temp/catch_debug, temp/buffzone). Not used by the bot yet."""
+    (temp/catch_debug, temp/buffzone). Used by floors.exp_buff (ExpBuffDetectorTests below)."""
     HUD = Path(__file__).parent / "data" / "hud"
     TPL = Path(__file__).parent.parent / "images" / "workflows" / "hud" / "exp_3x_buff_tpl.png"
 
@@ -469,6 +469,77 @@ class Exp3xTemplateTests(unittest.TestCase):
         for name in ("super_star_buff_floor9.png", "star_gen_buff_active.png", "no_star_gen_buff.png",
                      "bomb_recharge_buff_active.png"):
             self.assertLess(self.score(name), 0.7, name)
+
+class ExpBuffDetectorTests(unittest.TestCase):
+    """floors.exp_buff / note_buffs and the exp_buff watcher (owner 2026-12-11)."""
+    NONE = ("super_star_buff_floor9.png", "star_gen_buff_active.png", "no_star_gen_buff.png",
+            "bomb_recharge_buff_active.png", "bomb_recharge_buff_absent.png",
+            "super_star_with_telescope_and_autocatch.png")
+
+    def setUp(self):
+        buff_zone.reset()
+        self.patches = [mock.patch.object(state, "buff_frame_ts", 0.0, create=True),
+                        mock.patch.object(state, "exp_buff_seen_ts", 0.0, create=True),
+                        mock.patch.object(state, "star_buff_seen_ts", 0.0, create=True),
+                        mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
+                        mock.patch.object(s, "EXP_BUFF_AUTOFIRE", True, create=True),
+                        mock.patch.object(floors, "_applied", None),
+                        mock.patch.object(buff_zone, "bot_log")]
+        self.log = [p.start() for p in self.patches][-1]
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    @staticmethod
+    def gray(name):
+        return cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
+
+    def test_buff_fixtures(self):
+        for name in ("exp_3x_buff_floor58.png", "exp_3x_buff_row2.png"):
+            self.assertTrue(floors.exp_buff(self.gray(name)), name)
+
+    def test_frames_without_it(self):
+        for name in self.NONE:
+            self.assertFalse(floors.exp_buff(self.gray(name)), name)
+
+    def test_note_buffs_and_staleness(self):
+        exp, _star = floors.note_buffs(self.gray("exp_3x_buff_floor58.png"), now=100.0)
+        self.assertTrue(exp)
+        self.assertTrue(floors.exp_buff_active(100.0))
+        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=104.0)    # a missed frame or two
+        self.assertTrue(floors.exp_buff_active(105.0))
+        self.assertTrue(floors.buff_frame_fresh(105.0))
+        self.assertFalse(floors.exp_buff_active(100.0 + floors.BUFF_SEEN_S + 0.5))
+        self.assertFalse(floors.star_buff_active(105.0))
+        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=106.0)
+        self.assertTrue(floors.star_buff_active(106.0))
+
+    def test_rising_edge_queues_the_floor_manager_unless_exp_is_on(self):
+        on, off = frame("exp_3x_buff_floor58.png"), frame("no_star_gen_buff.png")
+        out = [buff_zone.exp_buff_detect(i, None, 1000.0 + k) for k, i in enumerate([off, on, on, on])]
+        self.assertEqual(out, [None, None, "3x Experience buff started", None])
+        buff_zone.reset()
+        with mock.patch.object(floors, "_applied", "exp"):
+            out = [buff_zone.exp_buff_detect(i, None, 2000.0 + k) for k, i in enumerate([off, on, on])]
+        self.assertEqual(out, [None, None, None])          # logged, no trigger
+        buff_zone.reset()
+        with mock.patch.object(s, "EXP_BUFF_AUTOFIRE", False, create=True):
+            out = [buff_zone.exp_buff_detect(i, None, 3000.0 + k) for k, i in enumerate([off, on, on])]
+        self.assertEqual(out, [None, None, None])
+        texts = " ".join(str(c.args[0]) for c in self.log.call_args_list)
+        self.assertIn("3x Experience buff started", texts)
+
+    def test_mode_off_does_nothing(self):
+        with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
+            self.assertIsNone(buff_zone.exp_buff_detect(frame("exp_3x_buff_floor58.png"), None, 10.0))
+        self.assertEqual(state.exp_buff_seen_ts, 0.0)
+
+    def test_registered_fast_on_the_floor_manager(self):
+        saved = list(watchers.registered())
+        self.addCleanup(lambda: [watchers.unregister(w.name) for w in watchers.registered()]
+                        or [watchers.register(w) for w in saved])
+        buff_zone.register_watchers()
+        w = watchers.get("exp_buff")
+        self.assertEqual((w.trigger, w.priority, w.fast), ("floor_manager", "urgent", True))
+
 
 if __name__ == "__main__":
     unittest.main()

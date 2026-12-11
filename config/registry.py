@@ -231,6 +231,23 @@ SETTINGS = (
                  'while the Exp Bomb has charges (prestige once it is out, under 60), and prestiges at this '
                  'level regardless, keeping a large stockpile for the next runs',
             min=0, max=999),
+    # Owner 2026-12-11: "Hold back a prestige" while a valuable buff runs (Elixir 3x
+    # Experience, the star buffs) or the XP bar is past half way to the next level.
+    Setting("PRESTIGE_HOLD_MAX_MIN", "floors", 8, "int",
+            hint='0: off. Otherwise a due prestige waits while the 3x Experience buff or a star buff (telescope '
+                 '2x, 3x Super Star) shows, or while the XP bar is past PRESTIGE_HOLD_XP_FRACTION of the level, '
+                 'for at most this many minutes per run in total; then it prestiges anyway. Not at '
+                 'PRESTIGE_MAX_LEVEL',
+            unit="min", min=0, max=60),
+    Setting("PRESTIGE_HOLD_XP_FRACTION", "floors", 0.5, "float",
+            hint='0: off. A due prestige waits while the XP bar (the latest HUD reading, at most 2.5 min old) is '
+                 'more than this fraction of the way to the next level (counts against PRESTIGE_HOLD_MAX_MIN)',
+            min=0, max=0.99),
+    # Owner 2026-12-11: the Elixir drone's 3x Experience buff -> Exp Bomb on auto-fire.
+    Setting("EXP_BUFF_AUTOFIRE", "floors", True, "bool",
+            hint='on (default): while the 3x Experience buff shows, the Exp Bomb goes on auto-fire whenever it '
+                 'has charges, over every other choice, except a target farming its floor, Grainbow hunting, '
+                 'and floors from BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
     Setting("CRAFT_BUY_UPGRADES", "floors", True, "bool",
             hint='on (default): "Craft All + Buy All" also opens the Upgrades page and buys (Buy All, or the '
                  'pickaxe while a target farms World 2). Off: it only crafts (owner 2026-12-08: off for a '
@@ -371,7 +388,8 @@ LIVE_KEYS = frozenset({
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
-    "MINE_HOLDS_BOMB_MIN", "BUFF_ZONE_MODE",
+    "MINE_HOLDS_BOMB_MIN", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
+    "EXP_BUFF_AUTOFIRE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
