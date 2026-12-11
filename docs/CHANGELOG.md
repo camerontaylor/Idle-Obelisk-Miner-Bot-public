@@ -26,6 +26,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_buff_zone, test_star_catcher, test_veinmorph pass.
 - Floor reader live after 02ef5b6 (11:43): banners read on floors 24, 25,
   26, 27, 28 in a row; panel check agreed (26).
+- Run 11:39 (two deploy restarts, 11:43 and 11:46): 37 level-ups at 100+
+  in 12.3 min = 3.00 per minute, deepest floor 42; 17 banner reads for the
+  climb 23-42 (one look-based "unknown" at 38-40). Exp on at 11:46:51 on
+  floor 32 (floor 30 read at 11:45:59; the restart in between delayed it).
+  Exp 1388 -> 1194 (fired ~284, gained ~90). Settings unchanged.
 
 ### Floor reader: banners read on star stream frames; real floor age (owner)
 
