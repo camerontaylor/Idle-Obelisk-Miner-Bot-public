@@ -47,7 +47,8 @@ Local, unversioned changes (`config/user_workflows.json`,
     `[SETTINGS] <key>: <old> -> <new> (dashboard)` and the workflow Auto
     toggle logs `[WORKFLOWS] '<slug>' Auto <on|off> (dashboard)` in
     `bot.log`.
-- Commits: `d19289b`, `80ae1cb`, `3e5af0c`, `094c764`, `61b3a3a`.
+- Commits: `d19289b`, `80ae1cb`, `3e5af0c`, `094c764`, `61b3a3a`, `705cb69`,
+  plus the gate follow-ups `f8f64ce`, `1b835de`.
 - Verified: `tests/test_prestige_safety.py` cases 1 to 7 plus a fail-closed
   gate case; `test_workflow_engine`, `test_workflow_safety`, `test_triggers`,
   `test_watchers`, `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
@@ -61,6 +62,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Still unverified: live behaviour. No device was touched; the coordinator
   watches `[PRESTIGE]`, the `prestige` workflow and the new journal fields
   after the deploy.
+
+### Mine holds: one hold instead of two
+
+- Owner ~20:30: "Pickup radius appears to be sufficient to clear all with a
+  single hold." `mine_holds.HOLDS` = ((430, 810),): one hold between the
+  old two (420,590 / 440,1025), its disc (centred ~140 px above the finger)
+  on the middle of the visible rock lattice. Halves the input per round, so
+  other features wait less for a free moment. The Grainbow run's centre
+  holds (`floors.GRAINBOW_HOLDS`) use the same single point.
+- Verified: test_mine_holds pass (two-point cases keep their own HOLDS).
+  Live: not measured by the bot (the owner's observation); watch that the
+  top row and the row under the bomb panel still clear.
 
 ### Targets: Unlock Jungle Zone Veins (armed) and Platinize Statue 1 (disabled)
 
