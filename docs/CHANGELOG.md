@@ -52,6 +52,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   prestiging run are unverified. The star-floor claims use the star floors
   remembered from the last panel look (`exact=False`), not a fresh read.
 
+### Phase 3b: the bomb table against the journal, three table bugs fixed
+
+- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
+  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
+  the table matches the actuated bomb on 954. Review in
+  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
+- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
+  blocked (`_resource_eligible` applies the destruct-floor gate to the
+  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
+  floor; the transmute hold was missing on a target-farm row.
+- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
+  the recorded Exp gate and climb floor, the live hold trace), skips the
+  forced hold-floor trial by its trace, sorts records by time, and groups
+  differences with the arbiter's answer.
+- One owner question open (contract-hold bomb choice); prestige, hunting,
+  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
+  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
+  the journal; a row test pins the yielded-but-armed target.
+- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
+  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
+  test_prestige_safety 21; full suite before the PR. No behaviour change: the
+  table still does not actuate.
+
 ### STAR_PREFER_ZONE "valley+stone"
 
 - Owner ~09:30: "Star buff target priority to valley -> stone." New choice

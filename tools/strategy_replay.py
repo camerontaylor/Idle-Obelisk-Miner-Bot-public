@@ -24,6 +24,29 @@ Trial records are skipped, in a separate count:
 `TRANSMUTE_HOLD=long` is the owner's adopted rule (2026-12-12, FORCE off): the
 table models it as an input, so those records are replayed like any other.
 
+Records written before the phase 3a deploy store the phase 1/2 strategy shape
+(no bomb order, park order or Exp floors) and a config belief without the run
+facts the table reads. The replay fills them the way the live build had them,
+without inventing data:
+
+  - bomb order, park order and Exp floors come from the active preset
+    (`config.strategies.bomb_data(name)`);
+  - the journaled `exp_gate_open` becomes the Exp gate answer and
+    `STAR_CHASE_FROM_FLOOR` the climb floor;
+  - a `legacy.transmute_hold` trace line means the hold was on; the adopted
+    mode is assumed (the journal does not record the mode before phase 3a),
+    and a "forced on the hold floor" line marks the FORCE trial, skipped like
+    the other trials.
+
+With ARBITER_AUTOFIRE on (the journal's `mode: "arbiter"`), `actuated` is the
+arbiter's own choice plus the actuation steps, the transmute hold among them;
+the comparison is then two implementations of the same decision, not an
+independent one. The table includes the hold, `decision.autofire` does not, so
+a hold difference is not a table disagreement with the actuated bomb.
+
+Deployments changed the live bot during the journal; the 3b review names the
+windows (docs/ARCH_PHASE3B_DIFFERENCES.md).
+
     python tools/strategy_replay.py [journal ...] [--examples N] [--json]
 
 Exit status 0 when a journal file could be opened (even when it is empty or
@@ -70,9 +93,22 @@ def read(paths, opened=None):
                     continue
 
 
+def _hold_trace(record):
+    """The live manage_autofire trace's transmute-hold line, if any."""
+    trace = record.get("legacy")
+    line = trace.get("transmute_hold") if isinstance(trace, dict) else None
+    return line if isinstance(line, str) else ""
+
+
 def is_trial(record):
     """Whether the record was written during a TRANSMUTE_HOLD trial: FORCE on,
-    or a mode that is not the adopted `long`/`off`."""
+    or a mode that is not the adopted `long`/`off`.
+
+    Journals written before the phase 3a deploy do not record TRANSMUTE_HOLD
+    or TRANSMUTE_HOLD_FORCE, so the live trace's "forced on the hold floor"
+    line marks the FORCE trial instead."""
+    if _hold_trace(record).startswith("transmute hold forced"):
+        return True
     settings = record.get("settings") or {}
     force = str(settings.get("TRANSMUTE_HOLD_FORCE")
                 if "TRANSMUTE_HOLD_FORCE" in settings else "off").strip().lower()
@@ -101,13 +137,76 @@ def beliefs_from(record):
     return out
 
 
+def _preset_bombs(name):
+    """The active preset's phase 3a bomb data, or None."""
+    from config import strategies
+    try:
+        data = strategies.bomb_data(name)
+    except Exception:
+        return None
+    return {"order": data.get("bombs.order") or (),
+            "park": data.get("bombs.park") or (),
+            "exp": dict(data.get("bombs.exp") or {})}
+
+
+def _with_bomb_data(strategy):
+    """Live journals written before the phase 3a deploy carry only the phase
+    1/2 bomb shape (no order, park or Exp floors). Fill the missing fields
+    from the active preset: they were not stored, so the preset's data is
+    what the live store would have used."""
+    preset = _preset_bombs(strategy.get("name")) if isinstance(strategy, dict) else None
+    if preset is None:
+        return strategy
+    bombs = strategy.get("bombs")
+    bombs = dict(bombs) if isinstance(bombs, dict) else {}
+    for key in ("order", "park"):
+        if not bombs.get(key):
+            bombs[key] = preset[key]
+    exp = bombs.get("exp")
+    exp = dict(exp) if isinstance(exp, dict) else {}
+    for key, value in preset["exp"].items():
+        exp.setdefault(key, value)
+    bombs["exp"] = exp
+    out = dict(strategy)
+    out["bombs"] = bombs
+    return out
+
+
+def _record_facts(beliefs, record):
+    """The run facts the journal records at the top level but the live
+    `config_belief` did not carry before phase 3a: the Exp Gain gate answer
+    (`exp_gate_open`) and the climb floor (`STAR_CHASE_FROM_FLOOR`)."""
+    from features.beliefs import Belief
+    cfg = beliefs.get("cfg")
+    if cfg is None or not isinstance(cfg.value, dict):
+        return beliefs
+    patch = {}
+    if record.get("exp_gate_open") is not None:
+        patch["exp_gain_ready"] = bool(record["exp_gate_open"])
+    try:
+        climb = int((record.get("settings") or {}).get("STAR_CHASE_FROM_FLOOR"))
+    except (TypeError, ValueError):
+        climb = None
+    if climb:
+        patch["climb_floor"] = climb
+    if _hold_trace(record).startswith("transmute hold"):
+        # The live build applied the hold (TRANSMUTE_HOLD); the journal does
+        # not record which mode, and the adopted mode is `long`.
+        patch["transmute_hold"] = "long"
+    if not patch:
+        return beliefs
+    out = dict(beliefs)
+    out["cfg"] = Belief({**cfg.value, **patch}, cfg.source, cfg.ts, cfg.exact)
+    return out
+
+
 def _strategy(record, beliefs):
     record_strategy = record.get("strategy")
     if isinstance(record_strategy, dict) and record_strategy:
-        return record_strategy
+        return _with_bomb_data(record_strategy)
     belief = beliefs.get("strategy")
     if belief is not None and isinstance(belief.value, dict):
-        return belief.value
+        return _with_bomb_data(belief.value)
     return None
 
 
@@ -119,7 +218,7 @@ def replay_one(record):
         return {"skipped": "trial"}
     from features.policy import autofire
     from features.policy import activities
-    beliefs = beliefs_from(record)
+    beliefs = _record_facts(beliefs_from(record), record)
     strategy = _strategy(record, beliefs)
     if strategy is None:
         return {"skipped": "no_strategy"}
@@ -216,8 +315,9 @@ def replay(records, examples=5):
                 out["claim_disagreements"].append(
                     {"time": record.get("time"), "recorded_claim": result.get("recorded_claim"),
                      "recomputed": result.get("claim")})
-        if not result["agree_actuated"]:
-            key = f"table {result['table']} != actuated {result['actuated']}"
+        if not result["agree_actuated"] or not result["agree_arbiter"]:
+            key = (f"table {result['table']} != actuated {result['actuated']}"
+                   f" / arbiter {result['arbiter']}")
             group = out["groups"].setdefault(key, {"count": 0, "first": record.get("time"),
                                                    "why": result["why"]})
             group["count"] += 1
@@ -235,7 +335,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     paths = args.paths or [str(DEFAULT)]
     opened = []
-    out = replay(read(paths, opened), examples=args.examples)
+    out = replay(sorted(read(paths, opened), key=lambda r: r.get("ts") or 0),
+                 examples=args.examples)
     if not opened:
         print(f"no journal could be opened: {', '.join(paths)}", file=sys.stderr)
         return 2

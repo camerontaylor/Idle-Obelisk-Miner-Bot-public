@@ -10,8 +10,9 @@ the reason the journal records:
    not safer, so the applied bomb is kept. Exceptions: target farming (its
    floor move is the evidence), Grainbow hunting known to be on, a strategy
    whose Exp rule allows a guessed floor (`bombs.exp.floor_estimate_ok`,
-   Happy-Bot), and resource bombs switched off by the step setting (the off
-   is that setting, not a guess).
+   Happy-Bot), the 3x Experience buff row (owner g/h, floor-independent), and
+   resource bombs switched off by the step setting (the off is that setting,
+   not a guess).
 2. Destructive bombs need an exact floor.
 3. An `unknown` stock keeps what is applied. It never counts as empty. The
    eligibility rules already do this per bomb; this is the final net.
@@ -49,6 +50,11 @@ def apply(f, bomb, reason):
         if f.activity == "target_farm" or f.hunting is True:
             return bomb, reason
         if bomb == "exp" and f.exp.get("floor_estimate_ok"):
+            return bomb, reason
+        if bomb == "exp" and f.exp_buff and not f.prestige \
+                and bool(f.cfg.get("exp_buff_autofire", True)):
+            # The 3x buff row (owner g/h) does not read the floor; the live
+            # buff rule fires on a guessed floor too (3b, 2026-12-12).
             return bomb, reason
         if bomb == "off" and f.applied in facts.EARLY and not f.resource_bombs:
             return bomb, reason

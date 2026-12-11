@@ -122,6 +122,23 @@ class RowTest(unittest.TestCase):
         b = make(floor=20, transmuter=300)
         self.assertEqual(run(b, rainbow())[0], "off")
 
+    def test_a_yielded_but_armed_target_keeps_banking_its_charges(self):
+        # saturn-autoplay 878cf90: a target that yields its floor during the
+        # star buff stays ARMED, so targets.saving() keeps banking Plenty and
+        # Transmuter; the table keys its banking guard on `saving`, not on
+        # `target_floor` (which the yield clears).
+        b = make(floor=46, applied="plenty", plenty=700, transmuter=2300)
+        b["saving"] = belief("target Unlock Jungle Zone Veins armed")
+        b["target_floor"] = belief(None)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        b["parked_final"] = belief(True)
+        self.assertEqual(run(b)[0], "off")            # not spent while banked
+        # 2d21469: the yield is what lets the star buff fire (owner 2026-12-12).
+        b["exp_buff"] = belief(True)
+        b["bombs.exp"] = belief(500)
+        self.assertEqual(run(b)[0], "exp")
+
     def test_row_5_contract_floor_keeps_the_resource_bomb(self):
         b = make(floor=29, plenty=1200, transmuter=1200)
         b["delve_live"] = belief(True)
@@ -176,6 +193,14 @@ class RowTest(unittest.TestCase):
         b = make(floor=59, applied="off", mega=100, infinity=50)
         self.assertNotEqual(run(b)[0], "mega")
 
+    def test_value_rows_excess_resource_bombs_fire_above_the_destruct_floor(self):
+        # The deep order's "in excess" rows are not floor-bounded (owner h);
+        # the 3b journal had the deep run firing Transmuter at floor 65.
+        b = make(floor=65, applied="exp", exp=900, plenty=700, transmuter=2300)
+        self.assertEqual(run(b)[0], "transmuter")
+        b = make(floor=65, applied="exp", exp=900, plenty=700, transmuter=900)
+        self.assertNotEqual(run(b)[0], "transmuter")        # available: still gated
+
     def test_nothing_applies_off(self):
         self.assertEqual(run(make(floor=30, applied=None))[0], "off")
 
@@ -205,6 +230,15 @@ class TransmuteHoldTest(unittest.TestCase):
     def test_no_hold_while_hunting(self):
         b = make(floor=20, plenty=300, transmuter=400, cfg={"transmute_hold": "long"})
         self.assertEqual(run(b, rainbow())[0], "off")
+
+    def test_the_hold_applies_to_a_target_farm(self):
+        # The live chain holds the Transmuter on a farm target too (3b journal,
+        # 197 ticks: the table's farm row said Transmuter, the slot fired Plenty).
+        b = make(floor=30, applied="plenty", plenty=400, transmuter=2600,
+                 cfg={"transmute_hold": "long"})
+        b["target_floor"] = belief(30)
+        self.assertEqual(run(b)[0], "plenty")
+        self.assertIn("transmute hold", run(b, None)[1])
 
     def test_force_hold_floor_only_in_a_hold(self):
         b = make(floor=30, plenty=300, transmuter=400,
@@ -257,6 +291,13 @@ class BuffTest(unittest.TestCase):
         b = make(floor=30, exp=500, cfg={"exp_buff_autofire": False})
         b["exp_buff"] = belief(True)
         self.assertNotEqual(run(b)[0], "exp")
+
+    def test_the_buff_fires_on_a_guessed_floor(self):
+        # The buff row does not read the floor; the live buff rule fired on a
+        # guessed floor (3b journal, 2026-12-12 00:01).
+        b = make(floor=65, exact=False, applied="plenty", exp=1200)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
 
 
 class OwnerDecisionTest(unittest.TestCase):
@@ -324,6 +365,14 @@ class GuardTest(unittest.TestCase):
     def test_guard_1_switching_off_for_the_setting_is_not_a_guess(self):
         b = make(floor=30, exact=False, applied="plenty", cfg={"resource_bombs": False})
         self.assertEqual(run(b)[0], "off")
+
+    def test_guard_1_the_buff_row_is_floor_independent(self):
+        b = make(floor=30, exact=False, applied="plenty", exp=500)
+        b["exp_buff"] = belief(True)
+        f = facts.build(b, deep(), now=NOW)
+        bomb, why = guards.apply(f, "exp", "3x Experience buff: Exp Bomb")
+        self.assertEqual(bomb, "exp")
+        self.assertNotIn("guard 1", why)
 
     def test_guard_2_destructive_bombs_need_an_exact_floor(self):
         b = make(floor=64, exact=False, applied="infinity", mega=900, infinity=600)
