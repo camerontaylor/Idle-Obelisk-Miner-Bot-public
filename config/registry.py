@@ -318,8 +318,8 @@ SETTINGS = (
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud: inside either), else the deepest; auto: the '
                  'workflow default (Virtual 19-24) or the zone a waiting gild is short of; deepest: no zone, the '
                  'deepest star floor up to STAR_MAX_FLOOR',
-            choices=("auto", "deepest", "virtual", "space", "cloud", "atomic", "deepsea", "beach", "valley",
-                     "virtual+cloud")),
+            choices=("auto", "deepest", "stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea",
+                     "beach", "valley", "jungle", "volcano", "virtual+cloud")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",

@@ -33,12 +33,15 @@ PAIRS = {
 }
 LAST_FLOOR = 72
 
-# Vein zones -> floors (zone starts in the docstring; each zone is 3 pairs).
-# Stone and Magma (floors 1-18) are left out: their boundaries are not
-# verified and their floors have no zodiac signs worth parking on (>= 19).
+# Vein zones -> floors (wiki Floors; Stone 1-8 and Magma 9-18 also match the
+# 2026-12-03 zone-art sweep). Stone and Magma added 2026-12-11 (owner: star
+# chasing on Stone for the Stone veins of Platinize 1); Jungle and Volcano
+# for the Jungle unlock and the World 3 monument.
 VEIN_ZONES = {
+    "stone": (1, 8), "magma": (9, 18),
     "virtual": (19, 24), "space": (25, 30), "cloud": (31, 36), "atomic": (37, 42),
     "deepsea": (43, 48), "beach": (49, 54), "valley": (55, 60),
+    "jungle": (61, 66), "volcano": (67, 72),
 }
 
 

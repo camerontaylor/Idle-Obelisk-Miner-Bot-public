@@ -27,7 +27,9 @@ class OreMapTest(unittest.TestCase):
     def test_zone_floors(self):
         self.assertEqual(ore_map.zone_floors("Space"), (25, 30))
         self.assertEqual(ore_map.zone_floors("virtual"), (19, 24))
-        self.assertIsNone(ore_map.zone_floors("Stone"))
+        self.assertEqual(ore_map.zone_floors("Stone"), (1, 8))       # added 2026-12-11
+        self.assertEqual(ore_map.zone_floors("jungle"), (61, 66))
+        self.assertIsNone(ore_map.zone_floors("Moon"))
         # every zone range is three ore pairs that start at a zone boundary
         self.assertEqual(ore_map.floor_ores(25), {"Lunarium": 0.8, "Earth-C-137": 0.2})
 

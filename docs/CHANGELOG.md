@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Star chasing on Stone (zones Stone, Magma, Jungle, Volcano)
+
+- Owner ~19:40: "Set star chasing (veinmorph using) target to stone" (Stone
+  veins: Platinize 1 needs 100k). `ore_map.VEIN_ZONES` gains stone 1-8,
+  magma 9-18 (wiki Floors, matches the 12-03 zone-art sweep), jungle 61-66,
+  volcano 67-72; STAR_PREFER_ZONE accepts them. Side effect: a target short
+  of Stone / Magma veins now farms that zone's last floor (was: no farm).
+- Local setting: STAR_PREFER_ZONE deepest -> stone (live). Star follow parks
+  (floor priority "veinmorph" while the Veinmorpher is in excess) pick from
+  floor 1, so the Stone star floor is used; star buff parks still start at
+  MIN_SIGN_FLOOR 19 and fall back to the deepest.
+- Verified: test_targets, test_registry, test_settings_patch_api,
+  test_veinmorph, test_autoplay pass.
+
 ### Architecture implementation plan (docs only)
 
 - Owner: accept `docs/ARCHITECTURE_PROPOSAL.md` and plan its build for
