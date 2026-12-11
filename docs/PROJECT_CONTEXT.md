@@ -36,10 +36,10 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
-| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question. |
+| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"). |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
-| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow it, legacy then the shadow. See DEVELOPMENT_NOTES.md "Arbiter experiment". |
+| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment" and "Phase 3a: the bomb table in shadow". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
@@ -1070,6 +1070,54 @@ decision cannot combine two presets.
   nothing, the captured preset, a dropped refresh while editing).
   Tests point `strategy.BASE_DIR` at a temporary root: a local
   `config/user_settings.json` must not decide a test's answer.
+
+## Auto-fire Bomb Table (phase 3a, shadow)
+
+Phase 3a of the redesign (plan section 6) builds the one table for the
+auto-fire slot and runs it in shadow: `arbiter.decide()` computes it on the
+same beliefs as the legacy-chain answer and journals `table` and
+`table_because` next to `actuated` in `temp/decisions.jsonl`. Nothing actuates
+from it; the cutover is phase 3c. There is no behaviour change and no new
+setting.
+
+- **`features/policy/facts.py`**: the named facts the rows read (floor and
+  its exactness, applied bomb, counts, Grainbow hunting, the 3x Experience
+  buff, crit floor, the claiming activity, the strategy's bomb data) and the
+  four stock levels `unknown` / `empty` / `available` / `excess`. The levels
+  come from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE` (the phase 6 split of
+  `stocks.start` is not built); `unknown` is never `empty`, and the excess
+  hysteresis starts from the bomb firing in the slot (guard 4).
+- **`features/policy/autofire.py`**: eligibility per bomb (Exp start floor
+  and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
+  and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one
+  ordered table: prestige forced bomb (an input, not an actuation), target
+  farming, Grainbow hunting, the 3x buff, the contract floor (Deep Delve
+  next), a star floor's park order, the strategy's value order, else `off`.
+  The adopted `TRANSMUTE_HOLD=long` rule is an input after the rows: a
+  resource pick with both stocks charged puts Plenty on auto-fire and holds
+  the Transmuter. The trial variants (`pulse`, `alternate`) and
+  `TRANSMUTE_HOLD_FORCE` are not owner rules and are not modelled.
+- **`features/policy/guards.py`**: guards 1-4 and 6 of design 7.8 (guard 5
+  is drones, phase 4). A guessed floor keeps the applied bomb (switching off
+  is not safer, owner 2026-12-12), destructive bombs need an exact floor, an
+  `unknown` stock is never started, and a paused bot keeps the slot.
+- **Preset data**: `config/strategies.py` gains `bombs.order`, `bombs.park`
+  and `bombs.exp` per preset (`bomb_data()`, `bomb_entries()`). They are
+  internal preset data, not stored fields: `resolve()` and `field_names()`
+  do not expose them and the dashboard has no editor until phase 6. Owner
+  decisions a and b are the prestige order/park and Exp rule; decision h is
+  the deep order (excess first) with no park; decision g is the buff row.
+- **Replay**: `python tools/strategy_replay.py temp/decisions.jsonl` rebuilds
+  each `exp_autofire` record's beliefs and strategy, recomputes the table,
+  and compares it with `actuated` and the arbiter's `autofire`, grouped by
+  table/actuated pair. It skips trial `TRANSMUTE_HOLD` records in a separate
+  count (FORCE on, or a mode other than `long`/`off`); `long` is replayed
+  because it is the owner's adopted rule.
+- **Tests**: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`
+  (one per row, guard and owner decision a/b/c/g/h),
+  `tests/test_policy_journal.py` (the journal fields and a table error
+  journaled, never raised) and `tests/test_strategy_replay.py` (trial skip,
+  grouping, no strategy, a table error). All pure: no ADB, no store.
 
 ## Guidance for Future Development and Verification
 

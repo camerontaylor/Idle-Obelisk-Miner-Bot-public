@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 3a: the auto-fire bomb table runs in shadow
+
+- Plan phase 3a (`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
+  behaviour change and no new setting: the table is journaled only.
+- New pure modules `features/policy/facts.py` (named facts, stock levels
+  `unknown`/`empty`/`available`/`excess` with hysteresis seeded from the
+  firing bomb), `autofire.py` (eligibility, rows 1-6, the strategy's value
+  rows, `off`) and `guards.py` (guards 1-4 and 6; guard 5 is drones, phase
+  4). Presets gain internal `bombs.order`, `bombs.park` and `bombs.exp`
+  (`config/strategies.bomb_data`, not stored fields, no dashboard editor
+  before phase 6).
+- `arbiter.decide` computes the table on the same beliefs and journals
+  top-level `table` and `table_because` next to `actuated`; nothing actuates
+  from it. `_journal_state` also records `TRANSMUTE_HOLD` and
+  `TRANSMUTE_HOLD_FORCE`. The owner's adopted `TRANSMUTE_HOLD=long` rule is
+  modelled as an input (Plenty on auto-fire, Transmuter held); the trial
+  variants and FORCE are not.
+- `tools/strategy_replay.py` rebuilds each `exp_autofire` record's beliefs
+  and strategy, recomputes the table, and groups table/actuated differences
+  with counts and first timestamps; trial records are skipped in a separate
+  count. `tools/arbiter_journal.py --ready` now explains the deep-run,
+  3x-buff and contract-hold reasons.
+- Verified: `tests/test_policy_facts.py` (16), `tests/test_policy_autofire.py`
+  (40: one per row, guard and owner decision a, b, c, g, h),
+  `tests/test_policy_journal.py` (3) and `tests/test_strategy_replay.py` (8);
+  the existing arbiter, strategy store and strategy adapter tests pass
+  unchanged; full suite 1457 tests OK on triton with
+  `OBELISK_NO_DEVICE=1`. Shadow only: no live check, no game action.
+- Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
+  and the owner's difference review; the cutover that actuates the table is
+  phase 3c.
+
 ### Hardening: windows left over the game, Freebies never leaves the Store open
 
 - Owner: "add hardening" after the 2026-12-11 23:20 stall (a Play billing

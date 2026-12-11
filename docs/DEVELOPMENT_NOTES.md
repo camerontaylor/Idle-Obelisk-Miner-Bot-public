@@ -1504,6 +1504,30 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `temp/decisions.jsonl` and read the `because`/`beliefs` of each kind. Only
   after the differences are understood should the arbiter take over one
   resource at a time (auto-fire first).
+- Phase 3a: the bomb table in shadow (2026-12-12, branch
+  `arch/p3a-bomb-table-shadow`, stacked on phase 2). `features/policy/
+  facts.py` (named facts and stock levels), `autofire.py` (rows) and
+  `guards.py` (guards 1-4, 6) are pure; `arbiter.decide` computes the table
+  on the same beliefs and journals top-level `table` and `table_because`
+  next to `actuated`. Nothing actuates from it. `_journal_state` now also
+  records `settings.TRANSMUTE_HOLD` and `settings.TRANSMUTE_HOLD_FORCE`, so
+  a replay can tell the adopted `long` rule from the old trials. Preset bomb
+  data (`bombs.order`, `bombs.park`, `bombs.exp`) lives in
+  `config/strategies.py` as internal preset data, not stored fields: do not
+  add it to `FIELDS`/`field_names()` before the phase 6 order editor, or the
+  strategy store's field-shape tests and the dashboard form will expose it.
+  `beliefs.config_belief` now carries `exp_gain_ready` (econ) with `None`
+  when unreadable; the table treats unknown as open, not closed.
+  `tools/strategy_replay.py` rebuilds the beliefs/strategy of every
+  `exp_autofire` record, recomputes the table and groups table/actuated
+  differences (with `table != arbiter` counts too). It skips trial records
+  (FORCE on, or `TRANSMUTE_HOLD` neither `long` nor `off`) in a separate
+  count; `long` is replayed. `tools/arbiter_journal.py --ready` now explains
+  `deep run:`, `3x Experience buff on:` and `contract floor hold` reasons.
+  Tests: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`,
+  `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
+  (coordinator) runs the replay on a copy of saturn's journal; the
+  `--ready` coverage requirement still applies (never induce a prestige).
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
   registry section `arbiter`, dashboard card "Arbiter", restart to apply).
