@@ -444,5 +444,31 @@ class RechargeTemplateTests(unittest.TestCase):
             self.assertFalse(buff_zone.recharge_visible(gray), name)
 
 
+
+class Exp3xTemplateTests(unittest.TestCase):
+    """images/workflows/hud/exp_3x_buff_tpl.png (Elixir 3x Experience buff,
+    owner 2026-12-11 "grab shot, get exp gain template"), cut from a live frame
+    (floor 58, 1:22 left, third buff row) as im[656:685, 14:43]. Scores 1.00 on screenshots and
+    >= 0.81 on star stream frames with the buff in any row, <= 0.57 on 1,516 other saved frames
+    (temp/catch_debug, temp/buffzone). Not used by the bot yet."""
+    HUD = Path(__file__).parent / "data" / "hud"
+    TPL = Path(__file__).parent.parent / "images" / "workflows" / "hud" / "exp_3x_buff_tpl.png"
+
+    def score(self, name):
+        img = cv2.imread(str(self.HUD / name), cv2.IMREAD_GRAYSCALE)
+        tpl = cv2.imread(str(self.TPL), cv2.IMREAD_GRAYSCALE)
+        self.assertIsNotNone(img, name)
+        self.assertIsNotNone(tpl)
+        return cv2.minMaxLoc(cv2.matchTemplate(img[500:900, 0:200], tpl, cv2.TM_CCOEFF_NORMED))[1]
+
+    def test_buff_frames(self):
+        for name in ("exp_3x_buff_floor58.png", "exp_3x_buff_row2.png"):
+            self.assertGreater(self.score(name), 0.8, name)
+
+    def test_frames_without_it(self):
+        for name in ("super_star_buff_floor9.png", "star_gen_buff_active.png", "no_star_gen_buff.png",
+                     "bomb_recharge_buff_active.png"):
+            self.assertLess(self.score(name), 0.7, name)
+
 if __name__ == "__main__":
     unittest.main()

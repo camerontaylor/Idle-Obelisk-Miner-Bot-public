@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Elixir 3x Experience buff template (cut from a live frame)
+
+- Owner ~18:07: "grab shot, get exp gain template". The left buff column
+  showed the Elixir "XP 3x" buff (1:22 left, third row, floor 58).
+- Added `images/workflows/hud/exp_3x_buff_tpl.png` (29x29, im[656:685, 14:43])
+  and fixtures `tests/data/hud/exp_3x_buff_floor58.png` (screenshot) and
+  `exp_3x_buff_row2.png` (star stream frame 11:06, second row).
+- Checked against saved frames: 1.00 on screenshots, >= 0.81 on stream frames
+  with the buff (18 minutes with hits today: 11:06-18:08), <= 0.57 on 1,516
+  others. tests/test_buff_zone.py Exp3xTemplateTests. Not used by the bot yet.
+
 ### Chain bomb from floor 55 down (CHAIN_RUN_FLOOR)
 
 - Owner ~17:55: "Find where chain bomb is set to pause. Make it activate from
