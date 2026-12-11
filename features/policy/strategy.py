@@ -576,14 +576,21 @@ def _record(section):
                                        ("activities.rainbow", ACTIVITY_RAINBOW),
                                        ("activities.delve", ACTIVITY_DELVE))
         if flat.get(key) is True}
-    # Phase 4a: the four floor activities. While `floor_mode` exists it is
-    # still the live input, so the effective mode supplies them unless the
-    # active preset overrides one explicitly. A migration (or the store
-    # upgrade below) writes the same values as overrides, so phase 4b can
-    # drop the mode without losing an owner's choice (plan section 7).
+    # Phase 4a: the four floor activities. The preset's own values are the
+    # strategy's intent; a saved `floor_mode` override (the transitional
+    # input) supplies them instead, and an explicit activity override wins.
+    # The migration (or the store upgrade below) writes a saved mode as the
+    # matching activity overrides, so phase 4b can drop the mode without
+    # losing an owner's choice (plan section 7).
     mode_activities = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+    mode_overridden = "floor_mode" in fields
     for key, activity in strategies.ACTIVITY_FIELDS:
-        enabled = (flat.get(key) is True) if key in fields else mode_activities.get(activity, False)
+        if key in fields:
+            enabled = flat.get(key) is True
+        elif mode_overridden:
+            enabled = mode_activities.get(activity, False)
+        else:
+            enabled = flat.get(key) is True
         if enabled:
             activities.add(activity)
     activities = frozenset(activities)

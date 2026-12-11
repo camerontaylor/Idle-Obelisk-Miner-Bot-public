@@ -198,6 +198,22 @@ class StoreActionsTest(StoreTestCase):
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
             self.assertEqual(strategy.current().floor_mode, "veinmorph")
 
+    def test_a_preset_keeps_its_activity_fields_under_the_setting_sentinel(self):
+        save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
+        with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
+            record = strategy.current()
+        self.assertTrue({"star_park", "star_follow", "vein_spend", "hold"}
+                        <= record.activities)
+
+    def test_a_saved_floor_mode_override_supplies_the_activities(self):
+        save_strategy_section(self.root, {"active": "prestige", "overrides": {
+            "prestige": {"floor_mode": "contracts"}}})
+        record = strategy.current()
+        self.assertEqual(record.floor_mode, "contracts")
+        self.assertTrue({"star_park", "vein_spend"} <= record.activities)
+        self.assertNotIn("star_follow", record.activities)
+        self.assertNotIn("hold", record.activities)
+
 
 class PolicySwitchTest(StoreTestCase):
     def test_a_plain_switch_writes_an_override_and_mirrors_it(self):
