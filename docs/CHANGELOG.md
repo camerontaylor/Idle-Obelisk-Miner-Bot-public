@@ -52,12 +52,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The arbiter keeps journaling the legacy floor owner (`legacy_owner` and the
   floor-owner trace) next to the claim; 4b does not delete any legacy input
   whose only coverage is a prestige run.
+- The branch merges `fork/saturn-autoplay` `8779d1b` ("Challenge targets:
+  yield decided first; active state separate from the floor hold"). A yielded
+  challenge now keeps its arm without a floor claim: `targets.tick` decides
+  `floors.target_yield()` first, `yield_floor()` clears `target_floor` (so
+  `target_farm` is absent and the star/Veinmorpher claim wins), and the
+  prestige hold is read from `targets.holding_prestige()` (armed and
+  unfinished), never from the claim. The actuator's provisional
+  `target_farm` claim is published only after `targets.tick` sets the wanted
+  floor; during a yield there is nothing to publish.
 - Tests: new `tests/test_floor_actuator.py` (plan mapping, dict claims, Auto on/off, move,
   delve queue once per hold, pause, legacy views, guard); `test_targets`,
   `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`
-  updated for requested floors and claim-backed conditions. Full Python
-  suite 1536 tests OK; `node --test tests/*.cjs` 74 pass. CI on the head is
-  the authority.
+  updated for requested floors and claim-backed conditions. The merged
+  challenge-yield tests now call `note_farmed(18)` before expecting the
+  yellow dot (only the actuator publishes the reached mark) and no longer
+  expect `tick` to move. Full Python suite 1545 tests OK; `node --test
+  tests/*.cjs` 74 pass. CI on the head is the authority.
 - Nothing is deployed. 4b is not deployable alone: the coordinator must first
   review 4a's shadow journal (claim vs legacy owner) on saturn.
 - Missing data: no prestige run has happened (the owner's upgrade tasks come
@@ -107,6 +118,89 @@ Local, unversioned changes (`config/user_workflows.json`,
   first), so the `prestige` claim and the climb-floor hold in a real
   prestiging run are unverified. The star-floor claims use the star floors
   remembered from the last panel look (`exact=False`), not a fresh read.
+
+### Challenge targets and the star-buff yield (CodeRabbit F9, F10)
+
+- Found by CodeRabbit on the phase 4c PR, relayed by the coordinator. F10:
+  `yield_floor` clears `state.target_hold`, which `challenge_tick` also read
+  as "this challenge is active", so a yielded challenge looked like an arm
+  saved before a restart and was released below `min_charges`. F9: `tick`
+  ran `challenge_tick` before the yield check, so a challenge could take its
+  floor back during the star buff.
+- `targets.tick` decides the yield first and passes it to `challenge_tick`.
+  A challenge is active while it holds its floor or is armed in this process
+  (`_armed` + saved arm); only an arm saved before a restart takes the old
+  release path. During a yield an active challenge keeps its arm (prestige
+  held) without taking the floor; completion (yellow dot) and Plenty 0 still
+  end it; an inactive challenge does not start. `holding_prestige()` also
+  covers a yielded, armed target.
+- Tests: test_challenges test_star_buff_yield_keeps_an_active_challenge,
+  test_yield_then_complete_while_active; test_targets, test_veinmorph,
+  test_autoplay, test_prestige_safety, test_arbiter.
+
+### Item bag: one more tap when the first one is dropped (Chaos Totem flow)
+
+- buff_totem logged "item bag did not open" at 09:08, 10:03 and 10:19. At
+  10:19 the flow closed the bomb panel at 10:19:05 and tapped the bag at
+  10:19:06; no frame in the next 4 s showed the open bag. The open-bag check
+  itself matches the live three-row bag (tests/data/items/
+  bag_three_rows_chaos_totem.png), so the tap was dropped.
+- `items._open_bag`: if the bag is not open after the wait and a fresh frame
+  still shows the closed bag button, tap it once more; otherwise abort as
+  before (no blind tap).
+- Not done yet: the owner's request to switch the item use quantity from
+  10x / 100x to 1x before the totem is used (the selector was not found on
+  the bag screen; asked the owner where it is).
+- Automator note: on 2026-12-12 10:27 a manual tap meant for the bag hit the
+  main menu's speaker button (the menu was open). Rule since then (coordinator):
+  manual taps and new flows tap only after a fresh frame confirms the expected
+  screen at that spot; an unexpected open menu aborts the step.
+- Tests: test_items OpenBagRetryTests (retry opens; no retry without the bag
+  button; the three-row bag reads the Chaos Totem).
+
+### No upgrade buying while a target collects its resources
+
+- Owner ~10:20: "For some reason the bot went back to the jungle when it
+  already had those resources. Then it collected to the threshold where the
+  resources could be used to buy an upgrade. Now they are lacking. Disable
+  auto-buy during active target seeking. (Not when they are queued but
+  waiting on gems, when they are actually collecting resources.)"
+- Cause (bot.log): 10:02:47 the Jungle target read Macawrock ok, Cocore ok;
+  10:03 the star buff made it give up its floor (still armed); craft_and_buy
+  at 10:04, 10:08 and 10:14 then ran Buy All, because its pickaxe-only branch
+  used `target_farming_w2` (a held World 2 farm floor), which a yielded target
+  does not have; Buy All spent the Cocore (World 2 Bomb Damage row) and the
+  target went back to floor 63 (10:10:43 "Cocore=short").
+- New condition `target_collecting` (armed via `targets.armed_name()`, not
+  `waiting_nonbar`). craft_and_buy's Buy part now runs only under
+  all[upgrades_buy_on, not target_collecting]: no Upgrades visit at all while
+  a target collects (Craft All still runs: it turns ores into the bars). A
+  target waiting for gems / veins releases its arm, so buying runs then.
+  Workflow editor option added.
+- Tests: test_targets TargetCollectingTest + the farming test; test_autoplay
+  CraftBuySettingTest (new gate); test_workflow_engine, test_config_safety,
+  test_veinmorph; node 59/59; load_workflow_definitions OK.
+
+### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
+
+- Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
+  60 (resource panel: while holding, a bar row showed in 85% of reads on 65,
+  51% on 51, 24% on 46).
+- Owner: "what is the first level where a bomb doesn't one shot the ores?
+  Below that level drones are to be paused unless grainbow activity is on.
+  Note that drones do interfere with auto bomb." Last recorded answer: 55
+  (2026-12-08 survey and owner: 54 still insta-clears, the slowdown starts at
+  Valley 55, "Ultra crit+ only"); not re-measured in the current deep run.
+- New setting DRONE_PAUSE_BELOW_FLOOR (floors, int, live, 0 = off; local 55):
+  `floors.drones_wanted` -> the bomb panel's right "Drones Paused" toggle is
+  set paused on a read floor below it while Grainbow (activity "rainbow",
+  workflow grainbow_fire) is off, running from it or with Grainbow on, left
+  alone on a guessed floor; applied by the auto-fire step's `fix_toggles`
+  (the toggle's old rule, always running, is unchanged with 0). Toggle log
+  label now "all drones (right toggle)".
+- Tests: test_drone_pause DronesBelowFloorTest; test_autoplay, test_registry,
+  test_settings_patch_api, test_config_safety, test_arbiter, test_veinmorph,
+  test_econ, test_buff_zone, test_challenges, test_prestige_safety.
 
 ### Phase 3b: the bomb table against the journal, three table bugs fixed
 

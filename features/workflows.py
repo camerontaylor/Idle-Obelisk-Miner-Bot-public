@@ -2245,6 +2245,19 @@ def _cond_target_farming(cond, kind, ctx):
     return bool(getattr(state, "target_floor", None)), False
 
 
+@condition("target_collecting")
+def _cond_target_collecting(cond, kind, ctx):
+    # Owner 2026-12-12 ("Disable auto-buy during active target seeking. Not when
+    # they are queued but waiting on gems, when they are actually collecting
+    # resources"): a target is armed (holding a farm floor or yielded to a star
+    # buff / the Veinmorpher, targets.yield_floor) and not waiting for a
+    # veins/gems cost. 2026-12-12 10:04-10:14: Buy All ran while the armed
+    # Jungle target had yielded and spent the Cocore it had collected.
+    from features import targets
+    name = targets.armed_name()
+    return bool(name) and not targets.waiting_nonbar(name), False
+
+
 @condition("target_farming_w2")
 def _cond_target_farming_w2(cond, kind, ctx):
     # ... on a World 2+ floor (World 1 keeps Buy All).

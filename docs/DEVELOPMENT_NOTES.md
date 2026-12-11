@@ -88,6 +88,10 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 ### Transmute hold (experiment, owner 2026-12-11)
 
+- Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
+  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  experiments wait for the Jungle vein upgrade (owner 2026-12-12).
+
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
   the same time in the bomb panel's **slow** fire mode, so both mark the
   rocks. If it pays, variations replace plain Plenty or Transmuter auto-fire.
@@ -1635,9 +1639,15 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - `floor_auto._blocked()` calls `targets.restore_after_restart()` before
     reading `floor_claim_hold`; that keeps the floor-17 restart protection
     (2026-12-03 21:25) now that the guard no longer reads `target_floor`.
+  - The branch merges saturn `8779d1b`. A yielded challenge (star buff or
+    excess Veinmorpher) keeps its arm but has no floor claim; read the
+    prestige hold from `targets.holding_prestige()` (armed and unfinished),
+    not from `target_hold` or a claim. Only `targets.note_farmed()` saves the
+    reached `_farm_floor` and `_challenge_started`, so a challenge test that
+    expects the yellow dot must call it (the actuator does this live).
   Tests: `tests/test_floor_actuator.py` (16), plus updated `test_targets`,
   `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`,
-  `test_challenges` and `test_watch_display`; full suite 1536 tests OK, JS 74
+  `test_challenges` and `test_watch_display`; full suite 1545 tests OK, JS 74
   pass. Missing data: no prestige
   run, so the prestige claim, climb-floor hold and forced Transmuter are
   INCOMPLETE; Deep Delve and the `contracts_buy` change are simulated only,

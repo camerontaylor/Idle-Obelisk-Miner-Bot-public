@@ -292,6 +292,15 @@ def _open_bag():
     _tap(button["cx"], button["cy"], "item bag")
     img, gray, ok = _wait_until(lambda _i, g: _bag_open(g))
     if not ok:
+        # 2026-12-12 (buff_totem 09:08, 10:03, 10:19): the first tap came ~1 s
+        # after the bomb panel was closed and was dropped. One retry, only when
+        # a fresh frame shows the closed bag button again (no blind tap).
+        button = _find(gray, _BAG_CLOSED_TPL, _BAG_BUTTON_ROI, 0.8) if gray is not None else {"found": False}
+        if button["found"]:
+            _log("[ITEMS] item bag did not open -> one more tap")
+            _tap(button["cx"], button["cy"], "item bag (retry)")
+            img, gray, ok = _wait_until(lambda _i, g: _bag_open(g))
+    if not ok:
         raise _Abort("item bag did not open")
     return img, gray
 

@@ -199,6 +199,42 @@ class ChallengeTargetTest(unittest.TestCase):
         self.assertEqual(self.tick(frame("main_menu_dot")), "done (Challenge: Demonite)")
         self.assertEqual(self.moves, [])
 
+    def test_star_buff_yield_keeps_an_active_challenge(self):
+        """CodeRabbit F9/F10 (2026-12-12): a yielded challenge stays active
+        below min_charges, does not take the floor back during the buff, and
+        still ends on Plenty 0 or the yellow dot."""
+        from unittest import mock
+        import config.app_state as state
+        name = "Challenge: Demonite"
+        self.assertIn("floor 18 for", self.tick(frame("main_no_dot")))
+        self.targets.note_farmed(18)              # the actuator reached the floor
+        with mock.patch.object(self.floors, "target_yield", return_value="the star buff is on"):
+            self.plenty = 100                                    # below min_charges, still active
+            r = self.tick(frame("main_no_dot"))
+            self.assertIn("yielding the floor", r)
+            self.assertEqual((state.target_hold, state.target_floor), ("", None))
+            self.assertEqual(self.targets._armed_saved(), name)
+            self.assertTrue(self.targets.holding_prestige())
+            self.assertIn("yielding the floor", self.tick(frame("main_no_dot")))   # no reinstated hold
+            self.assertEqual((state.target_hold, self.moves), ("", []))
+            self.plenty = 0
+            self.assertIn("Plenty empty", self.tick(frame("main_no_dot")))
+            self.assertIsNone(self.targets._armed_saved())
+            self.plenty = 500                                    # inactive: no start during the buff
+            self.assertEqual(self.tick(frame("main_no_dot")), "not starting (the star buff is on)")
+            self.assertIsNone(self.targets._armed_saved())
+            self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")   # it farmed before
+        self.assertEqual(self.moves, [])
+
+    def test_yield_then_complete_while_active(self):
+        from unittest import mock
+        self.tick(frame("main_no_dot"))
+        self.targets.note_farmed(18)              # the actuator reached the floor
+        with mock.patch.object(self.floors, "target_yield", return_value="the star buff is on"):
+            self.assertIn("yielding the floor", self.tick(frame("main_no_dot")))
+            self.assertEqual(self.tick(frame("main_menu_dot")), "challenge complete")
+        self.assertIsNone(self.targets._armed_saved())
+
     def test_armed_before_a_restart_frees_prestige_while_waiting(self):
         self.targets._set_armed_saved("Challenge: Demonite")   # saved by the first version
         self.plenty = 50
