@@ -953,29 +953,65 @@ size, so a dashboard change applies at once).
   prestiging preset with an overridden rule clears the override (back to the
   preset's rule); off sets `never` on a prestiging preset; on a never preset
   it asks for confirmation and then writes the armed marker (see below).
-- **Starting a prestige needs the owner**: the file cannot start one. A
-  stored `prestige.rule` other than `never` is dropped on load with a warning
-  (`prestige.rule: ... needs the Auto-Prestige switch (dropped)`), and an
-  unknown value stays `never`; only a dashboard action writes a rule, and
-  only after the owner confirmed. `validate_section()` therefore rejects a
-  non-never rule on save; the Auto-Prestige switch stores the intent as the
-  internal marker field `prestige.armed_by_owner` (bool), which `current()`
-  turns back into `level` (preset level, else `xp`) or `xp` (level 0) and
-  `config/strategies.resolve()` treats as internal-only.
+- **How a prestige can start**: three ways, and the docs must not claim
+  fewer. (1) The owner's dashboard actions, after the confirmation below.
+  (2) A hand-edited or scripted `config/user_settings.json` can arm: a raw
+  `prestige.rule` other than `never` is dropped on load with a warning
+  (`prestige.rule: ... needs the Auto-Prestige switch (dropped)`), but
+  `prestige.armed_by_owner: true` in the active preset's overrides is accepted
+  (bool only) and resolves to `level`/`xp` exactly like the switch, and
+  choosing `"active": "pets"` / `"happybot"` / `"prestige"` normally prestiges
+  at that preset's level. (3) The one start-up migration, when
+  `temp/workflow_auto.json` said `auto_prestige: true`. So the store is a
+  file the owner controls; the confirmation protects the dashboard path (and
+  the settings endpoints, which cannot write the strategy section at all), not
+  a hostile editor. `validate_section()` still rejects a non-never rule on
+  save, `current()` treats a contradictory `prestige.rule: "never"` as the
+  final answer, and the prestige gate stays fail-closed on any exception.
+  `config/strategies.resolve()` treats the marker as internal-only.
+- **A broken store fails closed**: on load, a non-object `overrides` map or a
+  non-object entry for the active preset reads as prestige `never`, not as the
+  preset's own rule, and an unknown `active` falls back to `deep` with that
+  preset's own arming marker dropped (an unknown name is not a permission).
+  The normalized section keeps `prestige.rule: never` for the fallback so a
+  later save cannot rediscover the preset's default. If the file cannot be
+  read at all, `ensure_store()` runs on the conservative record
+  (`Strategy()`: prestige never, no activities, contracts off, upgrades on),
+  logs it, and mirrors the switches in memory only: `temp/workflow_auto.json`
+  is not rewritten, so a failed start leaves the saved switches as they were.
+  The card then shows that same conservative record with a
+  "strategy store unavailable" note (`payload()["store_unavailable"]`), never
+  the deep preset's defaults (which would turn Deep Delve back on).
+- **A null strategy section costs nothing else**: `normalize_user_settings()`
+  takes `strategy` out before the generic section check, so
+  `"strategy": null` or a broken value is normalized on its own (warning, deep
+  with never) and the other sections, such as an ADB override, still load.
 - **Confirming a change that starts a prestige**: any store call that would
   take a preset from `never` to `level` / `xp` returns
   `{"needs_confirm": true, "preset", "rule", "at_level"}` instead of writing
-  unless called with `confirm=True`. That covers the Auto-Prestige switch,
+  unless called with `confirm=True` **and** the confirmation names that same
+  candidate. That covers the Auto-Prestige switch (which passes `confirm=True`
+  itself, because the click on the switch is the owner's explicit arming),
   selecting a prestiging preset from a never preset, and Reset / Reset all on
   a preset whose rule was overridden to `never`. The server answers 409 with
   that payload and a sentence naming the rule and level; the dashboard prompts
-  with it and repeats the request with `confirm` only after the owner clicked
-  OK, so the same flow covers field saves, resets and preset switches. The
-  card captures the preset it showed once and sends it with both posts, so a
-  refresh between them cannot move the edit; a `GET /api/strategy` that
-  resolves while the owner is typing is dropped; `POST /api/strategy/reset`
-  needs `{"all": true}` or a field key, so an empty body cannot reset every
-  override; and a non-finite number in a field body is a 400.
+  with it, and only after the owner clicked OK repeats the request with
+  `confirm: true` and `expect: {preset, rule, at_level}`. Inside the lock the
+  server recomputes the candidate: if it no longer matches `expect` (another
+  tab or a restart changed the store meanwhile) it answers 409 again and
+  writes nothing, and the card reloads instead of retrying blindly. A
+  `confirm: true` without `expect` is the unbound form used by the switch and
+  scripted calls; the card always binds. The card captures the preset it
+  showed once and sends it with both posts, so a refresh between them cannot
+  move the edit; a `GET /api/strategy` that resolves while the owner is typing
+  is dropped, and a mutation response never replaces a control the owner is
+  editing (the accepted payload renders when editing ends); a GET that began
+  before a completed mutation is discarded by a generation counter;
+  `POST /api/strategy/reset` needs `{"all": true}` or a field key, so an empty
+  body cannot reset every override; a non-object body on any of the three
+  strategy routes and a non-finite number in a field body are 400s. A mirror
+  failure after the store write is logged and the committed change is
+  returned, not reported as failed.
 - **Prestige safety**: the store is validated on load and save; a missing,
   unreadable or unknown value means never; a `level` rule with no level reads
   as `xp`; `current()` never falls back to the legacy settings adapter once
@@ -996,10 +1032,14 @@ size, so a dashboard change applies at once).
   arming marker only as a boolean, like the store.
 - **Tests**: `tests/test_strategy_store.py` (store actions, preset switches,
   reset, validation, migration parity with the phase 1 record, the armed
-  marker, two concurrent saves, a stale preset click, corrupt files),
+  marker, two concurrent saves, a stale preset click, corrupt files, malformed
+  overrides, an unknown preset falling back unarmed, the conservative
+  fallback record, a fallback start that leaves the switch file alone, the
+  confirmation binding and a mirror failure),
   `tests/test_strategy_adapter.py` (the legacy adapter and the parity grid),
   `tests/test_prestige_safety.py` cases 8-16,
-  `tests/test_strategy_api.py` (the reset body, a non-finite number),
+  `tests/test_strategy_api.py` (the reset body, a non-finite number, a
+  non-object body, the confirmation candidate, the fallback payload),
   `tests/test_floor_priority_api.py`, `tests/test_settings_patch_api.py` (the
   settings endpoints ignoring a posted strategy section, an armed store still
   readable and patchable), `tests/test_dashboard_strategy.cjs` (the card's
