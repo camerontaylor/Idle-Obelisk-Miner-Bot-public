@@ -396,6 +396,12 @@ class CaptureTests(unittest.TestCase):
 
 class PinnedAdbTests(unittest.TestCase):
     def setUp(self):
+        # subprocess.run is mocked in every test here, so lift the
+        # OBELISK_NO_DEVICE guard (tools/run_tests.sh sets it) for this class
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("OBELISK_NO_DEVICE", None)
         self.adb = load("adb_helper_under_test", "core/adb_helper.py")
         self.adb._active_device = "A"
         self.adb.ADB_MAX_RETRIES = 2
