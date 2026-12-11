@@ -294,7 +294,10 @@ Local, unversioned changes (`config/user_workflows.json`,
       back; an absent threshold still inherits (CR F2).
     - The store cache key includes the file identity and inode change time
       as well as mtime and size (CR F3), so an in-place edit or a replacing
-      write with a restored mtime is read again.
+      write with a restored mtime is read again. The test skips where the
+      filesystem records no ctime change for a rewrite inside its tick (the
+      CI runner on 3.14 did not); the dashboard's own writes invalidate the
+      cache explicitly, so the key is the fallback for an external edit.
     - A confirmation is checked even when the change is armed-to-armed (CR
       F8): a stale `expect` asks again. The unbound form (the Auto-Prestige
       switch, scripts) is unchanged.

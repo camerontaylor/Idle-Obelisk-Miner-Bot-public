@@ -61,17 +61,24 @@ class StoreTestCase(unittest.TestCase):
 
 class StoreActionsTest(StoreTestCase):
     def test_a_replaced_or_rewritten_file_is_read_again(self):
-        """Same size and mtime, different content: the cache must not answer
-        for the old file (review follow-up 5, CR F3)."""
+        """Same size, inode and mtime, different content: the cache must not
+        answer for the old file (review follow-up 5, CR F3)."""
         save_strategy_section(self.root, {"active": "deep", "overrides": {}})
         stat = self.path.stat()
         self.assertEqual(strategy.current().name, "deep")
         text = self.path.read_text(encoding="utf-8")
         self.path.write_text(text.replace('"deep"', '"pets"'), encoding="utf-8")
+        os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))   # same mtime
         changed = self.path.stat()
         self.assertEqual(changed.st_size, stat.st_size)      # same size
         self.assertEqual(changed.st_ino, stat.st_ino)        # the same file, edited in place
-        os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))   # same mtime
+        self.assertEqual(changed.st_mtime_ns, stat.st_mtime_ns)
+        if changed.st_ctime_ns == stat.st_ctime_ns:
+            # A filesystem with a coarse ctime tick cannot tell a rewrite
+            # inside that tick from the old file; the cache key is only the
+            # fallback for an external edit (the dashboard's own writes
+            # invalidate the cache).
+            self.skipTest("this filesystem does not record the rewrite in the ctime")
         self.assertEqual(strategy.current().name, "pets")
 
     def test_a_missing_store_keeps_the_old_answers_and_writes_nothing(self):
