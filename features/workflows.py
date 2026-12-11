@@ -1482,7 +1482,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
         shadow("skip (drone-paused rainbow floor)")
         return True
-    # STAR_PREFER_ZONE, else a target short of veins, else prefer_floors
+    # STAR_PREFER_ZONE; auto: a target short of veins, else the deepest
     prefer, note = floors.star_prefer(step.get("prefer_floors"))
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign, prefer=prefer)
