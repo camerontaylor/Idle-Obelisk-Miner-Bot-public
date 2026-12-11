@@ -1,0 +1,91 @@
+"""The phase 3a shadow journal: `table` next to `actuated` (phase 3a).
+
+No ADB, no store: the journal is written to a temporary directory.
+"""
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import config.settings as s
+from config import strategies
+from features import arbiter
+from features.beliefs import Belief
+from features.policy import strategy as ps
+
+NOW = 1000.0
+CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 1050,
+       "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
+       "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False,
+       "mine_holds_bomb_min": 300, "transmute_hold": "off", "transmute_hold_force": "off",
+       "exp_buff_autofire": True, "deepest_floor": 40, "star_exp_min_floor": 25,
+       "veinmorph_min_floor": 0, "star_max_floor": 48, "star_prefer": None}
+
+
+def deep():
+    return ps.Strategy(activities=frozenset({"delve"}),
+                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER,
+                                      exp=ps.Exp(after_exp_gain=24, from_floor=44,
+                                                 excess_from_floor=38)))
+
+
+def belief(value, exact=True):
+    return Belief(value, "test", NOW, exact)
+
+
+def make():
+    b = {
+        "floor": belief(30), "floor_guess": belief(30), "applied": belief("plenty"),
+        "automation_paused": belief(False), "star_floor_active": belief(False),
+        "parked_floor": belief(None), "target_floor": belief(None), "target_veins": belief(""),
+        "target_ore": belief(False), "saving": belief(""), "delve_live": belief(False),
+        "grainbow_release_until": belief(0.0), "floor_hold_until": belief(0.0),
+        "exp_buff": belief(False), "world1_done": belief(True),
+        "cfg": belief(dict(CFG)), "strategy": belief(deep().as_dict()),
+    }
+    for name in ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph"):
+        b[f"bombs.{name}"] = belief({"plenty": 300, "transmuter": 400}.get(name, 0))
+    return b
+
+
+class JournalTest(unittest.TestCase):
+    def test_decide_computes_the_table_and_keeps_the_arbiter_choice(self):
+        snap = make()
+        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        self.assertEqual(d.table, "transmuter")
+        self.assertIn("value order", d.table_because)
+        # The table is shadow: the arbiter's own choice is untouched.
+        self.assertIn(d.autofire, ("exp", "early", "plenty", "transmuter", "off"))
+
+    def test_the_table_error_is_journaled_not_raised(self):
+        snap = make()
+        malformed = deep().as_dict()
+        malformed["bombs"]["order"] = 5        # the arbiter reads only bombs.exp.first
+        snap["strategy"] = belief(malformed)
+        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        self.assertIsNone(d.table)
+        self.assertIn("table error", d.table_because)
+
+    def test_finish_writes_table_next_to_actuated_and_the_hold_settings(self):
+        snap = make()
+        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
+                mock.patch.object(s, "TEMP_DIR", tmp):
+            rec = arbiter._finish("exp_autofire", NOW, "ok", {"forced": "transmuter"}, d,
+                                  [], [], [], snap, ["autofire"], None)
+            path = os.path.join(tmp, arbiter.JOURNAL)
+            self.assertTrue(os.path.exists(path))
+            with open(path, encoding="utf-8") as fh:
+                lines = [json.loads(line) for line in fh if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["table"], d.table)
+        self.assertEqual(lines[0]["table_because"], d.table_because)
+        self.assertIn("settings", lines[0])
+        self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
+        self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])
+        self.assertEqual(rec["table"], d.table)
+
+
+if __name__ == "__main__":
+    unittest.main()
