@@ -12,6 +12,73 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Phase 1 of the redesign: the strategy adapter
+
+- Problem: "which mode are we in?" was answered by scattered helpers
+  (`prestige_runs`, `pets_mode`, `happybot_mode`, `deep_run`,
+  `chain_kept_running`, `floor_priority`, `mode_prestige_level`) and by
+  direct `state.workflows` reads, so the same mode question had several
+  sources and the arbiter decided from the raw toggle beliefs.
+- Change (plan phase 1, behaviour: none):
+  - New `features/policy/strategy.py`: frozen `Strategy` / `Prestige` /
+    `Bombs` / `Exp` / `Chain` / `Buy` records and `current()`, which builds
+    the record from `config.settings` and `state.workflows` on every call
+    (no cache; live keys apply). It fails closed to a never-prestige record
+    on any error; missing toggles read as off (`enabled is True`), matching
+    phase 0's "missing means never". Fields: `name`, `prestige.rule`,
+    `at_level`, `latest_level`, `source`, `mode_level`, `floor_mode`,
+    `activities` (`target_farm`, `rainbow`, `delve`), `bombs.exp.rule`,
+    `floor_estimate_ok`, `first`, `chain.always_running`, and the `buy`
+    fields (`upgrades`, `buy_all_unlimited`, `craft_buy_before_prestige`,
+    `buy_all_passes`, `contracts`, `sell_surplus`, `before_prestige`).
+  - `prestige.mode_level` is the one field added beyond the plan table: it
+    is the floor mode's own level (`mode_prestige_level`), which the
+    `prestige_level` watcher needs, so a real `PRESTIGE_TARGET_LEVEL` in the
+    prestige preset does not make the watcher fire earlier.
+  - The old helpers in `features/floors.py` are now one-line delegates to
+    the strategy. They stay because existing tests import and patch them and
+    this phase may not edit tests; production reads live in the adapter.
+    `deep_run()` stays in `floors.py` as planned and reads
+    `prestige.rule == "never"` plus the run's World 1 flag.
+  - Call sites now read the field that matches their meaning: `econ`
+    (`buy_all_unlimited`), `workflows` (`prestige.at_level` /
+    `latest_level` / `source`, `buy.craft_buy_before_prestige`,
+    `bombs.exp.rule`), `detect_level` (`mode_level`), `targets`
+    (`target_farm` activity), `floors` (prestige rule, `exp.first`,
+    `exp.rule`, `chain.always_running`, activities), `web/config_api`
+    (`floor_mode`). The two `prestige_runs()` calls in `star_park_bomb`
+    remain because `test_econ`/`test_autoplay` patch that delegate; they
+    still resolve through the strategy.
+  - `features/beliefs.snapshot()` adds a `strategy` belief (the record as a
+    dict) and `arbiter.decide` reads it instead of the `wf.*` beliefs and
+    the cfg chain flag; the `wf.*` beliefs stay for the dashboard. Journal
+    records carry a top-level `strategy` field. `bot.log` gets
+    `[STRATEGY] <name>: prestige <rule> (<source>)` at start and whenever
+    the derived record changes.
+  - `features/prestige_gate.prestige_allowed()` now allows a prestige only
+    while `strategy.current().prestige.rule != "never"`; any exception is a
+    refusal, so the phase 0 fail-closed cases still hold.
+  - Tests: `tests/test_strategy_adapter.py` (parity grid over
+    FLOOR_PRIORITY x auto_prestige x contracts_delve x grainbow_fire x
+    target_upgrade x CRAFT_BUY_UPGRADES against private copies of the old
+    helpers, record shape, journal field) and prestige safety cases 8-9
+    with `tests/data/strategy/live_2026-12-11.json`.
+- Commit: `ebb4018` (code and tests), plus the documentation commit.
+- Verified: `test_prestige_safety` (14), `test_strategy_adapter` (3),
+  `test_autoplay` (150), `test_econ` (38), `test_veinmorph` (50),
+  `test_arbiter` (15), `test_targets` (51), `test_drone_pause` (28),
+  `test_detect_floor` (53), `test_watchers` (7), `test_floor_priority_api`
+  (1) and `test_watch_display` (7) pass with `OBELISK_NO_DEVICE=1` on
+  triton. Full suite via `tools/run_tests.sh`: `Ran 1222 tests`, `FAILED
+  (failures=2, errors=3)`; all five are `test_screen_cache.PinnedAdbTests`
+  calling `adb()` with `subprocess.run` mocked while the phase 0
+  `OBELISK_NO_DEVICE=1` guard raises. Reproduced identically on the phase 0
+  base `5150385`; CI does not set the variable. No existing test was edited.
+- Still unverified: live behaviour. Nothing was run against a device; the
+  coordinator checks the `[STRATEGY]` line reads `deep: prestige never` and
+  the journal's `strategy` field after the deploy, then compares the
+  journal for one day.
+
 ### Phase 0 of the redesign: prestige safety, journal inputs, setting logs
 
 - Problem: with `auto_prestige` off, the `prestige_level` watcher, a
