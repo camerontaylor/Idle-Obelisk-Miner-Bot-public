@@ -1,0 +1,192 @@
+"""Prestige safety (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 2.3,
+phase 0 cases 1 to 7).
+
+Every case drives the real engine functions with the screen and the template
+lookup mocked and the tap function recorded, then asserts that the prestige
+taps were not sent - or, for case 4, that a wanted prestige still taps both.
+Nothing here touches a device: the suite runs with OBELISK_NO_DEVICE=1 (case
+7 checks that guard itself).
+"""
+import os
+import threading
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import config.app_state as state
+import config.config_workflows as cfg_wf
+import config.settings as s
+from core import adb_helper
+from features import detect_level, prestige_gate, run_tracker, workflows
+
+IMG = np.zeros((1600, 900, 3), dtype=np.uint8)
+HIT = {"found": True, "score": 1.0, "cx": 300, "cy": 500, "angle": 0, "rotations_tried": 1}
+ARM = "menu/permanent/prestige/prestige_btn_tpl"
+CONFIRM = "menu/permanent/prestige/prestige_confirm_tpl"
+
+PRESTIGE_WF = {"steps": [
+    {"type": "click_template", "template": ARM},
+    {"type": "click_template", "template": CONFIRM},
+]}
+
+
+class _Engine(unittest.TestCase):
+    """The real workflow engine with game I/O mocked and taps recorded."""
+
+    def setUp(self):
+        self.taps = []
+        self.logs = []
+        self._patches = []
+        self.patch(state, "workflows", {"auto_prestige": {"enabled": False}})
+        self.patch(state, "workflows_master_enabled", True)
+        self.patch(state, "workflows_running", None)
+        self.patch(state, "workflows_waiting", {})
+        self.patch(state, "workflows_waiting_since", {})
+        self.patch(state, "workflows_waiting_urgent", frozenset())
+        self.patch(state, "ingame_action_lock", threading.Lock())
+        self.patch(state, "automation_paused", False)
+        self.patch(state, "target_hold", "")
+        self.patch(workflows, "is_game_running", lambda: True)
+        self.patch(workflows, "get_screen", lambda *a, **k: (IMG, 900, 1600))
+        self.patch(workflows, "find_template", lambda *a, **k: dict(HIT))
+        self.patch(workflows, "find_template_rotating", lambda *a, **k: dict(HIT))
+        self.patch(workflows, "tap", lambda *a, **k: self.taps.append(a) or True)
+        self.patch(workflows, "scroll", lambda *a, **k: True)
+        self.patch(workflows, "_interruptible_sleep", lambda *_: None)
+        self.patch(workflows, "_log", lambda msg, wf=None: self.logs.append(msg))
+        self.patch(workflows, "_log_step", lambda msg, wf=None: self.logs.append(msg))
+        self.patch(workflows, "_log_busy", lambda msg, wf=None: self.logs.append(msg))
+        self.patch(workflows, "_push_toast", lambda *a, **k: None)
+        self.patch(workflows, "_call_stack", [])
+        self.patch(workflows, "_run_abort", [False])
+        self.patch(workflows, "_run_yield", [None])
+        self.patch(workflows, "_run_hits", [])
+        self.patch(workflows, "_step_runs", {})
+        self.patch(workflows, "_triggers", {})
+        self.patch(workflows, "_manual_queue", [])
+        self.patch(workflows, "_urgent_listed", set())
+        self.patch(workflows, "_trigger_times", {})
+        workflows._cancel_evt.clear()
+        workflows._stop_evt.clear()
+
+    def patch(self, target, name, value):
+        p = mock.patch.object(target, name, value, create=True)
+        p.start()
+        self._patches.append(p)
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        workflows._cancel_evt.clear()
+        workflows._stop_evt.clear()
+
+    def refused(self):
+        return [m for m in self.logs if m.startswith("[PRESTIGE] refused:")]
+
+
+class ClickTemplateInterlockTests(_Engine):
+    def tap_step(self, template):
+        self.taps.clear()
+        self.logs.clear()
+        return workflows._step_click_template({"template": template}, {})
+
+    def test_1_prestige_templates_do_not_tap_while_auto_prestige_is_off(self):
+        for template in (ARM, CONFIRM, f"workflows/{ARM}.png"):
+            with self.subTest(template=template):
+                self.assertFalse(self.tap_step(template))
+                self.assertEqual(self.taps, [])
+                self.assertTrue(self.refused(), self.logs)
+
+    def test_2_missing_auto_prestige_entry_also_refuses(self):
+        with mock.patch.object(state, "workflows", {}):
+            for template in (ARM, CONFIRM):
+                with self.subTest(template=template):
+                    self.assertFalse(self.tap_step(template))
+                    self.assertEqual(self.taps, [])
+                    self.assertTrue(self.refused(), self.logs)
+
+
+class WorkflowInterlockTests(_Engine):
+    def test_3_manual_run_of_prestige_is_refused(self):
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"prestige": PRESTIGE_WF}), \
+                mock.patch.object(run_tracker, "mark_prestige") as marked:
+            result = workflows._run_workflow("prestige", PRESTIGE_WF, manual=True)
+        self.assertEqual(result, "error")
+        self.assertEqual(self.taps, [])
+        marked.assert_not_called()
+        self.assertTrue(self.refused(), self.logs)
+
+    def test_4_a_wanted_prestige_taps_both(self):
+        auto = {"steps": [
+            {"type": "prestige_check", "rule": "xp"},
+            {"type": "if", "branches": [{"condition": {"kind": "last_step_ok"}, "steps": [
+                {"type": "call_workflow", "target": "prestige"}]}]},
+        ]}
+        workflows_now = {"auto_prestige": auto, "prestige": PRESTIGE_WF}
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
+                mock.patch.object(cfg_wf, "WORKFLOWS", workflows_now), \
+                mock.patch.object(workflows, "_prestige_check_xp", lambda *a, **k: True), \
+                mock.patch.object(workflows, "_saved_target_enabled", lambda: ""):
+            result = workflows._run_workflow("auto_prestige", auto)
+        self.assertEqual(result, "ok")
+        self.assertEqual(len(self.taps), 2)          # Prestige (arm) + Confirm
+        self.assertFalse(self.refused(), self.logs)
+
+
+class TriggerInterlockTests(_Engine):
+    def test_5_auto_prestige_trigger_is_refused_while_auto_is_off(self):
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"auto_prestige": {"steps": []}}):
+            self.assertFalse(workflows.queue_run("auto_prestige", source="watcher prestige_level"))
+        self.assertEqual(workflows._triggers, {})
+        self.assertTrue(any("'auto_prestige' trigger by watcher prestige_level refused:" in m
+                            for m in self.logs), self.logs)
+
+    def test_5_missing_entry_refuses_too(self):
+        with mock.patch.object(cfg_wf, "WORKFLOWS", {"auto_prestige": {"steps": []}}), \
+                mock.patch.object(state, "workflows", {}):
+            self.assertFalse(workflows.queue_run("auto_prestige", source="test"))
+        self.assertEqual(workflows._triggers, {})
+
+
+class WatcherInterlockTests(_Engine):
+    def test_6_level_watcher_is_silent_while_auto_prestige_is_off(self):
+        img = np.zeros((1600, 900), dtype=np.uint8)
+        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot"), \
+                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137), \
+                mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
+                mock.patch.object(run_tracker, "note_level"), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 200, "run_s": 900.0}):
+            self.assertIsNone(detect_level.prestige_level_detect(img))
+            with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}):
+                self.assertIsNotNone(detect_level.prestige_level_detect(img))
+
+
+class FailClosedTests(_Engine):
+    def test_missing_key_or_non_bool_or_exception_means_not_allowed(self):
+        class Broken:
+            def get(self, _key):
+                raise RuntimeError("boom")
+
+        for workflows_now in ({}, {"auto_prestige": {}}, {"auto_prestige": {"enabled": "true"}},
+                              {"auto_prestige": {"enabled": 1}}, Broken()):
+            with self.subTest(workflows_now=workflows_now):
+                with mock.patch.object(state, "workflows", workflows_now):
+                    allowed, why = prestige_gate.prestige_allowed()
+                self.assertFalse(allowed)
+                self.assertTrue(why)
+
+
+class NoDeviceTests(unittest.TestCase):
+    def test_7_adb_raises_before_any_subprocess(self):
+        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": "1"}), \
+                mock.patch.object(adb_helper.subprocess, "run") as run:
+            with self.assertRaises(RuntimeError) as caught:
+                adb_helper.adb("shell", "input", "tap", "1", "1")
+        self.assertIn("OBELISK_NO_DEVICE", str(caught.exception))
+        run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
