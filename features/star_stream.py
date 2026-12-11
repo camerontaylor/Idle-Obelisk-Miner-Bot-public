@@ -61,6 +61,19 @@ HOLD_RESERVE_S = 3.0       # confirmed: Grainbow must start within this, else re
 PAUSE_MODES = ("golden", "rainbow", "grainbow")
 
 _journal_lock = threading.Lock()
+_off_mine_ts = 0.0     # capture time of the last stream frame off the mine (menu, popup)
+
+
+def off_mine_since(ts):
+    """A stream frame captured after `ts` was off the mine (a menu or popup,
+    also one opened by hand): features/transmute_hold.py drops its reused
+    verified frame then."""
+    return _off_mine_ts > float(ts)
+
+
+def _note_off_mine(ts):
+    global _off_mine_ts
+    _off_mine_ts = max(_off_mine_ts, float(ts))
 _thread = None
 _stop_evt = threading.Event()
 
@@ -457,6 +470,8 @@ def step(host, screen=None, tap=None):
         return interval
     # Rainbows only matter while a drone pause mode is set (Grainbow's business).
     r = stream.push(img, before, ts, rainbow=drone_pause._last_mode in PAUSE_MODES)
+    if not r.get("on_mine", True):
+        _note_off_mine(before)
     try:
         from features import detect_floor
         detect_floor.offer_frame(img, ts, on_mine=r.get("on_mine"))
