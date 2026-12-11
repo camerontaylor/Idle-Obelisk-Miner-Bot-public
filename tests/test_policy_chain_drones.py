@@ -16,7 +16,7 @@ from features.policy import chain, drones, facts, mine_holds
 
 
 def live(floor=30, exact=True, applied=None, hunting=False, crit=None, paused=False,
-         golden_clear=False, plenty_firing=None, strategy=None, cfg=None):
+         golden_clear=False, plenty_firing=None, strategy=None, cfg=None, away=False):
     config = {"grainbow_pause_mode": "grainbow", "farm_pulse": False,
               "destruct_floor": 60, "grainbow_max_floor": 30,
               "mine_holds": True, "mine_holds_min_floor": 0}
@@ -24,7 +24,7 @@ def live(floor=30, exact=True, applied=None, hunting=False, crit=None, paused=Fa
     return facts.live(floor=floor, exact=exact, applied=applied, hunting=hunting,
                       crit=crit, paused=paused, golden_clear=golden_clear,
                       plenty_firing=plenty_firing, strategy=strategy or {},
-                      cfg=config)
+                      cfg=config, away=away)
 
 
 def strategy(**sections):
@@ -124,6 +124,22 @@ class RightToggleTest(unittest.TestCase):
 
     def test_guard_6_paused_leaves_the_toggle(self):
         self.assertIsNone(drones.right_toggle(live(floor=1, paused=True,
+                                                  strategy=self.rows()))[0])
+
+    def test_leaving_the_mine_runs_the_drones(self):
+        """Owner 2026-12-12: a workflow about to leave the mine screen must
+        find the drones running (a Transmuter firing away from the mine only
+        wastes charges), even on a pause floor or a guessed floor."""
+        look, why = drones.right_toggle(live(floor=20, away=True, strategy=self.rows()))
+        self.assertEqual(look, "running")
+        self.assertIn("leaving the mine", why)
+        self.assertEqual(drones.right_toggle(live(floor=20, exact=False, away=True,
+                                                  strategy=self.rows()))[0], "running")
+
+    def test_paused_wins_over_leaving_the_mine(self):
+        """Guard 6 stays first: the owner's pause taps nothing, so the away
+        row must not queue a tap either."""
+        self.assertIsNone(drones.right_toggle(live(floor=20, paused=True, away=True,
                                                   strategy=self.rows()))[0])
 
     def test_a_bad_row_reads_as_off(self):

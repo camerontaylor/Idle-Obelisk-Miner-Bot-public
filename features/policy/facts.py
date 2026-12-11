@@ -30,6 +30,10 @@ The facts:
   today's flags (phase 4 replaces this with the Activity objects).
 - `order`, `park`, `exp`: the strategy's bomb data.
 - `forced`: the prestige workflow's forced bomb (row 1's input).
+- `away`: a workflow is about to leave the mine screen (menus, shop, bag,
+  contracts); the drone right-toggle row runs the drones then (owner
+  2026-12-12). The actuator supplies it once the automator's leave hook
+  lands; until then it is False.
 
 `activity` derives the design's nine activities from today's flags: the
 prestige workflow's forced bomb, an armed target, Grainbow hunting, a star
@@ -164,6 +168,7 @@ class Facts:
     target_floor: object = None
     target_veins: bool = False
     target_ore: bool = False
+    away: bool = False          # a workflow is about to leave the mine screen
 
     @property
     def prestige(self):
@@ -353,7 +358,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
 
 def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
-         golden_clear=False, plenty_firing=None, activity="climb"):
+         golden_clear=False, plenty_firing=None, activity="climb", away=False):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/floors.py and the Grainbow run). The
     auto-fire table keeps `build()`; this factory is for actuators that hold
@@ -370,7 +375,8 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         golden_clear=bool(golden_clear),
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
-        target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore))
+        target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
+        away=bool(away))
 
 
 def bomb_entries(value):

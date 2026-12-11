@@ -34,12 +34,15 @@ know about time.
 The right "Drones Paused" toggle (owner 2026-12-12, old setting
 DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
 
-   1 setting 0     - running (the old rule)
-   2 Grainbow on   - running (drones help the hunt)
-   3 guessed floor - leave it as it is
-   4 below floor   - paused (drones interfere with the auto bomber; bombs
+   1 leaving mine  - running: a workflow is about to leave the mine screen
+                     (menus, shop, bag, contracts); a Transmuter firing there
+                     only wastes charges (owner 2026-12-12)
+   2 setting 0     - running (the old rule)
+   3 Grainbow on   - running (drones help the hunt)
+   4 guessed floor - leave it as it is
+   5 below floor   - paused (drones interfere with the auto bomber; bombs
                      clear these floors alone)
-   5 otherwise     - running
+   6 otherwise     - running
 
 The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
 keep the Cherry toggle paused. They are not decisions. The owner, 2026-12-12:
@@ -87,6 +90,8 @@ def right_toggle(f):
     None (leave it as it is)."""
     if f.paused:
         return None, "guard 6 (paused): right toggle left as is"
+    if f.away:
+        return "running", "leaving the mine: right toggle runs"
     try:
         below = max(0, int(_drones(f).get("pause_below_floor") or 0))
     except (TypeError, ValueError):
