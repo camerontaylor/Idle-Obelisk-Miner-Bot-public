@@ -207,6 +207,10 @@ SETTINGS = (
             min=0, max=999),
     # A charge adds XP in proportion to the floor's own XP, so a short stock waits for deeper
     # floors and a surplus starts earlier (floor 30 ~ level 120 at ~9 min, 22 ~ level 100).
+    # Owner 2026-12-11: a forgotten pause (61 min) cost a run; resume after this long.
+    Setting("AUTO_RESUME_PAUSE_MIN", "floors", 15, "int",
+            hint='"Pause after current" ends by itself after this many minutes (0: never)',
+            unit="min", min=0, max=1440),
     Setting("HAPPYBOT_EXP_FLOOR", "floors", 30, "int",
             hint='FLOOR_PRIORITY happybot: the Exp Bomb fires from this floor (with the BOMB_EXCESS_RANGE buffer)',
             min=1, max=200),
@@ -349,7 +353,7 @@ LIVE_KEYS = frozenset({
     "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN", "BOMB_GRAINBOW_MAX_FLOOR",
     "BOMB_GRAINBOW_PAUSE_MODE", "BOMB_GRAINBOW_FROZEN_PX", "ARBITER_AUTOFIRE",
     "FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL", "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES",
-    "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR",
+    "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",

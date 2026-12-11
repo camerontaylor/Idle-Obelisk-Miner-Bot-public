@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Pause ends by itself after 15 min (owner)
+
+- Run 12:46: the bot was paused 12:47-12:53, 12:53-13:54 and 13:55-14:02;
+  the prestige level (137) came at ~6 min, the prestige at 146 after 77.4 min
+  (0.59 level-ups per minute). Owner: "Make an auto unpause that acts if a
+  pause has lasted for 15m. (That length of pause was an error.)"
+- New setting `AUTO_RESUME_PAUSE_MIN` (floors section, live, default 15,
+  0 = off). `features/auto_resume.py`: bot_app's pause command records
+  `state.automation_paused_since`; the main loop resumes a pause that has
+  lasted the limit (same path as the dashboard's Resume; log
+  "[PAUSE] paused for N min (AUTO_RESUME_PAUSE_MIN) -> resuming
+  automatically"). A pause re-applied by `obelisk-bot restart` starts a new
+  15 min.
+- tests/test_auto_resume.py; test_registry, test_settings_patch_api,
+  test_config_safety, test_drone_pause, node tests pass.
+
 ### Happybot parks for the star buff again; the park ends at once (owner)
 
 - Owner: "Accept the star chasing time as a penalty to levels ... We need

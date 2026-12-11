@@ -136,6 +136,8 @@ def run():
                 bot_log("[PAUSE] already " + ("paused" if want else "running"))
                 return
             state.automation_paused = want
+            from features import auto_resume
+            auto_resume.note_pause(want)
             bot_log("[PAUSE] " + ("automation paused after the current action"
                                   if state.automation_paused else "automation resumed"))
             if not state.automation_paused:
@@ -158,6 +160,13 @@ def run():
                 except Empty:
                     break
                 _dispatch(cmd_str)
+
+            from features import auto_resume
+            paused_min = auto_resume.due()
+            if paused_min is not None:
+                bot_log(f"[PAUSE] paused for {paused_min:.0f} min (AUTO_RESUME_PAUSE_MIN) "
+                        "-> resuming automatically")
+                _dispatch("automation_resume")
 
             is_game_running()
             time.sleep(MAIN_LOOP_TICK)

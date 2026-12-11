@@ -30,6 +30,7 @@ workflows_master_enabled = False
 # "Pause after current" (WebUI): no feature takes the action lock for new
 # work while set; whatever holds it finishes. Runtime only, not persisted.
 automation_paused = False
+automation_paused_since = 0.0     # unix ts the pause began (features/auto_resume)
 # Per-WF runtime state, populated dynamically by features/workflows.py.
 # Keyed by WF slug. Each entry:
 #   {"enabled": bool, "next_due_ts": float, "last_run_ts": float,
