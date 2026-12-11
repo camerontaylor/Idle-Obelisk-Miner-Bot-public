@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Local setting: BUY_ALL_PASSES 2 -> 0 (19:35)
+
+- Owner: Craft + Buy should use plain Buy All in this deep run, not the
+  prestige-run pass limit (2 passes, then pickaxe and Exp Gain only).
+  `config/user_settings.json` floors.BUY_ALL_PASSES 0 (no limit), applied
+  live through the patch API; backup in ~/scratch/obs. Set it back (2) for
+  prestige runs.
+
 ### Contract hold keeps the resource bomb over the Veinmorpher; lootbug bank not blocked by gem targets
 
 - Owner decisions ~19:20 on the architecture review (revision 3, section 10):
