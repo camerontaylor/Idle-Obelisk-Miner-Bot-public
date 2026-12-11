@@ -1,0 +1,327 @@
+# features/policy/facts.py - the named facts the decision tables read
+"""The shared vocabulary of the decision tables (docs/ARCHITECTURE_PROPOSAL.md
+sections 4 and 7): one place that turns the beliefs and the strategy record
+into the facts every row conditions on, so a new condition is a new fact
+rather than a new mode check.
+
+Phase 3a builds the auto-fire table in shadow. This module is pure: it reads
+only `beliefs` (features/beliefs.py) and the strategy record (a dict as
+`features/policy/strategy.Strategy.as_dict()` returns it, or the record
+itself). It never reads settings, never taps and keeps no memory. The stock
+level hysteresis is seeded from the bomb that is firing (`applied`), which the
+screen confirmed in the last check (guard 4 in design 7.8).
+
+The facts:
+
+- `floor`, `floor_exact`: the miner's floor, exact only when detect_floor
+  knew it (a guess may only keep or switch off, guard 1).
+- `applied`, `applied_exact`: the bomb in the auto-fire slot; the screen is
+  the truth when it was read.
+- `stocks`, `levels`, `counts`: the four stock levels (design 4) per bomb,
+  from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE`. `unknown` is never `empty`.
+- `exp_buff`: the Elixir 3x Experience buff shows.
+- `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
+- `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
+- `activity`, `claims`: which activity claims the miner, highest first, from
+  today's flags (phase 4 replaces this with the Activity objects).
+- `order`, `park`, `exp`: the strategy's bomb data.
+- `forced`: the prestige workflow's forced bomb (row 1's input).
+
+`activity` derives the design's nine activities from today's flags: the
+prestige workflow's forced bomb, an armed target, Grainbow hunting, a star
+park (buff) or star follow, a Veinmorpher in excess (the phase 4 `vein_spend`
+placeholder, which also implements owner decision c: an excess Veinmorpher
+pre-empts a contract hold), a contract floor hold with Deep Delve live, a
+DEEP_HOLD_FLOOR / climb-floor hold, else the climb. The hold floors are not
+star floors (owner decision a).
+"""
+from dataclasses import dataclass, field
+
+from features import bomb_policy as bp
+
+UNKNOWN = "unknown"
+EMPTY = "empty"
+AVAILABLE = "available"
+EXCESS = "excess"
+LEVEL_RANK = {UNKNOWN: 0, EMPTY: 1, AVAILABLE: 2, EXCESS: 3}
+EARLY = ("plenty", "transmuter")
+BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
+DESTRUCT = ("mega", "infinity")
+# The design's activity priority, highest first (section 6).
+ACTIVITY_ORDER = ("prestige", "target_farm", "rainbow", "star_park", "vein_spend",
+                  "star_follow", "delve", "hold", "climb")
+
+
+def _v(beliefs, key, default=None):
+    b = beliefs.get(key)
+    return default if b is None or b.value is None else b.value
+
+
+def _fresh(beliefs, key):
+    """The value when the belief is exact, else None (an old read is unknown)."""
+    b = beliefs.get(key)
+    return b.value if b is not None and b.exact else None
+
+
+def strategy_view(strategy):
+    """The strategy as a plain dict, from a dict, a Strategy record or None."""
+    if strategy is None:
+        return {}
+    if isinstance(strategy, dict):
+        return strategy
+    as_dict = getattr(strategy, "as_dict", None)
+    return as_dict() if callable(as_dict) else {}
+
+
+def entry(entry):
+    """One bomb entry as (bomb, stock). Accepts a tuple, a list or a dict."""
+    if isinstance(entry, str):
+        return entry, None
+    if isinstance(entry, dict):
+        return entry.get("bomb"), entry.get("stock")
+    if isinstance(entry, (tuple, list)) and entry:
+        return entry[0], (entry[1] if len(entry) > 1 else None)
+    return None, None
+
+
+@dataclass(frozen=True)
+class Stocks:
+    """The stock thresholds (design section 4). Phase 3a reads them from
+    BOMB_EXCESS and BOMB_EXCESS_RANGE; phase 6 splits `stocks.start`."""
+    start: int = 100
+    excess: int = 1050
+    band: int = 100
+
+    @classmethod
+    def from_cfg(cls, cfg):
+        def number(key, default):
+            try:
+                return max(0, int(cfg.get(key, default)))
+            except (TypeError, ValueError):
+                return default
+        excess = number("excess", 1050)
+        band = number("excess_range", 100)
+        return cls(start=band, excess=excess, band=band)
+
+
+def stock_level(count, firing, stocks):
+    """`unknown` (no fresh count), `excess` (from `excess`, kept down to
+    `excess - band` once firing), `available` (from `start`, kept down to 0
+    once firing) or `empty`."""
+    if count is None:
+        return UNKNOWN
+    if count >= (stocks.excess - stocks.band if firing else stocks.excess):
+        return EXCESS
+    if count > 0 and (firing or count >= stocks.start):
+        return AVAILABLE
+    return EMPTY
+
+
+def at_least(level, need):
+    """Whether `level` reaches `need` (None means no level is required)."""
+    if not need:
+        return level != UNKNOWN
+    return LEVEL_RANK.get(level, 0) >= LEVEL_RANK.get(need, 0)
+
+
+@dataclass(frozen=True)
+class Facts:
+    floor: object = None
+    floor_exact: bool = False
+    applied: object = None
+    applied_exact: bool = False
+    stocks: Stocks = field(default_factory=Stocks)
+    counts: dict = field(default_factory=dict)
+    levels: dict = field(default_factory=dict)
+    exp_buff: bool = False
+    hunting: object = None
+    crit_floor: bool = False
+    activity: str = "climb"
+    claims: tuple = ()
+    order: tuple = ()
+    park: tuple = ()
+    exp: dict = field(default_factory=dict)
+    forced: object = None
+    cfg: dict = field(default_factory=dict)
+    strategy: dict = field(default_factory=dict)
+    paused: bool = False
+    saving: str = ""
+    parked: bool = False
+    target_floor: object = None
+    target_veins: bool = False
+    target_ore: bool = False
+
+    @property
+    def prestige(self):
+        return (self.strategy.get("prestige") or {}).get("rule", "never") in ("level", "xp")
+
+    @property
+    def destruct_floor(self):
+        return _int(self.cfg.get("destruct_floor"), 60)
+
+    @property
+    def resource_bombs(self):
+        return self.cfg.get("resource_bombs", True) is not False
+
+    @property
+    def mining(self):
+        """The value of `bombs.exp`'s floor_estimate_ok (happybot)."""
+        return bool(self.exp.get("floor_estimate_ok"))
+
+    def level(self, bomb):
+        return self.levels.get(bomb, UNKNOWN)
+
+    def count(self, bomb):
+        return self.counts.get(bomb)
+
+    @property
+    def star_exp_min_floor(self):
+        return _int(self.cfg.get("star_exp_min_floor"), 0)
+
+    @property
+    def mine_holds(self):
+        return bool(self.cfg.get("mine_holds", False))
+
+    @property
+    def mine_holds_bomb_min(self):
+        return _int(self.cfg.get("mine_holds_bomb_min"), 300)
+
+
+def _int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _early_counts(beliefs):
+    return {name: _fresh(beliefs, f"bombs.{name}") for name in EARLY}
+
+
+def _counts(beliefs):
+    out = {name: _fresh(beliefs, f"bombs.{name}") for name in BOMBS}
+    return out
+
+
+def exp_buff_active(beliefs):
+    return bool(_v(beliefs, "exp_buff", False))
+
+
+def hunting(beliefs, strategy, cfg, now):
+    """bp.hunting() against the strategy's `rainbow` activity and the exact
+    floor; None while the floor is a guess."""
+    activities = set(strategy.get("activities") or [])
+    released = now < float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0)
+    floor, exact = _floor(beliefs)
+    return bp.hunting("rainbow" in activities, released, floor if exact else None,
+                      _int(cfg.get("grainbow_max_floor"), 30))
+
+
+def crit_floor(floor):
+    """A floor with a crit requirement (Game fact; ore_map's floor modifiers)."""
+    try:
+        from features import ore_map
+        return floor is not None and any("crit" in str(mod).lower()
+                                         for mod in ore_map.floor_mods(int(floor)))
+    except Exception:
+        return False
+
+
+def _floor(beliefs):
+    b = beliefs.get("floor")
+    if b is not None and b.exact and b.value is not None:
+        return int(b.value), True
+    g = beliefs.get("floor_guess")
+    return (int(g.value) if g is not None and g.value is not None else None), False
+
+
+def _applied(beliefs):
+    b = beliefs.get("applied")
+    if b is None:
+        return None, False
+    return b.value, bool(b.exact and b.value is not None)
+
+
+def _delve(beliefs, strategy, cfg, early, stocks):
+    activities = set(strategy.get("activities") or [])
+    live = bool(_v(beliefs, "delve_live", False))
+    return bp.delve_next("delve" in activities, live, early, stocks.excess, stocks.band)
+
+
+def _hold_floor(cfg):
+    """The two hold floors this phase knows: DEEP_HOLD_FLOOR and the climb
+    floor (prestige runs). A hold there is not a star floor (decision a)."""
+    return tuple(f for f in (_int(cfg.get("deep_hold_floor"), 0),
+                             _int(cfg.get("climb_floor"), 0)) if f > 0)
+
+
+def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
+    """The activities that claim the miner, highest priority first (design 6)."""
+    out = []
+    if forced:
+        out.append("prestige")
+    if _v(beliefs, "target_floor"):
+        out.append("target_farm")
+    if hunted is True:
+        out.append("rainbow")
+    star = bool(_v(beliefs, "star_floor_active", False))
+    parked = _v(beliefs, "parked_floor")
+    final = bool(_v(beliefs, "parked_final", False))
+    hold = parked if final and parked is not None and int(parked) in _hold_floor(cfg) else None
+    if star and hold is None:
+        out.append("star_follow" if final else "star_park")
+    vein_excess = levels.get("veinmorph") == EXCESS
+    if vein_excess and "target_farm" not in out and "rainbow" not in out \
+            and "star_park" not in out and "star_follow" not in out:
+        # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
+        # pre-empts the next contract hold and does not fire inside one
+        # (owner c), so `delve` below is skipped while it is in excess.
+        out.append("vein_spend")
+    early = _early_counts(beliefs)
+    if "vein_spend" not in out and _delve(beliefs, strategy, cfg, early, Stocks.from_cfg(cfg)):
+        out.append("delve")
+    if star and hold is not None:
+        out.append("hold")
+    if not out:
+        out.append("climb")
+    return tuple(sorted(out, key=lambda name: ACTIVITY_ORDER.index(name)
+                        if name in ACTIVITY_ORDER else len(ACTIVITY_ORDER)))
+
+
+def build(beliefs, strategy=None, now=0.0, forced=None):
+    """Every fact of the auto-fire table for these beliefs and strategy."""
+    strategy = strategy_view(strategy)
+    cfg = dict(_v(beliefs, "cfg", {}) or {})
+    floor, exact = _floor(beliefs)
+    applied, applied_exact = _applied(beliefs)
+    stocks = Stocks.from_cfg(cfg)
+    counts = _counts(beliefs)
+    levels = {name: stock_level(counts.get(name), applied == name, stocks) for name in BOMBS}
+    hunted = hunting(beliefs, strategy, cfg, now)
+    claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
+    bombs = strategy.get("bombs") or {}
+    exp = bombs.get("exp") or {}
+    return Facts(
+        floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
+        stocks=stocks, counts=counts, levels=levels,
+        exp_buff=exp_buff_active(beliefs), hunting=hunted, crit_floor=crit_floor(floor),
+        activity=claims[0], claims=claims,
+        order=tuple(bomb_entries(bombs.get("order"))),
+        park=tuple(bomb_entries(bombs.get("park"))),
+        exp=dict(exp), forced=forced, cfg=cfg, strategy=strategy,
+        paused=bool(_v(beliefs, "automation_paused", False)),
+        saving=str(_v(beliefs, "saving", "") or ""),
+        parked=bool(_v(beliefs, "star_floor_active", False)),
+        target_floor=_v(beliefs, "target_floor"),
+        target_veins=bool(_v(beliefs, "target_veins", "")),
+        target_ore=bool(_v(beliefs, "target_ore", False)))
+
+
+def bomb_entries(value):
+    """Normalize a strategy's bomb order: tuples, lists or dicts -> (bomb, stock)."""
+    out = []
+    for item in value or ():
+        bomb, stock = entry(item)
+        if bomb:
+            out.append((bomb, stock or None))
+    return out
