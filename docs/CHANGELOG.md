@@ -24,6 +24,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   stars. New `floors.vein_yield()`: in delve_stars `targets.tick` releases its
   farm hold while the Veinmorpher is in excess ("[TARGET] released (...: the
   Veinmorpher is in excess -> star floors first)") and re-arms once it is not.
+- Local STAR_PREFER_ZONE auto -> deepest again (~05:34, owner: "Priority for
+  veins is currently the deepest ones", the Valley veins for the Jungle unlock).
+  With auto the star floors went to 19-24: the target's vein shortage is only
+  recorded by a full target check, and a target yielding to the Veinmorpher
+  returns before that check (fresh process), so `vein_prefer()` was empty.
+  Live 05:34:48: moved to star floor 59.
 - Tests: test_veinmorph DelveStarsPriorityTest (excess first, hysteresis, other
   modes keep the target; the target releases its floor); test_targets,
   test_strategy_adapter, test_autoplay, test_econ, test_arbiter,
