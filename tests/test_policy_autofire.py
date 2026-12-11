@@ -258,6 +258,13 @@ class OwnerDecisionTest(unittest.TestCase):
         b = make(floor=30, applied="off", exp=1200, veinmorph=1200)
         self.assertEqual(run(b, prestige())[0], "veinmorph")
 
+    def test_exp_gain_reached_takes_the_slot_over_the_excess_veinmorpher(self):
+        b = make(floor=44, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b, prestige())[0], "exp")
+        # A never-prestige run keeps the excess Veinmorpher first (decision h).
+        b = make(floor=44, applied="off", exp=1200, veinmorph=1200)
+        self.assertEqual(run(b)[0], "veinmorph")
+
     def test_a_a_hold_floor_is_not_a_star_park(self):
         b = make(floor=75, applied="off", exp=1200,
                  cfg={"deep_hold_floor": 75})

@@ -228,9 +228,12 @@ def _lower_rows(f):
         pick, reason = _contract_row(f)
         if pick is not None:
             return pick, reason
-    if f.activity == "vein_spend" and _vein_eligible(f, facts.EXCESS):
+    if f.activity == "vein_spend" and _vein_eligible(f, facts.EXCESS) \
+            and not (f.prestige and _exp_eligible(f, None)):
         # Owner c / 2026-12-09: an excess Veinmorpher pre-empts the contract
-        # hold and the value order (also a prestige order whose Exp is first).
+        # hold and the value order (also a prestige order whose Exp is first),
+        # except after Exp Gain was reached (owner 2026-12-10: Exp replaces
+        # the Veinmorpher once the gate is open and Exp has charges).
         return "veinmorph", (f"vein spend: the Veinmorpher is in excess "
                              f"({f.count('veinmorph')} charges)")
     pick, reason = _park_row(f)
