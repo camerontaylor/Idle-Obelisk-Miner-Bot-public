@@ -501,6 +501,31 @@ def _run_claim_cycle() -> bool:
     return _close_menu(generation)
 
 
+def _visit():
+    """One Store visit, then make sure nothing is left open (owner 2026-12-12,
+    "add hardening": a failed visit left the Store open on 2026-12-11 23:20).
+    The caller holds the action lock. back_to_mine only taps known close
+    buttons, never an unknown screen or a dialog."""
+    try:
+        return _run_claim_cycle()
+    finally:
+        try:
+            _leave_store()
+        except Exception as exc:
+            _log(f"[FREEBIES] leaving the Store failed: {type(exc).__name__}: {exc}")
+
+
+def _leave_store():
+    from features import ui_nav
+    img = _fresh_screen()
+    page = ui_nav.where(img)
+    if page in ("mine", "no screenshot"):
+        return
+    after = ui_nav.back_to_mine(_fresh_screen, lambda x, y: _click_with_log(x, y, "leave-store"),
+                                time.sleep, _log, max_steps=3)
+    _log(f"[FREEBIES] left open after the visit: {page} -> {after}")
+
+
 def _visit_due(now: float) -> bool:
     return _visit_requested or now >= _next_safety_ts
 
@@ -552,7 +577,7 @@ def _worker():
                     ran = state.freebies_enabled and not paused
                     if ran:
                         _visit_requested = False
-                        _run_claim_cycle()
+                        _visit()
                 if paused:
                     _wait_for_next_check(min(10.0, interval), "paused")
                     continue
@@ -560,7 +585,7 @@ def _worker():
                     continue
             else:
                 _visit_requested = False
-                _run_claim_cycle()
+                _visit()
             _wake_evt.clear()     # a request made during the visit is stale now
             _next_safety_ts = time.time() + _check_interval()
             _wait_for_next_check(_check_interval(), "ok" if _last_visit_ok else "visit_failed")
