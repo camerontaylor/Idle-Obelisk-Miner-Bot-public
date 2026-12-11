@@ -91,12 +91,19 @@ _BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): 
                    'bomb_recharge_buff_tpl.png</code>, inert until it exists). "observe": detect, log and save '
                    'fixtures under <code>temp/buffzone/</code>, react to nothing. Saved changes apply at once.')
 
+_RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): reads the collected-resources panel '
+                        '(top right of the mine: gain, stock and icon per row) on the star stream frames and appends '
+                        'the rows to <code>temp/resource_panel.csv</code> (floor, auto-fire bomb and transmute-hold '
+                        'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
+                        '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
+
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("arbiter", "Arbiter", _ARBITER_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
     Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
+    Section("resource_panel", "Resource panel", _RESOURCE_PANEL_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -375,6 +382,14 @@ SETTINGS = (
                  'save buff column fixtures to temp/buffzone/, no reaction; off: nothing '
                  '(the star buff end watcher keeps its old 4 s cadence)',
             choices=("off", "observe", "act")),
+    # Resource income measurement (features/resource_panel.py, tools/resource_rates.py).
+    Setting("RESOURCE_PANEL_LOG", "resource_panel", "on", "choice",
+            hint='on (default): read the collected-resources panel on the star stream frames and log every '
+                 'readable row to temp/resource_panel.csv (about 2-4 ms per read); off: nothing',
+            choices=("off", "on")),
+    Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
+            hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
+            unit="s", min=0.5, max=60.0),
 )
 
 
@@ -394,7 +409,7 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE",
+    "EXP_BUFF_AUTOFIRE", "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

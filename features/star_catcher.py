@@ -169,6 +169,9 @@ def register_watchers():
     buff_zone.register_watchers()
     from features import detect_level
     detect_level.register_watcher()
+    # Resource income log (owner 2026-12-11): the collected-resources panel, read only.
+    from features import resource_panel
+    resource_panel.register_watcher()
 
 
 def check_once() -> str:
