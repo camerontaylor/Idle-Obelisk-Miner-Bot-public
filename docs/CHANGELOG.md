@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
+
+- Owner ~05:30: "Bot appears to be using transmute even though veinmorpher is
+  in excess. This isn't intended. Please allow veinmorpher use when in excess
+  (by moving to a suitable floor. We had star tracking enable for this". Seen:
+  Veinmorpher 2659 (excess 2000) while the re-enabled Jungle target held floor
+  62 (past STAR_MAX_FLOOR 60, so no Veinmorpher) with Plenty / the Transmuter.
+- `floors.active_priority` in `delve_stars`: Veinmorpher in excess (hysteresis
+  as in veinmorph, `_vein_excess`) -> stars; else Deep Delve while live; else
+  stars. New `floors.vein_yield()`: in delve_stars `targets.tick` releases its
+  farm hold while the Veinmorpher is in excess ("[TARGET] released (...: the
+  Veinmorpher is in excess -> star floors first)") and re-arms once it is not.
+- Tests: test_veinmorph DelveStarsPriorityTest (excess first, hysteresis, other
+  modes keep the target; the target releases its floor); test_targets,
+  test_strategy_adapter, test_autoplay, test_econ, test_arbiter,
+  test_prestige_safety, test_workflow_engine.
+
 ### Floor mode delve_stars; floor 65 hold ended; Jungle target back on
 
 - Owner ~05:00, after reading Triple Contract Chance in game (12/20; level 13
