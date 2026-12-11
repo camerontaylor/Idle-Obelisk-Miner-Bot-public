@@ -169,6 +169,47 @@ Local, unversioned changes (`config/user_workflows.json`,
       sends nothing more. Field saves, resets, Reset all and preset
       switches share it, and the helpers return their promise so a test
       can await the flow (`web/static/js/dashboard-strategy.js`).
+  - Review follow-up 3 (2026-12-11, CodeRabbit delta review of the
+    follow-up 2 head; Muse passed):
+    - The settings endpoints never write the strategy section (CR F5): a
+      `strategy` section in a full-replace or patch body is dropped before
+      validation, with `[STRATEGY] settings save: strategy section in the
+      request ignored (use the Strategy card)` in `bot.log`, and the stored
+      section is carried over under the existing rules (unreadable current
+      file aborts without writing, initialized but sectionless gets
+      deep/never). `/api/strategy/*` and `_commit` remain the only way to
+      change the store, so no settings body can arm prestige without the
+      confirmation.
+    - `config/validation.py` accepts `prestige.armed_by_owner` only as a
+      boolean (CR F7), matching the store. Before this, a stored arming
+      marker made every `GET /api/config/settings` and every patch fail
+      with "unknown strategy field": the marker was introduced in
+      follow-up 2 without teaching the settings validator about it.
+    - `stratSend()` captures the preset the card showed once and sends it
+      with the first POST and the confirm retry (CR F8), so a refresh
+      between the two cannot land the edit on another preset.
+    - The card does not re-render from a `GET /api/strategy` that resolves
+      after the owner started editing (CR F3): `stratBusy()` is checked
+      again in the response handler, so the input and its value stay.
+    - `/api/strategy/reset` validates its body (CR F4): `{"all": true}`
+      resets every override, otherwise a field key is required; an empty,
+      ambiguous or malformed body is a 400 and changes nothing. Before,
+      `{}` (and any body without a key) reset every override.
+    - A non-finite number (`Infinity`, `-Infinity`, `NaN`, which Python's
+      JSON reader accepts) is a `ValueError` and a 400 instead of an
+      `OverflowError` and a 500 out of `int()` (CR F6).
+    - The final scheduler guard and `retry_waiting_now()` use
+      `_wf_auto_enabled(slug, rt)` like `_eligible_workflows` (CR F2), so a
+      policy workflow is judged by the strategy and a mirror that is a
+      moment behind (or stale after a hand-edited store) cannot skip it.
+      For every other workflow the predicate is the runtime flag, so their
+      behaviour is unchanged; the window was the time between `_commit`
+      writing the store and the mirror running, and after a stale mirror.
+    - CR F1 (mode_level) was already the phase 1 behaviour: `_record()` sets
+      `mode_level` only when the floor mode is pets or happybot, so a
+      prestige preset with `at_level` 160 keeps `mode_level` 0 and the
+      `prestige_level` watcher stays silent there. No code change; a test
+      pins it against `legacy_snapshot()`.
   - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
     scratch directory, so preview edits never write the checkout.
 - Commit: see the branch `arch/p2-strategy-source` (schema and store,
@@ -198,6 +239,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   `Ran 1334 tests`, `OK`. Not re-checked live: nothing was run against a
   device or the live dashboard; the dashboard flow is tested through the VM
   harness, not in a browser.
+- Review follow-up 3 verified on triton with `OBELISK_NO_DEVICE=1`:
+  `test_strategy_store` 25, `test_strategy_api` 5 (new), `test_settings_patch_api`
+  18, `test_floor_priority_api`, the strategy adapter and prestige safety
+  suites, the workflow suites via discover (52), `test_autoplay` 150,
+  `node --test tests/*.cjs` 69 pass (10 in `test_dashboard_strategy.cjs`), and
+  the full suite `Ran 1345 tests`, `OK` at `d80badb`. Not checked live.
 - CI (Windows, Python 3.10 / 3.13 / 3.14) green at `559e174` (1334 tests
   per version; the 3.13 job failed once on the known `test_secret_key`
   concurrent-starts flake and passed on the rerun; `web/secret_key.py` is

@@ -980,6 +980,19 @@ Pitfalls:
   have `retired=True`, so `/api/config/schema` hides them. The old keys stay
   in the file (phase 6 removes them); the bot no longer reads them except in
   the one-time migration.
+- Do not add a second writer of the store. The settings endpoints
+  (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
+  `strategy` section in the request and keep the stored one (review
+  follow-up 3): they existed as a way to arm prestige without `_commit`'s
+  confirmation. New code that needs to write the store goes through
+  `_commit`. `config/validation.py` mirrors the store's own schema, including
+  `prestige.armed_by_owner` as a boolean; when a field is added to
+  `config/strategies.FIELDS`, the store validator and the marker handling are
+  the only places that need it.
+- The scheduler judges a policy workflow with `_wf_auto_enabled(slug, rt)`
+  (the strategy), not `rt["enabled"]` (the mirror). If you add a guard on the
+  Auto flag, use the same predicate, or a mirror that is a moment behind can
+  skip a workflow the strategy enables.
 - The six policy workflows keep their Auto button in the Workflows card;
   `toggle_wf` routes it to the strategy store, and every change mirrors the
   derived on/off into `temp/workflow_auto.json` (rollback mirror). Do not

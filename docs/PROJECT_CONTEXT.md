@@ -970,7 +970,12 @@ size, so a dashboard change applies at once).
   a preset whose rule was overridden to `never`. The server answers 409 with
   that payload and a sentence naming the rule and level; the dashboard prompts
   with it and repeats the request with `confirm` only after the owner clicked
-  OK, so the same flow covers field saves, resets and preset switches.
+  OK, so the same flow covers field saves, resets and preset switches. The
+  card captures the preset it showed once and sends it with both posts, so a
+  refresh between them cannot move the edit; a `GET /api/strategy` that
+  resolves while the owner is typing is dropped; `POST /api/strategy/reset`
+  needs `{"all": true}` or a field key, so an empty body cannot reset every
+  override; and a non-finite number in a field body is a 400.
 - **Prestige safety**: the store is validated on load and save; a missing,
   unreadable or unknown value means never; a `level` rule with no level reads
   as `xp`; `current()` never falls back to the legacy settings adapter once
@@ -980,18 +985,26 @@ size, so a dashboard change applies at once).
   still allows a prestige only for `level` / `xp`, and the engine interlocks
   are unchanged (safety cases 10-16 cover the migration, the arming marker and
   the fallback).
-- **Settings save**: a full-replace save that posts a document without the
-  `strategy` section never writes one. It carries the current section over,
-  and if the current store cannot be read it aborts with an error and writes
-  nothing (no `strategyless` document, and no silent reset to `deep`).
+- **The settings endpoints never write the store**: a full replace
+  (`POST /api/config/settings`) and a patch (`/api/config/settings/patch`) drop
+  any `strategy` section in the request, log
+  `[STRATEGY] settings save: strategy section in the request ignored`, and
+  carry the stored section over; if it cannot be read the save aborts and
+  writes nothing (no strategyless document, no silent reset to `deep`). The
+  Strategy card and `/api/strategy/*` are the only writers, so no settings
+  body is a second way to arm prestige. `config/validation.py` accepts the
+  arming marker only as a boolean, like the store.
 - **Tests**: `tests/test_strategy_store.py` (store actions, preset switches,
   reset, validation, migration parity with the phase 1 record, the armed
   marker, two concurrent saves, a stale preset click, corrupt files),
   `tests/test_strategy_adapter.py` (the legacy adapter and the parity grid),
   `tests/test_prestige_safety.py` cases 8-16,
-  `tests/test_floor_priority_api.py`, `tests/test_settings_patch_api.py`,
-  `tests/test_dashboard_strategy.cjs` (the card's confirm flow: `confirm` is
-  only sent after OK, a cancelled prompt sends nothing).
+  `tests/test_strategy_api.py` (the reset body, a non-finite number),
+  `tests/test_floor_priority_api.py`, `tests/test_settings_patch_api.py` (the
+  settings endpoints ignoring a posted strategy section, an armed store still
+  readable and patchable), `tests/test_dashboard_strategy.cjs` (the card's
+  confirm flow: `confirm` is only sent after OK, a cancelled prompt sends
+  nothing, the captured preset, a dropped refresh while editing).
   Tests point `strategy.BASE_DIR` at a temporary root: a local
   `config/user_settings.json` must not decide a test's answer.
 
