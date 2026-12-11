@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Items: Use only when the big Use button reads one item (1x)
+
+- Owner ~10:40: "Allow the flow that runs when the bomb recharge buff is
+  detected and goes and consumes the chaos totem to switch from 10x or 100x
+  around to 1x before firing" and "I always just look at the text on the
+  great big red button".
+- `items._use_one` (every item use, the Chaos Totem flow included): before
+  Use, the Use button must match the plain "Use" template at 0.95 (one item;
+  0.998 on the live bag). Otherwise tap the small red quantity button left of
+  it (~(658,1328), only while a fresh frame shows its red face) and re-read,
+  at most 3 taps; if Use never reads plain "Use", nothing is used.
+  `_bag_open` also accepts the open bag when Use shows another quantity (the
+  quantity button), which before would have read as "item bag did not open".
+- Unverified in game: that the small button is the quantity switch and what
+  the Use text looks like at 10x / 100x (no frame yet); the rule only ever
+  taps Use on the plain "Use" text.
+- Tests: test_items UseQuantityTests (synthetic "not 1x" frame from the live
+  bag: bag counts as open; one tap back to 1x; never 1x = no Use; no tap
+  without the button).
+
 ### Challenge targets and the star-buff yield (CodeRabbit F9, F10)
 
 - Found by CodeRabbit on the phase 4c PR, relayed by the coordinator. F10:
