@@ -1733,6 +1733,26 @@ def buff_parked():
     return bool(_buff_parked) or (bool(getattr(state, "star_floor_active", False)) and not _parked_final)
 
 
+def release_buff_park(log, why="star buff ended"):
+    """Leave a buff park at once (owner 2026-12-11: "immediately leaving the
+    floor when buff is done"): clear the park and wake the floor Auto guard,
+    which switches Auto back on as soon as it gets the action lock (before:
+    its next 30 s check, up to ~45 s after the buff ended). The final follow
+    (_parked_final) is not a buff park and is left alone."""
+    global _buff_parked
+    if not buff_parked():
+        return False
+    _buff_parked = False
+    state.star_floor_active = False
+    log(f"[FLOORS] {why} -> leaving the star floor (floor Auto guard woken)")
+    try:
+        from features import floor_auto
+        floor_auto.wake()
+    except Exception:
+        pass
+    return True
+
+
 def star_buff_end_detect(img, gray=None, _now=None):
     """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
     30 s floor manager): while parked for the buff, a frame without the buff
@@ -1762,6 +1782,7 @@ def star_buff_end_detect(img, gray=None, _now=None):
     need = BUFF_FAST_MISSES if fast else BUFF_WATCH_MISSES
     if _buff_misses < need or (fast and now - _buff_miss_since < BUFF_FAST_MIN_S):
         return None
+    release_buff_park(bot_log, f"star buff gone ({_buff_misses} checks)")
     return f"star buff gone ({_buff_misses} checks)"
 
 
@@ -1780,10 +1801,8 @@ def _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, pref
             return None
         if _buff_misses < 2:   # a notice banner can hide the buff column
             return "star buff not seen once; staying on the star floor"
-        _buff_parked = False
+        release_buff_park(log)
         _parked_final = False
-        state.star_floor_active = False
-        log("[FLOORS] star buff ended -> back to the climb / hold floor")
         return None
     active = getattr(state, "star_floor_active", False)
     _tele_misses = 0 if on_sign else _tele_misses + 1
@@ -1828,7 +1847,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     climb_floor() (STAR_CHASE_FROM_FLOOR, 48) instead of floor 42; mode
     "always" follows the star floors from the start, buff or not; mode
     "off" (leveling) never parks."""
-    global _buff_misses, _buff_parked, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
+    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
     if mode == "off":
         if getattr(state, "star_floor_active", False):
             state.star_floor_active = False
@@ -1851,18 +1870,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
     following = mode == "always" or (mode == "after_world1" and climb_done())
-    if mode == "after_world1" and prestige_runs() and happybot_mode():
-        # Happybot climbs for XP: a star-buff park held the miner 2-5 min on
-        # a shallower sign floor (19 from 23, 28; 26 from 30+) and those runs
-        # made 2.1-2.2 level-ups per minute against 2.9-3.9 without one
-        # (2026-12-11 09:35, 11:22).
-        if _buff_parked or active:
-            _buff_parked = False
-            state.star_floor_active = False
-            log("[FLOORS] happybot: no star-buff park -> back to the climb")
-        if not following:
-            return "climbing (happybot: no star-buff park)"
-    elif mode == "after_world1" and prestige_runs():
+    if mode == "after_world1" and prestige_runs():
         parked = _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer)
         if parked is not None:
             return parked
@@ -1895,8 +1903,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         _buff_misses += 1
         # A notice banner can hide the buff column for a moment: two misses.
         if active and _buff_misses >= 2:
-            state.star_floor_active = False
-            log("[FLOORS] star buff ended -> leaving the star floor to the floor Auto guard")
+            release_buff_park(log)
             return "buff ended"
         return "no star buff"
     _buff_misses = 0

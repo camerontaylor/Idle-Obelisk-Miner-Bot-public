@@ -30,6 +30,19 @@ _SLOT = "floor_auto_scr"
 _thread = None
 _thread_started = False
 _stop_evt = threading.Event()
+_wake_evt = threading.Event()
+_urgent_until = 0.0
+WAKE_RETRY_S = 1.0     # after a wake: retry a busy lock this often ...
+WAKE_WINDOW_S = 60.0   # ... for this long
+
+
+def wake():
+    """Check now (a star-buff park ended: floors.release_buff_park). While
+    the action lock is busy the check retries every WAKE_RETRY_S for
+    WAKE_WINDOW_S instead of the usual cadence."""
+    global _urgent_until
+    _urgent_until = time.time() + WAKE_WINDOW_S
+    _wake_evt.set()
 
 
 def _log(msg: str, level: str = "TXT"):
@@ -101,8 +114,10 @@ def check_once() -> str:
         return "no_game"
     if _blocked() and not getattr(state, "star_floor_active", False):
         return "blocked"
-    img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),
-                                    color=True)
+    img = None
+    if time.time() >= _urgent_until:   # woken: a cached frame may predate the park
+        img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),
+                                        color=True)
     if img is None:
         # No recent shared frame (the Lootbug worker, which refreshes game_scr,
         # was waiting): take one. Without it every check was "unknown" and
@@ -148,7 +163,7 @@ def check_once() -> str:
 
 
 def _worker():
-    global _last_result
+    global _last_result, _urgent_until
     _log("[FLOOR_AUTO] worker thread started")
     _stop_evt.wait(5.0)
     while not _stop_evt.is_set():
@@ -163,13 +178,18 @@ def _worker():
                 if label != _last_result:
                     _log(f"[FLOOR_AUTO] check: {label} (was {_last_result})", "TXT")
                     _last_result = label
+                if result in ("on", "restored"):
+                    _urgent_until = 0.0
+                elif time.time() < _urgent_until:
+                    interval = WAKE_RETRY_S   # woken: busy lock, a menu over the toggle
                 if result == "busy":
                     interval = min(interval, 10.0)
                 elif result == "failed":
                     interval = max(interval, 120.0)  # do not hammer a toggle that does not react
         except Exception as exc:
             _log(f"[FLOOR_AUTO] check error: {type(exc).__name__}: {exc}", "FULL")
-        _stop_evt.wait(interval)
+        _wake_evt.wait(interval)
+        _wake_evt.clear()
 
 
 def start():

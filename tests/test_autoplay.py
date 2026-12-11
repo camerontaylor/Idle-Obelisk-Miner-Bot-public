@@ -1763,25 +1763,50 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertEqual(self.run_once(), "climbing (prestige run)")   # second miss: ended
             self.assertFalse(state.star_floor_active)
 
-    def test_happybot_never_parks_for_the_star_buff(self):
-        """2026-12-11: star-buff parks cost happybot runs a third of their
-        level-ups (2.1-2.2 per minute against 2.9-3.9)."""
-        from features import floors
+    def test_happybot_parks_and_leaves_as_the_buff_ends(self):
+        """Owner 2026-12-11: stars (and super stars) buy the star upgrades
+        with pickaxe damage, so happybot parks for the buff too, and leaves
+        the floor at once when it ends: the watcher's hit releases the park
+        and wakes the floor Auto guard (no floor-manager round trip)."""
+        from features import floors, floor_auto
+        img = np.zeros((1600, 900, 3), np.uint8)
         floors._max_floor = 30
         with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
                 mock.patch.object(floors, "climb_floor", return_value=54), \
-                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+                mock.patch.object(floors, "happybot_mode", return_value=True), \
+                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]), \
+                mock.patch.object(floor_auto, "wake") as wake:
             self.buff = True
-            with mock.patch.object(floors, "happybot_mode", return_value=False):
-                self.assertEqual(self.run_once(), "moved to floor 29")   # parked before the switch
+            self.assertEqual(self.run_once(), "moved to floor 29")
             self.assertTrue(state.star_floor_active)
-            self.taps.clear()
-            with mock.patch.object(floors, "happybot_mode", return_value=True):
-                self.assertEqual(self.run_once(), "climbing (happybot: no star-buff park)")
-                self.assertFalse(state.star_floor_active)              # released
-                self.assertEqual(self.run_once(), "climbing (happybot: no star-buff park)")
-            self.assertEqual(self.taps, [])                            # no panel visit
-            self.assertIsNone(floors.star_buff_end_detect(np.zeros((1600, 900, 3), np.uint8)))
+            self.on_sign = True
+            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
+            self.buff = False
+            for k in range(3):
+                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
+            wake.assert_not_called()
+            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+            self.assertFalse(state.star_floor_active)          # released by the watcher itself
+            self.assertFalse(floors.buff_parked())
+            wake.assert_called_once()
+            self.assertEqual(self.run_once(), "climbing (prestige run)")   # the queued run: nothing left
+            wake.assert_called_once()
+
+    def test_floor_auto_wake_retries_with_fresh_frames(self):
+        from features import floor_auto
+        floor_auto._urgent_until = 0.0
+        floor_auto._wake_evt.clear()
+        floor_auto.wake()
+        self.assertTrue(floor_auto._wake_evt.is_set())
+        self.assertGreater(floor_auto._urgent_until, time.time())
+        with mock.patch.object(floor_auto, "is_game_running", return_value=True), \
+                mock.patch.object(floor_auto, "_blocked", return_value=""), \
+                mock.patch.object(floor_auto, "get_cached_screen") as cached, \
+                mock.patch.object(floor_auto, "get_screen", return_value=(None, 0, 0)):
+            self.assertEqual(floor_auto.check_once(), "unknown (no frame)")
+            cached.assert_not_called()                            # no frame from before the park
+        floor_auto._urgent_until = 0.0
+        floor_auto._wake_evt.clear()
 
     def test_buff_end_watcher_leaves_on_the_triggered_run(self):
         """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor

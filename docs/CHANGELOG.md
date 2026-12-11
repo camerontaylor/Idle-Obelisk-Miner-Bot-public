@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Happybot parks for the star buff again; the park ends at once (owner)
+
+- Owner: "Accept the star chasing time as a penalty to levels ... We need
+  stars and especially super stars from star chasing to upgrade to the next
+  star that has pickaxe damage. During buffs is the right time to spend on
+  it. ... New logic should be immediately leaving the floor when buff is
+  done." Reverts a60c46e (happybot no star-buff park); Dwarf levels stay
+  with the pets mode.
+- Leaving was slow: the park only cleared a flag, and the floor Auto guard
+  switched Auto back on at its next 30 s check (11:22 run: 29 s and 11 s
+  after the buff end; the queued floor manager also waited 13 s behind
+  buff_totem). Now the star_buff_end watcher's hit (stream frames, 4 misses
+  over 1.5 s) calls `floors.release_buff_park()` itself: clears the park and
+  calls `floor_auto.wake()`; the guard checks at once on a fresh frame and
+  retries every 1 s for 60 s while the lock is busy or a menu hides the
+  toggle. The floor manager's own buff-end paths use the same helper.
+- `tools/run_review.py` adds star chasing per run: buffs, minutes parked and
+  floors, star taps (all / while parked), super-star candidates, buff end to
+  floor Auto on, the bombs on auto-fire while parked. Run evaluation counts
+  the park as an accepted cost (11:22: 8 min parked, 39 of 42 taps parked;
+  runs without a park: 2-10 taps).
+- Tests: test_autoplay `test_happybot_parks_and_leaves_as_the_buff_ends`,
+  `test_floor_auto_wake_retries_with_fresh_frames`; test_autoplay,
+  test_buff_zone, test_star_catcher, test_watchers pass.
+
 ### Happybot: no star-buff park (run review 11:22)
 
 - Run 11:22: 16.7 min, 36 level-ups at 100+ = 2.16 per minute (deepest
