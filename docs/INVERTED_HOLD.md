@@ -1,0 +1,186 @@
+# Inverted transmute hold (design, not built)
+
+Owner 2026-12-12: "Have an agent design a new mechanism like the auto plus
+intermittent click. But inverted. Auto fire transmute and manual fire either
+BoP or veinmorpher. We can experiment with timing between manual fires to see
+what produces the most (trying to have trans apply and the clear close to
+auto speed.) Experimenting can wait until we are finished the jungle vein
+upgrade."
+
+Status: design only. No code, no live experiment and no enabling until the
+owner says the Jungle vein upgrade is done. Placement checked against the
+bomb table of phase 3a (`arch/p3a-bomb-table-shadow`,
+`features/policy/autofire.py`); to be checked again against phase 3c
+(`arch/p3c-bomb-cutover`) by the coordinator.
+
+## 1. What exists today (the "long" hold)
+
+`TRANSMUTE_HOLD=long` (adopted 2026-12-12, `TRANSMUTE_HOLD_MIN_FLOOR` 60):
+Bomb of Plenty on the game's auto-fire, the Transmuter selected in the bomb
+panel's slow fire mode and **Fire held** by `features/transmute_hold.py`
+(`core.tapper.hold_until`). Trial result (floor 65, 2026-12-11/12, details in
+DEVELOPMENT_NOTES "Transmute hold"): Transmuter-level bars plus 40-65 % more
+ore than Plenty alone, so both marks apply. 100 ms Fire taps in slow mode
+(`pulse`, `alternate`) fired the Transmuter only now and then.
+
+## 2. The inverted mechanism
+
+- **Auto-fire slot:** the Transmuter (bars; 25 % chance to apply a Plenty
+  stack).
+- **Hand fire:** Plenty (ores) or the Veinmorpher (veins), selected in the
+  bomb panel and fired with the Fire button every
+  `TRANSMUTE_HOLD_HAND_EVERY_MS`, one charge per press.
+- **Aim:** every rock set gets a Transmuter mark (bars), the hand bomb is
+  spent at a sweepable rate rather than at the auto rate, and floors clear
+  close to the auto pace (tick 1.25 s; bombs and drones take about 1.25x as
+  long as clicks, so the hand fire must not add destructive clicks).
+
+How a hand fire works while another bomb is on auto-fire, from the docs and
+code (AUTOPLAY "bomb panel"; `floors.manage_autofire`):
+
+- Selecting a bomb slot (gold frame, `bomb_select.selected_at`) does **not**
+  change the auto-fire slot. The auto-fire slot follows the selection only
+  while auto-fire is off, and the bot changes it only through
+  `manage_autofire` (Stop, select, Auto).
+- The fire-mode button (658,1328) cycles Fire All / rapid / slow. Owner: one
+  click fires one charge; held in slow mode, Fire fires one per 1.25 s (the
+  auto rate); held in rapid mode, hundreds per second. Fire All: the first
+  tap arms, the second fires every charge.
+- So a hand fire is: the hand bomb selected + slow mode verified on a frame
+  newer than the last active input (the transmute-hold rule), then one
+  press on Fire (658,1413). Slots: Plenty (320,1231), Veinmorpher
+  (591,1131), Transmuter (681,1231).
+
+### Press length
+
+The trial showed 100 ms taps in slow mode fire rarely. The press therefore
+gets its own setting, `TRANSMUTE_HOLD_HAND_PRESS_MS`, default 1300 (one slow
+tick plus margin, so a press yields exactly one charge if slow mode fires on
+the tick). Open question 1 below decides the final default; if one quick
+click fires one charge by hand, a short press is enough.
+
+## 3. Open game questions (check by hand, bot paused)
+
+1. With the Transmuter on auto-fire and Plenty selected in slow mode: does
+   **one quick click** on Fire drop Plenty by exactly one? If not, what is
+   the shortest press that does (try 300 ms, 700 ms, 1300 ms)?
+2. Does a hand-fired bomb land at once, or on the next slow tick?
+3. Does a hand fire delay or reset the auto-fire tick of the Transmuter?
+4. Same rock set: do a Transmuter mark and a hand Plenty mark **both** apply
+   (the long trial says yes for the reverse roles), whichever lands first?
+   Same question for the Veinmorpher.
+5. Is a hand fire on a floor that clears within one tick (the "instant"
+   floors, owner note: may depend on debuffs) wasted?
+6. With the Transmuter's own 25 % Plenty proc, how much does hand Plenty add
+   (the trial below measures it)?
+
+## 4. Settings: one switch with modes
+
+The owner's mode switch stays `TRANSMUTE_HOLD`; the inverted variant is a
+new choice, not a second switch (coordinator, 2026-12-12):
+
+| Setting | Values | Default | Meaning |
+|---|---|---|---|
+| `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty / Veinmorpher by hand |
+| `TRANSMUTE_HOLD_HAND_BOMB` | auto, plenty, veinmorph | auto | `auto`: the Veinmorpher where its row qualifies (`bp.veinmorph`: in excess, or a floor inside the star preference, at most `STAR_MAX_FLOOR`, at least `VEINMORPH_MIN_FLOOR`), else Plenty |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 2500 | time between hand fires (the sweep variable) |
+| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 100-3000 | 1300 | length of one hand press (see 2, open question 1) |
+
+`TRANSMUTE_HOLD_MIN_FLOOR` applies to every mode. All keys go in the
+registry (floors section), `LIVE_KEYS` (read at call time), the WebUI form,
+and in the strategy record as a tuning field once phase 2 owns the settings.
+The two modes are exclusive by construction: one setting, one worker.
+
+## 5. Place in the bomb decision
+
+Phase 3a table (`features/policy/autofire.py`), top row wins: prestige,
+target farming, Grainbow hunting, 3x Exp buff, contract floor, star floor,
+value rows, off; then `_transmute_hold`, then guards.
+
+- **Auto-fire slot.** `_transmute_hold` gets the mode: with `inverted`,
+  wherever the pick is a resource bomb ("early", Plenty, Transmuter) and the
+  Transmuter and the hand bomb both have charges, the slot answer is
+  `transmuter` (with `long` it stays `plenty`). Same exceptions as today:
+  not while Grainbow hunts, guessed floors keep what is applied, the 3x
+  Exp buff row and the prestige's forced bomb still win, guards last.
+- **Veinmorpher picks.** Where the value rows pick the Veinmorpher and
+  `TRANSMUTE_HOLD_HAND_BOMB` is auto or veinmorph, the inverted mode also
+  answers `transmuter` and hand-fires the Veinmorpher. Owner question A:
+  should the inverted mode take over Veinmorpher picks at all (they spend
+  veins at the hand rate, slower than auto), or only resource picks? The
+  default proposed: resource picks only; Veinmorpher picks only with
+  `TRANSMUTE_HOLD_HAND_BOMB=veinmorph`.
+- **Hand fire is a second output** of the decision, like today's hold:
+  `Decision.hand_fire = {"bomb": "plenty"|"veinmorph", "every_ms": N,
+  "press_ms": N}` or None. The worker (`features/transmute_hold.py`, mode
+  `inverted`) reads it; it never decides the slot itself.
+- **Legacy path until 3c:** if code comes before the cutover, it lives in
+  `floors.manage_autofire` next to `transmute_hold_pick` behind the
+  off-by-default mode, with the matching row in the shadow table so the
+  cutover carries it (coordinator).
+
+## 6. The worker (mode `inverted`)
+
+Same safety rules as `long` (`features/transmute_hold.py`):
+
+- gates: mode on, floor known and >= `TRANSMUTE_HOLD_MIN_FLOOR`, not paused,
+  action lock free, no workflow waiting, no rainbow, the Transmuter shown on
+  auto-fire with Stop, the hand bomb stocked;
+- setup (action lock, non-blocking, at most every 20 s): open the panel,
+  select the hand bomb, cycle the mode button to slow;
+- a press goes out only if the frame shows the hand bomb selected and the
+  slow icon, on a frame newer than the last active input (passive input,
+  `hold_until` with a fixed length); frame reuse as in pulse/alternate;
+- the cycle runs from the start of the step, as fixed for pulse/alternate.
+- The bomb rotation (Fire All every 10 min) and other workflows undo the
+  selection; the next setup redoes it.
+
+## 7. Measurement
+
+- `transmute_hold.status()` tags the resource panel rows with the mode, the
+  hand bomb and the interval, e.g. `inverted:plenty@2500:firing`, so
+  `tools/resource_rates.py --by strategy` separates every sweep point; the
+  `autofire` column shows `transmuter`.
+- The 5-minute summary adds hand fires, presses skipped, the measured
+  interval and the stock first -> last of the Transmuter and the hand bomb.
+- Clear pace: open. The panel's pickup bursts per minute (`bursts`) are a
+  proxy for rock sets cleared; a direct clear counter (frame diff of the
+  rock field) would be better and is a separate watcher if needed.
+
+## 8. Trial plan (after the Jungle vein upgrade, owner go)
+
+Driver: `~/scratch/th-trial/driver.py` pattern (25 engaged min or 38 wall
+min per point). Floor 65 needs `DEEP_HOLD_FLOOR` 65 (0 since 2026-12-12):
+the driver sets it at the start and at the end restores `DEEP_HOLD_FLOOR` 0,
+`FLOOR_PRIORITY` delve_stars, `STAR_PREFER_ZONE` valley+stone and the
+`TRANSMUTE_HOLD*` keys to what they were (read them first, restore those
+values). Force as in the long trial if the policy rarely picks a resource
+bomb there.
+
+| Run | Mode | Hand bomb | Interval (ms) | Floor |
+|---|---|---|---|---|
+| baseline 1 | long | - | - | 65 |
+| baseline 2 | off (Transmuter on auto only) | - | - | 65 |
+| 1-4 | inverted | plenty | 1250*, 2500, 3750, 5000 | 65 |
+| 5-6 | inverted | veinmorph | best two from 1-4 | a star floor with veins, <= `STAR_MAX_FLOOR` (60) |
+
+\* 1250 ms with the default 1300 ms press means back-to-back presses, so the
+hand bomb is in effect held continuously (the mirror image of `long`). That
+is on purpose as the upper end; a 1250 ms point with a short press (300 ms)
+can be added once open question 1 is answered.
+
+Drones: with `DRONE_PAUSE_BELOW_FLOOR` 55 (live since 2026-12-12) the drones
+run on 65 but are paused on a veinmorph trial floor at or below 54. Drones
+interfere with the auto bomber, so record the drone state with each run and
+compare floor 65 runs only with each other.
+
+Compare bars, ores and veins rise/min and bursts/min per run; the cost in
+charges from the summary. A point wins if it keeps Transmuter-level bars
+and the ore (or veins) of the long hold while spending less of the hand
+bomb, at a clear pace close to plain auto-fire.
+
+## 9. Owner questions
+
+A. Should the inverted mode also take over Veinmorpher picks (5)?
+B. Which floors for the trial besides 65 (the instant-floor note: +500 %
+   health and ultra-crit floors may behave differently)?

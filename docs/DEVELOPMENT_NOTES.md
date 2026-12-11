@@ -88,6 +88,10 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 ### Transmute hold (experiment, owner 2026-12-11)
 
+- Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
+  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  experiments wait for the Jungle vein upgrade (owner 2026-12-12).
+
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
   the same time in the bomb panel's **slow** fire mode, so both mark the
   rocks. If it pays, variations replace plain Plenty or Transmuter auto-fire.
