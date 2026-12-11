@@ -939,6 +939,38 @@ Pitfalls:
 - Never test controls on the live dashboard (port 6001): the pause button, the
   switches and Run settings act on the running bot at once.
 
+## Strategy store (phase 2)
+
+- The store is the `strategy` section of `config/user_settings.json`; presets
+  and fields are in `config/strategies.py`, the read/write actions in
+  `features/policy/strategy.py`. The dashboard card is
+  `web/static/js/dashboard-strategy.js`; the API routes are in
+  `web/config_api.py` (`/api/strategy`, `/active`, `/field`, `/reset`).
+- Migration runs once, from `web.app.run_server` before the bot thread. To
+  re-run it on a development copy: back up the file, delete only the
+  `"strategy"` key, restart. It is derived from the settings module and
+  `temp/workflow_auto.json`, so a copy with different old keys needs its own
+  copy of both.
+- Tests: point `strategy.BASE_DIR` at a temporary root (see
+  `tests/test_strategy_store.py`). The phase 1 adapter answers only while no
+  store exists; a developer's live `config/user_settings.json` would
+  otherwise decide the answer. `tests/test_strategy_adapter.py` and
+  `tests/test_prestige_safety.py` do this at module level.
+- The preview sets `strategy.BASE_DIR` and `settings.TEMP_DIR` to its scratch
+  directory. Without that, editing a strategy field in the preview would
+  write the checkout's `config/user_settings.json` and
+  `temp/workflow_auto.json`.
+- The ten retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+  `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
+  `PRESTIGE_TRANSMUTER`) stay in the registry, validation and `LIVE_KEYS` but
+  have `retired=True`, so `/api/config/schema` hides them. The old keys stay
+  in the file (phase 6 removes them); the bot no longer reads them except in
+  the one-time migration.
+- The six policy workflows keep their Auto button in the Workflows card;
+  `toggle_wf` routes it to the strategy store, and every change mirrors the
+  derived on/off into `temp/workflow_auto.json` (rollback mirror). Do not
+  write those six entries directly: edit the strategy field instead.
+
 ## Adding a setting
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
@@ -1729,6 +1761,19 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Strategy store deploy (phase 2, coordinator): back up
+  `config/user_settings.json` and `temp/workflow_auto.json` on saturn,
+  restart, then read `[STRATEGY] migration: ...` and
+  `[STRATEGY] deep: prestige never` before anything else; check
+  `temp/workflow_auto.json` still carries the six policy switches (the
+  rollback mirror) and that the dashboard's Strategy card shows `Deep run`
+  with the overrides the migration logged. Not yet seen live: the real
+  migration of the owner's file. Open design points: the `challenge` preset
+  is not built (design: reconstructed as "extends any" with upgrades off;
+  needs a per-field override mechanism for a preset that extends the
+  active one); triggered runs with a policy switch off (`floor_manager`
+  from the buff watchers, `grainbow_fire` during a manual drone pause) keep
+  today's behaviour until the owner answers the question in the phase 2 PR.
 - 3x Experience buff and prestige holds (2026-12-11, not yet seen live):
   check `[BUFFZONE] 3x Experience buff started/ended` lines against the
   screen (the template was cut from one frame; a buff column dimmed by a menu

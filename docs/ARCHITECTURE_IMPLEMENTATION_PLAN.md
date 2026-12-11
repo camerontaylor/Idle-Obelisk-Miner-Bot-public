@@ -402,6 +402,11 @@ strategy) instead of several.
    state comes from the strategy; their dashboard switch writes an
    override on the active preset; `temp/workflow_auto.json` keeps only
    the plain switches (event ores, bomb rotation, freebies and the rest).
+   Coordinator decision 2026-12-11: the mirror stays for the six as well.
+   Every change writes their derived on/off through the existing
+   `_save_auto` into `temp/workflow_auto.json` (and the runtime entry), so a
+   revert to the phase 1 code sees the same switches; scheduling never
+   reads those entries. A short note in the PR and the changelog says so.
    The Auto-Prestige switch on a never preset sets
    `prestige.rule` to `level` with that preset's `at_level`; this is an
    owner action and is logged. Triggered runs (the rest of inv. 5.7): a
@@ -639,3 +644,4 @@ first.
 |---|---|---|---|---|
 | 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | | Tasks 1-8 and safety cases 1-7. |
 | 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | | | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
+| 2 | `arch/p2-strategy-source` | | | `config/strategies.py` presets and schema, the `strategy` store section (merged under `document_lock`), the one-time migration (old keys kept), `current()` reads the store, the six policy switches as views with a `workflow_auto.json` rollback mirror, the Home Strategy card, retired settings hidden from the form, safety cases 10-12 and `test_strategy_store`; fixture migration parity with the phase 1 record. Full suite count and CI in the PR. |
