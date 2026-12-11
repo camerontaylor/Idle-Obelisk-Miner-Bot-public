@@ -182,7 +182,8 @@ class EquivalenceTest(_Run, unittest.TestCase):
         self.assertEqual(ns, {"ARBITER_AUTOFIRE": "on"})
 
 
-STALE = dict(img="catcher/star_0.png", exact=10, applied="plenty", last_exp=1200, panel_age=900)
+STALE = dict(img="catcher/star_0.png", exact=10, applied="plenty", last_exp=1200, panel_age=900,
+             wf={"auto_prestige": True})   # a prestige run: the Exp Bomb first (phase 0: missing = off)
 
 
 def stale():

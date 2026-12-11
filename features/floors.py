@@ -965,9 +965,10 @@ def prestige_runs():
 
 def deep_run():
     """Owner 2026-12-04: on a deep run (auto_prestige switched off, World 1
-    cleared this run) Plenty / Transmuter come before the Exp Bomb."""
-    rt = (getattr(state, "workflows", None) or {}).get("auto_prestige") or {}
-    return bool(_world1_done) and not rt.get("enabled", True)
+    cleared this run) Plenty / Transmuter come before the Exp Bomb. A missing
+    auto_prestige entry reads as off (never prestiges), like prestige_runs().
+    """
+    return bool(_world1_done) and not prestige_runs()
 
 
 def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True,
@@ -1357,6 +1358,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want = pick
     if force:
         want = force
+        last_trace["forced"] = force   # the journal records the forced bomb (stage 3 replay)
     last_trace["autofire"] = want
     if want is None:
         return "floor or Exp charges unknown"

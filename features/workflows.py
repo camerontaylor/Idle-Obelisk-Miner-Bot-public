@@ -43,6 +43,8 @@ from core import stuck_guard
 from core.scroll import scroll
 from core.game_state import is_game_running
 
+from features import prestige_gate
+
 
 _thread = None
 _thread_started = False
@@ -386,6 +388,25 @@ def _tap_sequence(name, x, y, count, interval, jitter, hold_ms) -> bool:
     return True
 
 
+def _is_prestige_tap_template(tpl_name: str) -> bool:
+    """A tap that arms or confirms a prestige (config/config_workflows.py)."""
+    name = str(tpl_name or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if name.endswith((".png", ".jpg", ".bmp")):
+        name = name.rsplit(".", 1)[0]
+    return name in ("prestige_btn_tpl", "prestige_confirm_tpl")
+
+
+def _prestige_tap_allowed(tpl_name: str, wf: dict) -> bool:
+    """The last-resort interlock before a prestige tap: a user-edited copy of
+    a workflow cannot get past it. Fail closed; logs the refusal."""
+    if not _is_prestige_tap_template(tpl_name):
+        return True
+    allowed, why = prestige_gate.prestige_allowed()
+    if not allowed:
+        _log_step(f"[PRESTIGE] refused: {why} (template '{tpl_name}')", wf)
+    return allowed
+
+
 def _step_click_template(step: dict, wf: dict) -> bool:
     tpl_name = step.get("template", "")
     if not tpl_name:
@@ -415,6 +436,9 @@ def _step_click_template(step: dict, wf: dict) -> bool:
         _log_step(msg + (" [optional]" if optional else " [FAIL]"), wf)
         return optional  # optional => treat as success-skip
 
+    if not _prestige_tap_allowed(tpl_name, wf):
+        return False
+
     ox = int(step.get("offset_x", 0))
     oy = int(step.get("offset_y", 0))
     cx = m["cx"] + ox
@@ -438,6 +462,8 @@ def _step_click_template(step: dict, wf: dict) -> bool:
     label = f"click_template '{tpl_name}'"
     attempt = 0
     while True:
+        if not _prestige_tap_allowed(tpl_name, wf):
+            return False
         if not _tap_sequence(tpl_name, cx, cy, clicks, click_interval, j, hold_ms):
             if not _cancelled():
                 _log_step(f"[WF] click_template '{tpl_name}' tap failed", wf)
@@ -860,6 +886,11 @@ def _step_call_workflow(step: dict, wf: dict) -> bool:
     if not target:
         _log_step("[WF] call_workflow missing target", wf)
         return False
+    if target == prestige_gate.PRESTIGE:
+        allowed, why = prestige_gate.prestige_allowed()
+        if not allowed:
+            _log_step(f"[PRESTIGE] refused: {why}", wf)
+            return False
     tgt_wf = cfg_wf.WORKFLOWS.get(target)
     if not tgt_wf:
         _log_step(f"[WF] call_workflow unknown target '{target}'", wf)
@@ -2648,6 +2679,13 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     Returns: "ok" | "busy" | "no_game" | "cancelled" | "error"
     ("yielded" only from a nested call: a yield_urgent run gave way)
     """
+    # Phase 0 interlock (plan 2.2 item 2): no path runs the prestige workflow
+    # while prestige_gate refuses, "Run now" included.
+    if slug == prestige_gate.PRESTIGE:
+        allowed, why = prestige_gate.prestige_allowed()
+        if not allowed:
+            _log(f"[PRESTIGE] refused: {why}", wf)
+            return "error"
     if not is_game_running():
         _log(f"[WF:{slug}] game not running -> skipping", wf)
         return "no_game"
@@ -3331,7 +3369,7 @@ def toggle_wf(slug: str) -> bool:
         state.workflows_waiting.pop(slug, None)
         getattr(state, "workflows_waiting_since", {}).pop(slug, None)
     _save_auto(slug, rt["enabled"])
-    _log(f"[WORKFLOWS] {slug} auto -> {'ON' if rt['enabled'] else 'OFF'}")
+    _log(f"[WORKFLOWS] '{slug}' Auto {'on' if rt['enabled'] else 'off'} (dashboard)")
     return rt["enabled"]
 
 
@@ -3364,9 +3402,17 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
     trigger for a target that is already queued is dropped; one for a target
     that is running queues one further run. `priority` "urgent" makes Smart
     Craft yield for it. Refused while the master switch is off or for an
-    unknown slug. Helper (inactive) workflows are allowed."""
+    unknown slug; `auto_prestige` is also refused (and logged) unless
+    features.prestige_gate.prestige_allowed() - a trigger must not start a
+    prestige while Auto-Prestige is off (plan 2.2 item 3). Helper (inactive)
+    workflows are allowed."""
     if not state.workflows_master_enabled or slug not in cfg_wf.WORKFLOWS:
         return False
+    if slug == prestige_gate.AUTO_PRESTIGE:
+        allowed, why = prestige_gate.prestige_allowed()
+        if not allowed:
+            _log(f"[WORKFLOWS] '{slug}' trigger by {source} refused: {why}")
+            return False
     priority = "urgent" if str(priority).strip().lower() == "urgent" else "normal"
     now = time.time()
     with _manual_lock:
