@@ -186,6 +186,23 @@ class SetupTest(unittest.TestCase):
         self.assertIn("slow fire mode not reached", logs[-1])
         self.assertFalse(state.ingame_action_lock.locked())
 
+    def test_each_round_rechecks_after_a_ready_round(self):
+        # Automator review 2026-12-11: the bomb rotation / grainbow_fire may
+        # select another bomb or set Fire All between rounds; every round
+        # re-reads the frame and sends no Fire input unless both still hold.
+        with _Env() as env, mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+            host = th._Host()
+            io = _IO()
+            th.step(host, io=io.io, log=lambda m: None, now=1000.0)
+            self.assertIn(("hold", *th.FIRE, 20.0), io.sent)
+            for change in ({"selected": False}, {"slow": False}):
+                env.view.update(READY, **change)
+                io.sent.clear()
+                host.setup_ts = 0.0
+                th.step(host, io=io.io, log=lambda m: None, now=2000.0)
+                self.assertFalse([e for e in io.sent if e[0] in ("ptap", "hold") and tuple(e[1:3]) == th.FIRE],
+                                 change)
+
     def test_setup_selects_and_switches_to_slow(self):
         with _Env(view={"selected": False, "slow": False}) as env:
             io = _IO()
