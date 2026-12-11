@@ -29,6 +29,11 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 `buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
+
+Store version 3 adds `drones.pause_below_floor` (the retired settings key
+`DRONE_PAUSE_BELOW_FLOOR`, owner 2026-12-12); version 2 added the Chain and
+Drones rows. The migration carries explicit old values as per-preset
+overrides and leaves the old keys in the file until phase 6.
 """
 from dataclasses import dataclass
 import math
@@ -65,6 +70,11 @@ PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
 SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker")
 SUIT_CHOICES = ("off",) + SUITS
 CHAIN_STATES = ("running", "paused")
+# Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
+# ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
+# The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
+# adopts; an explicit 0 keeps the old always-running rule.
+DRONE_PAUSE_BELOW_DEFAULT = 55
 
 # The auto-fire bomb table's strategy data (design 7.1). An order entry is
 # `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
@@ -199,6 +209,12 @@ FIELDS = (
           "on: put the configured suit back after a golden clear. off: unequip only the Chain Bomber "
           "and leave its slot free (the old GRAINBOW_CHAIN_SUIT_RESTORE off).",
           "Drones", choices=("on", "off")),
+    Field("drones.pause_below_floor", "Pause all drones below", "int",
+          "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
+          "floor below this one while Grainbow is off (owner 2026-12-12: 55, the first floor where a "
+          "bomb no longer one-shots the ore and drones interfere with it). A guessed floor leaves the "
+          "toggle as it is; with Grainbow on it runs.",
+          "Drones", min=0, max=1000),
 )
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
 
@@ -258,6 +274,7 @@ PRESETS = {
             "drones.plenty_suit": "midas",
             "drones.chain_clear": "on",
             "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": PRESTIGE_BOMB_ORDER,
             "bombs.park": PRESTIGE_BOMB_PARK,
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -317,6 +334,7 @@ PRESETS = {
             "drones.plenty_suit": "midas",
             "drones.chain_clear": "on",
             "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -350,6 +368,7 @@ PRESETS = {
             "drones.plenty_suit": "midas",
             "drones.chain_clear": "on",
             "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -383,6 +402,7 @@ PRESETS = {
             "drones.plenty_suit": "midas",
             "drones.chain_clear": "on",
             "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -393,9 +413,10 @@ PRESETS = {
 EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # Store schema version. Phase 2 wrote no version (reads as 1); phase 4c adds
 # the Chain and drone rows and seeds their per-preset overrides from the old
-# settings once, then writes 2. The old keys stay in the settings file until
-# phase 6.
-STORE_VERSION = 2
+# settings once, then writes the current version (2 added the Chain and Drones
+# rows, 3 added drones.pause_below_floor). The old keys stay in the settings
+# file until phase 6.
+STORE_VERSION = 3
 
 
 def preset(name):

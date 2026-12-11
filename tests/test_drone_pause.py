@@ -574,3 +574,37 @@ class GrainbowHuntTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DronesBelowFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: drones paused below DRONE_PAUSE_BELOW_FLOOR unless
+    Grainbow is on (drones interfere with the auto bomber)."""
+
+    def want(self, floor, exact=True, setting=55, rainbow=False):
+        from unittest import mock
+        from features import floors
+        from features.policy import strategy
+        acts = frozenset({"rainbow"} if rainbow else set())
+        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", setting, create=True), \
+                mock.patch.object(floors.policy, "current",
+                                  return_value=mock.Mock(activities=acts)):
+            return floors.drones_wanted(floor, exact)
+
+    def test_rule(self):
+        self.assertEqual(self.want(30), "paused")
+        self.assertEqual(self.want(54), "paused")
+        self.assertEqual(self.want(55), "running")
+        self.assertEqual(self.want(62), "running")
+        self.assertIsNone(self.want(30, exact=None))              # guessed floor: leave it
+        self.assertEqual(self.want(30, rainbow=True), "running")  # Grainbow on
+        self.assertEqual(self.want(30, setting=0), "running")     # off: the old rule
+
+    def test_fix_toggles_pauses_the_right_toggle(self):
+        from unittest import mock
+        taps = []
+        looks = iter(["running", "paused"])
+        with mock.patch.object(dp, "toggle_state",
+                               side_effect=lambda name, img: next(looks) if name == "right" else None):
+            dp.fix_toggles(lambda: "img", lambda x, y: taps.append((x, y)), lambda s: None,
+                                    "img", lambda m: None, want={"chain": None, "right": "paused"})
+        self.assertEqual(taps, [dp.TOGGLES["right"]["button"]])

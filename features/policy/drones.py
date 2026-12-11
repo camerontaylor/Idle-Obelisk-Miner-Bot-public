@@ -31,13 +31,22 @@ The minimum time between suit changes is the actuator's
 (features/drone_suits.ensure, SUIT_SWAP_MIN_INTERVAL_S); the table does not
 know about time.
 
-Fixed toggles (design 7.8 guard 5): the right "Drones Paused" toggle runs,
-the Cherry toggle stays paused. They are not decisions and no trigger may
-read the right toggle (owner 2026-12-12).
+The right "Drones Paused" toggle (owner 2026-12-12, old setting
+DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
+
+   1 setting 0     - running (the old rule)
+   2 Grainbow on   - running (drones help the hunt)
+   3 guessed floor - leave it as it is
+   4 below floor   - paused (drones interfere with the auto bomber; bombs
+                     clear these floors alone)
+   5 otherwise     - running
+
+The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
+keep the Cherry toggle paused. They are not decisions.
 """
 from features.policy import facts
 
-FIXED_TOGGLES = {"right": "running", "cherry": "paused"}
+FIXED_TOGGLES = {"cherry": "paused"}
 GOLDEN_SUIT = "chain"
 DEFAULT_SUIT = "veinseeker"
 DEFAULT_PLENTY_SUIT = "midas"
@@ -61,10 +70,31 @@ def pause_mode(f):
 
 
 def fixed_toggles(f):
-    """(wants, reason): guard 5's fixed looks, or {} while paused."""
+    """(wants, reason): guard 5's fixed looks, or {} while paused. The right
+    toggle is not fixed: `right_toggle` decides it."""
     if f.paused:
         return {}, "guard 6 (paused): fixed toggles left as is"
-    return dict(FIXED_TOGGLES), "guard 5: right toggle runs, Cherry paused"
+    return dict(FIXED_TOGGLES), "guard 5: Cherry paused"
+
+
+def right_toggle(f):
+    """(look, reason): the right "Drones Paused" toggle's wanted look, or
+    None (leave it as it is)."""
+    if f.paused:
+        return None, "guard 6 (paused): right toggle left as is"
+    try:
+        below = max(0, int(_drones(f).get("pause_below_floor") or 0))
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0:
+        return "running", "pause below 0: right toggle runs (old rule)"
+    if f.rainbow:
+        return "running", f"Grainbow on: right toggle runs (pause below {below})"
+    if not f.floor_exact or f.floor is None:
+        return None, "guessed floor: right toggle left as is"
+    if f.floor < below:
+        return "paused", f"floor {f.floor} below {below}: all drones paused"
+    return "running", f"floor {f.floor} from {below}: right toggle runs"
 
 
 def suit(f):

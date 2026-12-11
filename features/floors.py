@@ -322,6 +322,18 @@ def vein_yield(peek=False):
     return vein_excess_peek() if peek else _vein_excess()
 
 
+def target_yield():
+    """Why a targeted upgrade gives up its farm floor now, or "": the star
+    buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
+    before target farming while the buff is on, every floor mode), or the
+    Veinmorpher is in excess in "delve_stars" (vein_yield)."""
+    if star_buff_active():
+        return "the star buff is on"
+    if vein_yield():
+        return "the Veinmorpher is in excess"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
@@ -1002,6 +1014,24 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
+def drones_wanted(floor, exact):
+    """The right drone toggle's wanted look (owner 2026-12-12, settings
+    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    Grainbow is off (drones interfere with the auto bomber, and bombs clear
+    those floors alone), "running" from it or with Grainbow on; None (leave
+    it) on a guessed floor. With the setting 0 the toggle keeps its old
+    rule: always running."""
+    try:
+        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if not exact or floor is None:
+        return None
+    return "paused" if floor < below else "running"
+
+
 def deep_hold_floor():
     """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
     of W2 ... the resources for the 20 levels of triple contract upgrade. That
@@ -1337,6 +1367,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             "paused" if hunting is False and deep is False else None)
         if policy.current().chain.always_running:   # the legacy coupling; the strategy row now
             legacy_chain = "running"
+        # Reverse shadow: the old right-toggle rule (DRONE_PAUSE_BELOW_FLOOR).
+        legacy_right = drones_wanted(floor, exact)
         table_cfg = {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
                      "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
                      "destruct_floor": destruct_floor(),
@@ -1350,14 +1382,17 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         chain_want, chain_why = chain_policy.decide(table_facts)
         pause_want, pause_why = drone_policy.pause_mode(table_facts)
         fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
+        right_want, right_why = drone_policy.right_toggle(table_facts)
         # Design 7.5: the one field the mine-hold worker reads. Published on
         # every floor check, also while the arbiter is in shadow only.
         state.mine_holds_allowed = mine_holds.allowed(table_facts)
         last_trace.update(chain=legacy_chain, legacy_chain=legacy_chain, hunting=hunting,
                           chain_table=chain_want, chain_because=chain_why,
                           drone_table=pause_want, drone_because=pause_why,
-                          toggles=fixed, toggles_because=fixed_why, legacy_suit=None)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain_want, **fixed})
+                          toggles=fixed, toggles_because=fixed_why, legacy_suit=None,
+                          right=right_want, right_because=right_why, legacy_right=legacy_right)
+        want = {"chain": chain_want, **fixed, "right": right_want}
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log,
                            want=pause_want, why=pause_why)
@@ -2170,6 +2205,10 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _parked_final = False
             log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
         return "leveling mode: no star floor"
+    if getattr(state, "target_hold", "") and star_buff_active():
+        # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
+        from features import targets
+        targets.yield_floor(log, f"{state.target_hold}: the star buff is on -> star floors first")
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):

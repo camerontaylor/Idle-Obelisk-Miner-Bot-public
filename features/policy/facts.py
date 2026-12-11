@@ -170,6 +170,14 @@ class Facts:
         return (self.strategy.get("prestige") or {}).get("rule", "never") in ("level", "xp")
 
     @property
+    def rainbow(self):
+        """Grainbow hunting is switched on (the strategy's rainbow activity)."""
+        activities = self.strategy.get("activities")
+        if isinstance(activities, dict):
+            return activities.get("rainbow") is True
+        return "rainbow" in (activities or ())
+
+    @property
     def destruct_floor(self):
         return _int(self.cfg.get("destruct_floor"), 60)
 

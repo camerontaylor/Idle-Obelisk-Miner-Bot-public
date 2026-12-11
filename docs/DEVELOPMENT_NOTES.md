@@ -977,7 +977,8 @@ Pitfalls:
 - The retired settings (`FLOOR_PRIORITY`, the three prestige levels,
   `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
   `PRESTIGE_TRANSMUTER`, and from phase 4c `CHAIN_RUN_FLOOR`,
-  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`) stay in the registry,
+  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`,
+  `DRONE_PAUSE_BELOW_FLOOR`) stay in the registry,
   validation and `LIVE_KEYS` but have `retired=True`, so
   `/api/config/schema` hides them. The old keys stay in the file (phase 6
   removes them); the bot no longer reads them except in the one-time
@@ -1578,8 +1579,12 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `_manage_drone_mode(want=...)`, the suits through
   `drone_suits.ensure`/`unequip`, and the mine holds by publishing
   `state.mine_holds_allowed`. The legacy answers stay in `last_trace`
-  (`legacy_chain`, `legacy_drone`, `legacy_suit`) and in the journal
-  (`chain_table`, `drone_table`, `suit_table` next to `legacy_*`).
+  (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`) and in the
+  journal (`chain_table`, `drone_table`, `suit_table`, `right_table` next to
+  `legacy_*`). The right "Drones Paused" toggle is a table row
+  (`drones.pause_below_floor`, owner 2026-12-12), not a fixed look: guard 5
+  keeps only the Cherry toggle. `floors.drones_wanted` remains only for the
+  reverse shadow.
   Pitfalls:
   - The suit actuator is a menu visit: `ensure` remembers `_current` and
     enforces `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, 120 s, live). The golden
@@ -1590,9 +1595,10 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     freed the slot and never equipped; the phase 4c tests pin both cases.
   - `drones.suit` treats a raw `"off"` string as off; the store record uses
     booleans, but a migration/test may pass the raw field.
-  - The table reads `f.hunting` from the strategy's `rainbow` activity, not
-    from `wf.grainbow_fire`; a test that builds beliefs by hand must add a
-    `strategy` belief or it sees the fallback (no activity).
+  - `f.hunting` comes from the caller's fresh floor read; `f.rainbow` (the
+    right-toggle row) reads the strategy's `rainbow` activity. A test that
+    builds beliefs by hand must add a `strategy` belief or it sees the
+    fallback (no activity).
   - A guessed floor returns `None` from both tables (guard 2); the legacy
     `chain_kept_running` row cannot override that.
   - The mine-hold policy is published on every floor check, also while
@@ -1602,12 +1608,13 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
     reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
     over the old key on an upgrade.
-  - Store version 2: a missing store uses the preset defaults; a migration
-    or a version-1 store seeds only explicit old keys. `CHAIN_RUN_FLOOR` 0
-    keeps the old "from the destruct floor, paused above" rule; an absent
-    key adopts the new running default. `GRAINBOW_CHAIN_SUIT` off disables
-    the normal suit rows and the golden-clear row; an absent key adopts
-    Veinseeker + Chain Bomber.
+  - Store version 3: a missing store uses the preset defaults (the drones
+    row 55); a migration or an older store seeds only explicit old keys.
+    `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused
+    above" rule; an absent key adopts the new running default.
+    `GRAINBOW_CHAIN_SUIT` off disables the normal suit rows and the
+    golden-clear row; an absent key adopts Veinseeker + Chain Bomber.
+    `DRONE_PAUSE_BELOW_FLOOR` 0 becomes the always-running row.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
   actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,

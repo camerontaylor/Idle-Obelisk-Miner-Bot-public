@@ -487,7 +487,8 @@ class MigrationTest(StoreTestCase):
         floor and the old paused default. The file keeps the old keys."""
         self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
                                "GRAINBOW_CHAIN_SUIT": "frogger",
-                               "GRAINBOW_CHAIN_SUIT_RESTORE": "off"}})
+                               "GRAINBOW_CHAIN_SUIT_RESTORE": "off",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
         section, expected = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
         self.assertEqual(section["active"], "deep")
         self.assertEqual(section["version"], strategies.STORE_VERSION)
@@ -496,6 +497,7 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(overrides["chain.default"], "paused")
         self.assertEqual(overrides["drones.suit"], "frogger")
         self.assertEqual(overrides["drones.chain_restore"], "off")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
         self.assertIn("CHAIN_RUN_FLOOR", self.saved()["floors"])
         self.assertEqual(strategy.current(), expected)
 
@@ -507,7 +509,8 @@ class MigrationTest(StoreTestCase):
                          (int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)), "paused"))
 
     def test_an_existing_store_gets_the_4c_rows_once(self):
-        self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas"}})
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
         save_strategy_section(self.root, {"active": "deep", "overrides": {"deep": {"chain.run_floor": 60}}})
         strategy.ensure_store()
         saved = self.saved()["strategy"]
@@ -515,6 +518,20 @@ class MigrationTest(StoreTestCase):
         overrides = saved["overrides"]["deep"]
         self.assertEqual(overrides["chain.run_floor"], 60)
         self.assertEqual(overrides["drones.suit"], "midas")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+
+    def test_a_version_2_store_only_gains_the_pause_below_row(self):
+        """PR #6 first shipped store version 2; an owner who already has one
+        gets the new row seeded once, without its own edits being overwritten."""
+        self.write({"floors": {"DRONE_PAUSE_BELOW_FLOOR": 62, "CHAIN_RUN_FLOOR": 50}})
+        save_strategy_section(self.root, {"active": "deep", "version": 2,
+                                          "overrides": {"deep": {"chain.default": "paused"}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.default"], "paused")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
 
 
 class PresetShapeTest(unittest.TestCase):

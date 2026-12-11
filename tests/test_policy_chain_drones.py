@@ -87,8 +87,48 @@ class DronePauseTest(unittest.TestCase):
 
     def test_guard_5_fixed_toggles(self):
         self.assertEqual(drones.fixed_toggles(live()),
-                         ({"right": "running", "cherry": "paused"}, mock.ANY))
+                         ({"cherry": "paused"}, mock.ANY))
         self.assertEqual(drones.fixed_toggles(live(paused=True))[0], {})
+
+
+class RightToggleTest(unittest.TestCase):
+    """Owner 2026-12-12: all drones paused on a read floor below the row while
+    Grainbow is off; running from it or with Grainbow on; a guessed floor is
+    left alone. 0 is the old rule (always running)."""
+
+    def rows(self, below=55, rainbow=False):
+        activities = ["rainbow"] if rainbow else []
+        return strategy(drones={"pause_below_floor": below}, activities=activities)
+
+    def test_guessed_floor_leaves_the_toggle(self):
+        self.assertIsNone(drones.right_toggle(live(floor=54, exact=False,
+                                                  strategy=self.rows()))[0])
+
+    def test_below_the_floor_pauses_all_drones(self):
+        look, why = drones.right_toggle(live(floor=54, strategy=self.rows()))
+        self.assertEqual(look, "paused")
+        self.assertIn("below 55", why)
+
+    def test_from_the_floor_it_runs(self):
+        self.assertEqual(drones.right_toggle(live(floor=55, strategy=self.rows()))[0], "running")
+        self.assertEqual(drones.right_toggle(live(floor=65, strategy=self.rows()))[0], "running")
+
+    def test_grainbow_on_runs_above_the_pause(self):
+        look, why = drones.right_toggle(live(floor=20, strategy=self.rows(rainbow=True)))
+        self.assertEqual(look, "running")
+        self.assertIn("Grainbow on", why)
+
+    def test_zero_is_the_old_rule(self):
+        self.assertEqual(drones.right_toggle(live(floor=1, strategy=self.rows(below=0)))[0],
+                         "running")
+
+    def test_guard_6_paused_leaves_the_toggle(self):
+        self.assertIsNone(drones.right_toggle(live(floor=1, paused=True,
+                                                  strategy=self.rows()))[0])
+
+    def test_a_bad_row_reads_as_off(self):
+        rows = strategy(drones={"pause_below_floor": "deep"})
+        self.assertEqual(drones.right_toggle(live(floor=1, strategy=rows))[0], "running")
 
 
 class SuitTableTest(unittest.TestCase):

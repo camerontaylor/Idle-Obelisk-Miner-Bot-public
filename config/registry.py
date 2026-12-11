@@ -335,11 +335,11 @@ SETTINGS = (
             min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
-            hint='star floors of this vein zone first (deepest inside it; virtual+cloud: inside either), else the deepest; auto: the '
+            hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
                  'zone a waiting target is short of, else the deepest; deepest: no zone, the '
                  'deepest star floor up to STAR_MAX_FLOOR',
             choices=("auto", "deepest", "stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea",
-                     "beach", "valley", "jungle", "volcano", "virtual+cloud")),
+                     "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
@@ -368,6 +368,13 @@ SETTINGS = (
                  'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
             min=0, max=1000),
+    # Owner 2026-12-12: "Below that level [where a bomb no longer one-shots the
+    # ores] drones are to be paused unless grainbow activity is on. Note that
+    # drones do interfere with auto bomb."
+    Setting("DRONE_PAUSE_BELOW_FLOOR", "floors", 0, "int",
+            hint='Retired in phase 4c: the Strategy card\'s "Pause all drones below" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row). 0: off.',
+            min=0, max=1000, retired=True),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -463,7 +470,7 @@ LIVE_KEYS = frozenset({
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
-    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",

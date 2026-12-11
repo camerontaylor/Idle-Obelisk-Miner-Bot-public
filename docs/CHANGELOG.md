@@ -23,9 +23,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   keeps the old path as `legacy_chain` / `legacy_drone` in `last_trace` and
   the journal. Chain runs by default (always on crit floors and while
   Grainbow hunts), suits are Chain Bomber on a golden clear, Midas while
-  Plenty is in use, Veinseeker otherwise, and the mine-hold worker reads one
-  `state.mine_holds_allowed` field. The four old keys become strategy rows in
-  store version 2 (migrated as per-preset overrides; the keys stay in the
+  Plenty is in use, Veinseeker otherwise, the right "Drones Paused" toggle
+  follows `drones.pause_below_floor` (all drones paused on a read floor
+  below it while Grainbow is off, running from it or with Grainbow on, left
+  alone on a guessed floor), and the mine-hold worker reads one
+  `state.mine_holds_allowed` field. The five old keys become strategy rows in
+  store version 3 (migrated as per-preset overrides; the keys stay in the
   file until phase 6 and are hidden in the form). A new Tuning setting,
   `SUIT_SWAP_MIN_INTERVAL_S` (default 120 s), is the minimum between normal
   suit changes; the golden clear and its restore are urgent. The Grainbow
@@ -34,15 +37,84 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: new `tests/test_policy_chain_drones.py` (one per row and guard,
   the actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
-  `test_strategy_store` (migration and version-2 upgrade), plus the existing
+  `test_strategy_store` (migration and version-3 upgrade), plus the existing
   strategy, settings, floor-auto and star-catcher suites. Full-suite result
   and CI are recorded in the PR.
 - Still unverified: the suit rows' income effect is not measured; rows that
   only apply in a prestige run are unverified until the owner's upgrade tasks
   are done and a prestige run happens (none was induced). Live Chain pause
   and suit changes need the coordinator's comparison of the journal's
-  `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone` and
-  `suit_table` fields.
+  `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone`,
+  `suit_table`/`legacy_suit` and `right_table`/`legacy_right` fields.
+
+### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
+
+- Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
+  60 (resource panel: while holding, a bar row showed in 85% of reads on 65,
+  51% on 51, 24% on 46).
+- Owner: "what is the first level where a bomb doesn't one shot the ores?
+  Below that level drones are to be paused unless grainbow activity is on.
+  Note that drones do interfere with auto bomb." Last recorded answer: 55
+  (2026-12-08 survey and owner: 54 still insta-clears, the slowdown starts at
+  Valley 55, "Ultra crit+ only"); not re-measured in the current deep run.
+- New setting DRONE_PAUSE_BELOW_FLOOR (floors, int, live, 0 = off; local 55):
+  `floors.drones_wanted` -> the bomb panel's right "Drones Paused" toggle is
+  set paused on a read floor below it while Grainbow (activity "rainbow",
+  workflow grainbow_fire) is off, running from it or with Grainbow on, left
+  alone on a guessed floor; applied by the auto-fire step's `fix_toggles`
+  (the toggle's old rule, always running, is unchanged with 0). Toggle log
+  label now "all drones (right toggle)".
+- Tests: test_drone_pause DronesBelowFloorTest; test_autoplay, test_registry,
+  test_settings_patch_api, test_config_safety, test_arbiter, test_veinmorph,
+  test_econ, test_buff_zone, test_challenges, test_prestige_safety.
+
+### STAR_PREFER_ZONE "valley+stone"
+
+- Owner ~09:30: "Star buff target priority to valley -> stone." New choice
+  `valley+stone` (Valley 55-60 and Stone 1-8; the deepest star floor inside
+  either, so Valley first, then Stone, else the deepest). Local
+  STAR_PREFER_ZONE auto -> valley+stone. It applies to every star floor pick
+  (buff parks and star following) and, below its excess, to the floors where
+  the Veinmorpher fires.
+- Tests: test_veinmorph TwoZonePreferenceTest.test_valley_then_stone,
+  test_registry, test_settings_patch_api, test_config_safety.
+
+### A yielded target stays armed and keeps holding the prestige
+
+- Coordinator on 2d21469: close the named trade-off; the prestige hold must
+  follow "target armed and unfinished", not "target holds the floor".
+- New `targets.yield_floor()`: the star buff / excess-Veinmorpher yields clear
+  only the floor (target_hold, target_floor, target_veins, the farm floor)
+  and keep `_armed` and the saved `_armed`, so `prestige_check` stays held
+  through `_saved_target_enabled` ("[TARGET] floor given up (...); still
+  armed, prestige held"). The next tick without a yield takes the floor back.
+- `_saved_target_enabled` now skips a `_disabled` step, so disabling an armed
+  target's step frees the prestige (as turning its workflow off did).
+- Side effect: while yielded the target is still armed, so `targets.saving()`
+  keeps banking Plenty / the Transmuter as during its farm (the Veinmorpher is
+  not affected).
+- Tests: test_veinmorph test_yielded_target_still_blocks_prestige (held while
+  yielded; freed when disabled; freed when bought) and the yield tests check
+  the target stays armed; test_targets, test_autoplay, test_prestige_safety,
+  test_workflow_engine, test_arbiter, test_econ, test_challenges.
+
+### A target gives up its farm floor while the star buff runs (every mode)
+
+- Owner ~09:20: "Is target chasing taking priority over star tracking when buff
+  is on?" (yes: 09:09:55 buff start, the Jungle target held floor 62 until the
+  Veinmorpher's excess released it at 09:12:23) -> "Yes, apply fix as standard."
+- `floors.target_yield()`: "the star buff is on" (`star_buff_active`, any floor
+  mode) or "the Veinmorpher is in excess" (delve_stars). `targets.tick`
+  releases its hold for either; `manage_star_floor` also releases a held target
+  at once while the buff runs (the star_buff_start watcher queues the floor
+  manager, which no longer waits for the next target check). The target
+  re-arms on its next check after the buff.
+- Note: a released target no longer holds the prestige during the buff (the
+  prestige rule is "never" in the current deep run).
+- Tests: test_veinmorph (star buff yields in every mode; manage_star_floor
+  releases the target), test_targets, test_autoplay, test_buff_zone,
+  test_arbiter, test_econ, test_challenges, test_prestige_safety,
+  test_workflow_engine, test_watchers.
 
 ### Architecture plan: owner decisions on triggered workflows and the challenge preset
 

@@ -139,6 +139,7 @@ class Drones:
     plenty_suit: str = "midas"        # while Plenty is the auto-fire bomb / pulses
     chain_clear: bool = True          # the golden-clear row (old GRAINBOW_CHAIN_SUIT)
     chain_restore: bool = True        # put the suit back after a clear
+    pause_below_floor: int = 0        # right toggle: all drones paused below (0: always running)
 
 
 @dataclass(frozen=True)
@@ -338,18 +339,25 @@ def _drones_fields(floors):
     """The legacy suit setup as rows: GRAINBOW_CHAIN_SUIT named the suit the
     Chain Bomber replaced (off: no suit management), RESTORE put it back. A
     configuration without the key gets the new defaults (Veinseeker, Chain
-    Bomber on golden clears, put back)."""
+    Bomber on golden clears, put back). DRONE_PAUSE_BELOW_FLOOR is the right
+    toggle's row; an absent key adopts the preset default (55), an explicit 0
+    keeps the old always-running rule."""
     restore = ("GRAINBOW_CHAIN_SUIT_RESTORE" not in floors
                or str(floors["GRAINBOW_CHAIN_SUIT_RESTORE"]).strip().lower() != "off")
+    try:
+        below = max(0, int(floors.get("DRONE_PAUSE_BELOW_FLOOR",
+                                      strategies.DRONE_PAUSE_BELOW_DEFAULT) or 0))
+    except (TypeError, ValueError):
+        below = 0
     if "GRAINBOW_CHAIN_SUIT" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
         if value == "off":
             return Drones(suit="off", plenty_suit="midas", chain_clear=False,
-                          chain_restore=restore)
+                          chain_restore=restore, pause_below_floor=below)
         if value in strategies.SUITS:
             return Drones(suit=value, plenty_suit="midas", chain_clear=True,
-                          chain_restore=restore)
-    return Drones(chain_restore=restore)
+                          chain_restore=restore, pause_below_floor=below)
+    return Drones(chain_restore=restore, pause_below_floor=below)
 
 
 def _build(workflows=None, raw=None):
@@ -496,6 +504,7 @@ def _flat_for(record):
         "drones.plenty_suit": record.drones.plenty_suit,
         "drones.chain_clear": "on" if record.drones.chain_clear else "off",
         "drones.chain_restore": "on" if record.drones.chain_restore else "off",
+        "drones.pause_below_floor": record.drones.pause_below_floor,
         # Internal preset data, not stored fields (phase 3a): included so the
         # conservative no-store fallback can override it back to empty.
         "bombs.order": tuple(record.bombs.order),
@@ -665,7 +674,8 @@ def _record(section):
             plenty_suit=(flat.get("drones.plenty_suit")
                          if flat.get("drones.plenty_suit") in strategies.SUITS else "midas"),
             chain_clear=flat.get("drones.chain_clear") != "off",
-            chain_restore=flat.get("drones.chain_restore") != "off"),
+            chain_restore=flat.get("drones.chain_restore") != "off",
+            pause_below_floor=max(0, _safe_int(flat.get("drones.pause_below_floor"), 0))),
         buy=Buy(upgrades=upgrades,
                 buy_all_unlimited=pets,
                 craft_buy_before_prestige=pets,
@@ -859,6 +869,17 @@ def _seed_chain_drones(raw):
             seeds["drones.chain_restore"] = value
         else:
             notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} ignored (expected on/off)")
+    if "DRONE_PAUSE_BELOW_FLOOR" in floors:
+        value = floors["DRONE_PAUSE_BELOW_FLOOR"]
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            value = None
+        if value is None or value < 0:
+            notes.append(f"DRONE_PAUSE_BELOW_FLOOR {floors['DRONE_PAUSE_BELOW_FLOOR']!r} ignored "
+                         f"(not a floor)")
+        else:
+            seeds["drones.pause_below_floor"] = value
     return seeds, notes
 
 

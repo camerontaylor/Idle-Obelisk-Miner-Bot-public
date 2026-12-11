@@ -1493,7 +1493,7 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for exact, want_chain in ((None, None), (64, "running")):
+            for exact, want_chain, want_right in ((None, None, None), (64, "running", "running")):
                 floors._applied = "exp"     # e.g. Exp firing before an unseen jump
                 with mock.patch.object(floors, "current_floor", return_value=64), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
@@ -1508,7 +1508,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
                                            lambda m: None)
                 self.assertEqual(toggles.call_args.kwargs["want"],
-                                 {"chain": want_chain, "right": "running", "cherry": "paused"}, exact)
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"}, exact)
                 if exact is None:
                     self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
                     self.assertEqual(floors._applied, "founders")
@@ -1527,8 +1527,10 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for buy, exact, want_chain in ((True, 20, "running"), (False, 20, "running"),
-                                           (False, None, None), (True, None, None)):
+            for buy, exact, want_chain, want_right in ((True, 20, "running", "paused"),
+                                                       (False, 20, "running", "paused"),
+                                                       (False, None, None, None),
+                                                       (True, None, None, None)):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
@@ -1542,7 +1544,8 @@ class AutofireAndXpTest(unittest.TestCase):
                     self.assertEqual(floors.chain_kept_running(), not buy)
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
                 self.assertEqual(toggles.call_args.kwargs["want"],
-                                 {"chain": want_chain, "right": "running", "cherry": "paused"}, (buy, exact))
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"},
+                                 (buy, exact))
         finally:
             floors.reset_after_prestige()
 

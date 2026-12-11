@@ -97,6 +97,8 @@ class Decision:
     suit_because: object = None       # the suit row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
+    right_toggle: object = None       # running | paused | None (leave): the right toggle row
+    right_because: object = None      # the row that decided it
     mine_holds: object = None         # True / False (design 7.5)
     # Reverse shadow, phase 4c: the legacy path's answers for the same check.
     legacy_chain: object = None
@@ -290,18 +292,21 @@ def decide(beliefs, intents, now):
             d.drone_because = "a paused rainbow floor is being handled: pause mode kept"
         d.suit, d.suit_replace, d.suit_because = drones.suit(table_facts)
         d.toggles, d.toggles_because = drones.fixed_toggles(table_facts)
+        d.right_toggle, d.right_because = drones.right_toggle(table_facts)
         d.mine_holds = mine_holds.allowed(table_facts)
     except Exception as exc:
         reason = f"table error: {type(exc).__name__}: {exc}"
-        d.chain = d.drone_mode = d.suit = d.suit_replace = d.toggles = d.mine_holds = None
+        d.chain = d.drone_mode = d.suit = d.suit_replace = d.toggles = None
+        d.right_toggle = d.mine_holds = None
         d.chain_because = d.drone_because = reason
-        d.suit_because = d.toggles_because = reason
+        d.suit_because = d.toggles_because = d.right_because = reason
     why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})"
                + (f"; legacy would say {legacy_chain}" if legacy_chain != d.chain else ""))
     why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})"
                + (f"; legacy {legacy_drone}" if legacy_drone != d.drone_mode else ""))
     why.append(f"suit {d.suit or 'unchanged'} ({d.suit_because}); mine holds "
                f"{'allowed' if d.mine_holds else 'blocked'}")
+    why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
 
     saving = (_v(beliefs, "saving", "") or "") if cfg.get("resource_min") is not None else ""
     parked = bool(_v(beliefs, "star_floor_active", False))
@@ -612,6 +617,8 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["suit_replace"] = getattr(decision, "suit_replace", None)
     record["suit_because"] = getattr(decision, "suit_because", None)
     record["toggles"] = getattr(decision, "toggles", None)
+    record["right_table"] = getattr(decision, "right_toggle", None)
+    record["right_because"] = getattr(decision, "right_because", None)
     record["mine_holds"] = getattr(decision, "mine_holds", None)
     record["legacy_chain"] = (legacy or {}).get("legacy_chain", (legacy or {}).get("chain"))
     record["legacy_drone"] = (legacy or {}).get("legacy_drone", (legacy or {}).get("drone"))
