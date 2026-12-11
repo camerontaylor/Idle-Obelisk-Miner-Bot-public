@@ -301,6 +301,17 @@ class PolicySwitchTest(StoreTestCase):
         rules = {preset["name"]: preset["rule"] for preset in strategy.payload()["presets"]}
         self.assertEqual((rules["deep"], rules["farm"]), ("xp", "never"))
 
+    def test_a_delve_stars_floor_mode_override_round_trips(self):
+        """`delve_stars` is a stored choice like any other: it saves, the card
+        shows it and the record answers with it (follow-up 6)."""
+        self.assertIn("delve_stars", strategies.FLOOR_MODE_CHOICES)
+        payload = strategy.set_field("floor_mode", "delve_stars")
+        self.assertEqual(self.field(payload, "floor_mode")["value"], "delve_stars")
+        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
+        strategy._invalidate_store()
+        self.assertEqual(strategy.payload()["floor_mode"], "delve_stars")
+        self.assertEqual(strategy.current().floor_mode, "delve_stars")
+
     def test_the_card_separates_the_stored_limit_from_the_every_pass_flag(self):
         payload = strategy.payload()
         self.assertEqual(self.field(payload, "buy.buy_all_passes")["label"],
@@ -311,11 +322,11 @@ class PolicySwitchTest(StoreTestCase):
 
 
 class MigrationTest(StoreTestCase):
-    def migrate(self, saved_auto):
+    def migrate(self, saved_auto, priority="veinmorph"):
         """Run the one start-up migration; also the phase 1 answer for the same
         configuration, computed inside the same settings."""
         with mock.patch.object(workflows, "saved_auto_raw", lambda: saved_auto), \
-                mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
+                mock.patch.object(s, "FLOOR_PRIORITY", priority, create=True), \
                 mock.patch.object(s, "CONTRACT_PLAN", "deep", create=True), \
                 mock.patch.object(s, "BUY_ALL_PASSES", 0, create=True), \
                 mock.patch.object(s, "CRAFT_BUY_UPGRADES", True, create=True), \
@@ -350,6 +361,22 @@ class MigrationTest(StoreTestCase):
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
         # The record is exactly the phase 1 answer for the same configuration.
+        self.assertEqual(strategy.current(), expected)
+
+    def test_a_delve_stars_setting_migrates_to_deep_and_keeps_that_mode(self):
+        """The live 2026-12-12 mode (`delve_stars`) migrates to deep with
+        floor_mode delve_stars and answers exactly like the phase 1 record
+        (follow-up 6). An unknown mode would silently read as contracts."""
+        data = json.loads(DATA.read_text(encoding="utf-8"))
+        self.write({"floors": {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48}})
+        section, expected = self.migrate(data["workflows"], priority="delve_stars")
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(expected.floor_mode, "delve_stars")
+        self.assertEqual(strategy.current().floor_mode, "delve_stars")
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        saved = self.saved()
+        self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48})
+        self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
         self.assertEqual(strategy.current(), expected)
 
     def test_a_migrated_auto_prestige_becomes_the_armed_marker(self):
@@ -676,3 +703,18 @@ class ConfirmBindingTest(StoreTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FloorModeChoicesTest(unittest.TestCase):
+    def test_every_floor_mode_list_agrees(self):
+        """One tuple decides the stored field's choices; the record's list, the
+        floors map and the registry's (retired) choices must agree, so a mode
+        added to the game cannot drift into "contracts" silently (follow-up 6)."""
+        from config import registry
+        from features import floors
+        modes = set(strategies.FLOOR_MODE_CHOICES) - {"setting"}
+        self.assertEqual(modes, set(floors.FLOOR_PRIORITY_MODES))
+        self.assertEqual(set(strategy.FLOOR_MODE_CHOICES), modes)
+        self.assertEqual(set(registry.by_key("FLOOR_PRIORITY").choices), modes)
+        self.assertIn("setting", strategies.FLOOR_MODE_CHOICES)
+        self.assertIn("delve_stars", modes)
