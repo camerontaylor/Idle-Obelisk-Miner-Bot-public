@@ -242,7 +242,7 @@ def decide(beliefs, intents, now):
     vein_farm = bool(farming and _v(beliefs, "target_veins", ""))
     delve = bp.delve_next(bool(_v(beliefs, "wf.contracts_delve", False)), bool(_v(beliefs, "delve_live", False)),
                           early, ex, ex_range)
-    deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", True)
+    deep_run = bool(_v(beliefs, "world1_done", False)) and not _v(beliefs, "wf.auto_prestige", False)
     want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
                      resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
                      saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,

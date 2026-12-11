@@ -7,6 +7,7 @@ taps were not sent - or, for case 4, that a wanted prestige still taps both.
 Nothing here touches a device: the suite runs with OBELISK_NO_DEVICE=1 (case
 7 checks that guard itself).
 """
+import copy
 import os
 import threading
 import unittest
@@ -117,6 +118,20 @@ class WorkflowInterlockTests(_Engine):
         marked.assert_not_called()
         self.assertTrue(self.refused(), self.logs)
 
+    def test_3a_call_workflow_prestige_is_refused_before_the_target_runs(self):
+        step = {"type": "call_workflow", "target": "prestige"}
+        for workflows_now in ({"auto_prestige": {"enabled": False}}, {}):
+            with self.subTest(workflows=workflows_now):
+                self.taps.clear()
+                self.logs.clear()
+                with mock.patch.object(state, "workflows", workflows_now), \
+                        mock.patch.object(cfg_wf, "WORKFLOWS", {"prestige": PRESTIGE_WF}), \
+                        mock.patch.object(workflows, "_run_workflow", return_value="ok") as run:
+                    self.assertFalse(workflows._step_call_workflow(step, {}))
+                run.assert_not_called()
+                self.assertEqual(self.taps, [])
+                self.assertTrue(self.refused(), self.logs)
+
     def test_4_a_wanted_prestige_taps_both(self):
         auto = {"steps": [
             {"type": "prestige_check", "rule": "xp"},
@@ -147,6 +162,28 @@ class TriggerInterlockTests(_Engine):
                 mock.patch.object(state, "workflows", {}):
             self.assertFalse(workflows.queue_run("auto_prestige", source="test"))
         self.assertEqual(workflows._triggers, {})
+
+
+class TriggerStepInterlockTests(_Engine):
+    def test_trigger_workflow_prestige_targets_are_refused_while_not_allowed(self):
+        targets = {"prestige": {"steps": []}, "auto_prestige": {"steps": []}}
+        for workflows_now in ({"auto_prestige": {"enabled": False}}, {}):
+            for target in ("prestige", "auto_prestige"):
+                with self.subTest(workflows=workflows_now, target=target):
+                    self.logs.clear()
+                    with mock.patch.object(state, "workflows", copy.deepcopy(workflows_now)), \
+                            mock.patch.object(cfg_wf, "WORKFLOWS", targets):
+                        self.assertFalse(workflows._step_trigger_workflow(
+                            {"type": "trigger_workflow", "target": target}, {}))
+                    self.assertEqual(workflows._triggers, {})
+                    self.assertTrue(self.refused(), self.logs)
+
+    def test_trigger_workflow_prestige_is_queued_while_allowed(self):
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
+                mock.patch.object(cfg_wf, "WORKFLOWS", {"prestige": {"steps": []}}):
+            self.assertTrue(workflows._step_trigger_workflow(
+                {"type": "trigger_workflow", "target": "prestige"}, {}))
+        self.assertIn("prestige", workflows._triggers)
 
 
 class WatcherInterlockTests(_Engine):

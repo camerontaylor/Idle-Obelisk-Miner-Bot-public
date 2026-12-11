@@ -930,12 +930,18 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
         priority   "normal" (default) or "urgent" (Smart Craft yields for it)
         expires_s  drop the run when it could not start within this many
                    unpaused seconds (default TRIGGER_EXPIRES_S)
-    Fails only for a missing or unknown target.
+    Fails for a missing or unknown target, and refuses a prestige target
+    while the prestige interlock refuses.
     """
     target = str(step.get("target", "")).strip()
     if not target or target not in cfg_wf.WORKFLOWS:
         _log_step(f"[WF] trigger_workflow unknown or missing target '{target}'", wf)
         return False
+    if target in (prestige_gate.PRESTIGE, prestige_gate.AUTO_PRESTIGE):
+        allowed, why = prestige_gate.prestige_allowed()
+        if not allowed:
+            _log_step(f"[PRESTIGE] refused: {why}", wf)
+            return False
     source = f"workflow '{state.workflows_running or '?'}'"
     if not queue_run(target, priority=step.get("priority") or "normal",
                      expires_s=step.get("expires_s"), source=source):
