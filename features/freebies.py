@@ -50,6 +50,18 @@ from core.vision import find_template
 from core import stuck_guard
 from core.tapper import tap
 from core.scroll import scroll_up, scroll_down
+
+# 2026-12-11 23:20: the scrolls ran down x=740, the Store's price-button
+# column; one gesture opened a real-money Google Play purchase (40.99 bundle;
+# billing error, the dialog then stalled the bot 35 min). Scroll only in the
+# left margin strip (x 5-25: no button there; tested 23:58, a swipe at x=15
+# scrolls the Store). Not a setting on purpose: never point it at buttons.
+SCROLL_STRIP_X = (5, 25)
+
+
+def _scroll_area():
+    y1, y2 = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))[1::2]
+    return (SCROLL_STRIP_X[0], int(y1), SCROLL_STRIP_X[1], int(y2))
 from core.game_state import is_game_running
 
 
@@ -162,7 +174,7 @@ def _wait_for(ready, generation, timeout=_PAGE_WAIT_S, step=0.25):
 def _scroll_to_top(generation):
     """Scroll area hard up (several full scrolls to reach the top)."""
     pre = int(getattr(s, "FREEBIES_SCROLL_TO_TOP_COUNT", 6))
-    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))
+    area = _scroll_area()
     _log(f"[FREEBIES] scrolling to top ({pre}x fast, area={area})")
     for _ in range(pre):
         if not _cycle_active(generation):
@@ -339,7 +351,7 @@ def _find_pack(img, generation):
         if not _scroll_to_top(generation) or not _cycle_wait(0.4, generation):
             return None, None
     attempts = int(getattr(s, "FREEBIES_SCROLL_ATTEMPTS", 4))
-    area = tuple(getattr(s, "FREEBIES_CLAIM_ROI", (645, 175, 835, 1472)))
+    area = _scroll_area()
     for attempt in range(attempts + 1):
         img = _fresh_screen()
         pack = read_pack(img) if img is not None else None
