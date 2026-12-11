@@ -1384,9 +1384,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want = pick
     # Owner 2026-12-11: the transmute hold replaces either resource bomb with
     # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
-    force = transmute_force_here(exact, parked, farming)
+    # (not named `force`: that parameter is the prestige's forced bomb, applied below)
+    hold_force = transmute_force_here(exact, parked, farming)
     want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
-                                          exact=bool(exact), applied=_applied, force=force)
+                                          exact=bool(exact), applied=_applied, force=hold_force)
     if reason:
         last_trace["transmute_hold"] = reason
     # Owner 2026-12-11: the 3x Experience buff, after every other override so

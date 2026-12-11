@@ -354,5 +354,68 @@ class HoldUntilTest(unittest.TestCase):
         self.assertEqual(self.events, [])
 
 
+
+
+class ManageAutofireCallSiteTest(unittest.TestCase):
+    """floors.manage_autofire with TRANSMUTE_HOLD_FORCE on the hold floor (live bug
+    2026-12-11 22:39: a local `force` shadowed the prestige's forced-bomb parameter,
+    so want became True and AF_BOMBS[True] raised KeyError)."""
+
+    def setUp(self):
+        # manage_autofire writes many module globals; put every one back so later
+        # test modules (test_autoplay, test_arbiter*) see the state they expect.
+        import copy
+        import types
+        from features import floors
+        saved = {k: copy.copy(v) for k, v in vars(floors).items()
+                 if not k.startswith("__") and not isinstance(v, (types.ModuleType, types.FunctionType, type))}
+
+        def restore():
+            for k, v in saved.items():
+                cur = getattr(floors, k, None)
+                if isinstance(cur, (dict, list, set)) and type(cur) is type(v):
+                    cur.clear()
+                    (cur.update if not isinstance(cur, list) else cur.extend)(v)
+                else:
+                    setattr(floors, k, v)
+        self.addCleanup(restore)
+
+    def _run(self, **kw):
+        from features import floors
+        img = cv2.imread(str(DATA / "plenty_auto_chain_selected.png"))
+        taps = []
+        patches = [mock.patch.object(s, "TRANSMUTE_HOLD", "long", create=True),
+                   mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "hold_floor", create=True),
+                   mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True),
+                   mock.patch.object(state, "star_floor_active", True, create=True),
+                   mock.patch.object(state, "target_floor", None, create=True),
+                   mock.patch.object(floors, "_parked_final", True),
+                   mock.patch.object(floors, "_parked_floor", 65),
+                   mock.patch.object(floors, "_applied", "veinmorph"),
+                   mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
+                   mock.patch.object(floors, "prestige_runs", return_value=False),
+                   mock.patch("features.detect_floor.known_floor", return_value=65)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        result = floors.manage_autofire(lambda: img, lambda *a, **k: taps.append(a), lambda *_a: None,
+                                        lambda _m: None, **kw)
+        return result, taps, dict(floors.last_trace)
+
+    def test_forces_plenty_on_the_hold_floor(self):
+        from features import floors
+        result, taps, trace = self._run()      # the frame already shows Plenty on auto-fire
+        self.assertEqual(trace.get("autofire"), "plenty")
+        self.assertIn("transmute hold", trace.get("transmute_hold", ""))
+        self.assertIn(result, ("plenty already on auto-fire", "unchanged"))
+        self.assertEqual(taps, [])
+
+    def test_prestige_forced_bomb_still_wins(self):
+        from features import floors
+        _result, taps, trace = self._run(force="transmuter")
+        self.assertEqual(trace.get("autofire"), "transmuter")
+        self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+
+
 if __name__ == "__main__":
     unittest.main()
