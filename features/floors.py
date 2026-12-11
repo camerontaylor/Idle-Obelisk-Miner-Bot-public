@@ -1828,7 +1828,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     climb_floor() (STAR_CHASE_FROM_FLOOR, 48) instead of floor 42; mode
     "always" follows the star floors from the start, buff or not; mode
     "off" (leveling) never parks."""
-    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
+    global _buff_misses, _buff_parked, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
     if mode == "off":
         if getattr(state, "star_floor_active", False):
             state.star_floor_active = False
@@ -1851,7 +1851,18 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
     on_sign = on_star_floor(gray)
     active = getattr(state, "star_floor_active", False)
     following = mode == "always" or (mode == "after_world1" and climb_done())
-    if mode == "after_world1" and prestige_runs():
+    if mode == "after_world1" and prestige_runs() and happybot_mode():
+        # Happybot climbs for XP: a star-buff park held the miner 2-5 min on
+        # a shallower sign floor (19 from 23, 28; 26 from 30+) and those runs
+        # made 2.1-2.2 level-ups per minute against 2.9-3.9 without one
+        # (2026-12-11 09:35, 11:22).
+        if _buff_parked or active:
+            _buff_parked = False
+            state.star_floor_active = False
+            log("[FLOORS] happybot: no star-buff park -> back to the climb")
+        if not following:
+            return "climbing (happybot: no star-buff park)"
+    elif mode == "after_world1" and prestige_runs():
         parked = _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer)
         if parked is not None:
             return parked

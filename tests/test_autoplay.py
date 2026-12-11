@@ -1763,6 +1763,26 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertEqual(self.run_once(), "climbing (prestige run)")   # second miss: ended
             self.assertFalse(state.star_floor_active)
 
+    def test_happybot_never_parks_for_the_star_buff(self):
+        """2026-12-11: star-buff parks cost happybot runs a third of their
+        level-ups (2.1-2.2 per minute against 2.9-3.9)."""
+        from features import floors
+        floors._max_floor = 30
+        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
+                mock.patch.object(floors, "climb_floor", return_value=54), \
+                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
+            self.buff = True
+            with mock.patch.object(floors, "happybot_mode", return_value=False):
+                self.assertEqual(self.run_once(), "moved to floor 29")   # parked before the switch
+            self.assertTrue(state.star_floor_active)
+            self.taps.clear()
+            with mock.patch.object(floors, "happybot_mode", return_value=True):
+                self.assertEqual(self.run_once(), "climbing (happybot: no star-buff park)")
+                self.assertFalse(state.star_floor_active)              # released
+                self.assertEqual(self.run_once(), "climbing (happybot: no star-buff park)")
+            self.assertEqual(self.taps, [])                            # no panel visit
+            self.assertIsNone(floors.star_buff_end_detect(np.zeros((1600, 900, 3), np.uint8)))
+
     def test_buff_end_watcher_leaves_on_the_triggered_run(self):
         """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
         manager, two misses). The star_buff_end watcher (Stars worker frames)

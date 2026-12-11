@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-11
 
+### Happybot: no star-buff park (run review 11:22)
+
+- Run 11:22: 16.7 min, 36 level-ups at 100+ = 2.16 per minute (deepest
+  floor 34). Two star-buff parks held the miner on shallower sign floors:
+  floor 19 from 23 at level 100 (11:27:25-11:30:07) and 28 from 29 (11:32).
+  Every happybot run with a park was slow (09:35: 2.14, park on 26 for up to
+  331 s; 11:22: 2.16); runs without one made 2.9-3.9.
+- In happybot mode `manage_star_floor` no longer parks for the star buff (an
+  existing park is released, floor Auto resumes the climb); the other modes
+  keep the park (telescope and 3x Super Star). test_autoplay
+  `test_happybot_never_parks_for_the_star_buff`; test_autoplay,
+  test_buff_zone, test_star_catcher, test_veinmorph pass.
+- Floor reader live after 02ef5b6 (11:43): banners read on floors 24, 25,
+  26, 27, 28 in a row; panel check agreed (26).
+
 ### Floor reader: banners read on star stream frames; real floor age (owner)
 
 - Owner: "Send opus to look into the floor reader stall and look for
