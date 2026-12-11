@@ -582,6 +582,11 @@ def tick(screen, tap, sleep, log, cfg):
         return f"done ({name})"
     if cfg.get("page") == "challenge":
         return challenge_tick(screen, tap, sleep, log, cfg)
+    if floors.vein_yield():
+        # Owner 2026-12-12: the Veinmorpher in excess goes first (star floors).
+        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
+            release(log, f"{name}: the Veinmorpher is in excess -> star floors first")
+        return "yielding the floor to the Veinmorpher (in excess)"
     img = screen()
     if img is None:
         return "no screenshot"
