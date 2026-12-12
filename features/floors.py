@@ -1240,6 +1240,46 @@ def transmute_hold_here(exact):
     return transmute_hold_mode(exact) != "off"
 
 
+_chain_look = None      # the Chain toggle as last seen: "paused" | "running" | None (never seen)
+_chain_look_ts = 0.0
+
+
+def note_chain_look(look):
+    """Record the Chain toggle's look ("paused" / "running"; anything else is
+    ignored). The toggle shows only while the Chain bomb is selected, so it is
+    recorded wherever a frame shows it: this module's auto-fire check and the
+    inverted hold's setup (features/transmute_hold.py)."""
+    global _chain_look, _chain_look_ts
+    if look in ("paused", "running"):
+        _chain_look, _chain_look_ts = look, time.time()
+
+
+def _note_chain(img):
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        note_chain_look(drone_pause.toggle_state("chain", img))
+    except Exception:
+        return
+
+
+def chain_paused():
+    """True when the Chain toggle was last seen paused (never seen: False).
+    The inverted hold presses only then (CodeRabbit F3, PR #11)."""
+    return _chain_look == "paused"
+
+
+def _hand_pressing():
+    """The inverted hold's worker is pressing or ready to press right now
+    (features/transmute_hold.pressing_recently)."""
+    try:
+        from features import transmute_hold
+        return bool(transmute_hold.pressing_recently())
+    except Exception:
+        return False
+
+
 def inverted_hold_here(exact, forced=None):
     """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
     band is `inverted`, the Transmuter has charges and so does a bomb
@@ -1248,7 +1288,17 @@ def inverted_hold_here(exact, forced=None):
     clear, whichever it is, so drones and the Chain bomb stay paused. Not
     while the prestige's forced bomb decides (`forced`, this check's input):
     the table names no hand then, so the normal drone and Chain rules keep
-    something clearing."""
+    something clearing.
+
+    CodeRabbit F1 (PR #11): and only while the worker is pressing, or ready
+    to press and waiting only for this pause (`_hand_pressing`, refreshed on
+    every worker step that passes its frame gates). A blocked worker (owner
+    pause, rainbow, stale decision, no charges, ...) stops refreshing it, so
+    the next auto-fire check sees the normal rules (drones back on under the
+    no-damage Transmuter) and something clears. Start-up has no deadlock:
+    the worker marks itself ready before its drone/Chain gate, which makes
+    this answer true, the auto-fire check then pauses the drones, and the
+    worker presses on its next step."""
     if forced or exact is None or transmute_hold_mode(exact) != "inverted":
         return False
     if not _last_early.get("transmuter"):
@@ -1256,7 +1306,9 @@ def inverted_hold_here(exact, forced=None):
     from features.policy import hold_bands
     choice = hold_bands.hand_choice(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty"))
     plenty, vein = bool(_last_early.get("plenty")), bool(_last_vein)
-    return {"plenty": plenty, "veinmorph": vein, "auto": plenty or vein}[choice]
+    if not {"plenty": plenty, "veinmorph": vein, "auto": plenty or vein}[choice]:
+        return False
+    return _hand_pressing()
 
 
 def transmute_hold_force():
@@ -1515,6 +1567,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _note_drones(fresh)
+        _note_chain(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)

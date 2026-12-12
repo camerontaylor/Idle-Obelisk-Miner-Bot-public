@@ -605,7 +605,7 @@ class _InvEnv(_Env):
     """An inverted band on floor 2: the Transmuter on auto-fire, the hand
     bomb pressed. Drones wanted paused and seen paused unless overridden."""
 
-    def __init__(self, view=None, hand=PRESS, floor=2, drones=("paused", True), **over):
+    def __init__(self, view=None, hand=PRESS, floor=2, drones=("paused", True), chain_paused=True, **over):
         # the gate tests run the interval timing; MarkTimingTest covers "mark"
         over = {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD_HAND_EVERY_MS": 750,
                 "TRANSMUTE_HOLD_HAND_TIMING": "interval",
@@ -614,6 +614,7 @@ class _InvEnv(_Env):
         self.view = dict(INV_READY, **(view or {}))
         self.floor = floor
         self.drones = drones
+        self.chain_paused = chain_paused
         self.read_bombs = []
 
     def __enter__(self):
@@ -622,7 +623,8 @@ class _InvEnv(_Env):
         extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
                  mock.patch.object(th, "read", side_effect=self._read),
                  mock.patch.object(floors, "drones_wanted", return_value=self.drones[0]),
-                 mock.patch.object(floors, "drones_paused", return_value=self.drones[1])]
+                 mock.patch.object(floors, "drones_paused", return_value=self.drones[1]),
+                 mock.patch.object(floors, "chain_paused", return_value=self.chain_paused)]
         for p in extra:
             p.start()
         self.patches += extra
@@ -777,6 +779,96 @@ class InvertedPressTest(unittest.TestCase):
         with _InvEnv(TRANSMUTE_HOLD="off"):
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [])
+
+
+class InvertedGuaranteeTest(unittest.TestCase):
+    """CodeRabbit F1 / F3 (PR #11): drones and Chain are paused for the
+    inverted hold only while the worker presses; no press until the Chain is
+    confirmed paused; start-up does not deadlock."""
+
+    def setUp(self):
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        th._ready_ts = 0.0
+
+    def test_pressing_recently_window(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
+            self.assertFalse(th.pressing_recently())
+            th._ready_ts = 1000.0
+            self.assertTrue(th.pressing_recently(now=1004.9))      # max(2 x 1.2, 5) s
+            self.assertFalse(th.pressing_recently(now=1005.1))
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=4000):
+            th._ready_ts = 1000.0
+            self.assertTrue(th.pressing_recently(now=1007.9))      # 2 x 4 s
+            self.assertFalse(th.pressing_recently(now=1008.1))
+
+    def test_a_blocked_worker_does_not_refresh_it(self):
+        for env in (_InvEnv(view={"rainbow": True}), _InvEnv(view={"counts": {"plenty": 0, "transmuter": 9}}),
+                    _InvEnv(hand=None), _InvEnv(view={"slot": "plenty"})):
+            with env:
+                _run()
+            self.assertEqual(th._ready_ts, 0.0)
+        with _InvEnv() as env:
+            env.lock.acquire()
+            _run()
+            env.lock.release()
+        self.assertEqual(th._ready_ts, 0.0)
+
+    def test_start_up_marks_ready_before_the_drone_gate(self):
+        """Drones not yet paused: no press, but the worker is ready, so the
+        floor wants them paused (the auto-fire check then pauses them)."""
+        with _InvEnv(drones=("paused", False)):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertTrue(th.pressing_recently())
+
+    def test_steady_state_presses_and_stays_ready(self):
+        with _InvEnv():
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertTrue(th.pressing_recently())
+
+    def test_no_press_until_the_chain_is_confirmed_paused(self):
+        with _InvEnv(chain_paused=False), mock.patch.object(th, "_setup", return_value="Chain toggle unreadable"):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+        self.assertTrue(any("Chain bomb not confirmed paused" in line for line in logs), logs)
+        self.assertTrue(th.pressing_recently())               # ready: the floor wants Chain paused
+
+    def test_setup_pauses_the_chain_then_selects_the_hand_bomb(self):
+        from features import drone_pause, floors
+        looks = iter(["running", "paused"])
+        recorded = []
+        with _InvEnv(chain_paused=False, view={"selected": False}) as env, \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: next(looks)), \
+                mock.patch.object(floors, "chain_wanted", return_value="paused"), \
+                mock.patch.object(floors, "note_chain_look", side_effect=recorded.append):
+            io = _IO()
+            orig_tap = io.io["tap"]
+
+            def tap(x, y, name=None):
+                orig_tap(x, y, name)
+                if (x, y) == th.SLOTS["plenty"]:
+                    env.view["selected"] = True
+            io.io["tap"] = tap
+            _wait, sent, logs, host = _run(io=io)
+        self.assertEqual(sent, [("tap", *th.CHAIN), ("tap", *drone_pause.TOGGLES["chain"]["button"]),
+                                ("tap", *th.SLOTS["plenty"])])
+        self.assertEqual(recorded, ["running", "paused"])
+        self.assertIn("Chain bomb paused", " ".join(logs))
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_setup_leaves_a_chain_wanted_running(self):
+        from features import drone_pause, floors
+        with _InvEnv(chain_paused=False), \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", return_value="running"), \
+                mock.patch.object(floors, "chain_wanted", return_value="running"), \
+                mock.patch.object(floors, "note_chain_look"):
+            _wait, sent, _logs, host = _run()
+        self.assertEqual(sent, [("tap", *th.CHAIN)])
+        self.assertEqual(host.reason, "setup: Chain wanted running here")
 
 
 class MarkTimingTest(unittest.TestCase):

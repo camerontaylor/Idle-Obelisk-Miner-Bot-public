@@ -230,6 +230,22 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   press arms and the next spends every charge; in rapid mode a press fires
   hundreds. Unknown, rapid or Fire All -> no press, setup instead. Tests:
   a press is refused for each of those three mode readings;
+- **a clear is guaranteed** (CodeRabbit F1 / F3, PR #11): drones and the
+  Chain bomb are paused for the inverted hold only while the worker presses
+  or is ready to press (`transmute_hold.pressing_recently`: a step that
+  passed every frame gate, or a press, within max(2 x `HAND_EVERY_MS`, 5 s)).
+  A blocked worker (owner pause, rainbow, stale decision, no charges, no
+  hand) stops refreshing it, and the next auto-fire check returns to the
+  normal rules (drones on under the no-damage Transmuter). Start-up: the
+  worker marks itself ready before its drone gate, the auto-fire check then
+  pauses the drones and the next step presses (no deadlock). No press until
+  the Chain is confirmed paused: its toggle shows only with the Chain bomb
+  selected, so the inverted setup selects the Chain, reads and records the
+  toggle (`floors.note_chain_look`; the auto-fire check records it too when
+  it is visible), pauses it where the floor wants it paused, then selects the
+  hand bomb. A Chain the worker paused stays paused after the worker stops
+  until a frame with the Chain selected lets the normal rule act; the drones
+  resume, so something still clears;
 - **long hold stop** (review PR #11, tap safety): while Fire is held in
   `long`, the stop predicate re-reads the floor, its band and the current
   decision on every poll (`_long_hold_stop`): a band edge, a floor move or a

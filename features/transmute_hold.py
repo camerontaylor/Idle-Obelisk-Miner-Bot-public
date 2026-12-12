@@ -106,9 +106,13 @@ SUMMARY_EVERY_S = 300.0
 WAIT_LOG_EVERY_S = 60.0
 MARK_POLL_S = 0.02                 # timing mark: the next frame is captured almost at once
 
+CHAIN = (232, 1231)                # the Chain bomb slot (docs/AUTOPLAY.md bomb panel)
+READY_MIN_S = 5.0                  # pressing_recently: at least this window (worker steps <= IDLE_S apart)
+
 _thread = None
 _stop_evt = threading.Event()
 _status = "off"
+_ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 
 
 class _Host:
@@ -205,6 +209,22 @@ def _inverted_tag(bomb, floor=None):
         every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
         return f"inverted:{bomb}@{every}"
     return f"inverted:{bomb}@{eff}"
+
+
+def _mark_ready():
+    global _ready_ts
+    _ready_ts = time.time()
+
+
+def pressing_recently(now=None):
+    """The inverted worker pressed, or passed every frame gate and waits only
+    for the drone / Chain pause, within max(2 x TRANSMUTE_HOLD_HAND_EVERY_MS,
+    READY_MIN_S). floors.inverted_hold_here asks it (CodeRabbit F1, PR #11):
+    drones and Chain stay paused for the inverted hold only while its presses
+    are the clear; a blocked worker stops refreshing it and the normal rules
+    come back. Read only."""
+    now = time.time() if now is None else now
+    return bool(_ready_ts) and now - _ready_ts <= max(2 * _every_s(), READY_MIN_S)
 
 
 def busy():
@@ -394,9 +414,38 @@ def _summary(host, now, log):
     host.summary_ts = now
 
 
-def _setup(view, screen, tap, sleep, log, hand=None):
-    """Under the action lock (not waited for): open the panel, select the
-    hand's bomb, cycle the fire mode to slow. Returns "ok" or why not."""
+def _pause_chain(screen, tap, sleep, log, floor):
+    """Inverted setup, under the action lock: the Chain toggle shows only
+    while the Chain bomb is selected, so select it, read the toggle, record
+    it (floors.note_chain_look) and, when the floor wants it paused, pause it
+    (verified). Returns "ok" or why not (CodeRabbit F3, PR #11)."""
+    from features import bomb_select, drone_pause, floors
+    tap(*CHAIN, "chain slot")
+    sleep(0.5)
+    img = screen()
+    if not bomb_select.selected_at(img, *CHAIN)[0]:
+        return "Chain not selected"
+    look = drone_pause.toggle_state("chain", img)
+    floors.note_chain_look(look)
+    if look is None:
+        return "Chain toggle unreadable"
+    if look == "running":
+        if floors.chain_wanted(floor, floor, False) != "paused":
+            return "Chain wanted running here"
+        tap(*drone_pause.TOGGLES["chain"]["button"], "chain toggle")
+        sleep(0.8)
+        look = drone_pause.toggle_state("chain", screen())
+        floors.note_chain_look(look)
+        if look != "paused":
+            return "Chain pause not confirmed"
+        log("[TRANSMUTE_HOLD] setup: Chain bomb paused (inverted hold)")
+    return "ok"
+
+
+def _setup(view, screen, tap, sleep, log, hand=None, floor=None):
+    """Under the action lock (not waited for): open the panel, (inverted:
+    confirm the Chain paused first), select the hand's bomb, cycle the fire
+    mode to slow. Returns "ok" or why not."""
     from features import bomb_select, floors
     lock = state.ingame_action_lock
     if busy() or not lock.acquire(blocking=False):
@@ -420,6 +469,11 @@ def _setup(view, screen, tap, sleep, log, hand=None):
             view = read(img := screen(), bomb)
             if not view["panel"]:
                 return "bomb panel did not open"
+        if hand.get("style") == "press" and not floors.chain_paused():
+            why = _pause_chain(screen, tap, sleep, log, floor)
+            if why != "ok":
+                return why
+            view = read(img := screen(), bomb)      # the Chain is selected now
         if not view["selected"]:
             tap(*SLOTS[bomb], f"{bomb} slot")
             sleep(0.5)
@@ -533,13 +587,36 @@ def step(host, io=None, log=None, now=None):
             return IDLE_S
         host.setup_ts = now
         _set_status(host, "setup", tag)
-        result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand)
+        result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand, floor=floor)
         if result != "ok":
             _note(host, f"setup: {result}", log)
         else:
             host.setups += 1
         return 0.3
     if pressing:
+        # CodeRabbit F1 (PR #11): every frame gate passed, so the worker is
+        # ready; floors keeps drones and Chain paused for the hold only while
+        # this is fresh (pressing_recently). Marked before the drone gate so
+        # start-up cannot deadlock: ready -> the auto-fire check pauses the
+        # drones -> the next step presses.
+        _mark_ready()
+        from features import floors
+        if not floors.chain_paused():
+            # CodeRabbit F3: no press until the Chain is confirmed paused
+            # (its toggle shows only with the Chain selected: setup reads and
+            # pauses it, rate-limited like any setup).
+            _note(host, "Chain bomb not confirmed paused", log)
+            if now - host.setup_ts < SETUP_RETRY_S:
+                _set_status(host, "waiting", tag)
+                return IDLE_S
+            host.setup_ts = now
+            _set_status(host, "setup", tag)
+            result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand, floor=floor)
+            if result != "ok":
+                _note(host, f"setup: {result}", log)
+            else:
+                host.setups += 1
+            return 0.3
         why, drones = _drone_gate(floor)
         if why:
             _note(host, why, log)
@@ -646,6 +723,7 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     at = clock()
     host.presses += 1
     host.last_press_ts = at
+    _mark_ready()
     host.last_press_kind = kind
     if kind == "mark":
         host.presses_mark += 1

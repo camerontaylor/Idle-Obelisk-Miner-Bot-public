@@ -58,6 +58,11 @@ section 11.
   `transmute_marks.mark_state` answers "unknown" on other zones and unknown
   floors; the worker then uses interval timing (HAND_EVERY_MS as the gap),
   tagged `@interval(uncalibrated)`. More zones need capture sessions.
+- CodeRabbit F1 / F3 (PR #11): the inverted drone and Chain pause now holds
+  only while the worker presses or is ready (`pressing_recently`), so a
+  blocked worker gives the normal rules back; no press until the Chain is
+  confirmed paused (the inverted setup selects the Chain, records and pauses
+  its toggle). Start-up has no deadlock (ready before the drone gate).
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

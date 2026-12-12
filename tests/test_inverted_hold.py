@@ -275,9 +275,9 @@ class _FloorsEnv:
     """floors settings and stocks for an inverted band on low floors."""
 
     def __init__(self, bands="60:long,1:inverted", hold="long", plenty=900, transmuter=800, vein=500,
-                 hand_bomb="plenty", always=False):
+                 hand_bomb="plenty", always=False, pressing=True):
         self.over = dict(bands=bands, hold=hold, plenty=plenty, transmuter=transmuter, vein=vein,
-                         hand_bomb=hand_bomb, always=always)
+                         hand_bomb=hand_bomb, always=always, pressing=pressing)
 
     def __enter__(self):
         from features import floors
@@ -291,7 +291,8 @@ class _FloorsEnv:
                         mock.patch.dict(floors._last_early, {"plenty": o["plenty"],
                                                              "transmuter": o["transmuter"]}),
                         mock.patch.object(floors, "_last_vein", o["vein"]),
-                        mock.patch.object(floors.policy, "current", return_value=record)]
+                        mock.patch.object(floors.policy, "current", return_value=record),
+                        mock.patch("features.transmute_hold.pressing_recently", return_value=o["pressing"])]
         for p in self.patches:
             p.start()
         return floors
@@ -341,6 +342,51 @@ class DronesAndChainTest(unittest.TestCase):
             self.assertEqual(floors.chain_wanted(2, 2, True), "running")
         with _FloorsEnv(bands="60:long", always=True) as floors:            # no inverted band
             self.assertEqual(floors.chain_wanted(2, 2, False), "running")
+
+    def test_no_pause_unless_the_worker_presses(self):
+        """CodeRabbit F1 (PR #11): an idle or blocked worker means no hand
+        clear, so the normal rules come back and something clears."""
+        with _FloorsEnv(bands="1:inverted", pressing=False) as floors:
+            self.assertFalse(floors.inverted_hold_here(2))
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+            self.assertEqual(floors.chain_wanted(65, 65, False), "running")
+        with _FloorsEnv(bands="1:inverted", pressing=True) as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")
+
+    def test_the_worker_readiness_feeds_the_floor_rules(self):
+        """Start-up without a deadlock, through the real accessor: the
+        worker's ready mark makes the floor want drones paused."""
+        from features import transmute_hold as th
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        from features import floors as fl
+        with mock.patch.object(fl.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(fl.s, "TRANSMUTE_HOLD_BANDS", "1:inverted", create=True), \
+                mock.patch.object(fl.s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty", create=True), \
+                mock.patch.object(fl.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True), \
+                mock.patch.dict(fl._last_early, {"plenty": 900, "transmuter": 800}), \
+                mock.patch.object(fl.policy, "current", return_value=mock.Mock(
+                    activities=frozenset(), chain=mock.Mock(always_running=False))):
+            th._ready_ts = 0.0
+            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "running")   # worker idle
+            th._mark_ready()
+            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "paused")    # worker ready
+            th._ready_ts -= 60.0
+            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "running")   # gone stale
+
+    def test_the_chain_look_is_recorded(self):
+        from features import floors
+        saved = floors._chain_look
+        self.addCleanup(setattr, floors, "_chain_look", saved)
+        floors._chain_look = None
+        self.assertFalse(floors.chain_paused())
+        floors.note_chain_look("paused")
+        self.assertTrue(floors.chain_paused())
+        floors.note_chain_look(None)                       # unreadable: keeps the last look
+        self.assertTrue(floors.chain_paused())
+        floors.note_chain_look("running")
+        self.assertFalse(floors.chain_paused())
 
     def test_grainbow_hunting_wins_over_the_inverted_drone_pause(self):
         """Grainbow on: drones run (its own rule) even under the Transmuter
