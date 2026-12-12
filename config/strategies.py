@@ -265,6 +265,16 @@ FIELDS = (
           "are). off: no suit changes. Replaces the 4c 'Suit otherwise' / 'Suit while Plenty' / "
           "'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),
+    # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
+    # optimal to switch). I request a new toggle that turns such switching on
+    # and off." Off: no suit changes from either actuator (the interim pair
+    # switcher and the protocol), golden clears included; the protocol choice
+    # is kept for when it is switched back on.
+    Field("drones.switching", "Suit switching", "bool",
+          "On: the drone suits are swapped as the suit protocol says. Off: no suit changes at all "
+          "(also not for golden clears), e.g. while there is no drone fuel; the protocol choice is "
+          "kept for when it is back on.",
+          "Drones"),
     Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
           "A golden rainbow clear equips the Plenty pair (Chain Bomber + Midas) urgently, before the "
           "clear fires. on: urgent (default). off: the pair is left to the normal settle.",
@@ -345,6 +355,7 @@ PRESETS = {
             "chain.default": "running",
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
+            "drones.switching": True,
             "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": PRESTIGE_BOMB_ORDER,
@@ -407,6 +418,7 @@ PRESETS = {
             "chain.default": "running",
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
+            "drones.switching": True,
             "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
@@ -443,6 +455,7 @@ PRESETS = {
             "chain.default": "running",
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
+            "drones.switching": True,
             "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
@@ -506,6 +519,7 @@ PRESETS = {
             "chain.default": "running",
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
+            "drones.switching": True,
             "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),

@@ -168,6 +168,20 @@ class ProtocolSwitchTest(unittest.TestCase):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
             self.assertFalse(ds.switch_enabled())
 
+    def test_suit_switching_off_stops_the_interim(self):
+        """Owner 2026-12-13: the strategy's Suit switching toggle off stops the
+        interim pair switcher even with SUIT_SWITCH on (no Drones menu)."""
+        from types import SimpleNamespace
+        from features.policy import strategy
+        off = SimpleNamespace(drones=SimpleNamespace(switching=False))
+        game, logs = _Grid({"starburst", "elixir"}), []
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True), \
+                mock.patch.object(strategy, "current", return_value=off):
+            self.assertFalse(ds.switch_enabled())
+            self.assertEqual(ds.manage_pair("plenty", None, game.tap, lambda s: None,
+                                            logs.append, now=1000), "off")
+        self.assertEqual(game.taps, [])
+
     def test_shadow_opens_no_menu(self):
         game, logs = _Grid({"starburst", "elixir"}), []
         with mock.patch.object(ds.s, "SUIT_PROTOCOL_ACTUATE", False, create=True):

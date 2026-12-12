@@ -148,6 +148,7 @@ class Drones:
     `plenty_in_use` applies while Plenty is the auto-fire bomb, so the Plenty
     pair is restored by the normal settle once the clear ends."""
     protocol: str = "stars_gold"      # stars_gold | off
+    switching: bool = True            # owner toggle 2026-12-13: off = no suit changes at all
     chain_clear: bool = True          # the golden-clear row ranks urgent
     pause_below_floor: int = 0        # right toggle: all drones paused below (0: always running)
 
@@ -520,6 +521,7 @@ def _flat_for(record):
         "chain.default": record.chain.default,
         "chain.always_running": record.chain.always_running,
         "drones.protocol": record.drones.protocol,
+        "drones.switching": record.drones.switching,
         "drones.chain_clear": "on" if record.drones.chain_clear else "off",
         "drones.pause_below_floor": record.drones.pause_below_floor,
         # Internal preset data, not stored fields (phase 3a): included so the
@@ -709,6 +711,7 @@ def _record(section):
             protocol=(flat.get("drones.protocol")
                       if flat.get("drones.protocol") in strategies.SUIT_PROTOCOL_CHOICES
                       else "stars_gold"),
+            switching=flat.get("drones.switching") is not False,
             chain_clear=flat.get("drones.chain_clear") != "off",
             pause_below_floor=max(0, _safe_int(flat.get("drones.pause_below_floor"), 0))),
         buy=Buy(upgrades=upgrades,

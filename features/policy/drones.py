@@ -148,6 +148,8 @@ def suit(f):
     if f.paused:
         return None, False, "guard 6 (paused): suits left as is"
     drones = _drones(f)
+    if drones.get("switching") is False:
+        return None, False, "suit switching off: suits left as is"
     protocol = str(drones.get("protocol") or DEFAULT_PROTOCOL).strip().lower()
     rows = strategies.suit_rows(protocol)
     if not rows:

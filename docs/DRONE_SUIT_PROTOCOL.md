@@ -697,3 +697,9 @@ Differences from the design, all deliberate:
    suit anyway and keeps the frame, and `_apply_pair` counts a wanted suit
    that is worn and reads locked as owned, so the pair visit does not free its
    slot; a locked suit that is not worn is still skipped as not owned.
+
+### Owner toggle "Suit switching" (2026-12-13)
+
+The strategy field `drones.switching` (bool, on in every preset) turns all suit changes off
+without losing the protocol choice: the suit policy answers "suit switching off" first, and the
+interim pair switcher (`SUIT_SWITCH`) also requires it. Asked for when the drone fuel ran out.

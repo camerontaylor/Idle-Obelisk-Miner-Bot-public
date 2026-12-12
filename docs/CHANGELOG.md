@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Drones: a "Suit switching" toggle (owner request)
+
+- Problem: the owner had no drone fuel and asked to suspend suit switching, and asked for a toggle
+  that turns suit switching on and off.
+- Change: a new strategy field `drones.switching` ("Suit switching", Strategy card, Drones group;
+  on in every preset). Off means no suit changes from either actuator: the suit policy
+  (`features/policy/drones.suit`) answers "suit switching off: suits left as is" before any row
+  (golden clears included), and the interim pair switcher's `switch_enabled()` also requires it
+  (`drone_suits.switching_allowed()`). The protocol choice is kept for when it is back on. No store
+  version bump: a store without the field takes the preset's value.
+- Live meanwhile: `floors.SUIT_SWITCH` patched to off (live key) at the owner's request, before
+  the deploy (backup `~/scratch/obs/suitoff-*`).
+- Checks: tests test_drone_suits, test_policy_chain_drones, test_strategy_store, test_strategy_api,
+  test_strategy_adapter, test_strategy_replay, test_settings_patch_api, test_inverted_hold,
+  test_arbiter_cutover, test_drone_pause; node tests/test_dashboard_strategy.cjs.
+
 ### Floor: a one-shot warning when the post-resume read keeps failing
 
 - Problem: after a resume, floor claims wait for `floor_confirm`; a panel
@@ -28,7 +44,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Tests: `test_detect_floor.FloorConfirmStepTests` drives four failures
   (no warning), the fifth (one warning), a sixth (still one) and a success
   (flag, count and warning cleared); `test_dashboard_status.cjs` checks the
-  warning in the floor tile tooltip. Full suite 76 files / 2041 tests OK;
+  warning in the floor tile tooltip. Full suite 76 files / 2044 tests OK;
   JS 75 tests OK.
 - Unverified: no game run; the warning is observed through the log and the
   floor tile tooltip.
