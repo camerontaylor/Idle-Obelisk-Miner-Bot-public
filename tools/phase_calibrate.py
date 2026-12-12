@@ -10,12 +10,13 @@ Usage (the repo venv's OpenCV reads the mp4s; frames are streamed):
   python tools/phase_calibrate.py clip CLIP.mp4 [--csv out.csv]
   python tools/phase_calibrate.py presses CLIP.mp4 CLIP.json
       v3-style clip with hand presses: the JSON's `presses` list (tap_start,
-      tap_end, frame_ts, index, frame) and host_before_record align host
-      time with the video (video t = host - host_before_record, which
-      ignores screenrecord's start-up). For each press: the first clear
-      after tap_start in the video, so tap -> landing latency; and with the
-      saved press frames, the frame's bar fill matched to the video gives the
-      screenshot's capture time (frame_ts - capture = screenshot age).
+      tap_end, frame_ts = the decision frame's arrival, index, frame) and the
+      saved press frames. Each press frame is matched into the video (field
+      signature + bar fill), the hand clear is the next dark-share jump, and
+      the latency in the worker's terms (frames stamped at arrival) is
+      (landing - capture in video time) - (tap_start - frame_ts in host
+      time). host_before_record only narrows the search (screenrecord's
+      start-up offset, ~0.35 s in v3, is printed as a check).
 """
 import argparse
 import csv
@@ -31,9 +32,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from features import hold_phase as hp  # noqa: E402  (after the path fix)
 
 
-def scan(path):
+SIG_SIZE = (66, 86)       # field signature for matching a saved frame into the video
+
+
+def signature(img):
+    """A small grey copy of the rock field (frames are matched on it)."""
+    x1, y1, x2, y2 = hp.FIELD_ROI
+    g = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    return cv2.resize(g, SIG_SIZE, interpolation=cv2.INTER_AREA).astype(np.int16)
+
+
+def scan(path, sigs=None):
     """[(t, fill, dark, diff)] per video frame (t from CAP_PROP_POS_MSEC: the
-    clips have a variable frame rate)."""
+    clips have a variable frame rate). With a list as `sigs`, each frame's
+    field signature is appended to it (11 KB a frame)."""
     cap = cv2.VideoCapture(str(path))
     out, prev = [], None
     x1, y1, x2, y2 = hp.FIELD_ROI
@@ -48,6 +60,8 @@ def scan(path):
         diff = float(np.abs(small - prev).mean()) if prev is not None else 0.0
         prev = small
         out.append((t, hp.read_fill(f), float((v < hp.DARK_V).mean()), diff))
+        if sigs is not None:
+            sigs.append(signature(f))
     return out
 
 
@@ -127,34 +141,84 @@ def frame_age(rows, ft, fill):
     return ft - best[0]
 
 
-def report_presses(rows, meta, clip):
+MATCH_WINDOW_S = 2.0      # search the press frame this far around its host-aligned time
+MATCH_FILL_W = 40.0       # score weight of a bar-fill difference (vs mean grey difference)
+MATCH_AMBIGUOUS = 1.1     # a second match (>0.1 s away) within this factor: no match
+CLEAR_JUMP = 0.06         # dark-share rise that marks the hand clear
+LAND_MAX_S = 1.5
+
+
+def match_capture(rows, sigs, img, guess):
+    """Video time of a saved frame's capture: the frame within
+    MATCH_WINDOW_S of `guess` whose field signature and bar fill match it
+    best; None if a second, distinct match (>0.1 s away) is about as good."""
+    s = signature(img)
+    fill = hp.read_fill(img)
+    scored = []
+    for (t, f, _d, _x), sg in zip(rows, sigs):
+        if abs(t - guess) <= MATCH_WINDOW_S:
+            score = float(np.abs(sg - s).mean())
+            if f is not None and fill is not None:
+                score += MATCH_FILL_W * abs(f - fill)
+            scored.append((score, t))
+    if not scored:
+        return None, None
+    scored.sort()
+    best = scored[0]
+    rival = next((c for c in scored if abs(c[1] - best[1]) > 0.1), None)
+    if rival is not None and rival[0] <= MATCH_AMBIGUOUS * best[0]:
+        return None, best
+    return best[1], best
+
+
+def report_presses(rows, sigs, meta, clip):
+    """Latency per press, in the worker's terms (docs/INVERTED_HOLD.md 12):
+    the phase clock stamps a frame at its arrival, so the latency it needs
+    is (hand landing - press-frame capture, both in video time) - (tap_start
+    - frame arrival, both host time). No host/video clock alignment enters
+    (screenrecord's start-up offset is unknown); it is printed as a check."""
     t0 = float(meta["host_before_record"])
-    clears = [rows[k][0] for k in range(1, len(rows)) if rows[k][2] - rows[k - 1][2] > 0.08]
+    clip = Path(clip)
+    dirs = (clip.parent, clip.with_suffix(""), Path(str(clip.with_suffix("")) + "_frames"))
     lat = []
-    frames_dir = Path(clip).with_suffix("")
     for p in meta.get("presses", []):
-        tap = float(p["tap_start"]) - t0
-        after = [c for c in clears if c >= tap]
-        land = after[0] - tap if after and after[0] - tap < 1.5 else None
-        age = None
-        name = p.get("frame")
         img = None
-        if name:
-            for cand in (Path(name), frames_dir.parent / name, frames_dir / name):
-                if cand.exists():
-                    img = cv2.imread(str(cand))
-                    break
-        fill = hp.read_fill(img) if img is not None else None
-        if fill is not None and 0.0 < fill < 1.0:
-            age = frame_age(rows, float(p["frame_ts"]) - t0, fill)
-        if land is not None:
-            lat.append(land)
-        print(f"press {p.get('index')}: tap {tap:.3f}  landing +{land:.3f}s" if land is not None
-              else f"press {p.get('index')}: tap {tap:.3f}  no clear seen",
-              f" frame age {age:.3f}s" if age is not None else "")
+        for d in dirs:
+            cand = d / str(p.get("frame", ""))
+            if p.get("frame") and cand.exists():
+                img = cv2.imread(str(cand))
+                break
+        if img is None:
+            print(f"press {p.get('index')}: no saved frame")
+            continue
+        guess = float(p["frame_ts"]) - t0
+        cap_v, best = match_capture(rows, sigs, img, guess)
+        if cap_v is None:
+            print(f"press {p.get('index')}: frame match ambiguous or missing")
+            continue
+        land = None
+        for k in range(1, len(rows)):
+            t = rows[k][0]
+            if t > cap_v + LAND_MAX_S:
+                break
+            if t > cap_v and rows[k][2] - rows[k - 1][2] > CLEAR_JUMP:
+                land, prev = t, rows[k - 1][0]
+                break
+        gap = float(p["tap_start"]) - float(p["frame_ts"])
+        if land is None:
+            print(f"press {p.get('index')}: capture v={cap_v:.3f}, no clear within {LAND_MAX_S} s")
+            continue
+        eff = land - cap_v - gap
+        lat.append(eff)
+        age = frame_age(rows, guess, hp.read_fill(img)) if hp.read_fill(img) not in (None, 0.0, 1.0) else None
+        print(f"press {p.get('index')}: capture v={cap_v:.3f} (score {best[0]:.1f}; host-aligned guess "
+              f"{guess:.3f}, offset {guess - cap_v:+.3f}), landing v={land:.3f} (+-{land - prev:.3f}), "
+              f"tap_start - arrival {gap:.3f} -> latency {eff:.3f} s"
+              + (f"; bar-only age {age:.3f}" if age is not None else ""))
     if lat:
         a = np.array(lat)
-        print(f"tap -> landing: median {np.median(a):.3f} s, mean {a.mean():.3f}, sd {a.std():.3f}, n {len(a)}")
+        print(f"latency (frame arrival clock): median {np.median(a):.3f} s, mean {a.mean():.3f}, "
+              f"sd {a.std():.3f}, min {a.min():.3f}, max {a.max():.3f}, n {len(a)}")
 
 
 def main(argv=None):
@@ -169,7 +233,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not os.path.exists(args.clip):
         ap.error(f"no such clip: {args.clip}")
-    rows = scan(args.clip)
+    sigs = [] if args.cmd == "presses" else None
+    rows = scan(args.clip, sigs)
     if args.cmd == "clip":
         if args.csv:
             with open(args.csv, "w", newline="") as fh:
@@ -181,7 +246,7 @@ def main(argv=None):
     with open(args.json, encoding="utf-8") as fh:
         meta = json.load(fh)
     report_clip(rows)
-    report_presses(rows, meta, args.clip)
+    report_presses(rows, sigs, meta, args.clip)
     return 0
 
 

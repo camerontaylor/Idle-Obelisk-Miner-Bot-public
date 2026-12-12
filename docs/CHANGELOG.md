@@ -74,8 +74,15 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   over an unwrapped cycle count across a 4 s window replaces both. Steady
   bar with +-60 ms jitter within 2.8 %; changes of +-16-20 % and to 0.40 /
   0.80 / 0.291 s within 0.6 % after ~4 s (INVERTED_HOLD 12 has the table).
-- Not verified: the tap -> landing latency and the screenshot age (v3 clip
-  or a live test), hence whether the every-tick 0.133 s window is reachable;
+- Latency measured (v3, 5 presses): from frame arrival to the hand clear
+  0.240-0.355 s, median 0.257, sd 0.042; `TRANSMUTE_HOLD_PHASE_LATENCY_MS`
+  default 300 -> 260. The phase clock now stamps frames at their arrival
+  (the passive tap keeps the pre-capture `since`), the clock the latency
+  was measured on. `tools/phase_calibrate.py presses` matches each press
+  frame into the video (field signature + bar fill) instead of aligning
+  host and video clocks (screenrecord starts ~0.35 s late).
+- Not verified: phase timing live; whether the every-tick 0.133 s window
+  is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
   is a follow-up.
 

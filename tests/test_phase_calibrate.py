@@ -36,5 +36,31 @@ class FrameAgeTest(unittest.TestCase):
         self.assertEqual(pc.frame_age(r, 10.0, 0.34), 0.0)
 
 
+class MatchCaptureTest(unittest.TestCase):
+    """The press frame is matched into the video on its field signature and
+    bar fill; a second, distinct equal match is refused."""
+
+    def frame(self, seed):
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        return rng.integers(0, 255, (1600, 900, 3), dtype=np.uint8)
+
+    def test_the_matching_frame_wins(self):
+        frames = [self.frame(k) for k in range(5)]
+        rows = [(1.0 + 0.2 * k, None, 0.0, 0.0) for k in range(5)]
+        sigs = [pc.signature(f) for f in frames]
+        t, best = pc.match_capture(rows, sigs, frames[3], guess=1.5)
+        self.assertAlmostEqual(t, 1.6, places=6)
+        self.assertEqual(best[0], 0.0)
+
+    def test_an_equal_match_elsewhere_is_ambiguous(self):
+        frames = [self.frame(k) for k in range(5)]
+        frames[0] = frames[3]
+        rows = [(1.0 + 0.2 * k, None, 0.0, 0.0) for k in range(5)]
+        sigs = [pc.signature(f) for f in frames]
+        t, _best = pc.match_capture(rows, sigs, frames[3], guess=1.5)
+        self.assertIsNone(t)
+
+
 if __name__ == "__main__":
     unittest.main()

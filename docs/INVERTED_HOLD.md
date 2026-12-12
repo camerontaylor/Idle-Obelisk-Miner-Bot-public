@@ -104,7 +104,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval, phase | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
 | `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
-| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 300 | phase timing: starting estimate of tap call -> landing (section 12) |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 260 | phase timing: starting estimate of frame arrival / tap call -> landing (measured median 257 ms, section 12) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -637,7 +637,7 @@ clears an unmarked set.
 
 **Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
-`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 300) are registry rows in the
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 260) are registry rows in the
 `floors` section, so the dashboard's Settings -> Floors form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
 settings API validates them, and they are live (`LIVE_KEYS`: a change
@@ -648,16 +648,13 @@ estimate). No migration: the default `mark` is unchanged. Test:
 Tag `inverted:plenty@phase+60:pressing`; the 5-minute summary adds
 "N on phase, M clear(s) seen; latency X ms, period Y ms".
 
-**Open (needs v3 or a live test):** the tap -> landing latency of
-`adb shell input swipe` (100 ms at Fire) and the screenshot age, i.e. the
-default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (300 ms is a guess). v3 records
-presses with `tap_start` and the decision frame; `tools/phase_calibrate.py
-presses CLIP.mp4 CLIP.json` gives tap -> landing per press and, from the
-saved frames' bar fill matched to the video, the screenshot age. Its jitter
-decides whether the 0.133 s every-tick window is reachable or the offset
-should move to every other tick (any offset 0-0.7 s works there). Also
-open: the refill gate assumes 0.450 s from the clear; a late landing (latency
-underestimated outside Stone) makes the next press clear an unmarked set.
+**Open (needs a live test):** phase timing has not run live. The latency
+is measured on 5 presses (below); its jitter (sd ~42 ms) decides whether
+the 0.133 s every-tick window is reliably reachable or the offset should
+move to every other tick (any offset 0.15-0.7 s works there). Also open:
+the refill gate assumes 0.450 s from the clear; a late landing (latency
+underestimated outside Stone, where no clear resync runs) makes the next
+press clear an unmarked set.
 
 **The press (control run, 2026-12-12 evening, transmute-hold session).**
 On floor 2 in Fire Slow a 100 ms `adb` swipe on Fire fires the hand bomb
@@ -668,12 +665,34 @@ a zero-distance swipe of that length (100 ms default), i.e. the kind that
 fires; the earlier hand presses fired too. The press length stays a live
 setting read per press, and a change restarts the phase latency estimate
 (the latency runs from the tap call and includes the press if the game
-fires on release). First latency datum: ~0.4 s from swipe start to the
-visible clear with frames every 0.2 s (saturn
-`~/scratch/th-trial/control/`), so the landing lies within about 0.2-0.4 s;
-the default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` stays 300 until v3 /
-the control frames are fitted (`tools/phase_calibrate.py presses`), and on
-Stone the clear resync corrects it per press.
+fires on release). **Latency (measured, v3 2026-12-12).** The phase clock stamps each frame
+at its arrival (`clock()` right after the capture returns; the passive
+tap's `since` stays the time before the capture), so the latency it needs
+is: (hand landing - press-frame capture, both in video time) - (tap_start -
+frame arrival, both host time). This needs no host/video clock alignment
+and folds the screenshot age in. `tools/phase_calibrate.py presses` on v3
+(5 presses, 100 ms swipes, Fire Slow, floor 2): each press frame matched
+into the video by field signature and bar fill (the bar-only match agrees
+on every press), the hand clear the next dark-share jump:
+
+| Press | capture -> landing (video) | tap_start - arrival (host) | latency |
+|---|---|---|---|
+| 0 | 0.263 s | 0.006 s | 0.257 s (+-0.018) |
+| 1 | 0.246 | 0.006 | 0.240 (+-0.014) |
+| 2 | 0.367 | 0.012 | 0.355 (+-0.032) |
+| 3 | 0.250 | 0.007 | 0.244 (+-0.017) |
+| 4 | 0.283 | 0.006 | 0.276 (+-0.031) |
+
+Median 0.257 s, mean 0.274, sd 0.042 (n 5; +- is the video frame gap).
+Press 2's frame took ~80 ms longer to capture (its host-aligned offset is
+0.43 s against 0.34-0.36 s for the others), which is part of the jitter.
+Default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` 260. The control run agrees
+(first frame after a 100 ms swipe arrives 0.36-0.41 s after its start and
+already shows the clear). With this jitter the expected landing error is
+about sd 50-55 ms (fit 10, tick 18, tolerance ~23, latency ~42), so at the
+60 ms offset roughly one press in eight lands before the Transmuter; an
+offset of ~80 ms trades early clears (~7 %) for some late ones (~16 %, a
+lost tick each). Not changed here; to be decided with live data.
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

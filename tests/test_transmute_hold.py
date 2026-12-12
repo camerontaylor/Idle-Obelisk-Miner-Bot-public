@@ -1456,6 +1456,37 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(host.presses_phase)
         self.assertEqual((host.phase_seen, host.phase_clock.latency), (0, 0.3))
 
+    def test_the_phase_clock_uses_the_frame_arrival(self):
+        """The real screen() returns the time before the capture; the phase
+        clock stamps the frame when it arrived (the latency was measured on
+        that clock), while the passive tap keeps the pre-capture time."""
+        from features import hold_phase
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            inner = io.io["screen"]
+            befores = []
+
+            def screen():                                   # a capture of 0.15 s
+                before = clock["t"]
+                img, _t = inner()                           # advances the clock 0.2 s
+                clock["t"] = before + 0.15
+                befores.append(before)
+                return img, before
+            io.io["screen"] = screen
+            observed = []
+            real = hold_phase.PhaseClock.observe
+
+            def spy(clk, t, fill):
+                observed.append(t)
+                return real(clk, t, fill)
+            with mock.patch.object(hold_phase.PhaseClock, "observe", spy):
+                self.run_steps(th._Host(), io, clock, 3.0)
+        self.assertTrue(observed and sinces)
+        self.assertEqual(len(observed), len(befores))
+        for t, before in zip(observed, befores):
+            self.assertAlmostEqual(t, before + 0.15, places=9)
+        self.assertTrue(set(sinces) <= set(befores))        # the passive tap's since: before the capture
+
     def test_a_latency_setting_change_restarts_the_estimate(self):
         host = th._Host()
         with self.env():

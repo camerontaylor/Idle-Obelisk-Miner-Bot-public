@@ -141,6 +141,7 @@ class _Host:
         self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
         self.phase_seen = 0       # presses whose clear was seen (latency resync)
         self.tap_start = 0.0      # clock just before the last press's tap call
+        self.frame_arrival = None  # clock when this step's frame arrived (phase timing)
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
         self.wakes = 0
@@ -698,6 +699,7 @@ def _step(host, io, log, now):
     host.pressing = bomb if pressing else None
     tag = _inverted_tag(bomb, floor) if pressing else (fm if fm != "off" else None)
     img, ts = io["screen"]()
+    host.frame_arrival = clock()           # phase timing stamps the frame here (docs/INVERTED_HOLD.md 12)
     view = read(img, bomb)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
@@ -906,7 +908,7 @@ def _phase_clock(host):
     when the game fires on release (not known yet: the press-kind test of
     2026-12-12 decides what fires at all)."""
     from features import hold_phase
-    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300))
+    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 260))
     key = (ms, int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)))
     if host.phase_clock is None:
         host.phase_clock = hold_phase.PhaseClock(latency_s=ms / 1000.0)
@@ -962,9 +964,13 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     since the last press."""
     from features import hold_phase
     clk = _phase_clock(host)
-    _phase_resync(host, clk, img, ts, floor)
+    # The phase clock stamps frames at their arrival (the latency it uses was
+    # measured that way, v3 2026-12-12: the capture age is folded in); the
+    # passive tap's `since` stays `ts`, the time before the capture.
+    arrived = host.frame_arrival if host.frame_arrival is not None else ts
+    _phase_resync(host, clk, img, arrived, floor)
     fill = hold_phase.read_fill(img)
-    if not clk.observe(ts, fill):
+    if not clk.observe(arrived, fill):
         if clock() - host.last_press_ts >= _every_s():
             pressed = host.presses
             out = _press(host, io, ts, start, clock, tag, phase, "fallback")

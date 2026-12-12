@@ -151,9 +151,18 @@ analysis by the phase-calibration agent, not an owner observation.
   between the refill and the next Plenty. A fixed 0.6 s pulse with
   0.74-0.82 s real gaps drifts through that 0.13 s window, which explains
   the 105/109 unmarked frames.
-- **Not measured yet** (needs v3, hand presses recorded): tap -> landing
-  latency of `adb shell input swipe` and the screenshot age. The setting
-  `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (300) is a guess until then.
+- **Hand press latency** (v3 clip `v3_trans_auto_hand1200`, 5 presses,
+  100 ms `adb shell input swipe` at Fire, Fire Slow, floor 2; analysis by
+  the phase-calibration agent with `tools/phase_calibrate.py presses`):
+  from the decision frame's arrival on the host to the hand Plenty's clear
+  (frames stamped at arrival, so the screenshot age is included) 0.240 /
+  0.244 / 0.257 / 0.276 / 0.355 s, median 0.257, sd 0.042. capture -> clear
+  in video time 0.246-0.367 s; tap_start - frame arrival 6-12 ms. The
+  screenrecord clip starts ~0.35 s after `host_before_record`. Control run
+  (transmute-hold session, saturn `~/scratch/th-trial/control/`, copied to
+  triton `~/obelisk-video/2026-12-12/control/`): a 100 ms swipe fires in
+  Fire Slow 3/3 (first frame after it, 0.36-0.41 s after the swipe start,
+  already dark), `input tap` 0/7, the hero alone 0/8 in 2 s.
 
 ### Transmute hold (experiment, owner 2026-12-11)
 
