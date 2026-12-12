@@ -135,7 +135,7 @@ class _Host:
         self.last_press_kind = None   # "mark" | "fallback" | "interval" | "phase"
         self.presses_phase = 0    # ... timed from the auto-fire bar (timing phase)
         self.phase_clock = None   # hold_phase.PhaseClock (timing phase), made on first use
-        self.phase_latency_ms = None  # TRANSMUTE_HOLD_PHASE_LATENCY_MS the clock started from
+        self.phase_latency_ms = None  # (LATENCY_MS, HAND_PRESS_MS) the latency estimate started from
         self.phase_step_s = 0.25  # step start -> plan (capture + reads), EWMA
         self.phase_set_ready = None   # the set is back (refill after the last hand clear)
         self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
@@ -900,15 +900,19 @@ def _phase_offset_ms():
 
 
 def _phase_clock(host):
-    """The host's PhaseClock; a changed TRANSMUTE_HOLD_PHASE_LATENCY_MS
-    (a live setting) restarts the latency from the new value."""
+    """The host's PhaseClock; a changed TRANSMUTE_HOLD_PHASE_LATENCY_MS or
+    TRANSMUTE_HOLD_HAND_PRESS_MS (both live) restarts the latency from the
+    setting: the latency runs from the tap call, so it includes the press
+    when the game fires on release (not known yet: the press-kind test of
+    2026-12-12 decides what fires at all)."""
     from features import hold_phase
     ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300))
+    key = (ms, int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)))
     if host.phase_clock is None:
         host.phase_clock = hold_phase.PhaseClock(latency_s=ms / 1000.0)
-    elif host.phase_latency_ms != ms:
+    elif host.phase_latency_ms != key:
         host.phase_clock.latency = ms / 1000.0
-    host.phase_latency_ms = ms
+    host.phase_latency_ms = key
     return host.phase_clock
 
 

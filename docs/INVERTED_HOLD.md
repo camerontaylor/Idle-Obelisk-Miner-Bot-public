@@ -645,6 +645,16 @@ should move to every other tick (any offset 0-0.7 s works there). Also
 open: the refill gate assumes 0.450 s from the clear; a late landing (latency
 underestimated outside Stone) makes the next press clear an unmarked set.
 
+**The press itself is unproven (2026-12-12 evening).** The transmute-hold
+session found that hand presses in Fire Slow (`adb input swipe` 100 ms at
+Fire) did not spend Plenty: v3's 5 presses, and of the earlier 35
+press-on-mark presses only ~5 fired. Phase timing only decides *when* a
+press goes out; it is unproven until a press kind that fires is known (a
+tap / 100 / 300 / 600 ms, Slow vs All test is planned). The press length is
+`TRANSMUTE_HOLD_HAND_PRESS_MS` (live, read per press, nothing hard-coded);
+a change restarts the phase latency estimate, because the latency runs from
+the tap call and includes the press if the game fires on release.
+
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
 (between the refill and the next Plenty), i.e. an offset of ~0.51 s. It does

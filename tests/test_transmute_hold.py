@@ -46,7 +46,7 @@ class _Env:
                          mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
-                         mock.patch.object(th, "read", side_effect=lambda img, bomb="transmuter": dict(self.view))]
+                         mock.patch.object(th, "read", lambda img, bomb="transmuter": dict(self.view))]
         for p in self.patches:
             p.start()
         return self
@@ -678,7 +678,10 @@ class _InvEnv(_Env):
         super().__enter__()
         from features import floors
         extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
-                 mock.patch.object(th, "read", side_effect=self._read),
+                 # a plain function, not a Mock: a Mock keeps every call's frame
+                 # (900x1600, 4.3 MB) in call_args_list, which grew the simulated
+                 # PhaseTimingTest runs to GBs (PR #12, OOM on triton)
+                 mock.patch.object(th, "read", self._read),
                  mock.patch.object(floors, "drones_wanted", return_value=self.drones[0]),
                  mock.patch.object(floors, "drones_paused", return_value=self.drones[1]),
                  mock.patch.object(floors, "chain_paused", return_value=self.chain_paused)]
@@ -1245,10 +1248,15 @@ class PhaseTimingTest(unittest.TestCase):
         io.io.update(screen=screen, clock=lambda: clock["t"], ptap=ptap, sleep=sleeps.append)
         return io, clock, shots, sinces, taps, sleeps
 
+    MAX_STEPS = 2000           # a bound on every simulated run (each step also advances the clock)
+
     def run_steps(self, host, io, clock, seconds):
         end = clock["t"] + seconds
-        while clock["t"] < end:
+        for _ in range(self.MAX_STEPS):
+            if clock["t"] >= end:
+                return
             clock["t"] += th.step(host, io=io.io, log=lambda m: None)
+        self.fail("simulated run did not reach its end time")
 
     def env(self, **over):
         over = {"TRANSMUTE_HOLD_HAND_TIMING": "phase", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1200,
@@ -1458,6 +1466,18 @@ class PhaseTimingTest(unittest.TestCase):
             self.assertEqual(clk.latency, 0.42)
         with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500):
             self.assertEqual(th._phase_clock(host).latency, 0.5)
+            host.phase_clock.latency = 0.42
+        # the press length is a live setting; the learned latency included the old press
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500, TRANSMUTE_HOLD_HAND_PRESS_MS=600):
+            self.assertEqual(th._phase_clock(host).latency, 0.5)
+
+    def test_the_press_length_follows_the_setting(self):
+        with self.env(TRANSMUTE_HOLD_HAND_PRESS_MS=600):
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            self.run_steps(th._Host(), io, clock, 3.0)
+        presses = _fire_inputs(io.sent)
+        self.assertTrue(presses)
+        self.assertTrue(all(p == ("ptap", *th.FIRE, 600) for p in presses), presses)
 
     def test_summary_counts_phase_presses(self):
         host, logs = th._Host(), []
