@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Windows CI: a secret key read denied with `Errno 13` and no `winerror` is retried
+
+- Problem: `tests/test_secret_key` failed on the Windows CI runners of PR #13
+  (`PermissionError: [Errno 13]` on `web_secret.json` with no `winerror`) when
+  eight concurrent starts raced: the winner renames its temporary file into
+  place and a loser's read is denied. The retry in `web/secret_key.py` only
+  accepted winerror 5/32/33, so it re-raised and the start failed. Live code,
+  untouched by this branch.
+- Change: on Windows, `Errno 13` is transient for that read too (the same
+  bounded seven attempts, last one re-raises); elsewhere it stays fatal. New
+  `test_windows_errno_13_without_winerror_is_retried` pins both halves. The
+  same change is on `arch/p4c-chain-drones` (`00c6782`).
+- Verified: `tests.test_secret_key` 10 tests OK, full suite and Windows CI in
+  the PR body. Proposed to live: a retry widening only.
 ### Phase 4d: the live base `eea501c` (bomb cutover, activities shadow) and `0a29c50`
 
 - Merge `6a899c0` of `arch/p4c-chain-drones` at `5e78dc5`, which carries
