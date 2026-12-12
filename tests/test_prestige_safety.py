@@ -235,8 +235,8 @@ class WatcherInterlockTests(_Engine):
         self.assertEqual(w.trigger, "auto_prestige")
         self.assertNotIn("prestige", {ww.trigger for ww in watchers.registered() if ww.trigger})
         img = np.zeros((1600, 900), dtype=np.uint8)
-        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot"), \
-                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137), \
+        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot", create=True), \
+                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
                 mock.patch.object(run_tracker, "note_level"), \
                 mock.patch.object(run_tracker, "snapshot",
