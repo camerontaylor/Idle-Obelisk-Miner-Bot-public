@@ -319,7 +319,9 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
         self.assertEqual(record.floor_mode, "veinmorph")
         saved = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertNotIn("floors", saved)                  # phase 6: migrated or retired
+        # Phase 6 retires these from the settings model but keeps them in the
+        # file for one release (rollback); the store above is the source now.
+        self.assertEqual(saved["floors"], before)
         self.assertEqual(saved["strategy"]["active"], "deep")
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
