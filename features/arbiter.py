@@ -352,7 +352,9 @@ def decide(beliefs, intents, now, claim_memory=None):
                                     {"exp": exp_count, "veinmorph": vein_count, **early},
                                     applied=applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
-                                    deep=f >= df, ex=ex, ex_range=ex_range)
+                                    deep=f >= df, ex=ex, ex_range=ex_range,
+                                    order=bp.deep_value(cfg.get("deep_resource_bombs"),
+                                                        exp=f >= cfg.get("exp_min_floor", 0)))
         if reason:
             want = pick
             why.append(f"deep run: {reason}")
