@@ -222,11 +222,6 @@ STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent 
 from config import registry as _registry
 _registry.install_defaults(globals(), "bombs")
 
-# --- Arbiter (features/arbiter.py; experiment) --------------------------------------
-# ARBITER_AUTOFIRE ("off" | "on") is declared in config/registry.py: "on" lets the
-# auto-fire slot follow arbiter.decide(), legacy becomes the reverse shadow.
-_registry.install_defaults(globals(), "arbiter")
-
 # --- Star stream (features/star_stream.py; experiment) ------------------------------
 # STAR_STREAM_MODE ("off" | "shadow" | "on") is declared in config/registry.py.
 _registry.install_defaults(globals(), "star_stream")

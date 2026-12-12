@@ -19,11 +19,20 @@ fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
 marking: Plenty from auto-fire, the Transmuter from the hold); held in rapid
 mode it fires hundreds per second - never hold outside slow mode.
 
+The bomb itself is not decided here since phase 3c: `step()` reads the
+background input the last decision carries (`floors.last_decision[...].hand`,
+features/policy/autofire.py `hand`). Today that is `{"bomb": "transmuter",
+"style": "hold"}` while Plenty is on auto-fire; an inverted hold (designed
+on saturn-autoplay, not built here) would name a pressed bomb instead. Only
+the pairs in `HANDS` are actuated; a decision older than `HAND_MAX_AGE_S`
+counts as none. What the frame must still show (on the mine, the panel, the
+bomb selected, slow mode, charges left) is checked here.
+
 Rules, as for the mine holds:
-  - only while Bomb of Plenty is in the auto-fire slot and auto-fire runs
-    ("Stop" shown), the mine HUD is up, the floor is known (and at least
-    TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows, the bot is not paused, the
-    action lock is free and no workflow waits for it;
+  - only while the decision names a background input (the hold it used to
+    read off the slot: Bomb of Plenty on auto-fire), the mine HUD is up, the
+    floor is known (and at least TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows,
+    the bot is not paused, the action lock is free and no workflow waits;
   - the holds and taps are passive inputs: they go out only if no other input
     was sent since the frame they were checked on, and never take the lock;
   - every Fire input needs the frame to show the Transmuter selected (gold
@@ -91,7 +100,6 @@ class _Host:
         self.skipped = 0
         self.yields = 0           # a hold lifted for another input / the lock
         self.setups = 0
-        self.ready_ts = 0.0       # capture time of the last verified ready frame
         self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
         self.cycle_sum = 0.0      # Fire-to-Fire intervals in the window (pulse / alternate)
         self.cycle_n = 0
@@ -143,6 +151,11 @@ def blocked(floor=None):
         return "emulator restarting"
     if not getattr(state, "game_running", False):
         return "game not running"
+    hand = _hand()
+    if not hand:
+        return "no background input in the decision"
+    if (hand.get("bomb"), hand.get("style")) not in HANDS:
+        return f"hand {hand.get('style')} {hand.get('bomb')} not supported"
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
@@ -154,17 +167,59 @@ def blocked(floor=None):
     return busy()
 
 
+HANDS = {("transmuter", "hold")}                        # (bomb, style) pairs this worker actuates
+HAND_MAX_AGE_S = 90.0        # a decision older than this is not acted on (the
+                             # auto-fire check refreshes it every few seconds)
+
+
+def _decision(now=None):
+    """The last auto-fire decision while it is fresh (HAND_MAX_AGE_S), or
+    None. Read only: the worker no longer decides which bomb to fire (phase
+    3c). A decision older than HAND_MAX_AGE_S counts as none: nothing has
+    refreshed the bomb since, so acting on it would act on a stale picture."""
+    try:
+        from features import floors
+        last = getattr(floors, "last_decision", None)
+        decision = last[0] if last else None
+        made = float(getattr(floors, "last_decision_ts", 0.0) or 0.0)
+        if decision is None or not made or (time.time() if now is None else now) - made > HAND_MAX_AGE_S:
+            return None
+        return decision
+    except Exception:
+        return None
+
+
+def _hand(now=None):
+    """The background input the last decision carries, or None (no fresh
+    decision, or one that names no hand). There is no fallback to a held
+    Transmuter (review follow-up 1, B1): without a decision the worker idles,
+    so an expired decision can never leave Fire held on its own."""
+    decision = _decision(now)
+    return getattr(decision, "hand", None) if decision is not None else None
+
+
+def _slot_bomb(now=None):
+    """The bomb the decision put on auto-fire (the hand is the other one), or
+    None. The worker fires nothing unless the panel shows this bomb on
+    auto-fire (`step`): otherwise it could hold Fire while the slot runs Exp,
+    the Veinmorpher or nothing at all."""
+    decision = _decision(now)
+    return getattr(decision, "bomb", None) if decision is not None else None
+
+
 def _found(gray, tpl, roi, thr):
     from features import floors
     return floors._found(gray, tpl, roi, thr)
 
 
 def read(img):
-    """What the frame shows: dict(on_mine, rainbow, plenty_auto, panel,
-    selected, slow, counts). Pure apart from template matching."""
+    """What the frame shows: dict(on_mine, rainbow, panel, selected, slow,
+    counts, auto, slot). `slot` is the bomb on auto-fire, None when auto-fire
+    is off or the icon is unsure. Pure apart from template matching."""
     from features import bomb_select, catcher, floors
-    out = {"on_mine": False, "rainbow": False, "plenty_auto": False, "panel": False,
-           "selected": False, "slow": False, "counts": {}}
+    out = {"on_mine": False, "rainbow": False, "panel": False,
+           "selected": False, "slow": False, "counts": {},
+           "auto": False, "slot": None}
     if img is None:
         return out
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -172,12 +227,13 @@ def read(img):
     if not out["on_mine"]:
         return out
     out["rainbow"] = bool(catcher.rainbow_burst(img)[0])
-    out["plenty_auto"] = (_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"]
-                          and floors.slot_bomb(gray) == "plenty")
     out["panel"] = bool(_found(gray, TRANSMUTER_TPL, BOMB_ROI, 0.8)["found"])
     if out["panel"]:
         out["selected"] = bool(bomb_select.selected_at(img, *TRANSMUTER)[0])
         out["slow"] = bool(_found(gray, SLOW_TPL, MODE_ROI, 0.8)["found"])
+        out["auto"] = bool(_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+        if out["auto"]:
+            out["slot"] = floors.slot_bomb(gray)     # None: the icon is unsure
         for name in ("transmuter", "plenty"):
             n = floors._bomb_count(img, name)
             if n is not None:
@@ -227,9 +283,9 @@ def _summary(host, now, log):
     host.summary_ts = now
 
 
-def _setup(view, screen, tap, sleep, log):
+def _setup(view, screen, tap, sleep, log, hand=None):
     """Under the action lock (not waited for): open the panel, select the
-    Transmuter, cycle the fire mode to slow. Returns "ok" or why not."""
+    hand's bomb, cycle the fire mode to slow. Returns "ok" or why not."""
     from features import bomb_select, floors
     lock = state.ingame_action_lock
     if busy() or not lock.acquire(blocking=False):
@@ -239,8 +295,9 @@ def _setup(view, screen, tap, sleep, log):
         view = read(img)
         if not view["on_mine"]:
             return "not on the mine"
-        if not view["plenty_auto"]:
-            return "Plenty not on auto-fire"
+        hand = hand or _hand()
+        if not hand:
+            return "no background input in the decision"
         if not view["panel"]:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             m = _found(gray, floors.BOMB_CLOSED, floors.BOMB_TOGGLE_ROI, 0.8)
@@ -268,18 +325,10 @@ def _setup(view, screen, tap, sleep, log):
             return "slow fire mode not reached"
         if not view["selected"]:
             return "Transmuter not selected"
-        log("[TRANSMUTE_HOLD] setup: Transmuter selected, fire mode slow")
+        log(f"[TRANSMUTE_HOLD] setup: {hand['bomb'].capitalize()} selected, fire mode slow")
         return "ok"
     finally:
         lock.release()
-
-
-def _off_mine_since(ts):
-    try:
-        from features import star_stream
-        return star_stream.off_mine_since(ts)
-    except Exception:
-        return True            # unknown: no reuse
 
 
 def _default_io():
@@ -301,8 +350,7 @@ def _default_io():
         return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
 
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
-            "last_active": tapper.last_active_input_ts, "clock": time.time,
-            "off_mine_since": _off_mine_since}
+            "clock": time.time}
 
 
 def step(host, io=None, log=None, now=None):
@@ -321,18 +369,35 @@ def step(host, io=None, log=None, now=None):
     if reason:
         _note(host, reason, log)
         _set_status(host, "off" if m == "off" else "blocked")
-        host.ready_ts = 0.0
         return IDLE_S
-    host.ready_ts = 0.0
+    # Review follow-up 1 (B2): no frame is reused. The bomb rotation (Fire All
+    # every 10 min) changes the fire mode and the selection with no input of
+    # ours, so a frame older than this cycle cannot vouch for either: every
+    # Fire tap below follows a capture that just showed the Transmuter
+    # selected and the mode on slow.
     img, ts = io["screen"]()
     view = read(img)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
+    hand = _hand()                         # blocked() read it, but it can expire
+    if not hand:                           # meanwhile: never fire on a stale one
+        _note(host, "no background input in the decision", log)
+        _set_status(host, "waiting")
+        return IDLE_S
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else "rainbow floor" if view["rainbow"]
-           else "Bomb of Plenty not on auto-fire" if not view["plenty_auto"]
-           else "Transmuter empty" if view["counts"].get("transmuter") == 0 else "")
+           else "Transmuter empty" if view["counts"].get(hand["bomb"]) == 0 else "")
+    if not why:
+        # Review follow-up 1 (B1): refuse unless the panel shows the decision's
+        # own slot bomb on auto-fire. Holding Fire while the slot runs Exp, the
+        # Veinmorpher or nothing would spend the held Transmuter for no reason.
+        slot_want = _slot_bomb()
+        if slot_want is None:                  # fail closed: no slot, no Fire
+            why = "the decision names no auto-fire slot"
+        elif not (view["auto"] and view["slot"] == slot_want):
+            why = (f"auto-fire shows {view['slot'] or 'nothing'}, the decision put {slot_want} in the slot"
+                   if view["auto"] else f"auto-fire is off, the decision put {slot_want} in the slot")
     if why:
         _note(host, why, log)
         _set_status(host, "waiting")
@@ -350,7 +415,6 @@ def step(host, io=None, log=None, now=None):
             host.setups += 1
         return 0.3
     _note(host, "", log)
-    host.ready_ts = ts if m in ("pulse", "alternate") else 0.0
     if m in ("pulse", "alternate"):
         return _fire(host, io, m, ts, start, clock)
     if m == "long":
@@ -393,7 +457,6 @@ def _fire(host, io, m, ts, start, clock):
             _note_fire(host, clock())
         else:
             host.skipped += 1
-            host.ready_ts = 0.0
             return 0.3
         every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
         return max(0.02, every - (clock() - start))
@@ -401,7 +464,6 @@ def _fire(host, io, m, ts, start, clock):
     _set_status(host, "alternating")
     if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
         host.skipped += 1
-        host.ready_ts = 0.0
         return 0.3
     host.taps += 1
     _note_fire(host, clock())
@@ -414,7 +476,6 @@ def _fire(host, io, m, ts, start, clock):
         host.mine_holds += 1
     else:
         host.skipped += 1
-        host.ready_ts = 0.0
     cycle = int(getattr(s, "TRANSMUTE_HOLD_CYCLE_MS", 1250)) / 1000.0
     return max(0.02, cycle - (clock() - start))
 

@@ -6,7 +6,7 @@ import unittest
 
 from config import strategies
 from features.beliefs import Belief
-from features.policy import facts
+from features.policy import autofire, facts
 from features.policy import strategy as ps
 
 NOW = 1000.0
@@ -160,6 +160,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.activity, "vein_spend")
         self.assertNotIn("delve", f.claims)
 
+    def test_the_veinmorpher_latch_preempts_delve_below_the_excess_count(self):
+        """Owner 2026-12-12: latched until below the hysteresis floor."""
+        b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1000,
+                 cfg={"vein_excess": True})
+        b["delve_live"] = belief(True)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.levels["veinmorph"], facts.AVAILABLE)   # count alone
+        self.assertEqual(f.activity, "vein_spend")                  # latch decides
+        self.assertNotIn("delve", f.claims)
+
     def test_deep_delve_claims_the_floor_without_an_excess_veinmorpher(self):
         b = make(floor=29, applied="off", plenty=1200, transmuter=1200)
         b["delve_live"] = belief(True)
@@ -236,6 +246,40 @@ class RobustnessTest(unittest.TestCase):
         b["parked_final"] = belief(True)
         b["parked_floor"] = belief(65)
         self.assertEqual(facts.build(b, deep(), now=NOW).activity, "star_follow")
+
+    def test_config_belief_carries_the_transmute_hold(self):
+        """The adopted hold (TRANSMUTE_HOLD=long, owner 2026-12-12): the table
+        picks Plenty only if the live beliefs carry the setting. Without it the
+        cutover silently dropped the hold (phase 3c)."""
+        from unittest import mock
+        from config import settings as s
+        from features import beliefs as bs, econ
+        with mock.patch.object(s, "TRANSMUTE_HOLD", "long"), \
+                mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "hold_floor"), \
+                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65), \
+                mock.patch.object(ps, "current", return_value=deep()), \
+                mock.patch.object(econ, "exp_gain_ready", return_value=True):
+            cfg = bs.config_belief().value
+        self.assertEqual((cfg["transmute_hold"], cfg["transmute_hold_force"]), ("long", "hold_floor"))
+        b = make(floor=65, applied="exp", cfg=cfg, plenty=900, transmuter=800)
+        b["star_floor_active"] = belief(True)
+        b["parked_final"] = belief(True)
+        b["parked_floor"] = belief(65)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.activity, "hold")
+        self.assertEqual(autofire.table(b, deep(), now=NOW)[0], "plenty")
+        with mock.patch.object(s, "TRANSMUTE_HOLD", "off"), \
+                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65), \
+                mock.patch.object(ps, "current", return_value=deep()), \
+                mock.patch.object(econ, "exp_gain_ready", return_value=True):
+            cfg = bs.config_belief().value
+        b = make(floor=65, applied="exp", cfg=cfg, plenty=900, transmuter=800)
+        b["star_floor_active"] = belief(True)
+        b["parked_final"] = belief(True)
+        b["parked_floor"] = belief(65)
+        # Hold off: the value rows answer (destruct floor: founders, no counts).
+        # The point is only that no Plenty is forced.
+        self.assertNotEqual(autofire.table(b, deep(), now=NOW)[0], "plenty")
 
     def test_config_belief_peeks_the_vein_latch_without_moving_it(self):
         """Review follow-up 2: the shadow read must not move the live

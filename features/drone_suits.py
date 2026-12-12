@@ -486,6 +486,7 @@ def reset_pairs():
 SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
 FAIL_DIR = os.path.join("temp", "suits_fail")
 FAIL_KEEP = 8
+_last_img = [None]    # the frame behind the last _fresh_grid read
 
 
 def _save_fail(img, problem):
@@ -519,6 +520,7 @@ def _fresh_grid(screen, sleep=None, settle_s=SETTLE_S):
         img = screen()
         grid = read_grid(img)
         problem = grid_problem(grid)
+    _last_img[0] = img
     if problem:
         _save_fail(img, problem)
     return grid, problem
@@ -535,7 +537,11 @@ def _toggle(screen, tap, sleep, log, name, want_on):
             return False
         if grid[name]["equipped"] == want_on:
             return True
-        if grid[name]["locked"]:
+        if grid[name]["locked"] and grid[name]["equipped"]:
+            # A worn suit is owned: the padlock read is wrong (live 2026-12-13
+            # 02:17, Midas worn read as locked) - keep the frame, tap anyway.
+            _save_fail(_last_img[0], f"{name} worn but read locked")
+        elif grid[name]["locked"]:
             log(f"[SUITS] {name} is locked (not owned)")
             return False
         tap(*tile_at(name, grid["_pt"]))

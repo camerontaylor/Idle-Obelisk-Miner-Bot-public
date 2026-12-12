@@ -15,6 +15,17 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class FloorPriorityApiTest(unittest.TestCase):
+    def setUp(self):
+        # strategy.set_field mirrors the policy switches into state.workflows
+        # (features/workflows.apply_policy_switch), and features/policy/strategy
+        # derives the activities from that map. Restore it, or every later test
+        # that asks the table sees delve + target_farm claims (found by the
+        # order-dependent test_forces_plenty_on_the_hold_floor, 2026-12-12).
+        import config.app_state as state
+        saved = state.workflows
+        state.workflows = {}
+        self.addCleanup(setattr, state, "workflows", saved)
+
     def test_set_is_live_saved_and_keeps_other_settings(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
