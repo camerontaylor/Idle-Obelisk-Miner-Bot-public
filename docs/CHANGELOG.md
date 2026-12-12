@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
+
+- Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in
+  excess pre-empts Deep Delve / contract holds, like delve_stars and
+  veinmorph. `floors.active_priority`: "contracts" now uses the shared
+  `_vein_excess` latch (BOMB_EXCESS, kept down to excess - range): "stars"
+  while in excess, else "contracts" as before.
+- Tests: test_veinmorph test_contracts_mode_yields_to_veinmorpher_excess
+  (hysteresis; delve_active false in excess, true below); test_autoplay,
+  test_strategy_adapter, test_targets, test_arbiter, test_prestige_safety,
+  test_econ.
+
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
 - Owner ~11:25: "The drone pausing on lower floors probably can't happen when

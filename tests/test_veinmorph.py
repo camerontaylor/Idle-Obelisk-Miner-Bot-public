@@ -218,8 +218,26 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(None), "contracts")    # unread: last choice
 
     def test_other_settings_unchanged(self):
-        self.assertEqual(self.mode(1740, "contracts"), "contracts")
         self.assertEqual(self.mode(10, "stars"), "stars")
+        self.assertEqual(self.mode(1740, "stars"), "stars")
+
+    def test_contracts_mode_yields_to_veinmorpher_excess(self):
+        """Owner 2026-12-12: in "contracts" a Veinmorpher in excess pre-empts
+        Deep Delve (same latch and hysteresis as veinmorph)."""
+        self.assertEqual(self.mode(947, "contracts"), "contracts")
+        self.assertEqual(self.mode(1050, "contracts"), "stars")
+        self.assertEqual(self.mode(960, "contracts"), "stars")     # kept down to excess - range
+        self.assertEqual(self.mode(949, "contracts"), "contracts")
+        from features import workflows
+        for count, delve in ((1740, False), (500, True)):
+            floors._vein_stars = False
+            floors._last_vein = count
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
+                    mock.patch.object(floors, "delve_on", return_value=True), \
+                    mock.patch.object(workflows, "_floor_held", return_value=False):
+                self.assertEqual(workflows._cond_delve_active({}, "delve_active", {})[0], delve)
 
     def test_star_step_and_deep_delve_follow_it(self):
         from features import workflows
