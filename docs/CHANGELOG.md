@@ -162,7 +162,9 @@ actuation is the table's. Deleting it is an open item of the plan.
   14, policy_autofire 55, arbiter 15, policy_journal 4, policy_facts 22,
   legacy_autofire 11, strategy_replay 14, drone_pause 36), full suite 1531
   OK, `node --test tests/*.cjs` 74 pass. Nothing in the real game: the slot
-  check and the fresh-frame rule are unverified on the device.
+  check and the fresh-frame rule are unverified on the device. The
+  star-stream marker test moved to `tests/test_star_stream.py`, where the
+  module lives.
 
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 

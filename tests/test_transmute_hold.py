@@ -563,15 +563,7 @@ class CycleTest(unittest.TestCase):
             env.lock.release()
         self.assertEqual(io.sent, [])
 
-    def test_star_stream_off_mine_marker(self):
-        from features import star_stream
-        with mock.patch.object(star_stream, "_off_mine_ts", 0.0):
-            self.assertFalse(star_stream.off_mine_since(100.0))
-            star_stream._note_off_mine(101.0)
-            self.assertTrue(star_stream.off_mine_since(100.0))
-            self.assertFalse(star_stream.off_mine_since(101.0))
-
-    def test_long_never_reuses(self):
+    def test_long_reads_a_frame_per_step(self):
         with _Env(TRANSMUTE_HOLD="long"):
             io, clock, screens = self._io()
             host = th._Host()
