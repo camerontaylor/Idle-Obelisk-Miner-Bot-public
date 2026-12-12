@@ -46,7 +46,7 @@ class _Env:
                          mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
-                         mock.patch.object(th, "read", side_effect=lambda img: dict(self.view))]
+                         mock.patch.object(th, "read", side_effect=lambda img, bomb="transmuter": dict(self.view))]
         for p in self.patches:
             p.start()
         return self
@@ -502,6 +502,63 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         self.assertIn("transmute hold", trace.get("decision_because", ""))
         self.assertEqual(taps, [])
 
+    def test_a_held_chain_flag_is_consumed_by_the_auto_fire_check(self):
+        """Coordinator 2026-12-12: a Chain the hold paused and could not put
+        back (no lock, rainbow, not verified) is resumed by the next check."""
+        from features import floors
+        floors._chain_held = True
+        with mock.patch.object(floors, "restore_held_chain", return_value=True) as restore, \
+                mock.patch("features.transmute_hold.pressing_recently", return_value=False):
+            self._run(vein=0)
+        self.assertEqual(restore.call_count, 1)
+        floors._chain_held = True
+        with mock.patch.object(floors, "restore_held_chain", return_value=True) as restore, \
+                mock.patch("features.transmute_hold.pressing_recently", return_value=True):
+            self._run(vein=0)
+        self.assertEqual(restore.call_count, 0)              # the hold still presses: its pause stands
+
+    def test_restore_held_chain_selects_resumes_and_selects_back(self):
+        from features import drone_pause, floors
+        floors._chain_held, floors._applied = True, "transmuter"
+        looks = {"chain": "paused"}
+        taps = []
+
+        def tap(x, y, *a):
+            taps.append((x, y))
+            if (x, y) == drone_pause.TOGGLES["chain"]["button"]:
+                looks["chain"] = "running"
+        with mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: looks.get(name)):
+            ok = floors.restore_held_chain(lambda: np.zeros((1600, 900, 3), np.uint8), tap, lambda s: None,
+                                           lambda m: None)
+        self.assertTrue(ok)
+        self.assertFalse(floors._chain_held)
+        self.assertEqual(taps, [floors.CHAIN_SLOT, drone_pause.TOGGLES["chain"]["button"],
+                                floors.AF_BOMBS["transmuter"]])
+
+    def test_the_leave_hook_resumes_a_held_chain_but_never_under_the_owner_pause(self):
+        from features import floors
+        floors._drones_paused, floors._chain_held = False, True
+        with mock.patch.object(state, "automation_paused", True), \
+                mock.patch.object(floors, "restore_held_chain") as restore:
+            self.assertFalse(floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
+        restore.assert_not_called()
+
+    def test_a_workflow_leaving_the_mine_resumes_a_held_chain(self):
+        """The race-free seam for workflow interrupts: the leave-the-mine hook
+        (core.tapper, 1a492fc) runs in the workflow's own tap, before it
+        leaves, and now puts back a held Chain too."""
+        from features import floors
+        floors._drones_paused, floors._chain_held = False, True
+        with mock.patch.object(state, "automation_paused", False), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_found", return_value={"found": True, "cx": 1, "cy": 1}), \
+                mock.patch("core.screen_cache.get_screen",
+                           return_value=(np.zeros((1600, 900, 3), np.uint8), 900, 1600)), \
+                mock.patch.object(floors, "restore_held_chain", return_value=True) as restore:
+            floors._leave_mine_hook(450, 1550)
+        self.assertEqual(restore.call_count, 1)
+
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
         _result, taps, _trace = self._run(force="transmuter")
@@ -597,6 +654,660 @@ class CycleTest(unittest.TestCase):
         self.assertIn("cycle 1.25s avg over 2", logs[-1])
 
 
+PRESS = {"bomb": "plenty", "style": "press"}
+INV_READY = dict(READY, slot="transmuter", fire_mode="slow", floor_auto=False)
+
+
+class _InvEnv(_Env):
+    """An inverted band on floor 2: the Transmuter on auto-fire, the hand
+    bomb pressed. Drones wanted paused and seen paused unless overridden."""
+
+    def __init__(self, view=None, hand=PRESS, floor=2, drones=("paused", True), chain_paused=True, **over):
+        # the gate tests run the interval timing; MarkTimingTest covers "mark"
+        over = {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD_HAND_EVERY_MS": 750,
+                "TRANSMUTE_HOLD_HAND_TIMING": "interval",
+                "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_BOMB": "plenty", **over}
+        super().__init__(view=None, hand=hand, slot="transmuter", **over)
+        self.view = dict(INV_READY, **(view or {}))
+        self.floor = floor
+        self.drones = drones
+        self.chain_paused = chain_paused
+        self.read_bombs = []
+
+    def __enter__(self):
+        super().__enter__()
+        from features import floors
+        extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
+                 mock.patch.object(th, "read", side_effect=self._read),
+                 mock.patch.object(floors, "drones_wanted", return_value=self.drones[0]),
+                 mock.patch.object(floors, "drones_paused", return_value=self.drones[1]),
+                 mock.patch.object(floors, "chain_paused", return_value=self.chain_paused)]
+        for p in extra:
+            p.start()
+        self.patches += extra
+        return self
+
+    def _read(self, img, bomb="transmuter"):
+        self.read_bombs.append(bomb)
+        return dict(self.view)
+
+
+def _fire_inputs(sent):
+    return [e for e in sent if e[0] in ("ptap", "hold") and tuple(e[1:3]) == th.FIRE]
+
+
+class InvertedPressTest(unittest.TestCase):
+    """docs/INVERTED_HOLD.md 6: the inverted hold's press gates."""
+
+    def test_a_press_on_a_verified_frame(self):
+        with _InvEnv() as env:
+            wait, sent, logs, host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertEqual(host.presses, 1)
+        self.assertEqual(env.read_bombs, ["plenty"])          # selection read on Plenty's slot
+        self.assertAlmostEqual(wait, 0.75, delta=0.05)
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
+        self.assertIn("inverted: pressing Plenty", logs[0])
+
+    def test_press_length_and_interval_settings(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1250, TRANSMUTE_HOLD_HAND_PRESS_MS=300):
+            wait, sent, _logs, _host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 300)])
+        self.assertAlmostEqual(wait, 1.25, delta=0.05)
+        self.assertEqual(th.status(), "inverted:plenty@1250:pressing")
+
+    def test_every_press_has_a_fresh_frame(self):
+        """No frame reuse: each press is checked against the frame captured
+        for it (its `since` is that frame's timestamp)."""
+        with _InvEnv():
+            io = _IO()
+            stamps, sinces = [], []
+            clock = {"t": 1000.0}
+
+            def screen():
+                clock["t"] += 0.2
+                stamps.append(clock["t"])
+                return np.zeros((4, 4, 3), np.uint8), clock["t"]
+
+            def ptap(x, y, since, ms):
+                sinces.append(since)
+                return "tapped"
+            io.io.update(screen=screen, ptap=ptap, clock=lambda: clock["t"])
+            host = th._Host()
+            for _ in range(3):
+                th.step(host, io=io.io, log=lambda m: None)
+                clock["t"] += 0.6
+        self.assertEqual(len(stamps), 3)
+        self.assertEqual(sinces, stamps)
+        self.assertEqual(host.presses, 3)
+
+    def test_refused_unless_the_mode_reads_slow(self):
+        for fm in ("unknown", "rapid", "fireall"):
+            # `slow` true as well: the press gate reads the unique mode icon
+            with _InvEnv(view={"fire_mode": fm, "slow": fm != "unknown"}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(_fire_inputs(sent), [], fm)
+            self.assertTrue(any(f"fire mode {fm}" in line for line in logs), (fm, logs))
+
+    def test_refused_with_the_wrong_selection(self):
+        with _InvEnv(view={"selected": False}), mock.patch("features.bomb_select.selected_at",
+                                                           return_value=(False, "")):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_refused_unless_the_transmuter_is_on_auto(self):
+        for view in ({"slot": "plenty"}, {"auto": False, "slot": None}):
+            with _InvEnv(view=view):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [], view)
+            self.assertIn("the decision put transmuter in the slot", logs[-1])
+
+    def test_refused_when_the_hand_bomb_or_the_transmuter_is_empty(self):
+        for counts, msg in (({"plenty": 0, "transmuter": 500}, "Plenty empty"),
+                            ({"plenty": 500, "transmuter": 0}, "Transmuter empty")):
+            with _InvEnv(view={"counts": counts}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [])
+            self.assertIn(msg, logs[-1])
+
+    def test_drone_gate(self):
+        with _InvEnv(drones=("paused", False)):               # re-pause pending
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("re-pause pending", logs[-1])
+        with _InvEnv(drones=(None, False)):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+        with _InvEnv(drones=("running", False)):               # running on purpose (floor >= 55)
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        # coordinator 2026-12-12: those presses are marked in the panel tag
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing:drones-running")
+        with _InvEnv(drones=("paused", True)):
+            _run()
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
+
+    def test_a_hold_hand_on_an_inverted_band_waits(self):
+        with _InvEnv(hand=HAND):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("does not fit the inverted band", logs[-1])
+        with _InvEnv(hand=PRESS, floor=70):                    # the long band on 70
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("does not fit the long band", logs[-1])
+
+    def test_the_veinmorpher_hand(self):
+        hand = {"bomb": "veinmorph", "style": "press"}
+        with _InvEnv(hand=hand, view={"counts": {"veinmorph": 900, "transmuter": 800}}) as env:
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertEqual(env.read_bombs, ["veinmorph"])
+        self.assertEqual(th.status(), "inverted:veinmorph@750:pressing")
+        for fm in ("unknown", "rapid", "fireall"):
+            with _InvEnv(hand=hand, view={"fire_mode": fm}):
+                _wait, sent, _logs, _ = _run()
+            self.assertEqual(_fire_inputs(sent), [], fm)
+        with _InvEnv(hand=hand, view={"selected": False}), mock.patch("features.bomb_select.selected_at",
+                                                                      return_value=(False, "")):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_setup_selects_the_hand_bomb_and_slow(self):
+        for bomb in ("plenty", "veinmorph"):
+            with _InvEnv(hand={"bomb": bomb, "style": "press"},
+                         view={"selected": False, "slow": False, "fire_mode": "fireall"}) as env:
+                io = _IO()
+                orig_tap = io.io["tap"]
+
+                def tap(x, y, name=None):
+                    orig_tap(x, y, name)
+                    if (x, y) == th.MODE_BTN:
+                        env.view.update(slow=True, fire_mode="slow")
+                io.io["tap"] = tap
+                with mock.patch("features.bomb_select.selected_at", side_effect=lambda img, x, y: (
+                        env.view.__setitem__("selected", True) or True, "")):
+                    _wait, sent, logs, host = _run(io=io)
+            self.assertEqual(sent, [("tap", *th.SLOTS[bomb]), ("tap", *th.MODE_BTN)], bomb)
+            self.assertIn(f"setup: {th.NAMES[bomb]} selected, fire mode slow", logs[-1])
+            self.assertEqual(_fire_inputs(sent), [])
+
+    def test_off_master_switch_sends_nothing(self):
+        with _InvEnv(TRANSMUTE_HOLD="off"):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+
+
+class InvertedGuaranteeTest(unittest.TestCase):
+    """CodeRabbit F1 / F3 (PR #11): drones and Chain are paused for the
+    inverted hold only while the worker presses; no press until the Chain is
+    confirmed paused; start-up does not deadlock."""
+
+    def setUp(self):
+        from features import floors
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        th._ready_ts = 0.0
+        held = floors._chain_held
+        self.addCleanup(setattr, floors, "_chain_held", held)
+
+    def test_pressing_recently_window(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
+            self.assertFalse(th.pressing_recently())
+            th._ready_ts = 1000.0
+            self.assertTrue(th.pressing_recently(now=1004.9))      # max(2 x 1.2, 5) s
+            self.assertFalse(th.pressing_recently(now=1005.1))
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=4000):
+            th._ready_ts = 1000.0
+            self.assertTrue(th.pressing_recently(now=1007.9))      # 2 x 4 s
+            self.assertFalse(th.pressing_recently(now=1008.1))
+
+    def test_a_blocked_worker_does_not_refresh_it(self):
+        for env in (_InvEnv(view={"rainbow": True}), _InvEnv(view={"counts": {"plenty": 0, "transmuter": 9}}),
+                    _InvEnv(hand=None), _InvEnv(view={"slot": "plenty"})):
+            with env:
+                _run()
+            self.assertEqual(th._ready_ts, 0.0)
+        with _InvEnv() as env:
+            env.lock.acquire()
+            _run()
+            env.lock.release()
+        self.assertEqual(th._ready_ts, 0.0)
+
+    def test_start_up_marks_ready_before_the_drone_gate(self):
+        """Drones not yet paused: no press, but the worker is ready, so the
+        floor wants them paused (the auto-fire check then pauses them)."""
+        with _InvEnv(drones=("paused", False)):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertTrue(th.pressing_recently())
+
+    def test_steady_state_presses_and_stays_ready(self):
+        with _InvEnv():
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertTrue(th.pressing_recently())
+
+    def test_no_press_until_the_chain_is_confirmed_paused(self):
+        with _InvEnv(chain_paused=False), mock.patch.object(th, "_setup", return_value="Chain toggle unreadable"):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+        self.assertTrue(any("Chain bomb not confirmed paused" in line for line in logs), logs)
+        self.assertTrue(th.pressing_recently())               # ready: the floor wants Chain paused
+
+    def test_setup_pauses_the_chain_then_selects_the_hand_bomb(self):
+        from features import drone_pause, floors
+        looks = iter(["running", "paused"])
+        recorded = []
+        with _InvEnv(chain_paused=False, view={"selected": False}) as env, \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: next(looks)), \
+                mock.patch.object(floors, "chain_wanted", return_value="paused"), \
+                mock.patch.object(floors, "note_chain_look", side_effect=recorded.append):
+            io = _IO()
+            orig_tap = io.io["tap"]
+
+            def tap(x, y, name=None):
+                orig_tap(x, y, name)
+                if (x, y) == th.SLOTS["plenty"]:
+                    env.view["selected"] = True
+            io.io["tap"] = tap
+            _wait, sent, logs, host = _run(io=io)
+        self.assertEqual(sent, [("tap", *th.CHAIN), ("tap", *drone_pause.TOGGLES["chain"]["button"]),
+                                ("tap", *th.SLOTS["plenty"])])
+        self.assertEqual(recorded, ["running", "paused"])
+        self.assertIn("Chain bomb paused", " ".join(logs))
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_setup_leaves_a_chain_wanted_running(self):
+        from features import drone_pause, floors
+        with _InvEnv(chain_paused=False), \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", return_value="running"), \
+                mock.patch.object(floors, "chain_wanted", return_value="running"), \
+                mock.patch.object(floors, "note_chain_look"):
+            _wait, sent, _logs, host = _run()
+        self.assertEqual(sent, [("tap", *th.CHAIN)])
+        self.assertEqual(host.reason, "setup: Chain wanted running here")
+
+
+class LeavePressingWakeTest(unittest.TestCase):
+    """Coordinator 2026-12-12: when the hold stops and cannot put drones /
+    Chain back itself, it queues one urgent floor_manager check (the buff
+    watchers' path), once per edge, with a cooldown."""
+
+    def run_steps(self, plan, host=None, restored=False):
+        """plan: [(now, ready?)]; ready steps pass every gate, the others are
+        blocked by a rainbow frame. Returns the queue_run calls."""
+        calls = []
+        host = host or th._Host()
+        with mock.patch("features.workflows.queue_run",
+                        side_effect=lambda *a, **k: calls.append((a, k)) or True), \
+                mock.patch.object(th, "_restore", return_value=restored) as restore:
+            for now, ready in plan:
+                with _InvEnv(view=None if ready else {"rainbow": True}):
+                    th.step(host, io=_IO().io, log=lambda m: None, now=now)
+        self.restore_calls = restore.call_count
+        return calls, host
+
+    def test_the_edge_wakes_exactly_once(self):
+        calls, host = self.run_steps([(1000, True), (1001, True), (1002, False)])
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual(args, ("floor_manager",))
+        self.assertEqual(kwargs["priority"], "urgent")
+        self.assertEqual((host.wakes, self.restore_calls), (1, 1))
+
+    def test_no_wake_when_the_worker_put_everything_back(self):
+        calls, _ = self.run_steps([(1000, True), (1001, False)], restored=True)
+        self.assertEqual((calls, self.restore_calls), ([], 1))
+
+    def test_staying_blocked_wakes_nothing_more(self):
+        calls, _ = self.run_steps([(1000, True), (1001, False), (1002, False), (1010, False)])
+        self.assertEqual((len(calls), self.restore_calls), (1, 1))
+        calls, _ = self.run_steps([(1000, False), (1001, False)])     # never pressing: nothing
+        self.assertEqual((calls, self.restore_calls), ([], 0))
+
+    def test_a_second_edge_wakes_again_after_the_cooldown(self):
+        calls, host = self.run_steps([(1000, True), (1001, False),            # edge 1: wake
+                                      (1005, True), (1006, False),            # edge 2 in cooldown: none
+                                      (1040, True), (1041, False)])           # edge 3: wake
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(host.wakes, 2)
+        self.assertEqual(self.restore_calls, 3)                               # a restore on every edge
+
+    def test_hold_variants_never_wake(self):
+        calls = []
+        with mock.patch("features.workflows.queue_run", side_effect=lambda *a, **k: calls.append(a)):
+            host = th._Host()
+            with _Env():
+                th.step(host, io=_IO().io, log=lambda m: None, now=1000)
+            with _Env(view={"rainbow": True}):
+                th.step(host, io=_IO().io, log=lambda m: None, now=1001)
+        self.assertEqual(calls, [])
+
+
+class RestoreOnStopTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11): when the hold stops, drones and a
+    Chain it paused go back to running, verified, before anything else gets
+    the action lock where the worker can; otherwise flags for the next
+    auto-fire check and the leave-the-mine hook."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held", "_chain_look", "_applied"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        floors._drones_paused, floors._chain_held, floors._applied = True, True, "transmuter"
+
+    def stop(self, blocked_view=None, paused=False, lock_busy=False, rainbow=0.0, chain_after="running"):
+        """One pressing step, then one blocked step; returns (taps, host).
+        Each toggle reads paused until its own tap, then running (the Chain:
+        `chain_after`)."""
+        from features import drone_pause
+        looks = {"right": "paused", "chain": "paused"}
+        host = th._Host()
+        io = _IO()
+        orig_tap = io.io["tap"]
+
+        def tap(x, y, name=None):
+            orig_tap(x, y, name)
+            if (x, y) == drone_pause.TOGGLES["right"]["button"]:
+                looks["right"] = "running"
+            if (x, y) == drone_pause.TOGGLES["chain"]["button"]:
+                looks["chain"] = chain_after
+        io.io["tap"] = tap
+        with mock.patch("features.workflows.queue_run", return_value=True) as queue, \
+                mock.patch.object(self.floors, "on_mine", return_value=True), \
+                mock.patch.object(self.floors, "_found", return_value={"found": True, "cx": 1, "cy": 1}), \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: looks.get(name)):
+            with _InvEnv():
+                th.step(host, io=io.io, log=lambda m: None, now=1000)
+            io.sent.clear()
+            with _InvEnv(view=blocked_view) as env, \
+                    mock.patch("features.catcher.rainbow_lasting", return_value=rainbow), \
+                    mock.patch.object(state, "automation_paused", paused):
+                if lock_busy:
+                    env.lock.acquire()
+                th.step(host, io=io.io, log=lambda m: None, now=1001)
+                if lock_busy:
+                    env.lock.release()
+            self.queued = queue.call_count
+        return [e for e in io.sent if e[0] == "tap"], host
+
+    def test_a_workflow_interrupt_restores_drones_and_chain(self):
+        """A workflow waiting for the lock stops the hold; the worker takes
+        the lock first and puts both back, then selects the slot's bomb."""
+        from features import drone_pause
+        taps, host = self.stop(blocked_view={"slot": "plenty"})      # any blocked step
+        self.assertEqual(taps, [("tap", *drone_pause.TOGGLES["right"]["button"]),
+                                ("tap", *self.floors.CHAIN_SLOT),
+                                ("tap", *drone_pause.TOGGLES["chain"]["button"]),
+                                ("tap", *self.floors.AF_BOMBS["transmuter"])])
+        self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
+        self.assertEqual((host.restores, self.queued), (1, 0))
+        self.assertFalse(th.pressing_recently())
+
+    def test_owner_pause_restores_as_the_last_action(self):
+        """"Pause after current": the restore finishes the worker's action."""
+        taps, host = self.stop(paused=True)
+        self.assertEqual(len(taps), 4)
+        self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
+
+    def test_a_rainbow_leaves_it_to_the_auto_fire_check(self):
+        taps, host = self.stop(blocked_view={"rainbow": True}, rainbow=3.0)
+        self.assertEqual(taps, [])
+        self.assertTrue(self.floors._chain_held)                       # the flag stays
+        self.assertEqual(self.queued, 1)                               # and the check is woken
+
+    def test_a_busy_lock_leaves_it_to_the_auto_fire_check(self):
+        taps, host = self.stop(lock_busy=True)                  # the lock holder stops the hold
+        self.assertEqual(taps, [])
+        self.assertTrue(self.floors._chain_held and self.floors._drones_paused)
+        self.assertEqual(self.queued, 1)
+
+    def test_an_unverified_chain_keeps_the_flag(self):
+        taps, host = self.stop(blocked_view={"slot": "plenty"}, chain_after="paused")   # Chain stays paused
+        self.assertTrue(self.floors._chain_held)
+        self.assertFalse(self.floors._drones_paused)
+        self.assertEqual(self.queued, 1)
+
+
+class MarkTimingTest(unittest.TestCase):
+    """TRANSMUTE_HOLD_HAND_TIMING mark (coordinator 2026-12-12): press as soon
+    as the press frame shows the set Transmuter-marked, else after
+    TRANSMUTE_HOLD_HAND_EVERY_MS since the last press (fallback)."""
+
+    MARKED = None
+
+    @classmethod
+    def frame(cls, name):
+        from features import transmute_marks as tm
+        img = np.zeros((1600, 900, 3), np.uint8)
+        x1, y1, x2, y2 = tm.ROI
+        img[y1:y2, x1:x2] = cv2.imread(str(Path(__file__).parent / "data" / "mark_detector" / f"{name}.png"))
+        return img
+
+    def io(self, frames):
+        """screen() returns the next named frame; the clock advances 0.2 s per capture."""
+        io = _IO()
+        clock = {"t": 1000.0}
+        shots = []
+
+        def screen():
+            clock["t"] += 0.2
+            shots.append(clock["t"])
+            return self.frame(frames[min(len(shots) - 1, len(frames) - 1)]), clock["t"]
+        io.io.update(screen=screen, clock=lambda: clock["t"])
+        sinces = []
+        orig = io._ptap
+
+        def ptap(x, y, since, ms):
+            sinces.append(since)
+            return orig(x, y, since, ms)
+        io.io["ptap"] = ptap
+        return io, clock, shots, sinces
+
+    def env(self, **over):
+        return _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="mark", TRANSMUTE_HOLD_HAND_EVERY_MS=1200, **over)
+
+    def test_presses_on_a_marked_frame_only(self):
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked", "fresh_unmarked", "marked_once"])
+            host = th._Host()
+            waits = [th.step(host, io=io.io, log=lambda m: None) for _ in range(3)]
+        self.assertEqual(_fire_inputs(io.sent), [("ptap", *th.FIRE, 100)])
+        self.assertEqual(sinces, [shots[2]])                 # the marked frame itself, no reuse
+        self.assertEqual((host.presses, host.presses_mark, host.presses_fallback), (1, 1, 0))
+        self.assertEqual(host.last_press_kind, "mark")
+        self.assertTrue(all(w <= th.MARK_POLL_S for w in waits))
+        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+
+    def test_fallback_after_the_timeout_without_a_mark(self):
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked"])
+            host = th._Host()
+            th.step(host, io=io.io, log=lambda m: None)       # pressing starts: the clock starts
+            for _ in range(4):                                # 0.8 s more: not yet due
+                th.step(host, io=io.io, log=lambda m: None)
+            self.assertEqual(host.presses, 0)
+            clock["t"] += 0.5                                 # past 1.2 s since the start
+            th.step(host, io=io.io, log=lambda m: None)
+        self.assertEqual((host.presses, host.presses_mark, host.presses_fallback), (1, 0, 1))
+        self.assertEqual(host.last_press_kind, "fallback")
+        self.assertEqual(sinces, [shots[-1]])
+
+    def test_an_all_unmarked_stream_presses_only_on_the_fallback_cadence(self):
+        """Outside the Stone calibration (e.g. Jungle) the detector may see
+        no mark at all: presses then come only every HAND_EVERY_MS."""
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked"])
+            host = th._Host()
+            for _ in range(30):                               # 30 captures of 0.2 s = 6 s
+                th.step(host, io=io.io, log=lambda m: None)
+        presses = [shots.index(s) for s in sinces]
+        gaps = [round((b - a) * 0.2, 6) for a, b in zip(presses, presses[1:])]
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, len(sinces)))
+        self.assertEqual(len(sinces), 4)                      # at 1.2, 2.4, 3.6, 4.8 s
+        self.assertTrue(all(g >= 1.2 for g in gaps), gaps)
+
+    def test_a_stone_floor_uses_mark_timing(self):
+        with self.env():
+            self.assertEqual(th.effective_timing(2), "mark")
+            self.assertEqual(th.effective_timing(8), "mark")
+            io, clock, shots, sinces = self.io(["marked_once"])
+            th.step(th._Host(), io=io.io, log=lambda m: None)
+        self.assertEqual(len(sinces), 1)                      # pressed on the mark at once
+        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+
+    def test_an_uncalibrated_zone_uses_interval_timing(self):
+        """Floor 66 (Jungle): the detector answers "unknown", the worker
+        presses on the HAND_EVERY_MS gap, marked frame or not, and says so."""
+        with self.env(TRANSMUTE_HOLD_BANDS="1:inverted", floor=66):
+            self.assertEqual(th.effective_timing(66), "interval(uncalibrated)")
+            io, clock, shots, sinces = self.io(["marked_once"])
+            host = th._Host()
+            wait = th.step(host, io=io.io, log=lambda m: None)
+        self.assertEqual(len(sinces), 1)                      # interval: the first step presses
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, 0))
+        self.assertEqual(host.last_press_kind, "interval")
+        self.assertAlmostEqual(wait, 1.0, delta=0.05)          # 1.2 s gap from the step start, 0.2 s capture inside it
+        self.assertEqual(th.status(), "inverted:plenty@interval(uncalibrated):pressing")
+
+    def test_an_unknown_floor_is_uncalibrated(self):
+        with self.env():
+            self.assertEqual(th.effective_timing(None), "interval(uncalibrated)")
+        with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval"):
+            self.assertEqual(th.effective_timing(None), "interval")
+
+    def test_the_gates_still_apply_on_a_marked_frame(self):
+        for view in ({"fire_mode": "fireall"}, {"fire_mode": "rapid"}, {"fire_mode": "unknown"},
+                     {"selected": False}, {"slot": "plenty"}):
+            with self.env(view=view), mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+                io, clock, shots, sinces = self.io(["marked_once"])
+                th.step(th._Host(), io=io.io, log=lambda m: None)
+            self.assertEqual(_fire_inputs(io.sent), [], view)
+        with self.env(drones=("paused", False)):
+            io, clock, shots, sinces = self.io(["marked_once"])
+            th.step(th._Host(), io=io.io, log=lambda m: None)
+        self.assertEqual(_fire_inputs(io.sent), [])
+
+    def test_summary_counts_mark_and_fallback_presses(self):
+        host, logs = th._Host(), []
+        host.presses, host.presses_mark, host.presses_fallback = 5, 4, 1
+        with self.env():
+            th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("5 hand press(es) (4 on mark, 1 fallback)", logs[-1])
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, 0))
+
+    def test_interval_tag(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval", TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
+            _run()
+        self.assertEqual(th.status(), "inverted:plenty@1200:pressing")
+
+
+class LongHoldStopTest(unittest.TestCase):
+    """Review PR #11 (tap safety): the long hold's stop predicate re-reads the
+    floor, its band and the decision on every poll, so a band flip or a new
+    hand lifts Fire at once instead of after TRANSMUTE_HOLD_MAX_S."""
+
+    def hold_polling(self, flip, polls=10):
+        """A hold that polls stop() like core.tapper.hold_until; `flip(n)`
+        changes the world before poll n. Returns the poll that lifted."""
+        io = _IO()
+        lifted_at = {}
+
+        def hold(x, y, since, stop, max_s):
+            for n in range(polls):
+                flip(n)
+                if stop():
+                    lifted_at["n"] = n
+                    return "held", n * 0.05, "stop"
+            return "held", polls * 0.05, "max"
+        io.io["hold"] = hold
+        return io, lifted_at
+
+    def test_steady_state_keeps_holding(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            self.assertFalse(th._long_hold_stop())
+            io, lifted = self.hold_polling(lambda n: None)
+            _run(io=io)
+        self.assertEqual(lifted, {})
+
+    def test_the_band_flipping_to_inverted_lifts_at_once(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            flips = mock.patch.object(s, "TRANSMUTE_HOLD_BANDS", "1:inverted", create=True)
+
+            def flip(n):
+                if n == 3:
+                    flips.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                flips.stop()
+        self.assertEqual(lifted, {"n": 3})
+
+    def test_a_floor_move_into_the_inverted_band_lifts(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            moves = mock.patch("features.detect_floor.known_floor", return_value=2)
+
+            def flip(n):
+                if n == 2:
+                    moves.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                moves.stop()
+        self.assertEqual(lifted, {"n": 2})
+
+    def test_an_unknown_floor_or_the_master_off_lifts(self):
+        with _Env(), mock.patch("features.detect_floor.known_floor", return_value=None):
+            self.assertTrue(th._long_hold_stop())
+        with _Env(TRANSMUTE_HOLD="off"):
+            self.assertTrue(th._long_hold_stop())
+
+    def test_the_decision_hand_changing_lifts(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            hands = mock.patch.object(th, "_hand", return_value=PRESS)
+
+            def flip(n):
+                if n == 4:
+                    hands.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                hands.stop()
+        self.assertEqual(lifted, {"n": 4})
+        for hand, slot in ((None, "plenty"), (HAND, "transmuter"), (HAND, None)):
+            with _Env(hand=hand, slot=slot):
+                self.assertTrue(th._long_hold_stop(), (hand, slot))
+
+    def test_busy_still_lifts(self):
+        with _Env() as env:
+            env.lock.acquire()
+            self.assertTrue(th._long_hold_stop())
+            env.lock.release()
+
+
+class FireModeReadTest(unittest.TestCase):
+    """The fire-mode icon on live frames (2026-12-11 saturn, metrics fixture)."""
+
+    def test_modes(self):
+        fireall = cv2.imread(str(DATA / "transmuter_selected_fireall.png"))
+        self.assertEqual(th.read(fireall)["fire_mode"], "fireall")
+        v = th.read(fireall, "plenty")
+        self.assertFalse(v["selected"])                    # the Transmuter has the gold frame
+        slow = cv2.imread(str(Path(__file__).parent / "data" / "metrics" / "bomb_panel_fire_slow.png"))
+        gray = cv2.cvtColor(slow, cv2.COLOR_BGR2GRAY)
+        self.assertEqual(th.fire_mode(gray), "slow")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -619,3 +1330,214 @@ class HoldFloorGateTest(unittest.TestCase):
             self.assertTrue(floors.transmute_hold_here(None))
         with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "off", create=True):
             self.assertFalse(floors.transmute_hold_here(65))
+
+
+class ActionLockHookTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11, owner: "unpause prior to another
+    workflow getting the lock"): config.app_state.ActionLock runs an
+    acquire-side hook; floors._acquire_hook stops the hold and puts back
+    drones and the held Chain before the acquiring thread's own body."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+
+    def lock(self, hook=None):
+        lock = state.ActionLock()
+        lock.set_acquire_hook(hook if hook is not None else self.floors._acquire_hook)
+        return lock
+
+    def test_same_api_as_a_lock(self):
+        lock = self.lock(hook=lambda: None)
+        self.assertTrue(lock.acquire())
+        self.assertTrue(lock.locked())
+        self.assertFalse(lock.acquire(blocking=False))
+        self.assertFalse(lock.acquire(timeout=0.01))
+        lock.release()
+        with lock:
+            self.assertTrue(lock.locked())
+        self.assertFalse(lock.locked())
+        self.assertIsInstance(state.ingame_action_lock, state.ActionLock)
+
+    def test_hook_after_success_only_never_raises_never_nested(self):
+        calls = []
+        inner = self.lock(hook=lambda: calls.append("inner"))
+
+        def hook():
+            calls.append("outer")
+            inner.acquire()               # a take inside the hook: no nested hook
+            inner.release()
+            raise RuntimeError("boom")    # swallowed
+        lock = self.lock(hook=hook)
+        self.assertTrue(lock.acquire())
+        self.assertFalse(lock.acquire(blocking=False))
+        lock.release()
+        self.assertEqual(calls, ["outer"])
+        with state.action_lock_hook_suppressed():
+            lock.acquire()
+        lock.release()
+        self.assertEqual(calls, ["outer"])
+        lock.acquire()                    # suppression ended
+        lock.release()
+        self.assertEqual(calls, ["outer", "outer"])
+
+    def test_nothing_held_costs_no_capture(self):
+        self.floors._chain_held = False
+        th._ready_ts = 0.0
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch("core.screen_cache.get_screen") as grab:
+            lock = self.lock()
+            with lock:
+                pass
+        restore.assert_not_called()
+        grab.assert_not_called()
+
+    def test_a_workflow_taking_the_lock_mid_press_restores_first(self):
+        events = []
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        th._mark_ready()                                   # the hold is pressing
+
+        def restore(*a, **k):
+            events.append(("restore", k.get("drones")))
+            self.floors._drones_paused = self.floors._chain_held = False
+        with mock.patch.object(self.floors, "resume_drones_for_leaving", side_effect=restore), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            lock = self.lock()
+            with state.acquiring_for("craft_and_buy"), lock:
+                events.append("first tap")
+        self.assertEqual(events, [("restore", True), "first tap"])
+        self.assertFalse(th.pressing_recently())             # the worker was stopped
+
+    def test_a_held_chain_alone_restores_only_the_chain(self):
+        self.floors._drones_paused, self.floors._chain_held = True, True   # drones: the normal rule's
+        th._ready_ts = 0.0
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            with self.lock():
+                pass
+        self.assertEqual(restore.call_args.kwargs.get("drones"), False)
+
+    def test_the_auto_fire_check_does_not_stop_the_hold(self):
+        th._mark_ready()
+        self.floors._chain_held = True
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore:
+            lock = self.lock()
+            with state.acquiring_for("floor_manager"), lock:
+                pass
+        restore.assert_not_called()
+        self.assertTrue(th.pressing_recently())
+
+    def test_owner_pause_and_rainbow_stop_without_taps(self):
+        for paused, rainbow in ((True, 0.0), (False, 3.0)):
+            th._mark_ready()
+            self.floors._chain_held = True
+            with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                    mock.patch.object(state, "automation_paused", paused), \
+                    mock.patch("features.catcher.rainbow_lasting", return_value=rainbow):
+                with self.lock():
+                    pass
+            restore.assert_not_called()
+            self.assertFalse(th.pressing_recently(), (paused, rainbow))
+            self.assertTrue(self.floors._chain_held)          # flagged for manage_autofire
+
+    def test_the_workers_own_lock_takes_do_not_run_the_hook(self):
+        hook = mock.Mock()
+        lock = self.lock(hook=hook)
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        with mock.patch.object(state, "ingame_action_lock", lock), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0), \
+                mock.patch.object(self.floors, "resume_drones_for_leaving"), \
+                mock.patch.object(th, "busy", return_value=""):
+            th._restore(th._Host(), _IO().io, lambda m: None)
+            th._setup(None, lambda: None, lambda *a: None, lambda s: None, lambda m: None,
+                      hand={"bomb": "plenty", "style": "press"})
+        hook.assert_not_called()
+        self.assertFalse(lock.locked())
+
+    def test_the_worker_stays_ready_while_the_auto_fire_check_holds_the_lock(self):
+        with _InvEnv() as env:
+            host = th._Host()
+            th.step(host, io=_IO().io, log=lambda m: None, now=1000)
+            env.lock.acquire()
+            with mock.patch.object(state, "workflows_running", "floor_manager"), \
+                    mock.patch.object(th, "_restore") as restore:
+                th.step(host, io=_IO().io, log=lambda m: None, now=1001)
+            env.lock.release()
+        restore.assert_not_called()
+        self.assertTrue(th.pressing_recently())
+
+
+class FloorMoveRestoreTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11): floor_manager is exempt from the
+    acquire hook, so its floor moves restore first: every bot floor move
+    opens Floor Select through floors._open_panel (PANEL_BUTTON (840,660) is
+    not a leave-the-mine tap box). A game-side floor Auto step cannot happen:
+    a press needs floor Auto off on its frame."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+
+    def test_panel_button_is_not_a_leave_the_mine_tap(self):
+        self.assertFalse(tapper.leaves_mine(*self.floors.PANEL_BUTTON))
+
+    def test_floor_manager_move_restores_before_the_panel_tap(self):
+        events = []
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        th._mark_ready()
+
+        def restore(*a, **k):
+            events.append(("restore", k.get("why"), k.get("drones")))
+            self.floors._drones_paused = self.floors._chain_held = False
+        lock = state.ActionLock()
+        lock.set_acquire_hook(self.floors._acquire_hook)
+        with mock.patch.object(self.floors, "resume_drones_for_leaving", side_effect=restore), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            with state.acquiring_for("floor_manager"), lock:      # exempt: nothing yet
+                self.assertEqual(events, [])
+                self.floors._open_panel(lambda: None, lambda x, y: events.append(("tap", x, y)),
+                                        lambda s: None)
+        self.assertEqual(events, [("restore", "opening Floor Select", True), ("tap", *self.floors.PANEL_BUTTON)])
+        self.assertFalse(th.pressing_recently())
+
+    def test_nothing_held_opens_the_panel_without_a_capture(self):
+        self.floors._chain_held = False
+        th._ready_ts = 0.0
+        taps = []
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore:
+            self.floors._open_panel(lambda: None, lambda x, y: taps.append((x, y)), lambda s: None)
+        restore.assert_not_called()
+        self.assertEqual(taps, [self.floors.PANEL_BUTTON])
+
+    def test_a_press_needs_floor_auto_off(self):
+        for floor_auto, msg in ((True, "floor Auto on"), (None, "floor Auto not recognised")):
+            with _InvEnv(view={"floor_auto": floor_auto}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [], floor_auto)
+            self.assertIn(msg, logs[-1])
+        with _InvEnv(view={"floor_auto": False}):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+
+    def test_the_long_hold_does_not_read_floor_auto(self):
+        with _Env(view={"floor_auto": None}):
+            _wait, sent, _logs, _ = _run()
+        self.assertTrue(sent)
+
+
+class FloorAutoReadTest(unittest.TestCase):
+    def test_floor_auto_on_live_frames(self):
+        self.assertIs(th.read(cv2.imread(str(DATA / "transmuter_selected_fireall.png")))["floor_auto"], False)
+        self.assertIs(th.read(cv2.imread(str(DATA / "plenty_auto_chain_selected.png")))["floor_auto"], True)

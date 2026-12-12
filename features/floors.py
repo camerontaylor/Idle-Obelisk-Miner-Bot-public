@@ -1003,22 +1003,25 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
-def drones_wanted(floor, exact, applied=None):
+def drones_wanted(floor, exact, applied=None, forced=None):
     """The right drone toggle's wanted look (owner 2026-12-12, settings
     DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
     Grainbow is off (drones interfere with the auto bomber, and bombs clear
     those floors alone), "running" from it or with Grainbow on; None (leave
     it) on a guessed floor. With the setting 0 the toggle keeps its old
-    rule: always running."""
+    rule: always running. `forced`: the prestige workflow's forced bomb on
+    this check; the inverted hold's exception does not apply then."""
     try:
         below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
     except (TypeError, ValueError):
         below = 0
     if below <= 0 or "rainbow" in policy.current().activities:
         return "running"
-    if applied == "transmuter":
+    if applied == "transmuter" and not inverted_hold_here(floor if exact else None, forced):
         # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
         # on auto-fire and no hand-fired clear, paused drones would clear nothing.
+        # Not on an inverted-hold floor: there the hand-pressed Plenty clears and
+        # the drones stay paused (docs/INVERTED_HOLD.md section 6).
         return "running"
     if not exact or floor is None:
         return None
@@ -1048,7 +1051,8 @@ def _note_drones(img):
         _drones_paused = look == "paused"
 
 
-def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine",
+                              owner_pause_ok=False, drones=True):
     """Owner 2026-12-12: "We must turn on drones when any workflow needs to
     move away from the mine screen. Otherwise it does nothing but waste
     transmute while away." Runs before a tap that leaves the mine
@@ -1056,9 +1060,24 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep)
     DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
     needed, switches the right toggle to running (verified), and closes the
     panel again if it opened it. Never while the owner's pause is on.
-    drones_wanted takes over again on the next auto-fire check on the mine."""
+    drones_wanted takes over again on the next auto-fire check on the mine.
+
+    Coordinator 2026-12-12 (PR #11): also puts back a Chain bomb the inverted
+    hold paused (`_chain_held`; `restore_held_chain`), so a paused Chain never
+    outlives the hold. The inverted worker calls this too when it stops on
+    the mine (features/transmute_hold.py `_restore`; `why` names the cause in
+    the log); `owner_pause_ok` is that call on the owner's "Pause after
+    current" edge, where the restore is the worker finishing its current
+    action (coordinator 2026-12-12). `drones` False: only the held Chain (the
+    lock-acquire hook when the hold is not pressing; paused drones then
+    belong to the normal DRONE_PAUSE_BELOW_FLOOR rule). Returns True when it
+    switched what it had to and verified it (False also when there was
+    nothing to do)."""
     global _drones_paused
-    if not _drones_paused or getattr(state, "automation_paused", False):
+    drones = drones and _drones_paused
+    if not (drones or _chain_held):
+        return False
+    if getattr(state, "automation_paused", False) and not owner_pause_ok:
         return False
     log = log or bot_log
     if screen is None:
@@ -1089,12 +1108,16 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep)
             log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
             return False
         opened = True
-    look = drone_pause.right_state(img)
-    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
-        "right", screen, tap, sleep, img, log, want="running"))
-    if ok:
-        _drones_paused = False
-        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    ok = True
+    if drones:
+        look = drone_pause.right_state(img)
+        ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+            "right", screen, tap, sleep, img, log, want="running"))
+        if ok:
+            _drones_paused = False
+            log(f"[FLOORS] {why} -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if _chain_held:
+        ok = restore_held_chain(screen, tap, sleep, log, why) and ok
     if opened:
         img = screen()
         if img is not None:
@@ -1105,6 +1128,57 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep)
     return ok
 
 
+# Workflows that make the hold's drone / Chain decision themselves: the
+# auto-fire check (manage_autofire) reads the worker's readiness and pauses the
+# drones for it. Stopping the hold whenever they take the lock would undo the
+# pause on every check and the hold could never press.
+HOLD_DECIDERS = ("floor_manager",)
+
+
+def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
+    """Stop the inverted hold and put back what it paused, before something
+    else acts on the game: drones (only while it was pressing; otherwise
+    paused drones are the normal rule's) and a Chain it paused, verified,
+    selecting back the slot's bomb. Nothing held: one flag check, no
+    capture. Owner pause or a rainbow: the hold is stopped, no taps (the
+    flags stay for manage_autofire). Never raises. Returns True when it put
+    everything back."""
+    pressing = _hand_pressing()
+    if not (pressing or _chain_held):
+        return False
+    try:
+        from features import transmute_hold
+        if pressing:
+            transmute_hold.stop_pressing()
+        if getattr(state, "automation_paused", False):
+            return False
+        try:
+            from features import catcher
+            if catcher.rainbow_lasting() > 0:
+                return False
+        except Exception:
+            pass
+        return bool(resume_drones_for_leaving(screen=screen, tap=tap, sleep=sleep, why=why, drones=pressing))
+    except Exception as exc:
+        bot_log(f"[FLOORS] restore for the hold ({why}) failed: {type(exc).__name__}: {exc}", "FULL")
+        return False
+
+
+def _acquire_hook():
+    """state.ingame_action_lock acquire hook (config.app_state.ActionLock;
+    coordinator 2026-12-12, PR #11: "unpause prior to another workflow getting
+    the lock"). Runs in the thread that just took the lock, before its own
+    body: `restore_for_hold`. The hold's own drone / Chain decider
+    (HOLD_DECIDERS, floor_manager) is exempt; its floor moves go through
+    `_open_panel`, which restores first. Never raises (ActionLock swallows
+    it too)."""
+    if not (_chain_held or _hand_pressing()):
+        return
+    if state.acquiring_slug() in HOLD_DECIDERS:
+        return       # the hold's own drone / Chain decision (see HOLD_DECIDERS)
+    restore_for_hold("another feature took the action lock")
+
+
 def _leave_mine_hook(_x, _y):
     resume_drones_for_leaving()
 
@@ -1113,6 +1187,11 @@ try:
     from core import tapper as _tapper
     _tapper.set_leave_mine_hook(_leave_mine_hook)
 except Exception:
+    pass
+
+try:
+    state.ingame_action_lock.set_acquire_hook(_acquire_hook)
+except Exception:          # a plain Lock (tests) has no hook
     pass
 
 
@@ -1131,6 +1210,28 @@ def chain_floor():
     """settings CHAIN_RUN_FLOOR (owner 2026-12-11: Chain from floor 55 down);
     0 = BOMB_DESTRUCT_FLOOR, as before."""
     return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
+
+
+def chain_wanted(floor, exact, hunting, forced=None):
+    """The Chain bomb toggle's wanted state: "running" | "paused" | None
+    (leave it). Running deep (from CHAIN_RUN_FLOOR) or while Grainbow hunts
+    (owner: the pause stops it too), paused otherwise on a read floor; the
+    no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
+    On an inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
+    2026-12-12: the Chain bomb clears rock sets on its own, so the
+    hand-pressed bomb, Plenty or the Veinmorpher, would no longer be the only
+    clear). Precedence (coordinator 2026-12-12): Grainbow hunting beats the
+    inverted pause, the inverted pause beats the challenge (its preset is
+    deferred), and while the prestige's forced bomb decides (`forced`) the
+    inverted pause does not apply, so something always clears.
+    `floor` is the read floor or None, `exact` the detector's floor."""
+    deep = (floor >= chain_floor() if floor is not None else None) if exact else None
+    chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
+    if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
+        chain = "running"
+    if hunting is False and exact and floor is not None and inverted_hold_here(floor, forced):
+        chain = "paused"
+    return chain
 
 
 def pick_destruct():
@@ -1180,28 +1281,157 @@ def mine_holds_on():
     return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
 
 
+def _hold_cfg():
+    """The settings the hold's band resolver reads (the beliefs cfg keys)."""
+    return {"transmute_hold": str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower(),
+            "transmute_hold_bands": str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or ""),
+            "transmute_hold_min_floor": getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0}
+
+
 def transmute_hold_on():
-    """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py)."""
-    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
+    """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py): the
+    master switch of every band."""
+    from features.policy import hold_bands
+    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in hold_bands.MODES
+
+
+def transmute_hold_mode(exact):
+    """The hold mode on this floor: off | long | pulse | alternate | inverted
+    (features/policy/hold_bands.py, the resolver the bomb table uses too).
+    `exact` is the read floor or None. TRANSMUTE_HOLD_BANDS picks the mode
+    per floor; with no bands TRANSMUTE_HOLD applies from
+    TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long")."""
+    from features.policy import hold_bands
+    return hold_bands.hold_mode_for(exact, exact is not None, _hold_cfg())
 
 
 def transmute_hold_here(exact):
-    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
-    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
-    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
-    the resource bomb, the Transmuter included (owner: "When the auto click
-    strategy is not in play it should get treated as it used to, not
-    wasted"; until then the swap ran on every floor while the worker held the
-    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
-    if not transmute_hold_on():
-        return False
-    try:
-        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
-    except (TypeError, ValueError):
-        lowest = 0
-    if lowest <= 0:
+    """The hold's slot swap applies on this floor: the floor's band names a
+    mode (owner 2026-12-12, TRANSMUTE_HOLD_MIN_FLOOR 60 == band "60:long").
+    Below it, or on a guessed floor, the normal rule picks the resource bomb,
+    the Transmuter included (owner: "When the auto click strategy is not in
+    play it should get treated as it used to, not wasted"; until then the swap
+    ran on every floor while the worker held the Transmuter only from 60, so
+    below 60 the Transmuter was never fired)."""
+    return transmute_hold_mode(exact) != "off"
+
+
+_chain_look = None      # the Chain toggle as last seen: "paused" | "running" | None (never seen)
+_chain_look_ts = 0.0
+_chain_held = False     # the inverted hold paused a running Chain itself (put back when it stops)
+CHAIN_SLOT = (232, 1231)   # the Chain bomb slot (docs/AUTOPLAY.md bomb panel)
+
+
+def note_chain_held(held):
+    """The inverted hold paused a running Chain (True) / it is back (False)."""
+    global _chain_held
+    _chain_held = bool(held)
+
+
+def chain_held():
+    return bool(_chain_held)
+
+
+def restore_held_chain(screen, tap, sleep, log=None, why="the inverted hold stopped"):
+    """Put a Chain the inverted hold paused back to running, verified. Its
+    toggle shows only with the Chain bomb selected: select it (232,1231),
+    read the toggle, switch it to running, check it on a fresh frame. The
+    selection is left on the Chain (the bomb rotation and the hold's setup
+    select what they need). Bomb panel open and the action lock (or the
+    leave hook's tap context) are the caller's. True when nothing is held."""
+    global _chain_held
+    if not _chain_held:
         return True
-    return exact is not None and int(exact) >= lowest
+    log = log or bot_log
+    from features import bomb_select, drone_pause
+    tap(*CHAIN_SLOT)
+    sleep(0.5)
+    img = screen()
+    if img is None or not bomb_select.selected_at(img, *CHAIN_SLOT)[0]:
+        log(f"[FLOORS] {why}: Chain bomb not selected -> Chain left paused (retry)")
+        return False
+    look = drone_pause.toggle_state("chain", img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "chain", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        note_chain_look("running")
+        _chain_held = False
+        log(f"[FLOORS] {why} -> Chain bomb running again")
+    else:
+        log(f"[FLOORS] {why}: Chain bomb running not verified (toggle {look}) -> the next auto-fire "
+            f"check retries")
+    if _applied in AF_BOMBS:
+        # select back the bomb the auto-fire slot holds (coordinator 2026-12-12)
+        tap(*AF_BOMBS[_applied])
+        sleep(0.4)
+    return ok
+
+
+def note_chain_look(look):
+    """Record the Chain toggle's look ("paused" / "running"; anything else is
+    ignored). The toggle shows only while the Chain bomb is selected, so it is
+    recorded wherever a frame shows it: this module's auto-fire check and the
+    inverted hold's setup (features/transmute_hold.py)."""
+    global _chain_look, _chain_look_ts
+    if look in ("paused", "running"):
+        _chain_look, _chain_look_ts = look, time.time()
+
+
+def _note_chain(img):
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        note_chain_look(drone_pause.toggle_state("chain", img))
+    except Exception:
+        return
+
+
+def chain_paused():
+    """True when the Chain toggle was last seen paused (never seen: False).
+    The inverted hold presses only then (CodeRabbit F3, PR #11)."""
+    return _chain_look == "paused"
+
+
+def _hand_pressing():
+    """The inverted hold's worker is pressing or ready to press right now
+    (features/transmute_hold.pressing_recently)."""
+    try:
+        from features import transmute_hold
+        return bool(transmute_hold.pressing_recently())
+    except Exception:
+        return False
+
+
+def inverted_hold_here(exact, forced=None):
+    """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
+    band is `inverted`, the Transmuter has charges and so does a bomb
+    TRANSMUTE_HOLD_HAND_BOMB may press (Plenty, the Veinmorpher, either for
+    auto; as last read). The hand-pressed bomb is then meant to be the only
+    clear, whichever it is, so drones and the Chain bomb stay paused. Not
+    while the prestige's forced bomb decides (`forced`, this check's input):
+    the table names no hand then, so the normal drone and Chain rules keep
+    something clearing.
+
+    CodeRabbit F1 (PR #11): and only while the worker is pressing, or ready
+    to press and waiting only for this pause (`_hand_pressing`, refreshed on
+    every worker step that passes its frame gates). A blocked worker (owner
+    pause, rainbow, stale decision, no charges, ...) stops refreshing it, so
+    the next auto-fire check sees the normal rules (drones back on under the
+    no-damage Transmuter) and something clears. Start-up has no deadlock:
+    the worker marks itself ready before its drone/Chain gate, which makes
+    this answer true, the auto-fire check then pauses the drones, and the
+    worker presses on its next step."""
+    if forced or exact is None or transmute_hold_mode(exact) != "inverted":
+        return False
+    if not _last_early.get("transmuter"):
+        return False
+    from features.policy import hold_bands
+    choice = hold_bands.hand_choice(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty"))
+    plenty, vein = bool(_last_early.get("plenty")), bool(_last_vein)
+    if not {"plenty": plenty, "veinmorph": vein, "auto": plenty or vein}[choice]:
+        return False
+    return _hand_pressing()
 
 
 def transmute_hold_force():
@@ -1343,7 +1573,9 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         hold_floor=deep_hold_floor(), climb_floor=climb_floor(),
         star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
-        hold_on=transmute_hold_here(exact), hold_force=transmute_hold_force(),
+        hold_on=transmute_hold_here(exact), hold_mode=transmute_hold_mode(exact),
+        hold_hand=str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
+        hold_force=transmute_hold_force(),
         exp_min_floor=exp_floor_min(), guess=guess,
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
 
@@ -1448,13 +1680,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
-        deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Chain: running deep or while hunting (owner: the pause stops it too).
-        chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-        if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
-            chain = "running"
-        drones = drones_wanted(floor, exact, _applied)
+        chain = chain_wanted(floor, exact, hunting, forced=force)
+        drones = drones_wanted(floor, exact, _applied, forced=force)
         last_trace.update(chain=chain, hunting=hunting, drones=drones)
         want = {"chain": chain}
         if drones != "running":    # "running" is the right toggle's default look
@@ -1462,7 +1690,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _note_drones(fresh)
+        _note_chain(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
+        if _chain_held and not _hand_pressing():
+            # a Chain the inverted hold paused, not put back when it stopped
+            # (no lock, a rainbow, or the toggle not verified): this check
+            # selects the Chain, resumes it and selects back (coordinator
+            # 2026-12-12, PR #11)
+            restore_held_chain(screen, tap, sleep, log, "auto-fire check")
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -1730,6 +1965,13 @@ def close_floor_select(gray, screen, tap, sleep):
 
 
 def _open_panel(screen, tap, sleep):
+    """Open Floor Select: the door to every bot floor move (star parks, the
+    hold floor, climb floors, Floor Select reads; floors, targets and the
+    floor_confirm step). The inverted hold is stopped and what it paused put
+    back first (coordinator 2026-12-12, PR #11): the acquire hook exempts
+    floor_manager, so its moves need this; Floor Select is not in the
+    leave-the-mine tap boxes (core.tapper.LEAVE_MINE_BOXES)."""
+    restore_for_hold("opening Floor Select", screen, tap, sleep)
     tap(*PANEL_BUTTON)
     sleep(1.2)
     img = screen()

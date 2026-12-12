@@ -77,6 +77,8 @@ class Obs:
     mine_holds: bool = False
     mine_holds_min: int = 300
     hold_on: bool = False          # the hold's swap applies here (floors.transmute_hold_here)
+    hold_mode: str = "long"        # the floor's band mode when hold_on (floors.transmute_hold_mode)
+    hold_hand: str = "plenty"      # TRANSMUTE_HOLD_HAND_BOMB (inverted: auto | plenty | veinmorph)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
     guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
@@ -291,7 +293,8 @@ def decide(obs):
             reasons.append(why)
     hold_force = _transmute_force_here(obs)
     want, why = bp.transmute_hold_pick(want, obs.early, on=obs.hold_on, hunting=hunting is not False,
-                                       exact=bool(obs.exact), applied=applied, force=hold_force)
+                                       exact=bool(obs.exact), applied=applied, force=hold_force,
+                                       mode=obs.hold_mode, vein=obs.vein, hand_bomb=obs.hold_hand)
     if why:
         reasons.append(why)
     if obs.exp_buff:

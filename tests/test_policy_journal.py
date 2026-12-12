@@ -86,6 +86,7 @@ class JournalTest(unittest.TestCase):
         self.assertIn("settings", lines[0])
         self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
         self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])
+        self.assertIn("TRANSMUTE_HOLD_BANDS", lines[0]["settings"])
         self.assertEqual(rec["decision"]["bomb"], d.bomb)
         self.assertIsNone(rec["decision"]["hand"])       # mask off: no background input
 

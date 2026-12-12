@@ -319,6 +319,9 @@ function schemaRow(section,field,val){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
     return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
+  if(field.kind==='text'){
+    return `<div class="cfg-row wide">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
   return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
 }

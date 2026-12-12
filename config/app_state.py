@@ -13,7 +13,99 @@ cfg = None
 # (taps, scrolls). Pure detection / screenshotting does NOT need the lock.
 # Features should prefer non-blocking acquire and reschedule themselves if
 # the lock is held by another feature.
-ingame_action_lock = threading.Lock()
+class ActionLock:
+    """threading.Lock with an acquire-side hook (coordinator 2026-12-12, PR
+    #11: "unpause prior to another workflow getting the lock"). Same API as
+    threading.Lock: acquire(blocking=True, timeout=-1), release(), locked(),
+    `with`. After a successful acquire the hook (set by features/floors.py)
+    runs in the acquiring thread, before the caller's own body: it puts back
+    what the inverted transmute hold paused. It costs a flag check when
+    nothing is held, never raises into the caller, does not re-enter itself,
+    and is skipped inside `action_lock_hook_suppressed()` (the hold's own lock
+    takes)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._hook = None
+
+    def set_acquire_hook(self, fn):
+        self._hook = fn
+
+    def acquire(self, blocking=True, timeout=-1):
+        ok = self._lock.acquire(blocking, timeout)
+        if ok:
+            _run_acquire_hook(self._hook)
+        return ok
+
+    def release(self):
+        self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+_hook_local = threading.local()
+
+
+def _run_acquire_hook(hook):
+    if hook is None or getattr(_hook_local, "depth", 0):
+        return
+    _hook_local.depth = 1
+    try:
+        hook()
+    except Exception:
+        pass
+    finally:
+        _hook_local.depth = 0
+
+
+class action_lock_hook_suppressed:
+    """`with action_lock_hook_suppressed(): lock.acquire(...)`: this thread's
+    acquires skip the acquire hook (the inverted hold's own setup and
+    restore). Works with any lock object (tests patch a plain Lock)."""
+
+    def __enter__(self):
+        self._before = getattr(_hook_local, "depth", 0)
+        _hook_local.depth = 1
+        return self
+
+    def __exit__(self, *exc):
+        _hook_local.depth = self._before
+        return False
+
+
+class acquiring_for:
+    """`with acquiring_for(slug): lock.acquire(...)`: names the workflow this
+    thread takes the lock for, so the acquire hook can tell the inverted
+    hold's own auto-fire check (floor_manager) from any other workflow."""
+
+    def __init__(self, slug):
+        self.slug = slug
+
+    def __enter__(self):
+        self._before = getattr(_hook_local, "slug", None)
+        _hook_local.slug = self.slug
+        return self
+
+    def __exit__(self, *exc):
+        _hook_local.slug = self._before
+        return False
+
+
+def acquiring_slug():
+    """The workflow this thread is taking the action lock for, or None."""
+    return getattr(_hook_local, "slug", None)
+
+
+ingame_action_lock = ActionLock()
 
 # ========= Game State =========
 game_running = False
