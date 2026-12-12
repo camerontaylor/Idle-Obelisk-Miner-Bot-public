@@ -275,22 +275,88 @@ def _mean_bgr(img, box):
     return img[y1:y2, x1:x2].reshape(-1, 3).mean(0)
 
 
-def _bag_open(gray) -> bool:
+# The small red button left of Use (bag panel, ~(658,1328)) switches the use
+# quantity; the big Use button's text shows it (owner 2026-12-12: "I always
+# just look at the text on the great big red button"). Plain "Use" (the
+# use_item_tpl, 0.998 on bag_three_rows_chaos_totem.png) is one item.
+_QTY_BUTTON = (658, 1328)
+_QTY_ROI = (624, 1312, 692, 1344)
+_USE_TPL = f"{_IT}/nav/use_item_tpl.png"
+_USE_ONE_THR = 0.95
+# Coordinator 2026-12-12 (frames tests/data/items/bag_qty_*.png): the button
+# cycles 1x -> 10x -> 100x -> 1x and looks the same in every mode (it carries
+# no state); the Use text is "Use", "Use / 10x" or "Use / 100x". Plain "Use"
+# scores 0.63 on a 10x face, 10x/100x score 1.0 on their own faces and
+# <= 0.66 elsewhere.
+_USE_10X_TPL = f"{_IT}/nav/use_10x_tpl.png"
+_USE_100X_TPL = f"{_IT}/nav/use_100x_tpl.png"
+_QTY_TEXT_ROI = (605, 1408, 720, 1450)
+_QTY_TEXT_THR = 0.85
+_QTY_MAX_TAPS = 2
+
+
+def _qty_button_visible(img) -> bool:
+    """The quantity button's red face (0.73 red on the live bag, 0.0 on the
+    mine and the main menu)."""
+    if img is None:
+        return False
+    x1, y1, x2, y2 = _QTY_ROI
+    c = img[y1:y2, x1:x2].reshape(-1, 3).astype(int)
+    return float(((c[:, 2] > 150) & (c[:, 1] < 80) & (c[:, 0] < 80)).mean()) > 0.5
+
+
+def _use_reads_one(gray) -> bool:
+    """Positive 1x match (one-line "Use") and no "10x" / "100x" line."""
+    return (_find(gray, _USE_TPL, _USE_ROI, _USE_ONE_THR)["found"]
+            and not _find(gray, _USE_10X_TPL, _QTY_TEXT_ROI, _QTY_TEXT_THR)["found"]
+            and not _find(gray, _USE_100X_TPL, _QTY_TEXT_ROI, _QTY_TEXT_THR)["found"])
+
+
+def _bag_open(gray, img=None) -> bool:
     """The open-bag button alone also matches the dimmed button behind a menu,
-    so the bag panel's Use button must be visible too."""
+    so the bag panel must show too: the plain Use button, or (Use showing
+    another quantity) the quantity button."""
     return (_find(gray, _BAG_OPEN_TPL, _BAG_BUTTON_ROI, 0.9)["found"]
-            and _find(gray, f"{_IT}/nav/use_item_tpl.png", _USE_ROI, 0.9)["found"])
+            and (_find(gray, _USE_TPL, _USE_ROI, 0.9)["found"] or _qty_button_visible(img)))
+
+
+def _use_one_quantity(name):
+    """Owner 2026-12-12: switch the use quantity (10x / 100x) back to 1x
+    before Use. Taps the quantity button only while a fresh frame shows it and
+    the Use text is not the plain "Use" (1x -> 10x -> 100x -> 1x: at most 2
+    taps from any mode); re-read on a fresh frame after each tap. Returns
+    the fresh (img, gray) when Use reads one item, else None (no Use)."""
+    img, gray = _fresh()
+    for i in range(_QTY_MAX_TAPS + 1):
+        if _use_reads_one(gray):
+            return img, gray
+        if i == _QTY_MAX_TAPS or not _qty_button_visible(img):
+            break
+        _tap(*_QTY_BUTTON, f"use quantity (Use does not read 1x) for {name}")
+        time.sleep(0.6)
+        img, gray = _fresh()
+    _log(f"[ITEMS] {name}: Use does not read one item (1x) -> not used")
+    return None
 
 
 def _open_bag():
     img, gray = _fresh()
-    if _bag_open(gray):
+    if _bag_open(gray, img):
         return img, gray
     button = _find(gray, _BAG_CLOSED_TPL, _BAG_BUTTON_ROI, 0.8)
     if not button["found"]:
         raise _Abort(f"item bag button not visible (score={button['score']:.3f})")
     _tap(button["cx"], button["cy"], "item bag")
-    img, gray, ok = _wait_until(lambda _i, g: _bag_open(g))
+    img, gray, ok = _wait_until(lambda i, g: _bag_open(g, i))
+    if not ok:
+        # 2026-12-12 (buff_totem 09:08, 10:03, 10:19): the first tap came ~1 s
+        # after the bomb panel was closed and was dropped. One retry, only when
+        # a fresh frame shows the closed bag button again (no blind tap).
+        button = _find(gray, _BAG_CLOSED_TPL, _BAG_BUTTON_ROI, 0.8) if gray is not None else {"found": False}
+        if button["found"]:
+            _log("[ITEMS] item bag did not open -> one more tap")
+            _tap(button["cx"], button["cy"], "item bag (retry)")
+            img, gray, ok = _wait_until(lambda i, g: _bag_open(g, i))
     if not ok:
         raise _Abort("item bag did not open")
     return img, gray
@@ -300,9 +366,9 @@ def _close_bag():
     try:
         _img, gray = _fresh()
         button = _find(gray, _BAG_OPEN_TPL, _BAG_BUTTON_ROI, 0.9)
-        if button["found"] and _bag_open(gray):
+        if button["found"] and _bag_open(gray, _img):
             _tap(button["cx"], button["cy"], "close item bag")
-            _wait_until(lambda _i, g: not _bag_open(g), timeout=1.5)
+            _wait_until(lambda i, g: not _bag_open(g, i), timeout=1.5)
     except _Abort as exc:
         _log(f"[ITEMS] closing the item bag failed: {exc}")
 
@@ -355,8 +421,12 @@ def _use_one(key, info, bag):
     if not ok:
         _log(f"[ITEMS] {name}: not selected or Use not lit -> skipped")
         return False
-    use = _find(gray, f"{_IT}/nav/use_item_tpl.png", _USE_ROI, 0.8)
-    if not use["found"]:
+    ready = _use_one_quantity(name)
+    if ready is None:
+        return False
+    img, gray = ready
+    use = _find(gray, _USE_TPL, _USE_ROI, _USE_ONE_THR)
+    if not use["found"] or not _use_reads_one(gray):
         _log(f"[ITEMS] {name}: Use button not found -> skipped")
         return False
     _tap(use["cx"], use["cy"], f"Use {name}")

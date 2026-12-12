@@ -6,6 +6,7 @@ decisions a, b, c, g, h). Pure: no store, no ADB, no game.
 import unittest
 
 from config import strategies
+from features import bomb_policy as bp
 from features.beliefs import Belief
 from features.policy import autofire, facts, guards
 from features.policy import strategy as ps
@@ -427,3 +428,177 @@ class FloorModeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DeepResourceOrderTest(unittest.TestCase):
+    """The merged live settings: DEEP_RESOURCE_BOMBS (`5bd9c50`) ranks the
+    deep order's resource bombs, EXP_MIN_FLOOR (`0d58b78`) drops the Exp Bomb
+    from it below the limit. The shadow table reads the same rank from the
+    phase-2 strategy record, so `value_order` must agree with live's
+    `bp.deep_value` on the deep preset."""
+
+    def order(self, floor=30, cfg=None):
+        return facts.value_order(strategies.DEEP_BOMB_ORDER, {**CFG, **(cfg or {})}, floor)
+
+    def excess(self, order):
+        return [name for name, stock in order if stock == "excess"]
+
+    def test_the_default_choice_is_lives_deep_order(self):
+        for floor in (30, 70):
+            self.assertEqual(self.excess(self.order(floor)), list(bp.deep_value(None)))
+            self.assertEqual(self.excess(self.order(floor)),
+                             ["veinmorph", "transmuter", "plenty", "exp"])
+
+    def test_the_choice_reranks_the_resource_bombs(self):
+        self.assertEqual(self.excess(self.order(cfg={"deep_resource_bombs": "plenty+transmuter"})),
+                         list(bp.deep_value("plenty+transmuter")))
+        self.assertEqual(self.excess(self.order(cfg={"deep_resource_bombs": "plenty"})),
+                         list(bp.deep_value("plenty")))
+        self.assertNotIn("transmuter", [name for name, _ in self.order(cfg={"deep_resource_bombs": "plenty"})])
+
+    def test_an_unknown_choice_falls_back_to_the_live_default(self):
+        self.assertEqual(self.order(cfg={"deep_resource_bombs": "bogus"}),
+                         self.order(cfg={"deep_resource_bombs": "transmuter+plenty"}))
+
+    def test_below_the_exp_limit_the_exp_bomb_leaves_the_deep_order(self):
+        cfg = {"exp_min_floor": 30}
+        below = self.order(floor=20, cfg=cfg)
+        self.assertNotIn("exp", [name for name, _ in below])
+        self.assertEqual(self.excess(below), list(bp.deep_value(None, exp=False)))
+        self.assertIn("exp", [name for name, _ in self.order(floor=30, cfg=cfg)])
+        self.assertIn("exp", [name for name, _ in self.order(floor=None, cfg=cfg)])
+
+    def test_the_limit_without_a_value_keeps_the_exp_bomb(self):
+        self.assertEqual(self.order(floor=20), self.order(floor=70))
+
+    def test_a_prestige_order_keeps_the_exp_row_first(self):
+        """Owner decision b: a prestige run keeps its own order, so the deep
+        rank and the Exp limit do not touch it."""
+        order = facts.value_order(strategies.PRESTIGE_BOMB_ORDER,
+                                  {**CFG, "deep_resource_bombs": "plenty", "exp_min_floor": 30}, 10,
+                                  prestige=True)
+        self.assertEqual(order, strategies.PRESTIGE_BOMB_ORDER)
+
+    def test_the_built_table_carries_the_reranked_order(self):
+        f = facts.build(make(floor=20, cfg={"exp_min_floor": 30, "deep_resource_bombs": "plenty"}),
+                        deep(), now=NOW)
+        names = [name for name, _ in f.order]
+        self.assertNotIn("exp", names)
+        self.assertNotIn("transmuter", names)
+        self.assertEqual([n for n, s in f.order if s == "excess"], ["veinmorph", "plenty"])
+
+    def test_a_below_limit_deep_run_does_not_pick_the_exp_stock_in_excess(self):
+        """The point of the limit: an Exp stock in excess must not outrank an
+        available resource bomb below it (live `deep_value(floor)`)."""
+        b = make(floor=20, applied="transmuter", exp=4000, transmuter=300,
+                 cfg={"exp_min_floor": 30, "deep_resource_bombs": "transmuter+plenty"})
+        self.assertEqual(run(b)[0], "transmuter")
+
+
+class ExpFloorGuardTest(unittest.TestCase):
+    """Guard 7 (owner 2026-12-12): no Exp Bomb below EXP_MIN_FLOOR, with live's
+    substitute chain (`bomb_policy.exp_floor_block` and `floors.exp_floor_early_ok`)."""
+
+    def facts(self, floor=20, applied="exp", cfg=None, **kw):
+        b = make(floor=floor, applied=applied, exp=4000, **kw)
+        if cfg:
+            b["cfg"] = belief({**CFG, **cfg})
+        return facts.build(b, deep(), now=NOW)
+
+    def guard(self, floor=20, applied="exp", cfg=None, bomb="exp", **kw):
+        return guards.apply(self.facts(floor=floor, applied=applied, cfg=cfg, **kw), bomb, "a row wanted it")
+
+    def test_an_exp_pick_below_the_limit_becomes_the_resource_bomb(self):
+        bomb, why = self.guard(cfg={"exp_min_floor": 30}, transmuter=2000)
+        self.assertEqual(bomb, "early")
+        self.assertIn("guard 7", why)
+
+    def test_the_veinmorpher_row_wins_over_the_resource_fallback(self):
+        bomb, why = self.guard(cfg={"exp_min_floor": 30}, transmuter=2000, veinmorph=3000)
+        self.assertEqual(bomb, "veinmorph")
+        self.assertIn("guard 7", why)
+
+    def test_the_plenty_only_choice_substitutes_plenty(self):
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "deep_resource_bombs": "plenty"}, plenty=2000)
+        self.assertEqual(bomb, "plenty")
+
+    def test_no_resource_bombs_switches_off(self):
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_bombs": False}, transmuter=2000)
+        self.assertEqual(bomb, "off")
+
+    def test_a_target_saving_run_does_not_fall_back(self):
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30}, transmuter=2000)
+        b = make(floor=20, applied="exp", exp=4000, transmuter=2000,
+                 cfg={"exp_min_floor": 30})
+        b["saving"] = belief("target Stone")
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(guards.apply(f, "exp", "a row wanted it")[0], "off")
+
+    def test_the_charge_threshold_gates_the_fallback(self):
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_min": 500}, transmuter=200, plenty=200)
+        self.assertEqual(bomb, "off")
+        bomb, _ = self.guard(cfg={"exp_min_floor": 30, "resource_min": 500}, transmuter=900)
+        self.assertEqual(bomb, "early")
+
+    def test_the_prestiges_forced_bomb_is_exempt(self):
+        b = make(floor=20, applied="exp", exp=4000, transmuter=2000, cfg={"exp_min_floor": 30})
+        self.assertEqual(run(b, forced="exp")[0], "exp")
+
+    def test_a_paused_bot_keeps_the_exp_bomb(self):
+        b = make(floor=20, applied="exp", exp=4000, transmuter=2000, cfg={"exp_min_floor": 30})
+        b["automation_paused"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_at_the_limit_and_above_it_the_exp_bomb_stays(self):
+        for floor in (30, 70):
+            self.assertEqual(self.guard(floor=floor, cfg={"exp_min_floor": 30}, transmuter=2000)[0], "exp")
+
+    def test_an_unknown_floor_blocks_nothing(self):
+        b = make(floor=20, exact=False, applied="exp", exp=4000, transmuter=2000,
+                 cfg={"exp_min_floor": 30})
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_an_unread_fallback_keeps_the_applied_bomb(self):
+        b = make(floor=20, applied="transmuter", exp=4000, cfg={"exp_min_floor": 30})
+        b.pop("bombs.transmuter")
+        b.pop("bombs.plenty")
+        f = facts.build(b, deep(), now=NOW)
+        bomb, why = guards.apply(f, "exp", "a row wanted it")
+        self.assertEqual(bomb, "transmuter")
+        self.assertIn("not read", why)
+
+    def test_the_guard_agrees_with_the_live_block(self):
+        """Parity: the same inputs through live's `bp.exp_floor_block` (with
+        live's `early_ok` answer) must give the same bomb."""
+        cases = [
+            ({"exp_min_floor": 30}, dict(transmuter=2000)),
+            ({"exp_min_floor": 30}, dict(transmuter=2000, veinmorph=3000)),
+            ({"exp_min_floor": 30, "deep_resource_bombs": "plenty"}, dict(plenty=2000)),
+            ({"exp_min_floor": 30, "resource_bombs": False}, dict(transmuter=2000)),
+            ({"exp_min_floor": 30, "resource_min": 500}, dict(transmuter=200)),
+        ]
+        for cfg, stocks in cases:
+            f = self.facts(cfg=cfg, **stocks)
+            mine = guards.apply(f, "exp", "a row wanted it")[0]
+            live, _ = bp.exp_floor_block("exp", f.floor, 30, vein=bool(stocks.get("veinmorph")),
+                                         early_ok=f.resource_bombs and not (cfg.get("resource_min")
+                                                                            and max(stocks.values()) < 500),
+                                         resource=bp.resource_fallback(cfg.get("deep_resource_bombs")))
+            self.assertEqual(mine, live, (cfg, stocks))
+
+
+class ExpFloorFallbackTest(unittest.TestCase):
+    """`floors.exp_floor_early_ok`: the block only falls back where the resource
+    rule itself would fire one (not while saving, not below the threshold)."""
+
+    def test_the_delve_claim_fires_resource_bombs(self):
+        f = facts.build(make(floor=20, applied="exp", exp=4000, transmuter=900), deep(), now=NOW)
+        f = f.__class__(**{**f.__dict__, "delve_live": True})
+        self.assertTrue(guards._fallback_ok(f))
+
+    def test_saving_and_the_threshold_turn_it_off(self):
+        b = make(floor=20, applied="exp", exp=4000, transmute_hold="off")
+        b["saving"] = belief("resource")
+        self.assertFalse(guards._fallback_ok(facts.build(b, deep(), now=NOW)))
+        b = make(floor=20, applied="exp", exp=4000, transmuter=100,
+                 cfg={"resource_min": 500})
+        self.assertFalse(guards._fallback_ok(facts.build(b, deep(), now=NOW)))

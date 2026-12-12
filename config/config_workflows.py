@@ -234,8 +234,11 @@ WORKFLOWS = {
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts)',
-             'branches': [{'condition': {'kind': 'upgrades_buy_on'}, 'steps': [
+             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts). '
+                     'Owner 2026-12-12: no buying at all while a target collects its resources (armed, also while it gave its floor '
+                     'to a star buff); a target only waiting for gems/veins does not stop it',
+             'branches': [{'condition': {'kind': 'all', 'conditions': [
+                 {'kind': 'upgrades_buy_on'}, {'kind': 'not', 'condition': {'kind': 'target_collecting'}}]}, 'steps': [
                     _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
                                'Upgrades tile'),
                     {'type': 'if', 'on_missing_template': 'false',
@@ -244,8 +247,8 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                           'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list); extra taps on an unaffordable row do nothing',
-                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+                         {'type': 'tap_while_lit', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list), only while lit (owner 2026-12-12)',
+                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.3, 'sleep_after': 0.5},
                      ]}, {'condition': {'kind': 'any', 'conditions': [{'kind': 'exp_gain_pending'},
                                                                          {'kind': 'buy_all_spent'}]}, 'steps': [
                          # owner 2026-12-09: in World 2 only the pickaxe and Exp Gain until EXP_GAIN_TARGET,
@@ -255,8 +258,8 @@ WORKFLOWS = {
                          {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                           'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
-                         {'type': 'tap_xy', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list)',
-                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15, 'sleep_after': 0.5},
+                         {'type': 'tap_while_lit', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list), only while lit (owner 2026-12-12)',
+                          'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.3, 'sleep_after': 0.5},
                          {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
                          {'type': 'exp_gain', 'note': 'Experience Gain up to EXP_GAIN_TARGET (reads its level)'},
                          {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
@@ -799,6 +802,13 @@ WORKFLOWS = {
             {'type': 'target_upgrade', 'name': 'Unlock Jungle Zone Veins', 'page': 'construct_research',
              'row_template': 'workflows/targets/research_jungle_veins_tpl', 'veins': 'Valley',
              'costs': '-,Macawrock,Cocore', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
+            # Owner 2026-12-12 (via the coordinator): next, the Jungle spawn rate. Seen 14:03
+            # (Research row 2, after the unlock): gems 4496/800, two bars 2.90e9 each (icons
+            # orange flask = Rafflenium 1.49e9, pink-green = Carnivorian 15.3e6; the zone's
+            # 3rd/4th ores as the Deepsea spawn rate; floors 63-66). No vein cost.
+            {'type': 'target_upgrade', 'name': 'Jungle Vein Spawn Rate 2x', 'page': 'construct_research',
+             'row_template': 'workflows/targets/research_jungle_spawn_rate_tpl',
+             'costs': '-,Rafflenium,Carnivorian', 'purchases': 1, 'min_charges': 1700, 'check_every_s': 300},
             # Owner 2026-12-11: platinizing (Obelisk 35) added but DISABLED ("Add it disabled"):
             # armed it would hold the Stone floors for hours (bars in the trillions). Platinize 1
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,

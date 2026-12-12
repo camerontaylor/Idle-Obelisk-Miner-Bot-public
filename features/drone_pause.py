@@ -46,7 +46,7 @@ MODES = ("off", "golden", "rainbow", "grainbow")
 TOGGLES = {
     "right": {"roi": (642, 1054, 712, 1092), "button": (681, 1073), "good": "running", "bad": "paused",
               "tpl": "workflows/bomb_interface/drone_pause/right_{}_tpl.png",
-              "what": "drones were paused (right toggle)"},
+              "what": "all drones (right toggle)"},
     "cherry": {"roi": (172, 1063, 202, 1092), "button": (187, 1077), "good": "paused", "bad": "consuming",
                "tpl": "workflows/bomb_interface/drone_pause/cherry_{}_tpl.png",
                "what": "auto bomber was consuming Cherry stacks"},

@@ -265,8 +265,11 @@ def active_priority(log=None):
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
-    if mode not in ("veinmorph", "delve_stars"):
+    if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
+    # pre-empts Deep Delve / contract holds (star floors for it), as in
+    # veinmorph and delve_stars.
     if _vein_excess(log):
         return "stars"
     if mode == "delve_stars":
@@ -320,6 +323,34 @@ def vein_yield(peek=False):
     if policy.current().floor_mode != "delve_stars":
         return False
     return vein_excess_peek() if peek else _vein_excess()
+
+
+def target_yield():
+    """Why a targeted upgrade gives up its farm floor now, or "": the star
+    buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
+    before target farming while the buff is on, every floor mode), or the
+    Veinmorpher is in excess in "delve_stars" (vein_yield)."""
+    if star_buff_active():
+        return "the star buff is on"
+    if vein_yield():
+        return "the Veinmorpher is in excess"
+    return ""
+
+
+def floor_waiter():
+    """Who waits for the floor, or "" (owner 2026-12-12 via the coordinator):
+    a contract jump is not granted the NEXT 45 s hold while a targeted upgrade
+    is armed (also before it reaches its farm floor), the star buff waits to
+    park, or the Veinmorpher in excess wants a star floor. A running hold is
+    not cut (contracts_delve checks this before it jumps)."""
+    from features import targets
+    if getattr(state, "target_hold", "") or targets._armed:
+        return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
+    if star_buff_active():
+        return "the star buff waits for a star floor"
+    if _vein_excess():
+        return "the Veinmorpher in excess waits for a star floor"
+    return ""
 
 
 def climb_floor():
@@ -924,6 +955,17 @@ def hunt_bomb():
     return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
+def exp_floor_min():
+    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
+    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+
+
+def exp_floor_blocked(floor):
+    """True below EXP_MIN_FLOOR on a known (exact or guessed) floor."""
+    mn = exp_floor_min()
+    return bool(mn) and floor is not None and int(floor) < mn
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -932,6 +974,8 @@ def star_exp(floor=None, exp_count=None):
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
+    if floor is not None and int(floor) < exp_floor_min():
+        return False   # owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR
     return bp.star_exp(getattr(state, "star_floor_active", False), floor,
                        _last_exp_count if exp_count is None else exp_count, _applied,
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
@@ -971,6 +1015,126 @@ def chain_kept_running():
 
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
+
+
+def drones_wanted(floor, exact, applied=None):
+    """The right drone toggle's wanted look (owner 2026-12-12, settings
+    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    Grainbow is off (drones interfere with the auto bomber, and bombs clear
+    those floors alone), "running" from it or with Grainbow on; None (leave
+    it) on a guessed floor. With the setting 0 the toggle keeps its old
+    rule: always running."""
+    try:
+        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if applied == "transmuter":
+        # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
+        # on auto-fire and no hand-fired clear, paused drones would clear nothing.
+        return "running"
+    if not exact or floor is None:
+        return None
+    return "paused" if floor < below else "running"
+
+
+_drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
+
+
+def drones_paused():
+    """True when the right drone toggle was last seen paused (set by the
+    auto-fire step's DRONE_PAUSE_BELOW_FLOOR rule, cleared when the leave-mine
+    hook switches it back on). For the transmute hold worker (3f9bee80)."""
+    return bool(_drones_paused)
+
+
+def _note_drones(img):
+    global _drones_paused
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        look = drone_pause.right_state(img)
+    except Exception:
+        return
+    if look in ("paused", "running"):
+        _drones_paused = look == "paused"
+
+
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+    """Owner 2026-12-12: "We must turn on drones when any workflow needs to
+    move away from the mine screen. Otherwise it does nothing but waste
+    transmute while away." Runs before a tap that leaves the mine
+    (core.tapper leave hook) while the drones were paused by
+    DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
+    needed, switches the right toggle to running (verified), and closes the
+    panel again if it opened it. Never while the owner's pause is on.
+    drones_wanted takes over again on the next auto-fire check on the mine."""
+    global _drones_paused
+    if not _drones_paused or getattr(state, "automation_paused", False):
+        return False
+    log = log or bot_log
+    if screen is None:
+        from core.screen_cache import get_screen
+        screen = lambda: get_screen("drones_scr", max_age=0.0, force=True, color=True)[0]  # noqa: E731
+    if tap is None:
+        from core import tapper
+        tap = lambda x, y: tapper.tap(x, y, name="drones on (leaving the mine)")  # noqa: E731
+    from features import drone_pause
+    img = screen()
+    if img is None:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return False                     # already away (or unknown): no blind taps
+    opened = False
+    if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        if not closed["found"]:
+            return False
+        tap(closed["cx"], closed["cy"])
+        sleep(1.0)
+        img = screen()
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+            log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
+            return False
+        opened = True
+    look = drone_pause.right_state(img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "right", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        _drones_paused = False
+        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if opened:
+        img = screen()
+        if img is not None:
+            button = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
+            if button["found"]:
+                tap(button["cx"], button["cy"])
+                sleep(0.5)
+    return ok
+
+
+def _leave_mine_hook(_x, _y):
+    resume_drones_for_leaving()
+
+
+try:
+    from core import tapper as _tapper
+    _tapper.set_leave_mine_hook(_leave_mine_hook)
+except Exception:
+    pass
+
+
+def deep_value(floor=None):
+    """The deep-run bomb order (settings DEEP_RESOURCE_BOMBS, live); no Exp
+    Bomb in it below EXP_MIN_FLOOR (`floor` None = unknown: kept)."""
+    exp = floor is None or int(floor) >= exp_floor_min()
+    return bp.deep_value(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty"), exp=exp)
 
 
 def deep_hold_floor():
@@ -1068,6 +1232,25 @@ def transmute_hold_on():
     return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
 
 
+def transmute_hold_here(exact):
+    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
+    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
+    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
+    the resource bomb, the Transmuter included (owner: "When the auto click
+    strategy is not in play it should get treated as it used to, not
+    wasted"; until then the swap ran on every floor while the worker held the
+    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
+    if not transmute_hold_on():
+        return False
+    try:
+        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        lowest = 0
+    if lowest <= 0:
+        return True
+    return exact is not None and int(exact) >= lowest
+
+
 def transmute_hold_force():
     """Settings TRANSMUTE_HOLD_FORCE "hold_floor" (owner 2026-12-11 trial):
     Plenty + the transmute hold over any pick on DEEP_HOLD_FLOOR."""
@@ -1157,12 +1340,22 @@ def star_park_bomb(want, parked, farming):
         ex, ex_range = excess()
         pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
                                     applied=_applied, vein_ok=True, vein_avail_ok=True, deep=False,
-                                    ex=ex, ex_range=ex_range)
+                                    ex=ex, ex_range=ex_range, order=deep_value(_parked_floor))
         if reason:
             return pick
     if _last_vein is None or _last_vein > 0:
         return "veinmorph"
     return "off" if want == "exp" else want
+
+
+def exp_floor_early_ok(parked, resource_bombs, resource_min, saving):
+    """May the EXP_MIN_FLOOR block fall back to a resource bomb? Only where
+    the resource rule itself would fire one (_resource_rest == "early"): not
+    while a target saves, not below resource_min (CodeRabbit on PR #13,
+    2026-12-12: the block ignored saving and the charge threshold).
+    manage_autofire passes parked=None: on a star floor the deep pick fires
+    resource bombs, so parking must not turn the fallback "off"."""
+    return _resource_rest(parked, resource_bombs, resource_min, saving) == "early"
 
 
 def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
@@ -1305,9 +1498,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
         if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
             chain = "running"
-        last_trace.update(chain=chain, hunting=hunting)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
+        drones = drones_wanted(floor, exact, _applied)
+        last_trace.update(chain=chain, hunting=hunting, drones=drones)
+        want = {"chain": chain}
+        if drones != "running":    # "running" is the right toggle's default look
+            want["right"] = drones
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
+        _note_drones(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
@@ -1437,14 +1635,15 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                     {"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
                                     applied=_applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and int(exact) >= int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
+                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range,
+                                    order=deep_value(exact))
         if reason:
             want = pick
     # Owner 2026-12-11: the transmute hold replaces either resource bomb with
     # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
     # (not named `force`: that parameter is the prestige's forced bomb, applied below)
     hold_force = transmute_force_here(exact, parked, farming)
-    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
+    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_here(exact), hunting=hunting is not False,
                                           exact=bool(exact), applied=_applied, force=hold_force)
     if reason:
         last_trace["transmute_hold"] = reason
@@ -1452,7 +1651,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # nothing undoes it (bomb_policy.exp_buff_fire: not a farming target, not
     # Grainbow hunting, not a destructive floor outside prestige runs unless Exp
     # is in excess). The prestige's forced bomb (`force`) still comes last.
-    if exp_buff_autofire() and exp_buff_active():
+    # Below EXP_MIN_FLOOR the buff leaves the choice alone (2026-12-12 23:36:
+    # the buff's Exp, blocked below, fell back to "off" on star floor 46).
+    if exp_buff_autofire() and not exp_floor_blocked(exact or guess) and exp_buff_active():
         ex, ex_range = excess()
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
                                         ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
@@ -1461,6 +1662,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if reason:
             last_trace["exp_buff"] = reason
             want = pick
+    # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
+    # can pick it; the prestige's forced bomb below stays exempt.
+    want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
+                                      vein=bool(vein),
+                                      early_ok=exp_floor_early_ok(None, resource_bombs, resource_min, saving),
+                                      resource=bp.resource_fallback(getattr(s, "DEEP_RESOURCE_BOMBS", "")))
+    if reason:
+        last_trace["exp_floor"] = reason
     if force:
         want = force
         last_trace["forced"] = force   # the journal records the forced bomb (stage 3 replay)
@@ -1740,10 +1949,12 @@ def star_prefer(default=None):
     """The star tracking preference: ((first, last) or None, log note).
     settings STAR_PREFER_ZONE names the zone outright (owner 2026-12-05);
     with "auto", the zone a waiting target is short of (owner 2026-12-04
-    23:10), else `default` (the floor manager's prefer_floors, "19-24").
+    23:10), else the deepest star floor (owner 2026-12-12; was `default`,
+    the floor manager's prefer_floors, "19-24").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
+    vein = None
     try:
         from features import targets
         vein = targets.vein_prefer()
@@ -1752,6 +1963,9 @@ def star_prefer(default=None):
     except Exception:
         pass
     zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone == "auto" and not vein:
+        # Owner 2026-12-12: "Make auto fallback deepest" (was `default`, 19-24).
+        return None, " (deepest star floor: STAR_PREFER_ZONE auto, no target short of veins)"
     if zone == "deepest":
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
@@ -1821,6 +2035,18 @@ def _hold_floor(screen, tap, sleep, log, target):
     return f"moved to floor {target}", target
 
 
+def _off_park():
+    """The exact floor read is not the parked star floor: something else moved
+    the miner (2026-12-12 20:21: a test session left it on floor 2 while the
+    follower still counted itself parked on 46 and stayed)."""
+    try:
+        from features import detect_floor
+        here = detect_floor.known_floor()
+    except Exception:
+        return False
+    return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
+
+
 def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
     """Open the floor panel, read the sign floors on the World 1 tab (and the
     World 2 tab once a World 2 floor was reached), tap the deepest sign floor
@@ -1849,7 +2075,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
         return (f"no star floor >= {min_floor}" + (f" and <= STAR_MAX_FLOOR {cap}" if cap else "")
                 + f" reached yet (signs on {floors})"), None
     target = pick_sign(usable, prefer)
-    if target == _parked_floor and getattr(state, "star_floor_active", False):
+    if target == _parked_floor and getattr(state, "star_floor_active", False) and not _off_park():
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return f"still the deepest star floor ({target})", target
@@ -2100,6 +2326,10 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _parked_final = False
             log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
         return "leveling mode: no star floor"
+    if getattr(state, "target_hold", "") and star_buff_active():
+        # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
+        from features import targets
+        targets.yield_floor(log, f"{state.target_hold}: the star buff is on -> star floors first")
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):
@@ -2132,7 +2362,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         _tele_misses = 0 if on_sign else _tele_misses + 1
         # A new floor preference (a gild short of another zone's veins) re-picks at once.
         due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
-        if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
+        if active and _parked_final and (on_sign or _tele_misses < 2) and not due and not _off_park():
             return "following star floors: on a star floor"
         result, target = _move_to_deepest_sign(
             screen, tap, sleep, log, 1,
