@@ -7,9 +7,13 @@ Owner requests, 2026-12-12:
    slot. Seems like something that should have a similar configuration to
    the bomb choosing."
 2. **Current (supersedes 1), relayed by the coordinator:** Plenty in use:
-   **Chain Bomber + Midas**. Veinmorpher in use: **Void + Starburst**. Two
-   suits per state, so Elixir is **not** kept. Reason (owner): the goals are
-   **super stars and gold**.
+   **Chain Bomber + Midas**. Veinmorpher in use: **Void + Elixir**. Two
+   suits per state; Elixir rides the Veinmorpher pair so its buffs keep
+   running while star chasing, and the Plenty pair frees it. Reason (owner):
+   the goals are **super stars and gold**.
+3. **Owner 2026-12-12 ~22:15, superseding the "Elixir is not kept" half of
+   2:** "Change the drone setup when star chasing. Replace starburst with
+   elixir. Keep void." Live in `a4052c1` (`drone_suits.PAIRS["veinmorph"]`).
 
 Terms: BoP = the Bomb of Plenty. "Manual fire mode" = the transmute-hold
 worker's hand fire, including the planned inverted hold
@@ -55,7 +59,7 @@ answered by the collection run (section 6).
 | F10 | **Midas**, equipped: a share of each destroyed ore's value as gold (19 % on the frame). Fuelled: gold value +120 % +18 %/grade; All Star Multi +0.5 %/grade. | V (frame) | frame; wiki |
 | F11 | **Starburst**, equipped: Triple Star Chance +1 % to +15 %. Fuelled: star auto-catch +100 %, Star Spawn Rate +15 % +3 %/grade. A super star is 1/100 per regular star spawn (Stargazing wiki), so more stars mean more super stars. | W | wiki |
 | F12 | **Void**, equipped: Ore Portal Chance +2 % to +30 % (base 10 %). "With Void unequipped, Void Portal chance is 0 %." Fuelled: Portal Resource Multi +3x +1x/grade. | W | wiki |
-| F13 | **Elixir** (no longer worn by this protocol): a random buff every 360 s minus the upgrade reduction (145.83 s seen). Its pool includes the 3x Experience buff the bot reacts to (Exp on auto-fire, prestige hold), the 10x Bomb Recharge (Chaos Totem) and the star buffs. **Dropping Elixir ends those buffs.** | V | CHANGELOG 12-10, 12-11 |
+| F13 | **Elixir** (worn in the Veinmorpher pair since owner 2026-12-12 ~22:15): a random buff every 360 s minus the upgrade reduction (145.83 s seen). Its pool includes the 3x Experience buff the bot reacts to (Exp on auto-fire, prestige hold), the 10x Bomb Recharge (Chaos Totem) and the star buffs. **Dropping Elixir ends those buffs**, so the Plenty pair does that; the Veinmorpher pair keeps them through star chasing. | V | CHANGELOG 12-10, 12-11 |
 | F14 | The bot pauses all drones (right toggle) below `drones.pause_below_floor` (55), except while away from the mine or with the Transmuter on auto. Whether suit effects work while the drones are paused is not known. | C | `drones.right_toggle` |
 
 ---
@@ -86,9 +90,9 @@ SUIT_PROTOCOLS = {
     # Owner 2026-12-12 (supersedes decision j and the first protocol):
     # super stars and gold.
     "stars_gold": {
-        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Starburst",
+        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Elixir",
         "rows": (("plenty_in_use", ("chain", "midas")),
-                 ("veinmorph_in_use", ("void", "starburst"))),
+                 ("veinmorph_in_use", ("void", "elixir"))),
     },
     "off": {"label": "No suit changes", "rows": ()},
 }
@@ -157,10 +161,10 @@ dropped (the actuator plans from the frame, 3.2).
 | 1 | Plenty on auto (including the long hold from floor 60) | Midas in place of Veinseeker | **Chain Bomber + Midas** |
 | 2 | Inverted hold (Transmuter on auto, Plenty by hand) | Veinseeker (the slot is the Transmuter) | **Chain Bomber + Midas** |
 | 3 | Farm pulse, non-vein target | Midas | **Chain Bomber + Midas** |
-| 4 | Veinmorpher on auto, or the pulse on a vein target | Veinseeker | **Void + Starburst** |
+| 4 | Veinmorpher on auto, or the pulse on a vein target | Veinseeker | **Void + Elixir** |
 | 5 | Exp, Transmuter alone, destructive, off | Veinseeker | **leave as is** |
-| 6 | The second slot | managed through one "replace" suit | **both slots managed**; any suit outside the pair is freed, including Elixir |
-| 7 | Elixir | not modelled (invisible, 3.1) | **unequipped** by the first protocol swap; its buffs stop (F13) |
+| 6 | The second slot | managed through one "replace" suit | **both slots managed**; any suit outside the pair is freed (the Plenty pair frees Elixir, the Veinmorpher pair frees Starburst) |
+| 7 | Elixir | not modelled (invisible, 3.1) | **kept while the Veinmorpher runs** (owner 2026-12-12 ~22:15) and **unequipped** by the Plenty pair, so its buffs run through star chasing and stop on Plenty time (4.6, F13) |
 | 8 | Golden clear | Chain in place of the configured suit (urgent), put back after (urgent) | the Plenty pair (the clear fires Plenty), urgent. **No visit** when Chain + Midas are already worn. After the run: the normal non-urgent rows (4.3) |
 | 9 | Guessed floor | rows answered (slot read from the screen) | no change (g3) |
 | 10 | Swap timing | 120 s after a success only | settle + interval counted on **attempts**, back-off (3.3, 3.5) |
@@ -333,7 +337,7 @@ anything (6, C1).
   the menu"), fall back to an urgent **Chain-only** step (free the
   non-pair suit, equip Chain) and let Midas follow non-urgently.
 - After the run: no urgent put-back. The normal rows apply with the slot
-  `grainbow_mark` leaves (Veinmorpher: the Void + Starburst pair after the
+  `grainbow_mark` leaves (Veinmorpher: the Void + Elixir pair after the
   settle; otherwise leave as is). `drones.chain_restore` is retired (5.3).
   The Chain Bomber then stays worn longer than in 4c and burns fuel if it
   is fuelled (Q3, 7).
@@ -354,18 +358,25 @@ that suit effects stop while the drones are paused, a guard row "right toggle
 answer paused: leave as is" is the place to add it (it needs the
 right-toggle **answer** as a fact).
 
-### 4.6 Elixir leaves the slots
+### 4.6 Elixir is kept while the Veinmorpher runs
 
-The protocol unequips Elixir at its first swap. Consequences the owner
-accepts with the new protocol (F13):
+Owner 2026-12-12 ~22:15 reversed the earlier "Elixir is not kept": the
+Veinmorpher pair is Void + Elixir, so the Elixir buffs keep running through
+star chasing. The Plenty pair (Chain Bomber + Midas) still frees Elixir, so
+on Plenty time its buffs stop (F13):
 
-- No more 3x Experience buffs. `bomb_policy.exp_buff_fire` and the prestige
-  hold on the 3x buff go idle (they need no change; the buff never shows).
-- No more 10x Bomb Recharge from Elixir, so the Chaos Totem (`BUFF_ZONE_MODE
-  act`) triggers only on lootbug gem buffs.
-- No Elixir star buffs (2x Star Spawn, 3x Super Star Spawn). These serve the
-  super-star goal, so a later protocol may want Elixir back.
-- Its upgrades and grade are kept (an unequipped suit keeps everything).
+- The 3x Experience buff shows on Plenty time only. `bomb_policy.exp_buff_fire`
+  and the prestige hold on the 3x buff are idle while the Veinmorpher is
+  worn and live again once the Plenty pair is (they need no change).
+- The 10x Bomb Recharge (Chaos Totem) buff likewise arrives from Elixir, so
+  the `BUFF_ZONE_MODE act` trigger shows on Plenty time only.
+- The Elixir star buffs (2x Star Spawn, 3x Super Star Spawn) now run through
+  star chasing, which is the point of the change.
+- Alternating Plenty and Veinmorpher changes **two** slots per switch
+  ({chain, midas} <-> {void, elixir}, four taps): the 75 s hold and the
+  120 s interval (3.3) keep that from thrashing on a mixed floor.
+- Its upgrades and grade are kept while it is unequipped on Plenty time (an
+  unequipped suit keeps everything).
 
 ### 4.7 Presets and future protocols
 
@@ -375,9 +386,9 @@ accepts with the new protocol (F13):
   Veinmorpher. Candidate: `transmuter_in_use` with a bars pair, to be
   chosen when that preset is designed. The condition already exists in this
   plan.
-- **Elixir variants:** for example `("always", ("elixir", "starburst"))` as
-  the last row of a stars protocol, if the owner wants the buffs back
-  outside Plenty and Veinmorpher time.
+- **Elixir variants:** Elixir now rides the Veinmorpher pair. A protocol
+  that wants it outside Veinmorpher time would add a row such as
+  `("always", ("elixir", "starburst"))` as its last one.
 
 ---
 
@@ -418,14 +429,14 @@ corrections of 2.4 rows 8-11, shadow first (5.5).
   urgent (and not urgent with `chain_clear` off).
 - The owner's grid (2.4 rows 1-5): slot Plenty; long hold; inverted hand
   Plenty; non-vein pulse → Chain + Midas. Slot Veinmorpher; vein pulse →
-  Void + Starburst. Exp, Transmuter, off, destructive → None.
+  Void + Elixir. Exp, Transmuter, off, destructive → None.
 - Reading, on the collection frames: the equipped set across rows 1-2,
   locked tiles, the header count, pane names, both panel heights; an
   inconsistent frame (doctored ring or header) → no tap.
 - Plan: E = {midas, elixir} → T {chain, midas}: free Elixir, equip Chain
-  (one swap, Midas untouched). E = {chain, midas} → T {void, starburst}:
-  free Chain, equip Void, free Midas, equip Starburst (interleaved order
-  asserted). One slot free: equip first. Starburst locked: only Void
+  (one swap, Midas untouched). E = {chain, midas} → T {void, elixir}:
+  free Chain, equip Void, free Midas, equip Elixir (interleaved order
+  asserted). One slot free: equip first. Elixir locked: only Void
   applied, a notice, Midas or Chain freed only once. Already right: no tap.
 - Actuator: a failure stamps the attempt (no retry inside the interval);
   back-off after 3 failures and reset on success; equip fails after a free
@@ -484,8 +495,9 @@ per pair, `neither` share, and urgent visits per golden clear.
    would happen). 4c's suit actuation stays off (3.1). The coordinator reads
    one deep-run hour with both Plenty and Veinmorpher time, plus one
    Grainbow session if the preset hunts.
-3. **Cutover** (`on`): the coordinator flips it, with Starburst and Void
-   confirmed owned (A3). Rollback: the switch, or `drones.protocol = off`.
+3. **Cutover** (`on`): the coordinator flips it, with Void and Elixir
+   confirmed owned (A3; both are, Q8). Rollback: the switch, or
+   `drones.protocol = off`.
 
 ---
 
@@ -563,13 +575,15 @@ bomb decision regardless of the drone pause** (the owner's rule, literal).
 | Q | Question | Default until answered | Answered by |
 |---|---|---|---|
 | Q1 | Suits grid rows 2+ positions, header and pane, what a swap looks like | none; the actuator does not cut over without the frames | collection A3, B |
-| Q3 | Is the Chain Bomber (and Midas, Void, Starburst) fuelled? Under `stars_gold` Chain is worn for all Plenty time and after golden clears, and burns fuel while worn | **the bot never fuels or defuels** (no fuel button exists in code); fuel burns as the game does. The journal records time per pair, so the coordinator can estimate the burn. Marked: owner to confirm whether Chain fuel should be saved for golden clears | owner; A4 shows the timers |
+| Q3 | Is the Chain Bomber (and Midas, Void, Elixir) fuelled? Under `stars_gold` Chain is worn for all Plenty time and after golden clears, and burns fuel while worn | **the bot never fuels or defuels** (no fuel button exists in code); fuel burns as the game does. The journal records time per pair, so the coordinator can estimate the burn. Marked: owner to confirm whether Chain fuel should be saved for golden clears | owner; A4 shows the timers |
 | Q4 | Do suit effects work while the drones are paused? | suits follow the bomb regardless (4.5) | collection C (indicative), owner |
-| Q5 | 3x Exp buff | moot now: Elixir is not worn. If a later protocol wears it, Exp in the slot is "neither", so the suits are left as they are (no visit during the buff) | by design |
+| Q5 | 3x Exp buff | live now: Elixir is worn while the Veinmorpher runs, so the 3x Exp buff can fire on star-chasing time. Exp in the slot is "neither", so the suits are left as they are (no visit during the buff) | by design |
 | Q6 | Which suits are worn now? | the first visit reads it | collection A3 |
 | Q7 | Why these pairs | answered: super stars and gold (owner) | done |
 | Q8 | Are Starburst and Void owned? (not on 12-10) | a locked target is skipped with a notice (3.5); no cutover before both are owned | collection A3 |
-| Q9 | Order inside a pair when only one slot can change | the listed order (Chain before Midas, Void before Starburst) | owner, if it matters |
+| Q9 | Order inside a pair when only one slot can change | the listed order (Chain before Midas, Void before Elixir) | owner, if it matters |
 | Q10 | Golden clear: is a full four-tap urgent pair change too slow? | urgent full pair; fallback Chain-only urgent (4.3) if the shadow journal shows lost rainbows | shadow journal |
 
-Q2 of the first version (put Elixir back) is withdrawn: Elixir is not kept.
+Q2 of the first version (put Elixir back) is withdrawn: the Veinmorpher
+pair keeps Elixir itself and the Plenty pair frees it, so no put-back row is
+needed.
