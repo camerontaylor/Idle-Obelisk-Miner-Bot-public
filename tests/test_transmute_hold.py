@@ -1304,6 +1304,35 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.9, gaps)
         self.assertEqual(sleeps, [])
 
+    def test_phase_nap(self):
+        """The wait that makes the next step's capture and gates end at a
+        tap `wait` seconds away: minus the step time and the lateness, at
+        least MARK_POLL_S."""
+        host = th._Host()
+        host.phase_step_s, host.phase_late = 0.2, 0.0
+        self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.3, places=9)
+        self.assertEqual(th._phase_nap(host, 0.1), th.MARK_POLL_S)       # not enough time: capture at once
+        self.assertEqual(th._phase_nap(host, -1.0), th.MARK_POLL_S)
+        host.phase_late = 0.05                                         # presses ran late: start earlier
+        self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.25, places=9)
+        host.phase_late = -0.05                                        # early: start later
+        self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.35, places=9)
+
+    def test_lateness_ewma_and_its_bounds(self):
+        host = th._Host()
+        th._note_late(host, 0.02)
+        self.assertAlmostEqual(host.phase_late, th.PHASE_LATE_GAIN * 0.02, places=9)
+        for _ in range(200):                                           # persistently very late
+            th._note_late(host, 1.0)
+        self.assertEqual(host.phase_late, th.PHASE_LATE_MAX_S)
+        for _ in range(200):                                           # persistently very early
+            th._note_late(host, -1.0)
+        self.assertEqual(host.phase_late, -th.PHASE_LATE_MAX_S)
+        host.phase_late = 0.0
+        for _ in range(100):                                           # a steady +20 ms converges to it
+            th._note_late(host, 0.02)
+        self.assertAlmostEqual(host.phase_late, 0.02, places=6)
+
     def test_no_sleep_between_the_authorising_frame_and_its_tap(self):
         with self.env():
             io, clock, shots, sinces, taps, sleeps = self.io()

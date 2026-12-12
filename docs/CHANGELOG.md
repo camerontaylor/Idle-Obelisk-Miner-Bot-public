@@ -95,6 +95,10 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   had hidden the capture and tap time from the simulated tests. Simulated
   at the trial's timings: 1.57 presses/s (every tick 1.67), median landing
   +60 ms, 99.9 % in the window.
+- Sonnet review (0bada28): documented the period-fit limits (aliasing;
+  at one frame per tick a change is followed only between ~0.75x and ~1.5x,
+  outside it the clock keeps the old period); unit tests for `_phase_nap`
+  and the lateness EWMA bounds (`_note_late`).
 - Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

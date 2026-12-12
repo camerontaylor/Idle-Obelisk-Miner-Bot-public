@@ -572,10 +572,18 @@ Simulated, 30 runs each, 0.2 s capture cadence:
 | one frame per tick at 0.600 s (the phase worker) | fits 0.600 (test) |
 | real clips v1 / v2 at 0.2 s cadence | 0.586 / 0.582 s |
 
-Limit: a period shorter than the capture interval aliases (any sampler):
-at one frame per tick a ~2x faster game looks the same on every frame, so
-the clock keeps the old period and the presses stay aligned with every
-other auto landing (half rate) until frames come closer together.
+Limits of the period fit (Sonnet review, PR #12):
+- a true period shorter than the capture interval aliases (any sampler):
+  at one frame per tick a ~2x faster game looks the same on every frame, so
+  the clock keeps the old period and the presses stay aligned with every
+  other auto landing (half rate) until frames come closer together;
+- at about one frame per auto tick (the phase worker) a change is followed
+  only between ~0.75x and ~1.5x the old period (simulated from 0.600 s: 0.45
+  and 0.90 s followed, 1.0 s (1.67x) only sometimes, 1.2 s (2x slower) and
+  0.40 / 0.30 s not). Outside that range the rounding count is inconsistent,
+  the window restarts, and the clock keeps the old period rather than
+  locking onto a wrong one. A slowdown of 1.5x or more may therefore not be
+  followed until frames come closer together (e.g. after an interruption).
 Assumed: the bar's shape scales with the period (confirmed at 0.600 s,
 live trial: ramp 0.885 of the period against 0.883 at 0.582 s); the refill
 does not quite (0.481 s at 0.600 against 0.450 at 0.582: 0.80 against

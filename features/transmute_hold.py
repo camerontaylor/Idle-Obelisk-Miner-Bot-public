@@ -1002,8 +1002,7 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     if host.presses_phase != pressed:
         # live trial 2026-12-12: taps went out +20 ms late on average; the
         # next capture starts that much earlier (bounded)
-        host.phase_late += PHASE_LATE_GAIN * ((now - tap_at) - host.phase_late)
-        host.phase_late = min(max(host.phase_late, -PHASE_LATE_MAX_S), PHASE_LATE_MAX_S)
+        _note_late(host, now - tap_at)
         _after_phase_press(host, clk, img)
         # Live trial 2026-12-12 (every other tick): capturing at once after a
         # press put the next frame ~0.16 s before the next tap, too early to
@@ -1013,6 +1012,13 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
         if nxt is not None:
             return _phase_nap(host, nxt[0] - clock())
     return out
+
+
+def _note_late(host, late):
+    """EWMA of how late a phase press went out against its plan (s;
+    negative = early), bounded to +-PHASE_LATE_MAX_S."""
+    host.phase_late += PHASE_LATE_GAIN * (late - host.phase_late)
+    host.phase_late = min(max(host.phase_late, -PHASE_LATE_MAX_S), PHASE_LATE_MAX_S)
 
 
 def _phase_nap(host, wait):
