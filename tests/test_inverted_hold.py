@@ -503,3 +503,39 @@ class RegistryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandPressFormTest(unittest.TestCase):
+    """Control run 2026-12-12 20:26 (docs/INVERTED_HOLD.md "Which presses
+    fire"): on Fire in Fire Slow an adb `input tap` fires nothing, while a
+    100 ms zero-distance swipe clears the set every time. The hand press must
+    go out as `input swipe x y x y <TRANSMUTE_HOLD_HAND_PRESS_MS>`."""
+
+    def _press(self, ms):
+        from core import tapper
+        from features import transmute_hold as th
+        calls = []
+        with mock.patch.object(tapper, "adb", side_effect=lambda *a: calls.append(a)), \
+                mock.patch.object(tapper, "_input_sink", None), \
+                mock.patch.object(tapper, "_last_active_input_ts", 0.0):
+            out = th._default_io()["ptap"](th.FIRE[0], th.FIRE[1], 1e12, ms)
+        return th, out, calls
+
+    def test_the_hand_press_is_a_zero_distance_swipe_of_the_press_ms(self):
+        th, out, calls = self._press(100)
+        self.assertEqual(out, "tapped")
+        self.assertEqual(len(calls), 1)
+        shell, inp, kind, x1, y1, x2, y2, ms = calls[0]
+        self.assertEqual((shell, inp, kind), ("shell", "input", "swipe"))
+        self.assertEqual((x1, y1), (x2, y2))                 # zero distance
+        self.assertLessEqual(abs(int(x1) - th.FIRE[0]), 3)  # passive jitter
+        self.assertLessEqual(abs(int(y1) - th.FIRE[1]), 3)
+        self.assertEqual(ms, "100")
+
+    def test_the_duration_follows_the_setting_unvaried(self):
+        th, out, calls = self._press(250)
+        self.assertEqual(calls[0][-1], "250")
+
+    def test_never_a_plain_tap(self):
+        th, out, calls = self._press(100)
+        self.assertNotIn("tap", calls[0][:3])

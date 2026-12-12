@@ -66,12 +66,35 @@ bot uses for other UI), it lands at once, and only a hold then fires per
 tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
 UI tap (`TAP_HOLD_MS`, 100 ms).
 
-Discrepancy to settle at the start of the trial: in the 2026-12-11/12 trial
-(`pulse`, Plenty on auto) 100 ms taps in slow mode moved the Transmuter count
-little (92 taps in 5 min, count at its cap) and gave 15-40 % of the bars of
-`long`. Refills near the cap may hide the spending; the first trial step
-presses N times with the stock below the cap and compares the count drop
-with N.
+### Which presses fire (control run, 2026-12-12 20:26)
+
+Settled; this replaces the earlier "discrepancy" note.
+
+- An adb **`input tap` on Fire in Fire Slow does not fire** (0 of 7).
+- A **100 ms zero-distance swipe** (`input swipe x y x y 100`) **fires every
+  time** (3 of 3). About 0.4 s after the press the whole set goes dark
+  (cleared), then a new set appears.
+- `core/tapper.py` already sends every tap and passive tap as such a swipe,
+  so the bot's own presses always fired, including this worker's hand press
+  (`passive_tap(..., hold_ms=TRANSMUTE_HOLD_HAND_PRESS_MS)`, pinned by
+  `HandPressFormTest`). Only test scripts that called `input tap` directly
+  were affected.
+- **Bomb counts cannot judge one press.** Charges recharge about 1 per second
+  and a "Free bomb (3x)" fire spends nothing, so the count after a press
+  often rises. The low count movement in the 2026-12-11/12 `pulse` trial is
+  explained by this, not by presses failing.
+- **Method: field difference.** Floor 2 (one hit clears a set), auto-fire
+  off, drones and Chain paused, Plenty selected, Fire Slow. 20 windows of 2 s,
+  alternating no press and one press, frames about every 0.2 s. For each
+  window, the mean absolute difference of the field ROI (110,180)-(770,1040)
+  against the window's first frame:
+  - a clear jumps to about 11.5-12 within 0.4 s;
+  - an unchanged set stays in a 0-5 animation cycle.
+- In clean no-press windows the hero never cleared a set alone (0 of 8). The
+  only jumps without a press came right after auto-fire was switched off, or
+  right after a swipe's clear (the refill).
+- Data: saturn `~/scratch/th-trial/control/` (`control.jsonl`, per-window
+  frames).
 
 ## 3. Game answers (owner observation 2026-12-12)
 

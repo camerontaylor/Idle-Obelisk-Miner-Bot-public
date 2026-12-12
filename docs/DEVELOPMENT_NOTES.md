@@ -90,9 +90,16 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 - One quick click on Fire in slow mode fires exactly one charge (a normal UI
   tap); the bomb lands at once, and only a held Fire then fires per tick
-  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
-  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
-  length").
+  (one per 1.25 s). "Click" means a real press: an adb **`input tap` on Fire
+  does not fire** (0 of 7), while a **100 ms zero-distance swipe fires every
+  time** (3 of 3). This is the swipe `core/tapper.py` sends for every tap.
+  Verified by the field-difference method (set cleared within 0.4 s, against
+  no-press windows) in a control run on floor 2, 2026-12-12 20:26. Data:
+  saturn `~/scratch/th-trial/control/`. See INVERTED_HOLD.md "Which presses
+  fire".
+- Bomb charge counts recharge about 1 per second, and a "Free bomb (3x)" fire
+  spends nothing, so the count change after a single press proves nothing.
+  Judge a press by the field.
 - A hand fire does not disturb the auto-fire bomb's tick; only the order of
   the two is unpredictable.
 - Marks are independent: a Transmuter mark and a Plenty mark both apply on
