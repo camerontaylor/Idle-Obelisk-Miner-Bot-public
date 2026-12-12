@@ -268,6 +268,75 @@ the engine for either build (27/0/6/0: 0.0547 to 0.0594 rare/min). Epic
 fragments drop at about 0.45 a day with the current build and 0.75 with
 27/0/6/0 (20,000 runs); spend the first 1.5 on it.
 
+### After Minos (level 34, 2026-12-12): upgrade order and live build
+
+Owner screenshots: level 34, highest stage 7, build 27/0/6/0/1, damage 91,
+max stamina 118, armor pen 23, crit 6%, crit damage 2.96x, fragment gain
+1.35x, exp gain 1.44x; rows Armor Pen 11, Exp 22, Crit 16, Max Stamina 9,
+Flat Damage +2 5, Loot Mod Gain 4, Enrage 1. Banked seconds are saved until
+the gem upgrades are bought; this section is about the **online** seconds.
+Fragment gain 1.35x = 1.24 (Per 6) x 1.09, which is Axolotl rank 2 in the
+engine (`AXOLOTL = 2` in the tool; **inference**, the rank was not read).
+Engine crit damage 2.95x vs 2.96x in game (display rounding, ignored).
+Unlock New Ability assumed still 2/3.
+
+Searches (72,330 splits) and finalists, 20,000 runs, per minute of attacks:
+
+| Build (Str/Agi/Per/Int/Luck) | Avg stage | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- | --- |
+| **27/0/6/0/1 (current)** | 5.4 | 0.0629 | 0.1251 | 0.00095 | 5.54 |
+| 8/5/18/0/3 (best rare, a tie) | 4.9 | 0.0629 | 0.1444 | 0.00008 | 3.93 |
+| 27/3/4/0/0 | 5.9 | 0.0612 | 0.1112 | 0.00368 | 5.86 |
+| 27/7/0/0/0 (best epic) | 6.3 | 0.0516 | 0.0874 | 0.00695 | 6.22 |
+
+The current build is the best all-rounder: tied on rare, far ahead on XP and
+epic. Agility buys stamina, so runs reach stage 6+ (epic blocks) more often.
+
+Next fragment upgrade, one level each at the current build (20,000 runs; the
+single-level effects under about 1% are noise):
+
+| Upgrade | Cost | Effect |
+| --- | --- | --- |
+| **Third ability** | 1.5 epic | rare +8%, common +4%, epic x2, XP +7% |
+| **Flat Damage +2 x3 / x5** (5 -> 8 / 10) | 27 / 56 rare | at Str 27: rare +7% / +8%, epic x1.7 / x2, XP +6% / +9%; the real gain is the respec below |
+| Max Stamina +2 x3 | 38 rare | rare +1%, common -3%, epic +72% |
+| Loot Mod Gain x3 | 34 rare | +2% rare and common |
+| Crit x3 | 135 common | rare +1%, epic +11% |
+| Armor Pen +2 (to 25 = Epic T1 armor) | 12 common | nothing measurable |
+| Exp Gain, Enrage | - | XP only (+1.3% per level) / nothing |
+
+Flat Damage +2 lowers the Strength needed for the dirt one-shot
+(damage = round((45 + 2k + Str) x (1 + Str/100)) with k levels bought, banker's
+rounding; it must reach 90):
+
+| Flat Damage +2 level | 5 (now) | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Minimum Str | 27 | 25 | 24 | 23 | 21 | 20 |
+
+With the third ability and Flat Damage +2 at 10 (20,000 runs):
+
+| Build | Avg stage | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- | --- |
+| 27/0/6/0/1 | 5.9 | 0.0736 | 0.1342 | 0.00381 | 6.45 |
+| **20/0/14/0/0** | 5.6 | 0.0877 | 0.1693 | 0.00172 | 5.75 |
+| 20/3/11/0/0 | 6.1 | 0.0820 | 0.1443 | 0.00700 | 6.25 |
+| 20/7/7/0/0 | 6.5 | 0.0708 | 0.1169 | 0.01218 | 6.71 |
+| 19/0/14/0/1 (one Str short) | 5.0 | 0.0710 | 0.1552 | 0.00012 | 4.88 |
+
+Recommended order (2026-12-12):
+
+1. Third ability at 1.5 epic. Until then, 27/3/4/0/0 earns epic about four
+   times faster for -3% rare; switch back afterwards.
+2. Flat Damage +2 to 10 (about 56 rare). After each level respec to the
+   minimum Strength in the table and put the freed points in Perception;
+   check the panel shows damage 90 or more.
+3. Then 20/0/14/0/0 for rare and common (+39% rare vs today), or 20/3/11/0/0
+   when epic matters (Flat Damage + Super Crit unlocks at highest stage 9).
+4. Commons: Crit, then Exp Gain (more levels = more points); Armor Pen past
+   25 waits for tier-2 blocks. Loot Mod Gain and Max Stamina later; Enrage
+   last. Re-run the search after each step (scripts: `tools/arch_optimizer.py`,
+   `~/scratch/arch/sim/upg_roi.py`, `pkg.py`, `mid.py`).
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
@@ -446,7 +515,7 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    `CARDS`, `CURRENT`, `READ_ON`.
 4. **Check** `python3 tools/arch_optimizer.py check`: damage, max stamina,
    crit, fragment gain (1 + 4% per Perception) and exp gain must match the
-   game's numbers. If fragment gain is 3% high, the pet-skin rows (5-7) are
+   game's numbers. If fragment gain is off by a 3% step, set `AXOLOTL` (Axolotl skin rank, -1 = not owned); otherwise the pet-skin rows (6-7) are
    wrong; if damage differs, an upgrade row is wrong.
 5. **Search** `nice python3 tools/arch_optimizer.py search --jobs 6` (estimated
    5-6 minutes with 6 jobs, 28 minutes measured single-threaded; `--target common|epic|xp` for other goals).
