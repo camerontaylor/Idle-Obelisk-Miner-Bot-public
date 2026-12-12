@@ -79,6 +79,7 @@ class Obs:
     hold_on: bool = False          # the hold's swap applies here (floors.transmute_hold_here)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
+    guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
     strategy: object = None
@@ -302,12 +303,11 @@ def decide(obs):
         if why:
             reasons.append(why)
             want = pick
-    # Owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR, after
-    # every rule that can pick it and before the caller's forced bomb. The live
-    # call passes `exact or floor` where `floor` already reads None off an exact
-    # floor, so the block only ever sees the exact floor (see the note in
-    # docs/DEVELOPMENT_NOTES.md); the table itself uses the guess.
-    want, why = bp.exp_floor_block(want, obs.exact or None, obs.exp_min_floor,
+    # Owner 2026-12-12 (live 68ce27a, fix 2988c5c): no Exp Bomb below
+    # EXP_MIN_FLOOR, after every rule that can pick it and before the caller's
+    # forced bomb. Live passes `exact or guess`, the same floor the table's
+    # guard 7 uses (`facts.floor`), so a guessed floor counts on both sides.
+    want, why = bp.exp_floor_block(want, obs.exact or obs.guess, obs.exp_min_floor,
                                    vein=bool(vein), early_ok=obs.resource_bombs)
     if why:
         reasons.append(why)

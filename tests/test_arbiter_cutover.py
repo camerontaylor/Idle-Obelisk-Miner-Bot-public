@@ -96,9 +96,11 @@ class _Check:
             rec = arbiter.shadow_check(None, {"resource_min": resource_min}, result, logs.append)
         return taps, result, logs, rec
 
-
-class CutoverTest(_Check, unittest.TestCase):
     def tearDown(self):
+        """Every `_Check` test leaves the module's memory as it found it: a
+        check writes `last_trace`, `last_decision` and the remembered counts,
+        and a later module (test_autoplay reads the remembered bomb) would
+        otherwise see them. Shared so a new class cannot forget it."""
         from features.policy import strategy as policy
         policy._invalidate_store()
         floors.reset_after_prestige()
@@ -111,6 +113,9 @@ class CutoverTest(_Check, unittest.TestCase):
         floors._panel_read_ts = 0.0
         arbiter._latest = None
         arbiter._last_diffs.clear()
+
+
+class CutoverTest(_Check, unittest.TestCase):
 
     def test_the_table_actuates_the_bomb(self):
         """Floor 40 and Exp in stock: the table says Exp, the tap is Exp."""
@@ -353,3 +358,28 @@ class ReadyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpMinFloorGuessTest(_Check, unittest.TestCase):
+    """Owner 2026-12-12 (EXP_MIN_FLOOR 60): a guessed floor counts too (live
+    `2988c5c`; 68ce27a passed the cleared floor, so a guess never blocked).
+    The table's guard 7 reads `facts.floor`, which is the exact floor else the
+    guess, so both live and the table block here."""
+
+    def check_guess(self, guess):
+        with mock.patch.object(floors, "exp_buff_active", return_value=True), \
+                mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            return self.check(frame("autofire_on_exp_spark"), guess=guess, applied="exp",
+                              counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
+
+    def test_guessed_30_replaces_exp(self):
+        taps, result, logs, _rec = self.check_guess(30)
+        self.assertEqual(floors.last_decision[0].bomb, "early")
+        self.assertIn("guard 7 (Exp floor): no Exp Bomb below floor 60 (floor 30)",
+                      floors.last_decision[0].bomb_because)
+        self.assertTrue(taps, (result, logs))
+
+    def test_guessed_64_keeps_exp(self):
+        taps, result, _logs, _rec = self.check_guess(64)
+        self.assertEqual(floors.last_decision[0].bomb, "exp")
+        self.assertEqual((taps, result), ([], "unchanged"))

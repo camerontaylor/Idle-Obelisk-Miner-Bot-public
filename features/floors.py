@@ -1344,7 +1344,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         hold_on=transmute_hold_here(exact), hold_force=transmute_hold_force(),
-        exp_min_floor=exp_floor_min(),
+        exp_min_floor=exp_floor_min(), guess=guess,
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
 
 

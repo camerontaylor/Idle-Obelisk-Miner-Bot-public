@@ -67,12 +67,9 @@ class ReverseShadowTest(unittest.TestCase):
         self.assertEqual(legacy.actuated(o, "early"), "plenty")
 
     def test_the_exp_floor_blocks_exp_below_it_like_the_live_chain(self):
-        """Owner 2026-12-12 (live `68ce27a`): the shadow carries the same
-        `bp.exp_floor_block` call, on the floor the live call sees - the exact
-        floor only, because live passes `exact or floor` with `floor` already
-        None off an exact floor. The table itself uses the guess; the two
-        disagree on a guessed floor, which the journal will show until base
-        code is fixed."""
+        """Owner 2026-12-12 (live `68ce27a`, fix `2988c5c`): the shadow carries
+        the same `bp.exp_floor_block` call on `exact or guess` - the floor the
+        table's guard 7 uses too, so a guessed floor counts on both sides."""
         pick = dict(exp=1200, exp_mem=1200, applied="off", vein=0,
                     early={"plenty": 0, "transmuter": 0},   # the value order takes Exp
                     destruct_floor=100, exp_min_floor=60)
@@ -81,11 +78,12 @@ class ReverseShadowTest(unittest.TestCase):
         self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
         self.assertEqual(legacy.decide(obs(**pick, floor=60, exact=60))[0], "exp")
         self.assertEqual(legacy.decide(obs(**dict(pick, exp_min_floor=0), floor=45, exact=45))[0], "exp")
-        # live passes `exact or floor` with `floor` already None off an exact
-        # floor, so a guessed floor never blocks (the table does: see the test
-        # in test_policy_autofire.py)
+        # a guessed floor counts (live 2988c5c): below the floor the applied
+        # Exp is replaced, at or above it the applied Exp stays
         self.assertEqual(legacy.decide(obs(**dict(pick, applied="exp"), floor=None,
-                                         exact=None))[0], "exp")
+                                         exact=None, guess=30))[0], "early")
+        self.assertEqual(legacy.decide(obs(**dict(pick, applied="exp"), floor=None,
+                                         exact=None, guess=64))[0], "exp")
         # the Veinmorpher when its row qualifies
         self.assertEqual(legacy.decide(obs(**dict(pick, vein=2000), floor=45, exact=45))[0], "veinmorph")
 
