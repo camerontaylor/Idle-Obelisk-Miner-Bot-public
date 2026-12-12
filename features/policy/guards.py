@@ -102,8 +102,29 @@ def _exp_floor(f, bomb, reason):
     if floor is None or int(floor) >= limit:
         return bomb, reason
     pick = "veinmorph" if _vein_row(f) else "early" if f.resource_bombs else "off"
+    unread = _unread_stock(f, pick)
+    if unread:
+        # Guard 3's rule for the substitute (review follow-up 3): never name a
+        # bomb whose stock was not read. The actuation would keep the slot, so
+        # the journal must say so too instead of naming the unread pick.
+        keep = _keep(f)
+        return keep, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
+                      f"(floor {int(floor)}), {unread}, kept {keep or 'as is'}")
     return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
                   f"(floor {int(floor)}), {pick}")
+
+
+def _unread_stock(f, pick):
+    """'<bomb> stock not read' when guard 3 would reject the substitute, else
+    "". A concrete bomb is rejected unless it is already applied (guard 3);
+    the category "early" is rejected when no resource bomb's stock is known,
+    because the actuation would have nothing to pick."""
+    if pick == "early":
+        return "" if any(f.level(name) != facts.UNKNOWN for name in facts.EARLY) \
+            else "resource stocks not read"
+    if pick in (None, "off") or pick in facts.UNTRACKED or pick == f.applied:
+        return ""
+    return "" if f.level(pick) != facts.UNKNOWN else f"{pick} stock not read"
 
 
 def _vein_row(f):

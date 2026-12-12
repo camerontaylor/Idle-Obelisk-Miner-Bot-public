@@ -269,3 +269,62 @@ these files) are not part of the replay.
 
 Nothing in this review confirms behaviour in the real game: it replays the
 journal's beliefs, not the screen.
+
+## 11. Replay after the cutover: the star-park ticks (journal 2026-12-12c)
+
+Coordinator question (2026-12-12): the pre-3c arbiter keeps journaling
+`legacy=veinmorph arbiter=transmuter` on the star floor 57 park; what does the
+3c table answer on those ticks, does it match the actuated bomb, and why.
+
+Journal: `~/obelisk-journal/2026-12-12c/` (three files, copied to a scratch
+dir; the copy on the dev host was not written). 1099 `exp_autofire` records,
+2026-12-12 02:47:21 to 13:47:01, all replayed through the 3c table with no
+error and none skipped. The journal's cfg carries `BOMB_EXCESS` 2000,
+`BOMB_EXCESS_RANGE` 100, `STAR_MAX_FLOOR` 60, star preference 1-8 and 55-60.
+
+Star floor 57, 71 ticks (05:00:29 to 13:26:35, every floor read exactly):
+
+| Legacy chain (`legacy.legacy_autofire`) | Table | Actuated | Ticks |
+|----------------------------------------|-------|----------|-------|
+| veinmorph | veinmorph | veinmorph | 36 |
+| veinmorph | transmuter | transmuter | 25 |
+| veinmorph | plenty | plenty | 5 |
+| veinmorph | exp | exp | 2 |
+| exp | plenty | plenty | 3 |
+
+The table equals the **actuated** bomb on 71 of 71 ticks. It equals the legacy
+chain on 36; the legacy chain says veinmorph on 68 of the 71 while the
+actuation took another bomb on 32 of them, which is the line the coordinator
+saw. Table reasons on the 71: 35 "value order: veinmorph excess", 18 "value
+order: transmuter excess", 7 "contract floor: ..." (6 transmuter, 1 plenty),
+4 "value order: plenty excess", 3 "transmute hold: Plenty on auto-fire"
+(05:00 window), 2 "3x Experience buff: Exp Bomb", 1 "guard 6 (paused): kept
+transmuter", 1 "vein spend: the Veinmorpher is in excess".
+
+**Why the answers differ.** The deep preset's value order lists
+`veinmorph excess` first, and `facts.stock_level` calls a stock in excess at
+`BOMB_EXCESS` (2000) while the bomb is not firing, or at `BOMB_EXCESS_RANGE`
+below it (1900) once it is. So the table takes the Veinmorpher only while its
+charges are over that line; below it (1944 at 12:00:59, 1964 at 12:01:42 with
+the Transmuter over its own line) the order moves on to the Transmuter, and
+the 13:00:38 tick has the Veinmorpher over its line while the Transmuter
+(1518) is not. The legacy chain has no such gate: `bp.veinmorph` fires the
+Veinmorpher on a star floor inside the preference (55-60) with 100+ charges
+(`buffered`), so it answers veinmorph on every tick it has any charges.
+
+That gap is the owner's, not a table bug: the excess gate is owner 2026-12-06
+("always while its stock is in excess, otherwise only inside the star
+preference") and owner c 2026-12-09 (an excess Veinmorpher pre-empts the
+contract hold); the pre-3c arbiter already applied it, and the table
+reproduces the actuation. **No C item.**
+
+For the record, the same copy replayed whole: 1029 of 1099 records equal the
+actuated bomb, 533 of 575 star-park records do. None of the 70 residuals is a
+floor-57 tick, and they fall into families this review already knows: 48 sit
+in target-farm windows (an armed target in the arbiter's trace forces the
+auto-fire slot outside the table, so the slot and the table answer
+differently), the transmute hold turns the pick into Plenty on auto-fire, and
+5 are the table's `vein_spend` taking an excess Veinmorpher ahead of a
+contract floor hold with Deep Delve (owner c; the activity-order half is the
+phase 4a note in section 5, floors 30, 37, 39 and 42 here). The star-park
+floor 57 answer above is what the cutover actuates there today.

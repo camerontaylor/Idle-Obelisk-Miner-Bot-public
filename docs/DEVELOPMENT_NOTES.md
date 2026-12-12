@@ -140,7 +140,10 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   `LIVE_KEY`, 0 = no limit): no Exp Bomb below it. The rule is a guard after
   all rows that can pick Exp (3x buff, star and value rows, Exp over
   Veinmorpher): below the floor the pick becomes the Veinmorpher when its row
-  qualifies, else the resource bomb ("early"), else off. The prestige's
+  qualifies, else the resource bomb ("early"), else off. The substitute goes
+  through guard 3's stock-known rule (`_unread_stock`): a pick whose charges
+  were not read is never named, the slot is kept and the reason says which
+  stock is unread. The prestige's
   forced bomb is exempt (row 1 is an input). Two things to know:
   - The table uses the **guess** on a floored-but-unread floor (`facts.floor`
     is exact else guess) and guard 7 runs after guard 1, so it wins over

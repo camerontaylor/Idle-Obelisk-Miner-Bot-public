@@ -235,17 +235,29 @@ rule itself in `100e1ca`.
   an applied Exp, while a guessed 64 keeps it.
 - The reverse shadow carries the same call so `legacy_bomb` matches live:
   `bomb_policy.exp_floor_block` after the 3x buff rule, plus
-  `floors.star_exp`'s new gate. **Base-code note to route:** the deployed
-  live call is `bp.exp_floor_block(want, exact or floor, ...)` and `floor`
-  already reads None off an exact floor, so live never blocks on a guessed
-  floor; the table does. Until `floors.py` passes the guess (`exact or
-  guess`), the journal can show a table/legacy difference on a guessed floor
-  with Exp below the floor.
+  `floors.star_exp`'s new gate. **Live gap closed:** the deployed call was
+  `bp.exp_floor_block(want, exact or floor, ...)` and `floor` already reads
+  None off an exact floor, so live never blocked on a guessed floor while the
+  table did. Live `2988c5c` ("EXP_MIN_FLOOR also blocks Exp on a guessed
+  floor (pass the guess, not the cleared floor)") passes `exact or guess`;
+  merged here and the shadow follows it (`Obs.guess`, filled by
+  `floors.legacy_obs`), so table, shadow and live read the same floor.
+- Review follow-up 3 (guard 7 bypassed guard 3): the substitute (the
+  Veinmorpher, `early`, off) now goes through guard 3's stock-known check
+  (`guards._unread_stock`). With the resource stocks unread, `early` keeps the
+  applied bomb and the reason says "resource stocks not read"; a Veinmorpher
+  pick with an unread count likewise. The actuation already failed closed; the
+  journal now names the same pick it actuates instead of a bomb the slot
+  does not show. Test
+  `test_policy_autofire.ExpFloorTest.test_unread_resource_stocks_keep_the_slot`.
 - Tests: `test_policy_autofire.ExpFloorTest` (3x buff at 37 -> not Exp;
   veinmorph then early then off; forced prestige Exp at 37 -> exp; floor 60
   and 0 -> exp; guessed 30 -> replaced, guessed 64 -> kept),
   `test_legacy_autofire` (the four shadow cases and the star floor gate),
-  `test_veinmorph.ExpMinFloorTest` (from live).
+  `test_veinmorph.ExpMinFloorTest` (from live), and the guessed-floor cases:
+  `test_arbiter_cutover.ExpMinFloorGuessTest` (guessed 30 replaces an applied
+  Exp, guessed 64 keeps it) and `test_legacy_autofire` (shadow guessed 30 ->
+  early, guessed 64 -> exp).
 - Verified: affected modules one run each (policy_autofire 62,
   legacy_autofire 13, arbiter_cutover 15, arbiter 15, policy_facts 22,
   transmute_hold 47, strategy_replay 14, drone_pause 36, registry 10,
@@ -257,6 +269,7 @@ rule itself in `100e1ca`.
 - Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
 - New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
 - `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- Fix (coordinator): 68ce27a passed `exact or floor`, but `floor` is already None on a guess, so a guessed floor never blocked. Now `exact or guess`; test_arbiter_cutover ExpMinFloorGuessTest (guess 30 replaced, 64 kept; fails on the old line).
 - `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
 - Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
 

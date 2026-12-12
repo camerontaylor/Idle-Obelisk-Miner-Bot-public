@@ -316,6 +316,25 @@ class ExpFloorTest(unittest.TestCase):
         b["exp_buff"] = belief(True)
         self.assertEqual(run(b)[0], "exp")
 
+    def test_unread_resource_stocks_keep_the_slot(self):
+        """Review follow-up 3: the substitute goes through guard 3's
+        stock-known rule. With both resource stocks unread, "early" would name
+        a pick the actuation cannot make (it keeps the slot), so the guard
+        keeps the applied bomb and says why."""
+        b = make(floor=37, exp=500, applied="exp", cfg={"exp_min_floor": 60})
+        b.pop("bombs.plenty")
+        b.pop("bombs.transmuter")
+        b["exp_buff"] = belief(True)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "exp")                 # kept, not "early"
+        self.assertIn("guard 7 (Exp floor)", why)
+        self.assertIn("resource stocks not read, kept exp", why)
+        # one known resource stock is enough (the actuation can take it)
+        b = make(floor=37, exp=500, applied="exp", cfg={"exp_min_floor": 60})
+        b.pop("bombs.transmuter")
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "early")
+
     def test_a_guessed_floor_uses_the_guess(self):
         """Owner 2026-12-12: "A guessed floor uses the guess." Guard 7 runs
         after guard 1 and therefore wins over its "kept as is": the applied
