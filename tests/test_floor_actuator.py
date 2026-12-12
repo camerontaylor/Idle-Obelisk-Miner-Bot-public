@@ -76,6 +76,17 @@ class ReconcileTest(unittest.TestCase):
         self.assertFalse(state.floor_claim_hold)
         self.assertEqual(state.floor_claim_activity, "")
 
+    def test_climb_runs_floor_auto_so_the_game_descends_deeper(self):
+        # The free-floor fallback means the game's auto-descend is ON. Floor 72
+        # is deeper, so a climb to 72 is this model working, not a reversal.
+        claim = Claim("climb", FREE, why="no activity claims the floor")
+        self.assertEqual(actuator.plan(claim).kind, actuator.AUTO)
+        result, auto = self._reconcile(claim)
+        self.assertEqual(result, "auto")
+        self.assertIs(auto.call_args.args[0], True)
+        self.assertFalse(state.floor_claim_hold)
+        self.assertEqual(state.floor_claim_activity, "climb")
+
     def test_hold_switches_auto_off(self):
         claim = Claim("star_park", HOLD, why="star buff")
         result, auto = self._reconcile(claim)

@@ -1536,22 +1536,37 @@ def _claim_activity(claim):
     return str(getattr(claim, "activity", "") or "")
 
 
+def _claim_floor(claim):
+    if claim is None:
+        return None
+    if isinstance(claim, dict):
+        return claim.get("floor")
+    return getattr(claim, "floor", None)
+
+
 def _star_signs_due(decision, now) -> bool:
-    """A star claim is active, or no activity claims the floor and the
+    """A star claim is active, or the floor is free (climb / no claim) and the
     remembered list is empty, and the list is old enough to re-read (the live
     `SIGN_RECHECK_S`, 600 s).
     `_sign_floors_ts` is 0 before the first successful panel look, so the
     first need reads once; a read that found no star floor is trusted for the
     same interval instead of opening the panel every step."""
     from features import floors
+    from features.policy.activities import FREE
     if not hasattr(floors, "refresh_sign_floors"):
         return False                       # a test/stub floors seam
-    claim_activity = _claim_activity(getattr(decision, "claim", None))
+    claim = getattr(decision, "claim", None)
+    claim_activity = _claim_activity(claim)
     star_claim = claim_activity in ("star_park", "star_follow")
-    if not star_claim and claim_activity:
+    free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
+    if not star_claim:
         # A rainbow/Grainbow, target, delve, contract or prestige claim owns
         # the floor: opening the panel would tap over it (review follow-up 3).
-        return False
+        # `climb` is the free-floor fallback, not an owner: on a cold start
+        # (empty list, no star known yet) the first pass must still read the
+        # signs, exactly like live `manage_star_floor` on restart.
+        if not free_claim:
+            return False
     if not star_claim and getattr(floors, "_sign_floors", ()):
         return False
     try:

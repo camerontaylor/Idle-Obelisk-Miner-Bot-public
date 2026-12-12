@@ -96,7 +96,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
 
 
 class StarSignsDueGateTest(unittest.TestCase):
-    """Only a star claim or a floor with no claim may read the panel."""
+    """Only a star claim or a free floor may read the panel."""
 
     def setUp(self):
         self._saved = (floors._sign_floors, floors._sign_floors_ts, floors._sign_looked)
@@ -110,8 +110,13 @@ class StarSignsDueGateTest(unittest.TestCase):
     def test_a_non_star_claim_never_opens_the_panel(self):
         for activity in ("grainbow", "target_farm", "delve", "contract", "prestige", "hold"):
             with self.subTest(activity=activity):
-                decision = mock.Mock(claim={"activity": activity})
+                floor = activities.HOLD if activity == "hold" else 46
+                decision = mock.Mock(claim={"activity": activity, "floor": floor})
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
+
+    def test_a_climb_claim_is_a_free_floor_and_is_due(self):
+        decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
+        self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
     def test_no_claim_with_an_empty_list_is_due_after_the_interval(self):
         self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
@@ -208,6 +213,127 @@ class StarStepRefreshTest(unittest.TestCase):
                                    return_value="on floor 46"):
                     self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
                 self.assertEqual(taps, [])
+
+
+class _ColdStartBase:
+    """A fresh process has no sign list and decides `climb`."""
+
+    def setUp(self):
+        self._missing = object()
+        self._saved_floors = {name: getattr(floors, name) for name in
+                              ("_sign_floors", "_sign_floors_ts", "_sign_looked",
+                               "_max_floor", "_parked_floor", "_parked_final",
+                               "_tele_misses", "_sign_prefer")}
+        self._saved_state = {name: getattr(state, name, self._missing) for name in
+                             ("star_floor_active", "policy_claims")}
+        self._cold()
+
+    def tearDown(self):
+        for name, value in self._saved_floors.items():
+            setattr(floors, name, value)
+        for name, value in self._saved_state.items():
+            if value is self._missing:
+                if hasattr(state, name):
+                    delattr(state, name)
+            else:
+                setattr(state, name, value)
+
+    def _cold(self):
+        floors._sign_floors = ()
+        floors._sign_floors_ts = 0.0
+        floors._sign_looked = 0.0
+        floors._max_floor = 60
+        floors._parked_floor = None
+        floors._parked_final = False
+        floors._tele_misses = 0
+        floors._sign_prefer = None
+        state.star_floor_active = False
+        state.policy_claims = {}
+
+    @staticmethod
+    def _strategy():
+        return deep({"star_park", "star_follow"}, floor_mode="stars", prestige="never")
+
+    def _beliefs(self, signs):
+        return make(floor=48, star_floors=signs, max_floor=60, strategy=self._strategy())
+
+
+class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
+    """The first pass must read the panel and claim `star_follow`, like live
+    `manage_star_floor` on a restart."""
+
+    def test_the_first_pass_reads_the_signs_and_claims_star_follow(self):
+        pre, post = self._beliefs(()), self._beliefs((46, 55))
+        seen = []
+        taps = []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", side_effect=[pre, post, post]), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
+                mock.patch.object(floors, "_world2_signs", return_value=[]), \
+                mock.patch("features.actuators.floor.reconcile",
+                           side_effect=lambda claim, *a, **k: seen.append(claim) or "moved to floor 55"):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+            # Immediate second pass: the fresh list is trusted for the interval.
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(floors._sign_floors, (46, 55))
+        self.assertEqual(seen[0]["activity"], "star_follow")
+        self.assertEqual(seen[0]["floor"], 55)
+        self.assertIn(floors.PANEL_CLOSE, taps)
+
+
+class ColdStartParityTest(_ColdStartBase, unittest.TestCase):
+    """Legacy and the new step read the signs at the same moments."""
+
+    def _legacy_pass(self, logs):
+        taps = []
+        with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
+                mock.patch.object(floors, "_world2_signs", return_value=[]):
+            first = floors.manage_star_floor(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None, logs.append, mode="always")
+            second = floors.manage_star_floor(_mine_frame, lambda *xy: taps.append(xy),
+                                              lambda _seconds: None, logs.append, mode="always")
+        return opened.call_count, first, second
+
+    def test_both_paths_read_on_the_first_pass_and_not_the_second(self):
+        legacy_opens, first, _second = self._legacy_pass([])
+        self.assertEqual(legacy_opens, 1)
+        self.assertTrue(first.startswith("moved to floor 55"), first)
+        self.assertEqual(floors._sign_floors, (46, 55))
+
+        self._cold()
+        pre, post = self._beliefs(()), self._beliefs((46, 55))
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *a: None,
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", side_effect=[pre, post, post]), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
+                mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
+                mock.patch.object(floors, "_world2_signs", return_value=[]), \
+                mock.patch("features.actuators.floor.reconcile",
+                           return_value="moved to floor 55"):
+            workflows._step_star_floor({"type": "star_floor"}, {})
+            workflows._step_star_floor({"type": "star_floor"}, {})
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(floors._sign_floors, (46, 55))
 
 
 class StarLabelTest(unittest.TestCase):
