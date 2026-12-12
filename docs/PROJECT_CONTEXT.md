@@ -1255,12 +1255,19 @@ journal as the legacy reverse-shadow value.
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
   refreshes that list through `floors.refresh_sign_floors()`: while a
-  `star_park`/`star_follow` claim is active, or no list has been read yet,
-  and `_sign_floors_ts` is older than `SIGN_RECHECK_S` (600 s), the
+  `star_park`/`star_follow` claim is active, or no activity claims the floor
+  and no list has been read yet, and `_sign_floors_ts` is older than
+  `SIGN_RECHECK_S` (600 s), the
   `star_floor` step makes one verified `_open_panel` visit, closes the panel,
   takes a fresh beliefs snapshot and decides again. A failed frame leaves the
-  remembered list alone. This restores live `stars` following to the deepest
-  usable star floor on each re-check, buff or not.
+  remembered list alone. Before any tap, the refresh repeats the live star
+  step's guards: a possible drone pause (`drone_pause._last_mode` not
+  `None`/`"off"` and `catcher.rainbow_lasting() > 0`, the Grainbow floor) and
+  a fresh frame on the mine (`floors.on_mine(gray)`); either skips without
+  opening the panel. A non-star floor claim (rainbow/grainbow, target, delve,
+  contract, prestige) never refreshes. This restores live `stars` following
+  to the deepest usable star floor on each re-check, buff or not, without
+  tapping over another activity.
 - **`star_park` is also a label**: in `stars`/`platinize` the claim carries
   `buff_park=False`; it is the priority label that lets a star buff outrank
   target farming, not a park. In the `_buff_only` modes

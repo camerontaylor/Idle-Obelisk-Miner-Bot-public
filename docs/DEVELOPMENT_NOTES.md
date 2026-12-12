@@ -1888,6 +1888,14 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     the panel and never moves; a failed frame leaves the remembered list
     untouched. Keep `_open_panel` as the seam: `targets.restore_after_restart`
     and the panel tests patch it.
+  - The refresh has the live star step's guards (review follow-up 3): only a
+    `star_park`/`star_follow` claim, or no claim with an empty list, may
+    refresh. `refresh_sign_floors()` skips before any tap when the drone pause
+    mode is not `None`/`"off"` and `catcher.rainbow_lasting() > 0` (the
+    Grainbow floor), or when a fresh frame is missing/off-mine. Do not move
+    these checks into `_open_panel`: other callers must still open the panel
+    on the mine, and a skipped refresh must leave `_sign_looked` alone so the
+    next due step retries after a real read.
   - `star_park` is both a priority label and, in some modes, a real buff
     park. `Claim.buff_park` distinguishes them: `_buff_only` modes
     (progression/pets/happybot/contracts and the no-excess Veinmorpher modes)

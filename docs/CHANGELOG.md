@@ -288,6 +288,34 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   `star_floor` check should show one `[FLOORS] star floor panel refreshed`
   line and the claim should move to the deeper floor on the next step.
 
+### Phase 4b review follow-up 3: sign refresh guards (commit `03bb74c`)
+
+- Problem (Sonnet ITERATE on `45751cf`): the parity refresh opened the floor
+  panel without the live star step's guards. `_star_signs_due` fired for any
+  claim when `_sign_floors` was empty and old enough (after a restart,
+  `reset_after_prestige`, or a verified read that found no star floor), and
+  `_open_panel` taps PANEL_BUTTON before it can validate the title. A
+  rainbow/Grainbow, target, delve or prestige claim on a non-mine screen or a
+  drone-paused rainbow floor could therefore tap the panel button and end the
+  Grainbow pause.
+- Change: `_star_signs_due` reads the panel only for a `star_park`/
+  `star_follow` claim, or when no activity claims the floor and the list is
+  empty; any other claim never refreshes. `refresh_sign_floors()` now runs the
+  live guards before `_open_panel`: it skips when `drone_pause._last_mode` is
+  not `None`/`"off"` and `catcher.rainbow_lasting() > 0` (the Grainbow floor,
+  not the general rainbow rule), and it skips when a fresh `screen()` is
+  missing or `floors.on_mine(gray)` is false. A skipped attempt leaves
+  `_sign_floors` and `_sign_floors_ts` untouched and taps nothing.
+- Tests: `tests/test_star_parity.py` adds `StarSignsDueGateTest` (every
+  non-star claim false; no claim plus an empty list due; a fresh list not
+  due), an off-mine frame test, a paused-rainbow test that asserts the screen
+  is not even captured, and a `_step_star_floor` sweep over grainbow, target,
+  delve, contract and prestige claims with an empty list that asserts no taps.
+- Verified: `test_star_parity` 12, the key affected modules 359/77, and the
+  full Python suite file by file (72 files, 1810 tests, 0 failures) under the
+  3 GB cap. Unverified: no game run; the guard's live effect on a real
+  Grainbow pause.
+
 ### Platinize preset: lowest Stone floor, no contract jumps, no Exp
 
 - Owner 2026-12-12, branch `arch/preset-platinize` off PR #8 head `2de6c9a`: a
