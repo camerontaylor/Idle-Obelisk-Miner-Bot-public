@@ -106,6 +106,14 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   control over every timed capture (pressed or not). Reproduced with the
   real step() and the trial's timings (0.90 presses/s); fixed: 1.43-1.49 in
   the same simulation. Latency default 230 -> 235 ms.
+- Trial 3 (4f0dcae): 1.04 presses/s, landing +64 ms; the missed ticks
+  were timing spread (capture time, loop jitter), not gates. Wait window
+  (coordinator 2026-12-12): captures aim 50 ms early and a gated frame may
+  wait out up to `PHASE_WAIT_MAX_S` 100 ms from its arrival (interruptible
+  by the stop event and the acquire hook; every condition that needs no
+  frame re-checked after the wait; frame age at the tap <= capture time +
+  W). Simulated at the trial-3 timings: 1.03 -> 1.42 presses/s. Per-step
+  debug trace behind `OBELISK_PHASE_TRACE`.
 - Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

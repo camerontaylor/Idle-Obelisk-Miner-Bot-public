@@ -69,6 +69,8 @@ Measurement: features/resource_panel.py tags its rows with status() (e.g.
 "long:holding"); the five-minute summary logs holds, seconds held, taps and
 the Transmuter / Plenty counts read from the frames.
 """
+import json
+import os
 import threading
 import time
 
@@ -114,6 +116,7 @@ READY_MIN_S = 5.0                  # pressing_recently: at least this window (wo
 
 _thread = None
 _stop_evt = threading.Event()
+_wait_wake = threading.Event()     # set by stop_pressing(): ends a phase wait at once
 _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 _ready_seq = 0                     # counts those marks (step() tells a ready step by it)
@@ -405,6 +408,8 @@ _YIELDS = ("action lock busy", "a workflow waits for the lock")
 def _note(host, reason, log):
     """Log each change of reason (start, stop, what it waits for); giving
     way to another feature is counted in the summary, not logged."""
+    if reason:
+        _trace(host, "refused", reason=reason)
     if reason in _YIELDS or reason == host.reason:
         return
     now = time.time()
@@ -560,6 +565,7 @@ def _default_io():
         return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
 
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
+            "wait": _phase_wait,
             "clock": time.time}
 
 
@@ -632,8 +638,12 @@ def stop_pressing():
     """Another feature took the action lock (floors._acquire_hook): the hold
     stops pressing at once. Its readiness is cleared, so the floor rules are
     the normal ones; the worker sees the lock busy on its next step, and the
-    acquiring thread puts back drones and the held Chain."""
+    acquiring thread puts back drones and the held Chain. A phase wait in
+    progress (`_phase_wait`) ends at once and its press is dropped; the
+    acquiring thread never waits for it (the worker holds no lock while it
+    waits)."""
     _clear_ready()
+    _wait_wake.set()
 
 
 def _restore(host, io, log):
@@ -893,6 +903,9 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     return max(0.02, _every_s() - (clock() - start))
 
 
+PHASE_WAIT_MAX_S = 0.10   # phase: W - the gated frame may wait out the rest when the tap is due within
+                          # this of its arrival (coordinator 2026-12-12; its age at the tap <= its
+                          # capture time + W). 0 = no wait (the policy before trial 3)
 PHASE_TAP_TOL_S = 0.04    # phase: tap now when the planned tap is due within this (early)
 PHASE_TAP_LATE_S = 0.04   # ... or this late (a slow capture: 0.07 gained 1 % rate for 4 % fewer landings in the window, sim of live trial 2)
 PHASE_LATE_GAIN = 0.2     # phase: integral gain on a press's lateness against its plan
@@ -965,14 +978,17 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     TRANSMUTE_HOLD_PHASE_OFFSET_MS after an auto landing whose rock set is
     there (after the refill of the last hand clear).
 
-    No sleep between a frame and its tap (PR #12 review: a stale frame must
-    never authorise a tap): when the planned tap is due within
-    PHASE_TAP_TOL_S, this frame presses at once; otherwise the step returns
-    a wait timed so the next step's capture and gates end at the planned
-    tap, and that step re-plans from its own bar read. So the authorising
-    frame is exactly as old at tap time as in mark timing (one capture plus
-    the gates). An unreadable bar falls back to TRANSMUTE_HOLD_HAND_EVERY_MS
-    since the last press."""
+    A stale frame never authorises a tap (PR #12 review): when the planned
+    tap is due within PHASE_TAP_TOL_S, this frame presses at once; when it
+    is due within PHASE_WAIT_MAX_S (W) of this frame's arrival, the step
+    waits out the rest (interruptible) and re-checks everything that needs
+    no new frame (`_phase_wait_and_recheck`) before pressing on this frame,
+    so the authorising frame is at most its capture time + W old at the tap
+    (coordinator 2026-12-12, trial 3); otherwise the step returns a wait
+    timed so the next step's capture arrives W / 2 before the planned tap,
+    and that step re-plans from its own bar read. An unreadable bar falls
+    back to TRANSMUTE_HOLD_HAND_EVERY_MS since the last press. Each decision
+    goes to the debug trace when OBELISK_PHASE_TRACE names a file."""
     from features import hold_phase
     clk = _phase_clock(host)
     # The phase clock stamps frames at their arrival (the latency it uses was
@@ -985,10 +1001,12 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
         if clock() - host.last_press_ts >= _every_s():
             pressed = host.presses
             out = _press(host, io, ts, start, clock, tag, phase, "fallback")
+            _trace(host, "fallback", arrival=arrived, capture=arrived - ts)
             if host.presses != pressed:
                 _after_phase_press(host, clk, img)   # CodeRabbit F4: the refill gate holds for it too
             return out
         _set_status(host, phase, tag)
+        _trace(host, "bar-unreadable", arrival=arrived, capture=arrived - ts)
         return MARK_POLL_S
     now = clock()
     took = now - start
@@ -1006,10 +1024,26 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     tap_at, _landing = clk.plan(now - PHASE_TAP_LATE_S, offset, host.phase_set_ready)
     wait = tap_at - now
     _set_status(host, phase, tag)
+    trace = {"arrival": arrived, "capture": arrived - ts, "fill": fill, "tap_at": tap_at, "wait": wait,
+             "late_ctl": host.phase_late, "step_s": host.phase_step_s}
     if wait > PHASE_TAP_TOL_S:
-        return _phase_nap(host, wait, tap_at)
+        # Coordinator 2026-12-12 (trial 3): the authorising frame may wait out
+        # the rest when the tap is due within PHASE_WAIT_MAX_S of its arrival
+        # (captures are timed to arrive PHASE_WAIT_MAX_S / 2 early). Its age at
+        # the tap is then at most its capture time + PHASE_WAIT_MAX_S.
+        if (now + wait) - arrived > PHASE_WAIT_MAX_S:
+            nap = _phase_nap(host, wait, tap_at)
+            _trace(host, "nap", nap=nap, **trace)
+            return nap
+        why = _phase_wait_and_recheck(host, io, wait, floor)
+        if why:
+            host.phase_target = None
+            _trace(host, "wait-dropped", reason=why, **trace)
+            return MARK_POLL_S
+        trace["waited"] = wait
     pressed = host.presses_phase
     out = _press(host, io, ts, start, clock, tag, phase, "phase")
+    _trace(host, "press" if host.presses_phase != pressed else "press-skipped", **trace)
     if host.presses_phase != pressed:
         _after_phase_press(host, clk, img)
         # Live trial 2026-12-12 (every other tick): capturing at once after a
@@ -1018,7 +1052,9 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
         # tick. Plan the next tap now and time the next capture to end there.
         nxt = clk.plan(clock(), offset, host.phase_set_ready)
         if nxt is not None:
-            return _phase_nap(host, nxt[0] - clock(), nxt[0])
+            nap = _phase_nap(host, nxt[0] - clock(), nxt[0])
+            _trace(host, "nap", nap=nap, tap_at=nxt[0], wait=nxt[0] - clock(), after="press")
+            return nap
     return out
 
 
@@ -1041,11 +1077,94 @@ def _phase_nap(host, wait, target=None):
     `phase_late` early (the lateness integral). `target` (the tap time) is
     kept so the next step measures how late it came (live trials 2026-12-12:
     taps +20-26 ms late on average)."""
-    nap = wait - host.phase_step_s - host.phase_late
+    aim = _aim_early()
+    nap = wait - host.phase_step_s - host.phase_late - aim
     # only a capture actually timed for the tap is a lateness sample; one
-    # that starts at once (no time to wait) is late by construction
-    host.phase_target = target if nap >= MARK_POLL_S else None
+    # that starts at once (no time to wait) is late by construction. The
+    # sample is taken against the time the capture was aimed at.
+    host.phase_target = (target - aim) if (target is not None and nap >= MARK_POLL_S) else None
     return max(MARK_POLL_S, nap)
+
+
+def _aim_early():
+    """Captures are timed to arrive this early, half the wait window: the
+    arrival spread (capture time, loop jitter, ~+-35 ms live) then mostly
+    falls inside [tap - PHASE_WAIT_MAX_S, tap + PHASE_TAP_LATE_S]. With
+    PHASE_WAIT_MAX_S 0 this is 0: the policy before the wait window."""
+    return PHASE_WAIT_MAX_S / 2.0
+
+
+def _phase_wait(seconds):
+    """The default io's wait for the W window: interruptible by the worker's
+    stop event and by stop_pressing() (the action-lock acquire hook), polled
+    every 10 ms. True when it ran the whole time."""
+    end = time.time() + max(0.0, seconds)
+    while True:
+        left = end - time.time()
+        if left <= 0:
+            return True
+        if _stop_evt.wait(min(0.01, left)) or _wait_wake.is_set():
+            return False
+
+
+def _phase_wait_and_recheck(host, io, wait, floor):
+    """Wait `wait` seconds (<= PHASE_WAIT_MAX_S from the frame's arrival),
+    then re-check every condition that does not need a new frame. Returns ""
+    when the press may go out on the frame that passed the gates, else why
+    not. Checked: the worker's stop event and stop_pressing() (the wait ends
+    early), blocked() (TRANSMUTE_HOLD master switch, emulator / game,
+    the hand still fresh and fitting the band, the read floor and its band,
+    the owner's pause, the action lock, a waiting workflow, a rainbow), the
+    same hand bomb, the same read floor, the readiness the acquire hook
+    clears, the Chain confirmed paused and the drone gate. The passive tap then still checks that no input went out since
+    the frame's pre-capture time. Not re-checked (it needs a frame): what
+    the screen shows; that frame is at most its capture time + W old."""
+    _wait_wake.clear()
+    waiter = io.get("wait")
+    if waiter is not None:
+        ran = waiter(wait)
+    else:                                  # test ios without "wait": their sleep
+        io["sleep"](wait)
+        ran = True
+    if _stop_evt.is_set():
+        return "worker stopping"
+    if not ran or _wait_wake.is_set():
+        return "stop_pressing (another feature took the game)"
+    why = blocked()
+    if why:
+        return why
+    hand = _hand()
+    if not hand or hand.get("bomb") != host.pressing or hand.get("style") != "press":
+        return "the hand changed"
+    if _known_floor() != floor:
+        return "the read floor changed"
+    if not pressing_recently():
+        return "readiness cleared"
+    from features import floors
+    if not floors.chain_paused():
+        return "Chain bomb not confirmed paused"
+    drones_why, _wanted = _drone_gate(floor)
+    if drones_why:
+        return drones_why
+    return ""
+
+
+def _trace(host, event, **fields):
+    """Per-step debug trace (coordinator 2026-12-12): one JSON line per
+    event to the file named by the environment variable
+    OBELISK_PHASE_TRACE, else nothing (one dict lookup). Events: refused
+    (reason), nap, wait-dropped, press, press-skipped, fallback,
+    bar-unreadable; fields: arrival, capture time, bar fill, planned tap,
+    wait, nap, lateness control, step time."""
+    path = os.environ.get("OBELISK_PHASE_TRACE")
+    if not path:
+        return
+    row = {"t": time.time(), "event": event, "presses": host.presses, **fields}
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, default=str) + "\n")
+    except OSError:
+        pass
 
 
 def _after_phase_press(host, clk, img):

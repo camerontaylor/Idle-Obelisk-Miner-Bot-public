@@ -807,6 +807,65 @@ gaps 88-91 % (every tick would be 1.67), 0 % early, 93-99 % in 0-133 ms;
 with no extra delay 1.58; with 80 ms 1.33 (trial code: 0.11). Rainbow stops
 and presses that do not clear come on top (not simulated).
 
+**Live trial 3 (2026-12-12 ~22:31, 4f0dcae, harness latency 250, Void fuel
+off; data triton `~/obelisk-video/2026-12-12/phase-trial-3/`).** 1.04
+presses/s, 1.00 clears/s (mark in the same hold 0.83), landing median +64 ms
+(target 60, sd 44), 88 % in 0-133 ms. Where the 93 missed ticks (of 248)
+went: the refill gate 0 (recomputed from every press's plan; margin median
+45 ms), the rainbow stop 5, refusal gates none seen, the other 88 timing - the
+authorising frame arrived outside +-40 ms of its planned tap. Pressed
+decisions were now centred (mean +2 ms, sd 23: the lateness integral works);
+what is left is spread: capture time (sd 26 ms, unbiased from the mark
+frames) and loop / sleep jitter, ~+-35 ms per step. With no wait a frame 50
+ms early can neither press (it would land early) nor fit another 0.23 s
+capture. (The earlier simulation drew capture times from the logged press
+frames, which lack the slow tail: slow captures missed and logged nothing.)
+Reproduced: capture times from the mark frames, 30 ms + U(0, 80 ms) between
+steps: 1.03 presses/s (live 1.04).
+
+**The wait window (coordinator 2026-12-12, trial 3).** `PHASE_WAIT_MAX_S`
+(W) = 100 ms, a constant: captures are timed to arrive W / 2 = 50 ms before
+the planned tap (`_aim_early`; the lateness integral measures against that
+aim). When a frame has passed the whole gate chain and its tap is due within
+W of its **arrival**, the step waits out the rest and presses on that frame:
+the authorising frame is at most its capture time + W old at the tap. The
+wait (`_phase_wait`) is interruptible: it ends at once on the worker's stop
+event or on `stop_pressing()` (the action-lock acquire hook), and the worker
+holds no lock while waiting, so the hook never waits behind it. After the
+wait, without a capture (`_phase_wait_and_recheck`): `blocked()` (the
+TRANSMUTE_HOLD master switch, emulator / game, the hand fresh and fitting
+the band, the read floor and its band, the owner's pause, the action lock,
+a waiting workflow, a rainbow), the same hand bomb, the same read floor, the
+readiness the acquire hook clears, the Chain confirmed paused and the drone
+gate; the passive tap still refuses if any input went out since the frame's
+pre-capture time. Any failure: no tap, re-plan. Not re-checked inside W
+(it needs a frame): what the screen shows (fire mode, selection, slot) -
+that is the bound above. W = 0 is the policy before (test).
+
+Simulated with the trial-3 timings (3 x 150 s, offset 60):
+
+| Delay between steps | W = 0 (4f0dcae) | W = 100 ms |
+|---|---|---|
+| 30 ms + U(0, 80 ms) (reproduces live) | 1.03 presses/s | 1.42 (one-tick gaps 84 %, 98 % in 0-133 ms, 0 % early) |
+| 30 ms + U(0, 100 ms) | 0.94 | 1.30 |
+| 50 ms steady | 1.23 | 1.55 |
+| none (latency 235) | - | 1.57 |
+
+**Per-step debug trace.** With the environment variable
+`OBELISK_PHASE_TRACE=<file>` the worker appends one JSON line per decision:
+`refused` (reason, including the silent yields), `nap` (planned tap, wait,
+nap), `wait-dropped` (reason), `press`, `press-skipped`, `fallback`,
+`bar-unreadable`, with the frame's arrival, capture time, bar fill, planned
+tap, wait, the lateness control and the step time. Off (one environment
+lookup) without it.
+
+**Follow-up: a faster frame source.** The authorising frame is a 0.23 s
+screencap whose capture time varies; most remaining missed ticks come from
+that spread. If the star stream's frames (continuous, known capture time)
+could authorise a press - with the same gates and "no input since" rule -
+the tap could go out on a frame at most one stream frame old and the wait
+window would hardly be needed. Not built.
+
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
 (between the refill and the next Plenty), i.e. an offset of ~0.51 s. It does

@@ -1246,7 +1246,11 @@ class PhaseTimingTest(unittest.TestCase):
             taps.append(clock["t"])
             clock["t"] += tap_block                         # `adb shell input swipe` blocks
             return orig(x, y, since, ms)
-        io.io.update(screen=screen, clock=lambda: clock["t"], ptap=ptap, sleep=sleeps.append)
+        def wait(sec):                                      # the W window's wait (advances the clock)
+            sleeps.append(sec)
+            clock["t"] += max(0.0, sec)
+            return True
+        io.io.update(screen=screen, clock=lambda: clock["t"], ptap=ptap, sleep=sleeps.append, wait=wait)
         return io, clock, shots, sinces, taps, sleeps
 
     MAX_STEPS = 2000           # a bound on every simulated run (each step also advances the clock)
@@ -1302,7 +1306,7 @@ class PhaseTimingTest(unittest.TestCase):
         gaps = [round((b - a) / hp.PERIOD_S) for a, b in zip(taps, taps[1:])]
         self.assertGreater(len(taps), 20.0 / hp.PERIOD_S * 0.85)
         self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.9, gaps)
-        self.assertEqual(sleeps, [])
+        self.assertTrue(all(w <= th.PHASE_WAIT_MAX_S for w in sleeps), sleeps)
 
     def test_phase_nap(self):
         """The wait that makes the next step's capture and gates end at a
@@ -1310,6 +1314,11 @@ class PhaseTimingTest(unittest.TestCase):
         least MARK_POLL_S."""
         host = th._Host()
         host.phase_step_s, host.phase_late = 0.2, 0.0
+        self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.3 - th._aim_early(), places=9)
+        self.assertAlmostEqual(th._aim_early(), th.PHASE_WAIT_MAX_S / 2, places=9)
+        p = mock.patch.object(th, "PHASE_WAIT_MAX_S", 0.0)
+        p.start()
+        self.addCleanup(p.stop)
         self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.3, places=9)
         self.assertEqual(th._phase_nap(host, 0.1), th.MARK_POLL_S)       # not enough time: capture at once
         self.assertEqual(th._phase_nap(host, -1.0), th.MARK_POLL_S)
@@ -1360,8 +1369,12 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.85, gaps)
         self.assertAlmostEqual(host.phase_late, 0.05, delta=0.015)
 
-    def test_no_sleep_between_the_authorising_frame_and_its_tap(self):
-        with self.env():
+    def test_w_zero_is_the_policy_without_a_wait(self):
+        """PHASE_WAIT_MAX_S 0 (and so no early aim) reproduces the policy
+        before trial 3: no wait at all, each tap on its own step's frame as
+        soon as that step gated it."""
+        with self.env(), mock.patch.object(th, "PHASE_WAIT_MAX_S", 0.0):
+            self.assertEqual(th._aim_early(), 0.0)
             io, clock, shots, sinces, taps, sleeps = self.io()
             self.run_steps(th._Host(), io, clock, 5.0)
         self.assertEqual(sleeps, [])
@@ -1369,6 +1382,18 @@ class PhaseTimingTest(unittest.TestCase):
         for since, tap in zip(sinces, taps):
             self.assertIn(since, shots)                     # a frame of its own step
             self.assertEqual(tap, since)                    # tapped as soon as that step gated it
+
+    def test_the_authorising_frame_is_at_most_w_old_past_its_capture(self):
+        """Coordinator 2026-12-12: the frame waits only after every gate
+        passed, at most W from its arrival, so its age at the tap is at most
+        its capture time + W; the passive tap keeps its pre-capture `since`."""
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io(step_s=0.226, tap_block=0.2)
+            self.run_steps(th._Host(), io, clock, 10.0)
+        self.assertTrue(sleeps)                             # the window is used
+        for since, tap in zip(sinces, taps):
+            self.assertIn(since, shots)                     # the io's shots are arrival times = since here
+            self.assertLessEqual(tap - since, th.PHASE_WAIT_MAX_S + 1e-9)
 
     def test_a_late_offset_presses_every_other_tick(self):
         """At 150 ms the refill of a clear comes after the next auto landing:
@@ -1448,6 +1473,130 @@ class PhaseTimingTest(unittest.TestCase):
         for name, change in changes.items():
             with mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
                 self.assertEqual(self.schedule_then(change), [], name)
+
+    def wait_then(self, change):
+        """Run until a step waits in the W window; `change(env)` happens
+        during that wait. Returns (taps sent by that step after the wait, the
+        trace of waits)."""
+        import contextlib
+        with self.env() as env:
+            io, clock, shots, sinces, taps, sleeps = self.io(step_s=0.226, tap_block=0.2)
+            stack = contextlib.ExitStack()
+            state_ = {"armed": True, "fired": False, "taps_before": 0}
+
+            def wait(sec):
+                sleeps.append(sec)
+                clock["t"] += sec
+                if state_["armed"]:
+                    state_["armed"] = False
+                    state_["fired"] = True
+                    state_["taps_before"] = len(_fire_inputs(io.sent))
+                    stack.enter_context(change(env))
+                return True
+            io.io["wait"] = wait
+            host = th._Host()
+            with stack:
+                for _ in range(self.MAX_STEPS):
+                    w = th.step(host, io=io.io, log=lambda m: None)
+                    if state_["fired"]:
+                        break
+                    clock["t"] += w
+                after = _fire_inputs(io.sent)[state_["taps_before"]:]
+        self.assertTrue(state_["fired"], "no step waited in the W window")
+        return after
+
+    def test_a_change_during_the_w_wait_prevents_the_tap(self):
+        """Coordinator 2026-12-12: after the W wait every condition that needs
+        no new frame is re-checked; any change drops the press."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def lock_taken(env):
+            env.lock.acquire()
+            try:
+                yield
+            finally:
+                env.lock.release()
+
+        @contextlib.contextmanager
+        def stopped_pressing(env):
+            th.stop_pressing()
+            yield
+
+        @contextlib.contextmanager
+        def worker_stopping(env):
+            th._stop_evt.set()
+            try:
+                yield
+            finally:
+                th._stop_evt.clear()
+
+        changes = {
+            "master switch off": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD", "off", create=True),
+            "owner pause": lambda env: mock.patch.object(state, "automation_paused", True),
+            "action lock taken": lock_taken,
+            "a workflow waits": lambda env: mock.patch.object(state, "workflows_waiting", ["x"], create=True),
+            "rainbow": lambda env: mock.patch("features.catcher.rainbow_lasting", return_value=3.0),
+            "emulator restarting": lambda env: mock.patch.object(state, "emulator_restarting", True, create=True),
+            "hand expired": lambda env: mock.patch.object(th, "_hand", return_value=None),
+            "hand changed": lambda env: mock.patch.object(th, "_hand",
+                                                          return_value={"bomb": "veinmorph", "style": "press"}),
+            "floor move": lambda env: mock.patch("features.detect_floor.known_floor", return_value=70),
+            "band change": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD_BANDS", "60:long", create=True),
+            "stop_pressing (acquire hook)": stopped_pressing,
+            "worker stopping": worker_stopping,
+            "drones resumed": lambda env: mock.patch("features.floors.drones_paused", return_value=False),
+            "Chain unpaused": lambda env: mock.patch("features.floors.chain_paused", return_value=False),
+        }
+        for name, change in changes.items():
+            self.assertEqual(self.wait_then(change), [], name)
+
+    def test_the_w_wait_presses_when_nothing_changed(self):
+        import contextlib
+        self.assertEqual(self.wait_then(lambda env: contextlib.nullcontext()), [("ptap", *th.FIRE, 100)])
+
+    def test_the_default_wait_is_interruptible(self):
+        """The acquire hook (stop_pressing) and the worker's stop event end
+        the W wait at once; nothing holds a lock meanwhile."""
+        import threading as _t
+        th._wait_wake.clear()
+        timer = _t.Timer(0.02, th.stop_pressing)
+        timer.start()
+        t0 = time.time()
+        self.assertFalse(th._phase_wait(2.0))
+        self.assertLess(time.time() - t0, 0.5)
+        th._wait_wake.clear()
+        timer = _t.Timer(0.02, th._stop_evt.set)
+        timer.start()
+        t0 = time.time()
+        try:
+            self.assertFalse(th._phase_wait(2.0))
+        finally:
+            th._stop_evt.clear()
+        self.assertLess(time.time() - t0, 0.5)
+        self.assertTrue(th._phase_wait(0.03))
+
+    def test_the_trace_is_off_without_the_flag_and_records_steps_with_it(self):
+        import json as _json
+        import os as _os
+        import tempfile
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io(step_s=0.226, tap_block=0.2)
+            with mock.patch.dict(_os.environ, {}, clear=False):
+                _os.environ.pop("OBELISK_PHASE_TRACE", None)
+                with mock.patch("builtins.open", side_effect=AssertionError("no file without the flag")):
+                    self.run_steps(th._Host(), io, clock, 1.5)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = _os.path.join(tmp, "trace.jsonl")
+                with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
+                    self.run_steps(th._Host(), io, clock, 3.0)
+                rows = [_json.loads(line) for line in open(path, encoding="utf-8")]
+        events = {r["event"] for r in rows}
+        self.assertIn("press", events)
+        self.assertIn("nap", events)
+        press = next(r for r in rows if r["event"] == "press")
+        for key in ("arrival", "capture", "fill", "tap_at", "wait", "late_ctl", "step_s"):
+            self.assertIn(key, press)
 
     def test_an_unreadable_bar_presses_only_on_the_fallback(self):
         blank = np.zeros((1600, 900, 3), np.uint8)
