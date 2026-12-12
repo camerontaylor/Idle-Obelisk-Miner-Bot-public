@@ -492,7 +492,7 @@ def _pause_chain(screen, tap, sleep, log, floor):
     if look is None:
         return "Chain toggle unreadable"
     if look == "running":
-        if floors.hold_table_wants(floor)[0] != "paused":       # the #6 Chain table, as actuated
+        if floors.hold_table_wants(floor, assume_ready=True)[0] != "paused":   # the #6 Chain table
             return "Chain wanted running here"
         tap(*drone_pause.TOGGLES["chain"]["button"], "chain toggle")
         floors.note_chain_held(True)           # ours to put back when the hold stops
@@ -793,13 +793,23 @@ def _step(host, io, log, now):
             host.setups += 1
         return 0.3
     if pressing:
+        from features import floors
+        # Review (PR #12): ready only where the Chain table lets the hold
+        # pause the Chain (asked as if ready, the same answer _setup refuses
+        # on). On a crit floor the table keeps the Chain running, so the
+        # worker never marks itself ready there and hold_fact never reads
+        # "inverted" (it would pause the drones below the pause floor while
+        # nothing presses).
+        if floors.hold_table_wants(floor, assume_ready=True)[0] != "paused":
+            _note(host, "Chain wanted running here (Chain table)", log)
+            _set_status(host, "waiting", tag)
+            return IDLE_S
         # CodeRabbit F1 (PR #11): every frame gate passed, so the worker is
         # ready; floors keeps drones and Chain paused for the hold only while
         # this is fresh (pressing_recently). Marked before the drone gate so
         # start-up cannot deadlock: ready -> the auto-fire check pauses the
         # drones -> the next step presses.
         _mark_ready()
-        from features import floors
         if not floors.chain_paused():
             # CodeRabbit F3: no press until the Chain is confirmed paused
             # (its toggle shows only with the Chain selected: setup reads and

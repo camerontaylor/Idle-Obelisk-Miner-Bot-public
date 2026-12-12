@@ -961,16 +961,24 @@ class InvertedGuaranteeTest(unittest.TestCase):
         self.assertIn("Chain bomb paused", " ".join(logs))
         self.assertEqual(_fire_inputs(sent), [])
 
-    def test_setup_leaves_a_chain_wanted_running(self):
+    def test_a_chain_wanted_running_never_makes_the_worker_ready(self):
+        """Review (PR #12): where the Chain table keeps the Chain running (a
+        crit floor), the worker does not mark itself ready, so hold_fact
+        never reads "inverted" and the drone rows never pause the drones for
+        a hold that cannot press; no setup tap either."""
         from features import drone_pause, floors
+        th._ready_ts = 0.0
         with _InvEnv(chain_paused=False), \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
                 mock.patch.object(drone_pause, "toggle_state", return_value="running"), \
-                mock.patch.object(floors, "hold_table_wants", return_value=("running", "paused")), \
+                mock.patch.object(floors, "hold_table_wants", return_value=("running", "paused")) as wants, \
                 mock.patch.object(floors, "note_chain_look"):
             _wait, sent, _logs, host = _run()
-        self.assertEqual(sent, [("tap", *th.CHAIN)])
-        self.assertEqual(host.reason, "setup: Chain wanted running here")
+        self.assertEqual(sent, [])
+        self.assertEqual(th._ready_ts, 0.0)
+        self.assertFalse(th.pressing_recently())
+        self.assertEqual(host.reason, "Chain wanted running here (Chain table)")
+        self.assertTrue(wants.call_args.kwargs.get("assume_ready"))
 
 
 class LeavePressingWakeTest(unittest.TestCase):

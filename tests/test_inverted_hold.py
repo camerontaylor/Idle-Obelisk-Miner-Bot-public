@@ -464,7 +464,20 @@ class TableAgreementTest(unittest.TestCase):
         src = inspect.getsource(th)
         self.assertNotIn("floors.chain_wanted(", src)
         self.assertNotIn("floors.drones_wanted(", src)
-        self.assertEqual(src.count("floors.hold_table_wants("), 2)
+        self.assertEqual(src.count("floors.hold_table_wants("), 3)   # readiness precheck, setup, drone gate
+
+    def test_assume_ready_answers_as_if_pressing(self):
+        """The worker's readiness precheck (review, PR #12): as if ready, the
+        hold reads "inverted" and the Chain table pauses the Chain, except on
+        a crit floor; without assume_ready a not-ready worker reads "off"."""
+        with _FloorsEnv(pressing=False, bands="1:inverted") as floors, \
+                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
+            self.assertEqual(floors.hold_fact(2), "off")
+            self.assertEqual(floors.hold_fact(2, assume_ready=True), "inverted")
+            self.assertEqual(floors.hold_table_wants(2, assume_ready=True)[0], "paused")
+            self.assertEqual(floors.hold_table_wants(50, assume_ready=True)[0], "running")   # crit floor
+            self.assertNotEqual(floors.hold_table_wants(2)[0], "paused")
 
 
 class ArbiterChainTest(unittest.TestCase):
