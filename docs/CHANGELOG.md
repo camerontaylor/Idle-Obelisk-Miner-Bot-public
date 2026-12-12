@@ -54,7 +54,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   `test_strategy_adapter`, the policy/arbiter/floor suites, `test_game`,
   `test_prestige_safety`, `test_inverted_hold`, `test_econ`, the drone
   suites, `test_autoplay`, `test_workflow_engine`, `test_strategy_api`,
-  `test_star_parity`, `test_targets` and `test_veinmorph`: 948 tests OK
+  `test_star_parity`, `test_targets` and `test_veinmorph`: 950 tests OK
   (1 skipped). Dashboard `test_dashboard_editors.cjs` (tier order and legacy
   sections as System); all 76 JavaScript tests pass. A 390x844 screenshot
   through `tools/dashboard_preview.py` shows the four tier headings. CI is

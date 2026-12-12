@@ -798,7 +798,7 @@ moved key, retired keys seeding the store from the raw document),
 `test_strategy_store`, `test_settings_patch_api`, `test_floor_priority_api`
 the policy/arbiter/floor and drone suites, `test_game`, `test_autoplay`,
 `test_workflow_engine`, `test_star_parity`, `test_targets` and
-`test_veinmorph` (948 tests OK, 1 skipped); dashboard
+`test_veinmorph` (950 tests OK, 1 skipped); dashboard
 `test_dashboard_editors.cjs` (tier order, legacy sections as System; 76
 JavaScript tests) and a 390x844 screenshot through
 `tools/dashboard_preview.py`.
