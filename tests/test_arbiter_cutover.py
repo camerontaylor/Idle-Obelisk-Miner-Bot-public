@@ -1,20 +1,19 @@
-"""Arbiter cutover step 2 (settings.ARBITER_AUTOFIRE, experiment branch
-exp/arbiter-cutover): with "on", floors.manage_autofire takes the bomb from
-arbiter.decide() and keeps its own screen reads and taps; legacy's choice is
-journaled as the reverse shadow.
+"""Phase 3c: the bomb table actuates, the legacy chain runs in reverse shadow.
 
-- Equivalence: every manage_autofire scenario of tests/test_autoplay.py (and
-  the legacy agreement case of tests/test_arbiter.py, the plain farming case
-  of tests/test_targets.py) taps the same with "off" and "on". Where the
-  original test mocks a legacy policy function (wanted_bomb, pick_destruct),
-  the scenario gives the real inputs that mock stood for (charge counts),
-  because the arbiter does not call those wrappers.
-- Divergence: stale counts: the arbiter's choice is actuated and the legacy
-  choice is journaled ("[ARBITER] legacy would differ"). The slot read after
-  a restart and memory against the screen on a guessed floor diverged too
-  until fix/legacy-guess-slot (legacy reads the slot first); they now agree.
-- Guard rails: an arbiter exception or no choice falls back to legacy for
-  that check, logged at most every 10 minutes.
+- `features/policy/autofire.judge` is the decision: `manage_autofire` reads
+  the panel, the slot and the floor, asks `arbiter.decide`, switches to the
+  bomb it names and journals that bomb with the reason.
+- One `[DECIDE]` line per changed decision (design section 8).
+- The legacy chain is NOT deleted: `features/policy/legacy_autofire.py` holds
+  it as a pure reverse shadow, `manage_autofire` journals `legacy_bomb` next
+  to the actuated bomb every check, and deleting it waits for one prestige
+  run's journal (coordinator 2026-12-12). `ARBITER_AUTOFIRE` is gone as a
+  switch (the table actuates).
+- 3b group C1 is decided (owner 2026-12-12): the contract floor switches to
+  the most valuable resource bomb in excess, the table's own rule
+  (`autofire._contract_row`).
+- `ReadyTest` stays: `tools/arbiter_journal.py --ready` still has to read the
+  journals written during the shadow phases.
 """
 import os
 import tempfile
@@ -26,7 +25,9 @@ from unittest import mock
 import cv2
 
 import config.app_state as state
+import config.settings as s
 from features import arbiter, floors
+from features.policy import autofire
 from tests.test_autoplay import DATA
 
 
@@ -36,43 +37,36 @@ def frame(name):
     return img
 
 
-def scenario(img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None, last_early=None,
-             last_destruct=None, panel_age=0.0, target_floor=None, wf=None, resource_min=None):
-    """One manage_autofire check as a dict (see run())."""
-    return {"img": img, "exact": exact, "guess": guess, "applied": applied, "counts": dict(counts or {}),
-            "last_exp": last_exp, "last_early": dict(last_early or {}), "last_destruct": dict(last_destruct or {}),
-            "panel_age": panel_age, "target_floor": target_floor, "wf": dict(wf or {}),
-            "resource_min": resource_min}
+class _Check:
+    """One real `manage_autofire` check with the game I/O faked."""
 
-
-class _Run:
-    """Runs scenarios against the real manage_autofire with game I/O faked."""
-
-    def check(self, sc, mode, shadow=False, logs=None):
-        """(taps, result, logs, journal record or None) for one check with
-        settings.ARBITER_AUTOFIRE = `mode`."""
-        floors.reset_after_prestige()
-        floors.last_trace.clear()
+    def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
+              last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,
+              resource_min=None, logs=None, held=False, delve=False, then=None, reset=True):
+        """(taps, result, logs, journal record or None) for one check.
+        `then`: the frame every capture after the first one returns, so a
+        switch can be confirmed (the default repeats `img`: never confirmed).
+        `reset`: keep the previous check's state (dedupe, remember) as a real
+        sequence of checks would."""
+        if reset:
+            floors.reset_after_prestige()
         floors._world1_done = True          # no floor panel read
-        floors._applied = sc["applied"]
-        floors._last_exp_count = sc["last_exp"]
+        floors._applied = applied
+        floors._last_exp_count = last_exp
         floors._last_early.clear()
-        floors._last_early.update(sc["last_early"])
+        floors._last_early.update(last_early or {})
         floors._last_destruct.clear()
-        floors._last_destruct.update(sc["last_destruct"])
-        floors._panel_read_ts = time.time() - sc["panel_age"] if sc["panel_age"] else 0.0
-        floors._delve_live = False
-        taps, logs = [], ([] if logs is None else logs)
-        counts = sc["counts"]
-        img = sc["img"]
+        floors._last_destruct.update(last_destruct or {})
+        floors._panel_read_ts = time.time() - panel_age if panel_age else 0.0
+        floors._delve_live = delve
+        taps = []
+        logs = [] if logs is None else logs
         rec = None
         with ExitStack() as st, tempfile.TemporaryDirectory() as tmp:
             p = st.enter_context
-            p(mock.patch.object(floors.s, "ARBITER_AUTOFIRE", mode, create=True))
-            p(mock.patch("features.detect_floor.known_floor", return_value=sc["exact"]))
-            p(mock.patch.object(floors, "current_floor",
-                                return_value=sc["exact"] if sc["exact"] else sc["guess"]))
-            p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: counts.get(name)))
+            p(mock.patch("features.detect_floor.known_floor", return_value=exact))
+            p(mock.patch.object(floors, "current_floor", return_value=exact if exact else guess))
+            p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: (counts or {}).get(name)))
             p(mock.patch("features.drone_pause.fix_toggles"))
             p(mock.patch("features.drone_pause.set_mode"))
             p(mock.patch("features.drone_pause._last_mode", None))
@@ -82,209 +76,280 @@ class _Run:
             p(mock.patch("features.targets.saving", return_value=""))
             p(mock.patch("features.metrics.record"))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
-            for name, value in (("current_floor", sc["exact"]), ("current_floor_stale", not sc["exact"]),
-                                ("star_floor_active", False), ("target_floor", sc["target_floor"]),
-                                ("target_hold", ""), ("floor_hold_until", 0.0), ("grainbow_release_until", 0.0),
+            for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
+                                ("star_floor_active", False), ("target_floor", target_floor),
+                                ("target_hold", ""),
+                                ("floor_hold_until", time.time() + 120 if held else 0.0),
+                                ("grainbow_release_until", 0.0),
                                 ("smart_craft_trip", False), ("automation_paused", False),
-                                ("workflows", {k: {"enabled": v} for k, v in sc["wf"].items()})):
+                                ("workflows", {k: {"enabled": v} for k, v in (wf or {}).items()})):
                 p(mock.patch.object(state, name, value, create=True))
-            result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
-                                            logs.append, resource_min=sc["resource_min"])
-            if shadow:
-                rec = arbiter.shadow_check(None, {"resource_min": sc["resource_min"]}, result, logs.append)
+            from features.policy import strategy as policy
+            policy._invalidate_store()      # the activities come from state.workflows
+            frames = [img] if then is None else [img, then]
+
+            def screen():
+                return frames.pop(0) if len(frames) > 1 else frames[0]
+
+            result = floors.manage_autofire(screen, lambda x, y: taps.append((x, y)), lambda _s: None,
+                                            logs.append, resource_min=resource_min)
+            rec = arbiter.shadow_check(None, {"resource_min": resource_min}, result, logs.append)
         return taps, result, logs, rec
 
     def tearDown(self):
+        """Every `_Check` test leaves the module's memory as it found it: a
+        check writes `last_trace`, `last_decision` and the remembered counts,
+        and a later module (test_autoplay reads the remembered bomb) would
+        otherwise see them. Shared so a new class cannot forget it."""
+        from features.policy import strategy as policy
+        policy._invalidate_store()
         floors.reset_after_prestige()
         floors.last_trace.clear()
         floors.last_decision = None
         floors._last_early.clear()
         floors._last_destruct.clear()
         floors._last_exp_count = None
+        floors._last_vein = None
+        floors._vein_stars = False        # the Veinmorpher-excess latch (a real read latches it)
         floors._panel_read_ts = 0.0
-        floors._arbiter_fallback_logged = 0.0
         arbiter._latest = None
         arbiter._last_diffs.clear()
 
 
-# name -> scenario that must tap the same with ARBITER_AUTOFIRE off and on
-EQUIVALENT = {
-    # test_autoplay.test_autofire_state_is_read_from_the_screen: Mega remembered, the
-    # slot shows Founders on floor 64 (mocks: wanted "destruct", pick "mega").
-    "screen beats memory (founders shown, mega remembered)":
-        dict(img="autofire_on_founders", exact=64, applied="mega", last_destruct={"mega": 1000, "infinity": 10}),
-    # test_autoplay.test_guessed_deep_floor_changes_nothing, read floor 64 (mock: pick "mega").
-    "read deep floor switches to mega":
-        dict(img="autofire_on_founders", exact=64, applied="exp", last_destruct={"mega": 1000, "infinity": 10}),
-    # same test, guessed floor 64 with the slot and the memory agreeing (Exp firing).
-    "guessed deep floor keeps exp":
-        dict(img="autofire_on_exp_spark", guess=64, applied="exp", last_exp=900, panel_age=5,
-             last_destruct={"mega": 1000, "infinity": 10}),
-    # test_arbiter.LegacyAgreementTest: guessed floor 45 keeps Plenty.
-    "guessed floor 45 keeps plenty":
-        dict(img="autofire_on_plenty", guess=45, applied="plenty", last_exp=400, panel_age=5),
-    # test_targets.test_plain_farming...: a target farms floor 44 -> Transmuter on plain auto-fire.
-    "target farming puts the transmuter on":
-        dict(img="autofire_on_plenty", exact=44, applied="plenty", target_floor=44,
-             counts={"plenty": 600, "transmuter": 700}),
-    # floor read, Exp in stock above the tier: Exp from Plenty.
-    "read floor 40 with exp stock switches to exp":
-        dict(img="autofire_on_plenty", exact=40, applied="plenty", counts={"exp": 1200}),
-    # floor read, Exp already firing: unchanged.
-    "exp already on stays":
-        dict(img="autofire_on_exp_spark", exact=40, applied="exp", counts={"exp": 1200}),
-    # Grainbow hunting on a cheap floor: auto-fire off unless the Transmuter is in excess.
-    "grainbow hunting switches off":
-        dict(img="autofire_on_plenty", exact=20, applied="plenty", wf={"grainbow_fire": True},
-             counts={"exp": 1200, "plenty": 600, "transmuter": 600}, resource_min="excess"),
-    # deep floor, Mega below the minimum: Founders.
-    "both destructive bombs low -> founders":
-        dict(img="autofire_on_mega", exact=70, applied="mega", counts={"mega": 20, "infinity": 30}),
-}
+class CutoverTest(_Check, unittest.TestCase):
 
+    def test_the_table_actuates_the_bomb(self):
+        """Floor 40 and Exp in stock: the table says Exp, the tap is Exp."""
+        taps, result, logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                                             counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                             last_early={"plenty": 600, "transmuter": 200})
+        self.assertEqual(floors.last_decision[0].bomb, "exp")          # the request
+        self.assertIn(floors.AF_BOMBS["exp"], taps)
+        # The frame keeps showing Plenty (auto-fire on): the switch cannot be
+        # confirmed, so the trace records the slot, not the request
+        # (review follow-up 2, F1) and the arbiter reports the difference.
+        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
+        self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
-class EquivalenceTest(_Run, unittest.TestCase):
-    def test_same_taps_with_the_arbiter_on(self):
-        for name, kw in EQUIVALENT.items():
-            kw = dict(kw)
-            sc = scenario(frame(kw.pop("img")), **kw)
-            off = self.check(sc, "off")
-            on = self.check(sc, "on")
-            with self.subTest(name):
-                self.assertEqual(on[0], off[0], f"taps differ: off={off[1]!r} on={on[1]!r}")
-                self.assertEqual(on[1], off[1])
-                self.assertFalse(any("falls back" in m for m in on[2]), on[2])
+    def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
+        """The journal records the bomb the table actuated and, beside it, what
+        the legacy chain would have done (the reverse shadow)."""
+        _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                                                counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                                last_early={"plenty": 600, "transmuter": 200},
+                                                then=frame("autofire_on_exp_spark"))
+        self.assertEqual(rec["mode"], "cutover")
+        self.assertEqual(rec["decision"]["bomb"], "exp")
+        self.assertEqual(rec["decision"]["activity"], "climb")
+        self.assertTrue("legacy_bomb" in rec, rec)
+        self.assertIn("legacy_because", rec)
+        self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
+        self.assertEqual(rec["differs"], [f"autofire table=exp legacy={rec['legacy_bomb']}"]
+                         if rec["legacy_bomb"] != "exp" else [])
 
-    def test_off_is_the_default_and_never_consults_the_arbiter(self):
-        from config import registry, settings as s
-        row = next(r for r in registry.SETTINGS if r.key == "ARBITER_AUTOFIRE")
-        self.assertEqual((row.section, row.default, row.choices), ("arbiter", "off", ("off", "on")))
-        if not (registry.__file__ and os.path.exists(os.path.join(os.path.dirname(registry.__file__),
-                                                                  "user_settings.json"))):
-            self.assertEqual(s.ARBITER_AUTOFIRE, "off")
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
-        with mock.patch.object(arbiter, "decide", side_effect=AssertionError("consulted")):
-            taps, result, logs, _ = self.check(sc, "off")
+    def test_one_decide_line_per_changed_decision(self):
+        """The design section 8 line, once: a repeated decision adds nothing."""
+        logs = []
+        self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                   last_early={"plenty": 600, "transmuter": 200}, logs=logs)
+        lines = [m for m in logs if m.startswith("[DECIDE] ")]
+        self.assertEqual(len(lines), 1, logs)
+        self.assertEqual(lines[0], "[DECIDE] deep | climb floor 40 | exp "
+                                   "(value order: exp excess -> exp)")
+        self.check(frame("autofire_on_plenty"), exact=40, applied="exp",
+                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                   last_early={"plenty": 600, "transmuter": 200}, logs=logs, reset=False)
+        self.assertEqual(floors.last_decision[0].bomb, "exp")
+        self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
+
+    def test_a_table_error_keeps_the_slot(self):
+        """A raised table keeps the applied bomb and logs one line."""
+        logs = []
+        with mock.patch.object(arbiter, "decide", side_effect=RuntimeError("boom")):
+            taps, result, logs, _rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                                                  counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                             last_early={"plenty": 600, "transmuter": 200}, logs=logs)
+        self.assertEqual((taps, result), ([], "no bomb decision (slot kept)"))
         self.assertIsNone(floors.last_decision)
-        self.assertNotIn("legacy_autofire", floors.last_trace)
+        self.assertTrue(any(m.startswith("[DECIDE] no bomb decision") for m in logs), logs)
 
-    def test_setting_is_validated_and_exposed(self):
+    def test_the_setting_is_gone(self):
         from config import registry, validation
-        rules = validation.SETTINGS["arbiter"]
-        self.assertIn("ARBITER_AUTOFIRE", rules)
-        validation.validate_settings({"arbiter": {"ARBITER_AUTOFIRE": "on"}})
-        with self.assertRaises(ValueError):
-            validation.validate_settings({"arbiter": {"ARBITER_AUTOFIRE": "maybe"}})
-        field = registry.schema()["arbiter"]["fields"][0]
-        self.assertEqual((field["key"], field["kind"], field["choices"]), ("ARBITER_AUTOFIRE", "choice", ["off", "on"]))
-        ns = {}
-        registry.apply_overrides({"arbiter": {"ARBITER_AUTOFIRE": "on"}}, ns)
-        self.assertEqual(ns, {"ARBITER_AUTOFIRE": "on"})
+        self.assertFalse(hasattr(s, "ARBITER_AUTOFIRE"))
+        self.assertEqual([r for r in registry.SETTINGS if r.key == "ARBITER_AUTOFIRE"], [])
+        self.assertNotIn("arbiter", validation.SETTINGS)
+        self.assertNotIn("arbiter", registry.schema())
+
+    def test_a_check_without_a_decision_leaves_no_stale_timestamp(self):
+        """Review follow-up 1 (M3): the timestamp gates the transmute hold's
+        hand, so a stale one would keep the worker firing on a dead decision."""
+        floors.last_decision = ("stale", {})
+        floors.last_decision_ts = 1234.0
+        self.assertEqual(floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None,
+                                                lambda *a: None), "no screenshot")
+        self.assertIsNone(floors.last_decision)
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def test_the_resource_counts_refresh_without_a_resource_min(self):
+        """Review follow-up 2 (F2): "early" compares the two stocks, and the
+        table picks it with resource_min None too, so the counts must be read
+        whenever resource bombs are enabled."""
+        floors._last_early.clear()
+        self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                   counts={"exp": 1200, "plenty": 600, "transmuter": 200})
+        self.assertEqual(floors._last_early.get("plenty"), 600)
+        self.assertEqual(floors._last_early.get("transmuter"), 200)
+
+    def test_an_early_pick_with_unreadable_counts_keeps_the_slot(self):
+        """Review follow-up 1 (M4): "early" stands for the larger resource
+        stock; with both counts unreadable the tie would have put Plenty on."""
+        with mock.patch.object(floors, "_decide_bomb", return_value="early"), \
+                mock.patch.object(floors, "slot_bomb", return_value=None):   # the slot is unsure
+            taps, result, _logs, _rec = self.check(frame("autofire_on_plenty"), exact=40,
+                                                   applied="off", counts=None)
+        self.assertEqual(result, "resource bomb counts unknown (slot kept)")
+        self.assertEqual(taps, [])
+
+    def test_the_off_line_reads_the_journals_reason(self):
+        """Review follow-up 1 (m6): the off log read `last_decision`, which the
+        check clears at its start; the table's reason lives in `last_trace`."""
+        floors.last_trace.update(decision_because="nothing applies: off")
+        self.assertEqual(floors.off_reason(40, False, False, True, ""), "nothing applies: off")
+        floors.last_trace.clear()
+        floors.last_decision = (mock.Mock(bomb_because="stale"), {})
+        self.assertEqual(floors.off_reason(40, True, None, True, ""), "parked on floor 40")
+
+    def test_the_legacy_chain_is_a_reverse_shadow(self):
+        """It decides next to the table and is journaled; nothing actuates it
+        (except the open 3b C1 contract-hold case below)."""
+        from features.policy import legacy_autofire
+        self.assertTrue(callable(legacy_autofire.decide))
+        # one home for the rules: the deleted helpers stay deleted
+        for name in ("wanted_bomb", "star_park_bomb", "early_swap", "econ_override",
+                     "transmute_force_here"):
+            self.assertFalse(hasattr(floors, name), name)
+        _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                                                counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                                last_early={"plenty": 600, "transmuter": 200})
+        self.assertIsNotNone(rec["legacy_bomb"])
+        self.assertIn(rec["legacy_bomb"], ("exp", "plenty", "transmuter", "off", "pulse"))
+
+    def test_the_contract_floor_switches_to_the_resource_bomb_in_excess(self):
+        """Owner 2026-12-12, 3b group C1 (docs/ARCH_PHASE3B_DIFFERENCES.md
+        section 7): during a contract hold the table switches to the most
+        valuable resource bomb in excess - the legacy deep pick - instead of
+        keeping the applied Plenty."""
+        taps, _result, logs, rec = self.check(
+            frame("autofire_on_plenty"), exact=59, applied="plenty",
+            counts={"exp": 600, "plenty": 618, "transmuter": 2789},
+            last_early={"plenty": 618, "transmuter": 2789}, resource_min=1050, held=True, delve=True,
+            wf={"contracts_delve": True})
+        self.assertEqual(floors.last_decision[0].bomb, "transmuter")
+        self.assertEqual(floors.last_trace.get("legacy_bomb"), "transmuter")   # the shadow agrees
+        self.assertTrue(any("in excess" in line for line in logs), logs)
+        self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+        self.assertNotIn("c1_table", floors.last_trace)
+        # No Transmuter slot fixture: the screen keeps showing Plenty, so the
+        # switch is not confirmed and the trace says so (review follow-up 2,
+        # F1); the arbiter reports it.
+        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertIn("autofire actuated=plenty decision=transmuter", rec["differs"])
 
 
-STALE = dict(img="catcher/star_0.png", exact=10, applied="plenty", last_exp=1200, panel_age=900,
-             wf={"auto_prestige": True})   # a prestige run: the Exp Bomb first (phase 0: missing = off)
+class DeepResourceBombsCutoverTest(_Check, unittest.TestCase):
+    """Live `5bd9c50` mirrored on both sides: `manage_autofire` actuates the
+    table and journals the legacy chain's answer, and the two must agree for
+    each DEEP_RESOURCE_BOMBS value - below and above EXP_MIN_FLOOR, in the Exp
+    limit's fallback, and with an excess Veinmorpher against Plenty."""
 
+    def both(self, choice, *, exp_min_floor=0, exp_buff=False, vein=None, **kw):
+        """(the table's resolved bomb, the shadow's resolved bomb) for one
+        real check with this setting. "early" is a category: both sides are
+        resolved by the shadow's own `actuated` rule, as the journal does."""
+        from features.policy import legacy_autofire
+        pads = [mock.patch.object(floors.s, "DEEP_RESOURCE_BOMBS", choice, create=True),
+                mock.patch.object(floors.s, "EXP_MIN_FLOOR", exp_min_floor, create=True)]
+        if exp_buff:
+            pads.append(mock.patch.object(floors, "exp_buff_active", return_value=True))
+        if vein is not None:
+            pads.append(mock.patch.object(floors, "vein_count", return_value=vein))
+        for pad in pads:
+            pad.start()
+        try:
+            self.check(frame("autofire_on_plenty"), **kw)
+        finally:
+            for pad in reversed(pads):
+                pad.stop()
+        early = kw.get("last_early") or {}
+        applied = kw.get("applied")
+        table = legacy_autofire.actuated(legacy_autofire.Obs(early=early, applied=applied),
+                                         floors.last_decision[0].bomb)
+        return table, floors.last_trace.get("legacy_bomb")
 
-def stale():
-    """The bomb panel is closed (no slot or count read) and the last Exp count
-    is 15 min old: legacy switches Plenty -> Exp on that count (opens the
-    panel), the arbiter keeps Plenty."""
-    kw = dict(STALE)
-    return scenario(frame(kw.pop("img")), **kw)
+    def test_below_the_exp_min_floor_the_two_agree(self):
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "plenty")):
+            table, shadow = self.both(choice, exp_min_floor=60, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
 
+    def test_above_the_exp_min_floor_the_two_agree(self):
+        """With Exp in the order it ranks after the resource bombs: the
+        Transmuter in excess wins over it, and under `plenty` the excess Exp
+        wins over an available Plenty."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "exp")):
+            table, shadow = self.both(choice, exp_min_floor=30, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
 
-class DivergenceTest(_Run, unittest.TestCase):
-    def test_stale_counts_are_unknown(self):
-        sc = stale()
-        taps_off, result_off, _, _ = self.check(sc, "off")
-        self.assertEqual(floors.last_trace["autofire"], "exp")
-        self.assertNotEqual(taps_off, [])          # legacy opens the bomb panel to switch
-        logs = []
-        taps, result, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
-        # 2026-12-08: a closed panel is opened once to read the counts (the
-        # toggle tap); the arbiter still switches nothing on stale counts.
-        self.assertEqual(([t for t in taps if t != (816, 1302)], result), ([], "unchanged"))
-        self.assertEqual(rec["mode"], "arbiter")
-        self.assertEqual(rec["legacy"]["legacy_autofire"], "exp")
-        self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=early"])
-        self.assertTrue(any("too old: unknown" in line for line in rec["decision"]["because"]))
-        self.assertTrue(any(m.startswith("[ARBITER] legacy would differ (exp_autofire)") for m in logs), logs)
+    def test_the_exp_limit_fallback_agrees(self):
+        """The 3x buff row picks Exp below the limit; the substitute is Plenty
+        under `plenty` and the larger stock otherwise."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("plenty", "plenty"), ("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter")):
+            table, shadow = self.both(choice, exp_min_floor=60, exp_buff=True, exact=59,
+                                      applied="off", counts=counts,
+                                      last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
 
+    def test_an_excess_veinmorpher_against_plenty_agrees(self):
+        counts = {"exp": 0, "plenty": 2900, "transmuter": 2900, "veinmorph": 0}
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            table, shadow = self.both(choice, exact=40, applied="plenty", counts=counts,
+                                      vein=2100,
+                                      last_early={"plenty": 2900, "transmuter": 2900})
+            self.assertEqual((table, shadow), ("veinmorph", "veinmorph"), choice)
 
-class SlotFirstAgreementTest(_Run, unittest.TestCase):
-    """Fixed on fix/legacy-guess-slot: legacy reads the slot before deciding,
-    so the two former divergence cases now agree (no auto-fire difference)."""
-
-    def test_restart_slot_seeds_the_choice(self):
-        """After a restart (no memory) the slot shows Mega: both keep Mega
-        (legacy used to switch to Infinity, more charges)."""
-        sc = scenario(frame("autofire_on_mega"), exact=64, counts={"mega": 1332, "infinity": 1435})
-        for mode in ("off", "on"):
-            taps, result, _, rec = self.check(sc, mode, shadow=True)
-            with self.subTest(mode):
-                self.assertEqual((taps, result), ([], "unchanged"))
-                self.assertEqual(floors._applied, "mega")
-                self.assertEqual([d for d in rec["differs"] if d.startswith("autofire")], [])
-
-    def test_guessed_floor_keeps_the_bomb_on_screen(self):
-        """Guessed floor, the slot shows Founders, memory says Exp: both keep
-        Founders (legacy used to re-apply Exp from memory)."""
-        sc = scenario(frame("autofire_on_founders"), guess=64, applied="exp")
-        for mode in ("off", "on"):
-            taps, result, _, rec = self.check(sc, mode, shadow=True)
-            with self.subTest(mode):
-                self.assertEqual((taps, result), ([], "unchanged"))
-                self.assertEqual([d for d in rec["differs"] if d.startswith("autofire")], [])
-
-
-class GuardRailTest(_Run, unittest.TestCase):
-    def test_arbiter_error_falls_back_to_legacy_logged_once_per_10_min(self):
-        sc = stale()
-        logs = []
-        with mock.patch.object(arbiter, "decide", side_effect=RuntimeError("boom")):
-            taps1, _, _, _ = self.check(sc, "on", logs=logs)
-            self.assertIn("arbiter_fallback", floors.last_trace)
-            taps2, _, _, _ = self.check(sc, "on", logs=logs)
-        taps_off, _, _, _ = self.check(sc, "off")
-        self.assertEqual(taps1, taps_off)                    # legacy's choice
-        self.assertNotEqual(taps1, [])
-        self.assertEqual(taps1, taps2)
-        fallbacks = [m for m in logs if m.startswith("[ARBITER] auto-fire falls back to legacy (exp)")]
-        self.assertEqual(len(fallbacks), 1, logs)
-        floors._arbiter_fallback_logged -= floors.ARBITER_FALLBACK_LOG_S
-        with mock.patch.object(arbiter, "decide", side_effect=RuntimeError("boom")):
-            self.check(sc, "on", logs=logs)
-        self.assertEqual(len([m for m in logs if "falls back" in m]), 2)
-
-    def test_no_choice_falls_back_to_legacy(self):
-        sc = stale()
-        taps_off, _, _, _ = self.check(sc, "off")
-        for bad in (None, arbiter.Decision(autofire=None), arbiter.Decision(autofire="pulse")):
-            floors._arbiter_fallback_logged = 0.0
-            logs = []
-            with mock.patch.object(arbiter, "decide", return_value=bad):
-                taps, _, logs, rec = self.check(sc, "on", shadow=True, logs=logs)
-            with self.subTest(bad=bad):
-                self.assertEqual(taps, taps_off)
-                self.assertTrue(any("falls back to legacy" in m for m in logs), logs)
-                self.assertIsNone(floors.last_decision)
-
-    def test_shadow_mode_unchanged_when_off(self):
-        logs = []
-        _, _, logs, rec = self.check(stale(), "off", shadow=True, logs=logs)
-        self.assertEqual(rec["mode"], "shadow")
-        self.assertEqual(rec["differs"], ["autofire legacy=exp arbiter=early"])
-        self.assertTrue(any(m.startswith("[ARBITER] shadow differs") for m in logs), logs)
+    def test_plenty_only_never_actuates_the_transmuter(self):
+        """The owner's live setting (`DEEP_RESOURCE_BOMBS plenty`): the
+        Transmuter in excess does not take the slot, and the shadow agrees."""
+        counts = {"exp": 0, "plenty": 300, "transmuter": 2900, "veinmorph": 0}
+        table, shadow = self.both("plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("plenty", "plenty"))
+        table, shadow = self.both("transmuter+plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("transmuter", "transmuter"))
 
 
 class ReadyTest(unittest.TestCase):
     """tools/arbiter_journal.py --ready: the exit-criteria checklist."""
 
     @staticmethod
-    def rec(i, differs=(), because=(), intents=(), floor=40, max_floor=None, target_floor=None, stage="exp_autofire"):
+    def rec(i, differs=(), because=(), intents=(), floor=40, max_floor=None, target_floor=None,
+            stage="exp_autofire", legacy_bomb="exp", bomb="exp"):
         return {"ts": 1000.0 + i, "time": f"2026-12-05 01:{i // 60:02d}:{i % 60:02d}", "stage": stage,
-                "differs": list(differs), "decision": {"because": list(because)},
+                "differs": list(differs), "legacy_bomb": legacy_bomb,
+                "decision": {"because": list(because), "bomb": bomb},
                 "intents": [{"owner": o} for o in intents],
                 "beliefs": {"floor": {"value": floor}, "max_floor": {"value": max_floor},
                             "target_floor": {"value": target_floor}}}
@@ -301,8 +366,9 @@ class ReadyTest(unittest.TestCase):
                            stage="star_floor")
         out = aj.readiness(recs, (), min_checks=5, max_unexplained=0.5)
         items = {label: ok for ok, label, _ in out["items"]}
-        self.assertEqual(items, {"checks": True, "prestige": False, "contract jump": True, "Grainbow": True,
-                                 "target farming": False, "unexplained auto-fire differences": True})
+        self.assertEqual(items, {"checks": True, "reverse shadow": True, "prestige": False,
+                                 "contract jump": True, "Grainbow": True, "target farming": False,
+                                 "unexplained auto-fire differences": True})
         self.assertFalse(out["ready"])
         self.assertEqual(len(out["unexplained"]), 1)
         self.assertEqual(sum(out["explained"].values()), 1)
@@ -375,3 +441,28 @@ class ReadyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpMinFloorGuessTest(_Check, unittest.TestCase):
+    """Owner 2026-12-12 (EXP_MIN_FLOOR 60): a guessed floor counts too (live
+    `2988c5c`; 68ce27a passed the cleared floor, so a guess never blocked).
+    The table's guard 7 reads `facts.floor`, which is the exact floor else the
+    guess, so both live and the table block here."""
+
+    def check_guess(self, guess):
+        with mock.patch.object(floors, "exp_buff_active", return_value=True), \
+                mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            return self.check(frame("autofire_on_exp_spark"), guess=guess, applied="exp",
+                              counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
+
+    def test_guessed_30_replaces_exp(self):
+        taps, result, logs, _rec = self.check_guess(30)
+        self.assertEqual(floors.last_decision[0].bomb, "early")
+        self.assertIn("guard 7 (Exp floor): no Exp Bomb below floor 60 (floor 30)",
+                      floors.last_decision[0].bomb_because)
+        self.assertTrue(taps, (result, logs))
+
+    def test_guessed_64_keeps_exp(self):
+        taps, result, _logs, _rec = self.check_guess(64)
+        self.assertEqual(floors.last_decision[0].bomb, "exp")
+        self.assertEqual((taps, result), ([], "unchanged"))

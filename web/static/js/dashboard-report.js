@@ -33,7 +33,7 @@ function renderReport(d) {
         + `<div class="dim">waiting: ${_repPairs((t.waiting_reasons || []).slice(0, 3))}</div>`)
     + sec('Bombs', `<div>auto-fire switches: ${_repPairs(b.auto_fire_switches)}</div>` + kv('Fire All taps', b.fire_all_taps))
     + sec('Workflows', `<div>aborts: ${_repPairs(wf.aborts)}</div>` + kv('incident bundles', (wf.incident_bundles || []).length))
-    + sec('Arbiter (shadow)', kv('checks', a.checks) + kv('with differences', a.with_differences)
+    + sec('Decisions', kv('checks', a.checks) + kv('with differences', a.with_differences)
         + `<div class="dim">${_repPairs(a.by_kind)}</div>`)
     + sec('Errors and restarts', kv('tracebacks', e.tracebacks) + kv('error lines', (e.error_lines || []).length)
         + kv('restarts', rs.count));

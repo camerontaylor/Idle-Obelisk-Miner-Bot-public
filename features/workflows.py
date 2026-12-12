@@ -171,6 +171,31 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_tap_while_lit(step: dict, wf: dict) -> bool:
+    """Tap a Buy button at (x, y) only while a fresh frame shows it lit (bright
+    red, features.targets.buy_lit), at most `count` taps; stops at the first
+    dark (unaffordable) look. Owner 2026-12-12: the Upgrade Pickaxe Buy that
+    replaces Buy All "only needs to click if the button is active (and only
+    until unavailable)". Never fails (an unlit button is the normal end)."""
+    from features import targets
+    x, y = int(step.get("x", 0)), int(step.get("y", 0))
+    j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
+    count = max(1, int(step.get("count") or 20))
+    interval = float(step.get("count_interval_s") or 0.3)
+    taps = 0
+    while taps < count and not _cancelled():
+        img = _wf_screen(force=True)
+        if img is None or not targets.buy_lit(img, x, y):
+            break
+        if not _step_tap(taps, x, y, jitter=j, hold_ms=None, name=f"tap_while_lit({x},{y})"):
+            return False
+        taps += 1
+        _interruptible_sleep(interval)
+    _log_step(f"[WF] tap_while_lit ({x},{y}): {taps} tap(s)"
+              + (" (still lit at the limit)" if taps >= count else ""), wf)
+    return True
+
+
 def _step_tap_xy(step: dict, wf: dict) -> bool:
     x = int(step.get("x", 0))
     y = int(step.get("y", 0))
@@ -1209,7 +1234,9 @@ def _saved_target_enabled() -> str:
     that target step is enabled. Covers the first minutes after a bot
     restart, before the target step has run once and set the hold again
     (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
-    10 min of Obsidian). Turning the target workflow off frees prestige."""
+    10 min of Obsidian). Also a target that gave up its floor to a star buff
+    or the Veinmorpher (targets.yield_floor) stays saved and keeps holding.
+    Turning the target workflow off, or disabling the step, frees prestige."""
     from features import targets
     name = targets._armed_saved()
     if not name:
@@ -1218,7 +1245,7 @@ def _saved_target_enabled() -> str:
         if not (state.workflows.get(slug) or {}).get("enabled"):
             continue
         for st in wfd.get("steps") or []:
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" and not st.get("_disabled") \
                     and str(st.get("name") or st.get("row_template") or "target") == name:
                 return name
     return ""
@@ -1282,12 +1309,11 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot (features/floors.py): the Exp Bomb from a minimum floor
-    that depends on its charge count (`exp_floor_tiers`, "0:38,300:19,900:1"),
-    otherwise Plenty or Transmuter (off while parked, or always with
-    `resource_bombs` false; with `resource_min` only from that many charges
-    and never while a target saves them, features/targets.saving). `bomb`
-    (exp / plenty / transmuter / veinmorph) forces that bomb. Never fails."""
+    """Auto-fire slot (features/floors.py): the bomb is the strategy table's
+    pick (features/policy/autofire.py, phase 3c). `tiers`, `resource_bombs`
+    and `resource_min` are the step's parameters for that table; `bomb`
+    (exp / plenty / transmuter / veinmorph) forces one bomb, e.g. the
+    prestige's Transmuter. Never fails."""
     from features import floors
     from features.policy import strategy
     screen, tap_, sleep = _game_io()
@@ -1297,8 +1323,8 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     resource_bombs = step.get("resource_bombs", True) is not False
     rmin = step.get("resource_min")
     resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
-    try:  # arbiter experiment (features/arbiter.py): the shadow; with ARBITER_AUTOFIRE on, legacy is
-        from features import beliefs   # the shadow and manage_autofire actuates the arbiter's bomb
+    try:  # features/arbiter.py: the beliefs the check started from, so the
+        from features import beliefs   # journal can tell a stale memory from a screen read
         params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
         pre = beliefs.snapshot(step=params)
     except Exception:
@@ -1482,7 +1508,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
         shadow("skip (drone-paused rainbow floor)")
         return True
-    # STAR_PREFER_ZONE, else a target short of veins, else prefer_floors
+    # STAR_PREFER_ZONE; auto: a target short of veins, else the deepest
     prefer, note = floors.star_prefer(step.get("prefer_floors"))
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign, prefer=prefer)
@@ -2140,6 +2166,7 @@ _STEP_EXECUTORS = {
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
+    "tap_while_lit": _step_tap_while_lit,
     "swipe": _step_swipe,
     "click_template": _step_click_template,
     "click_rotating": _step_click_rotating,
@@ -2249,6 +2276,19 @@ def _cond_target_farming(cond, kind, ctx):
     return bool(getattr(state, "target_floor", None)), False
 
 
+@condition("target_collecting")
+def _cond_target_collecting(cond, kind, ctx):
+    # Owner 2026-12-12 ("Disable auto-buy during active target seeking. Not when
+    # they are queued but waiting on gems, when they are actually collecting
+    # resources"): a target is armed (holding a farm floor or yielded to a star
+    # buff / the Veinmorpher, targets.yield_floor) and not waiting for a
+    # veins/gems cost. 2026-12-12 10:04-10:14: Buy All ran while the armed
+    # Jungle target had yielded and spent the Cocore it had collected.
+    from features import targets
+    name = targets.armed_name()
+    return bool(name) and not targets.waiting_nonbar(name), False
+
+
 @condition("target_farming_w2")
 def _cond_target_farming_w2(cond, kind, ctx):
     # ... on a World 2+ floor (World 1 keeps Buy All).
@@ -2333,7 +2373,19 @@ def _cond_delve_active(cond, kind, ctx):
     held = _floor_held()
     # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
     mode = getattr(floors, "active_priority", lambda: "contracts")()
-    return (mode == "contracts" and floors.delve_on() and not held), False
+    if not (mode == "contracts" and floors.delve_on() and not held):
+        return False, False
+    # Owner 2026-12-12: no new contract jump (and 45 s hold) while a target,
+    # a star park or a Veinmorpher spend waits for the floor.
+    global _delve_waiter
+    waiter = floors.floor_waiter()
+    if waiter != _delve_waiter and waiter:
+        _log_step(f"[WF] delve_active: no contract jump ({waiter})")
+    _delve_waiter = waiter
+    return not waiter, False
+
+
+_delve_waiter = ""
 
 
 @condition("floor_free")

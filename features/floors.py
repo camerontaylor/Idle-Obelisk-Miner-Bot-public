@@ -265,8 +265,11 @@ def active_priority(log=None):
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
-    if mode not in ("veinmorph", "delve_stars"):
+    if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
+    # pre-empts Deep Delve / contract holds (star floors for it), as in
+    # veinmorph and delve_stars.
     if _vein_excess(log):
         return "stars"
     if mode == "delve_stars":
@@ -322,6 +325,34 @@ def vein_yield(peek=False):
     return vein_excess_peek() if peek else _vein_excess()
 
 
+def target_yield():
+    """Why a targeted upgrade gives up its farm floor now, or "": the star
+    buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
+    before target farming while the buff is on, every floor mode), or the
+    Veinmorpher is in excess in "delve_stars" (vein_yield)."""
+    if star_buff_active():
+        return "the star buff is on"
+    if vein_yield():
+        return "the Veinmorpher is in excess"
+    return ""
+
+
+def floor_waiter():
+    """Who waits for the floor, or "" (owner 2026-12-12 via the coordinator):
+    a contract jump is not granted the NEXT 45 s hold while a targeted upgrade
+    is armed (also before it reaches its farm floor), the star buff waits to
+    park, or the Veinmorpher in excess wants a star floor. A running hold is
+    not cut (contracts_delve checks this before it jumps)."""
+    from features import targets
+    if getattr(state, "target_hold", "") or targets._armed:
+        return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
+    if star_buff_active():
+        return "the star buff waits for a star floor"
+    if _vein_excess():
+        return "the Veinmorpher in excess waits for a star floor"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
@@ -345,10 +376,13 @@ _delve_live = False        # Deep Delve past its resource threshold (hysteresis)
 # compares it with the arbiter). Record only: nothing here reads it back.
 last_trace = {}
 _panel_read_ts = 0.0       # when the bomb counts were last read (record only, for beliefs)
-# Arbiter cutover step 2 (settings.ARBITER_AUTOFIRE "on", experiment): the
-# Decision whose auto-fire choice manage_autofire actuated in its last check
-# (None: legacy decided). arbiter.shadow_check journals legacy against it.
+# Phase 3c: the Decision whose bomb manage_autofire actuated in its last check
+# (None: the check did not decide, e.g. the farm pulse or a table error).
+# arbiter.shadow_check journals it with the trace of that check.
 last_decision = None           # (Decision, beliefs) or None
+last_decision_ts = 0.0         # when that decision was made (a consumer on
+                               # its own thread waits on a stale one: features
+                               # /transmute_hold.py's HAND_MAX_AGE_S)
 ARBITER_FALLBACK_LOG_S = 600.0
 _arbiter_fallback_logged = 0.0
 
@@ -370,7 +404,12 @@ def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
     global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
+    global last_decision, last_decision_ts, _last_decide_line
     _applied = None
+    last_decision = None
+    last_decision_ts = 0.0
+    _last_decide_line = ""
+    last_trace.clear()
     _buff_parked = False
     _max_floor = None
     _floor_checked = 0.0
@@ -924,6 +963,11 @@ def hunt_bomb():
     return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
+def exp_floor_min():
+    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
+    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -932,6 +976,8 @@ def star_exp(floor=None, exp_count=None):
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
+    if floor is not None and int(floor) < exp_floor_min():
+        return False   # owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR
     return bp.star_exp(getattr(state, "star_floor_active", False), floor,
                        _last_exp_count if exp_count is None else exp_count, _applied,
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
@@ -971,6 +1017,119 @@ def chain_kept_running():
 
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
+
+
+def drones_wanted(floor, exact, applied=None):
+    """The right drone toggle's wanted look (owner 2026-12-12, settings
+    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    Grainbow is off (drones interfere with the auto bomber, and bombs clear
+    those floors alone), "running" from it or with Grainbow on; None (leave
+    it) on a guessed floor. With the setting 0 the toggle keeps its old
+    rule: always running."""
+    try:
+        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if applied == "transmuter":
+        # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
+        # on auto-fire and no hand-fired clear, paused drones would clear nothing.
+        return "running"
+    if not exact or floor is None:
+        return None
+    return "paused" if floor < below else "running"
+
+
+_drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
+
+
+def drones_paused():
+    """True when the right drone toggle was last seen paused (set by the
+    auto-fire step's DRONE_PAUSE_BELOW_FLOOR rule, cleared when the leave-mine
+    hook switches it back on). For the transmute hold worker (3f9bee80)."""
+    return bool(_drones_paused)
+
+
+def _note_drones(img):
+    global _drones_paused
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        look = drone_pause.right_state(img)
+    except Exception:
+        return
+    if look in ("paused", "running"):
+        _drones_paused = look == "paused"
+
+
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+    """Owner 2026-12-12: "We must turn on drones when any workflow needs to
+    move away from the mine screen. Otherwise it does nothing but waste
+    transmute while away." Runs before a tap that leaves the mine
+    (core.tapper leave hook) while the drones were paused by
+    DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
+    needed, switches the right toggle to running (verified), and closes the
+    panel again if it opened it. Never while the owner's pause is on.
+    drones_wanted takes over again on the next auto-fire check on the mine."""
+    global _drones_paused
+    if not _drones_paused or getattr(state, "automation_paused", False):
+        return False
+    log = log or bot_log
+    if screen is None:
+        from core.screen_cache import get_screen
+        screen = lambda: get_screen("drones_scr", max_age=0.0, force=True, color=True)[0]  # noqa: E731
+    if tap is None:
+        from core import tapper
+        tap = lambda x, y: tapper.tap(x, y, name="drones on (leaving the mine)")  # noqa: E731
+    from features import drone_pause
+    img = screen()
+    if img is None:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return False                     # already away (or unknown): no blind taps
+    opened = False
+    if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        if not closed["found"]:
+            return False
+        tap(closed["cx"], closed["cy"])
+        sleep(1.0)
+        img = screen()
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+            log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
+            return False
+        opened = True
+    look = drone_pause.right_state(img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "right", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        _drones_paused = False
+        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if opened:
+        img = screen()
+        if img is not None:
+            button = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
+            if button["found"]:
+                tap(button["cx"], button["cy"])
+                sleep(0.5)
+    return ok
+
+
+def _leave_mine_hook(_x, _y):
+    resume_drones_for_leaving()
+
+
+try:
+    from core import tapper as _tapper
+    _tapper.set_leave_mine_hook(_leave_mine_hook)
+except Exception:
+    pass
 
 
 def deep_hold_floor():
@@ -1032,32 +1191,6 @@ def deep_run():
     return bool(_world1_done) and strategy.current().prestige.rule == "never"
 
 
-def wanted_bomb(floor=None, exp_count=None, parked=False, tiers=EXP_FLOOR_TIERS, resource_bombs=True,
-                resource_min=None, saving="", prefer_resources=False):
-    """'exp', 'early' (Plenty or Transmuter, decided on the bomb panel),
-    'off', or None when nothing is known. Owner policy (2026-12-03, third
-    version): the floor decides the XP per Exp charge, so the Exp Bomb fires
-    from a minimum floor, and the minimum depends on the stock (tiers:
-    charges -> floor, default <300: 38, >=300: 19, >=900: any). Once firing
-    it continues until the stock is EXP_TIER_HYST below the tier, so it
-    does not flicker. While parked on a star floor the contract bombs are
-    not needed ('off'); `resource_bombs` False keeps them off outright
-    (owner 2026-12-03: bank charges for targeted upgrades). `resource_min`
-    (owner 2026-12-04): fire them only from that many charges, until
-    BOMB_EXCESS_RANGE below it ("excess": BOMB_EXCESS), and never while `saving` (a target is armed or
-    waiting, features/targets.saving)."""
-    # destruct from BOMB_DESTRUCT_FLOOR: owner 2026-12-04, resource bombs are slow and wasteful down there
-    ex, ex_range = excess()
-    return bp.wanted(floor, exp_count if exp_count is not None else _last_exp_count, _applied, _last_early,
-                     tiers=tiers, resource_bombs=resource_bombs, resource_min=resource_min, saving=saving,
-                     delve=delve_on, prefer=prefer_resources, parked=parked, ex=ex, ex_range=ex_range,
-                     destruct_floor=destruct_floor(),
-                     contract=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
-                     deep_resource=bp.deep_early(mine_holds_on(), _applied, _last_early,
-                                                 int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300))),
-                     exp_first=policy.current().bombs.exp.first)
-
-
 def mine_holds_on():
     """settings.MINE_HOLDS is "on" (features/mine_holds.py)."""
     return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
@@ -1068,39 +1201,89 @@ def transmute_hold_on():
     return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
 
 
+def transmute_hold_here(exact):
+    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
+    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
+    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
+    the resource bomb, the Transmuter included (owner: "When the auto click
+    strategy is not in play it should get treated as it used to, not
+    wasted"; until then the swap ran on every floor while the worker held the
+    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
+    if not transmute_hold_on():
+        return False
+    try:
+        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        lowest = 0
+    if lowest <= 0:
+        return True
+    return exact is not None and int(exact) >= lowest
+
+
 def transmute_hold_force():
     """Settings TRANSMUTE_HOLD_FORCE "hold_floor" (owner 2026-12-11 trial):
     Plenty + the transmute hold over any pick on DEEP_HOLD_FLOOR."""
     return str(getattr(s, "TRANSMUTE_HOLD_FORCE", "off")).strip().lower() == "hold_floor"
 
 
-def transmute_force_here(exact, parked, farming):
-    """TRANSMUTE_HOLD_FORCE hold_floor applies: the exact floor is
-    DEEP_HOLD_FLOOR in a run without prestige, no target farms, and the miner
-    is not on a real star park. The DEEP_HOLD_FLOOR hold itself sets
-    star_floor_active with _parked_final on that floor (automator review
-    2026-12-11; the same test as star_park_bomb), so that counts as not parked."""
-    hold_floor = deep_hold_floor()
-    if not transmute_hold_force() or hold_floor is None or exact is None or farming or prestige_runs():
-        return False
-    if int(exact) != hold_floor:
-        return False
-    holding = _parked_final and _parked_floor == hold_floor
-    return not (parked and not holding)
+_last_decide_line = ""
 
 
-def arbiter_autofire():
-    """settings.ARBITER_AUTOFIRE is "on" (default "off": legacy decides)."""
-    return str(getattr(s, "ARBITER_AUTOFIRE", "off")).strip().lower() == "on"
+def decide_line(decision, bomb):
+    """The design section 8 sentence: strategy | activity floor | bomb (why)."""
+    try:
+        from features.policy import strategy
+        name = strategy.current().name
+    except Exception:
+        name = "?"
+    if decision is None:
+        return ""
+    if decision.floor_exact:
+        floor = decision.floor
+    else:
+        floor = f"{decision.floor}?" if decision.floor is not None else "unknown"
+    activity = str(decision.activity or "?").replace("_", " ")
+    why = decision.bomb_because or ""
+    return f"{name} | {activity} floor {floor} | {bomb}" + (f" ({why})" if why else "")
 
 
-def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log, now=None):
-    """The auto-fire bomb arbiter.decide() picks on the beliefs this check
-    observed: the floor detect_floor knew (exact) or the guess legacy would
-    have used, the Exp count read now, the slot seen on screen (last_trace),
-    the saving legacy computed. Any failure or no choice (None): `legacy`
-    for this check, logged at most every ARBITER_FALLBACK_LOG_S."""
-    global last_decision, _arbiter_fallback_logged
+def off_reason(floor, parked, hunting, resource_bombs, saving):
+    """Why auto-fire goes off, for the log: the decision's own reason first
+    (the table's row), then the older wording. Reads `last_trace`, not
+    `last_decision`, which this check has already cleared (review follow-up 1,
+    m6)."""
+    return ((last_trace.get("decision_because") or "")
+            or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
+                else "resource bombs disabled" if not resource_bombs else saving))
+
+
+def _log_decide(decision, bomb, log):
+    """One `[DECIDE]` line per changed decision (design section 8)."""
+    global _last_decide_line
+    line = decide_line(decision, bomb)
+    if line and line != _last_decide_line:
+        _last_decide_line = line
+        log("[DECIDE] " + line)
+
+
+def _settled(result):
+    """Record the slot this check ended with (review follow-up 2, F1). The
+    arbiter compares `last_trace["autofire"]` with the decision to catch a
+    switch that did not take, so the trace must carry the actuated slot, not
+    the request (the request lives in `last_decision` and the `[DECIDE]`
+    line). A check without a decision records nothing."""
+    if last_decision is not None:
+        last_trace["autofire"] = _applied
+    return result
+
+
+def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log, now=None):
+    """The bomb arbiter.decide() picks on the beliefs this check observed:
+    the floor detect_floor knew (exact) or the guess, the Exp count read now,
+    the slot seen on screen (last_trace), the saving this check computed, the
+    workflow's forced bomb (`force`, row 1's input). Any failure or no choice:
+    None, logged at most every ARBITER_FALLBACK_LOG_S, and the slot is kept."""
+    global last_decision, last_decision_ts, _arbiter_fallback_logged
     now = time.time() if now is None else now
     try:
         from features import arbiter, beliefs
@@ -1116,127 +1299,110 @@ def _arbiter_want(legacy, exact, guess, exp_count, saving, tiers, resource_bombs
             snap["bombs.exp"] = b(exp_count, "bomb panel (this check)", now, True)
         if resource_min is not None:
             snap["saving"] = b(saving, "targets.saving() (this check)", now)
+        if force:
+            snap["forced"] = b(force, "workflow step (forced bomb)", now, True)
         decision = arbiter.decide(snap, arbiter.intents_from(snap, now), now)
-        if decision is None or decision.autofire is None:
-            raise ValueError("no auto-fire choice")
-        if decision.autofire not in ("early", "off") + tuple(AF_BOMBS):
-            raise ValueError(f"auto-fire choice {decision.autofire!r} cannot be actuated here")
+        if decision is None or decision.bomb is None:
+            raise ValueError("no bomb decision")
+        if decision.bomb not in ("early", "off") + tuple(AF_BOMBS):
+            raise ValueError(f"bomb {decision.bomb!r} cannot be actuated here")
     except Exception as exc:
-        last_trace["arbiter_fallback"] = f"{type(exc).__name__}: {exc}"
+        last_trace["decision_error"] = f"{type(exc).__name__}: {exc}"
         if now - _arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
             _arbiter_fallback_logged = now
-            log(f"[ARBITER] auto-fire falls back to legacy ({legacy}) for this check: "
-                f"{type(exc).__name__}: {exc}")
-        return legacy
+            log(f"[DECIDE] no bomb decision, slot kept: {type(exc).__name__}: {exc}")
+        return None
     last_decision = (decision, snap)
-    return decision.autofire
+    last_decision_ts = now
+    if decision.hand:
+        last_trace["hand"] = dict(decision.hand)
+    if decision.bomb_because:
+        last_trace["decision_because"] = decision.bomb_because
+    if force:
+        last_trace["forced"] = force
+    return decision.bomb
 
 
 _exp_held_logged = 0.0
 PLENTY_HELD_MIN = 300      # owner 2026-12-09: Plenty counts as "not empty" from 300 charges
 
 
-def star_park_bomb(want, parked, farming):
-    """Owner 2026-12-09 21:00: "when the star chaser switches floors it should
-    immediately switch off exp bomb and turn on vein bomb. Saving exp for
-    when it gets back to deep". While parked on a star floor: the
-    Veinmorpher whenever it has charges, never the Exp Bomb (off when the
-    Veinmorpher is empty). Runs after every other rule, so a guessed floor
-    right after the move (which keeps what is applied) cannot keep Exp on."""
-    # The deep hold ("prestige run: holding the climb floor 54") is also
-    # parked; only a star floor away from the climb / hold floor counts.
-    if not parked or farming or _parked_floor is None or _parked_floor == climb_floor():
-        return want
-    if _parked_final and _parked_floor == deep_hold_floor() and not prestige_runs():
-        return want     # the deep hold floor is not a star floor (owner 2026-12-11: no Veinmorpher there)
-    if not prestige_runs():
-        # Owner 2026-12-11 (architecture review (h), "Confirm"): on a deep-run
-        # star floor the deep order holds - the most valuable stock in excess
-        # first (Veinmorpher, Transmuter, Plenty, Exp), else the most valuable
-        # available one (the Veinmorpher first). Star floors have veins.
-        ex, ex_range = excess()
-        pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
-                                    applied=_applied, vein_ok=True, vein_avail_ok=True, deep=False,
-                                    ex=ex, ex_range=ex_range)
-        if reason:
-            return pick
-    if _last_vein is None or _last_vein > 0:
-        return "veinmorph"
-    return "off" if want == "exp" else want
-
-
-def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
-    """Owner 2026-12-09 20:15: "Plenty was at 2.3k. So it could switch
-    directly to plenty instead of off." The off rule counts the resource bomb
-    on auto-fire (Transmuter 1294 < BOMB_EXCESS), the on rule the larger
-    stock, so a minute passed with nothing firing. When the applied
-    Plenty / Transmuter is below its start count and the other one is at
-    it, take the other one at once."""
-    if want not in ("off", "early") or _applied not in EARLY_BOMBS or parked or saving or farming \
-            or not resource_bombs or resource_min is None:
-        return want
-    ex, ex_range = excess()
-    start = ex if resource_min == EXCESS else int(resource_min)
-    mine = _last_early.get(_applied)
-    other = next(b for b in EARLY_BOMBS if b != _applied)
-    theirs = _last_early.get(other)
-    if mine is not None and mine < start - ex_range and theirs is not None and theirs >= start:
-        return other
-    return want
-
-
-def econ_override(want, vein, farming, resource_bombs, log, floor=None):
-    """Owner 2026-12-09 (features/econ.py), after every other rule:
-    - EXP_GAIN_TARGET: no Exp Bomb until this run's Exp Gain reached the
-      target ("override previous behaviour"): the Veinmorpher where it
-      qualifies, else Plenty / Transmuter (or off without resource bombs);
-    - PRESTIGE_TRANSMUTER (strategy buy.prestige_transmuter): on World 1
-      floors (deepest floor < 43) the Transmuter instead of Plenty /
-      Transmuter / off, so the early contracts get bars (the prestige switched
-      it on)."""
-    global _exp_held_logged
-    if farming:
-        return want
+def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+               farming, vein_farm):
+    """The observations the legacy chain's reverse shadow decides on (phase
+    3c). Peek only: reads this module's memory, the strategy record and the
+    settings, and changes none of them (`_delve_live` is advanced by the live
+    `delve_on()` callers, not here)."""
     from features import econ
-    # One record for the gate, its log line and the Transmuter check: a preset
-    # switch in between cannot combine two presets (review follow-up 5, CR F4).
-    record = policy.current()
-    gate = exp_gate_open(floor, record)
-    if want == "exp" and not gate:
-        want = "veinmorph" if vein else ("early" if resource_bombs else "off")
-        if time.time() - _exp_held_logged > 600:
-            _exp_held_logged = time.time()
-            if record.bombs.exp.rule == "tiers_happybot":
-                log(f"[FLOORS] Exp Bomb held below floor {exp_min_floor(_last_exp_count or 0, happybot_tiers())} "
-                    f"(floor mode happybot, {_last_exp_count} charges, floor {floor}) -> {want}")
-            else:
-                log(f"[FLOORS] Exp Bomb held until Exp Gain {econ.target()} "
-                    f"({econ.summary(record)}) -> {want}")
-    if "transmuter" in record.buy.before_prestige and not econ.in_world2() and want in ("early", "off") \
-            and _last_early.get("transmuter") != 0:
-        want = "transmuter"
-    # Owner 2026-12-09 20:35: on World 2 floors, while the Exp Bomb is held,
-    # Plenty (10x ores: the ore that is sold) whenever it has PLENTY_HELD_MIN
-    # charges, ahead of the Transmuter (bars there are not the limit); never
-    # over the Veinmorpher.
-    if resource_bombs and econ.in_world2() and not gate \
-            and want in ("early", "off", "transmuter") and (_last_early.get("plenty") or 0) >= PLENTY_HELD_MIN:
-        want = "plenty"
-    return want
+    from features.policy import legacy_autofire, strategy
+    record = strategy.current()
+    ex, ex_range = excess()
+    held = time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0)
+    delve = bp.delve_next("delve" in record.activities, bool(_delve_live), _last_early, ex, ex_range)
+    try:
+        world2 = bool(econ.in_world2())
+    except Exception:
+        world2 = False
+    return legacy_autofire.Obs(
+        floor=int(exact) if exact else None, exact=exact, exp=exp_count,
+        exp_mem=exp_count if exp_count is not None else _last_exp_count, applied=_applied,
+        early=dict(_last_early), vein=_last_vein, destruct=dict(_last_destruct),
+        parked=bool(getattr(state, "star_floor_active", False)), parked_floor=_parked_floor,
+        parked_final=bool(_parked_final), world1_done=bool(_world1_done), world2=world2,
+        farming=farming, vein_farm=vein_farm,
+        target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
+        saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
+        tiers=tuple(tiers), resource_bombs=resource_bombs, resource_min=resource_min,
+        gate=exp_gate_open(exact or None, record), exp_buff=exp_buff_autofire() and exp_buff_active(),
+        star_cap=star_max_floor(), prefer=vein_prefer(), min_floor=int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
+        destruct_floor=destruct_floor(), destruct_min=int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
+        hold_floor=deep_hold_floor(), climb_floor=climb_floor(),
+        star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
+        mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
+        hold_on=transmute_hold_here(exact), hold_force=transmute_hold_force(),
+        exp_min_floor=exp_floor_min(), guess=guess,
+        deep_choice=str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
+        farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
+
+
+def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+                farming, vein_farm):
+    """(bomb, reasons) of the legacy chain on this check's observations, and
+    the same in `last_trace` as `legacy_bomb` / `legacy_because` (phase 3c:
+    the reverse shadow the journal compares with the actuated bomb). Never
+    raises: a failure is journaled as no legacy answer."""
+    try:
+        from features.policy import legacy_autofire
+        obs = legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
+                         hunting, farming, vein_farm)
+        bomb, reasons = legacy_autofire.decide(obs)
+        resolved = legacy_autofire.actuated(obs, bomb)
+        if resolved != bomb:
+            reasons = reasons + [f"legacy chain answered {bomb!r} -> {resolved}"]
+        last_trace["legacy_bomb"] = resolved
+        last_trace["legacy_because"] = "; ".join(reasons)
+        return bomb, reasons
+    except Exception as exc:
+        last_trace["legacy_bomb"] = None
+        last_trace["legacy_because"] = f"legacy error: {type(exc).__name__}: {exc}"
+        return None, []
 
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
                     force=None):
-    """One check of the auto-fire slot; returns a short result. The Bomb of
-    Plenty or the Transmuter Bomb (whichever has more charges) helps
-    contracts complete; the Exp Bomb is saved for high levels (wanted_bomb).
-    Also reads the deepest floor (floor panel) until World 1 is cleared and
-    records the Exp charge count whenever the bomb panel is open.
-    `force`: put that bomb on auto-fire whatever the policy says (the
-    prestige's Transmuter, settings PRESTIGE_TRANSMUTER)."""
-    global _applied, _last_exp_count, _panel_read_ts, last_decision, _last_vein
+    """One check of the auto-fire slot; returns a short result. Observes the
+    panel, the slot and the floor, asks the arbiter's bomb table
+    (features/policy/autofire.py) and actuates its bomb. Also reads the
+    deepest floor (floor panel) until World 1 is cleared and records the Exp
+    charge count whenever the bomb panel is open.
+    `force`: the workflow's forced bomb (the prestige's Transmuter, settings
+    PRESTIGE_TRANSMUTER), row 1's input."""
+    global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
     last_trace.clear()
+    # Review follow-up 1 (M3): the timestamp goes with the decision, or a stale
+    # one keeps the worker's freshness gate open while this check has none.
     last_decision = None
+    last_decision_ts = 0.0
     img = screen()
     if img is None:
         return "no screenshot"
@@ -1305,9 +1471,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
         if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
             chain = "running"
-        last_trace.update(chain=chain, hunting=hunting)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
+        drones = drones_wanted(floor, exact, _applied)
+        last_trace.update(chain=chain, hunting=hunting, drones=drones)
+        want = {"chain": chain}
+        if drones != "running":    # "running" is the right toggle's default look
+            want["right"] = drones
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
+        _note_drones(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
@@ -1336,7 +1507,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
-    if panel and (resource_min is not None or getattr(state, "target_floor", None)):
+    # Review follow-up 2 (F2): the "early" pick compares the two stocks and the
+    # table can pick it with resource_min None (no saving, no target floor), so
+    # the counts are read whenever resource bombs are enabled.
+    if panel and (resource_bombs or resource_min is not None or getattr(state, "target_floor", None)):
         for name in EARLY_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -1348,129 +1522,32 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     parked = getattr(state, "star_floor_active", False)
     farming = getattr(state, "target_floor", None)
     vein_farm = bool(farming and getattr(state, "target_veins", ""))
-    want = wanted_bomb(floor, exp_count, parked=parked, tiers=tiers, resource_bombs=resource_bombs,
-                       resource_min=resource_min, saving=saving, prefer_resources=deep_run() or delve_on())
     if farming and getattr(s, "BOMB_FARM_PULSE", False) and not vein_farm:
         # Targeted upgrade (features/targets.py): one Transmuter (bars) and
-        # one Plenty (ores) per check instead of continuous auto-fire.
-        last_trace["autofire"] = "pulse"
-        return farm_pulse(screen, tap, sleep, log, farming)
-    if farming:
-        # Owner 2026-12-04: no pulse; the Transmuter (bars; else Plenty) on
-        # plain auto-fire, whatever the excess count or the target's saving.
-        want = farm_bomb()
+        # one Plenty (ores) per check instead of continuous auto-fire. This is
+        # an actuation pattern, not a bomb decision; the table's farm row says
+        # which bomb auto-fire would hold otherwise.
         if _applied == "pulse":
             _applied = None
+        last_trace["autofire"] = "pulse"
+        return farm_pulse(screen, tap, sleep, log, farming)
+    hunting = grainbow_hunting()
     if exp_count is not None:
         _last_exp_count = exp_count
-    hunting = grainbow_hunting()
-    if hunting and not farming and exact and star_exp(floor, exp_count):
-        # Owner 2026-12-06: star hunting spends Exp charges in excess from
-        # STAR_EXP_MIN_FLOOR; the Grainbow run stops auto-fire first.
-        want = "exp"
-    elif hunting and not farming:
-        # Owner 2026-12-04: auto-fire cannot stop in time for a Golden Rainbow
-        # floor, so it is off while hunting - except the Transmuter (its damage
-        # is switched off in the game options) while its stock is in excess.
-        want = hunt_bomb()
-    elif hunting is None and not farming and _applied in ("off", "transmuter") \
-            and "rainbow" in policy.current().activities:
-        want = _applied   # hunting state unknown (floor guessed): keep the hunting choice
-    vein = veinmorph_wanted(floor) if not farming else False
-    # Owner 2026-12-11: Exp ahead of the Veinmorpher only in prestige runs (there the
-    # Veinmorpher fires earlier); otherwise the Veinmorpher has priority (never wasted).
-    if vein and policy.current().bombs.exp.first and bp.exp_over_vein(exp_count, _last_vein, _applied, *excess()):
-        # Watcher 2026-12-09: Exp in excess takes the slot unless the Veinmorpher is in excess too (owner 17:45: vein first).
-        want = "exp"
-    elif vein:
-        # Owner 2026-12-06: the Veinmorpher on auto-fire while it qualifies
-        # (floors with veins; in excess, or inside the star preference).
-        want = "veinmorph"
-    elif vein is None and _applied == "veinmorph" and not farming:
-        want = _applied   # floor guessed: keep it
-    if vein_farm:
-        # Owner 2026-12-07: a target farming its veins fires the Veinmorpher
-        # whenever it has the standard buffer.
-        vf = bp.vein_farm(_last_vein, _applied, excess()[1])
-        if vf or (vf is None and _applied == "veinmorph"):
-            want = "veinmorph"
-    if want == "destruct":
-        want = pick_destruct()
-    disabled = want == "off" and _applied in EARLY_BOMBS and not resource_bombs   # a setting, not a guess
-    if not exact and not farming and hunting is not True and not disabled and want is not None and want != _applied \
-            and not (want == "early" and _applied in EARLY_BOMBS):
-        # Owner rule: on a guessed floor keep what is applied (the arbiter's
-        # single exit rule; target farming excepted). Owner 2026-12-12: "when
-        # uncertain ... continuing with whatever it was doing" - switching off
-        # is no longer a "safer" exit (00:07:19: Plenty went off on a guessed 65).
-        want = _applied if _applied not in (None, "pulse") else None
-    if arbiter_autofire():
-        # Cutover step 2: the arbiter picks the bomb from this check's own
-        # reads; legacy's `want` becomes the reverse shadow (journaled by
-        # arbiter.shadow_check). Observation and actuation stay here.
-        last_trace["legacy_autofire"] = want
-        want = _arbiter_want(want, exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, log)
-    want = early_swap(want, parked, saving, farming, resource_bombs, resource_min)
-    want = econ_override(want, vein, farming, resource_bombs, log, floor=floor)
-    # Owner 2026-12-11: the Exp-over-Veinmorpher rule only in prestige runs (auto_prestige on).
-    want, exp_rules = bp.exp_after_gain(want, parked=parked, farming=farming,
-                                        gain_ready=policy.current().bombs.exp.first and exp_gate_open(floor),
-                                        exp_count=_last_exp_count, applied=_applied, ex_range=excess()[1])
-    if not exp_rules:
-        want = star_park_bomb(want, parked, farming)
-    elif policy.current().bombs.exp.rule == "tiers_happybot" and not hunting and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
-        # Owner 2026-12-11: "Allow exp bomb switch based on guessed floors" - in
-        # happybot the open Exp gate (exp_gate_open: the run's deepest floor on a
-        # guess) puts the Exp Bomb on over any non-destructive choice, also where
-        # a guessed floor would otherwise keep the applied bomb.
-        want = "exp"
-    # Owner 2026-12-11: on a Deep Delve contract floor the resource bomb in
-    # excess keeps the slot (else Exp / Veinmorpher fire and Deep Delve never ends).
-    want, _held = bp.contract_hold(want, hold=time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0),
-                                   delve=delve_on(), farming=farming, parked=parked)
-    if exact and not farming and not hunting and policy.current().prestige.rule == "never" and not arbiter_autofire():
-        # The arbiter applies deep_pick itself (fresh counts only); this is the legacy path.
-        cap = star_max_floor()
-        ex, ex_range = excess()
-        vein_ok = cap is None or int(exact) <= cap
-        pick, reason = bp.deep_pick(want, counts=dict(_last_early) if _held else
-                                    {"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
-                                    applied=_applied, vein_ok=vein_ok,
-                                    vein_avail_ok=vein_ok and int(exact) >= int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
-        if reason:
-            want = pick
-    # Owner 2026-12-11: the transmute hold replaces either resource bomb with
-    # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
-    # (not named `force`: that parameter is the prestige's forced bomb, applied below)
-    hold_force = transmute_force_here(exact, parked, farming)
-    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
-                                          exact=bool(exact), applied=_applied, force=hold_force)
-    if reason:
-        last_trace["transmute_hold"] = reason
-    # Owner 2026-12-11: the 3x Experience buff, after every other override so
-    # nothing undoes it (bomb_policy.exp_buff_fire: not a farming target, not
-    # Grainbow hunting, not a destructive floor outside prestige runs unless Exp
-    # is in excess). The prestige's forced bomb (`force`) still comes last.
-    if exp_buff_autofire() and exp_buff_active():
-        ex, ex_range = excess()
-        pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
-                                        ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
-                                        floor=int(exact) if exact else None, destruct_floor=destruct_floor(),
-                                        prestige=policy.current().bombs.exp.first, vein_count=_last_vein)
-        if reason:
-            last_trace["exp_buff"] = reason
-            want = pick
-    if force:
-        want = force
-        last_trace["forced"] = force   # the journal records the forced bomb (stage 3 replay)
-    last_trace["autofire"] = want
+    # Phase 3c: the legacy chain runs as the reverse shadow on this check's
+    # own observations (journaled as `legacy_bomb`), then the arbiter's table
+    # decides. No bomb decision (a table error or an unreadable state) leaves
+    # the slot exactly as it is.
+    legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+                farming, vein_farm)
+    want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
     if want is None:
-        return "floor or Exp charges unknown"
+        return _settled("no bomb decision (slot kept)")
+    _log_decide(last_decision[0] if last_decision else None, want, log)
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):
-        return "unchanged"
+        return _settled("unchanged")
     opened = False
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
     if closed["found"]:
@@ -1481,7 +1558,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         img = screen()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-            return "bomb panel not visible"
+            return _settled("bomb panel not visible")
         if want == "off":
             stop = _found(gray, AF_STOP, AF_ROI, 0.85)
             if stop["found"]:
@@ -1489,21 +1566,26 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 sleep(0.8)
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
-                    return "switch off not confirmed"
-                why = (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting else "resource bombs disabled" if not resource_bombs
-                       else saving or f"resource charges {_early_count()} below {resource_min}")
+                    return _settled("switch off not confirmed")
+                why = off_reason(floor, parked, hunting, resource_bombs, saving)
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
-            return "switched off" if stop["found"] else "already off"
+            return _settled("switched off" if stop["found"] else "already off")
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
-            want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
+            known = {name: n for name, n in counts.items() if n is not None}
+            if not known:
+                # Review follow-up 1 (M4): "early" stands for the larger stock
+                # and both were unreadable, so a tie would have put Plenty on
+                # with nothing known. Keep the slot instead.
+                return _settled("resource bomb counts unknown (slot kept)")
+            want = max(known, key=lambda n: known[n])
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
         if stop["found"] and slot_bomb(gray) == want:
             _applied = want
-            return f"{want} already on auto-fire"
+            return _settled(f"{want} already on auto-fire")
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
             sleep(0.7)
@@ -1513,7 +1595,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
         if not auto["found"]:
-            return "Auto button not found"
+            return _settled("Auto button not found")
         tap(auto["cx"], auto["cy"])
         ok = False
         for _ in range(3):  # the slot icon brightens a moment after the tap
@@ -1544,7 +1626,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if want == "plenty" and last_trace.get("transmute_hold"):
                 why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
-            return f"switched to {want}"
+            return _settled(f"switched to {want}")
         if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min
             try:
                 g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -1554,7 +1636,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 cv2.imwrite(str(s.TEMP_DIR / f"autofire_unconfirmed_{want}.png"), img)
             except Exception:
                 pass
-        return "switch not confirmed"
+        return _settled("switch not confirmed")
     finally:
         if opened:
             img = screen()
@@ -1740,10 +1822,12 @@ def star_prefer(default=None):
     """The star tracking preference: ((first, last) or None, log note).
     settings STAR_PREFER_ZONE names the zone outright (owner 2026-12-05);
     with "auto", the zone a waiting target is short of (owner 2026-12-04
-    23:10), else `default` (the floor manager's prefer_floors, "19-24").
+    23:10), else the deepest star floor (owner 2026-12-12; was `default`,
+    the floor manager's prefer_floors, "19-24").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
+    vein = None
     try:
         from features import targets
         vein = targets.vein_prefer()
@@ -1752,6 +1836,9 @@ def star_prefer(default=None):
     except Exception:
         pass
     zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    if zone == "auto" and not vein:
+        # Owner 2026-12-12: "Make auto fallback deepest" (was `default`, 19-24).
+        return None, " (deepest star floor: STAR_PREFER_ZONE auto, no target short of veins)"
     if zone == "deepest":
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
@@ -2100,6 +2187,10 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
             _parked_final = False
             log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
         return "leveling mode: no star floor"
+    if getattr(state, "target_hold", "") and star_buff_active():
+        # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
+        from features import targets
+        targets.yield_floor(log, f"{state.target_hold}: the star buff is on -> star floors first")
     if getattr(state, "target_hold", ""):
         # A targeted upgrade owns the floor (features/targets.py).
         if getattr(state, "star_floor_active", False):

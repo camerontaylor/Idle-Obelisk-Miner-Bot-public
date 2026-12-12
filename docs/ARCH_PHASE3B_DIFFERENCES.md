@@ -134,23 +134,34 @@ actuated bomb on 954 of 955 comparable checks.
 |------|-------|-------|-------|------|-----|
 | 2026-12-12 00:07:19 | 65 (guess) | arbiter off, slot off | plenty | off | The record predates the owner's 5e5218c rule ("a guessed floor keeps the applied bomb, off included"). The first record showing that rule in the because list is 02:58:04. |
 
-### C: nobody decided, 5 checks (owner sign-off, section 7)
+### C: decided (owner 2026-12-12), 5 checks
 
 Contract hold on a deep run, floor 59 (four checks) and floor 37 (one),
 Plenty applied and available, Transmuter in excess:
 
-| Time | Floor | Table | Arbiter | Slot |
-|------|-------|-------|---------|------|
-| 05:44:56, 05:54:29, 06:46:32, 06:55:16 | 59 | plenty (row 4: the resource bomb keeps the floor) | transmuter (deep pick: most valuable excess) | plenty |
+| Time | Floor | Table (until 3c) | Arbiter | Slot |
+|------|-------|------------------|---------|------|
+| 05:44:56, 05:54:29, 06:46:32, 06:55:16 | 59 | plenty (row 4: the resource bomb kept the floor) | transmuter (deep pick: most valuable excess) | plenty |
 | 06:55:25 | 37 | plenty | transmuter | plenty |
 
-The table keeps the applied resource bomb during the contract hold; the
-legacy deep pick switches to the most valuable excess resource bomb. Both
-are resource bombs, so both satisfy the owner's rule that the contract floor
-keeps a resource bomb; which one is not decided. The hold masked it in every
-tick (both answers ended as Plenty), so there is no live behaviour to match
-yet. Until the owner decides, 3c keeps the table's answer and the PR records
-this as open.
+The table kept the applied resource bomb during the contract hold; the
+legacy deep pick switched to the most valuable excess resource bomb. The
+hold masked the difference in every tick (both answers ended as Plenty).
+
+**Owner decision 2026-12-12 (group C1):** the contract floor switches to the
+most valuable resource bomb in excess - the legacy deep pick - not the
+applied one. Built as the table's own rule in 3c
+(`autofire._contract_row`: the strategy order's first resource entry in
+excess, else the available pick; owner rule i), with
+`test_policy_autofire.test_row_5_contract_floor_takes_the_resource_bomb_in_excess`
+and `test_arbiter_cutover`. The adopted transmute hold still turns the pick
+into Plenty on auto-fire with the Transmuter held, as before.
+
+**Owner note, phase 4a (not 3c):** a Veinmorpher in excess is supposed to
+pre-empt contracts from taking the hold in the first place, i.e. the activity
+order must resolve the `vein_spend` claim above the `delve` hold claim. Today
+owner decision c handles the bomb inside the hold, not the hold itself; see
+`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` phase 4a.
 
 ### D: comparison artifact, 1 check
 
@@ -195,14 +206,19 @@ prestige, happybot or rainbow presets.
 
 ## 7. Owner sign-off list
 
-1. **C1, contract hold bomb choice**: during a contract hold, keep the
-   applied resource bomb (table today) or switch to the most valuable excess
-   one (legacy deep pick). 5 checks, no live difference yet because the hold
-   masked it.
+1. **C1, contract hold bomb choice**: DECIDED 2026-12-12 - switch to the
+   most valuable excess resource bomb (the legacy deep pick). Built as the
+   table's rule in 3c (see section 5). The owner also noted that an excess
+   Veinmorpher should pre-empt contracts from taking the hold at all; that is
+   the phase 4a activity order, not this PR.
 2. **The three B fixes** (section 4): confirm they describe the intended
    rules, in particular B1 (an excess resource bomb fires above the destruct
    floor) and B3 (the hold applies to a farm pick).
-3. **The coverage gaps** in section 6: the prestige row, the hunting row and
+3. **C2, the below-excess Veinmorpher against a bomb in excess**: DECIDED
+   2026-12-12 - the resource bomb in excess wins (today's actuated behaviour).
+   Built as row 6's own guard (`autofire._star_vein_row`: stand aside when the
+   value order has an excess entry) in 3c, section 11.3.
+4. **The coverage gaps** in section 6: the prestige row, the hunting row and
    the non-empty park orders stay unverified until the owner's next prestige
    run and a rainbow workflow exist. The plan forbids inducing a prestige for
    this.
@@ -257,3 +273,116 @@ these files) are not part of the replay.
 
 Nothing in this review confirms behaviour in the real game: it replays the
 journal's beliefs, not the screen.
+
+## 11. Replay after the cutover: the star-park ticks (journal 2026-12-12c)
+
+Coordinator question (2026-12-12): the pre-3c arbiter keeps journaling
+`legacy=veinmorph arbiter=transmuter` on the star floor 57 park; what does the
+3c table answer on those ticks, does it match the actuated bomb, and why.
+
+Journal: `~/obelisk-journal/2026-12-12c/` (three files, copied to a scratch
+dir; the copy on the dev host was not written). 1099 `exp_autofire` records,
+2026-12-12 02:47:21 to 13:47:01, all replayed through the 3c table with no
+error and none skipped. The journal's cfg carries `BOMB_EXCESS` 2000,
+`BOMB_EXCESS_RANGE` 100, `STAR_MAX_FLOOR` 60, star preference 1-8 and 55-60
+(`STAR_PREFER_ZONE`).
+
+### 11.1 The first answer was wrong in its conclusion
+
+At `8063e72` the table matched the **actuated** bomb on all 71 floor-57 ticks
+by taking the value order's excess entries whenever the Veinmorpher was below
+1900 charges, and the legacy chain's veinmorph was written off as the
+arbiter's own excess-first divergence ("no C item"). Coordinator follow-up
+(2026-12-12): live does fire the Veinmorpher below excess on preferred star
+floors (owner 2026-12-06, live `f302dcb` / `VEINMORPH_MIN_FLOOR`), and an
+excess-only vein row would stop it after the cutover.
+
+### 11.2 What the copy says per tick
+
+149 records have the legacy chain answering veinmorph with fewer than 1900
+charges (floors 5-60, every one inside a star preference range). At
+`8063e72` the table answered veinmorph on **73** of them and exp (33),
+transmuter (32) or plenty (11) on the rest.
+
+The coordinator's 77 `actuated=veinmorph` records with
+`bombs.veinmorph < 1900` are mostly a different rule: 74 of them sit in a
+target-farm window (the arbiter's own line reads "target farms Valley veins on
+floor 60: Veinmorpher"), which the table's row 2 already reproduced. One
+(09:18:48, floor 46, 1867 charges) is a saving window: live's own decision was
+plenty and the slot kept what it showed, so nothing chose the Veinmorpher
+there.
+
+### 11.3 The row, and the precedence 3c-C2
+
+`autofire._star_vein_row`, row 6 in the module's order: the Veinmorpher's own
+answer, `_vein_eligible(f, None)`, which is the live picker (`floors.vein_prefer`
+-> `bp.veinmorph`) reading the same `cfg["star_prefer"]`, `star_max_floor` and
+`veinmorph_min_floor` the live code reads. It runs after the contract row,
+before the star floor's park order and the value rows, and stands aside on a
+prestige run whose Exp can fire (owner 2026-12-10, `bp.exp_over_vein`).
+
+**3c-C2, DECIDED 2026-12-12: the resource bomb in excess wins.** On a
+preferred star floor with the Veinmorpher below its excess and Plenty or the
+Transmuter in excess, the resource bomb in excess is the pick - today's
+actuated behaviour, the pre-3c arbiter's choice, and the 24 floor-57 ticks
+where the owner's 2026-12-06 star-floor rule alone would have kept the
+Veinmorpher. Row 6 therefore stands aside whenever the value order has an
+excess entry to take (`_excess_pick`). Exp below `EXP_MIN_FLOOR` stays guard
+7's business. Pinned by
+`test_row_6_c2_a_resource_bomb_in_excess_wins`: floor 57, 1944 Veinmorpher
+charges, 2023 Transmuter in excess -> transmuter; the same counts with the
+veins off (nothing in excess) -> veinmorph. The firing hysteresis is untouched
+(an applied Veinmorpher at 1944 stays, at 1200 the rule switches away).
+
+### 11.4 What the decided rule does to the replay
+
+Row 6 is live on only 3 of the copy's 1099 checks under the decided rule (all
+with the floor unread: the picker keeps an applied Veinmorpher there, and live
+actuated veinmorph too). Everything else keeps the pre-row answer:
+
+- the 149 below-excess-vein checks: table veinmorph on 73, exp 33, transmuter
+  32, plenty 11 - identical to the row-3 answer, and 128 of the 149 match the
+  actuated bomb;
+- star floor 57, 71 ticks: the table equals the **actuated** bomb on all 71
+  (36 veinmorph, 25 transmuter, 5 plenty, 2 exp, 3 exp->plenty) and the legacy
+  chain on 36. The 24 ticks where the legacy chain and the arbiter disagree
+  are C2, decided for the arbiter's side;
+- whole copy: 1029 of 1099 records equal the actuated bomb, 533 of the 575
+  star-park records do, and 487 of 1085 equal the legacy chain.
+
+No C item left: C2 is decided, the row encodes the owner's star-floor rule
+with the decided precedence, and the guards already handle Exp below 60. Not
+verified in game: the row is unit- and journal-level only.
+
+## 12. DEEP_RESOURCE_BOMBS: the setting mirrored, no replay needed
+
+Live `5bd9c50` (2026-12-12 19:57) added the setting `DEEP_RESOURCE_BOMBS`
+(`transmuter+plenty` default, `plenty+transmuter`, `plenty`) and took the Exp
+Bomb out of the deep order below `EXP_MIN_FLOOR`. Both sides were mirrored on
+`arch/p3c-bomb-cutover` (merge `770f33b`, build `f9c05e2`):
+
+- the table: the value rows' order is the strategy's `bombs.order` with the
+  chosen rank and without Exp entries below the floor
+  (`bomb_policy.deep_order` + `facts.value_order`); guard 7's substitute is
+  `bp.resource_fallback` (Plenty alone under `plenty`);
+- the reverse shadow: `Obs.deep_choice`, `_deep_value(obs, floor)` for the
+  parked pick and the deep pick, `resource_fallback` in `exp_floor_block`.
+
+No journal replay is quoted for this one: the setting changes which resource
+bomb a row takes, not a rule, and every rule it touches already has a replayed
+owner decision. What pins it instead is a whole-check comparison,
+`test_arbiter_cutover.DeepResourceBombsCutoverTest`, which runs
+`manage_autofire` and asserts the actuated table and the journaled shadow
+agree for each of the three values below and above `EXP_MIN_FLOOR`, in the Exp
+limit's fallback, and with an excess Veinmorpher against Plenty.
+
+Two live/look-alike notes for the next comparison:
+
+- live applies the choice in its own copy of the deep order (`bp.deep_value`)
+  on every deep pick; the table applies it to the strategy's order, so a
+  preset whose order lists `resource` (the generic entry, e.g. `leveling`)
+  keeps that entry and only the named Plenty / Transmuter rows are ranked;
+- live's parked pick passes the *parked* floor to `deep_value`, the table uses
+  the current floor. The deep preset has no park order, so the difference
+  cannot show today; a preset with a park order that lists Exp would show it
+  below `EXP_MIN_FLOOR`.

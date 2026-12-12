@@ -149,8 +149,8 @@ workflow's `enabled_default: True` read it as on.
    `None` unless `prestige_allowed()`. Only `auto_prestige` changes here:
    the other triggered workflows that run while their Auto is off
    (`floor_manager` from the buff watchers, `grainbow_fire` from the stars
-   worker during a manual drone pause) keep today's behaviour; phase 2
-   decides them, when the strategy owns those switches.
+   worker while a drone pause mode is set) keep today's behaviour; the
+   owner decided both on 2026-12-12 (phase 2, item 5).
 4. **Missing means never.** Every place that derives "this run prestiges"
    treats a missing, unreadable or unknown value as *never*. This holds for
    the phase 1 adapter, the phase 2 migration and the phase 5 policy.
@@ -378,7 +378,7 @@ strategy) instead of several.
    rationale comment per preset. Every preset has a full `Prestige`
    record; only `prestige`, `pets` and `happybot` have a rule other than
    `never`. `challenge` is not built (design: reconstructed, "extends
-   any"); list it as open in the PR. Until phase 4 each preset also
+   any"); deferred by the owner 2026-12-12, not built. Until phase 4 each preset also
    carries the transitional `floor_mode` (`deep`: `veinmorph`; `farm`:
    `stars`; `leveling`: `leveling`; prestige presets: as today's setting).
 2. Storage: section `strategy` in `user_settings.json`:
@@ -419,10 +419,20 @@ strategy) instead of several.
    selecting `prestige`, `pets` or `happybot` as `active` prestiges at that
    preset's level (DEVELOPMENT_NOTES, "Strategy store"). Triggered runs (the rest of inv. 5.7): a
    trigger for a workflow that serves a strategy field runs only when the
-   strategy enables it. The two cases that run today with the switch off
-   (`floor_manager` from the buff watchers, `grainbow_fire` during a
-   manual drone pause) go to the owner as a question in the PR before
-   they change.
+   strategy enables it. Owner decisions 2026-12-12 on the two cases that
+   run today with the switch off:
+   - `floor_manager`: the buff watchers keep triggering it whatever the
+     switch says; the strategy decides the response (which floor, whether
+     to park, when to leave), not whether the trigger fires.
+   - `grainbow_fire`: fires when the Grainbow auto-pause is detected, that
+     is the drone-pause mode button (`drone_pause.MODES` golden / rainbow /
+     grainbow, about (493,1073)) is set and a rainbow floor is paused.
+     The rightmost drone pause button (`drone_pause.TOGGLES["right"]`,
+     "all drones paused", about (681,1073)) never triggers anything: no
+     workflow, watcher or strategy decision may read it as a trigger.
+     Today's trigger (`star_catcher.grainbow_detect`, `star_stream`)
+     already reads only the mode button.
+   - The `challenge` preset is deferred.
 6. Dashboard: a Strategy selector and a Run settings card generated from
    the active preset's fields, each with "changed from preset" and reset
    (design section 5). Phone first (owner preference). Changing strategy
@@ -512,9 +522,16 @@ the hold claim); they wait for real data, and a prestige is never induced.
 **Behaviour.** The agreed differences only, including decisions a and b.
 
 1. `manage_autofire` keeps its first part (read the panel) and last part
-   (switch and confirm), and actuates `decision.bomb`. Delete the legacy
-   chain, the post-arbiter overrides (inv. 1.2 rows 12 to 19) and
-   `ARBITER_AUTOFIRE` (setting, registry row, validation, dashboard).
+   (switch and confirm), and actuates `decision.bomb`. Delete the
+   post-arbiter overrides (inv. 1.2 rows 12 to 19) and `ARBITER_AUTOFIRE`
+   (setting, registry row, validation, dashboard). The legacy chain is kept
+   as a pure reverse shadow and deleted only after one prestige run's
+   journal (coordinator 2026-12-12; see Status below).
+1a. `Decision.hand` (added 2026-12-12): the background hand-fire input
+   beside the slot, `{"bomb", "style": "hold" | "press"}` or none. The
+   transmute-hold worker fires only what the decision names, only on a
+   fresh decision (90 s) and a fresh frame showing the decision's slot bomb
+   on auto, the hand bomb selected and slow mode.
 2. One caller of the slot: `floor_manager`, `contracts_delve` and the
    `exp_autofire` step stop setting it; they ask for a tick. The
    `prestige` workflow's Transmuter step becomes an input ("prestige
@@ -527,6 +544,39 @@ the hold claim); they wait for real data, and a prestige is never induced.
 **Deploy (coordinator).** Watch the journal and `[DECIDE]` lines for one
 deep-run hour and one star park before calling it done. Rollback is a
 revert of 3c alone.
+
+**Status 2026-12-12.** Built on `arch/p3c-bomb-cutover` (PR open against
+`arch/p3a-bomb-table-shadow`, base merged at `f9a7240`). The table actuates
+and the legacy chain is **not** deleted: the coordinator rejected the first
+cutover and asked for a pure reverse shadow until one prestige run's journal
+shows the two agreeing. `features/policy/legacy_autofire.py` holds the chain
+as a pure function (frozen `Obs` + `decide()`, no taps, no logging, no
+state), `manage_autofire` journals its answer as `legacy_bomb` /
+`legacy_because` beside the actuated bomb, and the observation trace stays
+the "what was actuated" column. Deleting it is INCOMPLETE and waits for that
+journal. The 3b open decisions a, b and the ownership of the hand are live;
+3b group C1 is decided (owner 2026-12-12): during a contract hold the table
+switches to the most valuable resource bomb in excess (the legacy deep pick),
+built as the table's own rule (`autofire._contract_row`, owner rule i), so
+the reverse shadow agrees with the table on the five 3b journal checks. The
+owner's follow-up - an excess Veinmorpher should pre-empt contracts from
+taking the hold at all - is the phase 4a activity order, not 3c.
+Item 2 is already the fork's shape: `_step_exp_autofire` is the one caller
+and the prestige's Transmuter arrives as `force` (row 1). Item 3: `[DECIDE]`.
+Item 4: the legacy-only tests are deleted and listed in the PR and in
+`docs/DEVELOPMENT_NOTES.md`. Three defects found while porting them, all
+fixed with tests: the belief cfg did not carry
+`TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE` (the adopted hold would have
+stopped firing after the cutover); the farm row had used the star-park
+eligibility for a vein target (owner rule 2026-12-07: the Veinmorpher fires
+from its charge buffer on any floor, outside the star preference); and the
+forced hold required the top activity to be `hold`, so a contract claim
+(#7 above #8, the live configuration) made `TRANSMUTE_HOLD_FORCE=hold_floor`
+inert (`_forced_hold` now mirrors the legacy `transmute_force_here`, with
+owner decision c still winning). The decision also carries `hand`
+(`{"bomb", "style"}`) so `features/transmute_hold.py` fires what the
+decision names instead of re-deciding the bomb. Prestige-dependent
+behaviour stays INCOMPLETE (missing data): no prestige is induced.
 
 ---
 
@@ -541,7 +591,10 @@ revert of 3c alone.
    `(beliefs, params) -> Claim | None`. `prestige` claims only while the
    prestige workflow runs (read from state; this phase does not start
    it). `vein_spend` and the `delve` gate on the Veinmorpher (owner c, i)
-   are built here.
+   are built here. Owner note 2026-12-12 (C1 follow-up): a Veinmorpher in
+   excess is supposed to pre-empt contracts from taking the hold at all,
+   i.e. `vein_spend` must claim the tick before `delve`; today owner
+   decision c only changes the bomb inside the hold.
 2. Claim memory with expiry (contract hold seconds, stock hysteresis) in
    the run state, updated once per tick.
 3. Presets gain `activities` (design table); the transitional
@@ -566,12 +619,25 @@ revert of 3c alone.
    and the `hold_floor_s` side effect in `click_template` (inv. 5.6, 5.12).
    Keep any that the dashboard shows as read-only views of the claim.
 3. `contracts_buy` no longer moves the miner (d).
+4. **Amended 2026-12-12 (missing data):** the legacy floor owner keeps
+   running as a reverse shadow (`legacy_floor_owner` in the journal); the
+   prestige-only decision inputs (prestige claim, climb floor before a
+   prestige, Transmuter forcing) are not deleted until one prestige run is
+   compared. The actuator refuses moves on a guessed floor and during a
+   Smart Craft trip, taps nothing during the owner's pause, and binds the
+   Deep Delve hold token to the run its claim queued. 4b is not deployed
+   before the coordinator has reviewed 4a's live shadow journal.
 
 ### Phase 4c: Chain and drone tables
 
-**Behaviour.** Owner decisions f (Chain running by default, always on
-crit floors) and j (suit rows: Midas while Plenty is the auto-fire bomb or
-a Plenty pulse fires, otherwise Veinseeker; golden clear row first).
+**Behaviour.** Owner decision f (Chain running by default, always on
+crit floors) and the drone rows (pause below `DRONE_PAUSE_BELOW_FLOOR`
+unless Grainbow is on or the Transmuter is on auto-fire, running before
+any tap that leaves the mine, the inert inverted-hold exception slot).
+Decision j's suit rows are built but **suit actuation is off by default**
+(`SUIT_ACTUATE`, 2026-12-12: the swapper reads only the first row of the
+Suits grid, where Elixir is not); the owner's new suit protocol replaces j
+in phase 4d. The Cherry toggle is a constant (always paused).
 
 1. `features/policy/chain.py` and `features/policy/drones.py` (design 7.3,
    7.4) with strategy rows as data; guard 2 for Chain, guard 5 for the
@@ -621,6 +687,10 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 
 ---
 
+**Added after the plan was written (coordinator, 2026-12-12).** Live buying rules the phase 5 buy table must keep: upgrade buying is skipped while a target collects its resources, including while it has yielded its floor to a star buff or an excess Veinmorpher (`c6b654e`, `878cf90`); the pickaxe-only Buy in Craft + Buy taps only while the Buy button is lit, at most 20 taps (`d266701`, step type `tap_while_lit`). Live floor rules phase 4 mirrors: a star buff outranks target farming in every floor mode (`2d21469`); a yielded target stays armed and keeps holding the prestige (`878cf90`, `8779d1b`); a Veinmorpher in excess pre-empts Deep Delve in `delve_stars`, `veinmorph` and `contracts` (`305fa2a`, owner 2026-12-12); drones run before any tap that leaves the mine and while the Transmuter is on auto-fire (`1a492fc`, `da87107`), except on a floor whose hold band is `inverted`, where the hand-fired Plenty clears and drones stay paused (docs/INVERTED_HOLD.md section 6; the drone row takes the floor hold mode as an input). The Cherry toggle is always paused, a constant, never a setting (owner 2026-12-12).
+
+---
+
 ## 9. Phase 6: settings tiers (design stage 6)
 
 **Behaviour.** None.
@@ -649,7 +719,10 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 | 2 | Strategy selector and generated Run settings card; the six policy switches become strategy controls; a confirmation when switching to a strategy that prestiges |
 | 3c | Auto-fire follows one table: decisions a and b go live; `[DECIDE]` lines; `ARBITER_AUTOFIRE` gone |
 | 4b | `vein_spend` moves the miner to spend a Veinmorpher in excess (i); `contracts_buy` stops jumping floors (d) |
-| 4c | Chain runs by default (f); Midas / Veinseeker suit rows (j) |
+| 4c | Chain runs by default (f); drones paused below floor 55 unless Grainbow or the Transmuter is on auto, and running before leaving the mine; suit swapping stays off |
+| 4d | Suit protocol: Chain Bomber while Plenty is in use (auto or hand fire), otherwise Veinseeker, Elixir kept (section 11) |
+| Preset `platinize` | A new strategy for platinization resource collection, off until the owner selects it (section 11) |
+| Inverted hold | `TRANSMUTE_HOLD_BANDS` and the `inverted` mode, off by default (section 11) |
 | 5 | None intended; prestige reasons read from the strategy |
 | 6 | Settings regrouped on the dashboard |
 
@@ -661,6 +734,95 @@ first.
 
 ---
 
+## 11. Additions since the plan was accepted (2026-12-12)
+
+Owner requests and decisions after 2026-12-11, in the order they arrived.
+Each names where it is built. The live-rule note at the end of section 8
+lists the live commits phases 4 and 5 must keep.
+
+### 11.1 Owner decisions that change the phases
+
+| Decision | Effect | Where |
+|---|---|---|
+| No prestige until the owner's upgrade tasks are done (Triple Contract Chance, the zone unlocks) | Prestige-run data stays missing: every part that needs it ships marked INCOMPLETE and finishes after the owner's first prestige run (3b prestige rows, deleting the reverse shadows of 3c and 4b, phase 5). Never induce a prestige. | all |
+| `floor_manager` keeps triggering from the buff watchers; the strategy guides the response | Triggered-run gating keeps this exception | phase 2 item 5 |
+| `grainbow_fire` fires only on the Grainbow auto-pause (drone-pause mode button); the rightmost drone pause toggle never triggers anything, the bot may set and reset it | Drone table, triggers | 4c |
+| `challenge` preset deferred | Not built | phase 2 |
+| 3b C1: during a contract hold, switch to the most valuable excess resource bomb | Table rule | 3c |
+| 3b B1-B3 confirmed (excess resource bomb above the destruct floor; 3x buff Exp on a guessed floor; the hold on a farm pick) | Table rules | 3a |
+| A Veinmorpher in excess pre-empts Deep Delve in every floor mode | Activity order; live `305fa2a`, `5772cee` | 4a |
+| A star buff outranks target farming in every mode; a yielded target stays armed and holds the prestige | Activity order; live `2d21469`, `878cf90`, `8779d1b` | 4a/4b |
+| 4a C1: contract holds (45 s) are not cut; a contract jump is not granted the next hold while a target, star park or Veinmorpher spend waits for the floor | Delve claim; live `ac3c24c` (`floors.floor_waiter`) | 4a/4b |
+| `EXP_MIN_FLOOR` 60: no Exp Bomb below it, guessed floors included; the prestige's forced bomb exempt | Guard 7; live `68ce27a`, `2988c5c` | 3c |
+| Transmute hold only from `TRANSMUTE_HOLD_MIN_FLOOR` (60), swap and hold together | Table; live `da87107` | 3c |
+| Drones: paused below `DRONE_PAUSE_BELOW_FLOOR` (55) unless Grainbow is on or the Transmuter is on auto; running before any tap that leaves the mine | Drone rows; live `5aebca6`, `1a492fc`, `da87107` | 4c |
+| Cherry toggle always paused, never a setting | Constant | 4c |
+| Item bag: Use only at a confirmed 1x (plain "Use", no 10x/100x), at most 2 switch taps | Live `75bc54a`, `1a492fc` | live only |
+| Upgrade buying skipped while a target collects; pickaxe Buy only while lit | Buy table | phase 5 |
+| `STAR_PREFER_ZONE` choices `valley+stone` and `stone`; `auto` falls back to the deepest star floor; `STAR_MAX_FLOOR` 66 after the Jungle unlock | Activities read the live picker | 4a |
+
+### 11.2 Phase 4d: the drone suit protocol
+
+Design: `docs/DRONE_SUIT_PROTOCOL.md` (PR #9, Opus, base
+`arch/p4c-chain-drones`). Owner protocol to start: while Plenty is in use
+(on auto-fire, the long hold, the inverted hold's hand fire or the farm
+pulse) wear the Chain Bomber skin, otherwise the vein skin (Veinseeker),
+and keep the Elixir in the other slot. Configured like the bomb order: each
+preset names a protocol, an ordered list of condition -> suit rows plus a
+kept suit; fixed rows first (owner pause, Grainbow hunting, guessed floor,
+golden clear). It supersedes decision j (`plenty_midas` stays as a
+rollback protocol). The swapper reads the whole Suits grid and the "Drone
+Slots Available" header, never taps the Elixir, waits for an answer to
+hold 75 s on top of the 120 s minimum, backs off after failures and never
+swaps during the owner's pause. Built by DeepSeek after the owner answers
+the design's questions (section 6 of the design), shadow first behind
+`SUIT_ACTUATE`.
+
+### 11.3 Preset `platinize`
+
+Owner: a variant activity for platinization resource collection, used after
+contract hunting finishes. Never prestiges. Permanent star tracking; Stone
+zone priority with the lowest Stone floor preferred (more time on floor 2,
+less on 5: far more of those resources are needed); no Exp below
+`EXP_MIN_FLOOR` (guard 7) and the Exp-buff park off; bomb order Veinmorpher,
+then the resource bombs; compatible with the transmute hold bands and the
+inverted hold without fixing a mode. Built on `arch/preset-platinize`
+(from 4b); not switched on until the owner chooses it.
+
+### 11.4 Inverted transmute hold, floor bands and tick recorder
+
+Design: `docs/INVERTED_HOLD.md`. The Transmuter (its damage turned off by
+the owner's game setting) stays on auto-fire and Plenty is pressed by hand
+on a fresh-frame slow-mode check; with drones paused the hand Plenty is the
+only clear, so the press interval is the clear pace. One setting picks the
+mode per floor: `TRANSMUTE_HOLD_BANDS` (e.g. `60:long,1:inverted`),
+`TRANSMUTE_HOLD` stays the master switch, `TRANSMUTE_HOLD_MIN_FLOOR`
+migrates into the bands. Veinmorpher hand fire: not for now (owner, revisit
+after testing). The worker acts on `Decision.hand`
+(`{plenty, press}`), built on `arch/p3c-bomb-cutover`.
+
+Measurement: `tools/tick_recorder.py` (branch `feat/tick-recorder`) reads
+the resource panel about 5 times a second and classifies each tick (both
+applied, Transmuter missed, Plenty missed). Owner test protocol: W1 floors,
+craft everything first, a floor with few bars, timing measured as the total
+time between fires, about 1.0 to 1.25 s, looking for double application
+with few misses and whether a bad beat can pre-empt the auto-fire for long.
+Fast tests may pre-empt the bot (owner); each run has an exact floor gate at
+setup and before every press, an explicit move to the test floor, a pause
+check before every press, no self-resume after a failed setup, and a
+restart freeze agreed with the automator.
+
+### 11.5 Process notes
+
+- Every live change that adds or renames a floor mode, a preset-like switch
+  or a `FLOOR_PRIORITY` choice is messaged to the coordinator, so the
+  phase branches mirror it.
+- Manual taps (any agent) go out only after a fresh screenshot confirms the
+  expected screen; an unexpected menu aborts the step.
+- Restarts check for another session's active pause first.
+
+---
+
 ## Implementation status
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
@@ -669,4 +831,11 @@ first.
 | 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | 2026-12-11, `04215d6` | 2026-12-11 ~22:56 (`[STRATEGY] deep: prestige never`, journal `strategy` confirmed; one-day shadow comparison running) | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
 | 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | | | `config/strategies.py` presets and schema, the `strategy` store section (merged under `document_lock`), the one-time migration (old keys kept), `current()` reads the store, the six policy switches as views with a `workflow_auto.json` rollback mirror, the Home Strategy card, retired settings hidden from the form, safety cases 10-12 and `test_strategy_store`; fixture migration parity with the phase 1 record. Full suite 1310 tests, all pass on triton; CI `tests` passed on 3.10, 3.13 and 3.14 at `8eed20c` (two runs hit the known `test_secret_key` concurrent-starts flake, on 3.10 once and 3.13 once; both reruns passed; later commits are docs-only). Review follow-ups 2-4 (same branch): one `_commit()` choke point; the store cannot arm through a raw non-never `prestige.rule` (the `prestige.armed_by_owner` marker can, and a hand-edited file can therefore arm, as the docs now say); fail-closed load for malformed overrides and an unknown preset; the conservative no-store fallback shown on the card with a note and a switch mirror that does not write `temp/workflow_auto.json`; the confirmation bound to the candidate the owner saw (`expect`); a mirror failure no longer reports the committed change as failed; `prestige.mode_level` keeps a generic target out of the pets/Happy-Bot watcher; the card keeps a focused control and discards stale GETs. |
 | 3a | [`#4`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/4) `arch/p3a-bomb-table-shadow` | | | Phase 3a, shadow only. `features/policy/facts.py` (named facts, stock levels with hysteresis from the firing bomb), `autofire.py` (eligibility, rows 1-6, value rows, `off`, the adopted `TRANSMUTE_HOLD=long` input), `guards.py` (guards 1-4 and 6); preset internal data `bombs.order`/`bombs.park`/`bombs.exp` (`config.strategies.bomb_data`, not stored fields, no dashboard editor before phase 6); `arbiter.decide` journals `table`/`table_because` next to `actuated`; `_journal_state` records `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE`; `tools/strategy_replay.py` recomputes and groups differences and skips trial records; `tools/arbiter_journal.py --ready` explains the deep-run, buff and contract-hold reasons. Tests `test_policy_facts`, `test_policy_autofire` (one per row, guard and owner decision a/b/c/g/h), `test_policy_journal`, `test_strategy_replay`; existing tests unchanged; full suite 1457 tests OK on triton. Nothing actuates from the table. |
-| 3b | same branch (`arch/p3a-bomb-table-shadow`) | | | Difference review on the 2026-12-12 journal: `docs/ARCH_PHASE3B_DIFFERENCES.md`; three table bugs fixed (`_resource_eligible` excess rows above the destruct floor, guard 1 and the 3x buff row, the hold on a farm row) and four replay fixes for the pre-3a journal shape; owner question C1 open (contract-hold bomb choice); coverage gaps recorded as INCOMPLETE. Nothing actuates. |
+| 3b | same branch (`arch/p3a-bomb-table-shadow`) | | | Difference review on the 2026-12-12 journal: `docs/ARCH_PHASE3B_DIFFERENCES.md`; three table bugs fixed (`_resource_eligible` excess rows above the destruct floor, guard 1 and the 3x buff row, the hold on a farm row) and four replay fixes for the pre-3a journal shape; owner question C1 (contract-hold bomb choice) was open here and is decided 2026-12-12 (section 5 of the differences doc; built in 3c); coverage gaps recorded as INCOMPLETE. Nothing actuates. |
+| 3c | [`#7`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/7) `arch/p3c-bomb-cutover` (base `arch/p3a-bomb-table-shadow`) | | | Reviewed (PASS at `649706b`). The bomb table actuates; the legacy chain stays as a **reverse shadow** (`features/policy/legacy_autofire.py`, journaled as `legacy_bomb`/`legacy_because` every check), deleted only after one prestige run's journal (coordinator 2026-12-12). `manage_autofire` keeps its panel read, slot read and taps, asks `arbiter.decide` (table `judge`, guards last) and switches to `decision.bomb`; one `[DECIDE]` line per changed decision (strategy, activity, floor, bomb and reason). `ARBITER_AUTOFIRE` (setting, registry, validation) deleted as a switch, the module-level legacy helpers (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`, `transmute_force_here`, `_arbiter_want`) deleted, their rules kept in the shadow module; the post-arbiter overrides are gone (the 3b C1 contract-hold choice is the table's own rule now, owner 2026-12-12); the floor/drone shadow stays for phase 4. `config_belief()` now carries `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE` (without them the adopted hold would have fired nothing); the farm row fires the Veinmorpher from its buffer again (owner rule 2026-12-07, it had used the star-park eligibility); and the forced hold no longer requires the top activity to be `hold`, so a contract claim no longer makes `TRANSMUTE_HOLD_FORCE=hold_floor` inert (legacy `transmute_force_here` semantics, decision c still wins). `Decision.hand` (`{"bomb", "style"}`) is journaled and `features/transmute_hold.py` fires what it names instead of re-deciding the bomb. Test moves listed in `docs/DEVELOPMENT_NOTES.md`; legacy-only tests deleted, owner rules stay in `test_policy_autofire`/`test_policy_facts`; `test_arbiter_cutover.CutoverTest` pins the cutover. Behaviour differences: decision a and b live, decision c keeps an excess Veinmorpher ahead of a forced hold. `fork/saturn-autoplay` merged again at `5bd9c50` (`770f33b`, `floors.floor_waiter` restored) and `DEEP_RESOURCE_BOMBS` mirrored on both sides (`f9c05e2`): the deep order's resource rank and the Exp exclusion below `EXP_MIN_FLOOR` are `bomb_policy.deep_order` + `facts.value_order` in the table, `Obs.deep_choice` in the shadow, guard 7's substitute is `bp.resource_fallback`; `test_arbiter_cutover.DeepResourceBombsCutoverTest` pins table == shadow for the three values. Not deployed. |
+| 4a | [`#5`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/5) `arch/p4a-activities-shadow` | | | Reviewed (PASS at `40da386`); replay 790 of 1190 agree, groups in `docs/ARCH_PHASE4A_DIFFERENCES.md`. |
+| 4b | [`#8`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/8) `arch/p4b-floor-cutover` | | | Reviewed (PASS at `2de6c9a`); contract-hold precedence (4a C1) in progress; deploy only after 4a's live shadow review. |
+| 4c | [`#6`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/6) `arch/p4c-chain-drones` | | | Reviewed (PASS at `6afaae2`); suit actuation being switched off by default. |
+| 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) `arch/drone-suit-protocol` | | | Design only (section 11.2); waits for owner answers. |
+| platinize | `arch/preset-platinize` | | | In progress (section 11.3). |
+| inverted hold | `feat/tick-recorder`, then a branch from `arch/p3c-bomb-cutover` | | | Recorder pushed (`b9c484d`); live fast tests in progress (section 11.4). |

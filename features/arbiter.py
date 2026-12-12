@@ -1,42 +1,36 @@
-# features/arbiter.py - one decision for the contested game resources (SHADOW mode)
-"""Experiment (branch exp/arbiter, not deployed): the floor, the auto-fire
-slot, the drone pause mode and the Chain toggle are decided today by
-if-chains spread over features/floors.py (manage_autofire, manage_star_floor),
-features/floor_auto.py (_blocked) and workflow conditions. This module puts
-the decision in one pure function:
+# features/arbiter.py - one decision for the contested game resources
+"""One decision for the contested game resources.
+
+Since phase 3c the auto-fire bomb is the table's answer and it is actuated
+(`features/policy/autofire.judge`); the floor, the drone pause mode and the
+Chain toggle are still decided by the legacy if-chains, and this module
+records them next to the bomb so one journal line describes a check.
 
     decide(beliefs, intents, now) -> Decision
 
 - beliefs: features/beliefs.snapshot() (typed, with source, age, exact flag)
 - intents: floor claims (owner, floor, expiry), from intents_from()
-- explicit floor priorities: a Smart Craft trip (physically moving), then
-  target farming > Grainbow hold > contract hold > star chase > floor Auto
-- the bomb rules are the shared pure functions in features/bomb_policy.py
-  (the legacy code calls the same ones)
+- the bomb: `autofire.judge`, guards last; a malformed strategy or a table
+  error leaves `bomb=None` and the caller keeps the applied bomb
+- explicit floor priorities (shadow, section 6 of the design): a Smart Craft
+  trip, then target farming > Grainbow hold > contract hold > star chase >
+  floor Auto
 - every branch appends a plain-language line to Decision.because
 
 Owner rule (2026-12-04): decisions on a guess may only fall back to safer
-actions. By construction: the floor-dependent rules (Exp tiers, destructive
-bombs, Grainbow hunting, Chain, drone pause) see only an exact floor, bomb
-counts older than beliefs.COUNT_STALE_S count as unknown, and at the single
-exit point an auto-fire change on a guessed floor is accepted only when it
-keeps what is applied (target farming excepted: the target's own floor move is
-the evidence; Grainbow hunting keeps its off). Owner 2026-12-12: switching off
-is no longer accepted on a guess ("continuing with whatever it was doing").
+actions. By construction the table sees only an exact floor for the
+floor-dependent rows, bomb counts older than beliefs.COUNT_STALE_S count as
+unknown, and switching off on a guessed floor is refused (owner 2026-12-12:
+"continuing with whatever it was doing").
 
-SHADOW mode: shadow_check() (after the exp_autofire step) and shadow_star()
-(after the star_floor step) compare the arbiter with what legacy did, append
-every check to temp/decisions.jsonl (rotated) and log "[ARBITER] shadow
-differs: ..." when the set of differences changes. They never tap.
-
-CUTOVER step 2 (settings.ARBITER_AUTOFIRE "on", default "off"; experiment
-branch exp/arbiter-cutover): floors.manage_autofire takes the auto-fire
-bomb from decide() on the beliefs its own check observed (floors.
-_arbiter_want) and actuates it; Chain, the drone pause mode and the floor
-stay legacy. shadow_check then journals legacy's own choice against the
-actuated decision (record "mode": "arbiter") and logs "[ARBITER] legacy
-would differ: ..." on a changed set of differences. An arbiter error or no
-choice falls back to legacy for that check. Rollback: the setting "off".
+Journals: shadow_check() (after the exp_autofire step) and shadow_star()
+(after the star_floor step) append every check to temp/decisions.jsonl
+(rotated). In the first case the record is the decision manage_autofire
+actuated ("mode": "cutover") with `differs` naming any place where the
+observation trace disagrees; when the step did not decide (the farm pulse or
+a table error) the record is a fresh decision ("mode": "shadow"). Neither
+path taps, and a changed set of differences is logged once as
+"[ARBITER] decision differs: ...".
 """
 import json
 import os
@@ -86,17 +80,17 @@ class Decision:
     desired_floor: object = FREE      # a floor number, HOLD or FREE
     floor_guard: str = "on"           # "on": the floor Auto guard may switch Auto back on
     star_move: str = "allowed"        # may the star_floor step move the miner? allowed | blocked
-    autofire: object = None           # exp | plenty | transmuter | early | mega | infinity | veinmorph |
+    bomb: object = None               # exp | plenty | transmuter | early | mega | infinity | veinmorph |
                                       # founders | off | pulse | None (change nothing)
+    bomb_because: object = None       # the table row and guard that decided
+    activity: object = None           # the activity facts.build picked (prestige | target_farm | ...)
+    hand: object = None               # the background input beside the slot:
+                                      # {"bomb": ..., "style": "hold"|"press"} or None
     chain: object = None              # running | paused | None (leave)
     drone_mode: object = None         # off | grainbow | rainbow | None (leave)
     floor: object = None              # floor the policy used (None: unknown)
     floor_exact: bool = False
     because: list = field(default_factory=list)
-    # Phase 3a, shadow only: the auto-fire table's answer for the same
-    # beliefs, journaled next to `actuated`; nothing actuates from it.
-    table: object = None              # exp | plenty | ... | off | None
-    table_because: object = None      # the table row and guard that decided
 
     def to_json(self):
         return asdict(self)
@@ -265,132 +259,21 @@ def decide(beliefs, intents, now):
         d.drone_mode = None
         why.append("drone pause left on: a paused rainbow floor is being handled")
 
-    saving = (_v(beliefs, "saving", "") or "") if cfg.get("resource_min") is not None else ""
-    parked = bool(_v(beliefs, "star_floor_active", False))
-    farming = _v(beliefs, "target_floor")
-    vein_farm = bool(farming and _v(beliefs, "target_veins", ""))
-    delve = bp.delve_next(st["delve"], bool(_v(beliefs, "delve_live", False)),
-                          early, ex, ex_range)
-    deep_run = bool(_v(beliefs, "world1_done", False)) and not st["prestige_on"]
-    want = bp.wanted(f, exp_count, applied, early, tiers=cfg.get("tiers") or bp.EXP_FLOOR_TIERS,
-                     resource_bombs=cfg.get("resource_bombs", True), resource_min=cfg.get("resource_min"),
-                     saving=saving, delve=lambda: delve, prefer=deep_run or delve, parked=parked,
-                     ex=ex, ex_range=ex_range, destruct_floor=df,
-                     contract=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
-                     deep_resource=bp.deep_early(cfg.get("mine_holds", False), applied, early,
-                                                 cfg.get("mine_holds_bomb_min", 300)),
-                     exp_first=st["exp_first"])
-    why.append(f"bomb policy: {want} (Exp {exp_count}, early {early}, applied {applied}"
-               + (", parked" if parked else "") + (f", {saving}" if saving else "")
-               + (", delve" if delve else "") + (", deep run" if deep_run else "") + ")")
-    if farming and cfg.get("farm_pulse") and not vein_farm:
-        want = "pulse"
-        why.append(f"target farms floor {farming}: farm pulse")
-    else:
-        if farming:
-            want = bp.farm_bomb(early, applied, ex, ex_range, ore=bool(_v(beliefs, "target_ore", False)))
-            why.append(f"target farms floor {farming}: {want} on auto-fire")
-        if hunt and not farming and bp.star_exp(parked, f, exp_count, applied, cfg.get("star_exp_min_floor", 0),
-                                                ex, ex_range):
-            want = "exp"
-            why.append(f"hunting on star floor {f}: Exp in excess on auto-fire "
-                       f"(from floor {cfg.get('star_exp_min_floor')}, {exp_count} charges)")
-        elif hunt and not farming:
-            want = bp.hunt_bomb(early, applied, ex, ex_range)
-            why.append(f"hunting: auto-fire {want} (only the Transmuter, in excess)")
-        elif hunt is None and not farming and applied in ("off", "transmuter") and grainbow_on:
-            want = applied
-            why.append(f"hunting unknown: keep {applied}")
-    # Owner 2026-12-06: the Veinmorpher on auto-fire while it qualifies (floors
-    # with veins up to STAR_MAX_FLOOR; in excess, or inside the star preference),
-    # ahead of the other bombs and Grainbow hunting (accepted: it interferes a
-    # little); target farming keeps its bomb.
-    vein = bp.veinmorph(f, vein_count, applied, cfg.get("star_max_floor"), cfg.get("star_prefer"), ex, ex_range,
-                        min_floor=cfg.get("veinmorph_min_floor", 0)) \
-        if not farming else False
-    # Owner 2026-12-11: Exp ahead of the Veinmorpher only in prestige runs (auto_prestige on);
-    # otherwise the Veinmorpher has priority ("never wasted").
-    if vein and st["prestige_on"] \
-            and bp.exp_over_vein(exp_count, vein_count, applied, ex, ex_range):
-        want = "exp"
-        why.append(f"Exp Bomb ahead of the Veinmorpher: Exp {exp_count} in excess, Veinmorpher {vein_count}")
-    elif vein:
-        want = "veinmorph"
-        pref = cfg.get("star_prefer")
-        why.append(f"Veinmorpher on auto-fire: floor {f}, {vein_count} charges "
-                   + (f"(excess {ex})" if vein_count is not None and vein_count >= ex - ex_range
-                      and (applied == "veinmorph" or vein_count >= ex)
-                      else f"(star preference {bp.prefer_text(pref)})" if pref else ""))
-    elif vein is None and applied == "veinmorph":
-        want = applied
-        why.append("Veinmorpher kept: floor not read")
-    if vein_farm:
-        # Owner 2026-12-07: a target farming its veins fires the Veinmorpher
-        # whenever it has the standard buffer.
-        vf = bp.vein_farm(vein_count, applied, ex_range)
-        if vf or (vf is None and applied == "veinmorph"):
-            want = "veinmorph"
-            why.append(f"target farms {_v(beliefs, 'target_veins')} veins on floor {farming}: Veinmorpher "
-                       + (f"({vein_count} charges)" if vf else "kept (count not read)"))
-    want, held = bp.contract_hold(want, hold=now < float(_v(beliefs, "floor_hold_until", 0.0) or 0.0),
-                                  delve=delve, farming=farming, parked=parked)
-    if held:
-        why.append(f"contract floor hold with Deep Delve: the resource bomb keeps the slot "
-                   f"(early {early})")
-    if exact and not farming and not hunt and not st["prestige_on"]:
-        cap = cfg.get("star_max_floor")
-        vein_ok = cap is None or f <= cap
-        # In a contract hold only the resource bombs compete (owner 2026-12-11, review c).
-        pick, reason = bp.deep_pick(want, counts=dict(early) if held else
-                                    {"exp": exp_count, "veinmorph": vein_count, **early},
-                                    applied=applied, vein_ok=vein_ok,
-                                    vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
-                                    deep=f >= df, ex=ex, ex_range=ex_range)
-        if reason:
-            want = pick
-            why.append(f"deep run: {reason}")
-    if want == "destruct":
-        want = bp.pick_destruct(applied, destruct, cfg["destruct_min"])
-        if want == applied and applied in DESTRUCT:
-            best = max(DESTRUCT, key=lambda n: destruct[n] if destruct[n] is not None else -1)
-            why.append(f"destructive bomb: keep {want} while >= {cfg['destruct_min']} charges"
-                       + (f", no needless switch to {best}" if best != want and destruct[best] is not None else "")
-                       + f" (charges {destruct})")
-        else:
-            why.append(f"destructive bomb: {want} (charges {destruct})")
-    # Owner 2026-12-12: "when uncertain ... continuing with whatever it was doing":
-    # "off" is refused on a guessed floor too (was let through as the safer action).
-    disabled = want == "off" and applied in EARLY and not cfg.get("resource_bombs", True)   # a setting, not a guess
-    if not exact and not farming and hunt is not True and not disabled and want is not None \
-            and not _same_slot(want, applied):
-        keep = applied if applied not in (None, "pulse") else None
-        why.append(f"owner rule: {want} on a guessed floor refused, keep {keep or 'as is'}")
-        want = keep
-    # Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire over
-    # every other choice (not a farming target, Grainbow hunting, or a destructive
-    # floor outside prestige runs unless Exp is in excess). After the guessed-floor
-    # rule: the Exp Bomb is not destructive and the buff needs no floor tier.
-    if _v(beliefs, "exp_buff", False) and cfg.get("exp_buff_autofire", True):
-        pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
-                                        ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
-                                        destruct_floor=df, prestige=st["prestige_on"],
-                                        vein_count=vein_count)
-        if reason:
-            want = pick
-            why.append(reason)
-        else:
-            why.append(f"3x Experience buff on: auto-fire {want} kept"
-                       + (" (target farms its floor)" if farming else " (Grainbow hunting)" if hunt is not False
-                          else " (Exp Bomb already)" if want == "exp"
-                          else " (Veinmorpher in excess)" if want == "veinmorph" else ""))
-    d.autofire = want
-    # Phase 3a: the bomb table runs in shadow on the same beliefs. An error
-    # is journaled, never raised, and never changes `autofire`.
+    # Phase 3c: the bomb table is the decision. The floor owner, Chain and
+    # drone mode above stay here; the table reads the same beliefs. A table
+    # error is journaled and leaves the bomb undecided (the slot keeps what
+    # is firing), never raised.
     try:
-        d.table, d.table_because = autofire.table(
+        (bomb, why_bomb), f = autofire.judge(
             beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
+        d.bomb, d.bomb_because, d.activity = bomb, why_bomb, f.activity
+        d.hand = autofire.hand(f, bomb)
+        why.append(f"bomb table: {why_bomb}")
+        if d.hand:
+            why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
     except Exception as exc:
-        d.table, d.table_because = None, f"table error: {type(exc).__name__}: {exc}"
+        d.bomb, d.bomb_because, d.hand = None, f"table error: {type(exc).__name__}: {exc}", None
+        why.append(d.bomb_because)
     return d
 
 
@@ -418,6 +301,17 @@ def _norm(want, applied):
     return applied if want == "early" and applied in EARLY else want
 
 
+def _agrees(actuated, want, applied):
+    """The slot the check ended with against the decision (review follow-up 2,
+    F1: `last_trace["autofire"]` is the actuated slot, so this comparison can
+    finally fail). "early" stands for the larger resource stock, so any
+    resource bomb agrees with it; everything else is compared literally, with
+    "early" resolved against the slot the check started from."""
+    if want == "early":
+        return actuated in EARLY or actuated == _norm("early", applied)
+    return _norm(actuated, applied) == _norm(want, applied)
+
+
 DRONE_SETTLE_S = 5.0   # after a pause-mode switch the observed mode lags (star worker frames)
 
 
@@ -432,8 +326,8 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     diffs = []
     switched = trace.get("drone_set_ts")
     settling = switched is not None and (time.time() if now is None else now) - switched < DRONE_SETTLE_S
-    if "autofire" in trace and _norm(trace["autofire"], applied) != _norm(decision.autofire, applied):
-        diffs.append(f"autofire legacy={trace['autofire']} arbiter={decision.autofire}")
+    if "autofire" in trace and not _agrees(trace["autofire"], decision.bomb, applied):
+        diffs.append(f"autofire actuated={trace['autofire']} decision={decision.bomb}")
     for key, mine in (("chain", decision.chain), ("drone", decision.drone_mode)):
         if key in trace and trace[key] != mine:
             diffs.append(f"{key} legacy={trace[key]} arbiter={mine}")
@@ -547,8 +441,8 @@ def _journal_state(stage, legacy, snap):
 def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log, mode="shadow"):
     """Journal the check, remember it for the dashboard, log a changed set of
     differences (repeats are counted in the journal, not logged). `mode`
-    "arbiter": the arbiter's auto-fire choice was actuated (settings
-    ARBITER_AUTOFIRE on) and legacy is the reverse shadow."""
+    "cutover": the table's bomb decision was actuated and `legacy` is the
+    observation trace of that check (phase 3c); "shadow" is the star stage."""
     global _latest
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
@@ -560,20 +454,22 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
               "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now),
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
+    if isinstance(legacy, dict) and "legacy_bomb" in legacy:
+        # Phase 3c: the legacy chain's reverse-shadow answer beside the
+        # actuated bomb (tools/strategy_replay.py, tools/arbiter_journal.py).
+        record["legacy_bomb"] = legacy["legacy_bomb"]
+        record["legacy_because"] = legacy.get("legacy_because") or ""
     record.update(_journal_state(stage, legacy, snap))
-    # Phase 3a: the table's shadow answer next to the actuated bomb.
-    record["table"] = getattr(decision, "table", None)
-    record["table_because"] = getattr(decision, "table_because", None)
     write_journal(record)
     with _lock:
         _latest = (record, snap)
     if log and key != prev:
-        who = "legacy would differ" if mode == "arbiter" else "shadow differs"
+        who = "decision differs" if mode == "cutover" else "shadow differs"
         if diffs:
             log(f"[ARBITER] {who} ({stage}): " + "; ".join(diffs)
                 + " | " + " / ".join(decision.because[-3:]))
         else:
-            log(f"[ARBITER] {'legacy agrees' if mode == 'arbiter' else 'shadow agrees'} again ({stage}) "
+            log(f"[ARBITER] {'decision agrees' if mode == 'cutover' else 'shadow agrees'} again ({stage}) "
                 f"after {_last_diffs_prev_note(prev)}")
     return record
 
@@ -583,22 +479,21 @@ def _last_diffs_prev_note(prev):
 
 
 def shadow_check(pre, step=None, result="", log=None, now=None):
-    """After the legacy exp_autofire step: decide on the beliefs that step saw
-    (bomb counts and the auto-fire slot it read before acting, hysteresis
-    memory from `pre`, the snapshot taken before it), compare, journal.
-    Never raises, never taps."""
+    """After the exp_autofire step: journal the decision manage_autofire
+    actuated (mode "cutover"); when the step did not decide (the farm pulse or
+    a table error), decide on the beliefs that step saw and journal that
+    (mode "shadow"). Never raises, never taps."""
     try:
         from features import beliefs as bl, floor_auto, floors
         now = time.time() if now is None else now
         trace = dict(floors.last_trace)
-        actuated = floors.last_decision if "legacy_autofire" in trace else None
+        actuated = floors.last_decision
         if actuated is not None:
-            # ARBITER_AUTOFIRE on: the decision manage_autofire actuated, on the
-            # beliefs it used; legacy's own choice is the reverse shadow.
+            # Phase 3c: the decision manage_autofire actuated, on the beliefs
+            # it used. The trace says what was actuated.
             decision, snap = actuated
             intents = intents_from(snap, now)
-            trace["autofire"] = trace["legacy_autofire"]
-            mode = "arbiter"
+            mode = "cutover"
         else:
             snap = bl.snapshot(now, step, memory_from=pre, slot_from_screen=True)
             if "slot" not in trace and pre and "applied" in pre:
@@ -614,6 +509,11 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
             blocked = None
         applied = _v(snap, "applied")
         diffs, notes = compare(decision, trace, blocked, applied, _v(snap, "drone_mode"), now=now)
+        if mode == "cutover" and trace.get("legacy_bomb") is not None:
+            # Phase 3c reverse shadow: the table actuated, the legacy chain
+            # answered next to it on the same observations.
+            if _norm(trace["legacy_bomb"], applied) != _norm(decision.bomb, applied):
+                diffs.append(f"autofire table={decision.bomb} legacy={trace['legacy_bomb']}")
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}

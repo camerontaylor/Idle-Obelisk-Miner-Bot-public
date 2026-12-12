@@ -268,6 +268,115 @@ the engine for either build (27/0/6/0: 0.0547 to 0.0594 rare/min). Epic
 fragments drop at about 0.45 a day with the current build and 0.75 with
 27/0/6/0 (20,000 runs); spend the first 1.5 on it.
 
+### After Minos (level 34, 2026-12-12): upgrade order and live build
+
+Owner screenshots: level 34, highest stage 7, build 27/0/6/0/1, damage 91,
+max stamina 118, armor pen 23, crit 6%, crit damage 2.96x, fragment gain
+1.35x, exp gain 1.44x; rows Armor Pen 11, Exp 22, Crit 16, Max Stamina 9,
+Flat Damage +2 5, Loot Mod Gain 4, Enrage 1. Banked seconds are saved until
+the gem upgrades are bought; this section is about the **online** seconds.
+Fragment gain 1.35x = 1.24 (Per 6) x 1.09 = Axolotl rank 2 (owner
+confirmed the rank; `AXOLOTL = 2` in the tool). Engine crit damage 2.95x vs
+2.96x in game (display rounding, ignored). The owner confirmed afterwards
+that the third ability was already bought: the first table below is without
+it; with it, 27/0/6/0/1 makes 0.0679 rare / 0.1296 common / 0.00189 epic /
+5.93 XP per minute and the best rare split 8/4/20/0/2 is 3% ahead (0.0699)
+with 31% less XP. The tables further down include the ability.
+
+Searches (72,330 splits) and finalists, 20,000 runs, per minute of attacks
+(without the third ability):
+
+| Build (Str/Agi/Per/Int/Luck) | Avg stage | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- | --- |
+| **27/0/6/0/1 (current)** | 5.4 | 0.0629 | 0.1251 | 0.00095 | 5.54 |
+| 8/5/18/0/3 (best rare, a tie) | 4.9 | 0.0629 | 0.1444 | 0.00008 | 3.93 |
+| 27/3/4/0/0 | 5.9 | 0.0612 | 0.1112 | 0.00368 | 5.86 |
+| 27/7/0/0/0 (best epic) | 6.3 | 0.0516 | 0.0874 | 0.00695 | 6.22 |
+
+The current build is the best all-rounder: tied on rare, far ahead on XP and
+epic. Agility buys stamina, so runs reach stage 6+ (epic blocks) more often.
+
+Next fragment upgrade, one level each at the current build (20,000 runs; the
+single-level effects under about 1% are noise):
+
+| Upgrade | Cost | Effect |
+| --- | --- | --- |
+| **Third ability** | 1.5 epic | rare +8%, common +4%, epic x2, XP +7% |
+| **Flat Damage +2 x3 / x5** (5 -> 8 / 10) | 27 / 56 rare | at Str 27: rare +7% / +8%, epic x1.7 / x2, XP +6% / +9%; the real gain is the respec below |
+| Max Stamina +2 x3 | 38 rare | rare +1%, common -3%, epic +72% |
+| Loot Mod Gain x3 | 34 rare | +2% rare and common |
+| Crit x3 | 135 common | rare +1%, epic +11% |
+| Armor Pen +2 (to 25 = Epic T1 armor) | 12 common | nothing measurable |
+| Exp Gain, Enrage | - | XP only (+1.3% per level) / nothing |
+
+Flat Damage +2 lowers the Strength needed for the dirt one-shot
+(damage = round((45 + 2k + Str) x (1 + Str/100)) with k levels bought, banker's
+rounding; it must reach 90):
+
+| Flat Damage +2 level | 5 (now) | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Minimum Str | 27 | 25 | 24 | 23 | 21 | 20 |
+
+With the third ability and Flat Damage +2 at 10 (20,000 runs):
+
+| Build | Avg stage | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- | --- |
+| 27/0/6/0/1 | 5.9 | 0.0736 | 0.1342 | 0.00381 | 6.45 |
+| **20/0/14/0/0** | 5.6 | 0.0877 | 0.1693 | 0.00172 | 5.75 |
+| 20/3/11/0/0 | 6.1 | 0.0820 | 0.1443 | 0.00700 | 6.25 |
+| 20/7/7/0/0 | 6.5 | 0.0708 | 0.1169 | 0.01218 | 6.71 |
+| 19/0/14/0/1 (one Str short) | 5.0 | 0.0710 | 0.1552 | 0.00012 | 4.88 |
+
+### Gilding the Three Archaeology Cards (simulated 2026-12-12)
+
+A gilded card (level 2) gives its block -20% HP and +20% XP and fragments,
+against -10% / +10% for the plain card (optimizer `GameMechanics.md`
+section 5; not checked in game). Gilding the Dirt card drops dirt to 80 HP,
+so the one-shot needs less Strength. Gem cost of an Archaeology card gild:
+not read yet.
+
+Re-optimized best split per case (search with 2,000-run finalists;
+**bold** confirmed at 20,000 runs), third ability owned, rare per minute:
+
+| Gilded | Best split | Damage | Rare | Common | Epic | XP | Rare vs today |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none (today) | **27/0/6/0/1** | 91 | 0.0679 | 0.1296 | 0.00189 | 5.93 | - |
+| Dirt | **21/0/10/0/3** | 80 | 0.0771 | 0.1506 | 0.00159 | 5.95 | +14% |
+| Common | 7/4/16/0/7 | 56 | 0.0731 | 0.1596 | 0.00041 | 4.76 | +8% |
+| Rare | 8/4/17/0/5 | 57 | 0.0799 | 0.1529 | 0.00034 | 4.74 | +18% |
+| all three | **21/0/11/0/2** | 80 | 0.0911 | 0.1722 | 0.00236 | 6.58 | +34% |
+| all three + Flat Damage +2 at 10 | 15/0/19/0/0 | 80 | 0.1066 | 0.2111 | 0.00152 | 6.15 | +57% |
+| Flat Damage +2 at 10, no gilds | 20/0/14/0/0 | 90 | 0.0875 | 0.1692 | 0.00160 | 5.74 | +29% |
+
+- The three gilds together are worth more than their parts (+34% against
+  +14/+8/+18%): with Dirt gilded the Strength one-shot build keeps the rare
+  and common bonuses as well. Gilding Common or Rare alone favours the
+  low-Strength builds, which lose a third of the XP.
+- Gilds are permanent and multiply the banked seconds too; the Gem Spending
+  Guide puts "gild all of your Archaeology cards" before spending the ticks.
+
+Minimum Strength for the dirt one-shot with the Dirt card gilded (damage 80):
+
+| Flat Damage +2 level | 5 (now) | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Minimum Str | 21 | 20 | 19 | 17 | 16 | 15 |
+
+Recommended order (2026-12-12, after the owner's answers):
+
+1. Gild the Dirt card first, then Rare, then Common, as gems allow (all three
+   before the banked seconds are spent). After the Dirt gild respec to
+   21/0/10/0/3 (check damage 80+ and dirt HP 80); after all three, 21/0/11/0/2.
+2. Flat Damage +2 to 10 (about 56 rare). After each level respec to the
+   minimum Strength (table above for a gilded Dirt card, the earlier table
+   otherwise) and put the freed points in Perception (cap 25).
+3. End state 15/0/19/0/0 for rare and common; move 2-3 points into Agility
+   when epic matters (Flat Damage + Super Crit unlocks at highest stage 9).
+4. Commons: Crit, then Exp Gain (more levels = more points); Armor Pen past
+   25 waits for tier-2 blocks. Loot Mod Gain and Max Stamina later; Enrage
+   last. Re-run the search after each step: `tools/arch_optimizer.py` with
+   `--card dirt1=2` / `--set 15=10` for what-ifs (scratch scripts
+   `~/scratch/arch/sim/upg_roi.py`, `pkg.py`, `mid.py`).
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
@@ -446,7 +555,7 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    `CARDS`, `CURRENT`, `READ_ON`.
 4. **Check** `python3 tools/arch_optimizer.py check`: damage, max stamina,
    crit, fragment gain (1 + 4% per Perception) and exp gain must match the
-   game's numbers. If fragment gain is 3% high, the pet-skin rows (5-7) are
+   game's numbers. If fragment gain is off by a 3% step, set `AXOLOTL` (Axolotl skin rank, -1 = not owned); otherwise the pet-skin rows (6-7) are
    wrong; if damage differs, an upgrade row is wrong.
 5. **Search** `nice python3 tools/arch_optimizer.py search --jobs 6` (estimated
    5-6 minutes with 6 jobs, 28 minutes measured single-threaded; `--target common|epic|xp` for other goals).

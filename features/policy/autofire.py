@@ -16,20 +16,34 @@ The three questions design 7.1 separates:
    3 Grainbow hunting      - the Veinmorpher, Exp in excess on a star floor,
                              the Transmuter in excess, else off
    4 3x Experience buff    - Exp, with owner decision g's exceptions
-   5 contract floor        - the resource bomb (an applied destructive bomb
+   5 contract floor        - the most valuable resource bomb in excess, else
+                             the available one (an applied destructive bomb
                              keeps the floor)
-   6 star floor            - the strategy's `park` order; an entry that does
+   6 the Veinmorpher       - its own answer first: in excess on any floor,
+                             below excess inside the star tracking preference,
+                             up to STAR_MAX_FLOOR and from VEINMORPH_MIN_FLOOR
+                             (owner 2026-12-06, live f302dcb STAR_PREFER_ZONE);
+                             the contract row above it keeps the floor, and a
+                             prestige run whose Exp can fire keeps Exp
+   7 star floor            - the strategy's `park` order; an entry that does
                              not apply continues with the value rows
-   7+ value rows           - the strategy's `order`, first worth-firing entry
+   8+ value rows           - the strategy's `order`, first worth-firing entry
    last nothing applies    - off
 
 The value rows are strategy data (`bombs.order` / `bombs.park`); the rows,
-the facts and the guards are code. Owner decisions encoded here: a (a hold
-floor is not a star park; the order fires there, Veinmorpher first), b (Exp
-only from its start floor, star parks use `park`), c (the contract row; an
-excess Veinmorpher pre-empts it through the `vein_spend` activity), g (the 3x
-buff in a never-prestige strategy), h (a deep-run star floor uses the deep
-order: excess first).
+the facts and the guards are code. A deep run's order is rewritten before the
+rows see it (live `5bd9c50`): `DEEP_RESOURCE_BOMBS` sets the resource bombs
+and their rank (`plenty` never fires the Transmuter), and below
+EXP_MIN_FLOOR the Exp entries drop out so an Exp stock in excess cannot
+outrank an available resource bomb (`facts.value_order`). Owner decisions
+encoded here: a (a hold floor is not a star park; the order fires there,
+Veinmorpher first), b (Exp only from its start floor, star parks use `park`),
+c (the contract row; an excess Veinmorpher pre-empts it through the
+`vein_spend` activity), g (the 3x buff in a never-prestige strategy), h (a
+deep-run star floor uses the deep order: excess first), i (owner 2026-12-12,
+3b group C1: a contract floor switches to the most valuable resource bomb in
+excess, the legacy deep pick), f302dcb (row 6: the Veinmorpher's own answer,
+the live picker, ahead of the value rows).
 
 The adopted transmute hold (`TRANSMUTE_HOLD=long`, owner 2026-12-12) is an
 input applied after the rows: wherever a resource bomb is the pick and both
@@ -43,6 +57,9 @@ from features.policy import facts, guards
 
 EARLY = facts.EARLY
 OFF = "off"
+# every bomb the actuation knows (floors.AF_BOMBS) plus the two categories;
+# anything else cannot be put on the slot and reads as off (row 1, m5)
+VALID = ("early", "off") + facts.BOMBS + ("founders",)
 
 
 def _describe(item):
@@ -177,7 +194,15 @@ def _entry_pick(f, item):
 
 
 def _farm_row(f):
-    if f.target_veins and _vein_eligible(f, None):
+    vein = f.count("veinmorph")
+    # A vein count that is unknown keeps the Veinmorpher when it fires
+    # (bp.vein_farm answers None), as every other stock guard does.
+    if f.target_veins and (bp.vein_farm(vein, f.applied, f.stocks.band)
+                           or (vein is None and f.applied == "veinmorph")):
+        # Owner 2026-12-07: a target that farms its veins fires the
+        # Veinmorpher from the standard buffer whenever it has charges, on any
+        # floor and outside the star preference (the target moved there for the
+        # veins). The star-park eligibility would gate this on the preference.
         return "veinmorph", (f"target farming: Veinmorpher on the veins "
                              f"({f.count('veinmorph')} charges)")
     early = {name: f.count(name) for name in EARLY}
@@ -199,15 +224,83 @@ def _hunt_row(f):
     return pick, f"Grainbow hunting: {pick} (only the Transmuter, in excess, else off)"
 
 
+def _excess_resource_pick(f):
+    """The most valuable resource bomb in excess, from the strategy's own
+    order (owner 2026-12-12, 3b group C1: on a contract floor switch the slot
+    to the excess stock whatever is firing; the deep order lists the
+    Transmuter before Plenty). A preset that orders Plenty first keeps that."""
+    for item in f.order:
+        bomb, stock = facts.entry(item)
+        if stock != facts.EXCESS:
+            continue
+        if bomb in EARLY and _resource_eligible(f, bomb, stock):
+            return bomb
+        if bomb == "resource":                       # the preset's generic row
+            pick = _resource_pick(f, stock)
+            if pick:
+                return pick
+    return None
+
+
 def _contract_row(f):
     if f.floor_exact and f.floor is not None and f.floor >= f.destruct_floor \
             and f.applied in ("mega", "infinity", "founders"):
         return f.applied, f"contract floor: the applied destructive bomb {f.applied} keeps it"
+    pick = _excess_resource_pick(f)
+    if pick:
+        return pick, (f"contract floor: the resource bomb in excess takes the floor "
+                      f"({pick}, Plenty {f.count('plenty')}, Transmuter {f.count('transmuter')})")
     pick = _resource_pick(f, facts.AVAILABLE)
     if pick:
         return pick, (f"contract floor: the resource bomb keeps the floor "
                       f"({pick}, Plenty {f.count('plenty')}, Transmuter {f.count('transmuter')})")
     return None, None
+
+
+def _excess_pick(f):
+    """The value order's first entry that fires on an in-excess stock, i.e.
+    what the order (and C1's contract pick) would take before row 6."""
+    for item in f.order:
+        bomb, stock = facts.entry(item)
+        if stock != facts.EXCESS:
+            continue
+        pick = _entry_pick(f, item)
+        if pick:
+            return pick
+    return None
+
+
+def _star_vein_row(f):
+    """The Veinmorpher's own answer, before the value rows: owner 2026-12-06
+    (`bp.veinmorph`) and `f302dcb` (STAR_PREFER_ZONE) - in excess on any floor,
+    and below excess inside the star tracking preference, up to STAR_MAX_FLOOR
+    and from VEINMORPH_MIN_FLOOR, with buffered charges. `_vein_eligible` is
+    the live picker (`floors.vein_prefer` -> `bp.veinmorph`), so this row
+    cannot drift from it. Without it a below-excess Veinmorpher lost to the
+    value order's *available* resource entries on a preferred star floor
+    (journal 2026-12-12c: 149 checks where the legacy chain kept the
+    Veinmorpher below its excess). C2 (owner 2026-12-12, decided) keeps an
+    in-excess resource bomb ahead of it, so the row answers only where the
+    order has no excess entry. The contract row stays above it: an excess
+    Veinmorpher pre-empting a contract hold is the phase 4a activity order."""
+    if not _vein_eligible(f, None):
+        return None, None
+    if _excess_pick(f) is not None:
+        # Owner 2026-12-12 (3c-C2, decided): a resource bomb in excess wins
+        # over the below-excess Veinmorpher on a preferred star floor - today's
+        # actuated behaviour. Exp below EXP_MIN_FLOOR is guard 7's business.
+        return None, None
+    if f.prestige and _exp_eligible(f, None):
+        # Owner 2026-12-10: on a prestige run whose Exp is first, an Exp that
+        # can fire takes the slot over the Veinmorpher (`bp.exp_over_vein`);
+        # the same exception the vein-spend row carries.
+        return None, None
+    count = f.count("veinmorph")
+    if f.level("veinmorph") == facts.EXCESS:
+        return "veinmorph", (f"Veinmorpher on auto-fire: the stock is in excess "
+                             f"({count} charges)")
+    return "veinmorph", (f"Veinmorpher on auto-fire: floor {f.floor}, {count} charges "
+                         f"(star preference {bp.prefer_text(f.cfg.get('star_prefer'))})")
 
 
 def _park_row(f):
@@ -241,38 +334,93 @@ def _lower_rows(f):
         # the Veinmorpher once the gate is open and Exp has charges).
         return "veinmorph", (f"vein spend: the Veinmorpher is in excess "
                              f"({f.count('veinmorph')} charges)")
+    pick, reason = _star_vein_row(f)
+    if pick is not None:
+        return pick, reason
     pick, reason = _park_row(f)
     if pick is not None:
         return pick, reason
     return _value_rows(f)
 
 
-def _transmute_hold(f, pick, reason):
-    """The adopted hold (owner 2026-12-12, TRANSMUTE_HOLD=long): wherever a
-    resource bomb is the pick and both stocks have charges, Plenty goes on
-    auto-fire and the Transmuter is held. The slow firing itself is
-    features/transmute_hold.py's worker, not the table."""
-    mode = str(f.cfg.get("transmute_hold", "off")).lower()
-    force = str(f.cfg.get("transmute_hold_force", "off")).lower() == "hold_floor"
-    if mode not in ("long", "pulse", "alternate") and not force:
-        return pick, reason
+FORCE_BESIDE = ("delve",)   # claims that may coexist with the forced hold
+HOLD_MODES = ("long", "pulse", "alternate")
+
+
+def _forced_hold(f):
+    """The forced hold (TRANSMUTE_HOLD_FORCE hold_floor) applies: the miner is
+    parked for good on a hold floor in a run that does not prestige, and
+    nothing but the contract claim stands above it. The force is the FORCE
+    trial's switch, so it only widens the pick on the hold floor; it neither
+    enables the hold with the setting off nor suspends it elsewhere (legacy
+    `_transmute_force_here` and `transmute_hold_pick(on=..., force=...)`, which
+    excluded prestige runs). Requiring the top claim to be `hold` made the
+    force inert as soon as a contract hold outranked it (design #7 above #8),
+    which is the live configuration; see FORCE_BESIDE."""
+    if str(f.cfg.get("transmute_hold_force", "off")).lower() != "hold_floor":
+        return False
+    if f.prestige:
+        return False
+    return "hold" in f.claims and set(f.claims) <= set(FORCE_BESIDE) | {"hold"}
+
+
+def _hold_applies(f):
+    """The adopted hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD):
+    a hold variant is on, the miner is not hunting, both stocks have charges,
+    and on a guessed floor Plenty is what fires. The pick conditions are the
+    caller's; the force switch only widens them (`_forced_hold`)."""
+    if str(f.cfg.get("transmute_hold", "off")).lower() not in HOLD_MODES:
+        return False
     if f.hunting is not False:
-        return pick, reason
-    if force and f.activity != "hold":
+        return False
+    plenty, transmuter = f.count("plenty"), f.count("transmuter")
+    if not plenty or not transmuter:
+        return False
+    lowest = facts._int(f.cfg.get("transmute_hold_min_floor"), 0)
+    if lowest > 0 and (not f.floor_exact or f.floor is None or f.floor < lowest):
+        # Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
+        # from TRANSMUTE_HOLD_MIN_FLOOR (60). Until this gate the table swapped
+        # on every floor, so below 60 Plenty went on auto and the Transmuter
+        # was never fired. Mirror floors.transmute_hold_here: below the floor,
+        # and on a guessed one, the rule that picked keeps its bomb.
+        return False
+    if not f.floor_exact and f.applied != "plenty":
+        return False
+    return True
+
+
+def _transmute_hold(f, pick, reason):
+    """The adopted hold: wherever a resource bomb is the pick and both stocks
+    have charges, Plenty goes on auto-fire and the Transmuter is held. The
+    slow firing itself is features/transmute_hold.py's worker, not the
+    table (`hand` names that input)."""
+    force = _forced_hold(f)
+    if not _hold_applies(f):
         return pick, reason
     if not force and pick not in ("early", "plenty", "transmuter"):
         return pick, reason
     if force and pick in (None, "pulse"):
         return pick, reason
-    plenty, transmuter = f.count("plenty"), f.count("transmuter")
-    if not plenty or not transmuter:
-        return pick, reason
-    if not f.floor_exact and f.applied != "plenty":
-        return pick, reason
     if pick == "plenty":
         return pick, reason
     return "plenty", (f"transmute hold: Plenty on auto-fire, the Transmuter held "
-                      f"({plenty} / {transmuter} charges)")
+                      f"({f.count('plenty')} / {f.count('transmuter')} charges)")
+
+
+def hand(f, bomb):
+    """The background input the decision adds beside the auto-fire slot, or
+    None: `{"bomb": name, "style": "hold" | "press"}`, journaled with the
+    decision.
+
+    Today's held Transmuter (TRANSMUTE_HOLD long / pulse / alternate) is
+    Plenty in the slot and {"bomb": "transmuter", "style": "hold"}. The
+    inverted hold (designed on saturn-autoplay, not built here) is the
+    Transmuter slowed on the slot with the mining bomb pressed, which this
+    field can carry without the worker deciding again.
+    """
+    if bomb != "plenty" or not _hold_applies(f):
+        return None
+    return {"bomb": "transmuter", "style": "hold"}
 
 
 def _buff_row(f, pick, reason):
@@ -289,20 +437,30 @@ def _buff_row(f, pick, reason):
 
 
 def _prestige_row(f):
+    """Row 1. The forced bomb and the preset's `before_prestige` are workflow
+    data, so both are validated here (review follow-up 1, m5): an unknown name
+    would otherwise reach the actuation and raise there, one logged error per
+    check. An unknown name reads as off, which keeps the slot."""
     if f.forced:
+        if f.forced not in VALID:
+            return OFF, f"prestige in progress: the workflow forces the unknown bomb {f.forced!r}"
         return f.forced, f"prestige in progress: the workflow forces {f.forced}"
     before = (f.strategy.get("buy") or {}).get("before_prestige") or []
+    for bomb in before:
+        if bomb in VALID:
+            return bomb, f"prestige in progress: before_prestige {bomb}"
     if before:
-        return before[0], f"prestige in progress: before_prestige {before[0]}"
+        return OFF, f"prestige in progress: before_prestige {before[0]!r} cannot be actuated"
     return OFF, "prestige in progress: no before_prestige bomb"
 
 
-def table(beliefs, strategy=None, now=None, forced=None):
-    """(bomb, reason) from the auto-fire table, guards last.
+def judge(beliefs, strategy=None, now=None, forced=None):
+    """(bomb, reason, facts) from the auto-fire table, guards last.
 
-    Pure: reads only the beliefs and the strategy record. Never raises for a
-    malformed strategy; the caller (features/arbiter.py) treats an exception
-    as no table answer.
+    Phase 3c: this is the decision itself. `facts` is returned so the caller
+    can log the activity without rebuilding it. Pure: reads only the beliefs
+    and the strategy record. A malformed strategy raises here; the arbiter
+    catches it and keeps the applied bomb (fail closed).
     """
     f = facts.build(beliefs, strategy, now=0.0 if now is None else now, forced=forced)
     activity = f.activity
@@ -320,4 +478,11 @@ def table(beliefs, strategy=None, now=None, forced=None):
         bomb, reason = _lower_rows(f)
         bomb, reason = _transmute_hold(f, bomb, reason)
         bomb, reason = _buff_row(f, bomb, reason)
-    return guards.apply(f, bomb, reason)
+    return guards.apply(f, bomb, reason), f
+
+
+def table(beliefs, strategy=None, now=None, forced=None):
+    """(bomb, reason) from the auto-fire table; `judge` when the caller also
+    needs the facts."""
+    (bomb, reason), _f = judge(beliefs, strategy, now=now, forced=forced)
+    return bomb, reason

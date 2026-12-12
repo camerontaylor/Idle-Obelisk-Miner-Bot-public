@@ -47,6 +47,27 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
         b[f"bombs.{name}"] = Belief(value, "bomb panel", NOW - (900 if stale_counts else 5), not stale_counts)
     for name in beliefs.WATCHED_WORKFLOWS:
         b[f"wf.{name}"] = Belief(wf.get(name, name == "auto_prestige"), "state.workflows", NOW)
+    # Phase 3c: the bomb table reads the strategy, so the fixture carries the
+    # deep preset built from the same toggles the adapter reads (prestige rule
+    # and activities), as features.beliefs.snapshot() does in production.
+    from config import strategies as ps_config
+    from features.policy import strategy as ps
+    acts = set()
+    if wf.get("contracts_delve", False):
+        acts.add("delve")
+    if wf.get("grainbow_fire"):
+        acts.add("rainbow")
+    if wf.get("target_upgrade"):
+        acts.add("target_farm")
+    rule = "level" if wf.get("auto_prestige", True) else "never"
+    prestige_run = rule != "never"
+    b["strategy"] = Belief(ps.Strategy(
+        prestige=ps.Prestige(rule=rule),
+        activities=frozenset(acts),
+        bombs=ps.Bombs(order=ps_config.PRESTIGE_BOMB_ORDER if prestige_run else ps_config.DEEP_BOMB_ORDER,
+                       park=ps_config.PRESTIGE_BOMB_PARK if prestige_run else (),
+                       exp=ps.Exp(after_exp_gain=24, from_floor=44, excess_from_floor=38))).as_dict(),
+        "test", None)
     return b
 
 
@@ -55,224 +76,45 @@ def run(b):
 
 
 EX = {"cfg": {"resource_min": "excess"}}
-# (name, beliefs kwargs, expected Decision fields)
-CASES = [
-    # --- test_autoplay.test_wanted_bomb_by_floor_and_stock
-    ("nothing known", dict(floor=None, exact=False), {"autofire": None}),
-    ("<300 Exp: from floor 38", dict(floor=30, exp=100), {"autofire": "early"}),
-    ("floor 38", dict(floor=38, exp=100), {"autofire": "exp"}),
-    (">=300: from 19", dict(floor=29, exp=350), {"autofire": "exp"}),
-    ("below excess", dict(floor=9, exp=950), {"autofire": "early"}),
-    ("excess: anywhere", dict(floor=9, exp=1060), {"autofire": "exp"}),
-    ("excess hysteresis keeps", dict(floor=9, exp=960, applied="exp"), {"autofire": "exp"}),
-    ("excess hysteresis ends", dict(floor=9, exp=940, applied="exp"), {"autofire": "early"}),
-    ("300 tier with hysteresis", dict(floor=19, exp=940, applied="exp"), {"autofire": "exp"}),
-    ("below EXP_START_MIN", dict(floor=40, exp=30), {"autofire": "early"}),
-    ("once on: down to 0", dict(floor=40, exp=5, applied="exp"), {"autofire": "exp"}),
-    ("empty Exp", dict(floor=40, exp=0, applied="exp"), {"autofire": "early"}),
-    ("deep run prefers resources", dict(floor=59, exp=1300, plenty=1100, transmuter=900, world1_done=True,
-                                        wf={"auto_prestige": False}, **EX), {"autofire": "plenty"}),
-    ("deep run, no excess", dict(floor=59, exp=1300, plenty=800, transmuter=700, world1_done=True,
-                                 wf={"auto_prestige": False}, **EX), {"autofire": "exp"}),
-    ("parked: no resource bombs", dict(floor=29, exp=200, star=True, parked=29), {"autofire": "off"}),
-    ("parked Exp hysteresis", dict(floor=29, exp=150, applied="exp", star=True, parked=29), {"autofire": "exp"}),
-    ("parked Exp ends", dict(floor=29, exp=90, applied="exp", star=True, parked=29), {"autofire": "off"}),
-    ("resource bombs off", dict(floor=30, exp=100, cfg={"resource_bombs": False}), {"autofire": "off"}),
-    ("resource bombs off, Exp", dict(floor=38, exp=100, cfg={"resource_bombs": False}), {"autofire": "exp"}),
-    ("resource bombs off, unknown floor", dict(floor=None, exact=False, applied="plenty",
-                                               cfg={"resource_bombs": False}), {"autofire": "off"}),
-    # Owner 2026-12-12 (00:07:19, Plenty off on a guessed floor 65): an uncertain floor
-    # keeps what is applied, also when the policy would switch off.
-    ("unknown floor keeps the applied bomb", dict(floor=None, exact=False, applied="plenty", exp=2500,
-                                                  plenty=2600, transmuter=2700, star=True, parked=65,
-                                                  cfg={"resource_min": 700}),
-     {"autofire": "plenty"}),
-    ("resource_min unread", dict(floor=30, exp=0, cfg={"resource_min": 700}), {"autofire": "off"}),
-    ("resource_min below", dict(floor=30, exp=0, plenty=690, transmuter=650, cfg={"resource_min": 700}),
-     {"autofire": "off"}),
-    ("resource_min reached", dict(floor=30, exp=0, plenty=720, transmuter=650, cfg={"resource_min": 700}),
-     {"autofire": "early"}),
-    ("armed target banks", dict(floor=30, exp=0, plenty=720, saving="target X armed", cfg={"resource_min": 700}),
-     {"autofire": "off"}),
-    ("queued target, bank full", dict(floor=30, exp=0, plenty=720, saving="saving for Gild",
-                                      cfg={"resource_min": 700}), {"autofire": "early"}),
-    ("resource hysteresis", dict(floor=30, exp=0, plenty=640, applied="plenty", cfg={"resource_min": 700}),
-     {"autofire": "early"}),
-    ("resource hysteresis ends", dict(floor=30, exp=0, plenty=590, applied="plenty", cfg={"resource_min": 700}),
-     {"autofire": "off"}),
-    ("excess not reached", dict(floor=30, exp=0, plenty=1040, **EX), {"autofire": "off"}),
-    ("excess reached", dict(floor=30, exp=0, plenty=1055, **EX), {"autofire": "early"}),
-    ("excess hysteresis", dict(floor=30, exp=0, plenty=951, applied="plenty", **EX), {"autofire": "early"}),
-    # owner 2026-12-09: the Exp Bomb ahead of the Transmuter (marginal ore), not ahead of Plenty
-    ("Transmuter fuller: Exp instead", dict(floor=9, exp=500, plenty=300, transmuter=900), {"autofire": "exp"}),
-    ("Plenty fuller: Plenty stays", dict(floor=9, exp=500, plenty=900, transmuter=300), {"autofire": "early"}),
-    ("Transmuter applied: Exp takes over", dict(floor=9, exp=500, plenty=900, transmuter=300, applied="transmuter"),
-     {"autofire": "exp"}),
-    ("Exp below its buffer: Transmuter", dict(floor=9, exp=50, plenty=300, transmuter=900), {"autofire": "early"}),
-    ("Exp on, down to 0", dict(floor=9, exp=5, plenty=300, transmuter=900, applied="exp"), {"autofire": "exp"}),
-    # --- test_delve_keeps_resource_bombs
-    ("delve on", dict(floor=59, exp=1300, plenty=1100, transmuter=200, wf={"contracts_delve": True}, **EX),
-     {"autofire": "early"}),
-    ("delve, queued target", dict(floor=59, exp=1300, plenty=1100, saving="saving for Beach",
-                                  wf={"contracts_delve": True}, **EX), {"autofire": "early"}),
-    ("delve, armed target", dict(floor=59, exp=0, plenty=1100, saving="target Gild armed",
-                                 wf={"contracts_delve": True}, **EX), {"autofire": "off"}),
-    ("delve live down to excess-range", dict(floor=59, exp=1300, plenty=960, delve_live=True,
-                                             wf={"contracts_delve": True}, **EX), {"autofire": "early"}),
-    ("delve, both empty", dict(floor=59, exp=1300, plenty=0, transmuter=0, delve_live=True,
-                               wf={"contracts_delve": True}, **EX), {"autofire": "exp"}),
-    # --- test_destructive_bombs_from_floor_60 / test_guessed_deep_floor_changes_nothing
-    # owner 2026-12-11: deep runs fire a stock in excess (Exp 1300 >= 1050) before Mega
-    ("floor 60: Exp in excess first", dict(floor=60, exp=1300, wf={"auto_prestige": False}),
-     {"autofire": "exp", "chain": "running"}),
-    ("floor 60: destructive", dict(floor=60, exp=900, wf={"auto_prestige": False}), {"autofire": "mega", "chain": "running"}),
-    # owner 2026-12-10: in prestige runs the Exp Bomb comes before the destruct floor
-    ("prestige run, floor 61: Exp", dict(floor=61, exp=1300), {"autofire": "exp"}),
-    ("prestige run, floor 61, Exp empty: destructive", dict(floor=61, exp=0, mega=500),
-     {"autofire": "mega"}),
-    ("floor 59: Exp", dict(floor=59, exp=1300), {"autofire": "exp"}),
-    ("parked deep: off", dict(floor=64, exp=0, star=True, parked=64), {"autofire": "off"}),
-    ("more Infinity", dict(floor=64, mega=1370, infinity=1380), {"autofire": "infinity"}),
-    ("Infinity until below min", dict(floor=64, applied="infinity", mega=1380, infinity=60),
-     {"autofire": "infinity"}),
-    ("both low: Founders", dict(floor=64, applied="mega", mega=30, infinity=40), {"autofire": "founders"}),
-    ("Founders until 3x min", dict(floor=64, applied="founders", mega=100, infinity=40), {"autofire": "founders"}),
-    ("back from Founders", dict(floor=64, applied="founders", mega=150, infinity=40), {"autofire": "mega"}),
-    ("guessed 64 keeps applied bomb", dict(floor=64, exact=False, guess=64, applied="exp", exp=500),
-     {"autofire": "exp", "chain": None, "drone_mode": "off"}),   # Grainbow off: no pause wanted
-    ("exact 64 switches", dict(floor=64, applied="exp", exp=500, wf={"grainbow_fire": False,
-                                                                     "auto_prestige": False}),
-     {"autofire": "mega", "chain": "running", "drone_mode": "off"}),
-    ("guessed 64, destructive kept", dict(floor=64, exact=False, guess=64, applied="mega"), {"autofire": "mega"}),
-    # --- guessed floors: unknown, as legacy since 0c39cd6 (the applied bomb or its slot stays)
-    ("guessed 45 keeps Plenty", dict(floor=None, exact=False, guess=45, applied="plenty", exp=400, plenty=900),
-     {"autofire": "early", "floor_exact": False}),
-    ("guessed floor keeps Exp", dict(floor=None, exact=False, guess=30, applied="exp", exp=90, star=True,
-                                          parked=30), {"autofire": "exp"}),
-    # --- test_drone_pause: hunting gate, hunt_bomb, guessed floor
-    ("hunting, Transmuter in excess", dict(floor=30, transmuter=1100, wf={"grainbow_fire": True}),
-     {"autofire": "transmuter", "chain": "running", "drone_mode": "grainbow"}),
-    ("hunting, Transmuter short", dict(floor=30, transmuter=1000, wf={"grainbow_fire": True}),
-     {"autofire": "off", "drone_mode": "grainbow"}),
-    ("hunting, Transmuter hysteresis", dict(floor=30, transmuter=960, applied="transmuter",
-                                            wf={"grainbow_fire": True}), {"autofire": "transmuter"}),
-    # owner 2026-12-06: star hunting spends Exp in excess from STAR_EXP_MIN_FLOOR, Grainbow or not
-    ("star hunting, Exp in excess", dict(floor=27, star=True, parked=27, exp=1100, transmuter=1100,
-                                         wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
-     {"autofire": "exp", "drone_mode": "grainbow"}),
-    ("star hunting, Exp hysteresis", dict(floor=27, star=True, parked=27, exp=960, slot="exp", memory="exp",
-                                          wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
-     {"autofire": "exp"}),
-    ("star hunting, Exp short", dict(floor=27, star=True, parked=27, exp=1000, transmuter=1100,
-                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
-     {"autofire": "transmuter"}),
-    ("star hunting below the Exp floor", dict(floor=22, star=True, parked=22, exp=1600, transmuter=1100,
-                                              wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
-     {"autofire": "transmuter"}),
-    ("star Exp allowance off", dict(floor=27, star=True, parked=27, exp=1600, transmuter=1100,
-                                    wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 0}),
-     {"autofire": "transmuter"}),
-    ("not parked: no star Exp", dict(floor=27, exp=1600, transmuter=1100,
-                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
-     {"autofire": "transmuter"}),
-    ("floor 31: not hunting", dict(floor=31, exp=500, wf={"grainbow_fire": True}),
-     {"chain": "paused", "drone_mode": "off"}),
-    # owner 2026-12-11: CHAIN_RUN_FLOOR 55 - Chain runs from floor 55 down
-    ("Chain from floor 55", dict(floor=55, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
-     {"chain": "running"}),
-    ("Chain paused on 54", dict(floor=54, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
-     {"chain": "paused"}),
-    ("Chain default: the destruct floor", dict(floor=59, exp=500, wf={"grainbow_fire": True}),
-     {"chain": "paused"}),
-    # owner 2026-12-09: upgrade buying off (no-upgrades challenge) keeps Chain unpaused everywhere
-    ("upgrades off: Chain kept running", dict(floor=31, exp=500, wf={"grainbow_fire": True},
-                                             cfg={"chain_kept_running": True}),
-     {"chain": "running", "drone_mode": "off"}),
-    ("upgrades off, guessed floor", dict(floor=None, exact=False, guess=20, cfg={"chain_kept_running": True}),
-     {"chain": "running"}),
-    ("just released", dict(floor=5, release_until=NOW + 60, wf={"grainbow_fire": True}),
-     {"drone_mode": "off", "chain": "paused"}),
-    ("hunting unknown keeps", dict(floor=None, exact=False, guess=20, applied="transmuter",
-                                   wf={"grainbow_fire": True}), {"autofire": "transmuter", "drone_mode": None,
-                                                                 "chain": None}),
-    ("paused rainbow floor keeps the pause", dict(floor=40, drone_mode="grainbow", rainbow=12.0,
-                                                  wf={"grainbow_fire": True}),
-     {"drone_mode": None, "floor_owner": "grainbow", "floor_guard": "suspended", "desired_floor": 40}),
-    # --- test_targets: farming owns the floor, star chase paused
-    ("target farms", dict(floor=40, exp=500, target_floor=40, target_hold="Gild", plenty=500, transmuter=800),
-     {"floor_owner": "target", "desired_floor": 40, "floor_guard": "suspended", "autofire": "transmuter"}),
-    ("target farms, Transmuter empty", dict(floor=40, target_floor=40, target_hold="Gild", transmuter=0),
-     {"autofire": "plenty"}),
-    ("target farms, Plenty capped", dict(floor=40, target_floor=40, target_hold="Gild", plenty=1060,
-                                         transmuter=500), {"autofire": "plenty"}),
-    ("target farm pulse", dict(floor=40, target_floor=40, target_hold="Gild", cfg={"farm_pulse": True}),
-     {"autofire": "pulse"}),
-    ("target farms a guessed floor", dict(floor=None, exact=False, guess=44, target_floor=40, target_hold="G",
-                                          transmuter=800), {"autofire": "transmuter"}),
-    ("armed target pauses star chase", dict(floor=22, star=True, parked=22, target_hold="Gild"),
-     {"floor_owner": "floor_auto", "floor_guard": "on"}),
-    # --- priorities and time boxes
-    ("star chase", dict(floor=22, star=True, parked=22), {"floor_owner": "star", "desired_floor": 22,
-                                                          "floor_guard": "suspended"}),
-    # owner 2026-12-05: a star chase may leave a contract floor (CONTRACT_HOLD_BEATS_STAR False)
-    ("star outranks contract", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
-     {"floor_owner": "star", "desired_floor": 22}),
-    ("expired contract hold", dict(floor=10, star=True, parked=22, hold_until=NOW - 1),
-     {"floor_owner": "star"}),
-    ("target outranks all", dict(floor=40, star=True, parked=22, hold_until=NOW + 30, target_floor=40,
-                                 target_hold="G", drone_mode="grainbow", rainbow=5.0), {"floor_owner": "target"}),
-    ("grainbow outranks contract", dict(floor=12, hold_until=NOW + 30, drone_mode="rainbow", rainbow=5.0),
-     {"floor_owner": "grainbow"}),
-    ("floor Auto free", dict(floor=12), {"floor_owner": "floor_auto", "desired_floor": arbiter.FREE, "floor_guard": "on",
-                                 "star_move": "allowed"}),
-    ("Smart Craft trip", dict(floor=12, star=True, parked=22, trip=True),
-     {"floor_owner": "smart_craft", "floor_guard": "suspended"}),
-    ("contract hold, floor not read", dict(floor=None, exact=False, guess=30, hold_until=NOW + 30),
-     {"floor_owner": "contract", "desired_floor": arbiter.HOLD, "star_move": "allowed"}),
-    ("star may move off a contract floor", dict(floor=10, star=True, parked=22, hold_until=NOW + 30),
-     {"star_move": "allowed"}),
-    ("old counts are unknown", dict(floor=40, exp=500, applied="plenty", stale_counts=True),
-     {"autofire": "early"}),
-    ("fresh counts", dict(floor=40, exp=500, applied="plenty"), {"autofire": "exp"}),
-    ("Pause after current", dict(floor=12, paused=True), {"floor_owner": "floor_auto", "floor_guard": "suspended"}),
-]
 
 
-class DecideTableTest(unittest.TestCase):
-    def test_cases(self):
-        for name, kwargs, want in CASES:
-            with self.subTest(name):
-                d = run(make(**kwargs))
-                got = {k: getattr(d, k) for k in want}
-                self.assertEqual(got, want, f"{name}: because {d.because}")
-                self.assertTrue(d.because)
+class BombDecisionTest(unittest.TestCase):
+    """Phase 3c: the auto-fire decision is the bomb table's answer (the
+    legacy chain is gone; the owner rules are pinned in test_policy_autofire
+    and test_policy_facts)."""
+
+    def test_the_decision_is_the_table_answer(self):
+        from features.policy import autofire
+        for kwargs in (dict(floor=30, exp=100), dict(floor=38, exp=100, applied="exp"),
+                       dict(floor=64, mega=900, infinity=600),
+                       dict(floor=29, star=True, parked=29, exp=200),
+                       dict(floor=30, target_floor=30, applied="plenty")):
+            b = make(**kwargs)
+            d = run(b)
+            self.assertEqual(d.bomb, autofire.table(b, arbiter._v(b, "strategy"), now=NOW)[0],
+                             (kwargs, d.because))
+            self.assertEqual(d.activity, arbiter.autofire.facts.build(
+                b, arbiter._v(b, "strategy"), now=NOW).activity)
+
+    def test_a_table_error_leaves_the_bomb_undecided(self):
+        with mock.patch.object(arbiter.autofire, "judge", side_effect=RuntimeError("boom")):
+            d = run(make(floor=30, exp=100))
+        self.assertIsNone(d.bomb)
+        self.assertIn("table error", d.bomb_because)
+        self.assertTrue(d.because)
 
     def test_guess_never_escalates(self):
-        """Owner rule by construction: on a guessed floor auto-fire only stays or goes off."""
+        """Owner rule by construction: on a guessed floor auto-fire only keeps
+        what is applied (guard 1)."""
         for guess, applied, exp in itertools.product((None, 5, 19, 38, 45, 64), (None, "off", "plenty", "exp",
                                                                                    "mega", "founders"),
                                                      (None, 0, 150, 400, 1100)):
             d = run(make(floor=None, exact=False, guess=guess, applied=applied, exp=exp, plenty=1100,
                          mega=500, infinity=500, wf={"grainbow_fire": True}))
             same = "early" if applied in arbiter.EARLY else applied
-            self.assertIn(d.autofire, (applied, same, "off", None), (guess, applied, exp, d.because))
+            self.assertIn(d.bomb, (applied, same, "off", None), (guess, applied, exp, d.because))
             self.assertIsNone(d.chain)
             self.assertIsNone(d.drone_mode)
-
-    def test_intents_expire_only_at_real_deadlines(self):
-        b = make(floor=10, star=True, parked=22, target_floor=40, target_hold="G", hold_until=NOW + 30,
-                 drone_mode="grainbow", rainbow=10.0)
-        intents = {i.owner: i for i in arbiter.intents_from(b, NOW)}
-        self.assertIsNone(intents["star"].expires)          # until the owner clears its flag
-        self.assertIsNone(intents["target"].expires)
-        self.assertEqual(intents["contract"].expires, NOW + 30)
-        self.assertEqual(intents["grainbow"].expires, NOW - 10 + arbiter.GRAINBOW_HOLD_S)
-        b = make(floor=10, star=True, parked=22, hold_until=NOW + 30, drone_mode="grainbow", rainbow=10.0)
-        intents = arbiter.intents_from(b, NOW)
-        later = arbiter.decide(b, intents, NOW + arbiter.GRAINBOW_HOLD_S)
-        self.assertEqual(later.floor_owner, "star")
-        self.assertTrue(any("contract expired" in line or "intent contract expired" in line
-                            for line in later.because), later.because)
 
 
 class JournalFindingsTest(unittest.TestCase):
@@ -301,12 +143,12 @@ class JournalFindingsTest(unittest.TestCase):
         """02:40:05: after a restart (no memory) the slot showed Mega; legacy
         switched to Infinity (more charges), the arbiter keeps Mega."""
         d = run(make(floor=64, slot="mega", memory=None, mega=1332, infinity=1435))
-        self.assertEqual(d.autofire, "mega")
+        self.assertEqual(d.bomb, "mega")
         text = " | ".join(d.because)
         self.assertIn("hysteresis seeded from the slot: mega is firing (memory: empty, e.g. after a restart)", text)
-        self.assertIn("no needless switch to infinity", text)
+        self.assertIn("value order: destruct -> mega", text)
         d = run(make(floor=64, mega=1332, infinity=1435))                  # nothing known applied
-        self.assertEqual(d.autofire, "infinity")
+        self.assertEqual(d.bomb, "infinity")
 
     def test_drone_switch_settles_before_it_counts(self):
         d = run(make(floor=20, wf={"grainbow_fire": True}))
@@ -378,7 +220,7 @@ class LegacyAgreementTest(unittest.TestCase):
                 self.assertIsNone(floors.last_trace["floor"])                 # the guess is unknown
                 self.assertEqual(floors.last_trace["slot"], "plenty")
                 rec = arbiter.shadow_check(pre, {}, "", logs.append)
-            self.assertEqual(rec["decision"]["autofire"], "early")
+            self.assertEqual(rec["decision"]["bomb"], "plenty")
             self.assertTrue(rec["beliefs"]["applied"]["exact"])                 # read from the slot
             self.assertEqual([d for d in rec["differs"] if not d.startswith("floor guard")], [], rec["differs"])
         finally:
@@ -455,7 +297,7 @@ class ShadowTest(unittest.TestCase):
                     rec = arbiter.shadow_check(pre, {}, "switched to exp", logs.append, now=NOW)
                 self.assertEqual(rec["repeat"], 3)
                 self.assertEqual(len(logs), 1)                     # logged once, counted in the journal
-                self.assertIn("[ARBITER] shadow differs (exp_autofire): autofire legacy=exp arbiter=mega", logs[0])
+                self.assertIn("[ARBITER] shadow differs (exp_autofire): autofire actuated=exp decision=mega", logs[0])
                 floors.last_trace["autofire"] = "mega"
                 arbiter.shadow_check(pre, {}, "unchanged", logs.append, now=NOW)
                 self.assertEqual(len(logs), 2)

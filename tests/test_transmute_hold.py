@@ -13,15 +13,22 @@ from core import tapper
 from features import transmute_hold as th
 
 DATA = Path(__file__).parent / "data" / "transmute_hold"
-READY = {"on_mine": True, "rainbow": False, "plenty_auto": True, "panel": True,
-         "selected": True, "slow": True, "counts": {"transmuter": 900, "plenty": 800}}
+READY = {"on_mine": True, "rainbow": False, "panel": True,
+         "selected": True, "slow": True, "counts": {"transmuter": 900, "plenty": 800},
+         # the decision put Plenty on auto-fire and named the held Transmuter
+         "auto": True, "slot": "plenty"}
+HAND = {"bomb": "transmuter", "style": "hold"}
+SLOT = "plenty"        # floors.last_decision[0].bomb: the bomb the decision put in the slot
 
 
 class _Env:
     """Settings and state for a known floor with TRANSMUTE_HOLD set."""
 
-    def __init__(self, view=None, **over):
+    def __init__(self, view=None, hand=HAND, slot=SLOT, patch_hand=True, **over):
         self.view = dict(READY, **(view or {}))
+        self.hand = hand
+        self.slot = slot
+        self.patch_hand = patch_hand
         self.over = {"TRANSMUTE_HOLD": "long", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
                      "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
                      "TRANSMUTE_HOLD_MINE_MS": 800, **over}
@@ -34,6 +41,9 @@ class _Env:
                          mock.patch.object(state, "game_running", True, create=True),
                          mock.patch.object(state, "workflows_waiting", {}),
                          mock.patch.object(state, "ingame_action_lock", self.lock),
+                         *( [mock.patch.object(th, "_hand", return_value=self.hand)]
+                            if self.patch_hand else [] ),
+                         mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
                          mock.patch.object(th, "read", side_effect=lambda img: dict(self.view))]
@@ -80,11 +90,55 @@ class GateTest(unittest.TestCase):
         self.assertEqual(wait, th.IDLE_S)
         self.assertEqual(th.status(), "off")
 
-    def test_needs_plenty_on_auto_fire(self):
-        with _Env(view={"plenty_auto": False}):
+    def test_no_decision_means_idle_not_a_default_hold(self):
+        """Review follow-up 1 (B1): the worker used to fall back to
+        `HAND_HOLD`, so with no live decision it held the Transmuter on its
+        own. Now no decision means no input at all."""
+        orig = th._hand
+        try:
+            th._hand = lambda now=None: None          # a real expired/missing decision
+            with mock.patch.object(th, "_slot_bomb", return_value=None), _Env(patch_hand=False):
+                _wait, sent, logs, _ = _run()
+        finally:
+            th._hand = orig
+        self.assertEqual(sent, [])
+        self.assertIn("no background input in the decision", logs[-1])
+
+    def test_the_slot_must_show_the_decisions_bomb_on_auto(self):
+        """Review follow-up 1 (B1): read() never checked the slot, so the
+        worker could hold Fire while auto-fire ran Exp, the Veinmorpher or
+        nothing."""
+        with _Env(view={"slot": "exp"}):
             _wait, sent, logs, _ = _run()
         self.assertEqual(sent, [])
-        self.assertIn("Bomb of Plenty not on auto-fire", logs[-1])
+        self.assertIn("auto-fire shows exp, the decision put plenty in the slot", logs[-1])
+        with _Env(view={"auto": False, "slot": None}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("auto-fire is off, the decision put plenty in the slot", logs[-1])
+
+    def test_a_decision_without_a_slot_fires_nothing(self):
+        """B1, fail closed: with a hand but no slot to cross-check, the panel
+        could be showing anything, so no Fire input goes out."""
+        with _Env(slot=None):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("names no auto-fire slot", logs[-1])
+
+    def test_needs_a_hand_from_the_decision(self):
+        # phase 3c: the bomb is decided in features/policy/autofire.py; the
+        # worker fires the background input the decision carries and nothing
+        # when it carries none.
+        with _Env(hand=None):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("no background input in the decision", logs[-1])
+
+    def test_an_unsupported_hand_waits(self):
+        with _Env(hand={"bomb": "transmuter", "style": "press"}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("hand press transmuter not supported", logs[-1])
 
     def test_gives_way_to_the_action_lock(self):
         with _Env() as env:
@@ -172,29 +226,6 @@ class PolicyTest(unittest.TestCase):
                                                 hunting=False, exact=True, applied="exp", force=True), ("exp", ""))
         self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 800}, on=True,
                                                 hunting=True, exact=True, applied="exp", force=True), ("exp", ""))
-
-    def test_force_floor_gate(self):
-        # Automator review 2026-12-11: the DEEP_HOLD_FLOOR hold sets star_floor_active
-        # with _parked_final on floor 65; that is the hold floor, not a star park.
-        from features import floors
-        with mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "hold_floor", create=True), \
-                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True), \
-                mock.patch.object(floors, "prestige_runs", return_value=False):
-            with mock.patch.object(floors, "_parked_final", True), mock.patch.object(floors, "_parked_floor", 65):
-                self.assertTrue(floors.transmute_force_here(65, True, None))     # the hold on 65
-                self.assertFalse(floors.transmute_force_here(64, True, None))    # another floor
-                self.assertFalse(floors.transmute_force_here(65, True, 65))      # a target farms
-            with mock.patch.object(floors, "_parked_final", False), mock.patch.object(floors, "_parked_floor", 46):
-                self.assertFalse(floors.transmute_force_here(46, True, None))    # real star park on 46
-                self.assertTrue(floors.transmute_force_here(65, False, None))    # on 65, not parked
-            with mock.patch.object(floors, "_parked_final", False), mock.patch.object(floors, "_parked_floor", 65):
-                self.assertFalse(floors.transmute_force_here(65, True, None))    # a real star park on 65
-            with mock.patch.object(floors, "prestige_runs", return_value=True):
-                self.assertFalse(floors.transmute_force_here(65, False, None))   # prestige run
-            self.assertFalse(floors.transmute_force_here(None, False, None))     # floor not read
-        with mock.patch.object(s, "TRANSMUTE_HOLD_FORCE", "off", create=True), \
-                mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True):
-            self.assertFalse(floors.transmute_force_here(65, False, None))
 
     def test_no_force_keeps_exp(self):
         self.assertEqual(self.pick("exp"), ("exp", ""))
@@ -304,14 +335,60 @@ class ReadTest(unittest.TestCase):
         v = th.read(cv2.imread(str(DATA / "transmuter_selected_fireall.png")))
         self.assertTrue(v["on_mine"] and v["panel"] and v["selected"])
         self.assertFalse(v["slow"])
-        self.assertFalse(v["plenty_auto"])           # the slot shows the Transmuter
         self.assertEqual(v["counts"]["transmuter"], 2701)
 
     def test_plenty_on_auto_fire(self):
-        v = th.read(cv2.imread(str(DATA / "plenty_auto_chain_selected.png")))
-        self.assertTrue(v["plenty_auto"])
+        # the slot read belongs to the auto-fire owner since phase 3c
+        from features import floors
+        img = cv2.imread(str(DATA / "plenty_auto_chain_selected.png"))
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+        self.assertEqual(floors.slot_bomb(gray), "plenty")
+        v = th.read(img)
         self.assertFalse(v["selected"])              # the Chain bomb is selected
         self.assertFalse(v["slow"])
+
+
+class HandTest(unittest.TestCase):
+    """The hand is read from floors.last_decision, not patched here: the
+    worker acts on what the last decision said and on nothing when that is
+    old (a stale picture must not hold the Transmuter)."""
+
+    def setUp(self):
+        from features import arbiter, floors
+        self.floors, self.arbiter = floors, arbiter
+        saved = (floors.last_decision, floors.last_decision_ts)
+        self.addCleanup(setattr, floors, "last_decision", saved[0])
+        self.addCleanup(setattr, floors, "last_decision_ts", saved[1])
+
+    def install(self, hand, age=0.0):
+        self.floors.last_decision = (self.arbiter.Decision(hand=hand), {})
+        self.floors.last_decision_ts = time.time() - age
+
+    def test_a_fresh_decision_hand_is_read(self):
+        self.install(HAND)
+        self.assertEqual(th._hand(), HAND)
+
+    def test_an_old_decision_is_not_acted_on(self):
+        self.install(HAND, age=th.HAND_MAX_AGE_S + 1)
+        self.assertIsNone(th._hand())
+
+    def test_no_decision_is_none(self):
+        self.floors.last_decision, self.floors.last_decision_ts = None, 0.0
+        self.assertIsNone(th._hand())
+
+    def test_the_worker_holds_on_a_fresh_decision(self):
+        self.install(HAND)
+        with _Env(patch_hand=False):
+            _wait, sent, _logs, _ = _run()
+        self.assertTrue(sent, "the hold should fire on a fresh decision")
+
+    def test_the_worker_waits_when_the_decision_is_old(self):
+        self.install(HAND, age=th.HAND_MAX_AGE_S + 1)
+        with _Env(patch_hand=False):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("no background input in the decision", logs[-1])
 
 
 class HoldUntilTest(unittest.TestCase):
@@ -380,7 +457,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                     setattr(floors, k, v)
         self.addCleanup(restore)
 
-    def _run(self, **kw):
+    def _run(self, vein=None, **kw):
         from features import floors
         img = cv2.imread(str(DATA / "plenty_auto_chain_selected.png"))
         taps = []
@@ -395,6 +472,10 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                    mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
                    mock.patch.object(floors, "prestige_runs", return_value=False),
                    mock.patch("features.detect_floor.known_floor", return_value=65)]
+        if vein is not None:      # the frame's panel shows Veinmorpher 2716
+            counts = {"plenty": 2700, "transmuter": 2700, "veinmorph": vein}
+            patches.append(mock.patch.object(floors, "_bomb_count",
+                                             side_effect=lambda _img, name: counts.get(name)))
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -402,18 +483,29 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                                         lambda _m: None, **kw)
         return result, taps, dict(floors.last_trace)
 
-    def test_forces_plenty_on_the_hold_floor(self):
+    def test_an_excess_veinmorpher_preempts_the_forced_hold(self):
+        """Owner decision c (design section 10): a Veinmorpher in excess
+        pre-empts a hold and gets a floor to spend on. The legacy force put
+        Plenty over any pick on the hold floor; since 3c the table's
+        vein_spend claim wins there (the 3b journal's group C)."""
         from features import floors
-        result, taps, trace = self._run()      # the frame already shows Plenty on auto-fire
+        _result, _taps, trace = self._run()      # the frame shows Veinmorpher 2716
+        self.assertEqual(floors.last_decision[0].bomb, "veinmorph")
+        self.assertIn("vein spend", trace.get("decision_because", ""))
+        # The trace records the slot the check ended with, not the request
+        # (review follow-up 2, F1): this frame keeps showing Plenty on auto.
         self.assertEqual(trace.get("autofire"), "plenty")
-        self.assertIn("transmute hold", trace.get("transmute_hold", ""))
-        self.assertIn(result, ("plenty already on auto-fire", "unchanged"))
+
+    def test_forces_plenty_on_the_hold_floor(self):
+        _result, taps, trace = self._run(vein=0)      # no excess: the hold banks
+        self.assertEqual(trace.get("autofire"), "plenty")
+        self.assertIn("transmute hold", trace.get("decision_because", ""))
         self.assertEqual(taps, [])
 
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
-        _result, taps, trace = self._run(force="transmuter")
-        self.assertEqual(trace.get("autofire"), "transmuter")
+        _result, taps, _trace = self._run(force="transmuter")
+        self.assertEqual(floors.last_decision[0].bomb, "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
 
 
@@ -441,60 +533,38 @@ class CycleTest(unittest.TestCase):
         self.assertAlmostEqual(wait, 1.25 - 0.2, places=6)
         self.assertEqual(len(screens), 1)
 
-    def test_alternate_reuses_the_verified_frame(self):
+    def test_pulse_and_alternate_read_a_fresh_frame_every_cycle(self):
+        """Review follow-up 1 (B2): no frame is reused. The bomb rotation
+        (Fire All every 10 min) resets the fire mode and the selection with
+        no tapper input, so a 3 s-old verification could tap Fire in Fire All
+        (the whole stock) or on the wrong bomb."""
         with _Env(TRANSMUTE_HOLD="alternate"):
             io, clock, screens = self._io()
             host = th._Host()
             for _ in range(3):
                 th.step(host, io=io.io, log=lambda m: None)
                 clock["t"] += 0.5
-        self.assertEqual(len(screens), 1)           # one capture, three cycles
+        self.assertEqual(len(screens), 3)           # one capture per Fire tap
         self.assertEqual(host.taps, 3)
-        self.assertEqual(host.reused, 2)
-        fire_ts = {e for e in io.sent if e[:3] == ("ptap", *th.FIRE)}
-        self.assertTrue(fire_ts)
+        self.assertFalse(hasattr(th, "REUSE_S"))    # the reuse is gone, not disabled
 
-    def test_active_input_after_the_frame_forces_a_new_check(self):
-        with _Env(TRANSMUTE_HOLD="alternate"):
+    def test_a_panel_reset_before_the_next_fire_is_caught(self):
+        """The frame before every Fire tap must show the Transmuter selected
+        and the mode on slow (review follow-up 1, B2)."""
+        with _Env(TRANSMUTE_HOLD="alternate") as env:
             io, clock, screens = self._io()
             host = th._Host()
             th.step(host, io=io.io, log=lambda m: None)
-            io.io["last_active"] = lambda: clock["t"]  # a workflow tapped after the frame
+            env.view.update(READY, slow=False)        # the rotation set Fire All
+            io.sent.clear()
+            host.setup_ts = 0.0
             clock["t"] += 0.5
             th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-        self.assertEqual(host.reused, 0)
+        self.assertFalse([e for e in io.sent if e[0] in ("ptap", "hold")
+                          and tuple(e[1:3]) == th.FIRE])
+        self.assertGreater(len(screens), 1)         # the next Fire waited for its own frame
 
-    def test_menu_seen_by_the_star_stream_ends_the_reuse(self):
-        # Automator review 2026-12-12: a menu opened by hand is no tapper input.
-        with _Env(TRANSMUTE_HOLD="alternate"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            io.io["off_mine_since"] = lambda ts: True
-            clock["t"] += 0.5
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-        self.assertEqual(host.reused, 0)
-
-    def test_star_stream_off_mine_marker(self):
-        from features import star_stream
-        with mock.patch.object(star_stream, "_off_mine_ts", 0.0):
-            self.assertFalse(star_stream.off_mine_since(100.0))
-            star_stream._note_off_mine(101.0)
-            self.assertTrue(star_stream.off_mine_since(100.0))
-            self.assertFalse(star_stream.off_mine_since(101.0))
-
-    def test_reuse_expires(self):
-        with _Env(TRANSMUTE_HOLD="pulse"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            clock["t"] += th.REUSE_S + 0.1
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-
-    def test_reuse_never_skips_the_lock_check(self):
+    def test_a_lock_taken_between_cycles_sends_nothing(self):
         with _Env(TRANSMUTE_HOLD="alternate") as env:
             io, clock, screens = self._io()
             host = th._Host()
@@ -505,9 +575,8 @@ class CycleTest(unittest.TestCase):
             th.step(host, io=io.io, log=lambda m: None)
             env.lock.release()
         self.assertEqual(io.sent, [])
-        self.assertEqual(host.ready_ts, 0.0)        # a blocked step drops the verified frame
 
-    def test_long_never_reuses(self):
+    def test_long_reads_a_frame_per_step(self):
         with _Env(TRANSMUTE_HOLD="long"):
             io, clock, screens = self._io()
             host = th._Host()
@@ -525,8 +594,28 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 1.05
             host.summary_ts = clock["t"] - th.SUMMARY_EVERY_S - 1
             th._summary(host, clock["t"], logs.append)
-        self.assertIn("cycle 1.05s avg over 2 (2 on a reused frame)", logs[-1])
+        self.assertIn("cycle 1.25s avg over 2", logs[-1])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HoldFloorGateTest(unittest.TestCase):
+    """Owner 2026-12-12: below TRANSMUTE_HOLD_MIN_FLOOR the Transmuter is
+    picked as it used to be (the hold's Plenty swap only from that floor)."""
+
+    def test_swap_only_from_the_min_floor(self):
+        from unittest import mock
+        from features import floors
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.transmute_hold_here(65))
+            self.assertTrue(floors.transmute_hold_here(60))
+            self.assertFalse(floors.transmute_hold_here(46))
+            self.assertFalse(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 0, create=True):
+            self.assertTrue(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "off", create=True):
+            self.assertFalse(floors.transmute_hold_here(65))

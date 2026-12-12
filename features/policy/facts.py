@@ -24,7 +24,10 @@ The facts:
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
   today's flags (phase 4 replaces this with the Activity objects).
-- `order`, `park`, `exp`: the strategy's bomb data.
+- `order`, `park`, `exp`: the strategy's bomb data. `order` is what the
+  value rows read: for a run that does not prestige it is the strategy's
+  order with the DEEP_RESOURCE_BOMBS rank and the Exp entries dropped below
+  EXP_MIN_FLOOR (`value_order`, live `5bd9c50`).
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 
 `activity` derives the design's nine activities from today's flags: the
@@ -202,6 +205,28 @@ def _int(value, default=0):
         return default
 
 
+def _deep_exp(cfg, floor):
+    """Is the Exp Bomb in the deep order here (live `5bd9c50`)? Below
+    EXP_MIN_FLOOR it is out, so an Exp stock in excess cannot outrank an
+    available resource bomb there. An unknown floor or no limit keeps it, as
+    live's `deep_value(floor)` does."""
+    limit = _int(cfg.get("exp_min_floor"), 0)
+    if not limit or floor is None:
+        return True
+    return int(floor) >= limit
+
+
+def value_order(order, cfg, floor, prestige=False):
+    """The value rows' order: the strategy's `bombs.order` with the
+    DEEP_RESOURCE_BOMBS choice applied to a run that does not prestige (live
+    `5bd9c50`'s deep pick; a prestige order keeps Exp first, owner decision
+    b). Below EXP_MIN_FLOOR the Exp entries drop out of the deep order."""
+    if prestige:
+        return tuple(order)
+    return bp.deep_order(order, cfg.get("deep_resource_bombs"),
+                         exp=_deep_exp(cfg, floor))
+
+
 def _early_counts(beliefs):
     return {name: _fresh(beliefs, f"bombs.{name}") for name in EARLY}
 
@@ -314,12 +339,14 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
     bombs = _mapping(strategy.get("bombs"))
     exp = _mapping(bombs.get("exp"))
+    order = value_order(bomb_entries(bombs.get("order")), cfg, floor,
+                        prestige=(strategy.get("prestige") or {}).get("rule", "never") != "never")
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
         exp_buff=exp_buff_active(beliefs), hunting=hunted, crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
-        order=tuple(bomb_entries(bombs.get("order"))),
+        order=order,
         park=tuple(bomb_entries(bombs.get("park"))),
         exp=dict(exp), forced=forced, cfg=cfg, strategy=strategy,
         paused=bool(_v(beliefs, "automation_paused", False)),
