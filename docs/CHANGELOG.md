@@ -58,6 +58,15 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   screenshot age matches only frames before arrival within 0.5 s and
   reports no age when two bar passes match; the master switch is the first
   check of the authorising step (test added).
+- Test memory (PR #12, a reviewer's run OOM-killed triton): `_InvEnv` and
+  `_Env` patched `transmute_hold.read` with a Mock, which kept every call's
+  900x1600 frame in `call_args_list`; the simulated-game tests made that
+  2.5 GB for `tests.test_transmute_hold`. Now plain functions: 110 MB (base
+  224 MB); simulated runs are capped at 2000 steps.
+- Press length (2026-12-12 evening: Slow-mode hand presses mostly did not
+  fire): `TRANSMUTE_HOLD_HAND_PRESS_MS` stays the live press length; a change
+  restarts the phase latency estimate. Phase timing is unproven until a
+  press kind that fires is known.
 - Not verified: the tap -> landing latency and the screenshot age (v3 clip
   or a live test), hence whether the every-tick 0.133 s window is reachable;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
