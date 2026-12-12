@@ -1018,7 +1018,7 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
-def drones_wanted(floor, exact):
+def drones_wanted(floor, exact, applied=None):
     """The right drone toggle's wanted look (owner 2026-12-12, settings
     DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
     Grainbow is off (drones interfere with the auto bomber, and bombs clear
@@ -1030,6 +1030,10 @@ def drones_wanted(floor, exact):
     except (TypeError, ValueError):
         below = 0
     if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if applied == "transmuter":
+        # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
+        # on auto-fire and no hand-fired clear, paused drones would clear nothing.
         return "running"
     if not exact or floor is None:
         return None
@@ -1232,6 +1236,25 @@ def mine_holds_on():
 def transmute_hold_on():
     """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py)."""
     return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
+
+
+def transmute_hold_here(exact):
+    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
+    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
+    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
+    the resource bomb, the Transmuter included (owner: "When the auto click
+    strategy is not in play it should get treated as it used to, not
+    wasted"; until then the swap ran on every floor while the worker held the
+    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
+    if not transmute_hold_on():
+        return False
+    try:
+        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        lowest = 0
+    if lowest <= 0:
+        return True
+    return exact is not None and int(exact) >= lowest
 
 
 def transmute_hold_force():
@@ -1475,7 +1498,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if policy.current().chain.always_running:   # the legacy coupling; the strategy row now
             legacy_chain = "running"
         # Reverse shadow: the old right-toggle rule (DRONE_PAUSE_BELOW_FLOOR).
-        legacy_right = drones_wanted(floor, exact)
+        legacy_right = drones_wanted(floor, exact, _applied)
         legacy_drone = None if hunting is None else (
             str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
         table_cfg = {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
@@ -1670,7 +1693,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
     # (not named `force`: that parameter is the prestige's forced bomb, applied below)
     hold_force = transmute_force_here(exact, parked, farming)
-    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
+    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_here(exact), hunting=hunting is not False,
                                           exact=bool(exact), applied=_applied, force=hold_force)
     if reason:
         last_trace["transmute_hold"] = reason

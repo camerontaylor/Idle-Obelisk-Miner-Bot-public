@@ -142,6 +142,20 @@ class RightToggleTest(unittest.TestCase):
         self.assertIsNone(drones.right_toggle(live(floor=20, paused=True, away=True,
                                                   strategy=self.rows()))[0])
 
+    def test_the_transmuter_on_auto_runs_above_the_pause(self):
+        """Owner 2026-12-12: the Transmuter does no damage, so with it on
+        auto-fire paused drones would clear nothing; it runs even below the
+        pause floor and on a guessed floor."""
+        look, why = drones.right_toggle(live(floor=20, applied="transmuter",
+                                             strategy=self.rows()))
+        self.assertEqual(look, "running")
+        self.assertIn("Transmuter", why)
+        self.assertEqual(drones.right_toggle(live(floor=20, exact=False, applied="transmuter",
+                                                  strategy=self.rows()))[0], "running")
+        # Another bomb below the pause floor still pauses the drones.
+        self.assertEqual(drones.right_toggle(live(floor=20, applied="plenty",
+                                                  strategy=self.rows()))[0], "paused")
+
     def test_a_bad_row_reads_as_off(self):
         rows = strategy(drones={"pause_below_floor": "deep"})
         self.assertEqual(drones.right_toggle(live(floor=1, strategy=rows))[0], "running")

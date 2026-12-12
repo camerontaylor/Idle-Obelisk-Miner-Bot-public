@@ -193,6 +193,7 @@ function _defaultStep(type){
   const s = {type, _disabled:false, sleep_after:0.3};
   if(type==='tap_roi')         Object.assign(s, {roi:[0,0,100,100], jitter:4});
   if(type==='tap_xy')          Object.assign(s, {x:450, y:800, jitter:4});
+  if(type==='tap_while_lit')   Object.assign(s, {x:752, y:400, jitter:4, count:20, count_interval_s:0.3});
   if(type==='swipe')           Object.assign(s, {direction:'up', speed:'mid', area:null});
   /* click_template intentionally starts with an empty template so the picker
      opens on a fully collapsed tree; user must pick one explicitly. */

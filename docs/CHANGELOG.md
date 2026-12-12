@@ -104,6 +104,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Still unverified: live behavior needs the coordinator's run; the automator's
   own `_drones_paused` memory and re-pause on return are unchanged.
 
+### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
+
+- Owner ~11:25: "The drone pausing on lower floors probably can't happen when
+  transmuter is on auto (without fancy auto click). Is transmuter currently
+  disabled? When the auto click strategy is not in play it should get
+  treated as it used to, not wasted."
+- Bug: the transmute hold's slot swap (`bomb_policy.transmute_hold_pick`:
+  any resource pick -> Plenty on auto, the Transmuter held) ran on every
+  floor, while the hold worker holds the Transmuter only from
+  TRANSMUTE_HOLD_MIN_FLOOR (60 since this morning). Below 60 the Transmuter
+  was never fired (stock near its cap, 2919). New `floors.transmute_hold_here
+  (exact)`: the swap only on a read floor >= the minimum; below it and on a
+  guessed floor the normal rule picks (larger stock), the Transmuter included.
+- `floors.drones_wanted(floor, exact, applied)`: "running" while the
+  Transmuter is the applied auto-fire bomb (it does no damage, game setting;
+  paused drones would clear nothing). The inverted hold will need its own
+  exception (hand-fired Plenty clears).
+- Tests: test_transmute_hold HoldFloorGateTest; test_drone_pause
+  test_transmuter_on_auto_keeps_drones; test_autoplay, test_arbiter,
+  test_arbiter_cutover, test_econ, test_veinmorph, test_prestige_safety.
+
+### Upgrade Pickaxe Buy only while lit (craft_and_buy)
+
+- Owner ~11:20: "The manual click on buy pickaxe upgrade that happens as an
+  alternative to buy all only needs to click if the button is active (and
+  only until unavailable)."
+- New step `tap_while_lit` (x, y, count, count_interval_s): taps a Buy button
+  only while a fresh frame shows it lit (`targets.buy_lit`, bright red), at
+  most `count` taps, stopping at the first dark look; logs the number of taps.
+  Both pickaxe-only branches of craft_and_buy use it (was 20 blind taps at
+  (752,400)). Validation and workflow editor support added.
+- Tests: test_autoplay TapWhileLitTest (stops when dark, limit, real dark
+  pickaxe frame, both branches use it); test_workflow_engine,
+  test_config_safety, test_targets; node 59/59; definitions load.
+
 ### Drones back on before leaving the mine; item quantity check on real frames
 
 - Owner (via the coordinator): "We must turn on drones when any workflow needs

@@ -126,6 +126,13 @@ floor picks the mode from a band list, data rather than a second switch:
 - The bands are rows of the bomb table's `_transmute_hold`: the table reads
   the band for the exact floor; a guessed floor keeps what is applied
   (guard 1), as everywhere else.
+- Legacy path: since da87107 the Plenty swap in `bp.transmute_hold_pick`
+  applies only where `floors.transmute_hold_here(exact)` is true (hold on,
+  read floor >= `TRANSMUTE_HOLD_MIN_FLOOR`). Before, it swapped on every
+  floor while the worker held only from 60, so below 60 Plenty went on
+  auto-fire with no Transmuter. With the bands, `transmute_hold_here`
+  returns the band's mode for the read floor, so the slot rule and the
+  worker follow the same band.
 
 All keys go in the registry (floors section), `LIVE_KEYS` (read at call
 time), the WebUI form, and in the strategy record as tuning fields once
@@ -181,6 +188,14 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   them and the re-pause is pending, so no press. Wanted "running": drones
   run on purpose (floor >= 55); the mode then is not the hand-clears-only
   case, and the worker presses as on floor 65;
+- **exception needed in `drones_wanted`** (automator, da87107): it now
+  returns "running" whenever the Transmuter is the applied auto bomb (owner:
+  the Transmuter does no damage, so paused drones would clear nothing).
+  Under the inverted band that is wrong: the hand Plenty does the clearing
+  and drones must stay paused. So `drones_wanted` takes the hold mode for
+  the floor (`transmute_hold_here`), and the Transmuter rule is skipped
+  while the band is `inverted`. Test: floor 2, applied transmuter, band
+  inverted -> "paused"; band off -> "running";
 - re-pause on the mine edge: **planned (automator)**, before the trial.
   Today the re-pause waits for the floor_manager auto-fire step (~30 s in
   practice plus queue delays), so after every menu visit the drones clear

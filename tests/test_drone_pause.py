@@ -599,6 +599,16 @@ class DronesBelowFloorTest(unittest.TestCase):
         self.assertEqual(self.want(30, rainbow=True), "running")  # Grainbow on
         self.assertEqual(self.want(30, setting=0), "running")     # off: the old rule
 
+    def test_transmuter_on_auto_keeps_drones(self):
+        """Owner 2026-12-12: the Transmuter does no damage; with it on auto-fire
+        paused drones would clear nothing."""
+        from unittest import mock
+        from features import floors
+        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=mock.Mock(activities=frozenset())):
+            self.assertEqual(floors.drones_wanted(30, True, "transmuter"), "running")
+            self.assertEqual(floors.drones_wanted(30, True, "plenty"), "paused")
+
     def test_fix_toggles_pauses_the_right_toggle(self):
         from unittest import mock
         taps = []

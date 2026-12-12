@@ -531,3 +531,23 @@ class CycleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HoldFloorGateTest(unittest.TestCase):
+    """Owner 2026-12-12: below TRANSMUTE_HOLD_MIN_FLOOR the Transmuter is
+    picked as it used to be (the hold's Plenty swap only from that floor)."""
+
+    def test_swap_only_from_the_min_floor(self):
+        from unittest import mock
+        from features import floors
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.transmute_hold_here(65))
+            self.assertTrue(floors.transmute_hold_here(60))
+            self.assertFalse(floors.transmute_hold_here(46))
+            self.assertFalse(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 0, create=True):
+            self.assertTrue(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "off", create=True):
+            self.assertFalse(floors.transmute_hold_here(65))
