@@ -254,10 +254,24 @@ _pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0,
          "done": None, "done_ts": 0.0, "queued_at": 0.0}
 
 
+def switching_allowed():
+    """The strategy's `drones.switching` (owner toggle 2026-12-13): off means no
+    suit changes from either actuator. The protocol reads it through the suit
+    policy; the interim reads it here. An unreadable strategy allows (the
+    interim keeps its own SUIT_SWITCH)."""
+    try:
+        from features.policy import strategy
+        return strategy.current().drones.switching is not False
+    except Exception:
+        return True
+
+
 def switch_enabled():
-    """settings SUIT_SWITCH (Floors, live, default off): the interim pair
-    switcher acts. Live key: read here at call time, never at import time."""
-    return str(getattr(s, "SUIT_SWITCH", "off")).strip().lower() == "on"
+    """settings SUIT_SWITCH (Floors, live, default off) and the strategy's
+    `drones.switching`: the interim pair switcher acts. Live key: read here at
+    call time, never at import time."""
+    return (str(getattr(s, "SUIT_SWITCH", "off")).strip().lower() == "on"
+            and switching_allowed())
 
 
 def pair_status():

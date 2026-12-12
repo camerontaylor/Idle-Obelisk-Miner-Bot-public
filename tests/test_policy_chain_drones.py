@@ -233,6 +233,26 @@ class SuitTableTest(unittest.TestCase):
         self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[:2], (None, False))
         self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
 
+    def test_switching_off_leaves_every_suit(self):
+        """Owner 2026-12-13: the Suit switching toggle off means no suit
+        changes at all, golden clears included; the protocol is kept."""
+        rows = strategy(drones={"switching": False})
+        for f in (live(applied="plenty", strategy=rows), live(applied="veinmorph", strategy=rows),
+                  live(golden_clear=True, strategy=rows)):
+            want, urgent, why = drones.suit(f)
+            self.assertEqual((want, urgent), (None, False))
+            self.assertIn("suit switching off", why)
+
+    def test_switching_off_reaches_the_record(self):
+        from features.policy import strategy as strategy_store
+        off = strategy_store._record({"active": "deep",
+                                      "overrides": {"deep": {"drones.switching": False}}})
+        self.assertIs(off.drones.switching, False)
+        self.assertEqual(off.drones.protocol, "stars_gold")
+        on = strategy_store._record({"active": "deep", "overrides": {}})
+        self.assertIs(on.drones.switching, True)
+        self.assertEqual(strategies.check_field("drones.switching", False), False)
+
     def test_transmuter_and_always_rows(self):
         custom = {"label": "custom",
                   "rows": (("transmuter_in_use", ("elixir", "frogger")),

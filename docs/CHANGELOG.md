@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Drones: a "Suit switching" toggle (owner request)
+
+- Problem: the owner had no drone fuel and asked to suspend suit switching, and asked for a toggle
+  that turns suit switching on and off.
+- Change: a new strategy field `drones.switching` ("Suit switching", Strategy card, Drones group;
+  on in every preset). Off means no suit changes from either actuator: the suit policy
+  (`features/policy/drones.suit`) answers "suit switching off: suits left as is" before any row
+  (golden clears included), and the interim pair switcher's `switch_enabled()` also requires it
+  (`drone_suits.switching_allowed()`). The protocol choice is kept for when it is back on. No store
+  version bump: a store without the field takes the preset's value.
+- Live meanwhile: `floors.SUIT_SWITCH` patched to off (live key) at the owner's request, before
+  the deploy (backup `~/scratch/obs/suitoff-*`).
+- Checks: tests test_drone_suits, test_policy_chain_drones, test_strategy_store, test_strategy_api,
+  test_strategy_adapter, test_strategy_replay, test_settings_patch_api, test_inverted_hold,
+  test_arbiter_cutover, test_drone_pause; node tests/test_dashboard_strategy.cjs.
+
 ### Floor: a resume after a pause re-reads the floor
 
 - Problem (live 2026-12-13 06:05, inverted-hold trial): the miner was moved 60 -> 2 by hand while paused. On resume the bot still believed 60 (source "move"): the long hold fired the Transmuter on floor 2, star follow saw "on a star floor", and floor_confirm said "floor known (60)". It recovered 54 s later through a look read and the panel check.
