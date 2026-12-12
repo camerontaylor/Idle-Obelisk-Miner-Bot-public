@@ -1170,7 +1170,7 @@ def _prestige_shadow(check_due, check_why, step, wf, held=""):
         from features.policy import strategy
 
         record = strategy.current()
-        beliefs = prestige_policy.gather(step, target_hold=held or None,
+        beliefs = prestige_policy.gather(step, target_hold=held,
                                          exp_stock_value=_exp_stock())
         result, why = prestige_policy.decide(beliefs, record)
         try:
