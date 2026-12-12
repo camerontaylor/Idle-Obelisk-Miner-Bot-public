@@ -1402,6 +1402,15 @@ def star_park_bomb(want, parked, farming):
     return "off" if want == "exp" else want
 
 
+def exp_floor_early_ok(parked, resource_bombs, resource_min, saving):
+    """May the EXP_MIN_FLOOR block fall back to a resource bomb? Only where
+    the resource rule itself would fire one (_resource_rest == "early"): not
+    while a target saves, not below resource_min, not while parked
+    (CodeRabbit on PR #13, 2026-12-12: the block ignored saving and the
+    charge threshold)."""
+    return _resource_rest(parked, resource_bombs, resource_min, saving) == "early"
+
+
 def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
     """Owner 2026-12-09 20:15: "Plenty was at 2.3k. So it could switch
     directly to plenty instead of off." The off rule counts the resource bomb
@@ -1783,7 +1792,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
     # can pick it; the prestige's forced bomb below stays exempt.
     want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
-                                      vein=bool(vein), early_ok=bool(resource_bombs),
+                                      vein=bool(vein),
+                                      early_ok=exp_floor_early_ok(parked, resource_bombs, resource_min, saving),
                                       resource=bp.resource_fallback(getattr(s, "DEEP_RESOURCE_BOMBS", "")))
     if reason:
         last_trace["exp_floor"] = reason
@@ -2152,6 +2162,18 @@ def _hold_floor(screen, tap, sleep, log, target):
     return f"moved to floor {target}", target
 
 
+def _off_park():
+    """The exact floor read is not the parked star floor: something else moved
+    the miner (2026-12-12 20:21: a test session left it on floor 2 while the
+    follower still counted itself parked on 46 and stayed)."""
+    try:
+        from features import detect_floor
+        here = detect_floor.known_floor()
+    except Exception:
+        return False
+    return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
+
+
 def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
     """Open the floor panel, read the sign floors on the World 1 tab (and the
     World 2 tab once a World 2 floor was reached), tap the deepest sign floor
@@ -2180,7 +2202,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
         return (f"no star floor >= {min_floor}" + (f" and <= STAR_MAX_FLOOR {cap}" if cap else "")
                 + f" reached yet (signs on {floors})"), None
     target = pick_sign(usable, prefer)
-    if target == _parked_floor and getattr(state, "star_floor_active", False):
+    if target == _parked_floor and getattr(state, "star_floor_active", False) and not _off_park():
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return f"still the deepest star floor ({target})", target
@@ -2467,7 +2489,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         _tele_misses = 0 if on_sign else _tele_misses + 1
         # A new floor preference (a gild short of another zone's veins) re-picks at once.
         due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
-        if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
+        if active and _parked_final and (on_sign or _tele_misses < 2) and not due and not _off_park():
             return "following star floors: on a star floor"
         result, target = _move_to_deepest_sign(
             screen, tap, sleep, log, 1,

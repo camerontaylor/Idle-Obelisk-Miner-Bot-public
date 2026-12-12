@@ -44,6 +44,12 @@ file_log(f"[STARTUP] SUPPRESS_EXCEPTIONS={SUPPRESS_EXCEPTIONS} | MAIN_LOOP_TICK=
 def run():
     """Start the bot main loop."""
     file_log("[STARTUP] Idle Obelisk Miner Bot started - main loop running")
+    try:  # one bad saved key no longer drops every override (config/user_overrides.DROPPED)
+        from config import user_overrides
+        for key, why in user_overrides.DROPPED.items():
+            file_log(f"[STARTUP] WARNING: saved setting {key} dropped ({why}); its default applies")
+    except Exception:
+        pass
     print("Bot main loop started.", flush=True)
 
     # Apply startup defaults to runtime state
