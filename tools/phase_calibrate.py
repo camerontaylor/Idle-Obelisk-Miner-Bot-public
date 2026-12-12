@@ -203,6 +203,9 @@ def report_presses(rows, sigs, meta, clip):
         if img is None:
             print(f"press {p.get('index')}: no saved frame")
             continue
+        if "frame_ts" not in p or "tap_start" not in p:
+            print(f"press {p.get('index')}: no frame_ts / tap_start")
+            continue
         guess = float(p["frame_ts"]) - t0
         cap_v, best = match_capture(rows, sigs, img, guess)
         if cap_v is None:

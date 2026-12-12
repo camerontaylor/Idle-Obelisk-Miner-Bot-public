@@ -84,7 +84,18 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
 - `phase_calibrate presses` keeps field signatures only for frames within
   +-2 s of each press (~2.6 MB per press, flat with clip length; Sonnet
   review PR #12).
-- Not verified: phase timing live; whether the every-tick 0.133 s window
+- Live trial 1 fixes (INVERTED_HOLD 12): the press step plans the next tap
+  and times the next capture to end there (was: capture at once, then the
+  press slipped a tick - every other tick live); tap lateness EWMA; the
+  period fit counts one-frame-per-tick gaps by rounding (6 s window; it
+  never ran live); the latency resync no longer pulls to the bracket middle
+  and drops presses with no clear by 0.45 s (it drifted to 280 ms against
+  226 measured); latency default 260 -> 230 ms; `phase_calibrate` skips a
+  press without `frame_ts`. A test-harness clock bug (`clock += step()`)
+  had hidden the capture and tap time from the simulated tests. Simulated
+  at the trial's timings: 1.57 presses/s (every tick 1.67), median landing
+  +60 ms, 99.9 % in the window.
+- Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
   is a follow-up.

@@ -107,5 +107,23 @@ class ScanMemoryTest(unittest.TestCase):
         self.assertEqual(t, 1.2)
 
 
+class ReportPressesTest(unittest.TestCase):
+    def test_a_press_without_frame_ts_is_skipped(self):
+        """Review PR #12: report_presses raised KeyError on such a press."""
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp:
+            cv2.imwrite(str(Path(tmp) / "press_000.png"), np.zeros((1600, 900, 3), np.uint8))
+            meta = {"host_before_record": 0.0, "presses": [{"index": 0, "frame": "press_000.png"}]}
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                pc.report_presses([], [], meta, str(Path(tmp) / "clip.mp4"))
+        self.assertIn("press 0: no frame_ts / tap_start", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

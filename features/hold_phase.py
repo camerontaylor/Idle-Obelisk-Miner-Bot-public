@@ -124,23 +124,29 @@ class PhaseClock:
     # The period (CodeRabbit F2 and review PR #12, game speed): a least-squares
     # fit over a sliding window. Every frame gets a continuous cycle count c
     # (cycle index + phase); the period is the slope of capture time over c
-    # across the last WINDOW_S seconds. The cycle index is unwrapped without
-    # the period estimate (a fill that rose is the same cycle, one that
-    # dropped is the next), which holds while frames are less than one true
-    # period apart, so a wrong estimate cannot lock itself in; a gap above
-    # GAP_MAX periods restarts the window. Full-bar frames (+-0.045 cycles)
-    # carry the unwrap but stay out of the fit; a fit whose residual exceeds
-    # RESID_MAX (a glitch in the window) is not used. The long baseline
-    # averages capture jitter and has no threshold, so any speed change is
-    # followed once it fills the window (~4 s). Simulated (tests and
-    # docs/INVERTED_HOLD.md 12): steady bar with +-60 ms capture jitter
-    # within 2.8 %; changes to 0.68 / 0.70 / 0.40 / 0.80 / 0.291 s within
-    # 0.5 %. Limit: a period shorter than the capture interval aliases (as
-    # for any sampler); at the worker's ~0.2 s steps that is >2.9x speed.
-    WINDOW_S = 4.0
+    # across the last WINDOW_S seconds. The cycle index between two frames:
+    # under GAP_MAX periods apart by the fill alone (rose: same cycle,
+    # dropped: the next), so no wrong estimate can lock itself in; up to
+    # GAP_ROUND_MAX periods (the phase worker captures about once per tick)
+    # by rounding the gap against the estimate, where a count more than
+    # UNWRAP_TOL off a whole number restarts the window; longer gaps restart
+    # it. Full-bar frames (+-0.045 cycles) carry the count but stay out of
+    # the fit; a fit whose residual exceeds RESID_MAX (a glitch in the
+    # window) is not used. The long baseline averages capture jitter and has
+    # no threshold, so any speed change is followed once it fills the window
+    # (~6 s). Simulated (tests and docs/INVERTED_HOLD.md 12): steady bar with
+    # +-60 ms capture jitter within 1.8 %; changes to 0.68 / 0.70 / 0.40 /
+    # 0.80 / 0.291 s within 0.4 %. Limit: a period shorter than the capture
+    # interval aliases (as for any sampler).
+    WINDOW_S = 6.0
     WINDOW_MAX = 64            # frames kept at most (bounded memory)
-    GAP_MAX = 0.8              # periods between two frames before the window restarts
-    MIN_FRAMES = 8             # ramp frames needed for a fit
+    GAP_MAX = 0.5              # periods between two frames counted by the fill alone (rose / dropped; valid
+                               # while the game is less than 2x faster than the estimate). A frame about one
+                               # true period on shows nearly the same fill, which reads as "rose" (live trial
+                               # sim 2026-12-12), so longer gaps are counted by rounding instead
+    GAP_ROUND_MAX = 2.5        # ... up to this, counted by rounding against the estimate
+    UNWRAP_TOL = 0.4           # cycles: a rounding further off restarts the window (one frame per tick: speed changes up to ~+-30 % count right)
+    MIN_FRAMES = 6             # ramp frames needed for a fit (one per tick: ~10 in the window)
     MIN_CYCLES = 3.0           # ... spanning at least this many cycles
     RESID_MAX = 0.05           # s, rms residual above which a fit is not used
     PERIOD_RANGE = (0.25, 4.0)  # x PERIOD_S: a fit outside is not used
@@ -164,6 +170,16 @@ class PhaseClock:
             dt = ts - t0
             if 0.0 < dt <= self.GAP_MAX * self.period:
                 c = c0 + (0 if ph >= p0 else 1) + (ph - p0)
+            elif 0.0 < dt <= self.GAP_ROUND_MAX * self.period:
+                # one frame per tick (the phase worker, live trial 2026-12-12):
+                # count the cycles against the estimate; an inconsistent
+                # count (a glitch, or the speed changed by more than the
+                # count can absorb) restarts the window instead
+                k = dt / self.period - (ph - p0)
+                if abs(k - round(k)) <= self.UNWRAP_TOL:
+                    c = c0 + round(k) + (ph - p0)
+                else:
+                    self.track.clear()
             else:
                 self.track.clear()
         self.track.append((ts, c, ph, not full))
@@ -232,8 +248,10 @@ class PhaseClock:
             self.latency += self.LATENCY_GAIN * (lo + 0.25 * (hi - lo) - self.latency)
         elif self.latency > hi:
             self.latency += self.LATENCY_GAIN * (hi - 0.25 * (hi - lo) - self.latency)
-        else:                       # inside: a small pull to the middle
-            self.latency += 0.1 * ((lo + hi) / 2 - self.latency)
+        # inside the bracket: no move. (The pull to the middle it had was
+        # biased: the brackets are wide - a capture each side - and lopsided,
+        # and in the live trial 2026-12-12 it settled at 280 ms against
+        # 226 ms measured in the video.)
         self.latency = min(max(self.latency, self.LATENCY_BOUNDS[0]), self.LATENCY_BOUNDS[1])
         self.clears += 1
         return self.latency

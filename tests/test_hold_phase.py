@@ -150,13 +150,32 @@ class PhaseMathTest(unittest.TestCase):
             _tap2, nxt = clk.plan(tap + 0.05, offset, set_ready=ready)
             self.assertAlmostEqual(nxt - landing, ticks * clk.period, places=6, msg=offset)
 
-    def test_frames_more_than_a_period_apart_do_not_fit(self):
-        """A frame every two ticks cannot be unwrapped (which cycle?): the
-        window restarts on every gap, so no fit moves the period."""
+    def test_frames_too_far_apart_do_not_fit(self):
+        """Frames more than GAP_ROUND_MAX periods apart cannot be counted:
+        the window restarts on every gap, so no fit moves the period."""
         clk = hp.PhaseClock(period_s=0.582)
         for k in range(40):
-            clk.observe(100.0 + k * 1.2, 0.5)
+            clk.observe(100.0 + k * 1.6, 0.5)
         self.assertEqual(clk.period, hp.PERIOD_S)
+        self.assertEqual(len(clk.track), 1)
+
+    def test_one_frame_per_tick_fits_the_period(self):
+        """The phase worker captures about once per auto tick (live trial
+        2026-12-12: the fit never ran, the period stayed 0.582 against
+        0.600): frames ~1 period apart are counted by rounding."""
+        import random
+        rnd = random.Random(3)
+        clk = hp.PhaseClock(period_s=0.582)
+        t = 100.0
+        for _ in range(60):
+            t += 0.600 + rnd.uniform(-0.03, 0.03)
+            clk.observe(t + rnd.uniform(-0.01, 0.01), game_fill(t, [(0.0, 100.0, 0.600)]))
+        self.assertAlmostEqual(clk.period, 0.600, delta=0.004)
+
+    def test_an_inconsistent_count_restarts_the_window(self):
+        clk = hp.PhaseClock(period_s=0.582)
+        clk.observe(100.0, 0.5)
+        clk.observe(100.0 + 1.5 * 0.582, 0.5)             # half a cycle off a whole count
         self.assertEqual(len(clk.track), 1)
 
     def test_full_bars_alone_do_not_move_the_period(self):
@@ -259,10 +278,13 @@ class ResyncTest(unittest.TestCase):
         clk.observe_clear(10.0, 10.10, 10.25)
         self.assertAlmostEqual(clk.latency, 0.6 + 0.5 * (0.2125 - 0.6), places=6)
 
-    def test_inside_the_bracket_pulls_gently_to_the_middle(self):
+    def test_inside_the_bracket_no_move(self):
+        """Live trial 2026-12-12: a pull to the bracket's middle settled at
+        280 ms against 226 ms measured (wide, lopsided brackets)."""
         clk = hp.PhaseClock(latency_s=0.2)
         clk.observe_clear(10.0, 10.1, 10.5)
-        self.assertAlmostEqual(clk.latency, 0.21, places=6)
+        self.assertEqual(clk.latency, 0.2)
+        self.assertEqual(clk.clears, 1)
 
     def test_a_reversed_bracket_changes_nothing(self):
         clk = hp.PhaseClock(latency_s=0.3)

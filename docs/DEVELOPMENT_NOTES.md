@@ -164,6 +164,15 @@ analysis by the phase-calibration agent, not an owner observation.
   Fire Slow 3/3 (first frame after it, 0.36-0.41 s after the swipe start,
   already dark), `input tap` 0/7, the hero alone 0/8 in 2 s.
 
+- **Live phase trial 1** (2026-12-12 ~21:05, floor 2, transmute-hold
+  session, triton `~/obelisk-video/2026-12-12/phase-trial/`): auto period
+  **0.600 s** that evening (sd 5 ms from 146 resets; 0.582 at 16:03), bar
+  ramp 0.531 s x fill + 0.019 s (0.885 of the period), refill 0.481 s after
+  a clear (sd 0.023). Worker latency on the arrival clock (capture 0.226 s,
+  `adb` swipe call blocking 0.216 s): median 226 ms, the 70 prompt clears
+  221 +- 22 ms; 12 of 82 presses cleared only later (up to 1.4 s).
+  Analysis and fixes: INVERTED_HOLD.md 12 "Live trial 1".
+
 ### Transmute hold (experiment, owner 2026-12-11)
 
 - Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a

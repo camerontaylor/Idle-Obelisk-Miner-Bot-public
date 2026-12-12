@@ -104,7 +104,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval, phase | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
 | `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
-| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 260 | phase timing: starting estimate of frame arrival / tap call -> landing (measured median 257 ms, section 12) |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 230 | phase timing: frame arrival / tap call -> landing (live median 226 ms, section 12) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -551,27 +551,35 @@ from the fill (`phase_of`, in periods, so a game-speed change scales it);
 game speed (CodeRabbit F2; Sonnet review, PR #12): 0.582 s is only the
 start value. Every frame gets a continuous cycle count (cycle index +
 phase) and the period is the least-squares slope of capture time over that
-count across the last 4 s of frames (at most 64). The cycle index is
-unwrapped without the period estimate (a fill that rose is the same
-cycle, one that dropped the next), valid while frames are less than one
-true period apart, so a wrong estimate cannot lock itself in; a gap over
-0.8 periods restarts the window, full-bar frames carry the unwrap but stay
-out of the fit, and a fit with an rms residual over 50 ms is not used.
-There is no threshold, so there is no dead zone. Simulated, 30 runs each,
-0.2 s capture cadence:
+count across the last 6 s of frames (at most 64; at one frame per tick
+about 10). The cycle index between two frames: under 0.5 periods apart, by
+the fill alone (rose: same cycle, dropped: the next; valid while the game
+is less than 2x faster than the estimate, and no wrong estimate can lock
+itself in); 0.5-2.5 periods apart (the phase worker captures about once per
+tick), by rounding the gap against the estimate, and a count more than 0.4
+cycles off a whole number restarts the window (a glitch, or a speed change
+beyond ~+-30 % between two frames); longer gaps restart it. Full-bar frames
+carry the count but stay out of the fit; a fit with an rms residual over
+50 ms is not used. There is no threshold, so there is no dead zone.
+Simulated, 30 runs each, 0.2 s capture cadence:
 
 | Case | Result |
 |---|---|
-| steady 0.582 s, capture jitter +-0 / 20 / 40 / 60 ms | worst deviation 0.2 / 0.9 / 1.8 / 2.8 %, none over 5 % (the earlier slope rule: 6/30 and 25-26/30 false re-seeds at +-40 / 60 ms) |
-| 0.582 -> 0.68 / 0.70 s (+17 / +20 %), -> 0.49 / 0.47 s (-16 / -19 %) | final error <= 0.6 % (the earlier rule settled ~7 % off at 0.68-0.70 s) |
-| 0.582 -> 0.40 / 0.80 / 0.291 s | final error <= 0.4 % |
-| time to within 3 % after a change | 3.2-3.8 s mean, 4.0 s worst (one window) |
-| real clips v1 / v2 at 0.2 s cadence | 0.578 / 0.586 s |
+| steady 0.582 s, capture jitter +-0 / 20 / 40 / 60 ms | worst deviation 0.1 / 0.6 / 1.2 / 1.8 %, none over 5 % (the earlier slope rule: 6/30 and 25-26/30 false re-seeds at +-40 / 60 ms) |
+| 0.582 -> 0.68 / 0.70 s (+17 / +20 %), -> 0.49 / 0.47 s (-16 / -19 %) | final error <= 0.4 % (the earlier rule settled ~7 % off at 0.68-0.70 s) |
+| 0.582 -> 0.40 / 0.80 / 0.291 s | final error <= 0.35 % |
+| time to within 3 % after a change | 5.1-5.8 s mean, 6.0 s worst (one window) |
+| one frame per tick at 0.600 s (the phase worker) | fits 0.600 (test) |
+| real clips v1 / v2 at 0.2 s cadence | 0.586 / 0.582 s |
 
-Limit: a period shorter than the capture interval aliases (any sampler);
-at the worker's ~0.2 s steps that is a game more than ~2.9x faster than
-now. Assumed, not measured at another speed: the bar's shape and the
-refill scale with the period. `plan(now, offset, set_ready)`
+Limit: a period shorter than the capture interval aliases (any sampler):
+at one frame per tick a ~2x faster game looks the same on every frame, so
+the clock keeps the old period and the presses stay aligned with every
+other auto landing (half rate) until frames come closer together.
+Assumed: the bar's shape scales with the period (confirmed at 0.600 s,
+live trial: ramp 0.885 of the period against 0.883 at 0.582 s); the refill
+does not quite (0.481 s at 0.600 against 0.450 at 0.582: 0.80 against
+0.77 of the period), which the refill gate's 30 ms margin covers. `plan(now, offset, set_ready)`
 picks the first auto landing T that the tap can still reach (tap at
 T + offset - latency >= now) and that comes no earlier than `set_ready`, the
 predicted refill after the last hand clear: the Transmuter must find the set
@@ -637,7 +645,7 @@ clears an unmarked set.
 
 **Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
-`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 260) are registry rows in the
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 230) are registry rows in the
 `floors` section, so the dashboard's Settings -> Floors form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
 settings API validates them, and they are live (`LIVE_KEYS`: a change
@@ -684,6 +692,8 @@ on every press), the hand clear the next dark-share jump:
 | 4 | 0.283 | 0.006 | 0.276 (+-0.031) |
 
 Median 0.257 s, mean 0.274, sd 0.042 (n 5; +- is the video frame gap).
+(Superseded as the default by the live trial below: median 226 ms with the
+worker's own capture path; default 230.)
 Press 2's frame took ~80 ms longer to capture (its host-aligned offset is
 0.43 s against 0.34-0.36 s for the others), which is part of the jitter.
 Default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` 260. The control run agrees
@@ -698,6 +708,51 @@ Caveats for the live trial (Sonnet review, PR #12): the latency rests on
 it now includes the screenshot age (frames stamped at arrival), which
 varies with the capture time - on Stone floors the in-run clear resync
 absorbs a shift of either, elsewhere it stays at the setting.
+
+**Live trial 1 (2026-12-12 evening, 2d68ad1, floor 2, offset 60 ms,
+~145 s; data triton `~/obelisk-video/2026-12-12/phase-trial/`, transmute-hold
+session).** 102 presses, but only every other tick or worse (gaps: one tick
+46, two 16, three 17, four or more 22); 0.66 clears/s against 0.87 with mark
+timing. Taps +20 ms late against plan (sd 21). Period 0.600 s in the video
+(the clock stayed at 0.582). Latency on the arrival clock: video median
+226 ms (70 prompt clears 221 +- 22; 12 presses cleared only later), worker
+resync ended at 280 ms. Hand - auto landing (n 81): median +24 ms, 70 % in
+0-133 ms, 25 % early (within -50 ms), 4 late; 65 % of sets marked just
+before the hand clear; refill 0.481 s. Causes and fixes (simulated by
+driving the real `step()` with the trial's timings: 0.226 s capture, a
+0.216 s blocking tap, period 0.600, refill 0.481 - the old code reproduces
+the every-other-tick pattern, 0.8 presses/s):
+
+- **Every other tick:** after a press the worker captured at once; the
+  frame arrived ~0.45 s after the tap, ~0.16 s before the next tap - too
+  early to press (tolerance 40 ms), too late for one more 0.23 s capture -
+  so the press slipped a tick. Not the refill gate (it allowed the next
+  tick). Now the press step plans the next tap at once and times the next
+  capture to end there (`_phase_nap`), and the observation cadence cap is
+  gone. Test `test_every_tick_with_the_live_capture_and_tap_times` (fails on
+  the old code: 12 presses in 20 s).
+- **Taps late:** an EWMA of each press's lateness against its plan starts
+  the next capture that much earlier (bounded +-0.1 s).
+- **Period stuck at 0.582:** at about one frame per tick the window
+  restarted on every gap (> 0.8 periods); rounding counts those gaps now (the
+  fit above), with a 6 s window so one-per-tick frames reach the minimum.
+- **Latency 280 vs 226 ms:** the resync pulled the estimate to the middle of
+  each bracket, and brackets are wide (a capture each side) and lopsided; it
+  also took brackets from presses that cleared nothing at once, whose fresh
+  frames pushed it up. The middle pull is gone (only an estimate outside a
+  bracket moves) and an observation with no clear 0.45 s after the tap is
+  dropped. At one press per tick no bracket forms (the authorising frames
+  still show the last clear), so the latency then stays at the setting:
+  default 260 -> **230 ms** (live median 226).
+- A test-harness bug hid the first point: `clock["t"] += th.step(...)` read
+  the clock before the step, so simulated captures and taps took no time.
+
+Expected with the fixes at the trial's timings (simulation, 5 x 150 s): 1.57
+presses/s (every tick would be 1.67; one-tick gaps 94 %), hand - auto landing
+median 60 ms, 99.9 % in 0-133 ms, 0.1 % early, every set marked; with a true
+latency of 257 ms (v3) instead: median 91 ms, 98 % in the window, 89 % of
+sets marked (late landings make the next refill miss its auto tick). The
+simulation has no rainbows, interruptions or presses that fail to clear.
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

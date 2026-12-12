@@ -433,11 +433,11 @@ SETTINGS = (
                  '(floor 2: 0-130 ms gives one clear per auto tick; later loses rate, earlier clears unmarked '
                  'sets)',
             unit="ms", min=0, max=1500),
-    Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "floors", 260, "int",
+    Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "floors", 230, "int",
             hint='inverted, timing phase: starting estimate of the time from the tap call to the hand bomb '
                  'landing, on the clock that stamps frames at their arrival (so the screenshot age is '
-                 'included). Measured 240-355 ms, median 257 (v3, 2026-12-12); on Stone floors each seen '
-                 'clear corrects it',
+                 'included). Measured: live trial median 226 ms (70 prompt clears 221 +- 22), v3 median 257; '
+                 'a seen clear (fresh then cleared frames, Stone) corrects it when the estimate is outside',
             unit="ms", min=0, max=2000),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "floors", "on", "choice",

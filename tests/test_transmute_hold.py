@@ -1224,7 +1224,7 @@ class PhaseTimingTest(unittest.TestCase):
     T0 = 1000.05
     TRUE_LATENCY = 0.30
 
-    def io(self, step_s=0.2, field=None):
+    def io(self, step_s=0.2, field=None, tap_block=0.0):
         """screen() advances the clock by step_s and returns the bar of that
         moment (`field(t)` -> a field fixture name or None)."""
         from tests.test_hold_phase import field_frame, synth_bar, true_fill
@@ -1244,6 +1244,7 @@ class PhaseTimingTest(unittest.TestCase):
         def ptap(x, y, since, ms):
             sinces.append(since)
             taps.append(clock["t"])
+            clock["t"] += tap_block                         # `adb shell input swipe` blocks
             return orig(x, y, since, ms)
         io.io.update(screen=screen, clock=lambda: clock["t"], ptap=ptap, sleep=sleeps.append)
         return io, clock, shots, sinces, taps, sleeps
@@ -1255,7 +1256,10 @@ class PhaseTimingTest(unittest.TestCase):
         for _ in range(self.MAX_STEPS):
             if clock["t"] >= end:
                 return
-            clock["t"] += th.step(host, io=io.io, log=lambda m: None)
+            # not `clock["t"] += th.step(...)`: that reads the clock before the
+            # step, so the capture's and the tap's own time would be lost
+            wait = th.step(host, io=io.io, log=lambda m: None)
+            clock["t"] += wait
         self.fail("simulated run did not reach its end time")
 
     def env(self, **over):
@@ -1284,6 +1288,22 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(all(0.0 <= o <= 0.133 for o in offsets), offsets)
         self.assertEqual(host.presses, host.presses_phase)
 
+    def test_every_tick_with_the_live_capture_and_tap_times(self):
+        """Live trial 2026-12-12: with a 0.226 s capture and a 0.216 s
+        blocking tap, capturing at once after a press put the next frame
+        ~0.16 s before the next tap (too early to press, too late for one
+        more capture): every other tick. The next capture is now timed to
+        end at the next tap: (nearly) every tick."""
+        from features import hold_phase as hp
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=226):
+            io, clock, shots, sinces, taps, sleeps = self.io(step_s=0.226, tap_block=0.216)
+            host = th._Host()
+            self.run_steps(host, io, clock, 20.0)
+        gaps = [round((b - a) / hp.PERIOD_S) for a, b in zip(taps, taps[1:])]
+        self.assertGreater(len(taps), 20.0 / hp.PERIOD_S * 0.85)
+        self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.9, gaps)
+        self.assertEqual(sleeps, [])
+
     def test_no_sleep_between_the_authorising_frame_and_its_tap(self):
         with self.env():
             io, clock, shots, sinces, taps, sleeps = self.io()
@@ -1311,19 +1331,20 @@ class PhaseTimingTest(unittest.TestCase):
             self.assertGreaterEqual(auto, a + 0.450)
 
     def schedule_then(self, change):
-        """One step plans a far tap; `change(env)` happens while it waits;
-        the next step must gate on its own frame. Returns the taps sent."""
+        """A step schedules a later tap (a press's next tap, or a far plan);
+        `change(env)` happens while it waits; the next step must gate on its
+        own frame. Returns the taps that step sent."""
         with self.env() as env:
             io, clock, shots, sinces, taps, sleeps = self.io()
             host = th._Host()
             for _ in range(20):                             # until a step schedules a later tap
                 wait = th.step(host, io=io.io, log=lambda m: None)
-                if wait > 0.1 and not _fire_inputs(io.sent):
+                if wait > 0.1:
                     break
-                io.sent.clear()
                 clock["t"] += wait
             self.assertGreater(wait, 0.1)
             with change(env):
+                io.sent.clear()
                 clock["t"] += wait
                 th.step(host, io=io.io, log=lambda m: None)
         return _fire_inputs(io.sent)
@@ -1421,22 +1442,51 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in late), late)
 
     def test_a_seen_clear_corrects_the_latency(self):
-        """True latency 0.30 s, setting 0.45 s: the presses land late at
-        first; fresh -> cleared frames bracket each landing and pull the
-        estimate to the truth, after which the landings sit in the window."""
-        def field(t):
-            last_tap = taps[-1] if taps else None
-            if last_tap is not None and last_tap + self.TRUE_LATENCY <= t < last_tap + self.TRUE_LATENCY + 0.45:
-                return "field_cleared_v1_f300.png"
-            return "field_fresh_v1_f321.png"
+        """Fresh -> cleared frames after a press bracket its landing; an
+        estimate outside the bracket moves into it (on the arrival clock)."""
+        from tests.test_hold_phase import field_frame
+        fresh = field_frame("field_fresh_v1_f321.png")
+        cleared = field_frame("field_cleared_v1_f300.png")
         with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=450):
-            io, clock, shots, sinces, taps, sleeps = self.io(field=field)
             host = th._Host()
-            self.run_steps(host, io, clock, 15.0)
-        self.assertGreater(host.phase_seen, 5)
-        self.assertAlmostEqual(host.phase_clock.latency, self.TRUE_LATENCY, delta=0.1)
-        late = self.landing_offsets(taps[-5:])
-        self.assertTrue(all(0.0 <= o <= 0.133 for o in late), late)
+            clk = th._phase_clock(host)
+            host.phase_pending = (10.0, 10.0, False)        # a press at 10.0, press frame not fresh
+            th._phase_resync(host, clk, fresh, 10.15, 2)     # fresh 0.15 s after the tap
+            th._phase_resync(host, clk, cleared, 10.30, 2)   # cleared by 0.30 s
+        self.assertEqual(host.phase_seen, 1)
+        self.assertIsNone(host.phase_pending)
+        self.assertLess(clk.latency, 0.45)
+        self.assertGreaterEqual(clk.latency, 0.15)
+        self.assertAlmostEqual(host.phase_set_ready,
+                               clk.refill_at(min(max(10.0 + clk.latency, 10.15), 10.30)) + th.PHASE_REFILL_MARGIN_S)
+
+    def test_no_clear_by_the_bound_drops_the_observation(self):
+        """Live trial 2026-12-12: a press that did not clear at once (an empty
+        field) left 'fresh' frames that pushed the latency up; past
+        PHASE_OBS_LO_MAX_S the observation is dropped instead."""
+        from tests.test_hold_phase import field_frame
+        fresh = field_frame("field_fresh_v1_f321.png")
+        cleared = field_frame("field_cleared_v1_f300.png")
+        with self.env():
+            host = th._Host()
+            clk = th._phase_clock(host)
+            host.phase_pending = (10.0, 10.0, True)
+            th._phase_resync(host, clk, fresh, 10.0 + th.PHASE_OBS_LO_MAX_S + 0.05, 2)
+            self.assertIsNone(host.phase_pending)
+            th._phase_resync(host, clk, cleared, 10.8, 2)
+        self.assertEqual((host.phase_seen, clk.latency), (0, 0.3))
+
+    def test_every_tick_presses_keep_the_set_latency(self):
+        """At one press per tick the only frames are the authorising ones,
+        which still show the last clear; no bracket forms, and the latency
+        stays at the measured setting (no drift)."""
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io(
+                field=lambda t: "field_cleared_v1_f300.png")
+            host = th._Host()
+            self.run_steps(host, io, clock, 6.0)
+        self.assertGreater(len(taps), 6.0 / 0.582 * 0.8)
+        self.assertEqual(host.phase_clock.latency, 0.3)
 
     def test_a_clear_before_any_fresh_frame_is_the_old_one(self):
         with self.env():
