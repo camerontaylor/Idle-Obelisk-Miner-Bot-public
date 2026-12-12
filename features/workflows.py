@@ -1489,11 +1489,16 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     from features.actuators import floor as floor_actuator
     from features.policy import activities
     screen, tap_, sleep = _game_io()
-    try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
+    # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
+    # unbound when the claim path runs. There is no strategy or cfg without
+    # it, so the step leaves the floor exactly as it is and says why.
+    try:
         pre = beliefs.snapshot()
-        shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
-    except Exception:
-        shadow = lambda res: None  # noqa: E731
+    except Exception as exc:
+        _log_step(f"[WF] floor claim skipped: beliefs unavailable "
+                  f"({type(exc).__name__}: {exc})", wf)
+        return True
+    shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
     try:
         decision = arbiter.decide(pre, arbiter.intents_from(pre, now), now,
@@ -1509,7 +1514,9 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
         result = f"error: {type(exc).__name__}"
     shadow(result)
-    if str(result).startswith(("moved", "on floor")):
+    # Review follow-up 1 (CR F4): only an actual move is a watch hit; an
+    # "on floor" confirmation is not a move.
+    if str(result).startswith("moved"):
         _note_hit(f"floor claim: {result}")
     return True
 
@@ -2366,8 +2373,17 @@ def _cond_delve_active(cond, kind, ctx):
     # and not again during the contract hold.
     from features import floors
     activity = getattr(state, "floor_claim_activity", "") or ""
+    if activity != "delve" or not floors.delve_on():
+        return False, False
+    # The floor actuator queues the jump and then sets the hold. The run it
+    # queued gets one pass even though the hold is now in the future; the
+    # token is consumed here so later runs wait for the hold (Muse B1).
+    token = float(getattr(state, "delve_claim_queued", 0.0) or 0.0)
+    if token and token > time.time():
+        state.delve_claim_queued = 0.0
+        return True, False
     until = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
-    return (activity == "delve" and floors.delve_on() and until <= time.time()), False
+    return until <= time.time(), False
 
 
 @condition("floor_free")

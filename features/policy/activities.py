@@ -277,9 +277,14 @@ def star_park(beliefs, p):
         return None
     target = _pick_star(p, min_floor)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs):
-            return Claim("star_park", HOLD, None,
-                         f"star buff: parked on floor {_parked_floor(beliefs)}")
+        parked = _parked_floor(beliefs)
+        if _star_active(beliefs) and parked:
+            # Review follow-up 1 (Muse B3): a HOLD here kept floor Auto off on
+            # whatever floor the miner happened to be on, with no target to
+            # reach and no stale-flag release left. Move to the remembered
+            # park instead; `move_to` reports "on floor" when already there.
+            return Claim("star_park", parked, None,
+                         f"star buff: no star floor known, returning to the parked floor {parked}")
         return None
     if _star_active(beliefs) and _parked_floor(beliefs) == target:
         return Claim("star_park", HOLD, None, f"star buff: on star floor {target}")

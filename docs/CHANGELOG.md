@@ -12,6 +12,54 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4b review follow-up 1 (Muse and CodeRabbit)
+
+- **Muse B1, Deep Delve deadlock.** `_queue_delve` now queues the run first and
+  sets `floor_hold_until` only after `queue_run` accepts. The run it queued
+  gets one pass through the `delve_active` gate (`state.delve_claim_queued`,
+  a 60 s one-shot token), because the run is asynchronous and the hold is
+  already in the future when the gate runs; later checks wait for the hold.
+  `_sync_legacy` no longer writes the hold before the queue. Test: the full
+  claim -> queue -> gate -> blocked cycle in `test_floor_actuator`.
+- **Muse B2, reverse shadow.** `arbiter.legacy_owner` maps
+  `holding the floor for <activity>` (star -> `star`, target -> `target`,
+  delve -> `contract`, rainbow -> `grainbow`, climb -> `floor_auto`). The
+  guard checks trip/pause before the claim hold. Tests: every activity's
+  owner and the trip/pause precedence in `test_floor_actuator`.
+- **Muse B3, stuck park.** A `star_park` with a buff but no known star floor
+  now moves to the remembered parked floor instead of holding Auto off on
+  whatever floor the miner is on; `move_to` reports "on floor" when already
+  there. Test: `test_policy_activities`.
+- **Muse B4, tap safety.** A MOVE is refused (held, Auto off) when the current
+  floor is not exact (guard 1) or while `smart_craft_trip` is set. Tests: the
+  guessed-floor and trip cases in `test_floor_actuator`.
+- **Muse M1.** `reconcile` returns on "paused after current" before publishing
+  a claim; a paused tick changes nothing. Test:
+  `test_paused_does_nothing` now asserts no publication.
+- **Muse M2.** `targets.publish_claim` does not overwrite a higher held claim
+  (star park, delve, rainbow); the floor manager recomputes on its next run.
+  Tests: `test_targets.PublishClaimGuardTest`.
+- **Muse M3.** `arbiter.compare_star` uses the actuator's vocabulary
+  (`floor Auto off/on`, `contract floor hold`, `Deep Delve jump requested`,
+  `paused after current`), so the star reverse shadow can report differences
+  again. Test: `test_arbiter.test_star_moves`.
+- **Muse M4.** Trip and pause outrank the claim hold in
+  `floor_auto._blocked`, before `restore_after_restart`; the reverse shadow
+  sees the real reason. Test: `test_trip_and_pause_outrank_the_claim_hold`.
+- **Muse m1.** The failed-MOVE retry is documented in `reconcile`: the
+  target's reached mark and the legacy views update only after success, so the
+  next tick retries. (m2 is subsumed by B1.)
+- **CodeRabbit F2** is the same deadlock as B1 (fixed above).
+- **CodeRabbit F4.** `_step_star_floor` calls `_note_hit` only for a result
+  starting "moved"; an "on floor" confirmation is not a watch hit.
+- **CodeRabbit F7.** A failed `beliefs.snapshot()` logs "floor claim skipped:
+  beliefs unavailable" and returns without touching the floor; `pre` cannot be
+  unbound. Test: `test_star_step_leaves_the_floor_when_beliefs_are_unavailable`.
+- **CodeRabbit F1, F3, F5, F6 (base code).** `floors.resume_drones_for_leaving`,
+  the `tap_while_lit` test and its `_wf_screen` color path, and
+  `core/tapper._before_tap` logging are saturn's (`1a492fc`, `d266701`);
+  no branch edit. Listed for the automator.
+
 ### Phase 4a review follow-up 1 (Muse and CodeRabbit)
 
 - **Muse B1, activity order.** `ACTIVITIES` is now `prestige`, `star_park`,

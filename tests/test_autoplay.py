@@ -1684,6 +1684,20 @@ class AutofireAndXpTest(unittest.TestCase):
                                         "prefer_floors": "19-24"}, {})
         self.assertEqual(seen, [claim])
 
+    def test_star_step_leaves_the_floor_when_beliefs_are_unavailable(self):
+        # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
+        # unbound, and the step leaves the floor untouched.
+        from features import beliefs, workflows
+        from features.actuators import floor as actuator
+        logs = []
+        with mock.patch.object(beliefs, "snapshot", side_effect=RuntimeError("no beliefs")), \
+                mock.patch.object(actuator, "reconcile") as reconcile, \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: logs.append(m)), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor", "mode": "always"}, {}))
+        reconcile.assert_not_called()
+        self.assertTrue(any("beliefs unavailable" in m for m in logs))
+
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
         from features import floors

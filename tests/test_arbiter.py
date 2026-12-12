@@ -419,11 +419,15 @@ class ShadowTest(unittest.TestCase):
         with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
             d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
         self.assertEqual(len(arbiter.compare_star(d, "moved to floor 22")), 1)    # off the contract floor
-        d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
-        self.assertEqual(arbiter.compare_star(d, "skip (drone-paused rainbow floor)"), [])
         d = run(make(floor=22, star=True, parked=22))
         self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])
-        self.assertEqual(len(arbiter.compare_star(d, "paused for a targeted upgrade")), 1)
+        self.assertEqual(arbiter.compare_star(d, "on floor 22"), [])
+        self.assertEqual(len(arbiter.compare_star(d, "floor Auto off")), 1)   # allowed: held anyway
+        self.assertEqual(len(arbiter.compare_star(d, "paused after current")), 1)
+        self.assertEqual(len(arbiter.compare_star(d, "contract floor hold, 30s left")), 1)
+        d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
+        self.assertEqual(arbiter.compare_star(d, "floor Auto off"), [])       # blocked: held is right
+        self.assertEqual(len(arbiter.compare_star(d, "floor Auto on")), 1)    # blocked but Auto on
 
     def test_shadow_logs_only_changes(self):
         from features import floors

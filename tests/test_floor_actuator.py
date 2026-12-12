@@ -39,7 +39,8 @@ class ReconcileTest(unittest.TestCase):
         self._saved = {name: getattr(state, name, None) for name in
                        ("floor_claim", "floor_claim_activity", "floor_claim_hold",
                         "floor_hold_until", "target_floor", "target_hold",
-                        "automation_paused", "star_floor_active")}
+                        "automation_paused", "smart_craft_trip", "star_floor_active",
+                        "delve_claim_queued")}
         state.floor_claim = None
         state.floor_claim_activity = ""
         state.floor_claim_hold = False
@@ -47,7 +48,9 @@ class ReconcileTest(unittest.TestCase):
         state.target_floor = None
         state.target_hold = ""
         state.automation_paused = False
+        state.smart_craft_trip = None
         state.star_floor_active = False
+        state.delve_claim_queued = 0.0
         self.logs = []
         self._floors = (floors._buff_parked, floors._parked_final, floors._parked_floor)
 
@@ -94,13 +97,27 @@ class ReconcileTest(unittest.TestCase):
         auto.assert_called_once()
         self.assertTrue(state.floor_claim_hold)
 
-    def test_move_does_not_need_a_tracked_floor(self):
-        # targets.move_to reads the floor panel and its current-floor button.
+    def test_a_guessed_floor_holds_instead_of_moving(self):
+        # Review follow-up 1 (Muse B4, guard 1): the claim may have been chosen
+        # from a guessed floor; do not move until the floor is read.
         claim = Claim("target_farm", 40)
         with mock.patch.object(targets, "move_to", return_value="moved to floor 40") as move:
-            result, _auto = self._reconcile(claim, _beliefs(None, exact=False))
-        self.assertEqual(result, "moved to floor 40")
-        move.assert_called_once()
+            result, auto = self._reconcile(claim, _beliefs(None, exact=False))
+        self.assertIn("guessed floor", result)
+        move.assert_not_called()
+        self.assertFalse(auto.call_args[0][0])                    # _auto(on=False)
+        self.assertTrue(state.floor_claim_hold)
+
+    def test_a_smart_craft_trip_holds_instead_of_moving(self):
+        # Review follow-up 1 (Muse B4): never tap the floor panel while Smart
+        # Craft owns the screen.
+        state.smart_craft_trip = "crafting"
+        claim = Claim("target_farm", 40)
+        with mock.patch.object(targets, "move_to") as move:
+            result, auto = self._reconcile(claim, _beliefs(39))
+        self.assertIn("Smart Craft trip", result)
+        move.assert_not_called()
+        self.assertFalse(auto.call_args[0][0])
 
     def test_already_there_is_reported_by_the_panel(self):
         claim = Claim("star_follow", 40)
@@ -112,11 +129,18 @@ class ReconcileTest(unittest.TestCase):
     def test_delve_queues_the_jump_once_after_the_hold(self):
         state.floor_hold_until = 0.0
         claim = Claim("delve", 55, expires=1045.0)
+        seen = []
+        def _queued(*a, **k):
+            # Review follow-up 1 (Muse B1 / CR F2): the gate must see the old
+            # (expired) hold when the queued run starts, or it refuses the run.
+            seen.append(state.floor_hold_until)
+            return True
         with mock.patch.object(floors, "delve_on", return_value=True), \
-                mock.patch("features.workflows.queue_run", return_value=True) as queue:
+                mock.patch("features.workflows.queue_run", side_effect=_queued) as queue:
             result, auto = self._reconcile(claim, now=1000.0)
         self.assertIn("requested", result)
         queue.assert_called_once()
+        self.assertEqual(seen, [0.0])
         auto.assert_called_once()
         self.assertFalse(auto.call_args[0][0])
         self.assertEqual(state.floor_hold_until, 1045.0)
@@ -125,6 +149,26 @@ class ReconcileTest(unittest.TestCase):
             result, _auto = self._reconcile(claim, now=1010.0)
         self.assertIn("contract floor hold", result)
         queue2.assert_not_called()
+
+    def test_the_queued_delve_run_passes_the_gate_then_the_hold_blocks_it(self):
+        # Review follow-up 1 (Muse B1): full claim -> queue -> gate cycle. The
+        # queued run is asynchronous: queue_run returns before the gate runs,
+        # and the hold is already in the future by then. The one-shot token
+        # lets that run pass; the next check waits for the hold.
+        import time
+        from features import workflows
+        now = time.time()
+        state.floor_hold_until = 0.0
+        state.delve_claim_queued = 0.0
+        claim = Claim("delve", 55, expires=now + 45)
+        with mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch("features.workflows.queue_run", return_value=True):
+            result, _auto = self._reconcile(claim, now=now)
+            self.assertIn("requested", result)
+            self.assertGreater(state.floor_hold_until, now)        # hold set after queue
+            self.assertTrue(workflows._cond_delve_active({}, "delve", None)[0])
+            self.assertFalse(workflows._cond_delve_active({}, "delve", None)[0])
+        self.assertEqual(state.delve_claim_queued, 0.0)
 
     def test_paused_does_nothing(self):
         state.automation_paused = True
@@ -137,6 +181,8 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn("paused", result)
         auto.assert_not_called()
         move.assert_not_called()
+        self.assertIsNone(state.floor_claim)                          # nothing published
+        self.assertFalse(state.floor_claim_hold)
 
     def test_another_activity_clears_the_target_floor_view(self):
         state.target_hold = "gild"
@@ -176,3 +222,29 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(floor_auto._blocked(), "holding the floor for star_park")
         state.floor_claim_hold = False
         self.assertEqual(floor_auto._blocked(), "")
+
+    def test_the_reverse_shadow_knows_every_claim_owner(self):
+        # Review follow-up 1 (Muse B2): "holding the floor for <activity>" used
+        # to read floor_auto for every held tick.
+        from features import arbiter, floor_auto
+        expected = {"star_park": "star", "star_follow": "star", "hold": "star",
+                    "target_farm": "target", "delve": "contract",
+                    "rainbow": "grainbow", "climb": "floor_auto"}
+        for activity, owner in expected.items():
+            with self.subTest(activity=activity):
+                state.floor_claim_activity = activity
+                state.floor_claim_hold = True
+                self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), owner)
+
+    def test_trip_and_pause_outrank_the_claim_hold(self):
+        # Review follow-up 1 (Muse M4).
+        from features import arbiter, floor_auto
+        state.floor_claim_activity = "star_park"
+        state.floor_claim_hold = True
+        state.smart_craft_trip = "crafting"
+        self.assertEqual(floor_auto._blocked(), "floor trip active")
+        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "smart_craft")
+        state.smart_craft_trip = None
+        state.automation_paused = True
+        self.assertEqual(floor_auto._blocked(), "automation paused")
+        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "paused")

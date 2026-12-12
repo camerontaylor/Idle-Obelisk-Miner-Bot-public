@@ -101,14 +101,9 @@ def _sync_legacy(claim, action, beliefs):
     activity = _read(claim, "activity")
     star = activity in ("star_park", "star_follow", "hold")
     state.star_floor_active = star
-    if activity == "delve":
-        try:
-            expires = _read(claim, "expires")
-            if expires is not None:
-                state.floor_hold_until = max(float(getattr(state, "floor_hold_until", 0.0) or 0.0),
-                                             float(expires))
-        except (TypeError, ValueError):
-            pass
+    # `floor_hold_until` is set by `_queue_delve` only after the jump is
+    # queued: publishing the claim's expiry here would block the very run it
+    # queued (review follow-up 1, Muse B1).
     if activity != "target_farm" and getattr(state, "target_hold", ""):
         state.target_floor = None
     try:
@@ -182,18 +177,25 @@ def _queue_delve(now, log, prior_hold=0.0):
     until = float(prior_hold or 0.0)
     if until > now:
         return f"contract floor hold, {until - now:.0f}s left"
-    if not float(getattr(state, "floor_hold_until", 0.0) or 0.0) > now:
-        state.floor_hold_until = now + 45.0
+    # Review follow-up 1 (Muse B1 / CR F2): queue first, and give the run this
+    # claim queued a one-shot pass through the `delve_active` gate. The gate
+    # refuses runs while floor_hold_until is in the future, so a plain hold
+    # set before or after queue_run would deadlock the (asynchronous) run.
+    # The token is consumed by the first gate check; later checks see the hold.
+    state.delve_claim_queued = now + 60.0
     try:
         queued = workflows.queue_run("contracts_delve", priority="urgent",
                                      source="floor claim (delve)")
     except Exception as exc:
+        state.delve_claim_queued = 0.0
         log(f"[FLOOR] Deep Delve queue failed: {type(exc).__name__}: {exc}")
         return "Deep Delve queue failed"
-    if queued:
-        log("[FLOOR] Deep Delve jump requested by the delve claim")
-        return "Deep Delve jump requested"
-    return "Deep Delve trigger refused"
+    if not queued:
+        state.delve_claim_queued = 0.0
+        return "Deep Delve trigger refused"
+    state.floor_hold_until = now + 45.0
+    log("[FLOOR] Deep Delve jump requested by the delve claim")
+    return "Deep Delve jump requested"
 
 
 def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
@@ -202,24 +204,42 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
     now = _time.time() if now is None else float(now)
     prior_hold = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
     action = plan(claim)
-    _remember(claim, action)
     if getattr(state, "automation_paused", False):
+        # Review follow-up 1 (Muse M1): publish nothing for a paused tick; the
+        # old claim and guard stay as they were until the pause lifts.
         return "paused after current"
+    if action.kind == MOVE:
+        if getattr(state, "smart_craft_trip", None):
+            # Review follow-up 1 (Muse B4): never move while Smart Craft is
+            # using the screen. Hold the floor instead of tapping through it.
+            action = Action(HOLD_KIND, HOLD,
+                            f"Smart Craft trip: holding instead of moving to {action.floor}")
+        elif not _exact_floor(beliefs):
+            # Guard 1: an uncertain current floor cannot justify a move. The
+            # panel would check the current button, but the claim itself may
+            # have been chosen from a guessed floor, so hold until it is read.
+            action = Action(HOLD_KIND, HOLD,
+                            f"guessed floor: holding instead of moving to {action.floor}")
+    _remember(claim, action)
     if action.kind == AUTO:
         result = _auto(True, screen, tap, sleep, log)
         _sync_legacy(claim, action, beliefs)
         return result
     if action.kind == DELVE:
         _auto(False, screen, tap, sleep, log)
+        result = _queue_delve(now, log, prior_hold)
         _sync_legacy(claim, action, beliefs)
-        return _queue_delve(now, log, prior_hold)
+        return result
     if action.kind == HOLD_KIND:
         result = _auto(False, screen, tap, sleep, log)
         _sync_legacy(claim, action, beliefs)
+        if action.why.startswith(("Smart Craft trip", "guessed floor")):
+            return action.why
         return result
     # A move: `targets.move_to` reads the panel and checks the green current
-    # button itself, so an unknown tracked floor is safe (the panel is the
-    # authority). The old target step moved the same way every check.
+    # button itself. A failed move is retried on the next tick: the target's
+    # `_farm_floor` mark and the legacy views are updated only after a
+    # successful result, so a failed move cannot look like success.
     from features import targets
     result = targets.move_to(screen, tap, sleep, action.floor)
     if result.startswith(("moved", "on floor")):

@@ -426,8 +426,21 @@ _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
 
+_CLAIM_OWNER = {
+    "star_park": "star", "star_follow": "star", "hold": "star",
+    "target_farm": "target", "delve": "contract", "rainbow": "grainbow",
+}
+
+
 def legacy_owner(blocked):
-    """floor_auto._blocked() text -> owner name."""
+    """floor_auto._blocked() text -> owner name.
+
+    Review follow-up 1 (Muse B2): phase 4b's guard names the activity
+    (`holding the floor for <activity>`); without this mapping every held tick
+    read `floor_auto` and the reverse shadow was blind to the claim."""
+    blocked = str(blocked or "")
+    if blocked.startswith("holding the floor for "):
+        return _CLAIM_OWNER.get(blocked[len("holding the floor for "):].strip(), "floor_auto")
     for prefix, owner in (("floor trip", "smart_craft"), ("automation paused", "paused"),
                           ("staying on a star", "star"), ("holding the contract", "contract"),
                           ("farming floor", "target")):
@@ -474,7 +487,12 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     return diffs, notes
 
 
-STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)")
+# Review follow-up 1 (Muse M3): the actuator's vocabulary after 86e7e14.
+# `floor Auto off` is a hold, `floor Auto on` hands the floor to Auto, the
+# contract strings are the delve claim's hold/jump, and paused is a pause.
+STAR_HELD = ("floor Auto off", "contract floor hold", "Deep Delve jump requested",
+             "paused after current")
+STAR_AUTO = ("floor Auto on",)
 
 
 def compare_star(decision, result):
@@ -482,8 +500,10 @@ def compare_star(decision, result):
     result = str(result)
     if result.startswith("moved to floor") and decision.star_move == "blocked":
         return [f"star move legacy='{result}' arbiter=blocked ({decision.floor_owner} owns the floor)"]
-    if result.startswith(STAR_HELD) and decision.star_move == "allowed":
+    if decision.star_move == "allowed" and result.startswith(STAR_HELD):
         return [f"star move legacy held ('{result}') arbiter=allowed"]
+    if decision.star_move == "blocked" and result.startswith(STAR_AUTO):
+        return [f"star move legacy='{result}' arbiter=blocked ({decision.floor_owner} owns the floor)"]
     return []
 
 

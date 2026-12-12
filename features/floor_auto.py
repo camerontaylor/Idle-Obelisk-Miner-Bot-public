@@ -62,6 +62,13 @@ def _read(img):
 
 
 def _blocked() -> str:
+    # Review follow-up 1 (Muse M4): trip and pause outrank the claim hold, so
+    # the reverse shadow sees the real reason and never reports a trip/pause
+    # as a floor claim. They also come before restore, which publishes a claim.
+    if getattr(state, "smart_craft_trip", None):
+        return "floor trip active"
+    if getattr(state, "automation_paused", False):
+        return "automation paused"
     try:
         # Restore a saved target hold as a claim before the guard can switch
         # floor Auto on (phase 4b: it publishes `floor_claim_hold`).
@@ -75,10 +82,6 @@ def _blocked() -> str:
     if getattr(state, "floor_claim_hold", False):
         activity = getattr(state, "floor_claim_activity", "") or "claim"
         return f"holding the floor for {activity}"
-    if getattr(state, "smart_craft_trip", None):
-        return "floor trip active"
-    if getattr(state, "automation_paused", False):
-        return "automation paused"
     return ""
 
 

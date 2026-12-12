@@ -749,3 +749,33 @@ class TargetCollectingTest(unittest.TestCase):
         from config import config_workflows as cfg_wf
         text = repr(cfg_wf.WORKFLOWS["craft_and_buy"])
         self.assertIn("'kind': 'not', 'condition': {'kind': 'target_collecting'}", text)
+
+
+class PublishClaimGuardTest(unittest.TestCase):
+    def setUp(self):
+        self._saved = {k: getattr(state, k, None) for k in
+                       ("floor_claim", "floor_claim_activity", "floor_claim_hold", "target_hold")}
+        state.floor_claim = None
+        state.floor_claim_activity = ""
+        state.floor_claim_hold = False
+        state.target_hold = "Jungle"
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            setattr(state, k, v)
+
+    def test_a_higher_claim_is_not_overwritten(self):
+        # Review follow-up 1 (Muse M2): a star park (or delve/rainbow) keeps
+        # the floor until the floor manager's next run.
+        state.floor_claim_activity = "star_park"
+        state.floor_claim_hold = True
+        state.floor_claim = {"activity": "star_park", "floor": 30}
+        targets.publish_claim(40, "Jungle")
+        self.assertEqual(state.floor_claim_activity, "star_park")
+        self.assertEqual(state.floor_claim["floor"], 30)
+
+    def test_the_target_updates_its_own_claim(self):
+        state.floor_claim_activity = "target_farm"
+        state.floor_claim_hold = True
+        targets.publish_claim(40, "Jungle")
+        self.assertEqual(state.floor_claim["floor"], 40)

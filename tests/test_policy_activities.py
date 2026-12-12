@@ -127,6 +127,16 @@ class StarParkOutranksTargetTest(unittest.TestCase):
         # The floor claim is star park; the target is still armed (prestige hold).
         self.assertEqual(b["target_armed"].value, "Jungle")
 
+    def test_a_buff_without_a_known_star_floor_moves_to_the_remembered_park(self):
+        # Review follow-up 1 (Muse B3): a HOLD here left Auto off on whatever
+        # floor the miner was on, with no target and no stale-flag release.
+        b = make(floor=12, star_floors=())
+        b["star_buff"] = belief(True)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(20)
+        c = claim(b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 20))
+
     def test_the_target_keeps_its_claim_without_the_buff(self):
         b = make(floor=18, star_floors=(20, 24, 30))
         b["target_hold"] = belief("Jungle")

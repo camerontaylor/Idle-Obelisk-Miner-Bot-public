@@ -126,6 +126,13 @@ def publish_claim(floor, name=""):
         floor = int(floor)
     except (TypeError, ValueError):
         return
+    # Review follow-up 1 (Muse M2): never overwrite a higher claim (a star
+    # park, Deep Delve, a rainbow hold) with the target's provisional one.
+    # The floor manager recomputes on its next run; until then the higher
+    # claim keeps the floor.
+    if getattr(state, "floor_claim_hold", False) \
+            and getattr(state, "floor_claim_activity", "") not in ("", "target_farm"):
+        return
     state.floor_claim = {"activity": "target_farm", "floor": floor,
                          "expires": None,
                          "why": f"farming floor {floor} for target {name or state.target_hold}"}
