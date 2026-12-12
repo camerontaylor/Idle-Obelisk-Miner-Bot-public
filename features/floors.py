@@ -1140,9 +1140,9 @@ def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
     else acts on the game: drones (only while it was pressing; otherwise
     paused drones are the normal rule's) and a Chain it paused, verified,
     selecting back the slot's bomb. Nothing held: one flag check, no
-    capture. Owner pause or a rainbow: the hold is stopped, no taps (the
-    flags stay for manage_autofire). Never raises. Returns True when it put
-    everything back."""
+    capture. Owner pause: the hold is stopped, no taps (the flags stay for
+    manage_autofire); a rainbow does not defer it (owner 2026-12-12). Never
+    raises. Returns True when it put everything back."""
     pressing = _hand_pressing()
     if not (pressing or _chain_held):
         return False
@@ -1152,12 +1152,6 @@ def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
             transmute_hold.stop_pressing()
         if getattr(state, "automation_paused", False):
             return False
-        try:
-            from features import catcher
-            if catcher.rainbow_lasting() > 0:
-                return False
-        except Exception:
-            pass
         return bool(resume_drones_for_leaving(screen=screen, tap=tap, sleep=sleep, why=why, drones=pressing))
     except Exception as exc:
         bot_log(f"[FLOORS] restore for the hold ({why}) failed: {type(exc).__name__}: {exc}", "FULL")

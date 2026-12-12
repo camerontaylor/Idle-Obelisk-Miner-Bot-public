@@ -177,10 +177,26 @@ class GateTest(unittest.TestCase):
                                     "[TRANSMUTE_HOLD] long: firing the Transmuter (slow) while Plenty auto-fires",
                                     "[TRANSMUTE_HOLD] stopped: not on the mine"])
 
-    def test_rainbow_frame_blocks(self):
+    def test_a_rainbow_frame_does_not_block(self):
+        """Owner 2026-12-12: a rainbow / star shower only means more ore for
+        that tick; the worker acts exactly as on a plain frame."""
+        with _Env():
+            _wait, plain, _logs, _ = _run()
         with _Env(view={"rainbow": True}):
             _wait, sent, _logs, _ = _run()
-        self.assertEqual(sent, [])
+        self.assertTrue(plain)
+        self.assertEqual([e[0] for e in sent], [e[0] for e in plain])
+
+    def test_a_press_on_a_rainbow_frame_is_counted_and_summarised(self):
+        host = th._Host()
+        with _InvEnv(view={"rainbow": True}):
+            _wait, sent, _logs, host = _run(host=host, now=1000.0)
+        self.assertTrue(any(e[0] == "ptap" for e in sent), sent)
+        self.assertEqual((host.presses, host.presses_rainbow), (1, 1))
+        logs = []
+        th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("1 on a rainbow frame", logs[0])
+        self.assertEqual(host.presses_rainbow, 0)
 
 
 class PolicyTest(unittest.TestCase):
@@ -863,7 +879,7 @@ class InvertedGuaranteeTest(unittest.TestCase):
             self.assertFalse(th.pressing_recently(now=1008.1))
 
     def test_a_blocked_worker_does_not_refresh_it(self):
-        for env in (_InvEnv(view={"rainbow": True}), _InvEnv(view={"counts": {"plenty": 0, "transmuter": 9}}),
+        for env in (_InvEnv(view={"on_mine": False}), _InvEnv(view={"counts": {"plenty": 0, "transmuter": 9}}),
                     _InvEnv(hand=None), _InvEnv(view={"slot": "plenty"})):
             with env:
                 _run()
@@ -938,14 +954,14 @@ class LeavePressingWakeTest(unittest.TestCase):
 
     def run_steps(self, plan, host=None, restored=False):
         """plan: [(now, ready?)]; ready steps pass every gate, the others are
-        blocked by a rainbow frame. Returns the queue_run calls."""
+        blocked by a frame off the mine. Returns the queue_run calls."""
         calls = []
         host = host or th._Host()
         with mock.patch("features.workflows.queue_run",
                         side_effect=lambda *a, **k: calls.append((a, k)) or True), \
                 mock.patch.object(th, "_restore", return_value=restored) as restore:
             for now, ready in plan:
-                with _InvEnv(view=None if ready else {"rainbow": True}):
+                with _InvEnv(view=None if ready else {"on_mine": False}):
                     th.step(host, io=_IO().io, log=lambda m: None, now=now)
         self.restore_calls = restore.call_count
         return calls, host
@@ -982,7 +998,7 @@ class LeavePressingWakeTest(unittest.TestCase):
             host = th._Host()
             with _Env():
                 th.step(host, io=_IO().io, log=lambda m: None, now=1000)
-            with _Env(view={"rainbow": True}):
+            with _Env(view={"on_mine": False}):
                 th.step(host, io=_IO().io, log=lambda m: None, now=1001)
         self.assertEqual(calls, [])
 
@@ -1057,11 +1073,12 @@ class RestoreOnStopTest(unittest.TestCase):
         self.assertEqual(len(taps), 4)
         self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
 
-    def test_a_rainbow_leaves_it_to_the_auto_fire_check(self):
-        taps, host = self.stop(blocked_view={"rainbow": True}, rainbow=3.0)
-        self.assertEqual(taps, [])
-        self.assertTrue(self.floors._chain_held)                       # the flag stays
-        self.assertEqual(self.queued, 1)                               # and the check is woken
+    def test_a_rainbow_does_not_defer_the_restore(self):
+        """Owner 2026-12-12: a rainbow changes nothing; the stop restores as usual."""
+        taps, host = self.stop(blocked_view={"slot": "plenty"}, rainbow=3.0)
+        self.assertEqual(len(taps), 4)
+        self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
+        self.assertEqual(host.restores, 1)
 
     def test_a_busy_lock_leaves_it_to_the_auto_fire_check(self):
         taps, host = self.stop(lock_busy=True)                  # the lock holder stops the hold
@@ -1433,18 +1450,28 @@ class ActionLockHookTest(unittest.TestCase):
         restore.assert_not_called()
         self.assertTrue(th.pressing_recently())
 
-    def test_owner_pause_and_rainbow_stop_without_taps(self):
-        for paused, rainbow in ((True, 0.0), (False, 3.0)):
-            th._mark_ready()
-            self.floors._chain_held = True
-            with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
-                    mock.patch.object(state, "automation_paused", paused), \
-                    mock.patch("features.catcher.rainbow_lasting", return_value=rainbow):
-                with self.lock():
-                    pass
-            restore.assert_not_called()
-            self.assertFalse(th.pressing_recently(), (paused, rainbow))
-            self.assertTrue(self.floors._chain_held)          # flagged for manage_autofire
+    def test_owner_pause_stops_without_taps(self):
+        th._mark_ready()
+        self.floors._chain_held = True
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch.object(state, "automation_paused", True):
+            with self.lock():
+                pass
+        restore.assert_not_called()
+        self.assertFalse(th.pressing_recently())
+        self.assertTrue(self.floors._chain_held)          # flagged for manage_autofire
+
+    def test_a_rainbow_does_not_defer_the_restore_at_lock_acquisition(self):
+        """Owner 2026-12-12: rainbows change nothing."""
+        th._mark_ready()
+        self.floors._chain_held = True
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=3.0):
+            with self.lock():
+                pass
+        restore.assert_called_once()
+        self.assertFalse(th.pressing_recently())
 
     def test_the_workers_own_lock_takes_do_not_run_the_hook(self):
         hook = mock.Mock()

@@ -48,8 +48,10 @@ bomb selected, slow mode, charges left) is checked here.
 Rules, as for the mine holds:
   - only while the decision names a background input (the hold it used to
     read off the slot: Bomb of Plenty on auto-fire), the mine HUD is up, the
-    floor is known (and at least TRANSMUTE_HOLD_MIN_FLOOR), no rainbow shows,
-    the bot is not paused, the action lock is free and no workflow waits;
+    floor is known (and at least TRANSMUTE_HOLD_MIN_FLOOR), the bot is not
+    paused, the action lock is free and no workflow waits. A rainbow or star
+    shower changes nothing (owner 2026-12-12: it only means more ore for that
+    tick); presses on a rainbow frame are counted in the summary;
   - the holds and taps are passive inputs: they go out only if no other input
     was sent since the frame they were checked on, and never take the lock;
   - every Fire input needs the frame to show the Transmuter selected (gold
@@ -128,6 +130,8 @@ class _Host:
         self.presses = 0          # inverted: hand presses
         self.presses_mark = 0     # ... of them on a Transmuter-marked frame (timing mark)
         self.presses_fallback = 0  # ... after TRANSMUTE_HOLD_HAND_EVERY_MS without a mark (timing mark)
+        self.presses_rainbow = 0   # ... whose frame showed a rainbow / star shower (logged only)
+        self.rainbow_frame = False  # this step's frame showed a rainbow
         self.last_press_ts = 0.0  # inverted: last press (the mark timing's fallback clock)
         self.last_press_kind = None   # "mark" | "fallback" | "interval"
         self.in_pressing = False  # the last step marked the worker ready (inverted)
@@ -234,7 +238,8 @@ def pressing_recently(now=None):
 
 
 def busy():
-    """Another feature has or wants the game, or a rainbow is showing."""
+    """Another feature has or wants the game (a rainbow is not a reason:
+    owner 2026-12-12)."""
     if getattr(state, "automation_paused", False):
         return "paused"
     lock = state.ingame_action_lock
@@ -242,12 +247,6 @@ def busy():
         return "action lock busy"
     if getattr(state, "workflows_waiting", None):
         return "a workflow waits for the lock"
-    try:
-        from features import catcher
-        if catcher.rainbow_lasting() > 0:
-            return "rainbow floor"
-    except Exception:
-        pass
     return ""
 
 
@@ -413,12 +412,13 @@ def _summary(host, now, log):
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
-               if host.presses_mark or host.presses_fallback else "") + ", "
+               if host.presses_mark or host.presses_fallback else "")
+            + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
-    host.presses_mark = host.presses_fallback = 0
+    host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -609,12 +609,12 @@ def stop_pressing():
 
 def _restore(host, io, log):
     """Coordinator 2026-12-12 (PR #11): the hold stopped on the mine (a
-    workflow wants the lock, the owner's pause, a rainbow, no hand, ...), so
+    workflow wants the lock, the owner's pause, no hand, ...), so
     put back what it paused: drones running and a Chain it paused running,
     each verified on a fresh frame (floors.resume_drones_for_leaving, the
     leave-the-mine hook's own routine, which also selects back the slot's
-    bomb). Under the action lock taken without waiting; never while a
-    rainbow shows (the catcher's floor). On the owner's "Pause after current"
+    bomb). Under the action lock taken without waiting; a rainbow does not
+    defer it (owner 2026-12-12). On the owner's "Pause after current"
     edge this is the worker finishing its current action, so it runs then and
     nothing after it. Returns True when nothing paused by the hold is left;
     otherwise the flags stay for the next auto-fire check (and the leave hook
@@ -622,13 +622,6 @@ def _restore(host, io, log):
     from features import floors
     if not (floors._drones_paused or floors.chain_held()):
         return True
-    try:
-        from features import catcher
-        if catcher.rainbow_lasting() > 0:
-            log("[TRANSMUTE_HOLD] stopped on a rainbow: drones / Chain left to the next auto-fire check")
-            return False
-    except Exception:
-        pass
     lock = state.ingame_action_lock
     with state.action_lock_hook_suppressed():  # its own take: no acquire hook
         if not lock.acquire(blocking=False):
@@ -676,8 +669,8 @@ def _step(host, io, log, now):
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
+    host.rainbow_frame = bool(view.get("rainbow"))   # logged per press only (owner: not a stop)
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
-           else "rainbow floor" if view["rainbow"]
            else f"{NAMES.get(bomb, bomb)} empty" if view["counts"].get(bomb) == 0
            else "Transmuter empty" if pressing and view["counts"].get("transmuter") == 0
            # coordinator 2026-12-12: a press needs floor Auto off on its frame,
@@ -845,6 +838,8 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
         return 0.3
     at = clock()
     host.presses += 1
+    if host.rainbow_frame:
+        host.presses_rainbow += 1          # owner 2026-12-12: more ore for that tick, nothing else
     host.last_press_ts = at
     _mark_ready()
     host.last_press_kind = kind

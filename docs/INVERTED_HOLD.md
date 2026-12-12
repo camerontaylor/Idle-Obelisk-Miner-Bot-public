@@ -216,8 +216,10 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   star_buff_start does), plus a direct toggle when drones_wanted says
   paused and the toggle is running;
 - gates: the band for the read floor is `inverted`, not paused,
-  action lock free, no workflow waiting, no rainbow, the Transmuter shown on
-  auto-fire with Stop, the hand bomb stocked;
+  action lock free, no workflow waiting, the Transmuter shown on
+  auto-fire with Stop, the hand bomb stocked. A rainbow / star shower is no
+  gate (owner 2026-12-12: it only means more ore for that tick); presses on
+  a rainbow frame are counted in the 5-minute summary;
 - setup (action lock, non-blocking, at most every 20 s): open the panel,
   select the hand bomb, cycle the mode button to slow;
 - **hard gate** (coordinator 2026-12-12): never press Fire unless the
@@ -230,7 +232,7 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   Chain bomb are paused for the inverted hold only while the worker presses
   or is ready to press (`transmute_hold.pressing_recently`: a step that
   passed every frame gate, or a press, within max(2 x `HAND_EVERY_MS`, 5 s)).
-  A blocked worker (owner pause, rainbow, stale decision, no charges, no
+  A blocked worker (owner pause, stale decision, no charges, no
   hand) stops refreshing it, and the next auto-fire check returns to the
   normal rules (drones on under the no-damage Transmuter). **Restore on
   stop** (coordinator 2026-12-12): on the edge from pressing to stopped the
@@ -267,9 +269,9 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   (`core.tapper`, 1a492fc) also resumes a held Chain; (2) the owner's "Pause after
   current": the restore is the worker finishing its current action, so it
   runs then (`owner_pause_ok`) and nothing after it; the leave hook still
-  never taps under the owner pause; (3) a rainbow: no restore while one
-  shows (the catcher's floor). Whatever is not put back (lock busy,
-  rainbow, toggle not verified) stays flagged: the next auto-fire check
+  never taps under the owner pause; a rainbow does not defer it (owner
+  2026-12-12). Whatever is not put back (lock busy, toggle not verified)
+  stays flagged: the next auto-fire check
   resumes a held Chain (`manage_autofire` -> `restore_held_chain`) and the
   drones follow the normal rules; the worker queues that check at once (one
   urgent `floor_manager` run through `workflows.queue_run`, the buff
