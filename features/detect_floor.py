@@ -325,6 +325,8 @@ def recheck_after_pause():
     the next floor_confirm to read the panel at once."""
     _mark_stale()
     state.floor_recheck_now = True
+    state.floor_recheck_failures = 0
+    state.floor_recheck_warning = ""
 
 
 def stale_for():

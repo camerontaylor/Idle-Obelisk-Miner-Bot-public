@@ -2774,7 +2774,10 @@ grouped into tracks: tap on the first detection, retap a track still seen
   approximate until a banner, panel read, floor tap or contract read; the
   `floor_confirm` step (third step of `floor_manager`, 60 s) forces a
   panel read when the floor has been unknown for a minute, except on a
-  possibly drone-paused rainbow floor.
+  possibly drone-paused rainbow floor. A resume forces the read at once;
+  five consecutive failed post-resume reads log one `[FLOOR] WARNING` and
+  publish `floor_recheck_warning` for the floor tile tooltip. The flag is
+  not timed out: a successful read clears the count and the warning.
 - Contract floor button (Contracts page, about (163, 363)): an up arrow and
   the target floor in white digits on red (digits x 178-201, y 352-369),
   the banner's glyphs; the bot reads it at the tap. The Contracts page

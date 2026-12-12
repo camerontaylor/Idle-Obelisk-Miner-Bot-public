@@ -136,6 +136,8 @@ def build_state_dict():
                 "last_match": getattr(state, 'detect_floor_last_match', ""),
                 "checks": dict(getattr(state, 'detect_floor_checks', None) or {}),
                 "last_error": getattr(state, 'detect_floor_last_error', ""),
+                "recheck_failures": int(getattr(state, 'floor_recheck_failures', 0) or 0),
+                "recheck_warning": str(getattr(state, 'floor_recheck_warning', "") or ""),
             },
             "automation_paused": bool(getattr(state, 'automation_paused', False)),
             "pause": _pause_status(now),

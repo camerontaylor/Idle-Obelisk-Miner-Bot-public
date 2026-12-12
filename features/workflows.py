@@ -1393,6 +1393,30 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     return True
 
 
+FLOOR_RECHECK_WARN_AFTER = 5     # consecutive failed reads after a resume
+
+
+def _floor_recheck_failed(reason: str, wf: dict):
+    """Count a failed post-resume read and warn once after the threshold.
+    The flag stays set (no timeout): the warning explains the frozen floor
+    claims, and a later successful read clears both fields."""
+    if not getattr(state, "floor_recheck_now", False):
+        return
+    count = int(getattr(state, "floor_recheck_failures", 0) or 0) + 1
+    state.floor_recheck_failures = count
+    if count < FLOOR_RECHECK_WARN_AFTER or getattr(state, "floor_recheck_warning", ""):
+        return
+    warning = (f"floor re-read after a pause failed {count} times ({reason}); "
+               "floor moves and holds wait for the panel")
+    state.floor_recheck_warning = warning
+    _log(f"[FLOOR] WARNING: {warning}", wf)
+
+
+def _floor_recheck_succeeded():
+    state.floor_recheck_failures = 0
+    state.floor_recheck_warning = ""
+
+
 def _step_floor_confirm(step: dict, wf: dict) -> bool:
     """Floor Select read when the tracked floor (features/detect_floor.py)
     has been unknown or stale for `min_stale_s` (default 60): opens the
@@ -1416,21 +1440,29 @@ def _step_floor_confirm(step: dict, wf: dict) -> bool:
     if paused_rainbow:
         # Automator 2026-12-04: any tap can end a drone pause before the
         # Grainbow marks; that run handles such floors without a floor.
+        _floor_recheck_failed("paused rainbow floor", wf)
         _log_step("[WF] floor_confirm: skip (paused rainbow floor)", wf)
         return True
     screen, tap_, sleep = _game_io()
     img = screen()
     if img is None or not floors.on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        _floor_recheck_failed("mine HUD not visible", wf)
         _log_step("[WF] floor_confirm: skip (mine HUD not visible)", wf)
         return True
     opened = floors._open_panel(screen, tap_, sleep)
     if opened is None:
+        _floor_recheck_failed("floor panel did not open", wf)
         _log_step("[WF] floor_confirm: floor panel did not open", wf)
         return True
     floor = detect_floor.note_panel(opened)
     tap_(*floors.PANEL_CLOSE)
     sleep(0.5)
+    if floor is None:
+        _floor_recheck_failed("floor panel unreadable", wf)
+        _log_step("[WF] floor_confirm: panel floor unreadable", wf)
+        return True
     state.floor_recheck_now = False
+    _floor_recheck_succeeded()
     _log_step(f"[WF] floor_confirm: panel shows floor {floor} (was unknown/stale {stale:.0f}s"
               + (", re-read after a pause)" if forced else ")"), wf)
     return True
