@@ -114,6 +114,65 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - Owner rule: drones must be on whenever a workflow leaves the mine screen,
   or the no-damage Transmuter wastes its charges while away.
 
+### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
+
+Source: `adb shell screenrecord` clips on saturn (triton
+`~/obelisk-video/2026-12-12/`, README there): v1 Bomb of Plenty on auto-fire,
+45 s, 86 ticks; v2 the Transmuter on auto-fire alone, 32 s, 48 ticks. Floor 2
+(Stone), drones / Chain / floor Auto off, mining indication on, 900x1600,
+42-60 fps variable (v2 drops frames: gaps up to 0.22 s). Measured with
+`tools/phase_calibrate.py clip` (frame times from `CAP_PROP_POS_MSEC`);
+analysis by the phase-calibration agent, not an owner observation.
+
+- **Timer bar**: above the auto-fire Stop button, a white frame (rows y 1040
+  and 1048) with a green fill on black, interior x 92-147, y 1042-1047
+  (`hold_phase.BAR_ROI` (92,1042,148,1048), 56 px; the bot's own
+  coordinates: `floors.AF_BUTTON` (120,1073) sits just below). Same look
+  with Plenty and with the Transmuter in the slot. The reader answered on
+  all 4354 frames, star showers included.
+- **Linear fill**: time since the last reset = 0.514 s x fill + 0.019 s
+  (v1; v2 0.512 / 0.019), residual sd 0.010 s. Full at 0.533 s, held full
+  for 0.053 s (sd 0.007), then empty on the next frame.
+- **Landing = reset**: every one of the 86 v1 clears (the set goes dark)
+  falls on the frame where the bar drops to empty, and the v2 Transmuter hits
+  (the marked rocks shake) do too. No visible flight time: within one frame
+  (17-23 ms).
+- **Period 0.582 s** (v1 mean 0.5813, median 0.5829, sd 0.018 tick to tick,
+  two long ticks 0.665 / 0.701; v2 0.579, sd 0.007). A fixed period drifts up
+  to 0.07 s against the ticks over 45 s, so the phase is re-read from the bar
+  on every frame. **Discrepancy**: the fast tests' 0.71 s (from Transmuter
+  charge counts and the recharge, INVERTED_HOLD 10) does not match the bar.
+  The bar is the direct measurement; the game speed (2x item) may also have
+  differed between the sessions.
+- **Refill 0.450 s after a clear** (sd 0.020, median of 85), 0.133 s before
+  the next auto landing. **Discrepancy** with the fast tests' ~0.75 s "field
+  cycle" (press-interval based, so it included the tap and capture delays).
+- **Field look**: dark share (HSV V < 45) of the rock field
+  (`transmute_marks.ROI`) 0.02 on a fresh set, 0.14 just after a clear, 0.08
+  on v2's half-cleared field (`hold_phase.field_state`; Stone only).
+- **One frame predicts the next landing** to a p95 of 18 ms (v1, simulated
+  captures every 0.2-0.6 s); rare outliers up to 0.13 s on the long ticks.
+- **Windows this gives on floor 2**: inverted (Transmuter on auto, hand
+  Plenty): one clear per auto tick (1.72/s) if the hand bomb lands 0-0.133 s
+  after the Transmuter (later: the refill misses the next tick, every other
+  tick, 0.86/s; earlier: an unmarked set is cleared). Pulse (Plenty on auto,
+  hand Transmuter): the hand bomb must land 0.45-0.58 s after the Plenty,
+  between the refill and the next Plenty. A fixed 0.6 s pulse with
+  0.74-0.82 s real gaps drifts through that 0.13 s window, which explains
+  the 105/109 unmarked frames.
+- **Hand press latency** (v3 clip `v3_trans_auto_hand1200`, 5 presses,
+  100 ms `adb shell input swipe` at Fire, Fire Slow, floor 2; analysis by
+  the phase-calibration agent with `tools/phase_calibrate.py presses`):
+  from the decision frame's arrival on the host to the hand Plenty's clear
+  (frames stamped at arrival, so the screenshot age is included) 0.240 /
+  0.244 / 0.257 / 0.276 / 0.355 s, median 0.257, sd 0.042. capture -> clear
+  in video time 0.246-0.367 s; tap_start - frame arrival 6-12 ms. The
+  screenrecord clip starts ~0.35 s after `host_before_record`. Control run
+  (transmute-hold session, saturn `~/scratch/th-trial/control/`, copied to
+  triton `~/obelisk-video/2026-12-12/control/`): a 100 ms swipe fires in
+  Fire Slow 3/3 (first frame after it, 0.36-0.41 s after the swipe start,
+  already dark), `input tap` 0/7, the hero alone 0/8 in 2 s.
+
 ### Transmute hold (experiment, owner 2026-12-11)
 
 - Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a

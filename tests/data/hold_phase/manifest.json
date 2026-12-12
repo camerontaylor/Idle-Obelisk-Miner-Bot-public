@@ -1,0 +1,56 @@
+{
+ "bar_v1_f287.png": {
+  "clip": "v1_plenty_auto",
+  "fill": 1.0,
+  "frame": 287,
+  "kind": "bar",
+  "t": 4.784
+ },
+ "bar_v1_f288.png": {
+  "clip": "v1_plenty_auto",
+  "fill": 0.0,
+  "frame": 288,
+  "kind": "bar",
+  "t": 4.8013
+ },
+ "bar_v1_f304.png": {
+  "clip": "v1_plenty_auto",
+  "fill": 0.5,
+  "frame": 304,
+  "kind": "bar",
+  "t": 5.0687
+ },
+ "bar_v1_f312.png": {
+  "clip": "v1_plenty_auto",
+  "fill": 0.7678571428571429,
+  "frame": 312,
+  "kind": "bar",
+  "t": 5.2007
+ },
+ "bar_v1_f383.png": {
+  "clip": "v1_plenty_auto",
+  "fill": 0.8571428571428571,
+  "frame": 383,
+  "kind": "star",
+  "t": 6.4007
+ },
+ "bar_v2_f3.png": {
+  "clip": "v2_transmuter_auto_clean32s",
+  "fill": 0.32142857142857145,
+  "frame": 3,
+  "kind": "v2mid",
+  "t": 0.0538
+ },
+ "field_cleared_v1_f300.png": {
+  "clip": "v1_plenty_auto",
+  "frame": 300,
+  "state": "cleared",
+  "t": 5.0037
+ },
+ "field_fresh_v1_f321.png": {
+  "clip": "v1_plenty_auto",
+  "frame": 321,
+  "state": "fresh",
+  "t": 5.3509
+ }
+}
