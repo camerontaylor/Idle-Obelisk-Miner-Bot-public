@@ -506,6 +506,7 @@ LIVE_KEYS = frozenset({
 # Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.
 QUICK = (
     ("STAR_PREFER_ZONE", "Star zone"),
+    ("STAR_SIGN", "Star sign"),          # owner 2026-12-13: which zodiac star is chased
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("veins_unlocked_to", "Veins unlocked to"),
     ("stocks.excess", "Bomb excess count"),
