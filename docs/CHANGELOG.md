@@ -12,6 +12,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 3a: merged the phase 2 base `d0c4e5c` and mirrored the two new settings
+
+- Merge: `fork/saturn-autoplay` at `d0c4e5c` (the phase 2 merge) into
+  `arch/p3a-bomb-table-shadow`; 52 commits. Only two conflicts, both docs:
+  the plan's implementation status table (kept the rich phase 2 row with its
+  review note, separate 3a and 3b rows, and the base's 4a-4d, platinize and
+  inverted-hold rows) and `docs/CHANGELOG.md` (both sides kept). Every file
+  that exists only on the live side is byte-identical to `d0c4e5c`; the one
+  shared file that differs from it is `features/bomb_policy.py`, which gains
+  the shadow's `deep_order` helper. Prestige paths untouched.
+- New settings mirrored into the shadow table, shadow only: `DEEP_RESOURCE_BOMBS`
+  (`5bd9c50`) through `bp.deep_order` (`features/policy/facts.py`
+  `value_order`; the choice reranks the Plenty/Transmuter rows of one stock
+  level; a prestige order keeps its own order, owner decision b) and
+  `EXP_MIN_FLOOR` (`0d58b78` + `dbcab11`) through guard 7 in
+  `features/policy/guards.py`, which substitutes the Veinmorpher, else the
+  resource bomb when the resource rule itself would fire one (live
+  `floors.exp_floor_early_ok`: not while a target saves, not below the charge
+  threshold; parking is no reason), else off - and drops the Exp entries from
+  the deep value order below the limit.
+- The same live base also moved the 3x buff row below the limit: live skips
+  the buff there (`not exp_floor_blocked(exact or guess)`, the 2026-12-12
+  23:36 fix after the buff's blocked Exp fell back to "off" on star floor
+  46), so `autofire._buff_row` now leaves the choice alone below
+  `EXP_MIN_FLOOR` instead of letting guard 7 substitute it.
+- Shadow only, unchanged: `features/arbiter.py` still writes the table to
+  `d.table`/`d.table_because` in the journal only, `ARBITER_AUTOFIRE` stays
+  `off` by default, and `d.autofire` (the actuated bomb) still comes from the
+  legacy/arbiter path. No `Decision.hand` and no cutover in this phase.
+- Replay on the read-only 2026-12-12 journal copy reproduces the phase 3b
+  baseline exactly: 955 comparable checks, 954 agree with the actuated bomb,
+  450 with the arbiter's own choice, the same three difference groups
+  (transmute hold, two guessed-floor keeps).
+- Tests: `test_policy_autofire` 48 -> 70 (new `DeepResourceOrderTest` and
+  `ExpFloorGuardTest`, the latter including a parity check against live's
+  `bp.exp_floor_block`), `test_policy_facts` 21, and the rest as recorded in
+  the PR body; full suite file by file on triton under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0`.
+
 ### Phase 2: merged the live base `dbcab11` and ran the migration dry run
 
 - Merge (`10a7dfb`): `fork/saturn-autoplay` at `dbcab11` into
@@ -46,6 +85,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   the `[STRATEGY]` line and the backup of the two live files.
 
 ## 2026-12-12
+
+### Phase 3b: the bomb table against the journal, three table bugs fixed
+
+- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
+  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
+  the table matches the actuated bomb on 954. Review in
+  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
+- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
+  blocked (`_resource_eligible` applies the destruct-floor gate to the
+  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
+  floor; the transmute hold was missing on a target-farm row.
+- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
+  the recorded Exp gate and climb floor, the live hold trace), skips the
+  forced hold-floor trial by its trace, sorts records by time, and groups
+  differences with the arbiter's answer.
+- One owner question open (contract-hold bomb choice); prestige, hunting,
+  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
+  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
+  the journal; a row test pins the yielded-but-armed target.
+- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
+  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
+  test_prestige_safety 21; full suite before the PR. No behaviour change: the
+  table still does not actuate.
 
 ### Live settings: targeted mining on floor 61
 
@@ -430,6 +492,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
   test_settings_patch_api, test_buff_zone, test_challenges.
 
+
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
 
 - Owner ~05:30: "Bot appears to be using transmute even though veinmorpher is
@@ -473,6 +536,72 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_registry, test_settings_patch_api, test_config_safety,
   test_prestige_safety, test_autoplay, test_workflow_engine; node 59/59.
 - Not verified live yet: the first delve/stars flip.
+
+### Phase 3a: the auto-fire bomb table runs in shadow
+
+- Plan phase 3a (`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
+  behaviour change and no new setting: the table is journaled only.
+- New pure modules `features/policy/facts.py` (named facts, stock levels
+  `unknown`/`empty`/`available`/`excess` with hysteresis seeded from the
+  firing bomb), `autofire.py` (eligibility, rows 1-6, the strategy's value
+  rows, `off`) and `guards.py` (guards 1-4 and 6; guard 5 is drones, phase
+  4). Presets gain internal `bombs.order`, `bombs.park` and `bombs.exp`
+  (`config/strategies.bomb_data`, not stored fields, no dashboard editor
+  before phase 6).
+- `arbiter.decide` computes the table on the same beliefs and journals
+  top-level `table` and `table_because` next to `actuated`; nothing actuates
+  from it. `_journal_state` also records `TRANSMUTE_HOLD` and
+  `TRANSMUTE_HOLD_FORCE`. The owner's adopted `TRANSMUTE_HOLD=long` rule is
+  modelled as an input (Plenty on auto-fire, Transmuter held); the trial
+  variants and FORCE are not.
+- `tools/strategy_replay.py` rebuilds each `exp_autofire` record's beliefs
+  and strategy, recomputes the table, and groups table/actuated differences
+  with counts and first timestamps; trial records are skipped in a separate
+  count. `tools/arbiter_journal.py --ready` now explains the deep-run,
+  3x-buff and contract-hold reasons.
+- Verified: `tests/test_policy_facts.py` (16), `tests/test_policy_autofire.py`
+  (40: one per row, guard and owner decision a, b, c, g, h),
+  `tests/test_policy_journal.py` (3) and `tests/test_strategy_replay.py` (8);
+  the existing arbiter, strategy store and strategy adapter tests pass
+  unchanged; full suite 1457 tests OK on triton with
+  `OBELISK_NO_DEVICE=1`. Shadow only: no live check, no game action.
+- **Review follow-up 1** (Muse PASS; CodeRabbit 2 major, 4 minor): guard 3
+  no longer turns a Founders pick off (that bomb has no tracked stock); a
+  malformed `bombs`/`exp` strategy value reads as empty and a non-numeric
+  parked floor skips only the hold claim; `beliefs.config_belief` now carries
+  `deep_hold_floor` and `climb_floor`, so the live beliefs can claim a hold
+  (0 means off, the current `DEEP_HOLD_FLOOR` after the 2026-12-12 05:00
+  change); the replay tool exits 2 only when no input could be opened (a
+  readable empty journal succeeds) and runs as
+  `python tools/strategy_replay.py` from the repo root; the `--ready`
+  contract-hold explanation needs the expected legacy/arbiter pair and the
+  hold facts. Tests added for each; the table follows the delve claim under
+  the new `delve_stars` floor mode (it never reads the mode name).
+- Merged the phase 2 base head `8aff5ec` (which merged `saturn-autoplay`
+  `df09028`): `delve_stars` is offered by
+  `config/strategies.FLOOR_MODE_CHOICES` and `features/policy/strategy.py`
+  derives its own list from it. The table needed no new branch: it follows
+  the `delve` activity that `delve_stars` resolves to (and a star floor
+  otherwise), never the mode name; a test pins both resolutions.
+- Merged `saturn-autoplay` `305fa2a` on top: in `delve_stars` a target
+  releases its farm floor while the Veinmorpher is in excess
+  (`floors.vein_yield()`). `config_belief` carries `vein_yield` and the
+  activity claims skip `target_farm` on that tick, so the vein-spend row
+  fires; a test pins both states. The table still never branches on the mode
+  name.
+- **Review follow-up 2** (coordinator, Muse delta at `8decf4b`: PASS): the
+  shadow read must not move live state. `floors.vein_excess_peek()` is the
+  pure read (same answer from `_last_vein`, `excess()` and the current
+  `_vein_stars`, no latch move, no `[FLOORS]` transition log) and
+  `vein_yield(peek=True)` uses it; `config_belief` calls the peek, while
+  `active_priority` and `targets` keep the mutating path. Tested across both
+  threshold directions: `floors._vein_stars` is unchanged and nothing is
+  logged, the belief reports the would-be value, and the live call still
+  latches. `econ.exp_gain_ready()`'s lazy `_loaded` file load is left as is
+  and documented as an idempotent load, not a decision.
+- Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
+  and the owner's difference review; the cutover that actuates the table is
+  phase 3c.
 
 ### Hardening: windows left over the game, Freebies never leaves the Store open
 
