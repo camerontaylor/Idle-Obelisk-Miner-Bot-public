@@ -328,6 +328,18 @@ def _hold_floor(cfg):
                              _int(cfg.get("climb_floor"), 0)) if f > 0)
 
 
+def _switch_on(strategy, name):
+    """The strategy's activity switch; a view without activities (the legacy
+    adapter, tests) keeps the old flag-derived claim. 2026-12-13 08:52: with
+    `activities.vein_spend` off the bomb table still named "vein spend"."""
+    activities = (strategy or {}).get("activities")
+    if activities is None:
+        return True
+    if isinstance(activities, dict):
+        return activities.get(name) is True
+    return name in activities
+
+
 def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     """The activities that claim the miner, highest priority first (design 6)."""
     out = []
@@ -351,8 +363,8 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     vein_excess = cfg.get("vein_excess")
     if vein_excess is None:
         vein_excess = levels.get("veinmorph") == EXCESS
-    if vein_excess and "target_farm" not in out and "rainbow" not in out \
-            and "star_park" not in out and "star_follow" not in out:
+    if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
+            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out:
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
         # pre-empts the next contract hold and does not fire inside one
         # (owner c), so `delve` below is skipped while it is in excess.

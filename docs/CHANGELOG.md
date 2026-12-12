@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Bomb facts: the `vein_spend` claim follows its switch
+
+- Problem: trial prep 08:52 had `activities.vein_spend` off, yet the bomb table's decision named
+  "vein spend" for 2.5 min (`features/policy/facts._claims` derived it from the Veinmorpher
+  excess alone).
+- Change: `_switch_on(strategy, "vein_spend")` gates that claim; a strategy view without
+  activities (legacy adapter) keeps the old behaviour. Live is unchanged: every floor mode but
+  leveling has the switch on. Test fixtures that built strategies without `vein_spend` now carry
+  it (test_policy_facts, test_policy_autofire, test_arbiter).
+- Checks: test_policy_facts (new test), test_policy_autofire, test_arbiter, test_veinmorph,
+  test_autoplay, test_targets, test_star_parity, test_legacy_autofire, test_inverted_hold,
+  test_arbiter_cutover, test_strategy_replay, test_transmute_hold.
+
 ### Activities: an explicit `activities.hold` switch holds in stars mode too
 
 - Problem: trial prep 08:48 set DEEP_HOLD_FLOOR 2 with the star activities off; the miner still
