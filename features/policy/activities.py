@@ -41,6 +41,11 @@ Owner decisions encoded here:
   hold is *not* the claim: it depends on "armed and unfinished" (recorded in
   the journal as `target_prestige_hold`), so a yielded target still blocks a
   prestige.
+- 2026-12-12 (review #8): with no star floor in the last panel list but a
+  remembered park, `star_park` holds on the exact park and returns to it
+  otherwise; `star_follow` holds on the exact park and releases to Auto
+  otherwise. A running buff is worth returning for, while a follower with no
+  known target must not keep Auto off for a stale park.
 - 2026-12-12 (owner, C1): contract holds are short (45 s), so an active
   `delve` hold runs out before a waiting higher claim; it is not cut. While a
   `target_farm`, `star_park` or `vein_spend` claim waits, `delve` does not
@@ -84,10 +89,17 @@ class Claim:
     floor: object = FREE           # a floor number, HOLD or FREE
     expires: object = None         # unix time, or None: until the trigger ends
     why: str = ""
+    # `star_park` is both the priority label for a star buff and the actual
+    # buff park in modes that park. In `stars`/`platinize` it is only the
+    # priority label (the step follows, buff or not), so the actuator must not
+    # publish the legacy `_buff_parked` view for it. None keeps old journal
+    # records (and hand-written test claims) reading as a park.
+    buff_park: object = None
 
     def to_json(self):
         return {"activity": self.activity, "floor": self.floor,
-                "expires": self.expires, "why": self.why}
+                "expires": self.expires, "why": self.why,
+                "buff_park": self.buff_park}
 
 
 @dataclass(frozen=True)
@@ -278,7 +290,15 @@ def rainbow(beliefs, p):
 
 
 def star_park(beliefs, p):
-    """A star buff outranks target farming in every mode (owner 2026-12-12)."""
+    """A star buff outranks target farming in every mode (owner 2026-12-12).
+
+    The name is the priority label. Modes that park on the buff
+    (`activities._buff_only`: progression/pets/happybot/contracts and the
+    no-excess Veinmorpher modes) keep an existing park, even when a deeper
+    floor is known; `stars`/`platinize` follow the deepest usable floor on
+    each re-check, buff or not. `Claim.buff_park` tells the actuator which
+    legacy view to publish.
+    """
     if "star_park" not in p.activities:
         return None
     if not _v(beliefs, "star_buff", False):
@@ -288,19 +308,38 @@ def star_park(beliefs, p):
     if p.prestige_rule == "never" and p.floor_mode in ("progression", "pets", "happybot") \
             and _climb_done(beliefs, p):
         return None
-    min_floor = 19 if _buff_only(p) else 1
+    buff_park = _buff_only(p)
+    parked = _parked_floor(beliefs)
+    if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
+        # Live `_star_buff_park`: a buff park stays put; a deeper sign does
+        # not move it. The park is released when the buff ends.
+        return Claim("star_park", HOLD, None,
+                     f"star buff: keeping the park on floor {parked}", buff_park=True)
+    min_floor = 19 if buff_park else 1
     if min_floor == 19 and _int(_v(beliefs, "max_floor"), 0) < min_floor:
         return None
     target = _pick_star(p, min_floor)
+    label = "keeping the park" if buff_park else "following"
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
-            return Claim("star_park", HOLD, None,
-                         f"star buff: parked on floor {_parked_floor(beliefs)}")
+        if _star_active(beliefs) and parked:
+            if _on_park(beliefs):
+                return Claim("star_park", HOLD, None,
+                             f"star buff: {label} on the star floor {parked}",
+                             buff_park=buff_park)
+            # Review follow-up 1 (Muse B3): a HOLD here kept floor Auto off on
+            # whatever floor the miner happened to be on, with no target to
+            # reach and no stale-flag release left. Move to the remembered
+            # park instead; `move_to` reports "on floor" when already there.
+            return Claim("star_park", parked, None,
+                         f"star buff: no star floor known, returning to the parked floor {parked}",
+                         buff_park=buff_park)
         return None
-    if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
-        return Claim("star_park", HOLD, None, f"star buff: on star floor {target}")
+    if _star_active(beliefs) and parked == target and _on_park(beliefs):
+        return Claim("star_park", HOLD, None,
+                     f"star buff: {label} on star floor {target}", buff_park=buff_park)
     return Claim("star_park", target, None,
-                 f"star buff: the deepest star floor in the zone is {target}")
+                 f"star buff: {label} the deepest star floor in the zone is {target}",
+                 buff_park=buff_park)
 
 
 def target_farm(beliefs, p):

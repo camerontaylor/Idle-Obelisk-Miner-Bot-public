@@ -118,6 +118,7 @@ class Exp:
     after_exp_gain: int = 0      # the Exp Gain gate (0: the floor tiers are the gate)
     from_floor: int = 0          # its start floor with ordinary charges
     excess_from_floor: int = 0   # its start floor while the stock is in excess
+    min_floor: int = 0           # preset floor minimum (0: no additional limit)
 
 
 @dataclass(frozen=True)
@@ -407,7 +408,8 @@ def _build(workflows=None, raw=None):
                             first=rule != "never",
                             after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
                             from_floor=_safe_int(exp_flat.get("from_floor"), 0),
-                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
+                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0),
+                            min_floor=_safe_int(exp_flat.get("min_floor"), 0))),
         chain=_chain_fields(floors),
         drones=_drones_fields(floors),
         buy=_buy_fields(workflows, mode),
@@ -696,7 +698,8 @@ def _record(section):
                             first=rule != "never",
                             after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
                             from_floor=_safe_int(exp_flat.get("from_floor"), 0),
-                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
+                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0),
+                            min_floor=_safe_int(exp_flat.get("min_floor"), 0))),
         chain=Chain(
             always_running=flat.get("chain.always_running") is True,
             run_floor=max(0, _safe_int(flat.get("chain.run_floor"), 0)),

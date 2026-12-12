@@ -233,9 +233,10 @@ class TargetFlowTest(unittest.TestCase):
             self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (False, False))
             floors._max_floor = 42
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
-        self.assertEqual(moves, [40])
+        self.assertIn("floor 40 for", r)
+        self.assertEqual(moves, [])                              # the floor actuator moves
         self.assertEqual(state.target_floor, 40)
-        self.assertEqual(floor_auto._blocked(), "farming floor 40 for a targeted upgrade")
+        self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
         self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
@@ -334,7 +335,7 @@ class TargetFlowTest(unittest.TestCase):
                     mock.patch.object(targets, "move_to",
                                       side_effect=lambda s_, t, sl, f: moves.append(f) or f"moved to floor {f}"):
                 targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s_: None, logs.append, cfg)
-            self.assertEqual(moves, [24])
+            self.assertEqual(moves, [])                          # the floor actuator moves
             self.assertEqual(state.target_floor, 24)
             self.assertEqual(state.target_veins, "Virtual")
             self.assertTrue(targets.holding_prestige())
@@ -497,7 +498,8 @@ class TargetFlowTest(unittest.TestCase):
         targets._set_armed_saved("t")
         targets._set_saved("_farm_floor", 17)
         state.target_hold, state.target_floor = "", None        # fresh process
-        self.assertEqual(floor_auto._blocked(), "farming floor 17 for a targeted upgrade")
+        state.floor_claim_hold, state.floor_claim_activity = False, ""
+        self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
         self.assertEqual(state.target_hold, "t")
         targets.reset_after_prestige()                           # a prestige: floors must be reached again
         state.target_floor = None
@@ -758,3 +760,33 @@ class TargetCollectingTest(unittest.TestCase):
         from config import config_workflows as cfg_wf
         text = repr(cfg_wf.WORKFLOWS["craft_and_buy"])
         self.assertIn("'kind': 'not', 'condition': {'kind': 'target_collecting'}", text)
+
+
+class PublishClaimGuardTest(unittest.TestCase):
+    def setUp(self):
+        self._saved = {k: getattr(state, k, None) for k in
+                       ("floor_claim", "floor_claim_activity", "floor_claim_hold", "target_hold")}
+        state.floor_claim = None
+        state.floor_claim_activity = ""
+        state.floor_claim_hold = False
+        state.target_hold = "Jungle"
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            setattr(state, k, v)
+
+    def test_a_higher_claim_is_not_overwritten(self):
+        # Review follow-up 1 (Muse M2): a star park (or delve/rainbow) keeps
+        # the floor until the floor manager's next run.
+        state.floor_claim_activity = "star_park"
+        state.floor_claim_hold = True
+        state.floor_claim = {"activity": "star_park", "floor": 30}
+        targets.publish_claim(40, "Jungle")
+        self.assertEqual(state.floor_claim_activity, "star_park")
+        self.assertEqual(state.floor_claim["floor"], 30)
+
+    def test_the_target_updates_its_own_claim(self):
+        state.floor_claim_activity = "target_farm"
+        state.floor_claim_hold = True
+        targets.publish_claim(40, "Jungle")
+        self.assertEqual(state.floor_claim["floor"], 40)
