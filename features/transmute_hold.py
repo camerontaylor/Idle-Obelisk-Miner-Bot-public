@@ -343,7 +343,7 @@ def read(img, bomb="transmuter"):
     from features import bomb_select, catcher, floors
     out = {"on_mine": False, "rainbow": False, "panel": False,
            "selected": False, "slow": False, "fire_mode": "unknown", "counts": {},
-           "auto": False, "slot": None}
+           "auto": False, "slot": None, "floor_auto": None}
     if img is None:
         return out
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -351,6 +351,11 @@ def read(img, bomb="transmuter"):
     if not out["on_mine"]:
         return out
     out["rainbow"] = bool(catcher.rainbow_burst(img)[0])
+    try:   # floor Auto toggle on the mine HUD: True / False / None (not recognised)
+        from features import floor_auto
+        out["floor_auto"] = floor_auto._read(img)[0]
+    except Exception:
+        out["floor_auto"] = None
     out["panel"] = bool(_found(gray, TRANSMUTER_TPL, BOMB_ROI, 0.8)["found"])
     if out["panel"]:
         out["selected"] = bool(bomb_select.selected_at(img, *SLOTS.get(bomb, TRANSMUTER))[0])
@@ -674,7 +679,11 @@ def _step(host, io, log, now):
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else "rainbow floor" if view["rainbow"]
            else f"{NAMES.get(bomb, bomb)} empty" if view["counts"].get(bomb) == 0
-           else "Transmuter empty" if pressing and view["counts"].get("transmuter") == 0 else "")
+           else "Transmuter empty" if pressing and view["counts"].get("transmuter") == 0
+           # coordinator 2026-12-12: a press needs floor Auto off on its frame,
+           # so no game-side floor step can happen during the hold
+           else ("floor Auto on" if view.get("floor_auto") else "floor Auto not recognised")
+           if pressing and view.get("floor_auto") is not False else "")
     if not why:
         # Review follow-up 1 (B1): refuse unless the panel shows the decision's
         # own slot bomb on auto-fire. Holding Fire while the slot runs Exp, the

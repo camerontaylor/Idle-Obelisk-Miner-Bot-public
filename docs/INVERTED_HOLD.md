@@ -258,7 +258,16 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   it. The auto-fire check workflow (`floor_manager`, `floors.HOLD_DECIDERS`)
   is exempt: it makes the hold's own drone / Chain decision, and the worker
   stays ready while it holds the lock (otherwise every check would undo the
-  pause and the hold could never press). The leave-the-mine hook
+  pause and the hold could never press). Its floor moves still restore
+  first: every bot floor move opens Floor Select through
+  `floors._open_panel` (star parks, the hold and climb floors, Floor Select
+  reads; also `targets` and the `floor_confirm` step), which runs the same
+  restore (`floors.restore_for_hold`) before tapping `PANEL_BUTTON`
+  (840,660), a tap outside the leave-the-mine boxes. Contract floor jumps
+  and Smart Craft's floor trips run in other workflows, which the acquire
+  hook covers. A game-side floor Auto step cannot happen during the hold: a
+  press needs floor Auto off on its own frame (`read()["floor_auto"]`,
+  unknown refuses). The leave-the-mine hook
   (`core.tapper`, 1a492fc) also resumes a held Chain; (2) the owner's "Pause after
   current": the restore is the worker finishing its current action, so it
   runs then (`owner_pause_ok`) and nothing after it; the leave hook still

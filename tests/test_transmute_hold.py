@@ -655,7 +655,7 @@ class CycleTest(unittest.TestCase):
 
 
 PRESS = {"bomb": "plenty", "style": "press"}
-INV_READY = dict(READY, slot="transmuter", fire_mode="slow")
+INV_READY = dict(READY, slot="transmuter", fire_mode="slow", floor_auto=False)
 
 
 class _InvEnv(_Env):
@@ -1472,3 +1472,72 @@ class ActionLockHookTest(unittest.TestCase):
             env.lock.release()
         restore.assert_not_called()
         self.assertTrue(th.pressing_recently())
+
+
+class FloorMoveRestoreTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11): floor_manager is exempt from the
+    acquire hook, so its floor moves restore first: every bot floor move
+    opens Floor Select through floors._open_panel (PANEL_BUTTON (840,660) is
+    not a leave-the-mine tap box). A game-side floor Auto step cannot happen:
+    a press needs floor Auto off on its frame."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+
+    def test_panel_button_is_not_a_leave_the_mine_tap(self):
+        self.assertFalse(tapper.leaves_mine(*self.floors.PANEL_BUTTON))
+
+    def test_floor_manager_move_restores_before_the_panel_tap(self):
+        events = []
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        th._mark_ready()
+
+        def restore(*a, **k):
+            events.append(("restore", k.get("why"), k.get("drones")))
+            self.floors._drones_paused = self.floors._chain_held = False
+        lock = state.ActionLock()
+        lock.set_acquire_hook(self.floors._acquire_hook)
+        with mock.patch.object(self.floors, "resume_drones_for_leaving", side_effect=restore), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            with state.acquiring_for("floor_manager"), lock:      # exempt: nothing yet
+                self.assertEqual(events, [])
+                self.floors._open_panel(lambda: None, lambda x, y: events.append(("tap", x, y)),
+                                        lambda s: None)
+        self.assertEqual(events, [("restore", "opening Floor Select", True), ("tap", *self.floors.PANEL_BUTTON)])
+        self.assertFalse(th.pressing_recently())
+
+    def test_nothing_held_opens_the_panel_without_a_capture(self):
+        self.floors._chain_held = False
+        th._ready_ts = 0.0
+        taps = []
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore:
+            self.floors._open_panel(lambda: None, lambda x, y: taps.append((x, y)), lambda s: None)
+        restore.assert_not_called()
+        self.assertEqual(taps, [self.floors.PANEL_BUTTON])
+
+    def test_a_press_needs_floor_auto_off(self):
+        for floor_auto, msg in ((True, "floor Auto on"), (None, "floor Auto not recognised")):
+            with _InvEnv(view={"floor_auto": floor_auto}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [], floor_auto)
+            self.assertIn(msg, logs[-1])
+        with _InvEnv(view={"floor_auto": False}):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+
+    def test_the_long_hold_does_not_read_floor_auto(self):
+        with _Env(view={"floor_auto": None}):
+            _wait, sent, _logs, _ = _run()
+        self.assertTrue(sent)
+
+
+class FloorAutoReadTest(unittest.TestCase):
+    def test_floor_auto_on_live_frames(self):
+        self.assertIs(th.read(cv2.imread(str(DATA / "transmuter_selected_fireall.png")))["floor_auto"], False)
+        self.assertIs(th.read(cv2.imread(str(DATA / "plenty_auto_chain_selected.png")))["floor_auto"], True)

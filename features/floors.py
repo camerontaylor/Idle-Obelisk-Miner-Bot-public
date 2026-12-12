@@ -1135,38 +1135,48 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
 HOLD_DECIDERS = ("floor_manager",)
 
 
-def _acquire_hook():
-    """state.ingame_action_lock acquire hook (config.app_state.ActionLock;
-    coordinator 2026-12-12, PR #11: "unpause prior to another workflow getting
-    the lock"). Runs in the thread that just took the lock, before its own
-    body. While the inverted hold presses, or a Chain it paused is still
-    held: stop the worker (its readiness is cleared, so the floor rules are
-    the normal ones and its queued passive presses are dropped by the active
-    taps below) and put back drones and the held Chain, verified, selecting
-    back the slot's bomb. Nothing held: one flag check, no capture. Owner
-    pause or a rainbow: no taps (the worker's own stop and the next
-    auto-fire check handle them); anything not put back stays flagged for
-    manage_autofire. Never raises (ActionLock swallows it too)."""
+def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
+    """Stop the inverted hold and put back what it paused, before something
+    else acts on the game: drones (only while it was pressing; otherwise
+    paused drones are the normal rule's) and a Chain it paused, verified,
+    selecting back the slot's bomb. Nothing held: one flag check, no
+    capture. Owner pause or a rainbow: the hold is stopped, no taps (the
+    flags stay for manage_autofire). Never raises. Returns True when it put
+    everything back."""
     pressing = _hand_pressing()
     if not (pressing or _chain_held):
-        return
-    if state.acquiring_slug() in HOLD_DECIDERS:
-        return       # the hold's own drone / Chain decision (see HOLD_DECIDERS)
+        return False
     try:
         from features import transmute_hold
         if pressing:
             transmute_hold.stop_pressing()
         if getattr(state, "automation_paused", False):
-            return
+            return False
         try:
             from features import catcher
             if catcher.rainbow_lasting() > 0:
-                return
+                return False
         except Exception:
             pass
-        resume_drones_for_leaving(why="another feature took the action lock", drones=pressing)
+        return bool(resume_drones_for_leaving(screen=screen, tap=tap, sleep=sleep, why=why, drones=pressing))
     except Exception as exc:
-        bot_log(f"[FLOORS] action-lock restore failed: {type(exc).__name__}: {exc}", "FULL")
+        bot_log(f"[FLOORS] restore for the hold ({why}) failed: {type(exc).__name__}: {exc}", "FULL")
+        return False
+
+
+def _acquire_hook():
+    """state.ingame_action_lock acquire hook (config.app_state.ActionLock;
+    coordinator 2026-12-12, PR #11: "unpause prior to another workflow getting
+    the lock"). Runs in the thread that just took the lock, before its own
+    body: `restore_for_hold`. The hold's own drone / Chain decider
+    (HOLD_DECIDERS, floor_manager) is exempt; its floor moves go through
+    `_open_panel`, which restores first. Never raises (ActionLock swallows
+    it too)."""
+    if not (_chain_held or _hand_pressing()):
+        return
+    if state.acquiring_slug() in HOLD_DECIDERS:
+        return       # the hold's own drone / Chain decision (see HOLD_DECIDERS)
+    restore_for_hold("another feature took the action lock")
 
 
 def _leave_mine_hook(_x, _y):
@@ -1955,6 +1965,13 @@ def close_floor_select(gray, screen, tap, sleep):
 
 
 def _open_panel(screen, tap, sleep):
+    """Open Floor Select: the door to every bot floor move (star parks, the
+    hold floor, climb floors, Floor Select reads; floors, targets and the
+    floor_confirm step). The inverted hold is stopped and what it paused put
+    back first (coordinator 2026-12-12, PR #11): the acquire hook exempts
+    floor_manager, so its moves need this; Floor Select is not in the
+    leave-the-mine tap boxes (core.tapper.LEAVE_MINE_BOXES)."""
+    restore_for_hold("opening Floor Select", screen, tap, sleep)
     tap(*PANEL_BUTTON)
     sleep(1.2)
     img = screen()

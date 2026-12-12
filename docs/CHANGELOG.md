@@ -81,6 +81,9 @@ section 11.
   puts drones and the Chain back. `floor_manager` (the hold's own drone /
   Chain decision) is exempt and the worker stays ready while it runs; the
   workflow engine names the slug it takes the lock for (`acquiring_for`).
+- floor_manager's floor moves restore first: `floors._open_panel` (the door
+  to every bot floor move) runs `restore_for_hold` before tapping
+  PANEL_BUTTON. A press now also needs floor Auto off on its frame.
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in
