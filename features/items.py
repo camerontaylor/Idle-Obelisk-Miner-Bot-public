@@ -283,7 +283,16 @@ _QTY_BUTTON = (658, 1328)
 _QTY_ROI = (624, 1312, 692, 1344)
 _USE_TPL = f"{_IT}/nav/use_item_tpl.png"
 _USE_ONE_THR = 0.95
-_QTY_MAX_TAPS = 3
+# Coordinator 2026-12-12 (frames tests/data/items/bag_qty_*.png): the button
+# cycles 1x -> 10x -> 100x -> 1x and looks the same in every mode (it carries
+# no state); the Use text is "Use", "Use / 10x" or "Use / 100x". Plain "Use"
+# scores 0.63 on a 10x face, 10x/100x score 1.0 on their own faces and
+# <= 0.66 elsewhere.
+_USE_10X_TPL = f"{_IT}/nav/use_10x_tpl.png"
+_USE_100X_TPL = f"{_IT}/nav/use_100x_tpl.png"
+_QTY_TEXT_ROI = (605, 1408, 720, 1450)
+_QTY_TEXT_THR = 0.85
+_QTY_MAX_TAPS = 2
 
 
 def _qty_button_visible(img) -> bool:
@@ -297,7 +306,10 @@ def _qty_button_visible(img) -> bool:
 
 
 def _use_reads_one(gray) -> bool:
-    return _find(gray, _USE_TPL, _USE_ROI, _USE_ONE_THR)["found"]
+    """Positive 1x match (one-line "Use") and no "10x" / "100x" line."""
+    return (_find(gray, _USE_TPL, _USE_ROI, _USE_ONE_THR)["found"]
+            and not _find(gray, _USE_10X_TPL, _QTY_TEXT_ROI, _QTY_TEXT_THR)["found"]
+            and not _find(gray, _USE_100X_TPL, _QTY_TEXT_ROI, _QTY_TEXT_THR)["found"])
 
 
 def _bag_open(gray, img=None) -> bool:
@@ -311,7 +323,8 @@ def _bag_open(gray, img=None) -> bool:
 def _use_one_quantity(name):
     """Owner 2026-12-12: switch the use quantity (10x / 100x) back to 1x
     before Use. Taps the quantity button only while a fresh frame shows it and
-    the Use text is not the plain "Use"; at most _QTY_MAX_TAPS taps. Returns
+    the Use text is not the plain "Use" (1x -> 10x -> 100x -> 1x: at most 2
+    taps from any mode); re-read on a fresh frame after each tap. Returns
     the fresh (img, gray) when Use reads one item, else None (no Use)."""
     img, gray = _fresh()
     for i in range(_QTY_MAX_TAPS + 1):
@@ -413,7 +426,7 @@ def _use_one(key, info, bag):
         return False
     img, gray = ready
     use = _find(gray, _USE_TPL, _USE_ROI, _USE_ONE_THR)
-    if not use["found"]:
+    if not use["found"] or not _use_reads_one(gray):
         _log(f"[ITEMS] {name}: Use button not found -> skipped")
         return False
     _tap(use["cx"], use["cy"], f"Use {name}")

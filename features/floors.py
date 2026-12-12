@@ -978,6 +978,97 @@ def drones_wanted(floor, exact):
     return "paused" if floor < below else "running"
 
 
+_drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
+
+
+def drones_paused():
+    """True when the right drone toggle was last seen paused (set by the
+    auto-fire step's DRONE_PAUSE_BELOW_FLOOR rule, cleared when the leave-mine
+    hook switches it back on). For the transmute hold worker (3f9bee80)."""
+    return bool(_drones_paused)
+
+
+def _note_drones(img):
+    global _drones_paused
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        look = drone_pause.right_state(img)
+    except Exception:
+        return
+    if look in ("paused", "running"):
+        _drones_paused = look == "paused"
+
+
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+    """Owner 2026-12-12: "We must turn on drones when any workflow needs to
+    move away from the mine screen. Otherwise it does nothing but waste
+    transmute while away." Runs before a tap that leaves the mine
+    (core.tapper leave hook) while the drones were paused by
+    DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
+    needed, switches the right toggle to running (verified), and closes the
+    panel again if it opened it. Never while the owner's pause is on.
+    drones_wanted takes over again on the next auto-fire check on the mine."""
+    global _drones_paused
+    if not _drones_paused or getattr(state, "automation_paused", False):
+        return False
+    log = log or bot_log
+    if screen is None:
+        from core.screen_cache import get_screen
+        screen = lambda: get_screen("drones_scr", max_age=0.0, force=True, color=True)[0]  # noqa: E731
+    if tap is None:
+        from core import tapper
+        tap = lambda x, y: tapper.tap(x, y, name="drones on (leaving the mine)")  # noqa: E731
+    from features import drone_pause
+    img = screen()
+    if img is None:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return False                     # already away (or unknown): no blind taps
+    opened = False
+    if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        if not closed["found"]:
+            return False
+        tap(closed["cx"], closed["cy"])
+        sleep(1.0)
+        img = screen()
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+            log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
+            return False
+        opened = True
+    look = drone_pause.right_state(img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "right", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        _drones_paused = False
+        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if opened:
+        img = screen()
+        if img is not None:
+            button = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
+            if button["found"]:
+                tap(button["cx"], button["cy"])
+                sleep(0.5)
+    return ok
+
+
+def _leave_mine_hook(_x, _y):
+    resume_drones_for_leaving()
+
+
+try:
+    from core import tapper as _tapper
+    _tapper.set_leave_mine_hook(_leave_mine_hook)
+except Exception:
+    pass
+
+
 def deep_hold_floor():
     """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
     of W2 ... the resources for the 20 levels of triple contract upgrade. That
@@ -1312,6 +1403,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want["right"] = drones
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
+        _note_drones(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)

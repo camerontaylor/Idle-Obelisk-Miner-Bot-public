@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Drones back on before leaving the mine; item quantity check on real frames
+
+- Owner (via the coordinator): "We must turn on drones when any workflow needs
+  to move away from the mine screen. Otherwise it does nothing but waste
+  transmute while away." (The Transmuter's damage is off by a game setting.)
+  One hook at the common point: `core.tapper.tap` runs a leave hook before a
+  tap in LEAVE_MINE_BOXES (bottom bar: pins, main menu, Store; the item bag
+  button; the Event button). `floors.resume_drones_for_leaving`: only while
+  the drones were paused by DRONE_PAUSE_BELOW_FLOOR (`_drones_paused`, read
+  from the right toggle after each auto-fire check) and never during the
+  owner's pause; on a fresh mine frame it opens the bomb panel if needed,
+  switches the right toggle to running (verified), closes the panel again if
+  it opened it. Back on the mine the auto-fire check pauses them again on
+  floors below the setting. `floors.drones_paused()` exposes the state.
+- Items (coordinator's frames tests/data/items/bag_qty_{1x,10x,100x,
+  1x_after_cycle}.png): the quantity button cycles 1x -> 10x -> 100x -> 1x and
+  carries no state; the Use text is "Use", "Use/10x", "Use/100x". New
+  templates use_10x_tpl / use_100x_tpl (1.0 on their faces, <= 0.66
+  elsewhere); 1x = plain "Use" >= 0.95 and no 10x / 100x line; at most 2
+  quantity taps, re-read after each; no Use otherwise.
+- Tests: test_drone_pause DronesOnBeforeLeavingTest; test_items
+  UseQuantityTests on the four real frames; test_tapper, test_autoplay,
+  test_freebies, test_transmute_hold, test_overlay_guard.
+
 ### Items: Use only when the big Use button reads one item (1x)
 
 - Owner ~10:40: "Allow the flow that runs when the bomb recharge buff is

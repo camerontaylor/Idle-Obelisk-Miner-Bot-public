@@ -608,3 +608,74 @@ class DronesBelowFloorTest(unittest.TestCase):
             dp.fix_toggles(lambda: "img", lambda x, y: taps.append((x, y)), lambda s: None,
                                     "img", lambda m: None, want={"chain": None, "right": "paused"})
         self.assertEqual(taps, [dp.TOGGLES["right"]["button"]])
+
+
+class DronesOnBeforeLeavingTest(unittest.TestCase):
+    """Owner 2026-12-12: drones back on before any tap that leaves the mine
+    (core.tapper leave hook), never while the owner's pause is on."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        self.saved = floors._drones_paused
+
+    def tearDown(self):
+        self.floors._drones_paused = self.saved
+
+    def test_leave_boxes(self):
+        from core import tapper
+        for xy in ((450, 1508), (100, 1511), (765, 1512), (816, 1407), (843, 1027)):
+            self.assertTrue(tapper.leaves_mine(*xy), xy)
+        for xy in ((816, 1302), (681, 1073), (430, 810), (658, 1413), (843, 660)):
+            self.assertFalse(tapper.leaves_mine(*xy), xy)
+        self.assertIs(tapper._leave_hook, self.floors._leave_mine_hook)
+
+    def run_resume(self, panel_open=True, look="paused", paused_owner=False, on_mine=True):
+        import config.app_state as state
+        f = self.floors
+        f._drones_paused = True
+        img = np.zeros((1600, 900, 3), np.uint8)
+        taps = []
+        panel = {"open": panel_open}
+
+        def found(gray, tpl, roi, thr):
+            if tpl == f.EXP_BOMB:
+                return {"found": panel["open"]}
+            return {"found": True, "cx": 816, "cy": 1302}
+
+        def tap(x, y):
+            taps.append((x, y))
+            panel["open"] = not panel["open"] if (x, y) == (816, 1302) else panel["open"]
+        with mock.patch.object(f, "on_mine", return_value=on_mine), \
+                mock.patch.object(f, "_found", side_effect=found), \
+                mock.patch.object(dp, "right_state", return_value=look), \
+                mock.patch.object(dp, "fix_toggle", side_effect=lambda *a, **k: taps.append("toggle") or True), \
+                mock.patch.object(state, "automation_paused", paused_owner, create=True):
+            ok = f.resume_drones_for_leaving(lambda m: None, lambda: img, tap, lambda s: None)
+        return ok, taps
+
+    def test_panel_open_toggle_only(self):
+        ok, taps = self.run_resume()
+        self.assertTrue(ok)
+        self.assertEqual(taps, ["toggle"])
+        self.assertFalse(self.floors._drones_paused)
+
+    def test_panel_closed_opens_toggles_and_closes(self):
+        ok, taps = self.run_resume(panel_open=False)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [(816, 1302), "toggle", (816, 1302)])
+
+    def test_no_taps_when_paused_by_owner_or_off_the_mine_or_not_paused(self):
+        self.assertEqual(self.run_resume(paused_owner=True), (False, []))
+        self.assertEqual(self.run_resume(on_mine=False), (False, []))
+        self.floors._drones_paused = False
+        self.assertFalse(self.floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
+
+    def test_tap_runs_the_hook_once(self):
+        from core import tapper
+        calls = []
+        with mock.patch.object(tapper, "_leave_hook", lambda x, y: calls.append((x, y)) or tapper.tap(816, 1302)), \
+                mock.patch.object(tapper, "send_input"), mock.patch.object(tapper.stuck_guard, "note_tap"):
+            tapper.tap(450, 1508)
+            tapper.tap(430, 810)
+        self.assertEqual(calls, [(450, 1508)])

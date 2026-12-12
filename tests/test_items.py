@@ -146,6 +146,24 @@ class UseQuantityTests(ItemsBase):
         self.assertTrue(self.m._use_reads_one(frame("bag_three_rows_chaos_totem.png")[1]))
         self.assertFalse(self.m._bag_open(*reversed(frame("mine_bag_closed_jungle.png"))))
 
+    def test_real_quantity_faces(self):
+        """Coordinator's frames: 1x, 10x, 100x and 1x after a full cycle."""
+        for name, one in (("bag_qty_1x.png", True), ("bag_qty_10x.png", False),
+                          ("bag_qty_100x.png", False), ("bag_qty_1x_after_cycle.png", True)):
+            img, gray = frame(name)
+            self.assertEqual(self.m._use_reads_one(gray), one, name)
+            self.assertTrue(self.m._bag_open(gray, img), name)
+
+    def test_from_10x_two_taps_reach_1x(self):
+        self.play("bag_qty_10x.png", "bag_qty_100x.png", "bag_qty_1x_after_cycle.png")
+        self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON] * 2)
+
+    def test_from_100x_one_tap(self):
+        self.play("bag_qty_100x.png", "bag_qty_1x.png")
+        self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON])
+
     def test_one_tap_back_to_1x(self):
         self.play("bag_use_not_1x_synthetic.png", "bag_three_rows_chaos_totem.png")
         self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
