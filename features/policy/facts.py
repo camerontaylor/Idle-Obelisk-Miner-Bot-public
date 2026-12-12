@@ -24,7 +24,10 @@ The facts:
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
   today's flags (phase 4 replaces this with the Activity objects).
-- `order`, `park`, `exp`: the strategy's bomb data.
+- `order`, `park`, `exp`: the strategy's bomb data. `order` is what the
+  value rows read: for a run that does not prestige it is the strategy's
+  order with the DEEP_RESOURCE_BOMBS rank and the Exp entries dropped below
+  EXP_MIN_FLOOR (`value_order`, live `5bd9c50`).
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 
 `activity` derives the design's nine activities from today's flags: the
