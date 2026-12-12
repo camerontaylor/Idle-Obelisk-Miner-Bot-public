@@ -412,8 +412,11 @@ SETTINGS = (
             hint='inverted: when the hand bomb is pressed. mark (default): as soon as the press frame shows the '
                  'rock set Transmuter-marked (features/transmute_marks.py), or once TRANSMUTE_HOLD_HAND_EVERY_MS '
                  'has passed since the last press without a mark (fallback); interval: one press every '
-                 'TRANSMUTE_HOLD_HAND_EVERY_MS, marked or not',
-            choices=("mark", "interval")),
+                 'TRANSMUTE_HOLD_HAND_EVERY_MS, marked or not; phase: timed from the auto-fire timer bar so the '
+                 'hand bomb lands TRANSMUTE_HOLD_PHASE_OFFSET_MS after the Transmuter, on every auto tick whose '
+                 'rock set is back (features/hold_phase.py; an unreadable bar falls back to '
+                 'TRANSMUTE_HOLD_HAND_EVERY_MS)',
+            choices=("mark", "interval", "phase")),
     Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "floors", 1200, "int",
             hint='inverted: with TRANSMUTE_HOLD_HAND_TIMING mark, the fallback timeout (press without a mark '
                  'once this long has passed since the last press); with interval, the fixed gap between two '
@@ -422,6 +425,18 @@ SETTINGS = (
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "floors", 100, "int",
             hint='inverted: length of one hand press on Fire (a normal UI tap fires one charge)',
             unit="ms", min=50, max=3000),
+    # Owner 2026-12-12 (docs/INVERTED_HOLD.md 12): the hand press phase-locked to
+    # the auto-fire timer bar. Measured window on floor 2: the hand bomb must land
+    # after the Transmuter and within ~0.13 s of it for one clear per auto tick.
+    Setting("TRANSMUTE_HOLD_PHASE_OFFSET_MS", "floors", 60, "int",
+            hint='inverted, timing phase: when the hand bomb should land after the auto-fire Transmuter '
+                 '(floor 2: 0-130 ms gives one clear per auto tick; later loses rate, earlier clears unmarked '
+                 'sets)',
+            unit="ms", min=0, max=1500),
+    Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "floors", 300, "int",
+            hint='inverted, timing phase: starting estimate of the time from the tap call to the hand bomb '
+                 'landing (screenshot age included); on Stone floors each seen clear corrects it',
+            unit="ms", min=0, max=2000),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "floors", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -495,6 +510,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
+    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })
 

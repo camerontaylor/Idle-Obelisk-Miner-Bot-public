@@ -12,6 +12,47 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Inverted hold: phase timing from the auto-fire timer bar (off by default)
+
+Branch `feat/hold-phase-calibration` (on `feat/inverted-hold` f1464f3), not
+deployed, not enabled: `TRANSMUTE_HOLD_HAND_TIMING` keeps its default
+`mark`. Design and model: [INVERTED_HOLD.md](INVERTED_HOLD.md) section 12;
+measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
+
+- Problem (owner 2026-12-12): pressing on the mark is too slow (0.87
+  clears/s), fixed gaps drift through the window (a 0.6 s pulse left 105 of
+  109 frames unmarked). The timer bar on the auto-fire button shows the auto
+  cycle's phase.
+- Measured from the 2026-12-12 floor 2 recordings (v1 Plenty, v2 Transmuter
+  on auto): bar ROI (92,1042,148,1048), linear fill (0.514 s x fill +
+  0.019 s), the auto bomb lands on the bar-reset frame, period 0.582 s (sd
+  0.018), refill 0.450 s after a clear. One frame predicts the next landing
+  to 18 ms (p95).
+- New `features/hold_phase.py`: `read_fill`, `phase_of`, `field_state`,
+  `PhaseClock` (anchor, online period, `plan` with the refill gate, latency
+  resync from a seen clear). New `tools/phase_calibrate.py` (clip report;
+  `presses` mode for the v3 clip's latency and screenshot age).
+- `TRANSMUTE_HOLD_HAND_TIMING` gains `phase`; new live settings
+  `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (60, 0-1500) and
+  `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (300, 0-2000) in the registry `floors`
+  section and `LIVE_KEYS` (dashboard form from the registry). No migration:
+  the new choice and keys have defaults that change nothing.
+- Worker: the phase press runs after every existing gate on its own fresh
+  frame, recaptures when the tap is more than one step away, re-checks
+  `busy()` after its short sleep, and keeps the restore, acquire-hook,
+  owner-pause and rainbow rules unchanged. Prestige code is not touched.
+- Verified: `tests/test_hold_phase.py` (bar reader on 6 bar fixtures and 2
+  field fixtures from the clips, phase math, refill gate, period and
+  latency resync), `tests.test_transmute_hold.PhaseTimingTest` (timing,
+  recapture, gates, lock and owner pause during the wait, fallback, resync,
+  zones, summary), registry and settings-API validation; full suite run.
+  Fixtures: `tests/data/hold_phase/` (130 KB, manifest names clip and
+  frame).
+- Not verified: the tap -> landing latency and the screenshot age (v3 clip
+  or a live test), hence whether the every-tick 0.133 s window is reachable;
+  no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
+  is a follow-up.
+
 ### Inverted transmute hold and per-floor hold bands (off by default)
 
 Branch `feat/inverted-hold` (from `arch/p3c-bomb-cutover`), not deployed,

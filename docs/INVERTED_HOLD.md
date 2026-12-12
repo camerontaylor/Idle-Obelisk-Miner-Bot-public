@@ -101,8 +101,10 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
-| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10) |
+| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval, phase | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
+| `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 300 | phase timing: starting estimate of tap call -> landing (section 12) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -527,3 +529,85 @@ What the code does, with the places it lives:
 - **Replay**: `tools/strategy_replay.py` skips records whose bands name a
   trial mode; the journal settings carry `TRANSMUTE_HOLD_BANDS`.
 
+## 12. Phase timing from the auto-fire timer bar (feat/hold-phase-calibration, 2026-12-12)
+
+Owner 2026-12-12: timing the hand bomb by hand worked at the auto period
+(slightly slower); reacting to a detected mark is too slow, but a detection
+can calibrate the next press; the auto-fire button's timer bar shows where
+the auto cycle is. Built as `TRANSMUTE_HOLD_HAND_TIMING=phase` (default
+stays `mark`), module `features/hold_phase.py`, measurements in
+DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
+
+**Measured (floor 2, screen recordings v1 / v2):** the bar
+(`BAR_ROI` (92,1042,148,1048)) fills linearly, 0.514 s x fill + 0.019 s
+after the reset, holds full ~0.053 s, resets; the auto bomb lands on the
+reset frame (within one frame); period 0.582 s (sd 0.018 per tick); the field
+refills 0.450 s after a clear. So for one clear per auto tick the hand bomb
+must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
+
+**The model.** Each fresh frame gives the time since the last auto landing
+from the fill (`phase_of`, in periods, so a game-speed change scales it);
+`PhaseClock` keeps that landing as its anchor and refines the period from
+landings a whole number of ticks apart (outliers and full-bar frames, which
+are only known to +-27 ms, do not move it). `plan(now, offset, set_ready)`
+picks the first auto landing T that the tap can still reach (tap at
+T + offset - latency >= now) and that comes no earlier than `set_ready`, the
+predicted refill after the last hand clear: the Transmuter must find the set
+there, or the hand bomb would clear an unmarked set. With the measured
+numbers and a 60 ms offset that is every tick (1.72 clears/s, twice press
+on mark's 0.87); with an offset past ~0.10 s it becomes every other tick.
+This is the owner's "same period, slightly slower" made explicit: the hand
+press keeps the auto period and sits a fixed small delay behind each auto
+landing, re-read from the bar every press instead of left to drift.
+
+**Presence resync (detection calibrates, never triggers).** After a phase
+press the worker keeps capturing at <= 0.15 s. A frame showing the set
+fresh (the press frame or a later one) and then the first frame showing it
+cleared (`field_state`: the dark share of the field, mining indication on)
+bracket the hand landing; `observe_clear` moves the latency estimate into
+that bracket (half the distance, aiming a quarter inside), and the refill
+of that clear sets `set_ready` for the next press. A cleared frame before
+any fresh one is the previous clear (at one press per tick the refill
+comes only 0.07 s before the auto landing) and is ignored. The latency is
+measured on the frame-timestamp clock, so a constant screenshot age cancels
+out. Only on the Stone zone (as the mark detector); elsewhere the latency
+stays at `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (the bar itself reads the same on
+every zone, so `effective_timing` is `phase` everywhere).
+
+**The worker** (`transmute_hold._phase_press`, after every existing gate of
+section 6 has passed on this step's own fresh frame: on the mine, no
+rainbow, hand bomb stocked, floor Auto off, the decision's slot on auto-fire,
+hand bomb selected, slow icon only, Chain confirmed paused, drone gate):
+
+- read the bar; unreadable -> press only on the `HAND_EVERY_MS` fallback
+  since the last press (counted as fallback);
+- plan the tap; if it is further off than one step (capture and reads, EWMA,
+  plus 0.1 s), return and recapture, so the press frame is at most about one
+  step old and the phase is re-read close to the tap;
+- otherwise sleep until the tap, re-check `busy()` (owner pause, action lock,
+  a waiting workflow, a rainbow) without a capture, and press on this frame
+  (a passive tap: dropped if any active input went out since). A busy
+  re-check drops the press (`phase_skipped`);
+- the restore-on-stop, acquire hook, owner-pause and rainbow rules of
+  section 6 are unchanged (the phase press is one more press kind).
+
+Tag `inverted:plenty@phase+60:pressing`; the 5-minute summary adds
+"N on phase, M clear(s) seen, K dropped; latency X ms, period Y ms".
+
+**Open (needs v3 or a live test):** the tap -> landing latency of
+`adb shell input swipe` (100 ms at Fire) and the screenshot age, i.e. the
+default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (300 ms is a guess). v3 records
+presses with `tap_start` and the decision frame; `tools/phase_calibrate.py
+presses CLIP.mp4 CLIP.json` gives tap -> landing per press and, from the
+saved frames' bar fill matched to the video, the screenshot age. Its jitter
+decides whether the 0.133 s every-tick window is reachable or the offset
+should move to every other tick (any offset 0-0.7 s works there). Also
+open: the refill gate assumes 0.450 s from the clear; a late landing (latency
+underestimated outside Stone) makes the next press clear an unmarked set.
+
+**Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
+the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
+(between the refill and the next Plenty), i.e. an offset of ~0.51 s. It does
+not fit the current `pulse` variant cleanly (a timed Transmuter tap with
+the hold-family gates and its own `TRANSMUTE_HOLD_TAP_EVERY_MS`), so it is
+a separate change: a `pulse` timing key and the offset per variant.
