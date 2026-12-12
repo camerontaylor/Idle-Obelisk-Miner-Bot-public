@@ -67,10 +67,10 @@ ADOPTED = ("long", "off")
 # The activity that claims the floor -> today's floor owner
 # (features.arbiter.legacy_owner's names). A yield clears the floor claim but
 # leaves the target's prestige hold alone (targets.yield_floor).
-CLAIM_LEGACY_OWNER = {"prestige": "prestige", "rainbow": "grainbow",
+CLAIM_LEGACY_OWNER = {"prestige": None, "rainbow": "grainbow",
                       "star_park": "star", "target_farm": "target",
                       "vein_spend": "star", "star_follow": "star",
-                      "delve": "contract", "hold": "star", "climb": "floor_auto"}
+                      "delve": "contract", "hold": "floor_auto", "climb": "floor_auto"}
 
 
 def read(paths, opened=None):
@@ -277,15 +277,18 @@ def replay_one(record, memory=None):
     paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value)
                   or (beliefs.get("smart_craft_trip") and beliefs["smart_craft_trip"].value))
     owner_agree = None
-    if legacy_owner is not None and not paused:
-        activity_name = (claim or {}).get("activity")
-        owner_agree = CLAIM_LEGACY_OWNER.get(activity_name) == legacy_owner
+    activity_name = (claim or {}).get("activity")
+    mapped_owner = CLAIM_LEGACY_OWNER.get(activity_name)
+    if legacy_owner is not None and not paused and mapped_owner is not None:
+        # A prestige claim has no floor-manager owner (`None`): it is not
+        # comparable, not a disagreement (review follow-up 1 M1).
+        owner_agree = mapped_owner == legacy_owner
     recompute_agree = (recomputed == recorded_claim) if recorded_claim is not None else None
     return {"table": table, "why": why, "actuated": actuated, "arbiter": arbiter,
             "agree_actuated": table == actuated, "agree_arbiter": table == arbiter,
             "claim": claim, "claim_error": locals().get("claim_error"),
             "recorded_claim": recorded_claim,
-            "claim_owner": CLAIM_LEGACY_OWNER.get((claim or {}).get("activity")),
+            "claim_owner": mapped_owner,
             "legacy_owner": legacy_owner, "owner_agree": owner_agree,
             "recompute_agree": recompute_agree}
 

@@ -170,6 +170,13 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(
             out["claim_groups"]["claim climb (floor free) != legacy target"]["count"], 1)
 
+    def test_the_claim_owner_map_only_names_what_legacy_can_emit(self):
+        # Review follow-up 1 (M1): prestige has no floor-manager owner, hold
+        # is the floor Auto guard's answer, not star.
+        self.assertIsNone(strategy_replay.CLAIM_LEGACY_OWNER["prestige"])
+        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["hold"], "floor_auto")
+        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["climb"], "floor_auto")
+
     def test_a_claim_evaluation_error_is_reported_without_stopping(self):
         from unittest import mock
         from features.policy import activities
