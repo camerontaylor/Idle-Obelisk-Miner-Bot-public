@@ -164,7 +164,8 @@ actuation is the table's. Deleting it is an open item of the plan.
   OK, `node --test tests/*.cjs` 74 pass. Nothing in the real game: the slot
   check and the fresh-frame rule are unverified on the device. The
   star-stream marker test moved to `tests/test_star_stream.py`, where the
-  module lives.
+  module lives (`2335944`; `test_transmute_hold` 46 and `test_star_stream`
+  34 OK after it).
 
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
