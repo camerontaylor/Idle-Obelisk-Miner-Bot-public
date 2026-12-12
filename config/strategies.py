@@ -371,7 +371,9 @@ PRESETS = {
             "buy.contracts_on": False,
             "buy.exp_gain_rush": False,
             # Owner 2026-12-12: Veinmorpher first, then the resource bombs.
-            # No Exp row; guard 7 blocks the Exp-buff row below floor 60.
+            # No Exp row. The 3x-buff row is not a preset choice; EXP_MIN_FLOOR
+            # (live post-filter, guard 7 in the policy table) blocks it below
+            # floor 60, which covers every Stone floor.
             "bombs.order": (("veinmorph", None), ("resource", "excess"),
                             ("resource", "available")),
             "bombs.park": (),
