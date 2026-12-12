@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Inverted hold: a resume transition re-pauses the drones in the worker itself
+
+- Owner 2026-12-13: "If possible it should immediately handle the pause once the interrupting
+  activity is resumed. It is a distinct transitionary mechanism." Replaces eedf3a9's queued
+  floor check.
+- Change: `floors._release_hook` (lock released, inverted floor, drones left on by the leave-mine
+  resume) calls `transmute_hold.wake_resume()`, which ends the worker's wait. The worker's next
+  step passes its frame gates, and where the drone table wants the drones paused and they are not,
+  `_repause` takes the action lock without waiting (own take, no acquire hook), pauses the right
+  drone toggle on that frame (verified by `drone_pause.fix_toggle`), notes it and presses at once
+  ("drones paused again after the interruption (resume transition)"). Retries every 2 s while the
+  lock is busy or the toggle is not confirmed. Other floors: unchanged.
+- Checks: test_transmute_hold (ReleaseRepauseTest, 4 tests), test_inverted_hold, test_floor_auto,
+  test_drone_pause.
+
 ### Inverted hold: the drones are paused again as soon as the action lock is released
 
 - Problem: trial a2 (floor 2, 09:18-09:28) lost about half its pressing time. Every lock taker
