@@ -299,6 +299,54 @@ class DelveAndHoldTest(unittest.TestCase):
         self.assertIsNone(called("hold", b))
 
 
+class ContractHoldPrecedenceTest(unittest.TestCase):
+    """Owner 2026-12-12 (C1): a 45 s contract hold runs out before a waiting
+    higher claim; it cannot start a new hold while one waits."""
+
+    def _active(self, strategy=None, **kw):
+        b = make(floor=62, strategy=strategy or deep(floor_mode="contracts"), **kw)
+        b["floor_hold_until"] = belief(NOW + 20)
+        b["delve_live"] = belief(True)
+        return b
+
+    def test_an_active_hold_finishes_before_an_armed_target(self):
+        b = self._active()
+        b["target_hold"] = belief("Jungle")
+        b["target_floor"] = belief(62)
+        c = claim(b)
+        self.assertEqual(c.activity, "delve")
+        self.assertEqual(c.expires, NOW + 20)
+        # The target stays armed while it waits.
+        self.assertEqual(b["target_hold"].value, "Jungle")
+
+    def test_after_the_hold_the_target_wins_and_no_new_delve_starts(self):
+        b = self._active()
+        b["target_hold"] = belief("Jungle")
+        b["target_floor"] = belief(62)
+        later = NOW + 21
+        self.assertEqual(claim(b, now=later).activity, "target_farm")
+        self.assertIsNone(called("delve", b, now=later))
+
+    def test_without_a_waiting_claim_delve_starts_the_next_hold(self):
+        b = self._active()
+        later = NOW + 21
+        c = called("delve", b, now=later)
+        self.assertEqual((c.activity, c.expires), ("delve", later + 45.0))
+
+    def test_a_star_park_also_waits_for_the_active_hold(self):
+        b = self._active(star_floors=(20, 24, 30))
+        b["star_buff"] = belief(True)
+        self.assertEqual(claim(b).activity, "delve")
+        self.assertEqual(claim(b, now=NOW + 21).activity, "star_park")
+
+    def test_an_excess_veinmorpher_also_waits_for_the_active_hold(self):
+        b = self._active(star_floors=(55, 59), veinmorph=1200,
+                         strategy=deep(floor_mode="contracts"),
+                         cfg={"vein_excess": True})
+        self.assertEqual(claim(b).activity, "delve")
+        self.assertEqual(claim(b, now=NOW + 21).activity, "vein_spend")
+
+
 class OrderAndPurityTest(unittest.TestCase):
     def test_a_star_buff_drops_the_target_claim_even_without_a_star_floor(self):
         b = make(floor=18)
