@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Star park: hold only while the read floor is the parked floor (4a mirror)
+
+- Live 01995ed (owner, 2026-12-12 20:21): after a test session moved the
+  miner to floor 2 while the follower still remembered 46, both shortcuts
+  trusted the remembered floor. `floors._off_park()` now blocks them when the
+  exact `detect_floor.known_floor()` differs; a guessed or unknown floor
+  changes nothing.
+- Phase 4a mirrors the rule in `activities._on_park()`: `star_park` and
+  `star_follow` count as parked only while the exact read floor equals
+  `parked_floor`. A mismatch claims the parked/target floor again (a move); a
+  guessed floor still holds. The reverse shadow now recognises the two
+  follower hold strings (`following star floors`, `still the deepest star
+  floor`), so a disagreement is journaled instead of silence.
+- Tests: `test_policy_activities.OffParkTest` (park and follow move back,
+  guessed floor holds, no known star floor does not hold, parity with
+  `floors._off_park()`), `test_arbiter_cutover.StarReverseShadowTest`.
+
 ### Live settings: targeted mining on floor 61
 
 - Owner 2026-12-12 ~16:55: "set a mode for targetted mining for floor 61 in the bot." Owner chose **live setting only**: no code change; the deep hold floor is used and the target workflow is parked.

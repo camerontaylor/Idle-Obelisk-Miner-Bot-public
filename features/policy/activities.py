@@ -151,6 +151,17 @@ def _star_active(beliefs):
     return bool(_v(beliefs, "star_floor_active", False))
 
 
+def _on_park(beliefs):
+    """The read (exact) floor still matches the remembered star floor.
+
+    Live `floors._off_park()` (saturn 01995ed): an external move can leave
+    the miner elsewhere while the parked flag still names the star floor. A
+    guessed or unknown floor cannot disprove the park."""
+    parked = _parked_floor(beliefs)
+    here = _exact_floor(beliefs)
+    return not (parked is not None and here is not None and parked != here)
+
+
 def _delve_live(beliefs):
     return bool(_v(beliefs, "delve_live", False))
 
@@ -282,11 +293,11 @@ def star_park(beliefs, p):
         return None
     target = _pick_star(p, min_floor)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs):
+        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
             return Claim("star_park", HOLD, None,
                          f"star buff: parked on floor {_parked_floor(beliefs)}")
         return None
-    if _star_active(beliefs) and _parked_floor(beliefs) == target:
+    if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
         return Claim("star_park", HOLD, None, f"star buff: on star floor {target}")
     return Claim("star_park", target, None,
                  f"star buff: the deepest star floor in the zone is {target}")
@@ -359,11 +370,11 @@ def star_follow(beliefs, p):
             return None
     target = _pick_star(p, 1)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs):
+        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
             return Claim("star_follow", HOLD, None,
                          f"following stars: parked on floor {_parked_floor(beliefs)}")
         return None
-    if _star_active(beliefs) and _parked_floor(beliefs) == target:
+    if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
         return Claim("star_follow", HOLD, None, f"following stars: on star floor {target}")
     return Claim("star_follow", target, None,
                  f"following the deepest star floor {target}")

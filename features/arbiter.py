@@ -476,7 +476,10 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     return diffs, notes
 
 
-STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)")
+STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)",
+             # The follower's two parked shortcuts (floors._off_park guards
+             # them now): the reverse shadow must see a hold, not silence.
+             "following star floors", "still the deepest star floor")
 
 
 def compare_star(decision, result):
