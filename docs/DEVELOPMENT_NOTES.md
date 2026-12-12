@@ -1599,14 +1599,12 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     when no spend floor is known, so a contract hold cannot start.
     `facts._claims` prefers the live latch (`cfg["vein_excess"]`) over
     `levels["veinmorph"]`, so the shadow activity list agrees below the count.
-    Live difference (saturn `305fa2a`, for a routed fix): `floors.active_priority`
-    checks `_vein_excess` only in `veinmorph`/`delve_stars`; in `contracts`
-    mode it returns `"contracts"` first, so `contracts_delve`'s
-    `delve_active` (`active_priority() == "contracts"`) lets a contract hold
-    start while the Veinmorpher is in excess. `veinmorph` and `delve_stars`
-    return `"stars"` first, so they are already blocked. `progression`,
-    `stars`, `leveling`, `pets` and `happybot` do not return `"contracts"`,
-    so they cannot start a hold.
+    Live agreement: the automator's `5772cee` makes `floors.active_priority`
+    check the shared excess latch in `contracts` mode too. Before it,
+    `contracts` returned `"contracts"` first and `contracts_delve`'s
+    `delve_active` could start a contract hold while the Veinmorpher was in
+    excess; `veinmorph` and `delve_stars` already returned `"stars"` first,
+    and the other modes never return `"contracts"`. No difference remains.
   - Claim memory (`config.app_state.policy_claims`) is shadow state, updated
     by `activities.remember()` once per shadow tick; it keeps only claims
     with an expiry (the 45 s contract hold). No live path reads it, and

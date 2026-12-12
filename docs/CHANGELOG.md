@@ -27,12 +27,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   shadow activity list also holds below the excess count. New tests: every
   preset with both activities, the latch below the excess count
   (`vein_excess=True` while the count is 1000), and no known spend floor.
-- Live difference (saturn `305fa2a`, report only; no live change here):
-  `floors.active_priority` checks the excess latch only in `veinmorph` and
-  `delve_stars`. In `contracts` mode it returns `"contracts"` first, so
-  `contracts_delve`'s `delve_active` lets a contract hold start while the
-  Veinmorpher is in excess. `veinmorph` and `delve_stars` already return
-  `"stars"` first. This is a phase 4a shadow difference for the automator.
+- Live fix (automator `5772cee`): `floors.active_priority` now checks the
+  shared excess latch in `contracts` mode too, so the live path and the claim
+  table agree. Before that commit `contracts` returned `"contracts"` first
+  and could start a contract hold while the Veinmorpher was in excess; that
+  was the only live difference, and it is gone.
 - No behaviour change (shadow only). Tests: `test_policy_activities` 31, `test_policy_facts` 22 OK.
 
 ### Phase 4a: activity claims in shadow
