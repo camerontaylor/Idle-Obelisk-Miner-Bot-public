@@ -17,6 +17,9 @@ replaces) and puts the other suit back afterwards.
 
 Callers hold the action lock (this navigates).
 """
+import os
+import time
+
 import numpy as np
 
 import config.app_state as state
@@ -345,7 +348,9 @@ def chain_off(screen, tap, sleep, log):
 # Owner 2026-12-12 ~20:05 (interim, before the redesign's phase 4d; pairs as
 # PR #9 head 5144693): Plenty in use -> Chain Bomber + Midas, Veinmorpher in
 # use -> Void + Starburst, anything else -> leave the suits as they are.
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "starburst")}
+# Owner 2026-12-12 ~22:15: while star chasing (the Veinmorpher pair) Elixir
+# replaces Starburst; Void stays.
+PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "elixir")}
 PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
 PAIR_INTERVAL_S = 120.0      # after every attempt
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
@@ -366,10 +371,47 @@ def reset_pairs():
     _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0, queued_at=0.0)
 
 
-def _fresh_grid(screen):
+SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
+FAIL_DIR = os.path.join("temp", "suits_fail")
+FAIL_KEEP = 8
+_last_img = [None]    # the frame behind the last _fresh_grid read
+
+
+def _save_fail(img, problem):
+    """Keep the last FAIL_KEEP frames whose grid stayed inconsistent."""
+    try:
+        if img is None or os.environ.get("OBELISK_NO_DEVICE"):
+            return              # tests: no frames written
+        import cv2
+        os.makedirs(FAIL_DIR, exist_ok=True)
+        tag = "".join(ch if ch.isalnum() else "_" for ch in problem)[:40]
+        cv2.imwrite(os.path.join(FAIL_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}_{tag}.png"), img)
+        old = sorted(os.listdir(FAIL_DIR))
+        for f in old[:-FAIL_KEEP]:
+            os.remove(os.path.join(FAIL_DIR, f))
+    except Exception:
+        pass
+
+
+def _fresh_grid(screen, sleep=None, settle_s=SETTLE_S):
+    """A fresh frame's grid and its problem. With `sleep`, frames are re-read
+    every 0.3 s for up to `settle_s` until the grid reads consistently (live
+    2026-12-12/13: "Suits grid not read" and "slots full but not capped" on
+    the frame right after a tap, gone a moment later)."""
     img = screen()
     grid = read_grid(img)
-    return grid, grid_problem(grid)
+    problem = grid_problem(grid)
+    waited = 0.0
+    while problem and sleep is not None and waited < settle_s:
+        sleep(0.3)
+        waited += 0.3
+        img = screen()
+        grid = read_grid(img)
+        problem = grid_problem(grid)
+    _last_img[0] = img
+    if problem:
+        _save_fail(img, problem)
+    return grid, problem
 
 
 def _toggle(screen, tap, sleep, log, name, want_on):
@@ -377,13 +419,17 @@ def _toggle(screen, tap, sleep, log, name, want_on):
     consistently with `name` in the other state before the tap; then up to
     1.2 s of frames for the change (a second tap only after that)."""
     for attempt in range(2):
-        grid, problem = _fresh_grid(screen)
+        grid, problem = _fresh_grid(screen, sleep)
         if problem:
             log(f"[SUITS] no tap on {name}: {problem}")
             return False
         if grid[name]["equipped"] == want_on:
             return True
-        if grid[name]["locked"]:
+        if grid[name]["locked"] and grid[name]["equipped"]:
+            # A worn suit is owned: the padlock read is wrong (live 2026-12-13
+            # 02:17, Midas worn read as locked) - keep the frame, tap anyway.
+            _save_fail(_last_img[0], f"{name} worn but read locked")
+        elif grid[name]["locked"]:
             log(f"[SUITS] {name} is locked (not owned)")
             return False
         tap(*tile_at(name, grid["_pt"]))
@@ -401,7 +447,7 @@ def _apply_pair(want, screen, tap, sleep, log):
     if img is None:
         note = "Suits tab not reached"
     else:
-        grid, problem = _fresh_grid(screen)
+        grid, problem = _fresh_grid(screen, sleep)
         if problem:
             note = problem
         else:
@@ -432,7 +478,7 @@ def _apply_pair(want, screen, tap, sleep, log):
                     note += f" ({dropped} put back)"
                 break
             if ok:
-                grid, problem = _fresh_grid(screen)
+                grid, problem = _fresh_grid(screen, sleep)
                 if problem or not set(targets) <= grid_equipped(grid):
                     ok, note = False, f"final check: {problem or sorted(grid_equipped(grid))}"
     page = ui_nav.back_to_mine(screen, tap, sleep, log)

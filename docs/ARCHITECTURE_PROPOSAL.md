@@ -516,9 +516,15 @@ enough to read in full:
    bomb that is firing, not from memory.
 5. **Fixed toggles**: right drone toggle running, Cherry toggle paused.
 6. **Paused**: nothing actuates.
+7. **The Exp floor** (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
+   `EXP_MIN_FLOOR`. The pick becomes the Veinmorpher when its row qualifies,
+   else the resource bomb, else off. The prestige's forced bomb (row 1, an
+   input) is exempt. It runs last, so it also replaces an Exp that guard 1
+   kept, because the owner's rule says a guessed floor uses the guess.
 
 This restores the single exit the 2026-12-04 owner rule asked for
-(inv. 5.3).
+(inv. 5.3). Guard 7 is the one guard that substitutes a bomb: it only ever
+moves away from Exp, which is what the owner asked for.
 
 ---
 

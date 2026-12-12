@@ -23,6 +23,7 @@ from features import workflows
 from features.policy import strategy
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
+LIVE_2026_12_12 = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-12.json"
 
 
 class StoreTestCase(unittest.TestCase):
@@ -360,18 +361,20 @@ class PolicySwitchTest(StoreTestCase):
 
 
 class MigrationTest(StoreTestCase):
-    def migrate(self, saved_auto, priority="veinmorph"):
+    def migrate(self, saved_auto, priority="veinmorph", settings=None):
         """Run the one start-up migration; also the phase 1 answer for the same
-        configuration, computed inside the same settings."""
+        configuration, computed inside the same settings.
+
+        `settings` overrides the legacy values the live fixture carries (the
+        defaults below are the live values of 2026-12-11)."""
+        values = {"CONTRACT_PLAN": "deep", "BUY_ALL_PASSES": 0,
+                  "CRAFT_BUY_UPGRADES": True, "PETS_PRESTIGE_LEVEL": 163,
+                  "HAPPYBOT_PRESTIGE_LEVEL": 137,
+                  "PRESTIGE_TARGET_LEVEL": 0, "PRESTIGE_MAX_LEVEL": 0}
+        values.update(settings or {})
         with mock.patch.object(workflows, "saved_auto_raw", lambda: saved_auto), \
                 mock.patch.object(s, "FLOOR_PRIORITY", priority, create=True), \
-                mock.patch.object(s, "CONTRACT_PLAN", "deep", create=True), \
-                mock.patch.object(s, "BUY_ALL_PASSES", 0, create=True), \
-                mock.patch.object(s, "CRAFT_BUY_UPGRADES", True, create=True), \
-                mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 163, create=True), \
-                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
-                mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 0, create=True), \
-                mock.patch.object(s, "PRESTIGE_MAX_LEVEL", 0, create=True):
+                mock.patch.multiple(s, create=True, **values):
             expected = strategy.legacy_snapshot(strategy._switch_map(saved_auto))
             section = strategy.ensure_store()
         return section, expected
@@ -415,6 +418,47 @@ class MigrationTest(StoreTestCase):
         saved = self.saved()
         self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48})
         self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
+        self.assertEqual(strategy.current(), expected)
+
+    def test_the_live_2026_12_12_settings_survive_the_migration(self):
+        """The settings the live base gained on 2026-12-12 are plain settings in
+        phase 2: the migration keeps every one of them as written and reads only
+        the fields the strategy owns (the floor mode here).
+
+        Per the plan's "Where new things go", `DEEP_RESOURCE_BOMBS` becomes the
+        deep order in phase 3 (presets gain bombs.order) and `SUIT_SWITCH` with
+        the suit pairs a row in the suit table in phase 4. Until then neither the
+        store nor the record may claim them, so this pins that the strategy
+        section is the only addition and that the record equals the phase 1
+        answer for the same file (the dry run of the live saturn copies prints
+        the same section: active deep, floor_mode stars, prestige never)."""
+        data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
+        floors = dict(data["floors"])
+        self.write({"floors": dict(floors)})
+        section, expected = self.migrate(
+            data["workflows"], priority=floors["FLOOR_PRIORITY"],
+            settings={"PRESTIGE_TARGET_LEVEL": floors["PRESTIGE_TARGET_LEVEL"],
+                      "PRESTIGE_MAX_LEVEL": floors["PRESTIGE_MAX_LEVEL"],
+                      "PRESTIGE_TRANSMUTER": floors["PRESTIGE_TRANSMUTER"],
+                      "SELL_SURPLUS": floors["SELL_SURPLUS"],
+                      "EXP_GAIN_TARGET": floors["EXP_GAIN_TARGET"]})
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(strategy.current().floor_mode, "stars")
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        saved = self.saved()
+        # Byte-for-byte the same floor settings, the 2026-12-12 additions
+        # included: the migration writes only the strategy section.
+        self.assertEqual(saved["floors"], floors)
+        self.assertEqual(saved["strategy"]["overrides"]["deep"], {
+            "activities.delve": False, "buy.contracts_on": False,
+            "buy.prestige_transmuter": True, "floor_mode": "stars",
+            "prestige.at_level": 160, "prestige.latest_level": 185})
+        # None of the new settings is a strategy field yet: phase 3 (bombs) and
+        # phase 4 (suits) take them, so the store must not half-claim them.
+        fields = set(strategies.field_names())
+        self.assertFalse({"DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "EXP_MIN_FLOOR"} & fields)
+        self.assertFalse({key for key in fields if key.startswith("bombs.")})
+        # The record is exactly the phase 1 answer for the same configuration.
         self.assertEqual(strategy.current(), expected)
 
     def test_a_migrated_auto_prestige_becomes_the_armed_marker(self):
