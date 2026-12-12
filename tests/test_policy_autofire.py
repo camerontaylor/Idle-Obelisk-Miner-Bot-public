@@ -220,6 +220,41 @@ class RowTest(unittest.TestCase):
         b["parked_floor"] = belief(20)
         self.assertEqual(run(b, prestige())[0], "veinmorph")
 
+    def test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor(self):
+        """Owner 2026-12-06 / live f302dcb (STAR_PREFER_ZONE): inside the star
+        preference the Veinmorpher fires with buffered charges, also below its
+        excess, ahead of the value order's excess resource entries. The journal
+        2026-12-12c has 76 checks where the table lost this pick."""
+        run_ = lambda b: run(b, self.no_delve())            # no contract claim
+        # 1867 charges, floor 46 inside the preference, Plenty in excess
+        b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885,
+                 cfg={"star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100})
+        self.assertEqual(run_(b)[0], "veinmorph")
+        self.assertIn("Veinmorpher on auto-fire: floor 46, 1867 charges", run_(b)[1])
+        # 1618 charges at the star cap, Plenty in excess (journal 09:30:20)
+        b = make(floor=60, applied="plenty", veinmorph=1618, plenty=2762, transmuter=1704,
+                 cfg={"star_prefer": [[1, 8], [55, 60]], "star_max_floor": 60,
+                      "excess": 2000, "excess_range": 100})
+        self.assertEqual(run_(b)[0], "veinmorph")
+        # outside the preference the value order still takes the excess bomb
+        b = make(floor=57, applied="plenty", veinmorph=1867, plenty=2900, transmuter=2200,
+                 cfg={"star_prefer": [[1, 8], [19, 24]], "excess": 2000, "excess_range": 100})
+        self.assertEqual(run_(b)[0], "transmuter")
+        # above STAR_MAX_FLOOR and below VEINMORPH_MIN_FLOOR it does not fire
+        b = make(floor=64, applied="plenty", veinmorph=1867, plenty=2900,
+                 cfg={"star_prefer": [[1, 8], [55, 70]], "star_max_floor": 60,
+                      "excess": 2000, "excess_range": 100})
+        self.assertEqual(run_(b)[0], "plenty")
+        b = make(floor=5, applied="plenty", veinmorph=1867, plenty=2900,
+                 cfg={"star_prefer": [[1, 8]], "veinmorph_min_floor": 6,
+                      "excess": 2000, "excess_range": 100})
+        self.assertEqual(run_(b)[0], "plenty")
+
+    @staticmethod
+    def no_delve():
+        """The deep order without the contract claim, so the value rows decide."""
+        return ps.Strategy(bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(), exp=EXP_DEEP))
+
     def test_row_6_an_empty_park_order_continues_with_the_value_rows(self):
         b = make(floor=26, veinmorph=1200)
         b["star_floor_active"] = belief(True)

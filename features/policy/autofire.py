@@ -19,9 +19,15 @@ The three questions design 7.1 separates:
    5 contract floor        - the most valuable resource bomb in excess, else
                              the available one (an applied destructive bomb
                              keeps the floor)
-   6 star floor            - the strategy's `park` order; an entry that does
+   6 the Veinmorpher       - its own answer first: in excess on any floor,
+                             below excess inside the star tracking preference,
+                             up to STAR_MAX_FLOOR and from VEINMORPH_MIN_FLOOR
+                             (owner 2026-12-06, live f302dcb STAR_PREFER_ZONE);
+                             the contract row above it keeps the floor, and a
+                             prestige run whose Exp can fire keeps Exp
+   7 star floor            - the strategy's `park` order; an entry that does
                              not apply continues with the value rows
-   7+ value rows           - the strategy's `order`, first worth-firing entry
+   8+ value rows           - the strategy's `order`, first worth-firing entry
    last nothing applies    - off
 
 The value rows are strategy data (`bombs.order` / `bombs.park`); the rows,
@@ -31,7 +37,9 @@ only from its start floor, star parks use `park`), c (the contract row; an
 excess Veinmorpher pre-empts it through the `vein_spend` activity), g (the 3x
 buff in a never-prestige strategy), h (a deep-run star floor uses the deep
 order: excess first), i (owner 2026-12-12, 3b group C1: a contract floor
-switches to the most valuable resource bomb in excess, the legacy deep pick).
+switches to the most valuable resource bomb in excess, the legacy deep pick),
+f302dcb (row 6: the Veinmorpher's own answer, the live picker, ahead of the
+value rows).
 
 The adopted transmute hold (`TRANSMUTE_HOLD=long`, owner 2026-12-12) is an
 input applied after the rows: wherever a resource bomb is the pick and both
@@ -245,6 +253,33 @@ def _contract_row(f):
     return None, None
 
 
+def _star_vein_row(f):
+    """The Veinmorpher's own answer, before the value rows: owner 2026-12-06
+    (`bp.veinmorph`) and `f302dcb` (STAR_PREFER_ZONE) - in excess on any floor,
+    and below excess inside the star tracking preference, up to STAR_MAX_FLOOR
+    and from VEINMORPH_MIN_FLOOR, with buffered charges. `_vein_eligible` is
+    the live picker (`floors.vein_prefer` -> `bp.veinmorph`), so this row
+    cannot drift from it. Without it a below-excess Veinmorpher lost to the
+    value order's excess resource entries on every preferred star floor
+    (journal 2026-12-12c: 149 checks where the legacy chain kept the
+    Veinmorpher below its excess, 76 of them answered differently), which the
+    owner's rule never did. The contract row stays above it: an excess
+    Veinmorpher pre-empting a contract hold is the phase 4a activity order."""
+    if not _vein_eligible(f, None):
+        return None, None
+    if f.prestige and _exp_eligible(f, None):
+        # Owner 2026-12-10: on a prestige run whose Exp is first, an Exp that
+        # can fire takes the slot over the Veinmorpher (`bp.exp_over_vein`);
+        # the same exception the vein-spend row carries.
+        return None, None
+    count = f.count("veinmorph")
+    if f.level("veinmorph") == facts.EXCESS:
+        return "veinmorph", (f"Veinmorpher on auto-fire: the stock is in excess "
+                             f"({count} charges)")
+    return "veinmorph", (f"Veinmorpher on auto-fire: floor {f.floor}, {count} charges "
+                         f"(star preference {bp.prefer_text(f.cfg.get('star_prefer'))})")
+
+
 def _park_row(f):
     if f.activity not in ("star_park", "star_follow") or not f.park:
         return None, None
@@ -276,6 +311,9 @@ def _lower_rows(f):
         # the Veinmorpher once the gate is open and Exp has charges).
         return "veinmorph", (f"vein spend: the Veinmorpher is in excess "
                              f"({f.count('veinmorph')} charges)")
+    pick, reason = _star_vein_row(f)
+    if pick is not None:
+        return pick, reason
     pick, reason = _park_row(f)
     if pick is not None:
         return pick, reason

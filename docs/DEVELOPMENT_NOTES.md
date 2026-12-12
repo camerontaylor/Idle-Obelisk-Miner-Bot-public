@@ -1640,6 +1640,20 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   data: no prestige is induced). `tools/strategy_replay.py` reports
   `table == legacy` (`agree_legacy`/`legacy_records`) and
   `tools/arbiter_journal.py --ready` adds a "reverse shadow" item.
+- Phase 3c row 6, the Veinmorpher's own answer (coordinator follow-up
+  2026-12-12, journal `2026-12-12c`): the value order alone loses the
+  owner's below-excess Veinmorpher on preferred star floors - its
+  `veinmorph available` entry sits after the resource excess entries, so at
+  1618 charges on floor 60 with Plenty in excess the table took Plenty while
+  live took the Veinmorpher. `autofire._star_vein_row` now asks the live
+  picker (`_vein_eligible(f, None)` = `floors.vein_prefer` -> `bp.veinmorph`,
+  reading `cfg["star_prefer"]`, `star_max_floor`, `veinmorph_min_floor`)
+  after the contract row and before the park order and the value rows, and
+  stands aside on a prestige run whose Exp can fire (owner 2026-12-10). Do
+  not re-implement the preference in the table: `floors.vein_prefer` owns
+  the zone (`STAR_PREFER_ZONE`) and the happybot override, and the row only
+  consumes its answer. Pinned by
+  `test_policy_autofire.test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor`.
 - Phase 3c 3b group C1 decided (owner 2026-12-12): during a contract hold the
   table switches to the most valuable resource bomb in excess - the legacy
   deep pick - not the applied one. It is the table's rule

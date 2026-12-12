@@ -216,6 +216,42 @@ actuation is the table's. Deleting it is an open item of the plan.
   module lives (`2335944`; `test_transmute_hold` 46 and `test_star_stream`
   34 OK after it).
 
+### Phase 3c follow-up: the Veinmorpher's own row (row 6)
+
+Branch `arch/p3c-bomb-cutover`. Coordinator follow-up 2026-12-12 after the
+journal replay (docs/ARCH_PHASE3B_DIFFERENCES.md section 11): the table lost
+the owner's below-excess Veinmorpher on preferred star floors.
+
+- Owner 2026-12-06 (`bp.veinmorph`) and live `f302dcb` (`STAR_PREFER_ZONE`,
+  `VEINMORPH_MIN_FLOOR`): inside the star tracking preference, up to
+  `STAR_MAX_FLOOR` and from `VEINMORPH_MIN_FLOOR`, the Veinmorpher fires with
+  buffered charges - also below its excess count. The table's value order
+  (`veinmorph excess` first, `veinmorph available` after the resource excess
+  entries) only did that for an excess stock, so a star park at 1618 charges
+  with the Plenty in excess took the Plenty instead of the Veinmorpher.
+- New row 6 `autofire._star_vein_row`: the Veinmorpher's own answer, through
+  `_vein_eligible(f, None)` = the live picker (`floors.vein_prefer` ->
+  `bp.veinmorph`) on the same `cfg["star_prefer"]`, `star_max_floor` and
+  `veinmorph_min_floor`, after the contract row and before the park order and
+  the value rows. It stands aside on a prestige run whose Exp can fire (owner
+  2026-12-10, `bp.exp_over_vein`).
+- Test `test_policy_autofire.test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor`:
+  1867 charges at floor 46 inside the preference and 1618 at floor 60 both
+  give veinmorph with Plenty in excess; a floor outside the preference keeps
+  the value order's Transmuter; above `STAR_MAX_FLOOR` and below
+  `VEINMORPH_MIN_FLOOR` it does not fire.
+- Journal `2026-12-12c` replayed: of the 149 checks where the legacy chain
+  answers veinmorph below 1900 charges the table answered veinmorph on 73
+  before the row and 126 after; the 23 residuals are the 3x buff (9, owner g),
+  the contract row (8, owner i), the hold (4) and one paused check, and in all
+  of them the table matches the actuated bomb. Floor 57: the table now equals
+  the legacy chain on 58 of 71 ticks (36 before) and the pre-3c arbiter's
+  actuation on 49 (71 before) - the owner's rule, not a regression.
+- Verified: full Python suite 1550 tests OK; the affected modules one run each
+  (policy_autofire 64, arbiter_cutover 17, legacy_autofire 13, arbiter 15,
+  policy_facts 22, transmute_hold 47, strategy_replay 14, drone_pause 36).
+  Not verified in game.
+
 ### Phase 3c: the live EXP_MIN_FLOOR carried into the table as guard 7
 
 Branch `arch/p3c-bomb-cutover`, merge `2a197ee` of live `68ce27a` and the
