@@ -539,11 +539,12 @@ class HandPressFormTest(unittest.TestCase):
         self.assertNotIn("tap", calls[0][:3])
 
     def test_the_setting_rejects_a_press_that_would_be_a_plain_tap(self):
-        from config.user_overrides import normalize_user_settings
+        # A saved value below 50 ms is migrated on load (tests/test_tapper.py).
+        from config.validation import validate_settings
         for v in (0, 49):
             with self.subTest(v=v), self.assertRaises(ValueError):
-                normalize_user_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": v}})
-        self.assertEqual(normalize_user_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}}),
+                validate_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": v}})
+        self.assertEqual(validate_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}}),
                          {"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}})
 
 
