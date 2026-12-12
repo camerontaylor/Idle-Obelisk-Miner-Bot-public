@@ -25,8 +25,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   would still act on the stale belief: `star_follow` saw the remembered park
   as `_on_park()` (an unknown floor cannot disprove it), and a move claim
   could publish a hold or toggle floor Auto before the panel read.
-- Change: merge `fork/saturn-autoplay` at `1a8b564` into the PR branch
-  (`7fd4992`). `features/actuators/floor.py` `reconcile()` now returns
+- Change: merge `fork/saturn-autoplay` at `1a8b564` (`7fd4992`) and again at
+  `f959597` (`70b4cf2`, the inverted-hold phase calibration) into the PR
+  branch. `features/actuators/floor.py` `reconcile()` now returns
   "pause resume: floor not read yet, no floor action" when
   `state.floor_recheck_now` is set and the beliefs' floor is not exact. It
   makes no move, hold or Auto change until `floor_confirm` reads the panel and
@@ -45,9 +46,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   an excess Veinmorpher (`climb`, no star claim).
 - Verified: targeted `test_floor_actuator`, `test_star_parity`,
   `test_detect_floor`, `test_workflow_engine` and `test_arbiter_cutover`
-  (now 162 tests OK), and the full Python suite file by file under the 3 GB
-  cap (74 files, 1959 tests, 0 failures). Unverified: no game run; the
-  automator restart check is the live confirmation.
+  (162 tests OK), the merge suite with the live hold modules (334 tests OK),
+  and the full Python suite file by file under the 3 GB cap (76 files, 2040
+  tests, 0 failures). The docs merge also drops a stray committed
+  `||||||| 087890d` diff3 marker from the 2026-12-12 section. Unverified: no
+  game run; the automator restart check is the live confirmation.
 
 ### Phase 4c merged to live `8e8e904`; the 4c entry states the crit-floor Chain row
 
