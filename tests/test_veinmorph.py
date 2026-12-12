@@ -597,6 +597,34 @@ class DeepPickTest(unittest.TestCase):
                             "transmuter")
 
 
+class ExpMinFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
+
+    def test_exp_below_the_floor_takes_the_next_choice(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 59, 60, vein=True, early_ok=True)[0], "veinmorph")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True)[0], "early")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=False)[0], "off")
+
+    def test_no_change_at_or_above_the_floor_unknown_floor_or_no_limit(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_star_floor_exp_respects_the_floor(self):
+        from features import floors
+        with mock.patch.object(floors.state, "star_floor_active", True, create=True), \
+                mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 1, create=True), \
+                mock.patch.object(floors.s, "BOMB_EXCESS", 1000), \
+                mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+                self.assertFalse(floors.star_exp(27, 5000))
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+                self.assertTrue(floors.star_exp(27, 5000))
+
+
 class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
