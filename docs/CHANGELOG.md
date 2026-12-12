@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 4c merged to live `8e8e904`; the 4c entry states the crit-floor Chain row
+
+- Problem: the phase 4c entry here, and PR #6's body, said the seeded rows
+  reproduce the old answers. They do for the floor and the default questions,
+  but not for one row: Chain runs on every crit-requirement floor ahead of
+  `chain.run_floor` and `chain.default` (owner decision f,
+  `docs/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10). With the live
+  settings (`CHAIN_RUN_FLOOR` 55, `DRONE_PAUSE_BELOW_FLOOR` 62) live paused
+  Chain on the "Super crit+ only" floors 43-44 and 49-52 and the branch runs
+  it there; 55-58 and 61-64 already ran. The crit floors are a Game fact from
+  `ore_map.floor_mods`, not a setting.
+- Change: the 4c entry now names that one row as the intended live
+  difference and records that #6 went live as `8e8e904` (2026-12-13 ~04:19);
+  PR #6's body carries the same correction. The same commit drops six entry
+  blocks that the earlier union merges had duplicated inside the 2026-12-12
+  section (identical text, later copy removed) and restores the blank line
+  between two 2026-12-13 entries.
+- Also: live `8e8e904` merged into `arch/p4d-suit-protocol` (`97c1d01`,
+  changed no file: 4d already carried every path from live), and PR #9's copy
+  of `docs/DRONE_SUIT_PROTOCOL.md` synced to this branch's (`fdbe7b7`), so the
+  design doc and the branch that implements it hold the same text.
+- Verified: no code changed since the tested head (`git diff --stat 5665bd3
+  8977407 -- ':!docs' ':!*.md'` is empty); the focused suites ran again on
+  `8977407` (252 tests OK: policy chain/drones, drone suits, drone pause,
+  arbiter, arbiter cutover, strategy store, settings patch API, secret key)
+  with `OBELISK_NO_DEVICE=1` under `systemd-run -p MemoryMax=3G`. The full
+  suite was 1765 OK (1 skipped) and `node --test tests/*.cjs` 74/74 at
+  `5665bd3`.
+- Still unverified: the crit-floor Chain row has not been observed in game
+  under the new table; no suit has been swapped by the protocol (shadow).
+
 ### Windows CI: a secret key read denied with `Errno 13` and no `winerror` is retried
 
 - Problem: `tests/test_secret_key` failed on the Windows CI runners of PR #13
@@ -26,6 +57,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   same change is on `arch/p4c-chain-drones` (`00c6782`).
 - Verified: `tests.test_secret_key` 10 tests OK, full suite and Windows CI in
   the PR body. Proposed to live: a retry widening only.
+
 ### Phase 4d: the live base `eea501c` (bomb cutover, activities shadow) and `0a29c50`
 
 - Merge `6a899c0` of `arch/p4c-chain-drones` at `5e78dc5`, which carries
