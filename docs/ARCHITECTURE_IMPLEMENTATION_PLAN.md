@@ -705,7 +705,12 @@ and `econ.buy_all_spent` delegates. 5b is **INCOMPLETE**: the step still
 returns the live check's answer, `prestige_allowed()` still reads the
 strategy rule, and the coordinator has no journal comparison yet because
 the owner has not run a prestige strategy (never induce one). Case 17 is
-the `prestige_level` watcher path, case 18 the never-preset grid.
+the `prestige_level` watcher path, case 18 the never-preset grid. The
+shadow journals and logs on a change of answer (shadow result, `why_kind`,
+live result) plus one heartbeat record per 30 min, logs a disagreement on
+every check while it lasts, and never captures a screen for the hold rules
+(`capture=False`: a fresh star stream frame or an unknown hold), so the
+shadow cannot postpone a prestige on a fact it cannot see.
 
 **Tests.** `test_prestige_safety`, `test_prestige_hold`, `test_econ`,
 `test_smart_craft`, `test_lootbug`, `test_targets`, `test_workflow_engine`.
