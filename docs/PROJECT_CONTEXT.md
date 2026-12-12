@@ -1178,6 +1178,15 @@ journal as the legacy reverse-shadow value.
   including the several-range forms (`virtual+cloud`, `valley+stone`). The
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list.
+- **No star floor known, remembered park**: while the star activity is
+  latched (`star_floor_active`) and `parked_floor` is set but the last panel
+  look has no usable star floor, `star_park` holds when the exact read floor
+  already equals the park and otherwise moves back to it; `star_follow`
+  holds only on the exact park and otherwise releases to Auto. The
+  difference is intentional: a running buff is worth returning for, while a
+  follower with no known target must not keep Auto off for a stale park.
+  Both trust only an exact floor read; a guessed or unknown floor cannot
+  disprove the park (live `floors._off_park()`, saturn `01995ed`).
 - **Claim memory**: `config.app_state.policy_claims` keeps a claim that must
   outlive its trigger (the 45 s contract hold). `activities.remember()` is
   called once per shadow tick after the decision; it prunes expired entries

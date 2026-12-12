@@ -272,13 +272,20 @@ class OffParkTest(unittest.TestCase):
         c = called("star_follow", b)
         self.assertEqual((c.activity, c.floor), ("star_follow", activities.HOLD))
 
-    def test_off_park_without_a_known_star_floor_does_not_hold(self):
+    def test_without_a_known_star_floor_only_the_exact_park_holds(self):
+        # Off the remembered park: the buff returns to it (B3), while the
+        # follower releases to Auto (there is no target to keep Auto off for).
         b = self._parked(buff=True, star_floors=())
-        # Phase 4b's B3 fix: no HOLD with no star floor known; move to the
-        # remembered park (which the off-park read says is elsewhere).
         c = called("star_park", b)
         self.assertEqual((c.activity, c.floor), ("star_park", 46))
         self.assertIsNone(called("star_follow", self._parked(star_floors=())))
+        # On the exact read floor both hold it, with the same claim vocabulary.
+        self.assertEqual(called("star_park", self._parked(floor=46, buff=True,
+                                                          star_floors=())).floor,
+                         activities.HOLD)
+        self.assertEqual(called("star_follow", self._parked(floor=46,
+                                                            star_floors=())).floor,
+                         activities.HOLD)
 
     def test_the_rule_matches_the_live_off_park_guard(self):
         from features import floors

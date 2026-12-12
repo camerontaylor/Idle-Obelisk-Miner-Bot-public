@@ -161,6 +161,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   (settings salvage: one invalid saved key drops only itself) and `6899b13`
   (every press is at least a 100 ms swipe); the live merges and
   `test_config_safety`/`test_tapper` pass.
+- Review follow-up 3 (Sonnet PASS note, non-blocking): with no star floor
+  known but a remembered park, `star_park` and `star_follow` now both hold on
+  the exact park; off it the buff returns and the follower releases to Auto.
+  `PROJECT_CONTEXT.md` states the intentional difference, and
+  `test_policy_activities.OffParkTest` pins both cases.
 
 ### Live settings: targeted mining on floor 61
 
