@@ -216,6 +216,42 @@ actuation is the table's. Deleting it is an open item of the plan.
   module lives (`2335944`; `test_transmute_hold` 46 and `test_star_stream`
   34 OK after it).
 
+### Phase 3c: the live EXP_MIN_FLOOR carried into the table as guard 7
+
+Branch `arch/p3c-bomb-cutover`, merge `2a197ee` of live `68ce27a` and the
+rule itself in `100e1ca`.
+
+- Owner 2026-12-12 (live `68ce27a`): no Exp Bomb below `EXP_MIN_FLOOR` (60
+  live, `LIVE_KEY`, 0 = no limit). The table carries it as **guard 7** in
+  `features/policy/guards.py`: after every row that can pick Exp, an Exp pick
+  below the floor becomes the Veinmorpher when its row qualifies, else the
+  resource bomb ("early") when resource bombs are on, else off. The
+  prestige's forced bomb is exempt (row 1 is an input); it is skipped while
+  paused, where nothing actuates.
+- Precedence, decided: guard 7 runs after guards 1-6, so it wins over guard
+  1's "guessed floor keeps applied". It only ever moves *away* from Exp, and
+  the owner's rule says "a guessed floor uses the guess": `facts.floor` is
+  the exact floor else the guess, so a guessed 30 with a limit of 60 replaces
+  an applied Exp, while a guessed 64 keeps it.
+- The reverse shadow carries the same call so `legacy_bomb` matches live:
+  `bomb_policy.exp_floor_block` after the 3x buff rule, plus
+  `floors.star_exp`'s new gate. **Base-code note to route:** the deployed
+  live call is `bp.exp_floor_block(want, exact or floor, ...)` and `floor`
+  already reads None off an exact floor, so live never blocks on a guessed
+  floor; the table does. Until `floors.py` passes the guess (`exact or
+  guess`), the journal can show a table/legacy difference on a guessed floor
+  with Exp below the floor.
+- Tests: `test_policy_autofire.ExpFloorTest` (3x buff at 37 -> not Exp;
+  veinmorph then early then off; forced prestige Exp at 37 -> exp; floor 60
+  and 0 -> exp; guessed 30 -> replaced, guessed 64 -> kept),
+  `test_legacy_autofire` (the four shadow cases and the star floor gate),
+  `test_veinmorph.ExpMinFloorTest` (from live).
+- Verified: affected modules one run each (policy_autofire 62,
+  legacy_autofire 13, arbiter_cutover 15, arbiter 15, policy_facts 22,
+  transmute_hold 47, strategy_replay 14, drone_pause 36, registry 10,
+  settings_patch_api 18, autoplay 152, veinmorph 61 via discover). Not
+  verified in the real game: no live check of guard 7 below floor 60 yet.
+
 ### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
 
 - Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
