@@ -184,6 +184,44 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 
 ## 2026-12-12
 
+### Phase 4b parity: star sign re-read and mode-aware buff parks
+
+- Problem: 4b replaced `floors.manage_star_floor()`, the only writer of the
+  remembered star sign list. A `star_park`/`star_follow` claim therefore kept
+  the last panel reading forever: a deeper star floor that appeared after the
+  last look was never learned, unlike live `stars` (which re-reads every
+  `SIGN_RECHECK_S`, 600 s). The claim also called `star_park` a buff park in
+  every mode, so `stars` published `floors._buff_parked` for what live treats
+  as a normal follow, while `happybot`-style modes could move a buff park to
+  a deeper known sign.
+- Change (branch `arch/p4b-floor-cutover`, commit `9e70210`):
+  `floors.refresh_sign_floors()`
+  makes one verified panel visit through the same `_open_panel` seam (World 1,
+  then World 2 when reached; a failed frame leaves the remembered list
+  unchanged) and closes the panel, without moving. `_step_star_floor` calls it
+  when a star claim is active or no list has been read and the list is older
+  than `SIGN_RECHECK_S`, then takes a fresh snapshot and decides again.
+  `star_park` keeps `Claim.buff_park` true only in the `_buff_only` parking
+  modes; there an existing park holds even when a deeper sign is known, while
+  `stars`/`platinize` follow the deepest usable floor on the re-read.
+  `floor_actuator._sync_legacy()` uses that flag, so a `stars` `star_park` is
+  a final follow view, not a buff park; old journal claims without the field
+  keep the old park reading. The reverse-shadow owner map already maps both
+  star activities to `star`; the replay claim comparison ignores the new
+  optional field when absent from an old record.
+- Tests: `tests/test_star_parity.py` (deeper sign after the last read moves at
+  the next re-check under `stars`; a fresh list is not re-read; a failed frame
+  leaves the list; the legacy owner maps both star activities; a `stars`
+  priority claim is not a buff park), plus mode cases in
+  `test_policy_activities.StarParkModeParityTest` (happybot keeps a park with
+  a deeper sign, `stars` follows, buff end releases) and
+  `test_floor_actuator` (the `buff_park` legacy view).
+- Verified: named modules and the full Python suite file by file under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` (counts in
+  the PR body); JS is unchanged. Unverified: no game run; the first live
+  `star_floor` check should show one `[FLOORS] star floor panel refreshed`
+  line and the claim should move to the deeper floor on the next step.
+
 ### Platinize preset: lowest Stone floor, no contract jumps, no Exp
 
 - Owner 2026-12-12, branch `arch/preset-platinize` off PR #8 head `2de6c9a`: a

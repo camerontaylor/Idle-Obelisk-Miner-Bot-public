@@ -1177,7 +1177,21 @@ journal as the legacy reverse-shadow value.
   activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
   including the several-range forms (`virtual+cloud`, `valley+stone`). The
   star floors are the ones remembered from the last floor-panel look
-  (`floors._sign_floors`), so the claim can be based on a stale list.
+  (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
+  refreshes that list through `floors.refresh_sign_floors()`: while a
+  `star_park`/`star_follow` claim is active, or no list has been read yet,
+  and `_sign_floors_ts` is older than `SIGN_RECHECK_S` (600 s), the
+  `star_floor` step makes one verified `_open_panel` visit, closes the panel,
+  takes a fresh beliefs snapshot and decides again. A failed frame leaves the
+  remembered list alone. This restores live `stars` following to the deepest
+  usable star floor on each re-check, buff or not.
+- **`star_park` is also a label**: in `stars`/`platinize` the claim carries
+  `buff_park=False`; it is the priority label that lets a star buff outrank
+  target farming, not a park. In the `_buff_only` modes
+  (progression/pets/happybot/contracts and the no-excess Veinmorpher modes)
+  `buff_park=True` and an existing park holds even when a deeper star floor is
+  known. The actuator uses the flag for the legacy `_buff_parked` view; old
+  journal claims without the field keep the previous park reading.
 - **No star floor known, remembered park**: while the star activity is
   latched (`star_floor_active`) and `parked_floor` is set but the last panel
   look has no usable star floor, `star_park` holds when the exact read floor

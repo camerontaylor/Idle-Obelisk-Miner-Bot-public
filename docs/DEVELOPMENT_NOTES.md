@@ -1761,6 +1761,30 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     `floor_hold_until` and clears `target_floor` while another activity owns
     the floor. The auto-fire chain and `detect_level` still read them, so
     dropping the writes would change bombs without touching the bomb code.
+  - Phase 4b removed the only writer of `floors._sign_floors`
+    (`manage_star_floor`), so the claim path now refreshes it itself:
+    `_step_star_floor` calls `floors.refresh_sign_floors()` when a
+    `star_park`/`star_follow` claim is active, or no list has been read, and
+    `_sign_floors_ts` is older than `SIGN_RECHECK_S` (600 s), then takes a new
+    snapshot and decides again. The refresh is one `_open_panel` visit
+    (World 1, then World 2 when reached), reads only verified frames, closes
+    the panel and never moves; a failed frame leaves the remembered list
+    untouched. Keep `_open_panel` as the seam: `targets.restore_after_restart`
+    and the panel tests patch it.
+  - `star_park` is both a priority label and, in some modes, a real buff
+    park. `Claim.buff_park` distinguishes them: `_buff_only` modes
+    (progression/pets/happybot/contracts and the no-excess Veinmorpher modes)
+    keep an existing park even with a deeper known sign and release when the
+    buff ends; `stars`/`platinize` follow the deepest usable floor on the
+    re-check. `_sync_legacy()` reads the flag so a `stars` `star_park` is a
+    final-follow view, not `_buff_parked`; old journal claims without the
+    field keep the old park reading. The reverse-shadow owner map still maps
+    both star activities to `star`.
+  - Do not use `star_park`/`star_follow` as "which live call ran" labels in
+    the journal: in `stars` both can be a hold on the same floor, and
+    `star_park` is the priority label when the buff is visible. Use the
+    claim's `why` (`following` vs `keeping the park`) and `buff_park` for the
+    behaviour, and the owner (`star`) for the legacy comparison.
   - `floor_auto._blocked()` calls `targets.restore_after_restart()` before
     reading `floor_claim_hold`; that keeps the floor-17 restart protection
     (2026-12-03 21:25) now that the guard no longer reads `target_floor`.
