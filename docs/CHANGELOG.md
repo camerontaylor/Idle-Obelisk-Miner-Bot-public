@@ -48,6 +48,11 @@ section 11.
   Status `inverted:plenty@mark:pressing`; the summary counts on-mark and
   fallback presses. `tools/mark_detector.py` is now a CLI over the feature
   module. Findings table in INVERTED_HOLD.md section 10.
+- Review PR #11 (ITERATE at c974438): the long hold's stop predicate now
+  re-reads the floor, the band and the decision's hand and slot on every
+  poll, so a flip to an inverted band or a new hand lifts Fire at once (was:
+  the pre-capture floor, up to 20 s). INVERTED_HOLD.md section 6 records the
+  non-strict drone gate as the coordinator's decision.
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

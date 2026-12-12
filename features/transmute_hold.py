@@ -563,8 +563,7 @@ def step(host, io=None, log=None, now=None):
                 host.skipped += 1
                 return 0.3
             host.taps += 1
-        result, held, lifted = io["hold"](FIRE[0], FIRE[1], ts,
-                                          lambda: bool(busy()) or floor_mode(floor) != "long", max_s)
+        result, held, lifted = io["hold"](FIRE[0], FIRE[1], ts, _long_hold_stop, max_s)
         if result == "held":
             host.holds += 1
             host.held_s += held
@@ -574,6 +573,29 @@ def step(host, io=None, log=None, now=None):
             host.skipped += 1
         return 0.05
     return 0.05
+
+
+LONG_HAND = ("transmuter", "hold")
+
+
+def _long_hold_stop():
+    """The long hold's stop predicate, polled while Fire is held (up to
+    TRANSMUTE_HOLD_MAX_S). Review PR #11 (tap safety): everything the hold
+    was started on is re-read on every poll, not taken from before the
+    capture: another feature wants the game (`busy`), the read floor and its
+    band (a band edge, a floor move or a settings change to `inverted` or
+    off), and the current decision (its hand still {transmuter, hold} and
+    its slot still Plenty). Any change lifts the finger at once. Reads
+    memory only, no capture."""
+    if busy():
+        return True
+    floor = _known_floor()
+    if floor is None or floor_mode(int(floor)) != "long":
+        return True
+    hand = _hand()
+    if not hand or (hand.get("bomb"), hand.get("style")) != LONG_HAND:
+        return True
+    return _slot_bomb() != "plenty"
 
 
 def _drone_gate(floor):

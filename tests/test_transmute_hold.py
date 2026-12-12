@@ -869,6 +869,92 @@ class MarkTimingTest(unittest.TestCase):
         self.assertEqual(th.status(), "inverted:plenty@1200:pressing")
 
 
+class LongHoldStopTest(unittest.TestCase):
+    """Review PR #11 (tap safety): the long hold's stop predicate re-reads the
+    floor, its band and the decision on every poll, so a band flip or a new
+    hand lifts Fire at once instead of after TRANSMUTE_HOLD_MAX_S."""
+
+    def hold_polling(self, flip, polls=10):
+        """A hold that polls stop() like core.tapper.hold_until; `flip(n)`
+        changes the world before poll n. Returns the poll that lifted."""
+        io = _IO()
+        lifted_at = {}
+
+        def hold(x, y, since, stop, max_s):
+            for n in range(polls):
+                flip(n)
+                if stop():
+                    lifted_at["n"] = n
+                    return "held", n * 0.05, "stop"
+            return "held", polls * 0.05, "max"
+        io.io["hold"] = hold
+        return io, lifted_at
+
+    def test_steady_state_keeps_holding(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            self.assertFalse(th._long_hold_stop())
+            io, lifted = self.hold_polling(lambda n: None)
+            _run(io=io)
+        self.assertEqual(lifted, {})
+
+    def test_the_band_flipping_to_inverted_lifts_at_once(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            flips = mock.patch.object(s, "TRANSMUTE_HOLD_BANDS", "1:inverted", create=True)
+
+            def flip(n):
+                if n == 3:
+                    flips.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                flips.stop()
+        self.assertEqual(lifted, {"n": 3})
+
+    def test_a_floor_move_into_the_inverted_band_lifts(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            moves = mock.patch("features.detect_floor.known_floor", return_value=2)
+
+            def flip(n):
+                if n == 2:
+                    moves.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                moves.stop()
+        self.assertEqual(lifted, {"n": 2})
+
+    def test_an_unknown_floor_or_the_master_off_lifts(self):
+        with _Env(), mock.patch("features.detect_floor.known_floor", return_value=None):
+            self.assertTrue(th._long_hold_stop())
+        with _Env(TRANSMUTE_HOLD="off"):
+            self.assertTrue(th._long_hold_stop())
+
+    def test_the_decision_hand_changing_lifts(self):
+        with _Env(TRANSMUTE_HOLD_BANDS="60:long,1:inverted"):
+            hands = mock.patch.object(th, "_hand", return_value=PRESS)
+
+            def flip(n):
+                if n == 4:
+                    hands.start()
+            io, lifted = self.hold_polling(flip)
+            try:
+                _run(io=io)
+            finally:
+                hands.stop()
+        self.assertEqual(lifted, {"n": 4})
+        for hand, slot in ((None, "plenty"), (HAND, "transmuter"), (HAND, None)):
+            with _Env(hand=hand, slot=slot):
+                self.assertTrue(th._long_hold_stop(), (hand, slot))
+
+    def test_busy_still_lifts(self):
+        with _Env() as env:
+            env.lock.acquire()
+            self.assertTrue(th._long_hold_stop())
+            env.lock.release()
+
+
 class FireModeReadTest(unittest.TestCase):
     """The fire-mode icon on live frames (2026-12-11 saturn, metrics fixture)."""
 

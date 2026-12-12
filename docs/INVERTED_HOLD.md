@@ -190,7 +190,14 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   paused: press. Wanted "paused" but not paused: the leave hook resumed
   them and the re-pause is pending, so no press. Wanted "running": drones
   run on purpose (floor >= 55); the mode then is not the hand-clears-only
-  case, and the worker presses as on floor 65;
+  case, and the worker presses as on floor 65. **Coordinator decision
+  2026-12-12 (PR #11): this non-strict gate is deliberate.** It is an
+  explicit exception to the premise of section 2 that the hand bomb is the
+  only clear: on floors >= `DRONE_PAUSE_BELOW_FLOOR` (55), or with that
+  setting 0, the drones clear too, so those floors serve only as comparison
+  runs (trial run 5 on floor 65). Every such press is tagged in the status
+  and the resource panel as `...:pressing:drones-running`, so their data is
+  never mixed with the hand-clears-only floors;
 - **exception needed in `drones_wanted`** (automator, da87107): it now
   returns "running" whenever the Transmuter is the applied auto bomb (owner:
   the Transmuter does no damage, so paused drones would clear nothing).
@@ -223,6 +230,14 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   press arms and the next spends every charge; in rapid mode a press fires
   hundreds. Unknown, rapid or Fire All -> no press, setup instead. Tests:
   a press is refused for each of those three mode readings;
+- **long hold stop** (review PR #11, tap safety): while Fire is held in
+  `long`, the stop predicate re-reads the floor, its band and the current
+  decision on every poll (`_long_hold_stop`): a band edge, a floor move or a
+  settings change away from `long`, or a decision hand other than
+  {transmuter, hold} (or a slot other than Plenty) lifts the finger at once,
+  so the hold never outlives the band into an inverted floor. The press,
+  pulse and alternate inputs are single fixed-length taps, each checked on
+  its own fresh frame;
 - **no frame reuse** (coordinator 2026-12-12; live worker 0a84289): every
   press gets its own fresh frame, captured for that press, showing the hand
   bomb selected and the slow icon. The bomb rotation (Fire All every 10 min)
