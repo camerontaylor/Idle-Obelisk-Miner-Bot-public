@@ -69,6 +69,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Drone suits: re-read a mid-redraw grid; keep failure frames
+
+- Problem (live 2026-12-12 21:56-22:04 and 2026-12-13 00:38-00:40): pair swaps failed with "Suits grid not read" or "slots full but not capped" on the frame read right after a tap, and the next try 2 min later worked.
+- Change: `drone_suits._fresh_grid` re-reads every 0.3 s for up to 1.5 s (`SETTLE_S`) until the grid reads consistently. If it still doesn't, the frame goes to `temp/suits_fail/` (last 8 kept) for diagnosis.
+- Verified: `tests/test_drone_suits.py` (21 OK, new test_grid_settles_after_a_mid_redraw_frame). Live effect unverified at commit time.
+
 ### Exp floor limit: no "off" on star floors under the 3x Experience buff
 
 - Problem (live 2026-12-12 23:36-23:47, star floor 46): the 3x Experience buff picked the Exp Bomb, `EXP_MIN_FLOOR` (1000) blocked it, and since 0d58b78 the fallback asked the resource rule, which says "off" while parked on a star floor. Nothing fired for 11 min. The 23:43:26 bomb_chain "not in Fire All mode (icon 0.00)" failure fell inside that window.
