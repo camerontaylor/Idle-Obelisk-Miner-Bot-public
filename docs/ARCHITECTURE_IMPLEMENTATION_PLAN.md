@@ -602,6 +602,8 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 
 **Added after the plan was written (coordinator, 2026-12-11).** `DEEP_HOLD_FLOOR` (commit `6115084`, owner: 65) holds one floor in runs without prestige; `floors.manage_star_floor` reads it with `not prestige_runs()`. In phase 4 it becomes a field of the never-prestige presets (deep: hold floor 65) and the hold an activity claiming the miner, next to the veinmorph star follow and the buff star park, which phase 1 leaves to the transitional `floor_mode`.
 
+**Added after the plan was written (2026-12-12).** The owner's drone suit protocol supersedes decision j: [DRONE_SUIT_PROTOCOL.md](DRONE_SUIT_PROTOCOL.md) section 5 is the plan for a phase 4d (`arch/p4d-suit-protocol`, stacked on 4c). Its section 3.1 records a defect in 4c's suit actuator (Elixir in row 2 is invisible; failed swaps retry every check), so 4c's suit actuation should not be deployed before 4d or with `drones.suit` off.
+
 ## 8. Phase 5: prestige and buying read the strategy (design stage 5)
 
 **Behaviour.** None intended.

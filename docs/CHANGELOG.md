@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Drone suit protocol designed (docs only; supersedes decision j)
+
+- Problem: the owner asked for a suit protocol ("When BoP is active in auto
+  or in our manual fire mode then switch to chain bomb skin. Otherwise, equip
+  vein skin. Leave elixir in the other slot."), configured like the bomb
+  choice, with protocols varying later.
+- Change: `docs/DRONE_SUIT_PROTOCOL.md`. Named protocols (ordered
+  `(condition, suit)` rows plus a kept suit) are chosen per preset by
+  `drones.protocol`. The fact `plenty_in_use` covers the auto-fire slot,
+  `Decision.hand` (the inverted hold's hand Plenty) and the farm pulse.
+  The actuator rules cover slot accounting with Elixir kept, settle plus
+  interval, the pause, and back-off. It covers the interactions with the
+  long and inverted holds, the golden clear and the leave hook, and gives a
+  DeepSeek implementation plan, the v4 migration and the journal fields.
+  Seven owner questions.
+- Found: phase 4c's suit actuator reads only row 1 of the Suits grid;
+  Elixir is in row 2, so with Elixir worn it taps a "Capped!" suit, fails,
+  and (a failure does not stamp the interval) retries on every floor check.
+  Recorded in the doc, section 3.1: do not deploy 4c's suit actuation as is.
+- Verified: content and link review; the code claims against
+  `features/drone_suits.py`, `features/policy/drones.py`, `facts.py`,
+  `floors.py` on `arch/p4c-chain-drones` and `arbiter.py` / `autofire.py`
+  on `arch/p3c-bomb-cutover`. Unverified: the Elixir tile position (wiki
+  order), suit effects while drones are paused, the Chain Bomber's fuel
+  state.
+
 ### Phase 4c: Chain and drone tables (owner decisions f and j)
 
 - Problem: the Chain bomb, the drone pause mode, the drone suits and the
