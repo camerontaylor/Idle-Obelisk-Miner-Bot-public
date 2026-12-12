@@ -480,8 +480,11 @@ class StonePickerTest(unittest.TestCase):
         with mock.patch.object(floors.policy, "current",
                                return_value=SimpleNamespace(floor_mode="platinize")):
             prefer, note = floors.star_prefer()
+            vein = floors.vein_prefer()
         self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
         self.assertIn("lowest Stone", note)
+        # The Veinmorpher's picker is the same preference.
+        self.assertEqual(floors.pick_sign([2, 5, 7], vein), 2)
 
     def test_setting_stone_lowest_is_a_sibling_of_stone(self):
         from types import SimpleNamespace
