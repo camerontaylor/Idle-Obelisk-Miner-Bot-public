@@ -393,7 +393,7 @@ def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_
 
 
 def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hunting, floor, destruct_floor,
-                  prestige, vein_count=None):
+                  prestige, vein_count=None, min_floor=0):
     """Owner 2026-12-11: while the Elixir "3x Experience" buff is on (`active`),
     the Exp Bomb goes on auto-fire whenever it has charges (buffered: from
     `ex_range`, once firing down to 0). It overrides every other choice (the
@@ -413,8 +413,14 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
       architecture review (g): "Confirm lift" - the buff lifts Exp over the
       Transmuter and Plenty, in excess or not, never over a Veinmorpher that
       would be wasted).
+    - a preset floor minimum (`min_floor`, platinize 60) blocks the buff
+      below it and on an unknown floor.
     Returns (bomb, reason); reason "" = `want` unchanged."""
     if not active or farming or hunting is not False or exp_count is None:
+        return want, ""
+    if min_floor and (floor is None or int(floor) < int(min_floor)):
+        # A preset floor minimum (platinize) applies to the buff row too; an
+        # unknown floor is below it, so the buff waits for a known floor.
         return want, ""
     on = applied == "exp"
     if not buffered(exp_count, on, ex_range):

@@ -25,20 +25,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   `FLOOR_MODE_ACTIVITIES` (`_STAR`) and `PRESET_NAMES`; preset data with
   `floor_mode: platinize`, the activity flags, `buy.contracts_on` /
   `buy.exp_gain_rush` false, `bombs.order` veinmorph then resource excess then
-  resource available, an empty park and the default Exp rule (unused, no Exp
-  in the order). `features/floors.py` maps the mode to `always` and adds
+  resource available, an empty park and `bombs.exp.min_floor: 60` (no Exp row;
+  the minimum also blocks the 3x-buff Exp pick without the user's
+  `EXP_MIN_FLOOR`). `features/floors.py` maps the mode to `always` and adds
   `StarPrefer`, so platinize (and the sibling setting `stone_lowest`) picks
   `inside[0]` instead of the deepest floor. `config/registry.py` gains the
   `stone_lowest` choice and the retired `FLOOR_PRIORITY` choice/hint.
 - Exp path: the preset has no Exp row, so only the 3x Experience buff can pick
-  Exp. The live table post-filter (`EXP_MIN_FLOOR`, floor 60) and policy guard
-  7 (PR #7) replace it; Stone floors 1-8 are blocked. On this branch (based
-  before guard 7) the policy table is shadow-only until #7, while the live
-  path already post-filters.
+  Exp. The preset's own `bombs.exp.min_floor` (60) blocks the buff below the
+  floor and on an unknown floor, independent of the user's `EXP_MIN_FLOOR`;
+  `floors.exp_floor_min()` uses the higher of the two in the live post-filter,
+  and the policy buff row receives the same minimum. Stone floors 1-8 are
+  blocked. Other presets keep the buff-driven Exp (their minimum is 0).
 - Tests: `test_policy_activities.PlatinizePresetTest` (activity data, bomb
-  order without Exp, record, no migration), `StonePickerTest` (lowest Stone in
-  the mode and the setting, plain `stone` unchanged),
+  order without Exp, floor minimum, record, no migration), `StonePickerTest`
+  (lowest Stone in the mode and the setting, plain `stone` unchanged),
   `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
+- Full suite after the review fix: `Ran 1615 tests in 149.700s`, `OK`.
 - Not verified: no live game run; the preset is not switched on.
 
 ### Contract hold precedence (owner C1)

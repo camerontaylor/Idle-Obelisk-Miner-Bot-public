@@ -969,8 +969,14 @@ def hunt_bomb():
 
 
 def exp_floor_min():
-    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
-    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+    """The live Exp floor: settings.EXP_MIN_FLOOR (0 = no limit) or the active
+    preset's own minimum (platinize sets 60), whichever is higher."""
+    setting = int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+    try:
+        preset = int(getattr(policy.current().bombs.exp, "min_floor", 0) or 0)
+    except Exception:
+        preset = 0
+    return max(setting, preset)
 
 
 def star_exp(floor=None, exp_count=None):

@@ -371,13 +371,14 @@ PRESETS = {
             "buy.contracts_on": False,
             "buy.exp_gain_rush": False,
             # Owner 2026-12-12: Veinmorpher first, then the resource bombs.
-            # No Exp row. The 3x-buff row is not a preset choice; EXP_MIN_FLOOR
-            # (live post-filter, guard 7 in the policy table) blocks it below
-            # floor 60, which covers every Stone floor.
+            # No Exp row. The preset's own floor minimum blocks the 3x-buff
+            # Exp row (and any other Exp pick) below floor 60 without relying
+            # on the user's EXP_MIN_FLOOR setting; the live `exp_floor_min`
+            # uses the higher of the two.
             "bombs.order": (("veinmorph", None), ("resource", "excess"),
                             ("resource", "available")),
             "bombs.park": (),
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT, min_floor=60),
         },
     },
     "leveling": {

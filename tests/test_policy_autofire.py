@@ -309,6 +309,33 @@ class BuffTest(unittest.TestCase):
         self.assertEqual(run(b)[0], "exp")
 
 
+class PlatinizeExpTest(unittest.TestCase):
+    """CodeRabbit F1 (PR #10): the platinize preset's own floor minimum
+    blocks the 3x-buff Exp row without relying on the user's EXP_MIN_FLOOR."""
+
+    def strategy(self):
+        return ps.Strategy(
+            floor_mode="platinize",
+            activities=frozenset({"target_farm", "star_park", "star_follow", "vein_spend"}),
+            bombs=ps.Bombs(order=strategies.bomb_entries(strategies.preset("platinize")["bombs.order"]),
+                           exp=ps.Exp(min_floor=60)))
+
+    def test_the_buff_does_not_pick_exp_below_the_preset_floor(self):
+        b = make(floor=2, exp=500, veinmorph=2000)
+        b["exp_buff"] = belief(True)
+        self.assertNotEqual(run(b, self.strategy())[0], "exp")
+
+    def test_an_unknown_floor_does_not_pick_exp(self):
+        b = make(floor=2, exact=False, exp=500, veinmorph=2000)
+        b["exp_buff"] = belief(True)
+        self.assertNotEqual(run(b, self.strategy())[0], "exp")
+
+    def test_other_strategies_keep_the_buff_exp(self):
+        b = make(floor=30, exp=500)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b, deep())[0], "exp")
+
+
 class OwnerDecisionTest(unittest.TestCase):
     def test_c_an_excess_veinmorpher_preempts_a_contract_hold(self):
         b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1200)
