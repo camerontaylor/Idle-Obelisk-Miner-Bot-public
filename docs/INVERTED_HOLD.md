@@ -101,7 +101,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
-| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10) |
+| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
@@ -379,6 +379,24 @@ Trade-off: pressing on the mark gives every set its Transmuter mark (its
 bars) at about 35 % fewer clears than the refill ceiling. A fixed gap under
 about 1 s clears most sets before the Transmuter has marked them.
 
+**Zone limit of the mark detector.** It is calibrated for the Stone zone
+(floors 1-8; frames from floor 2). On Jungle (floor 66) the automator saw
+every frame counted unmarked although marks were visible (2026-12-12): there
+press on mark would never see a mark and fall back to the
+`TRANSMUTE_HOLD_HAND_EVERY_MS` timeout (1200 ms; tested: an all-unmarked
+stream presses only on the fallback cadence). In zones with saturated-blue
+rock art (e.g. Deepsea / ice) it may count false marks and press early,
+which loses bars (not unsafe: every press keeps the selection, slow-mode and
+slot gates). So the detector is **zone-aware** (coordinator 2026-12-12):
+`transmute_marks.mark_state(img, floor)` answers "unknown" outside
+`CALIBRATED_ZONES` (Stone only, zones from `features/ore_map.VEIN_ZONES`)
+and on an unknown floor, and the worker then runs mark timing as interval
+timing (`HAND_EVERY_MS` as the fixed gap), tagged
+`inverted:<bomb>@interval(uncalibrated)`. This also guards a planned "tap
+when unmarked" variant, which would otherwise tap on every frame there.
+Calibrating more zones needs capture sessions on those floors (frames,
+thresholds and tests per zone): later work.
+
 Default (coordinator 2026-12-12): `TRANSMUTE_HOLD_HAND_TIMING` **mark** with
 a **1200 ms** fallback (`TRANSMUTE_HOLD_HAND_EVERY_MS`: press without a mark
 once that long has passed since the last press, so a missed mark cannot
@@ -426,7 +444,10 @@ What the code does, with the places it lives:
   ~1, marked once ~20, twice ~32) or `HAND_EVERY_MS` (1200) must have passed
   since the last press (fallback; its clock starts when pressing may start);
   the 5-minute summary counts on-mark and fallback presses. Timing
-  `interval`: one press per `HAND_EVERY_MS` from the step start. Drone gate (`_drone_gate`): wanted "paused" needs the toggle
+  `interval`: one press per `HAND_EVERY_MS` from the step start. Mark timing
+  applies only on the detector's calibrated zones (Stone, floors 1-8);
+  elsewhere, and on an unknown floor, it runs as interval
+  (`worker.effective_timing`, tag `@interval(uncalibrated)`). Drone gate (`_drone_gate`): wanted "paused" needs the toggle
   seen paused; wanted "running" (floor >= `DRONE_PAUSE_BELOW_FLOOR`, or the
   setting 0) presses as on floor 65 (section 6, kept non-strict by the
   coordinator) and the status tag says so: `inverted:plenty@mark:pressing`,

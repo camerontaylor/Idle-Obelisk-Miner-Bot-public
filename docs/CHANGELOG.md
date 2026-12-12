@@ -53,6 +53,11 @@ section 11.
   poll, so a flip to an inverted band or a new hand lifts Fire at once (was:
   the pre-capture floor, up to 20 s). INVERTED_HOLD.md section 6 records the
   non-strict drone gate as the coordinator's decision.
+- Mark detector is zone-aware: calibrated for Stone (floors 1-8) only
+  (Jungle floor 66 counted every frame unmarked with marks visible).
+  `transmute_marks.mark_state` answers "unknown" on other zones and unknown
+  floors; the worker then uses interval timing (HAND_EVERY_MS as the gap),
+  tagged `@interval(uncalibrated)`. More zones need capture sessions.
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

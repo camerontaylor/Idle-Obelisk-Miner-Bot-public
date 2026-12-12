@@ -64,6 +64,27 @@ class CountTest(unittest.TestCase):
         self.assertEqual(tool.MARKED_MIN, tm.MARKED_MIN)
 
 
+class ZoneTest(unittest.TestCase):
+    """Calibrated for Stone (floors 1-8) only; elsewhere and on an unknown
+    floor the answer is "unknown" (coordinator 2026-12-12: Jungle frames
+    counted unmarked with marks visible)."""
+
+    def test_zones(self):
+        self.assertEqual(tm.CALIBRATED_ZONES, ("stone",))
+        self.assertEqual(tm.zone_of(2), "stone")
+        self.assertEqual(tm.zone_of(66), "jungle")
+        self.assertIsNone(tm.zone_of(None))
+        self.assertTrue(tm.calibrated(1) and tm.calibrated(8))
+        self.assertFalse(tm.calibrated(9) or tm.calibrated(66) or tm.calibrated(None))
+
+    def test_mark_state(self):
+        self.assertEqual(tm.mark_state(full_frame("marked_once"), 2), "marked")
+        self.assertEqual(tm.mark_state(full_frame("fresh_unmarked"), 2), "unmarked")
+        self.assertEqual(tm.mark_state(full_frame("marked_once"), 66), "unknown")
+        self.assertEqual(tm.mark_state(full_frame("fresh_unmarked"), 45), "unknown")
+        self.assertEqual(tm.mark_state(full_frame("marked_once"), None), "unknown")
+
+
 class PressesTest(unittest.TestCase):
     def test_each_press_scores_the_frame_before_it(self):
         tool = load_tool()

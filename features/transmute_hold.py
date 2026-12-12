@@ -184,12 +184,27 @@ def _every_s():
     return int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200)) / 1000.0
 
 
-def _inverted_tag(bomb):
-    """"inverted:plenty@mark" or "inverted:plenty@1200" (the interval)."""
-    if timing() == "mark":
-        return f"inverted:{bomb}@mark"
-    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
-    return f"inverted:{bomb}@{every}"
+def effective_timing(floor):
+    """The timing used on this read floor: "mark", "interval", or
+    "interval(uncalibrated)" where mark timing is set but the mark detector
+    is not calibrated for the floor's zone (or the floor is unknown;
+    features/transmute_marks.calibrated, Stone only for now). There
+    HAND_EVERY_MS is the fixed gap."""
+    if timing() != "mark":
+        return "interval"
+    from features import transmute_marks
+    return "mark" if transmute_marks.calibrated(floor) else "interval(uncalibrated)"
+
+
+def _inverted_tag(bomb, floor=None):
+    """"inverted:plenty@mark", "inverted:plenty@1200" (timing interval) or
+    "inverted:plenty@interval(uncalibrated)" (mark timing set, floor outside
+    the detector's calibrated zones)."""
+    eff = effective_timing(floor)
+    if eff == "interval":
+        every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
+        return f"inverted:{bomb}@{every}"
+    return f"inverted:{bomb}@{eff}"
 
 
 def busy():
@@ -482,7 +497,7 @@ def step(host, io=None, log=None, now=None):
     fm = floor_mode(int(floor)) if floor is not None else "off"
     pressing = hand.get("style") == "press"
     host.pressing = bomb if pressing else None
-    tag = _inverted_tag(bomb) if pressing else (fm if fm != "off" else None)
+    tag = _inverted_tag(bomb, floor) if pressing else (fm if fm != "off" else None)
     img, ts = io["screen"]()
     view = read(img, bomb)
     for name, n in view["counts"].items():
@@ -537,13 +552,15 @@ def step(host, io=None, log=None, now=None):
         if not host.phase.startswith("pressing"):
             host.last_press_ts = clock()       # the fallback clock starts when pressing may start
         kind = "interval"
-        if timing() == "mark":
+        if effective_timing(floor) == "mark":
             # Press on mark (coordinator 2026-12-12): this same fresh frame,
             # already checked for the selection, the slow icon and the slot,
             # must show the set Transmuter-marked, or the fallback timeout
             # (TRANSMUTE_HOLD_HAND_EVERY_MS since the last press) has passed.
+            # Only on a zone the detector is calibrated for (Stone); elsewhere
+            # effective_timing is interval and HAND_EVERY_MS the fixed gap.
             from features import transmute_marks
-            if transmute_marks.marked(transmute_marks.count_marks(img)):
+            if transmute_marks.mark_state(img, floor) == "marked":
                 kind = "mark"
             elif clock() - host.last_press_ts >= _every_s():
                 kind = "fallback"

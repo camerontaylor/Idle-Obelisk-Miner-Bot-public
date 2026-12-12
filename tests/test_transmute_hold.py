@@ -843,6 +843,49 @@ class MarkTimingTest(unittest.TestCase):
         self.assertEqual(host.last_press_kind, "fallback")
         self.assertEqual(sinces, [shots[-1]])
 
+    def test_an_all_unmarked_stream_presses_only_on_the_fallback_cadence(self):
+        """Outside the Stone calibration (e.g. Jungle) the detector may see
+        no mark at all: presses then come only every HAND_EVERY_MS."""
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked"])
+            host = th._Host()
+            for _ in range(30):                               # 30 captures of 0.2 s = 6 s
+                th.step(host, io=io.io, log=lambda m: None)
+        presses = [shots.index(s) for s in sinces]
+        gaps = [round((b - a) * 0.2, 6) for a, b in zip(presses, presses[1:])]
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, len(sinces)))
+        self.assertEqual(len(sinces), 4)                      # at 1.2, 2.4, 3.6, 4.8 s
+        self.assertTrue(all(g >= 1.2 for g in gaps), gaps)
+
+    def test_a_stone_floor_uses_mark_timing(self):
+        with self.env():
+            self.assertEqual(th.effective_timing(2), "mark")
+            self.assertEqual(th.effective_timing(8), "mark")
+            io, clock, shots, sinces = self.io(["marked_once"])
+            th.step(th._Host(), io=io.io, log=lambda m: None)
+        self.assertEqual(len(sinces), 1)                      # pressed on the mark at once
+        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+
+    def test_an_uncalibrated_zone_uses_interval_timing(self):
+        """Floor 66 (Jungle): the detector answers "unknown", the worker
+        presses on the HAND_EVERY_MS gap, marked frame or not, and says so."""
+        with self.env(TRANSMUTE_HOLD_BANDS="1:inverted", floor=66):
+            self.assertEqual(th.effective_timing(66), "interval(uncalibrated)")
+            io, clock, shots, sinces = self.io(["marked_once"])
+            host = th._Host()
+            wait = th.step(host, io=io.io, log=lambda m: None)
+        self.assertEqual(len(sinces), 1)                      # interval: the first step presses
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, 0))
+        self.assertEqual(host.last_press_kind, "interval")
+        self.assertAlmostEqual(wait, 1.0, delta=0.05)          # 1.2 s gap from the step start, 0.2 s capture inside it
+        self.assertEqual(th.status(), "inverted:plenty@interval(uncalibrated):pressing")
+
+    def test_an_unknown_floor_is_uncalibrated(self):
+        with self.env():
+            self.assertEqual(th.effective_timing(None), "interval(uncalibrated)")
+        with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval"):
+            self.assertEqual(th.effective_timing(None), "interval")
+
     def test_the_gates_still_apply_on_a_marked_frame(self):
         for view in ({"fire_mode": "fireall"}, {"fire_mode": "rapid"}, {"fire_mode": "unknown"},
                      {"selected": False}, {"slot": "plenty"}):

@@ -17,6 +17,19 @@ Calibration (floor 2, 2026-12-12, tests/data/mark_detector):
 MARKED_MIN (10) sits between the fresh set and a set marked once. It is a
 game fact of this detector, not a user setting; recalibrate it here (with the
 test frames) if the field or the icons change.
+
+Zone-aware (coordinator 2026-12-12): calibrated for the Stone zone only
+(floors 1-8, features/ore_map.VEIN_ZONES; the frames are floor 2). Outside it
+the rock art differs: on Jungle (floor 66) the automator saw every frame
+counted unmarked although marks were visible, and zones with saturated-blue
+rock art (e.g. Deepsea / ice) may show false marks. So `mark_state` answers
+"unknown" on any floor outside CALIBRATED_ZONES and on an unknown floor, and
+the inverted hold's worker then uses interval timing
+(TRANSMUTE_HOLD_HAND_EVERY_MS as the fixed gap, tag
+"@interval(uncalibrated)") instead of press on mark. The same answer guards
+any future "tap when unmarked" variant, which would otherwise tap on every
+frame there. Calibrating more zones needs capture sessions on those floors
+(frames, thresholds and tests per zone): later work.
 """
 import cv2
 import numpy as np
@@ -53,3 +66,35 @@ def classify(count):
 def marked(count):
     """The set carries Transmuter marks (count >= MARKED_MIN)."""
     return count >= MARKED_MIN
+
+
+CALIBRATED_ZONES = ("stone",)     # features/ore_map.VEIN_ZONES names with a calibration above
+
+
+def zone_of(floor):
+    """The vein zone of a floor ("stone", "jungle", ...), or None."""
+    if floor is None:
+        return None
+    from features import ore_map
+    try:
+        floor = int(floor)
+    except (TypeError, ValueError):
+        return None
+    for zone, (first, last) in ore_map.VEIN_ZONES.items():
+        if first <= floor <= last:
+            return zone
+    return None
+
+
+def calibrated(floor):
+    """The detector is calibrated for this read floor's zone."""
+    return zone_of(floor) in CALIBRATED_ZONES
+
+
+def mark_state(img, floor):
+    """"marked" | "unmarked" | "unknown" for the press frame on this read
+    floor: "unknown" on an uncalibrated zone or an unknown floor (the count
+    there means nothing), else the count against MARKED_MIN."""
+    if not calibrated(floor):
+        return "unknown"
+    return "marked" if marked(count_marks(img)) else "unmarked"
