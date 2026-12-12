@@ -1,19 +1,21 @@
 # features/drone_suits.py - swap drone suits (Chain Bomber for golden clears)
-"""Main menu -> Drones -> Suits tab (2026-12-06, live frames in
-tests/data/drones/). Two suits can be equipped at a time ("Drone Slots
-Available: N/2"); the grid's first row holds the unlocked suits at fixed
-places: #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger, #5 Veinseeker
-(bought 2026-12-09 for 1.00e6 drone points; +14% vein spawn rate, fuel
-effect +50% Golden Vein Multi). An equipped
-tile has a white border (about 560 px on its ring, 0 on any other tile).
-Tapping an equipped suit frees its slot; tapping another suit fills a free
-slot. With both slots full the others show "Capped!" and ignore taps.
+"""Main menu -> Drones -> Suits tab: read the suit grid and wear the pair the
+strategy's protocol names (phase 4d, docs/DRONE_SUIT_PROTOCOL.md).
 
-Owner 2026-12-06: the Chain Bomber's fuel effect is +100% Golden Floor
-Multiplier. Fuel burns only while the suit is equipped (1 fuel = 2:49;
-it stayed at 6:56 while unequipped), so the Grainbow run equips it for the
-clear of a golden floor only (setting GRAINBOW_CHAIN_SUIT names the suit it
-replaces) and puts the other suit back afterwards.
+Live frames in tests/data/drones/. Two suits can be equipped at a time
+("Drone Slots Available: N/2"); the grid holds five tiles per row at fixed x
+and rows ROW_PITCH apart: row 1 Bomb Bear, Chain Bomber, Midas, Frogger,
+Veinseeker (Veinseeker bought 2026-12-09 for 1.00e6 drone points); row 2
+Starburst, Elixir, Void, Angler, Prism; row 3 Minotaur. An equipped tile has
+a white border (about 560 px on its ring, 0 on any other tile). Tapping an
+equipped suit frees its slot; tapping another owned suit fills a free slot.
+With both slots full every other owned tile shows "Capped!" and ignores taps.
+
+Before 4d the reader found only row 1 and the Chain Bomber path replaced one
+named suit for a golden clear (GRAINBOW_CHAIN_SUIT). The reader is now the
+whole grid anchored on the panel's top border (the live interim since
+2026-12-12 ~20:07); the protocol's pair replaces the single suit, so Elixir
+in row 2 can no longer be mistaken for a free slot.
 
 Callers hold the action lock (this navigates).
 """
@@ -25,16 +27,13 @@ import config.settings as s
 from config import strategies
 from features import floors, pins, ui_nav
 
-SUITS = strategies.SUITS   # grid order, first row (x 114..786); shared with the strategy rows
+SUITS = strategies.SUITS   # grid order (five per row); shared with the protocol rows
 # The panel's height on the page varies (2026-12-06: row top y 398 until
-# ~18:00, then 197 with the panel drawn higher), so the row is found per
-# frame from an equipped tile's white border (row_top); only x is fixed.
+# ~18:00, then 197 with the panel drawn higher), so the grid is anchored per
+# frame on the panel's top border; only x is fixed.
 TILE_X0, TILE_DX = 114, 168                            # tile centres (x)
 TILE_HALF_W, TILE_H, TILE_MID = 78, 102, 50            # border ring box: top .. top + TILE_H
-TILE_TOP = 398                                         # the row top of the first frames (fixtures)
-ROW_SEARCH = (150, 1000)                               # y range searched for the border lines
-BORDER_LINE_PX = 120                                   # white px of a border line in a tile's band
-RING_PX = 4
+RING_PX = 4                                            # ring thickness sampled per tile
 EQUIPPED_MIN_PX = 300                                  # 560 when equipped, 0 otherwise
 
 MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
@@ -51,9 +50,8 @@ SLOTS_HEADER_ROI = (200, 90, 700, 170)
 # the whole grid, anchored on the panel's top border (BGR 98,97,127 under a
 # black band; 387 / 385 / 185 measured), rows ROW_PITCH apart. Frames
 # 2026-12-12 20:07 (~/scratch/obs/suits, tests/data/drones/suits_row2_*).
-GRID = (SUITS,
-        ("starburst", "elixir", "void", "angler", "prism"),
-        ("minotaur",))
+PER_ROW = 5
+GRID = tuple(tuple(SUITS[i:i + PER_ROW]) for i in range(0, len(SUITS), PER_ROW))
 PANEL_EDGE = (98, 97, 127)
 PANEL_XS = (30, 300, 450)          # the right edge can be covered by the drone points box
 ROW_DY, ROW_PITCH = 11, 107        # row 1 top = panel top + 11 (397/398/197 measured)
@@ -149,37 +147,6 @@ def grid_problem(grid):
     return ""
 
 
-def row_top(img):
-    """y of the suit row's border top: an equipped tile shows two full-width
-    white lines TILE_H apart (398/500 or 197/298 measured). None without an
-    equipped tile."""
-    if img is None or img.ndim != 3:
-        return None
-    y0, y1 = ROW_SEARCH
-    white = img[y0:y1].min(axis=2) >= 170
-    for i in range(len(SUITS)):
-        cx = TILE_X0 + TILE_DX * i
-        lines = np.where(white[:, cx - TILE_HALF_W:cx + TILE_HALF_W].sum(axis=1) >= BORDER_LINE_PX)[0]
-        for a in lines:
-            if any(TILE_H - 4 <= b - a <= TILE_H for b in lines):
-                return int(a) + y0
-    return None
-
-
-def tile(name, top=TILE_TOP):
-    i = SUITS.index(name)
-    return TILE_X0 + TILE_DX * i, top + TILE_MID
-
-
-def _ring_px(img, i, top=TILE_TOP):
-    cx = TILE_X0 + TILE_DX * i
-    x1, x2, y1, y2 = cx - TILE_HALF_W, cx + TILE_HALF_W, top, top + TILE_H
-    r = RING_PX
-    ring = np.concatenate([img[y1:y1 + r, x1:x2].reshape(-1, 3), img[y2 - r:y2, x1:x2].reshape(-1, 3),
-                           img[y1:y2, x1:x1 + r].reshape(-1, 3), img[y1:y2, x2 - r:x2].reshape(-1, 3)])
-    return int((ring.min(axis=1) >= 170).sum())
-
-
 def _gray(img):
     import cv2
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -199,25 +166,12 @@ def _header(img):
             and floors._found(_gray(img), SLOTS_HEADER_TPL, SLOTS_HEADER_ROI, 0.85)["found"])
 
 
-def equipped(img, top=None):
-    """Names of the bordered (equipped) suits on a Suits tab frame; `top`
-    is the first row's top when known. Without it the whole grid is read
-    from the panel border (2026-12-12: Starburst + Elixir in row 2 read as
-    Bomb Bear + Chain by the first-row-only reader)."""
-    if top is None:
-        grid = read_grid(img)
-        if grid is not None:
-            return grid_equipped(grid)
-    top = row_top(img) if top is None else top
-    if top is None:
-        return set()
-    return {n for i, n in enumerate(SUITS) if _ring_px(img, i, top) >= EQUIPPED_MIN_PX}
-
-
-def replaced_suit():
-    """The suit the Chain Bomber replaces (GRAINBOW_CHAIN_SUIT), or None (off)."""
-    v = str(getattr(s, "GRAINBOW_CHAIN_SUIT", "off")).strip().lower()
-    return v if v in SUITS and v != "chain" else None
+def equipped(img):
+    """Names of the bordered (equipped) suits on a Suits tab frame, from the
+    whole grid (2026-12-12: Starburst + Elixir in row 2 read as Bomb Bear +
+    Chain by the first-row-only reader)."""
+    grid = read_grid(img)
+    return grid_equipped(grid) if grid else set()
 
 
 def _poll(screen, sleep, pred, timeout_s, step_s=0.3):
@@ -269,209 +223,52 @@ def _open_suits(screen, tap, sleep, log):
     return img if ok else None
 
 
-def _tap_until(screen, tap, sleep, name, want_on, top=TILE_TOP):
-    """Tap suit `name` until it is (want_on) or is not equipped; two taps,
-    each followed by up to 1.2 s of frames (a second tap before the first
-    showed would toggle the suit back). `top`: the row found before the
-    taps (the row stays put; with no suit left equipped it cannot be found)."""
-    for _ in range(2):
-        tap(*tile(name, top))
-        _img, ok = _poll(screen, sleep, lambda i: _header(i) and ((name in equipped(i, top)) == want_on), 1.2)
-        if ok:
-            return True
-    return False
+# ------------------------------------------------------------- the protocol
+"""The protocol actuator (phase 4d, docs/DRONE_SUIT_PROTOCOL.md). The
+strategy's protocol row names the wanted pair (features/policy/drones.suit);
+this module only applies it. A new pair must hold HOLD_S before the Drones
+menu opens (a bomb flicked back and forth costs no fuel and no menus), every
+attempt starts INTERVAL_S, repeated failures back off to BACKOFF_MAX_S, and a
+pair already in place is checked again after RECHECK_S. The golden clear
+passes urgent=True: it must be worn before the clear fires.
+
+The actuator is a shadow until SUIT_PROTOCOL_ACTUATE (Tuning, default off) is
+on: the decision is journaled, the menu stays closed."""
+
+HOLD_S = 75.0                # a new pair must hold this long before a swap
+INTERVAL_S = 120.0           # after every attempt
+BACKOFF_MAX_S = 1800.0       # repeated failures back off to 30 min
+RECHECK_S = 1800.0           # a pair in place is checked again after this
+_state = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0,
+          "done": None, "done_ts": 0.0}
 
 
-def swap(screen, tap, sleep, log, on, off):
-    """Equip `on` instead of `off` and return to the mine. True when `on`
-    is equipped afterwards (already, or after the swap). `on` None: only
-    unequip `off` (True when it is off afterwards). A free slot is used
-    without unequipping `off`."""
-    if not actuate_enabled():
-        # The deepest gate: no path opens the Drones menu while the setting
-        # is off (SUIT_ACTUATE, Tuning, default off).
-        log("[SUITS] SUIT_ACTUATE off: shadow only, no Drones menu")
-        return False
-    img = _open_suits(screen, tap, sleep, log)
-    ok = False
-    if img is None:
-        log("[SUITS] Suits tab not reached")
-    else:
-        top = row_top(img)
-        eq = equipped(img, top)
-        if on is None:
-            ok = off not in eq or _tap_until(screen, tap, sleep, off, False, top)
-            if not ok:
-                log(f"[SUITS] {off} did not unequip")
-        elif on in eq:
-            ok = True
-        elif len(eq) < 2:
-            ok = _tap_until(screen, tap, sleep, on, True, top)
-            if not ok:
-                log(f"[SUITS] {on} did not equip")
-        elif off in eq:
-            # Both slots are full: free `off`, then equip `on`.
-            ok = _tap_until(screen, tap, sleep, off, False, top)
-            if not ok:
-                log(f"[SUITS] {off} did not unequip")
-            else:
-                ok = _tap_until(screen, tap, sleep, on, True, top)
-                if not ok:
-                    log(f"[SUITS] {on} did not equip")
-        elif len(eq) >= 2 and off not in eq:
-            # The configured replacement moved out (a manual change): free the
-            # suit the actuator remembers instead (review follow-up 1, F6).
-            alt = _current if _current in eq and _current != on else None
-            if alt is None:
-                log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
-            else:
-                log(f"[SUITS] {off} is not equipped; freeing the remembered suit {alt}")
-                ok = _tap_until(screen, tap, sleep, alt, False, top)
-                if not ok:
-                    log(f"[SUITS] {alt} did not unequip")
-                else:
-                    ok = _tap_until(screen, tap, sleep, on, True, top)
-                    if not ok:
-                        log(f"[SUITS] {on} did not equip")
-    page = ui_nav.back_to_mine(screen, tap, sleep, log)
-    return ok and page == "mine"
+def protocol_actuate_enabled():
+    """SUIT_PROTOCOL_ACTUATE (Tuning, default off): the protocol runs in
+    shadow and nothing opens the Drones menu until this is on.
+
+    Off is deliberate (shadow before control, ARCHITECTURE_IMPLEMENTATION_PLAN
+    section 1): the live bot's interim pair switcher (SUIT_SWITCH) is the only
+    path that has run on saturn, and this actuator differs in how it holds and
+    retries. Live key: read here at call time, never at import time."""
+    return bool(getattr(s, "SUIT_PROTOCOL_ACTUATE", False))
 
 
-def chain_on(screen, tap, sleep, log):
-    """Chain Bomber in place of the replaced suit (golden clear)."""
-    off = replaced_suit()
-    if off is None:
-        return False
-    ok = swap(screen, tap, sleep, log, "chain", off)
-    state.chain_suit_on = ok or getattr(state, "chain_suit_on", False)
-    return ok
+def status():
+    return dict(_state)
 
 
-def restore():
-    """GRAINBOW_CHAIN_SUIT_RESTORE: put the replaced suit back after the
-    clear (on) or leave its slot free for the next Chain Bomber (off; owner
-    2026-12-06: at this rate of rainbow floors Frogger is not worth it)."""
-    return str(getattr(s, "GRAINBOW_CHAIN_SUIT_RESTORE", "on")).strip().lower() != "off"
+def reset_protocol():
+    """Forget the hold, the retry clock and the pair in place (tests, restarts)."""
+    _state.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0)
 
 
-def chain_off(screen, tap, sleep, log):
-    """The Chain Bomber off after the clear, and the replaced suit back when
-    restore() is on. Leaves state.chain_suit_on set when that fails (the
-    next run retries)."""
-    back = (replaced_suit() or "frogger") if restore() else None
-    ok = swap(screen, tap, sleep, log, back, "chain")
-    state.chain_suit_on = not ok
-    return ok
-
-
-# ---------------------------------------------------------------- the actuator
-"""The table-driven actuator (phase 4c, design 7.4). The table decides the
-wanted suit; one memory remembers what the actuator last equipped, so a row
-that keeps its answer does not open the Drones page again. The minimum time
-between automatic changes is SUIT_SWAP_MIN_INTERVAL_S (Tuning); the golden
-clear is time-critical and passes urgent=True."""
-
-_current = None          # the suit the actuator last equipped (None: unknown)
-_last_change_ts = 0.0
-
-
-def actuate_enabled():
-    """SUIT_ACTUATE (Tuning, default off): the suit table runs in shadow and
-    nothing opens the Drones menu until this is on.
-
-    Off is deliberate (owner 2026-12-12, suit-protocol design review): the
-    grid read only finds the first Suits row and Elixir sits in the second,
-    so with Elixir plus another suit worn swap() sees a "free" slot, taps a
-    suit the game rejects ("Capped!"), and the failed swap used to leave the
-    120 s interval unstarted, reopening the menu on every floor check. The
-    full protocol (whole-grid read, slot header check, protocols as strategy
-    rows) is phase 4d (docs/DRONE_SUIT_PROTOCOL.md on PR #9).
-
-    Live key: read here at call time, never at import time."""
-    return bool(getattr(s, "SUIT_ACTUATE", False))
-
-
-def reset_actuator():
-    """Forget the remembered suit and the last change time (tests, restarts)."""
-    global _current, _last_change_ts
-    _current = None
-    _last_change_ts = 0.0
-
-
-def current_suit():
-    return _current
-
-
-def ensure(screen, tap, sleep, log, on, off=None, urgent=False, now=None):
-    """Make `on` the suit the actuator manages, taking `off`'s place when both
-    slots are full. True when `on` is equipped afterwards (or already was).
-    `urgent` ignores the minimum interval (the golden-clear row). Returns
-    False without navigating when SUIT_ACTUATE is off or the interval holds
-    the change."""
-    global _current, _last_change_ts
-    if on not in SUITS:
-        return False
-    if not actuate_enabled():
-        return False
-    now = time.time() if now is None else now
-    if _current == on:
-        return True
-    gap = float(getattr(s, "SUIT_SWAP_MIN_INTERVAL_S", 120.0) or 0.0)
-    if not urgent and gap > 0 and _last_change_ts and now - _last_change_ts < gap:
-        log(f"[SUITS] {on} held: {now - _last_change_ts:.0f}s since the last change "
-            f"(minimum {gap:.0f}s)")
-        return False
-    target_off = off if off in SUITS and off != on else (
-        _current if _current in SUITS and _current != on else None)
-    ok = swap(screen, tap, sleep, log, on, target_off)
-    if ok:
-        _current = on
-        _last_change_ts = now
-    else:
-        _current = None       # the attempt changed the page: memory may be stale
-        _last_change_ts = now  # a failed attempt also starts the interval: no menu loop
-    return ok
-
-
-def unequip(screen, tap, sleep, log, name="chain", now=None):
-    """Unequip `name` and leave its slot free (the old restore-off)."""
-    global _current, _last_change_ts
-    if not actuate_enabled():
-        return False
-    now = time.time() if now is None else now
-    ok = swap(screen, tap, sleep, log, None, name)
-    if ok:
-        if _current == name:
-            _current = None
-        _last_change_ts = now
-    else:
-        _current = None
-        _last_change_ts = now  # a failed attempt also starts the interval: no menu loop
-    return ok
-
-# ---------------------------------------------------------------- suit pairs
-# Owner 2026-12-12 ~20:05 (interim, before the redesign's phase 4d; pairs as
-# PR #9 head 5144693): Plenty in use -> Chain Bomber + Midas, Veinmorpher in
-# use -> Void + Starburst, anything else -> leave the suits as they are.
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "starburst")}
-PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
-PAIR_INTERVAL_S = 120.0      # after every attempt
-PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
-PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
-_pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0, "done": None, "done_ts": 0.0, "queued_at": 0.0}
-
-
-def switch_enabled():
-    """settings SUIT_SWITCH (live): "on" swaps the suits to the bomb's pair."""
-    return str(getattr(s, "SUIT_SWITCH", "off")).strip().lower() == "on"
-
-
-def pair_status():
-    return dict(_pair)
-
-
-def reset_pairs():
-    _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0, queued_at=0.0)
+def due_at():
+    """When the wanted pair may be swapped next (hold and interval), or None
+    (no want, or the pair is in place)."""
+    if _state["want"] is None or _state["done"] == _state["want"]:
+        return None
+    return max(_state["since"] + HOLD_S, _state["next_ts"])
 
 
 def _fresh_grid(screen):
@@ -549,58 +346,57 @@ def _apply_pair(want, screen, tap, sleep, log):
     return ok, note
 
 
-def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
-    """Suits for the bomb in use (`applied`: the auto-fire slot after the
-    floor manager's check). Returns a short status for the log."""
-    import time as _time
-    now = _time.time() if now is None else now
-    if not switch_enabled():
-        return "off"
-    want = PAIRS.get(applied)
+def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
+    """Apply the wanted pair (a tuple of one or two suit names, or None to
+    leave the suits as they are) and return the record for the journal:
+    {"status", "want", "hold_s", "fails", "why"}.
+
+    `urgent` is the golden clear: no hold, interval or back-off check (the
+    pair must be worn before the clear fires). `blocked` names why the menu
+    must not open (paused, prestige); the pair keeps its clock meanwhile."""
+    now = time.time() if now is None else now
+    if want is not None:
+        want = tuple(name for name in want if name in SUITS)
+        if not want or len(want) > 2 or len(set(want)) != len(want):
+            return {"status": "invalid", "want": None, "hold_s": 0.0, "fails": _state["fails"],
+                    "why": "unknown or repeated suit"}
+        if _state["want"] != want:
+            _state.update(want=want, since=now)
+    rec = {"status": "", "want": want, "fails": _state["fails"], "why": "",
+           "hold_s": round(now - _state["since"], 1) if _state["want"] else 0.0}
+    if not protocol_actuate_enabled():
+        rec["status"] = "shadow"
+        log("[SUITS] SUIT_PROTOCOL_ACTUATE off: shadow only, no Drones menu")
+        return rec
     if want is None:
-        return "leave"                  # does not restart the pair clock
-    if _pair["want"] != want:
-        _pair.update(want=want, since=now)
-    if now - _pair["since"] < PAIR_HOLD_S:
-        return f"holding ({now - _pair['since']:.0f}/{PAIR_HOLD_S:.0f} s)"
-    if _pair["done"] == want and now - _pair["done_ts"] < PAIR_RECHECK_S:
-        return "in place"
-    if now < _pair["next_ts"]:
-        return f"next try in {_pair['next_ts'] - now:.0f} s"
-    if blocked:
-        return f"blocked ({blocked})"
+        rec["status"] = "leave"               # does not restart the pair clock
+        return rec
+    if not urgent:
+        if now - _state["since"] < HOLD_S:
+            rec["status"] = "holding"
+            return rec
+        if _state["done"] == want and now - _state["done_ts"] < RECHECK_S:
+            rec["status"] = "in place"
+            return rec
+        if now < _state["next_ts"]:
+            rec["status"] = "wait"
+            rec["hold_s"] = round(_state["next_ts"] - now, 1)
+            return rec
+        if blocked:
+            rec["status"] = f"blocked ({blocked})"
+            return rec
     ok, note = _apply_pair(want, screen, tap, sleep, log)
+    rec["why"] = note
     if ok:
-        _pair.update(done=want, done_ts=now, fails=0, next_ts=now + PAIR_INTERVAL_S)
-        log(f"[SUITS] {'+'.join(want)} for {applied}" + (f" ({note})" if note else ""))
-        return "switched"
-    _pair["fails"] += 1
-    wait = PAIR_INTERVAL_S if _pair["fails"] < 3 else min(PAIR_BACKOFF_MAX_S, PAIR_INTERVAL_S * 2 ** (_pair["fails"] - 2))
-    _pair.update(next_ts=now + wait, done=None)
-    log(f"[SUITS] {'+'.join(want)} for {applied} failed ({note}); next try in {wait:.0f} s"
-        + (" - notice: backed off to 30 min" if wait >= PAIR_BACKOFF_MAX_S else ""))
-    return "failed"
-
-
-def due_at():
-    """When the wanted pair may be swapped next (hold and interval), or None."""
-    if _pair["want"] is None or (_pair["done"] == _pair["want"]):
-        return None
-    return max(_pair["since"] + PAIR_HOLD_S, _pair["next_ts"])
-
-
-def queue_when_due(queue, now=None, timer=None):
-    """Owner 2026-12-12: a bomb change queues the swap (interim; the redesign
-    makes it an immediate flow). One timer per due time calls `queue()` (a
-    floor manager run) when the hold / interval ends. Returns the delay or None."""
-    import threading
-    import time as _time
-    now = _time.time() if now is None else now
-    due = due_at()
-    if due is None or due <= now or abs(_pair["queued_at"] - due) < 1.0:
-        return None
-    _pair["queued_at"] = due
-    t = (timer or threading.Timer)(due - now + 1.0, queue)
-    t.daemon = True
-    t.start()
-    return due - now + 1.0
+        _state.update(done=want, done_ts=now, fails=0, next_ts=now + INTERVAL_S)
+        log(f"[SUITS] {'+'.join(want)} worn" + (f" ({note})" if note else ""))
+        rec["status"] = "switched"
+        return rec
+    _state["fails"] += 1
+    wait = INTERVAL_S if _state["fails"] < 3 else min(
+        BACKOFF_MAX_S, INTERVAL_S * 2 ** (_state["fails"] - 2))
+    _state.update(next_ts=now + wait, done=None)
+    log(f"[SUITS] {'+'.join(want)} failed ({note}); next try in {wait:.0f} s"
+        + (" - notice: backed off to 30 min" if wait >= BACKOFF_MAX_S else ""))
+    rec.update(status="failed", fails=_state["fails"])
+    return rec

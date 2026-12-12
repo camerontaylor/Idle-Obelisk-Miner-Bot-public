@@ -12,6 +12,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4d: the drone suit protocol (shadow by default)
+
+- PR against `arch/p4c-chain-drones` (phase 4c, PR #6), branch
+  `arch/p4d-suit-protocol`; the design is `docs/DRONE_SUIT_PROTOCOL.md`
+  (PR #9), now in the branch with the collection run's answers (Q1, Q6, Q8)
+  and an implementation section 8.
+- Problem: the 4c suit rows name one suit at a time and the actuator read
+  only the Suits grid's first row, so with Elixir worn in row 2 a swap saw a
+  free slot, tapped a suit the game rejects ("Capped!") and reopened the
+  Drones menu on every floor check. The live bot's interim pair switcher
+  (`SUIT_SWITCH`) fixed the read; 4d makes the protocol a strategy row.
+- Change: `drones.protocol` (`stars_gold`: Plenty -> Chain Bomber + Midas,
+  Veinmorpher -> Void + Starburst; `off`) replaces `drones.suit`,
+  `drones.plenty_suit` and `drones.chain_restore` (store version 4 maps them,
+  with a warning). The decision (`features/policy/drones.suit`) returns the
+  pair, its urgency (a golden clear) and the row, with guards for the
+  owner's pause, an "off" protocol, a guessed floor and the rainbow activity.
+  `features/drone_suits.settle()` replaces `ensure`/`unequip`: a new pair
+  must hold 75 s, every attempt starts 120 s, repeated failures back off to
+  30 min, a pair in place is rechecked after 30 min, one slot changes at a
+  time, a failed equip puts the freed suit back once and a locked target is
+  skipped with a notice. The reader is the whole grid anchored on the panel's
+  top border; a grid that does not read consistently gets no tap. The golden
+  clear wears the Plenty pair urgently (no hold) and there is no put-back
+  row. The workflow's auto-fire step settles in the same step (owner: the
+  immediate flow; the interim's queued `floor_manager` run is gone).
+- Shadow: Tuning `SUIT_PROTOCOL_ACTUATE` (default off, live) keeps the Drones
+  menu closed while the decision is journaled (`suit_table`, `suit_urgent`,
+  `suit_because`, `suit_actuate`, `suit_status`); `SUIT_SWITCH` and
+  `SUIT_SWAP_MIN_INTERVAL_S` are retired (hidden, kept in the file until
+  phase 6).
+- Tests: `test_drone_suits` (grid, protocol actuator, shadow), `test_policy_chain_drones`
+  (one per row, guard, hold, interval, back-off, shadow), updated
+  `test_autoplay`, `test_drone_pause`, `test_replay`, `test_arbiter_cutover`,
+  `test_strategy_store` (v3 -> v4), `test_strategy_adapter`. Verified:
+  full Python suite 1587 tests OK and node 74/74, all under
+  `OBELISK_NO_DEVICE=1` on triton; no game action was taken.
+- Unverified: no swap has run under this actuator yet (shadow only); the
+  pair's fuel burn and the golden clear's timing under urgency are unmeasured.
+
 ### Live settings: targeted mining on floor 61
 
 - Owner 2026-12-12 ~16:55: "set a mode for targetted mining for floor 61 in the bot." Owner chose **live setting only**: no code change; the deep hold floor is used and the target workflow is parked.

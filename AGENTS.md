@@ -22,6 +22,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/WATCHERS_PROPOSAL.md](docs/WATCHERS_PROPOSAL.md): proposed watchers and triggered workflows (not built).
   - [docs/CONTRACTS.md](docs/CONTRACTS.md): contract upgrade costs and values, the resource build for a long World 2 run (veins and bars first, respec at the end), and the proposed bot change (not built).
   - [docs/OBELISK_PLAN.md](docs/OBELISK_PLAN.md): research plan from Obelisk 33 to 37 (unlocks, fight thresholds, ranked gem purchases, proposed bot changes; nothing built).
+  - [docs/DRONE_SUIT_PROTOCOL.md](docs/DRONE_SUIT_PROTOCOL.md): the drone suit protocol (design, then phase 4d: Plenty -> Chain Bomber + Midas, Veinmorpher -> Void + Starburst, owner 2026-12-12; the whole-grid reader, the hold/interval/back-off, the strategy row `drones.protocol` and its store version 4; built shadow-behind `SUIT_PROTOCOL_ACTUATE`).
   - [docs/BUFF_ZONE_DETECTOR.md](docs/BUFF_ZONE_DETECTOR.md): design for a buff/star detector on the left HUD column (watchers on the star stream frames, Chaos Totem on the bomb-recharge buff; built 2026-12-10, recharge template still missing).
   - [docs/ARCHAEOLOGY.md](docs/ARCHAEOLOGY.md): Archaeology research (wiki, not automated): Minos idol path, Strength vs Luck for early fragment farming, pausing banked seconds; "How to Re-run the Optimization" with `tools/arch_optimizer.py`.
   - [docs/NIGHT_2026-12-05.md](docs/NIGHT_2026-12-05.md): briefing of the 2026-12-04/05 overnight improvement session (what is live, decisions pending).

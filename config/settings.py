@@ -237,7 +237,7 @@ _registry.install_defaults(globals(), "buff_zone")
 # RESOURCE_PANEL_LOG ("off" | "on") and RESOURCE_PANEL_INTERVAL_S are declared in config/registry.py.
 _registry.install_defaults(globals(), "resource_panel")
 # --- Tuning (timings that do not change with the strategy) ---------------------------
-# SUIT_SWAP_MIN_INTERVAL_S and SUIT_ACTUATE are declared in config/registry.py.
+# SUIT_SWAP_MIN_INTERVAL_S (retired in 4d) and SUIT_PROTOCOL_ACTUATE are declared in config/registry.py.
 _registry.install_defaults(globals(), "tuning")
 # FLOOR_PRIORITY and STAR_CHASE_FROM_FLOOR (floor priority modes) are declared in config/registry.py.
 _registry.install_defaults(globals(), "floors")

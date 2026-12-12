@@ -1334,20 +1334,21 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # owner 2026-12-12: the drone suits follow the bomb in use (SUIT_SWITCH, interim)
+    try:  # phase 4d (owner 2026-12-12): the suits follow the bomb in use, in this step
         from features import drone_suits
-        if drone_suits.switch_enabled():
+        if drone_suits.protocol_actuate_enabled():
+            from features.policy import drones as drone_policy, facts as policy_facts
+            suit_facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
+                                           paused=bool(getattr(state, "automation_paused", False)),
+                                           cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+            want, urgent, why = drone_policy.suit(suit_facts)
             blocked = ("paused" if getattr(state, "automation_paused", False)
                        else "prestige" if force or floors.prestige_runs() else "")
-            suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, lambda m: _log_step(m, wf),
-                                            blocked=blocked)
-            if suits in ("switched", "failed"):
-                _log_step(f"[WF] suits: {suits}", wf)
-            if suits.startswith(("holding", "next try", "failed")):
-                delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
-                                                                      source="suit pair due"))
-                if delay is not None:
-                    _log_step(f"[WF] suits: {suits}; floor manager queued in {delay:.0f} s", wf)
+            rec = drone_suits.settle(screen, tap_, sleep, lambda m: _log_step(m, wf), want,
+                                     urgent=urgent and not blocked, blocked=blocked)
+            if rec["status"] in ("switched", "failed"):
+                _log_step(f"[WF] suits: {rec['status']} ({why})"
+                          + (f" - {rec['why']}" if rec["why"] else ""), wf)
     except Exception as exc:
         _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:

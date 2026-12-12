@@ -1501,7 +1501,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
-                        mock.patch("features.drone_suits.ensure", return_value=True), \
+                        mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1538,7 +1538,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
-                        mock.patch("features.drone_suits.ensure", return_value=True), \
+                        mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1550,12 +1550,10 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
-    def test_the_suit_table_is_shadow_only_until_suit_actuate(self):
-        """Owner 2026-12-12 (suit-protocol design review): the grid read only
-        sees the first Suits row and Elixir sits in the second, so swap() saw
-        a free slot and a failed swap reopened the Drones menu every check.
-        SUIT_ACTUATE (Tuning) is off by default: the table's answer stays in
-        the journal and nothing calls the actuator; on, the swap goes out."""
+    def test_the_suit_protocol_is_shadow_only_until_suit_protocol_actuate(self):
+        """Phase 4d: SUIT_PROTOCOL_ACTUATE (Tuning) is off by default, so the
+        protocol's answer stays in the journal and nothing calls the actuator;
+        on, the pair goes out."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
@@ -1568,23 +1566,25 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_pause.fix_toggles"), \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch.object(floors, "pick_destruct", return_value="founders"), \
-                        mock.patch.object(floors.s, "SUIT_ACTUATE", actuate, create=True), \
+                        mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", actuate, create=True), \
                         mock.patch("features.policy.drones.suit",
-                                   return_value=("veinseeker", "frogger", "row 3: default")), \
-                        mock.patch("features.drone_suits.ensure", return_value=True) as ensure, \
+                                   return_value=(("void", "starburst"), False, "veinmorph_in_use")), \
+                        mock.patch("features.drone_suits.settle",
+                                   return_value={"status": "switched", "want": ("void", "starburst"),
+                                                 "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None,
                                            lambda m: None)
-                self.assertEqual(floors.last_trace["suit_table"], "veinseeker", actuate)
+                self.assertEqual(floors.last_trace["suit_table"], ("void", "starburst"), actuate)
                 self.assertEqual(floors.last_trace["suit_actuate"], actuate)
                 if actuate:
-                    ensure.assert_called_once()
-                    self.assertEqual(ensure.call_args.args[4:], ("veinseeker",))
-                    self.assertEqual(ensure.call_args.kwargs["off"], "frogger")
+                    settle.assert_called_once()
+                    self.assertEqual(settle.call_args.args[4], ("void", "starburst"))
+                    self.assertEqual(floors.last_trace["suit_status"], "switched")
                 else:
-                    ensure.assert_not_called()
+                    settle.assert_not_called()
         finally:
             floors.reset_after_prestige()
 
@@ -1605,7 +1605,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=None), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
-                    mock.patch("features.drone_suits.ensure", return_value=True), \
+                    mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1634,7 +1634,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
-                    mock.patch("features.drone_suits.ensure", return_value=True), \
+                    mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):

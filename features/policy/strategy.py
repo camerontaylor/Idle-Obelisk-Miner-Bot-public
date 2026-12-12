@@ -134,11 +134,15 @@ class Chain:
 
 @dataclass(frozen=True)
 class Drones:
-    """The drone table's strategy rows (design 7.4, owner decision j)."""
-    suit: str = "veinseeker"          # otherwise; "off" disables normal suit changes
-    plenty_suit: str = "midas"        # while Plenty is the auto-fire bomb / pulses
-    chain_clear: bool = True          # the golden-clear row (old GRAINBOW_CHAIN_SUIT)
-    chain_restore: bool = True        # put the suit back after a clear
+    """The drone table's strategy rows (design 7.4; phase 4d protocol).
+
+    `protocol` names the suit pair rows in `config.strategies.SUIT_PROTOCOLS`
+    ("off": no suit changes). `chain_clear` makes a golden clear's pair urgent.
+    A clear no longer puts a suit back (4d retires `chain_restore`):
+    `plenty_in_use` applies while Plenty is the auto-fire bomb, so the Plenty
+    pair is restored by the normal settle once the clear ends."""
+    protocol: str = "stars_gold"      # stars_gold | off
+    chain_clear: bool = True          # the golden-clear row ranks urgent
     pause_below_floor: int = 0        # right toggle: all drones paused below (0: always running)
 
 
@@ -336,14 +340,13 @@ def _chain_fields(floors):
 
 
 def _drones_fields(floors):
-    """The legacy suit setup as rows: GRAINBOW_CHAIN_SUIT named the suit the
-    Chain Bomber replaced (off: no suit management), RESTORE put it back. A
-    configuration without the key gets the new defaults (Veinseeker, Chain
-    Bomber on golden clears, put back). DRONE_PAUSE_BELOW_FLOOR is the right
-    toggle's row; an absent key adopts the preset default (55), an explicit 0
-    keeps the old always-running rule."""
-    restore = ("GRAINBOW_CHAIN_SUIT_RESTORE" not in floors
-               or str(floors["GRAINBOW_CHAIN_SUIT_RESTORE"]).strip().lower() != "off")
+    """The legacy suit setup as the protocol row: GRAINBOW_CHAIN_SUIT named the
+    suit the Chain Bomber replaced (off: no suit management), RESTORE put it
+    back. Phase 4d replaces both with the pair protocol: `off` becomes protocol
+    "off", any named suit becomes stars_gold (a configuration without the key
+    gets the preset, stars_gold). DRONE_PAUSE_BELOW_FLOOR is the right toggle's
+    row; an absent key adopts the preset default (55), an explicit 0 keeps the
+    old always-running rule."""
     try:
         below = max(0, int(floors.get("DRONE_PAUSE_BELOW_FLOOR",
                                       strategies.DRONE_PAUSE_BELOW_DEFAULT) or 0))
@@ -352,12 +355,13 @@ def _drones_fields(floors):
     if "GRAINBOW_CHAIN_SUIT" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
         if value == "off":
-            return Drones(suit="off", plenty_suit="midas", chain_clear=False,
-                          chain_restore=restore, pause_below_floor=below)
+            return Drones(protocol="off", chain_clear=False, pause_below_floor=below)
         if value in strategies.SUITS:
-            return Drones(suit=value, plenty_suit="midas", chain_clear=True,
-                          chain_restore=restore, pause_below_floor=below)
-    return Drones(chain_restore=restore, pause_below_floor=below)
+            # The old single suit and the Plenty suit are superseded by the
+            # protocol (owner 2026-12-12); a named suit still means "manage
+            # the suits" with the golden-clear row on.
+            return Drones(protocol="stars_gold", chain_clear=True, pause_below_floor=below)
+    return Drones(pause_below_floor=below)
 
 
 def _build(workflows=None, raw=None):
@@ -500,10 +504,8 @@ def _flat_for(record):
         "chain.run_floor": record.chain.run_floor,
         "chain.default": record.chain.default,
         "chain.always_running": record.chain.always_running,
-        "drones.suit": record.drones.suit,
-        "drones.plenty_suit": record.drones.plenty_suit,
+        "drones.protocol": record.drones.protocol,
         "drones.chain_clear": "on" if record.drones.chain_clear else "off",
-        "drones.chain_restore": "on" if record.drones.chain_restore else "off",
         "drones.pause_below_floor": record.drones.pause_below_floor,
         # Internal preset data, not stored fields (phase 3a): included so the
         # conservative no-store fallback can override it back to empty.
@@ -669,12 +671,10 @@ def _record(section):
             default=(flat.get("chain.default") if flat.get("chain.default") in strategies.CHAIN_STATES
                      else "running")),
         drones=Drones(
-            suit=(flat.get("drones.suit") if flat.get("drones.suit") in strategies.SUIT_CHOICES
-                  else "veinseeker"),
-            plenty_suit=(flat.get("drones.plenty_suit")
-                         if flat.get("drones.plenty_suit") in strategies.SUITS else "midas"),
+            protocol=(flat.get("drones.protocol")
+                      if flat.get("drones.protocol") in strategies.SUIT_PROTOCOL_CHOICES
+                      else "stars_gold"),
             chain_clear=flat.get("drones.chain_clear") != "off",
-            chain_restore=flat.get("drones.chain_restore") != "off",
             pause_below_floor=max(0, _safe_int(flat.get("drones.pause_below_floor"), 0))),
         buy=Buy(upgrades=upgrades,
                 buy_all_unlimited=pets,
@@ -861,19 +861,23 @@ def _seed_chain_drones(raw):
     if "GRAINBOW_CHAIN_SUIT" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
         if value == "off":
-            seeds["drones.suit"] = "off"
+            seeds["drones.protocol"] = "off"
             seeds["drones.chain_clear"] = "off"
         elif value in strategies.SUITS:
-            seeds["drones.suit"] = value
+            # The named suit is superseded by the pair protocol (4d): the old
+            # setting only tells us the owner wanted suit management on.
+            seeds["drones.protocol"] = "stars_gold"
             seeds["drones.chain_clear"] = "on"
+            notes.append(f"GRAINBOW_CHAIN_SUIT {value!r}: the single suit is superseded by "
+                         f"the suit protocol (stars_gold)")
         else:
             notes.append(f"GRAINBOW_CHAIN_SUIT {floors['GRAINBOW_CHAIN_SUIT']!r} ignored (unknown suit)")
     if "GRAINBOW_CHAIN_SUIT_RESTORE" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT_RESTORE"]).strip().lower()
-        if value in ("on", "off"):
-            seeds["drones.chain_restore"] = value
-        else:
-            notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} ignored (expected on/off)")
+        # Retired by 4d: the pair is restored by the protocol row, not by a
+        # put-back after the clear.
+        notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} retired (the suit protocol "
+                     f"restores the Plenty pair itself)")
     if "DRONE_PAUSE_BELOW_FLOOR" in floors:
         value = floors["DRONE_PAUSE_BELOW_FLOOR"]
         try:
@@ -951,8 +955,7 @@ def migration_section(workflows, raw=None):
     }
     flat = _flat_for(legacy)
     for key in ("chain.run_floor", "chain.default", "chain.always_running",
-                "drones.suit", "drones.plenty_suit", "drones.chain_clear",
-                "drones.chain_restore"):
+                "drones.protocol", "drones.chain_clear"):
         value = flat[key]
         if not _field_in_bounds(key, value):
             # A hand-edited old setting outside the row's range must not make
@@ -992,10 +995,12 @@ def _saved_auto_raw():
 
 
 def _upgrade_store(raw):
-    """The phase 4c seed on a store that already exists: one commit adds the
-    Chain and drone rows the old settings imply and writes STORE_VERSION.
-    Idempotent: a store at that version is left alone. Never raises; returns
-    the section read back (or None on failure)."""
+    """The phase 4c/4d seed on a store that already exists: one commit adds the
+    Chain and drone rows the old settings imply, maps every preset's 4c suit
+    rows to `drones.protocol` (config.strategies.map_retired_suit_rows, on the
+    read) and rewrites the store at STORE_VERSION. Idempotent: a store at that
+    version is left alone. Never raises; returns the section read back (or None
+    on failure)."""
     state = {"seeded": []}
 
     def mutate(section):
@@ -1007,7 +1012,8 @@ def _upgrade_store(raw):
         seeds = _migration_seeds(raw, base)
         if version >= 2:
             # A version-2 store already has the Chain and suit rows: only the
-            # row added by version 3 may be seeded.
+            # row added by version 3 may be seeded. (Version 4 converts the
+            # stored suit rows below; it seeds nothing more.)
             seeds = {key: value for key, value in seeds.items()
                      if key == "drones.pause_below_floor"}
         overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
@@ -1018,10 +1024,9 @@ def _upgrade_store(raw):
             if key not in fields:
                 fields[key] = value
                 state["seeded"].append(f"{key}={value!r}")
-        if not fields:
-            overrides.pop(name, None)
+        overrides = {preset: fields for preset, fields in overrides.items() if fields}
         return _section(name, overrides, {**section, "version": strategies.STORE_VERSION})
-
+    
     result = _commit(mutate, confirm=True)
     if state["seeded"]:
         _warn("[STRATEGY] migration: 4c rows seeded on the active preset: "

@@ -64,11 +64,30 @@ ARMED_KEY = "prestige.armed_by_owner"
 # Dashboard order (the selector). PRESETS also holds the extends links.
 PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
 
-# Drone suits, in the Drones grid's order (features/drone_suits.SUITS reads
-# this list, so the policy and the actuator cannot drift). Owner decision j:
-# the otherwise row defaults to Veinseeker, the Plenty row to Midas.
-SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker")
+# Drone suits, in the Drones grid's order (features/drone_suits.GRID reads
+# this list, so the policy and the actuator cannot drift). Rows 1-3 of the
+# grid as read on the collection frames 2026-12-12 (five per row).
+SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker",
+         "starburst", "elixir", "void", "angler", "prism",
+         "minotaur")
 SUIT_CHOICES = ("off",) + SUITS
+
+# Drone suit protocols (phase 4d, docs/DRONE_SUIT_PROTOCOL.md section 2). A
+# protocol is an ordered list of (condition, (suit_a, suit_b)); the first row
+# whose condition holds gives the wanted pair. No row holds: the suits are
+# left as they are (the owner's "neither bomb" state). A pair always names
+# two different known suits. Owner 2026-12-12 (supersedes decision j): the
+# goals are super stars and gold, so Elixir is not kept.
+SUIT_CONDITIONS = ("plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
+SUIT_PROTOCOLS = {
+    "stars_gold": {
+        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Starburst",
+        "rows": (("plenty_in_use", ("chain", "midas")),
+                 ("veinmorph_in_use", ("void", "starburst"))),
+    },
+    "off": {"label": "No suit changes", "rows": ()},
+}
+SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
 CHAIN_STATES = ("running", "paused")
 # Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
 # ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
@@ -193,21 +212,15 @@ FIELDS = (
           "Run Chain on every exact floor (the old no-upgrades challenge rule, now a stored row). "
           "It no longer follows the buying switch.",
           "Chain"),
-    Field("drones.suit", "Suit otherwise", "choice",
-          "The suit worn when no other row applies (owner 2026-12-11: Veinseeker). off: no normal suit "
-          "changes; the golden-clear row is off too.",
-          "Drones", choices=SUIT_CHOICES),
-    Field("drones.plenty_suit", "Suit while Plenty", "choice",
-          "The suit worn while the Bomb of Plenty is the auto-fire bomb or the farm pulse fires it "
-          "(owner 2026-12-11: Midas).",
-          "Drones", choices=SUITS),
+    Field("drones.protocol", "Suit protocol", "choice",
+          "Which suit pair to wear, by the bomb in use (owner 2026-12-12: stars_gold - Plenty: "
+          "Chain Bomber + Midas, Veinmorpher: Void + Starburst; other bombs leave the suits as they "
+          "are). off: no suit changes. Replaces the 4c 'Suit otherwise' / 'Suit while Plenty' / "
+          "'Put the suit back' rows.",
+          "Drones", choices=SUIT_PROTOCOL_CHOICES),
     Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
-          "A golden rainbow clear equips the Chain Bomber in place of the configured suit first, then "
-          "puts it back after the clear.",
-          "Drones", choices=("on", "off")),
-    Field("drones.chain_restore", "Put the suit back", "choice",
-          "on: put the configured suit back after a golden clear. off: unequip only the Chain Bomber "
-          "and leave its slot free (the old GRAINBOW_CHAIN_SUIT_RESTORE off).",
+          "A golden rainbow clear equips the Plenty pair (Chain Bomber + Midas) urgently, before the "
+          "clear fires. on: urgent (default). off: the pair is left to the normal settle.",
           "Drones", choices=("on", "off")),
     Field("drones.pause_below_floor", "Pause all drones below", "int",
           "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
@@ -270,10 +283,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.suit": "veinseeker",
-            "drones.plenty_suit": "midas",
+            "drones.protocol": "stars_gold",
             "drones.chain_clear": "on",
-            "drones.chain_restore": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": PRESTIGE_BOMB_ORDER,
             "bombs.park": PRESTIGE_BOMB_PARK,
@@ -330,10 +341,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.suit": "veinseeker",
-            "drones.plenty_suit": "midas",
+            "drones.protocol": "stars_gold",
             "drones.chain_clear": "on",
-            "drones.chain_restore": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
             "bombs.park": (),
@@ -364,10 +373,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.suit": "veinseeker",
-            "drones.plenty_suit": "midas",
+            "drones.protocol": "stars_gold",
             "drones.chain_clear": "on",
-            "drones.chain_restore": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
             "bombs.park": (),
@@ -398,10 +405,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.suit": "veinseeker",
-            "drones.plenty_suit": "midas",
+            "drones.protocol": "stars_gold",
             "drones.chain_clear": "on",
-            "drones.chain_restore": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),
             "bombs.park": (),
@@ -414,9 +419,10 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # Store schema version. Phase 2 wrote no version (reads as 1); phase 4c adds
 # the Chain and drone rows and seeds their per-preset overrides from the old
 # settings once, then writes the current version (2 added the Chain and Drones
-# rows, 3 added drones.pause_below_floor). The old keys stay in the settings
-# file until phase 6.
-STORE_VERSION = 3
+# rows, 3 added drones.pause_below_floor, 4 replaces drones.suit /
+# drones.plenty_suit / drones.chain_restore with drones.protocol and its pair
+# rows). The old keys stay in the settings file until phase 6.
+STORE_VERSION = 4
 
 
 def preset(name):
@@ -491,6 +497,61 @@ def bomb_entries(value):
         if bomb in BOMB_ENTRIES:
             out.append((bomb, stock if stock in STOCK_LEVELS else None))
     return tuple(out)
+
+
+def suit_protocol(name):
+    """The named protocol's entry (label, rows) or None for an unknown name."""
+    entry = SUIT_PROTOCOLS.get(str(name or "").strip().lower())
+    return dict(entry) if entry else None
+
+
+def suit_rows(name):
+    """A protocol's validated rows: ((condition, (suit_a, suit_b)), ...). A row
+    with an unknown condition or a pair that is not two different known suits
+    is dropped (the strategy loader warns); an unknown protocol has no rows."""
+    entry = suit_protocol(name)
+    if entry is None:
+        return ()
+    out = []
+    for row in entry.get("rows") or ():
+        if not isinstance(row, (tuple, list)) or len(row) != 2:
+            continue
+        condition, pair = row[0], row[1]
+        if condition not in SUIT_CONDITIONS:
+            continue
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            continue
+        a, b = str(pair[0]), str(pair[1])
+        if a not in SUITS or b not in SUITS or a == b:
+            continue
+        out.append((condition, (a, b)))
+    return tuple(out)
+
+
+def map_retired_suit_rows(fields, preset_name, warnings=None):
+    """Phase 4d: a preset's 4c suit rows collapse into `drones.protocol`.
+
+    `drones.suit` "off" means no suit management (protocol "off"), any other
+    stored suit means the owner managed the suits and stars_gold is the
+    protocol (owner 2026-12-12). `drones.plenty_suit` and
+    `drones.chain_restore` are retired: the pair names both suits and the
+    Plenty row restores it after a clear. Returns a new dict; the store is
+    rewritten at the current STORE_VERSION by the next migration commit."""
+    out = dict(fields)
+    announce = warnings if isinstance(warnings, list) else None
+    for gone in ("drones.plenty_suit", "drones.chain_restore"):
+        if gone in out:
+            out.pop(gone)
+            if announce is not None:
+                announce.append(f"strategy.overrides.{preset_name}: {gone} retired in 4d (dropped)")
+    if "drones.suit" in out:
+        value = out.pop("drones.suit")
+        protocol = "off" if str(value).strip().lower() == "off" else "stars_gold"
+        out.setdefault("drones.protocol", protocol)
+        if announce is not None:
+            announce.append(f"strategy.overrides.{preset_name}: drones.suit {value!r} -> "
+                            f"drones.protocol {out['drones.protocol']!r}")
+    return out
 
 
 def field_names():
@@ -618,6 +679,7 @@ def normalize_section(value):
             if preset_name == active:
                 force_never = True
             continue
+        fields = map_retired_suit_rows(fields, preset_name, warnings)
         kept = {}
         for key, item in fields.items():
             if key == "prestige.rule":

@@ -1179,19 +1179,22 @@ into pure tables. Their answers actuate today; the old code path stays in
   2026-12-12: "Cherry should always be paused. There is no reason for that
   feature to even exist." It is a constant, not a strategy field, setting or
   dashboard control, and the next active tick re-enforces it) and the
-  suit rows: golden clear -> Chain Bomber (row 1), Plenty in the auto-fire
-  slot or a pulse -> `drones.plenty_suit` (Midas), otherwise `drones.suit`
-  (Veinseeker; `off` disables the normal rows). The interval is the
-  actuator's (`SUIT_SWAP_MIN_INTERVAL_S`, Tuning), not the table's; a failed
-  attempt starts it as well.
-  Suit actuation itself is gated by `SUIT_ACTUATE` (Tuning, default off,
-  live): with it off the table's answer is journaled as
-  `suit_table`/`suit_actuate` and nothing opens the Drones menu, the golden
-  clear included; a failed swap starts the minimum interval too, so a
-  rejected tap cannot reopen the menu on every floor check. Off is
-  deliberate: `equipped()` only reads the first Suits grid row and Elixir
-  sits in the second (owner 2026-12-12, suit-protocol design review;
-  `docs/DRONE_SUIT_PROTOCOL.md` on PR #9, phase 4d reads the whole grid).
+  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
+  clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
+  Midas; `veinmorph_in_use` -> Void + Starburst; `transmuter_in_use` and
+  `always` -> whatever the protocol's rows say; no row holding leaves the
+  suits as they are. The protocol is the strategy row `drones.protocol`
+  (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,
+  a guessed floor and the rainbow activity between clears answer "leave".
+  The hold (75 s before a swap), the interval (120 s per attempt) and the
+  back-off (to 30 min) belong to `features/drone_suits.settle`, not the
+  table.
+  Suit actuation itself is gated by `SUIT_PROTOCOL_ACTUATE` (Tuning, default
+  off, live): with it off the decision is journaled as
+  `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
+  opens the Drones menu, the golden clear included. Off is deliberate
+  (shadow before control): the live bot's interim pair switcher
+  (`SUIT_SWITCH`, retired by 4d) is the only path that has run on saturn.
 - **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
   allowed only with the setting on, an exact floor at or under
   `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow
@@ -1201,23 +1204,26 @@ into pure tables. Their answers actuate today; the old code path stays in
   `features/mine_holds.py` reads only that plus its operational guards
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
-- **`features/drone_suits.py`**: `ensure(on, off, urgent)` remembers the
-  suit the actuator equipped and enforces the interval; `unequip(name)`
-  leaves the slot free. The Grainbow run's golden clear and its restore pass
-  `urgent=True` (the clear follows within a second). `swap` frees `off`
-  before equipping when both slots are full, and only frees it when `on` is
-  already in the other slot; when `off` is no longer equipped (a manual
-  change) it frees the remembered suit instead, and a failed attempt clears
-  that memory.
-- **Strategy rows and store version 3**: `chain.run_floor`,
-  `chain.default`, `chain.always_running`, `drones.suit`,
-  `drones.plenty_suit`, `drones.chain_clear`, `drones.chain_restore` and
-  `drones.pause_below_floor`. A missing store uses the new preset defaults
-  (the drones row 55, owner 2026-12-12); a migration or an older store seeds
-  explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct floor with paused
-  above, `GRAINBOW_CHAIN_SUIT` off/named suit, `_RESTORE`,
+- **`features/drone_suits.py`**: `settle(want, urgent, blocked)` applies the
+  protocol's pair: a new pair must hold 75 s, every attempt starts 120 s,
+  repeated failures double to a 30 min cap, a pair in place is checked again
+  after 30 min, and the golden clear passes `urgent=True` (no hold; the
+  clear follows within a second). One slot changes at a time (never two
+  empty), a failed equip puts the freed suit back once, and an owned-but-
+  locked target is skipped with a notice. The reader is the whole grid
+  anchored on the panel's top border (`read_grid`: equipped ring, padlock,
+  "Capped!"), so a row-2 suit is never mistaken for a free slot.
+- **Strategy rows and store version 4**: `chain.run_floor`,
+  `chain.default`, `chain.always_running`, `drones.protocol`,
+  `drones.chain_clear` and `drones.pause_below_floor`. A missing store uses
+  the new preset defaults (the drones row 55, owner 2026-12-12); a migration
+  or an older store seeds explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct
+  floor with paused above, `GRAINBOW_CHAIN_SUIT` off -> protocol off,
   `DRONE_PAUSE_BELOW_FLOOR`), `CRAFT_BUY_UPGRADES` false ->
-  `chain.always_running`. A saved store value wins over the old settings.
+  `chain.always_running`. Version 4 maps a 4c store's `drones.suit` to
+  `drones.protocol` and drops `drones.plenty_suit` / `drones.chain_restore`
+  (`config.strategies.map_retired_suit_rows`, with a warning). A saved store
+  value wins over the old settings.
   The old keys stay in the file until phase 6 and are retired (hidden from
   the settings form).
 

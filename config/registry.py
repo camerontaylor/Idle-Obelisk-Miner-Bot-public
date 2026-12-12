@@ -335,10 +335,9 @@ SETTINGS = (
             min=0, max=1000),
     # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
     Setting("SUIT_SWITCH", "floors", "off", "choice",
-            hint='on: Plenty in use -> Chain Bomber + Midas, Veinmorpher in use -> Void + Starburst '
-                 '(other bombs: suits left as they are); a new pair must hold 75 s, 120 s between '
-                 'attempts, repeated failures back off to 30 min; never during a pause or in prestige runs',
-            choices=("off", "on")),
+            hint='Retired in phase 4d: the Strategy card\'s "Suit protocol" field and the Tuning '
+                 'SUIT_PROTOCOL_ACTUATE switch replace it. Kept in the file until phase 6.',
+            choices=("off", "on"), retired=True),
     # Owner 2026-12-12: "we want to collect super stars and gold ... confirm
     # that Veinmorpher or BoP will be used".
     Setting("DEEP_RESOURCE_BOMBS", "floors", "transmuter+plenty", "choice",
@@ -469,18 +468,19 @@ SETTINGS = (
     # burns only while a suit is equipped, so a bomb that alternates every
     # tick must not swap suits every tick. 0: no limit.
     Setting("SUIT_SWAP_MIN_INTERVAL_S", "tuning", 120.0, "float",
-            hint='minimum seconds between two automatic drone-suit changes (the golden-clear row is '
-                 'time-critical and always acts at once); 0: no limit',
-            unit="s", min=0.0, max=3600.0),
-    # Owner 2026-12-12 (coordinator, suit-protocol design review): the grid
-    # read only sees the first Suits row, so a second-row suit (Elixir)
-    # makes swap() believe a slot is free and the game rejects the tap
-    # ("Capped!"). Off by default: the table runs in shadow and nothing
-    # opens the Drones menu. The full protocol is phase 4d.
-    Setting("SUIT_ACTUATE", "tuning", False, "bool",
-            hint='off (default): the drone-suit table runs in shadow (journaled as suit_table/'
-                 'legacy_suit) and the Drones menu is never opened, golden clear included; on: '
-                 'swaps suit. Keep off until phase 4d reads the whole Suits grid. Rollback: off'),
+            hint='Retired in phase 4d: the suit protocol actuator owns its interval (120 s between '
+                 'attempts, 30 min back-off); a new pair must hold 75 s. Kept in the file until '
+                 'phase 6.',
+            unit="s", min=0.0, max=3600.0, retired=True),
+    # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
+    # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
+    # section 1) keeps the live bot's interim pair switcher authoritative until
+    # the coordinator has watched this one journal the same pairs.
+    Setting("SUIT_PROTOCOL_ACTUATE", "tuning", False, "bool",
+            hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
+                 'suit_because / suit_status) but the Drones menu is never opened, golden clear '
+                 'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
+                 'attempts, 30 min back-off). Rollback: off'),
 )
 
 
@@ -503,7 +503,7 @@ LIVE_KEYS = frozenset({
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "SUIT_SWAP_MIN_INTERVAL_S",
-    "SUIT_ACTUATE",
+    "SUIT_PROTOCOL_ACTUATE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

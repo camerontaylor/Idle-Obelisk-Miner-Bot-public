@@ -75,7 +75,9 @@ class _Run:
             p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: counts.get(name)))
             p(mock.patch("features.drone_pause.fix_toggles"))
             p(mock.patch("features.drone_pause.set_mode"))
-            p(mock.patch("features.drone_suits.ensure", return_value=True))
+            p(mock.patch("features.drone_suits.settle",
+                        return_value={"status": "shadow", "want": None, "hold_s": 0.0,
+                                      "fails": 0, "why": ""}))
             p(mock.patch("features.drone_pause._last_mode", None))
             p(mock.patch("features.catcher.rainbow_lasting", return_value=0.0))
             p(mock.patch("features.catcher.rainbow_burst", return_value=(False, None)))
