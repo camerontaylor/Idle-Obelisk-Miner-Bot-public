@@ -150,6 +150,10 @@ FIELD_BY_KEY = {field.key: field for field in FIELDS}
 # - deep: the deep run / deep dive (2026-12-04, 12-11): no prestige,
 #   veinmorph floors, Deep Delve for the overflowing resource bombs, the deep
 #   contract plan. The live configuration of 2026-12-11 migrates here.
+#   DEEP_RESOURCE_BOMBS (owner 2026-12-12: transmuter+plenty | plenty+transmuter |
+#   plenty, and no Exp below EXP_MIN_FLOOR) stays a plain setting until phase 3
+#   puts it into `bombs.order`; SUIT_SWITCH and the suit pairs are phase 4 rows
+#   (plan section 11, "Where new things go").
 # - farm: Grainbow resource farming (12-04 evening to 12-07): star floors,
 #   Grainbow hunting and Deep Delve on cheap floors.
 # - leveling: climb with floor Auto and destructive bombs (12-05 15:58), no
