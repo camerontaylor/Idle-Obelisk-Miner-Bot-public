@@ -34,6 +34,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### DEEP_RESOURCE_BOMBS: Veinmorpher or Plenty only (owner: super stars and gold)
+
+- Owner 2026-12-12 ~20:00: "Switch to star tracking, deepest. Confirm that Veinmorpher or BoP will be used. Currently we want to collect super stars and gold."
+- Problem: the deep-run order (no prestige) was Veinmorpher, Transmuter, Plenty, Exp. With the Transmuter in excess it beat Plenty. Below EXP_MIN_FLOOR, an Exp stock in excess still outranked an available Plenty, and the Exp limit's fallback "early" could resolve to the Transmuter.
+- Change: new live setting `DEEP_RESOURCE_BOMBS` (floors): `transmuter+plenty` (default, as before), `plenty+transmuter`, `plenty` (never the Transmuter). `bomb_policy.deep_value(choice, exp)` builds the order. Below EXP_MIN_FLOOR the Exp Bomb is left out of it, in the legacy path, the star-park path and the arbiter (beliefs config `deep_resource_bombs`, `exp_min_floor`). The Exp-limit fallback is Plenty under `plenty`.
+- Live settings: FLOOR_PRIORITY contracts -> stars, STAR_PREFER_ZONE deepest, DEEP_HOLD_FLOOR 61 -> 0, DEEP_RESOURCE_BOMBS plenty, EXP_MIN_FLOOR 60 -> 1000 (no Exp Bomb while the goal is stars and gold).
+- Not built: drone suit switching (Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst). That is in the unmerged redesign PRs #6/#9; the live suit code knows only the grid's first row.
+- Tests: test_veinmorph DeepResourceBombsTest, ExpMinFloorTest (fallback). Arbiter, cutover, registry, settings patch, transmute hold, drone pause, autoplay, econ, prestige safety, buff zone, challenges and targets suites OK.
+
 ### Resource panel log: keep rows that show only a total
 
 - Problem: temp/resource_panel.csv got no rows from 13:27 on. The panel showed bare totals ("32034", no "+X/m"), and `csv_rows` kept only rows with both a gain and a total. Found while setting up the owner's pulse-0.6 transmute hold test.

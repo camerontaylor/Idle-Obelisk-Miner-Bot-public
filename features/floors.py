@@ -1099,6 +1099,13 @@ except Exception:
     pass
 
 
+def deep_value(floor=None):
+    """The deep-run bomb order (settings DEEP_RESOURCE_BOMBS, live); no Exp
+    Bomb in it below EXP_MIN_FLOOR (`floor` None = unknown: kept)."""
+    exp = floor is None or int(floor) >= exp_floor_min()
+    return bp.deep_value(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty"), exp=exp)
+
+
 def deep_hold_floor():
     """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
     of W2 ... the resources for the 20 levels of triple contract upgrade. That
@@ -1302,7 +1309,7 @@ def star_park_bomb(want, parked, farming):
         ex, ex_range = excess()
         pick, reason = bp.deep_pick(want, counts={"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
                                     applied=_applied, vein_ok=True, vein_avail_ok=True, deep=False,
-                                    ex=ex, ex_range=ex_range)
+                                    ex=ex, ex_range=ex_range, order=deep_value(_parked_floor))
         if reason:
             return pick
     if _last_vein is None or _last_vein > 0:
@@ -1582,7 +1589,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                     {"exp": _last_exp_count, "veinmorph": _last_vein, **_last_early},
                                     applied=_applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and int(exact) >= int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range)
+                                    deep=int(exact) >= destruct_floor(), ex=ex, ex_range=ex_range,
+                                    order=deep_value(exact))
         if reason:
             want = pick
     # Owner 2026-12-11: the transmute hold replaces either resource bomb with
@@ -1609,7 +1617,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
     # can pick it; the prestige's forced bomb below stays exempt.
     want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
-                                      vein=bool(vein), early_ok=bool(resource_bombs))
+                                      vein=bool(vein), early_ok=bool(resource_bombs),
+                                      resource=bp.resource_fallback(getattr(s, "DEEP_RESOURCE_BOMBS", "")))
     if reason:
         last_trace["exp_floor"] = reason
     if force:
