@@ -93,6 +93,21 @@ class MigrateSectionsTest(unittest.TestCase):
         self.assertFalse(changed)
         self.assertEqual(again, clean)
 
+    def test_keep_legacy_adds_new_names_and_leaves_the_old_ones(self):
+        before = _legacy_document()
+        clean, changed = migrate_sections(before, keep_legacy=True)
+        self.assertTrue(changed)
+        for (section, key), (new_section, new_key) in MOVED.items():
+            with self.subTest(key=key):
+                self.assertEqual(clean[section][key], before[section][key])
+                self.assertEqual(clean[new_section][new_key], before[section][key])
+        for section, key in RETIRED:
+            self.assertEqual(clean[section][key], before[section][key])
+        # Once every target exists the file needs no further rewrite.
+        again, changed = migrate_sections(clean, keep_legacy=True)
+        self.assertFalse(changed)
+        self.assertEqual(again, clean)
+
     def test_empty_and_odd_documents(self):
         for document in ({}, {"floors": {}}, {"floors": None}, None, []):
             with self.subTest(document=document):
@@ -144,10 +159,16 @@ class MigrationFileTest(unittest.TestCase):
         self.assertTrue(backup.exists())
         self.assertEqual(backup.read_text(encoding="utf-8"), before)
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertNotIn("floors", rewritten)
+        # The new names are added. The old keys stay in the file for one
+        # release so the previous commit can start on it (rollback path); the
+        # in-memory loader drops them before the settings module reads them.
         self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(rewritten["floors"]["STAR_MAX_FLOOR"], 60)
+        self.assertEqual(rewritten["floors"]["FLOOR_PRIORITY"], "retired-FLOOR_PRIORITY")
         self.assertEqual(rewritten["stocks"],
                          {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
+        self.assertEqual(rewritten["bombs"]["BOMB_EXCESS"], 4321)
+        self.assertEqual(rewritten["bombs"]["BOMB_EXCESS_RANGE"], 77)
         # Idempotent: a second start finds nothing to move.
         self.assertIsNone(settings_migration.migrate_file(self.root))
         self.assertEqual(len(self._backups()), 1)
@@ -261,9 +282,10 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.assertTrue(record.buy.sell_surplus)
         self.assertEqual(record.buy.before_prestige, ("transmuter",))
         self.assertTrue(record.chain.always_running)   # challenge: no buying
-        self.assertTrue(any("settings migration" in w for w in self.warnings), self.warnings)
+        # Retired keys are read from the raw document and left in place for the
+        # previous commit; there is no moved key here, so no rewrite is needed.
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertNotIn("floors", rewritten)
+        self.assertEqual(rewritten["floors"], document["floors"])
 
     def test_a_file_with_the_new_sections_only_seeds_nothing_old(self):
         document = {"account": {"veins_unlocked_to": 48},

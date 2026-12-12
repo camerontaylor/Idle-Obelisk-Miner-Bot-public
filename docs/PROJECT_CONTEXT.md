@@ -972,13 +972,15 @@ decision cannot combine two presets.
   still absent (checked under the commit lock): a section written during
   start is kept and logged.
   Since phase 6 the old keys are moved to their tier sections and the
-  retired ones are removed by `config/settings_migration` after the store
-  has read them (one timestamped backup, then one rewrite). `config/
-  settings.py` keeps the old attribute names for one release (`STAR_MAX_
-  FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`,
-  `BOMB_EXCESS_OVERRIDES`), so the previous commit does not crash; it reads
-  the old keys, which a started phase 6 removes, so a rollback needs the
-  backup file.
+  retired ones leave the registry and the in-memory load
+  (`config/settings_migration`, after the store has read them: one timestamped
+  backup, then one rewrite). The rewrite keeps the old keys in the file for
+  one release, so the previous commit starts on the migrated file and reads
+  the same values. `config/settings.py` keeps the old attribute names for one
+  release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
+  `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
+  writes the new names only, so a rollback after a settings change restores
+  the backup file.
 - **Policy switches**: `auto_prestige`, `contracts_delve`, `grainbow_fire`,
   `target_upgrade`, `contracts_buy` and `exp_gain_rush` are views of strategy
   fields. Scheduling reads the strategy (fail closed); their Auto button in

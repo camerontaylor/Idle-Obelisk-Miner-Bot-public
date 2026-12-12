@@ -9,8 +9,12 @@ order a retired value (``CHAIN_RUN_FLOOR``, for example) would be deleted
 before the store could read it.
 
 The backup keeps the exact pre-migration document next to the settings file:
-``user_settings.json.phase6-YYYYmmddTHHMMSS.bak``. Re-running is a no-op: a
-document without any old key is not backed up again or rewritten.
+``user_settings.json.phase6-YYYYmmddTHHMMSS.bak``. The file rewrite adds the
+new keys but leaves the old keys in place for one release, so the previous
+commit can still start on the migrated file (immediate rollback). The
+in-memory loader still drops them, so the new code reads only the new
+sections. Re-running is a no-op: once every moved key has its new name the
+file is not backed up again or rewritten.
 """
 from datetime import datetime
 from pathlib import Path
@@ -93,10 +97,16 @@ def has_legacy(document) -> bool:
     return False
 
 
-def migrate_sections(document):
-    """(new document, changed) with every moved key renamed and every retired
-    key dropped. A value already present under the new name wins; the input is
-    not modified."""
+def migrate_sections(document, keep_legacy=False):
+    """(new document, changed) with every moved key renamed and, by default,
+    every retired key dropped. A value already present under the new name wins;
+    the input is not modified.
+
+    ``keep_legacy`` leaves the old keys in the result and only adds the new
+    names. ``migrate_file`` uses it so the previous commit can still read the
+    file after an upgrade; the in-memory loader uses the default and removes
+    the old keys before the settings module sees them.
+    """
     if not isinstance(document, dict):
         return document, False
     result = {section: (dict(values) if isinstance(values, dict) else values)
@@ -106,32 +116,38 @@ def migrate_sections(document):
         values = result.get(section)
         if not isinstance(values, dict) or key not in values:
             continue
-        value = values.pop(key)
+        value = values.pop(key) if not keep_legacy else values[key]
         target = result.get(new_section)
         if not isinstance(target, dict):
             target = {}
-        if new_key not in target:
+        added = new_key not in target
+        if added:
             target[new_key] = value
         # The old stock model started a bomb at the band (`Stocks.start = band`);
         # keep that exact rule when the band moves, unless the new key exists.
         if (section, key) == ("bombs", "BOMB_EXCESS_RANGE") and "stocks.start" not in target:
             target["stocks.start"] = value
+            added = True
         result[new_section] = target
-        changed = True
-        if not values:
-            result.pop(section, None)
-        else:
-            result[section] = values
+        if added:
+            changed = True
+        if not keep_legacy:
+            changed = True
+            if not values:
+                result.pop(section, None)
+            else:
+                result[section] = values
     for section, key in RETIRED:
         values = result.get(section)
         if not isinstance(values, dict) or key not in values:
             continue
-        values.pop(key)
-        changed = True
-        if not values:
-            result.pop(section, None)
-        else:
-            result[section] = values
+        if not keep_legacy:
+            values.pop(key)
+            changed = True
+            if not values:
+                result.pop(section, None)
+            else:
+                result[section] = values
     return result, changed
 
 
@@ -162,7 +178,7 @@ def migrate_file(base_dir: Path):
         # A malformed file is not ours to rewrite; load_user_settings already
         # warned and the in-memory migration still runs.
         return None
-    clean, changed = migrate_sections(raw)
+    clean, changed = migrate_sections(raw, keep_legacy=True)
     if not changed:
         return None
     with document_lock():
@@ -172,7 +188,7 @@ def migrate_file(base_dir: Path):
             raw = read_json(path)
         except (OSError, ValueError):
             return None
-        clean, changed = migrate_sections(raw)
+        clean, changed = migrate_sections(raw, keep_legacy=True)
         if not changed:
             return None
         backup = _backup_path(path)

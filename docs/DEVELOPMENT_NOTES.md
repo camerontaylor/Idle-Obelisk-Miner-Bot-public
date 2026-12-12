@@ -1143,16 +1143,26 @@ Pitfalls:
   `PRESTIGE_TRANSMUTER`, `CHAIN_RUN_FLOOR`, `GRAINBOW_CHAIN_SUIT`,
   `GRAINBOW_CHAIN_SUIT_RESTORE`, `DRONE_PAUSE_BELOW_FLOOR` and
   `SUIT_SWAP_MIN_INTERVAL_S`. `config/settings_migration.py` moves the
-  remaining keys and drops these; `strategy.ensure_store` calls it after
-  the store read, so the raw document still seeds the store. The reverse
-  shadow's `floors.chain_floor()`/`drones_wanted()` read the old attrs with
-  a 0 default and are not runtime inputs.
+  remaining keys and removes these from the registry and the in-memory load;
+  `strategy.ensure_store` calls it after the store read, so the raw document
+  still seeds the store. The file rewrite keeps the old keys for one release
+  so the previous commit can start on it. The reverse shadow's
+  `floors.chain_floor()`/`drones_wanted()` read the old attrs with a 0 default
+  and are not runtime inputs.
 - Phase 6 tests: `tests/test_settings_migration.py` (fixture, empty/odd
   documents, idempotence, backup, cold-start equality, retired keys
   seeding from the raw document), `tests/test_stocks_settings.py` and
   `tests/test_game.py`. To migrate a development copy without the bot,
   call `settings_migration.migrate_file(root)` after the store has read the
   file; it writes `config/user_settings.json.phase6-<stamp>.bak` once.
+- Phase 6 live-copy dry run (2026-12-13, triton, private copy of the live
+  settings): original 9 sections / 56 keys, migrated 16 / 80 (new sections
+  added, old keys retained). 52 common registered values unchanged; the two
+  new stocks settings are additions. Strategy section, current strategy and
+  payload equal. A second start leaves the file byte-identical and makes no
+  second backup. The previous commit (`eedf3a9`) starts on the migrated file
+  with dropped-section warnings, no crash, and 67 of 67 registered values
+  and the strategy equal to its pre-migration run. No values were recorded.
 - The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
   `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
   the floor mode and the old strategy-owned keys move into the store: per the
@@ -1845,9 +1855,10 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The mine-hold policy is published on every floor check, also while
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
-  - The old keys are gone since phase 6. `floors.chain_floor()` still reads
-    `CHAIN_RUN_FLOOR` for the reverse shadow only. A saved store row wins
-    over the old key on an upgrade.
+  - The old keys are gone from the settings model since phase 6 (the file
+    keeps them for one release for rollback). `floors.chain_floor()` still
+    reads `CHAIN_RUN_FLOOR` for the reverse shadow only. A saved store row
+    wins over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones
     row 55); a migration or an older store seeds only explicit old keys.
     `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused

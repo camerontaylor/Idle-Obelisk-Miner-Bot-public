@@ -33,8 +33,10 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   `config/settings_migration.py` moves every old key (40 mappings, table in
   `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
   the strategy store took over, writes one
-  `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once;
-  a second start is a no-op.
+  `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once.
+  The rewrite keeps the old keys in the file for one release, so the previous
+  commit starts on the migrated file and reads the same values; the loader
+  drops them in memory. A second start is a no-op.
   The in-memory loader applies the same mapping on every load. The store
   seeding reads retired values from the raw document, because the normalizer
   drops them before the settings module loads.
@@ -45,7 +47,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   table uses a bomb's own excess count; empty (the default) changes nothing.
   The old band also becomes `stocks.start` on migration (the old model
   started a bomb at the band), so a non-default band keeps its meaning.
-- Checks: `tests/test_settings_migration` (15 tests: realistic fixture,
+- Checks: `tests/test_settings_migration` (16 tests: realistic fixture,
   empty/odd documents, input not mutated, idempotence, backup bytes, every
   moved key through a cold settings load, retired keys seeding the store
   from the raw document),
@@ -59,10 +61,21 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   sections as System); all 76 JavaScript tests pass. A 390x844 screenshot
   through `tools/dashboard_preview.py` shows the four tier headings. CI is
   the authority for the 3.10/3.13/3.14 matrix.
+- Live-copy dry run (2026-12-13, triton, a private copy of the live settings;
+  no values recorded): original 9 sections / 56 keys, migrated 16 / 80 with
+  the new sections added and the old keys retained. 52 common registered
+  values unchanged and the two new stocks settings are additions; the
+  strategy section, current strategy and payload are equal. A second start
+  leaves the file byte-identical with one backup. The previous commit
+  `eedf3a9` starts on the migrated file with dropped-section warnings, no
+  crash, and 67 of 67 registered values plus the strategy equal to its
+  pre-migration run. The live base was merged as `35ecc9c` (`1a519ee`,
+  `856e234`, `eedf3a9`); those commits read strategy-store rows or the
+  already-migrated `TRANSMUTE_HOLD_BANDS`, no new setting.
 - Unverified: no real game action and no live restart; the migration has run
-  only on test fixtures, never on a copy of a saturn settings file. The
-  previous commit does not crash on a migrated file (old attrs remain), but
-  it cannot see the new sections and needs the backup to roll back.
+  on test fixtures and on a copy of the live settings, not on saturn itself.
+  A settings save from the new WebUI writes the new names only, so a rollback
+  after a settings change still needs the timestamped backup.
 
 ### Inverted hold: the drones are paused again as soon as the action lock is released
 
@@ -2271,8 +2284,9 @@ rule itself in `100e1ca`.
     preset later behaves like today's mode. A missing, empty or corrupt
     `user_settings.json` gives `deep` with prestige never and a
     `[STRATEGY] migration: ...` warning; a corrupt file is not replaced.
-    The old keys stay in place and are no longer read (phase 6 removes
-    them), so reverting the phase restores the old behaviour.
+    The old keys stay in place and are no longer read (phase 6 retires them
+    from the settings model and leaves them in the file for one release), so
+    reverting the phase restores the old behaviour.
   - The six policy switches (`auto_prestige`, `contracts_delve`,
     `grainbow_fire`, `target_upgrade`, `contracts_buy`, `exp_gain_rush`)
     are views of strategy fields: scheduling reads the strategy (fail

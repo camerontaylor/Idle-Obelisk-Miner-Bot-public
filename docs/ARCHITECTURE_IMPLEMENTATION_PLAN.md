@@ -713,9 +713,10 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
    `BOMB_DESTRUCT_FLOOR` and `MINE_HOLDS_*` under their components; the
    "floors" section split by owner.
 4. One floor belief (`floor.exact`, `floor.estimate`, `floor.deepest`).
-5. Migration of every moved key, with a backup of the old file, and
-   removal of the old keys kept since phase 2. Tests on a copy of the
-   fixture and on an empty file.
+5. Migration of every moved key, with a backup of the old file. The old keys
+   leave the settings model and the in-memory load but stay in the file for
+   one release, so the previous commit can start on the migrated file
+   (immediate rollback). Tests on a copy of the fixture and on an empty file.
 
 **Built (branch `arch/p6-settings-tiers`, [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), not merged).** Every
 registered section now carries a `tier` (`Account`, `Strategy`, `Tuning`,
@@ -729,7 +730,9 @@ The in-memory loader migration is in `config/user_overrides.
 normalize_user_settings`; the one-time file rewrite with a timestamped
 backup is `config/settings_migration.migrate_file`, called by
 `strategy.ensure_store` *after* the strategy store has read the retired
-values. `features/beliefs.floor_beliefs` publishes one floor belief with
+values. The rewrite adds the new names and keeps the old keys in the file
+for one release (the loader drops them in memory), so the previous commit
+starts on the migrated file and reads the same values. `features/beliefs.floor_beliefs` publishes one floor belief with
 `exact`, `estimate` and `deepest`.
 
 **Migration table (old JSON -> new JSON; values unchanged).**
@@ -777,19 +780,25 @@ values. `features/beliefs.floor_beliefs` publishes one floor belief with
 | `bombs.BOMB_EXCESS` | `stocks.excess` |
 | `bombs.BOMB_EXCESS_RANGE` | `stocks.band` |
 
-Retired (dropped after the strategy store has read them): `floors.
-FLOOR_PRIORITY`, `PETS_PRESTIGE_LEVEL`, `HAPPYBOT_PRESTIGE_LEVEL`,
-`PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`, `CRAFT_BUY_UPGRADES`,
-`BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`, `PRESTIGE_TRANSMUTER`,
+Retired (no longer registered or applied; the store reads them once, then
+the loader drops them in memory): `floors.FLOOR_PRIORITY`,
+`PETS_PRESTIGE_LEVEL`, `HAPPYBOT_PRESTIGE_LEVEL`, `PRESTIGE_TARGET_LEVEL`,
+`PRESTIGE_MAX_LEVEL`, `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`,
+`SELL_SURPLUS`, `CONTRACT_PLAN`, `PRESTIGE_TRANSMUTER`,
 `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`, `CHAIN_RUN_FLOOR`,
 `DRONE_PAUSE_BELOW_FLOOR`, and `tuning.SUIT_SWAP_MIN_INTERVAL_S`.
 `bombs.BOMB_EXCESS_RANGE` also becomes `stocks.start` when that key is
 absent, because the old model started a bomb at the band; a fresh file
 takes the 100 default. A present new key wins over its old name. A second
-start is a no-op (no backup, no rewrite). The old keys stay readable through the settings
-module for one release; reverting to the previous commit therefore does not
-crash, but that commit cannot see the new sections (it reads the old keys,
-which phase 6 removes after the first start).
+start is a no-op (no backup, no rewrite).
+
+The file rewrite keeps the moved and retired keys in place for one release.
+The previous commit therefore starts on the migrated file without a crash and
+reads every old value; this was checked on a copy of the live settings (67 of
+67 registered values equal, strategy equal). The new loader drops the old keys
+in memory and reads only the new sections. A save from the new WebUI writes the
+new names only, so a rollback after a settings change still restores the
+timestamped backup.
 
 **Checks.** `tests/test_settings_migration` (realistic fixture, empty and
 odd documents, idempotence, backup bytes, cold-start equality over every
@@ -802,6 +811,33 @@ the policy/arbiter/floor and drone suites, `test_game`, `test_autoplay`,
 `test_dashboard_editors.cjs` (tier order, legacy sections as System; 76
 JavaScript tests) and a 390x844 screenshot through
 `tools/dashboard_preview.py`.
+
+**Deploy note (coordinator / automator; not run by the phase 6 branch).**
+After the PR merges into `saturn-autoplay`, on saturn:
+
+```sh
+cd ~/repos/Idle-Obelisk-Miner-Bot
+git status --short                        # must be clean
+cp -p config/user_settings.json config/user_settings.json.pre-phase6
+git fetch fork
+git merge --ff-only fork/saturn-autoplay
+obelisk-bot restart
+```
+
+The first start writes `config/user_settings.json.phase6-<stamp>.bak`; a
+second restart must not add another. Check the restart log for
+`[STRATEGY] settings migration: moved and retired keys rewritten (backup: ...)`
+and the usual `[STRATEGY] deep: ...` line, and confirm the dashboard Settings
+page still shows the same values (the migration is value-preserving). The dry
+run recorded under "Checks" used a private live-copy and reported only counts
+and key names, no values.
+
+Rollback: stop the bot, restore the timestamped backup over
+`config/user_settings.json`, check out the previous release and start. Starting
+the previous commit directly on the migrated file was verified (67 of 67
+registered values and the strategy equal); restoring the backup is still the
+rule after any settings save from the new WebUI, because a save writes only
+the new names.
 
 ---
 
