@@ -101,7 +101,7 @@ Scroll up to inspect earlier messages; return to the bottom to resume automatic 
 
 ## Configuration: Settings
 
-Open the **Settings** view. Sections open independently and the search box filters by name or description. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
+Open the **Settings** view. Sections are grouped into four tiers: **Account** (what the account has unlocked), **Strategy** (what the plan is), **Tuning** (how it is carried out) and **System** (how the bot behaves on this device). Sections open independently and the search box filters by name or description. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
 
 <img src="images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 
@@ -123,7 +123,7 @@ Open the **Settings** view. Sections open independently and the search box filte
 | **Humanized Taps** | Default press duration, bounded duration variation and global position jitter. |
 | **workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
 
-**Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Floor priority, Bomb Stock and Arbiter sections) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
+**Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Account, Strategy and Tuning sections listed above) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
 
 ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match scores from 0 to 1; higher means stricter, not a probability. Timings are seconds unless explicitly marked milliseconds.
 
@@ -287,7 +287,7 @@ There is **no user authentication**: trusted LAN clients can control the bot. HT
 
 | Change | Save with | Apply with |
 | --- | --- | --- |
-| The strategy (Home → Strategy), live targets and priorities (Home → Run settings; Settings: Bomb Stock, Arbiter) | Changing the control on Home, or **Save settings** | At once, no restart. |
+| The strategy (Home → Strategy), live targets and priorities (Home → Run settings; Settings: Account, Strategy, Tuning) | Changing the control on Home, or **Save settings** | At once, no restart. |
 | Other general settings, ROIs, timing or Startup Defaults | **Save settings** | **Restart bot** (More, or the note under the Save button). |
 | Workflow steps, names, ordering or definitions | **Save workflows** | **Reload**, after the running workflow and its subworkflows finish. |
 | Runtime feature switches or per-workflow Auto | Dashboard controls | Current session; configure startup behavior separately. |
