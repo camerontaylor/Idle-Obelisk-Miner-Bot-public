@@ -563,7 +563,15 @@ def _apply_pair(want, screen, tap, sleep, log):
         if problem:
             note = problem
         else:
-            unowned = [n for n in want if grid[n]["locked"]]
+            # Live 2026-12-13 (`0a29c50`): the padlock read is only trusted for
+            # a suit that is not worn. A worn suit is owned, so a locked read
+            # there is a misread - it must stay in the target list, or it would
+            # be dropped as "not wanted" by the slot search below.
+            unowned = [n for n in want if grid[n]["locked"] and not grid[n]["equipped"]]
+            worn_locked = [n for n in want if grid[n]["locked"] and grid[n]["equipped"]]
+            if worn_locked:
+                log(f"[SUITS] {', '.join(worn_locked)} worn but read locked: treated as owned")
+                _save_fail(_last_img[0], f"{worn_locked[0]} worn but read locked")
             if unowned:
                 log(f"[SUITS] notice: {', '.join(unowned)} not owned - skipped")
             targets = [n for n in want if n not in unowned]

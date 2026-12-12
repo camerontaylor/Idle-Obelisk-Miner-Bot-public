@@ -403,6 +403,41 @@ class PairTest(unittest.TestCase):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
             self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")
 
+    def test_a_worn_suit_read_as_locked_is_not_dropped_from_the_pair(self):
+        """Live 2026-12-13 (`0a29c50`): the padlock read is only trusted for a
+        suit that is not worn, and the pair visit must follow the same rule. A
+        wanted suit that is worn and reads locked is owned: treating it as
+        unowned took it out of the targets, so the slot search freed it."""
+        game = _Grid({"chain", "midas"})
+        def grid(img):
+            g = game.grid()
+            g["midas"] = dict(g["midas"], locked=True)
+            return g
+        with mock.patch.object(ds, "_open_suits", return_value="img"), \
+                mock.patch.object(ds.ui_nav, "back_to_mine", return_value="mine"), \
+                mock.patch.object(ds, "read_grid", side_effect=grid):
+            ok, note = ds._apply_pair(("chain", "midas"), lambda: "img", game.tap,
+                                      lambda s: None, game.log.append)
+        self.assertTrue(ok, note)
+        self.assertEqual(game.eq, {"chain", "midas"})
+        self.assertEqual(game.taps, [])
+        self.assertTrue(any("worn but read locked" in m for m in game.log), game.log)
+
+    def test_an_unworn_locked_suit_is_skipped_by_the_pair_visit(self):
+        """The other half of `0a29c50`: equipping a locked suit is still refused,
+        so the visit skips it with a notice instead of tapping."""
+        game = _Grid({"chain", "midas"})
+        game.locked.add("void")
+        with mock.patch.object(ds, "_open_suits", return_value="img"), \
+                mock.patch.object(ds.ui_nav, "back_to_mine", return_value="mine"), \
+                mock.patch.object(ds, "read_grid", side_effect=lambda img: game.grid()):
+            ok, note = ds._apply_pair(("chain", "void"), lambda: "img", game.tap,
+                                      lambda s: None, game.log.append)
+        self.assertTrue(ok, note)
+        self.assertNotIn("void", game.eq)
+        self.assertNotIn("void", game.taps)
+        self.assertTrue(any("void not owned" in m for m in game.log), game.log)
+
 
 class QueueTest(unittest.TestCase):
     """Owner 2026-12-12: a bomb change queues the swap when the hold ends."""
