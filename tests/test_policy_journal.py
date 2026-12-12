@@ -1,4 +1,5 @@
-"""The phase 3a shadow journal: `table` next to `actuated` (phase 3a).
+"""The decision journal: phase 3a wrote `table` next to `actuated`; since
+phase 3c the table's bomb IS the decision (`decision.bomb`).
 
 No ADB, no store: the journal is written to a temporary directory.
 """
@@ -12,6 +13,7 @@ import config.settings as s
 from config import strategies
 from features import arbiter
 from features.beliefs import Belief
+from features.policy import autofire
 from features.policy import strategy as ps
 
 NOW = 1000.0
@@ -50,13 +52,13 @@ def make():
 
 
 class JournalTest(unittest.TestCase):
-    def test_decide_computes_the_table_and_keeps_the_arbiter_choice(self):
+    def test_decide_takes_the_table_answer(self):
+        """Phase 3c: the table is the decision, not a shadow next to it."""
         snap = make()
         d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
-        self.assertEqual(d.table, "transmuter")
-        self.assertIn("value order", d.table_because)
-        # The table is shadow: the arbiter's own choice is untouched.
-        self.assertIn(d.autofire, ("exp", "early", "plenty", "transmuter", "off"))
+        self.assertEqual((d.bomb, d.bomb_because), autofire.table(snap, deep(), now=NOW))
+        self.assertEqual(d.bomb, "transmuter")
+        self.assertIn("value order", d.bomb_because)
 
     def test_the_table_error_is_journaled_not_raised(self):
         snap = make()
@@ -64,10 +66,10 @@ class JournalTest(unittest.TestCase):
         malformed["bombs"]["order"] = 5        # the arbiter reads only bombs.exp.first
         snap["strategy"] = belief(malformed)
         d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
-        self.assertIsNone(d.table)
-        self.assertIn("table error", d.table_because)
+        self.assertIsNone(d.bomb)
+        self.assertIn("table error", d.bomb_because)
 
-    def test_finish_writes_table_next_to_actuated_and_the_hold_settings(self):
+    def test_finish_writes_the_bomb_and_the_hold_settings(self):
         snap = make()
         d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
@@ -79,12 +81,27 @@ class JournalTest(unittest.TestCase):
             with open(path, encoding="utf-8") as fh:
                 lines = [json.loads(line) for line in fh if line.strip()]
         self.assertEqual(len(lines), 1)
-        self.assertEqual(lines[0]["table"], d.table)
-        self.assertEqual(lines[0]["table_because"], d.table_because)
+        self.assertEqual(lines[0]["decision"]["bomb"], d.bomb)
+        self.assertEqual(lines[0]["decision"]["bomb_because"], d.bomb_because)
         self.assertIn("settings", lines[0])
         self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
         self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])
-        self.assertEqual(rec["table"], d.table)
+        self.assertEqual(rec["decision"]["bomb"], d.bomb)
+        self.assertIsNone(rec["decision"]["hand"])       # mask off: no background input
+
+    def test_the_journal_carries_the_hand(self):
+        """Owner 2026-12-12: the decision says which background input the
+        worker sends, so the journal must carry it (TRANSMUTE_HOLD=long)."""
+        snap = make()
+        snap["cfg"] = belief({**CFG, "transmute_hold": "long"})
+        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        self.assertEqual(d.bomb, "plenty")
+        self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+        with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
+                mock.patch.object(s, "TEMP_DIR", tmp):
+            rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [], snap,
+                                  ["autofire"], None)
+        self.assertEqual(rec["decision"]["hand"], {"bomb": "transmuter", "style": "hold"})
 
 
 if __name__ == "__main__":

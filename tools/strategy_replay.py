@@ -8,10 +8,16 @@ table's answer with:
 
   actuated  the bomb the slot was showing at the end of the check
             (the journal's top-level `actuated`)
-  arbiter   the choice features.arbiter.decide() made (decision.autofire)
+  arbiter   the choice features.arbiter.decide() made (decision.bomb since
+            phase 3c, decision.autofire before)
+  legacy    the legacy chain's answer, journaled next to it as `legacy_bomb`
+            (phase 3c: the legacy decision runs as a reverse shadow until the
+            owner signs off, see docs/ARCH_PHASE3B_DIFFERENCES.md)
 
-This is the shadow check for phase 3a: the table never actuates, so the only
-question is whether its rows reproduce the intended answers. A record whose
+The tool reads any record of the phase 3a-3c journal shape: while a phase ran
+in shadow the table never actuated, so the only question was whether its rows
+reproduced the intended answers; since 3c the table actuates and the legacy
+chain is the side journaled for comparison. A record whose
 table raises is counted as an error, never hidden; the record's own `table`
 field is not trusted, the table is recomputed from the recorded beliefs.
 
@@ -222,16 +228,20 @@ def replay_one(record):
         return {"error": f"{type(exc).__name__}: {exc}"}
     decision = record.get("decision") or {}
     actuated = record.get("actuated")
-    arbiter = decision.get("autofire")
+    # Phase 3a/3b journals: decision.autofire; phase 3c: decision.bomb.
+    arbiter = decision.get("bomb") if "bomb" in decision else decision.get("autofire")
+    legacy = record.get("legacy_bomb")
     return {"table": table, "why": why, "actuated": actuated, "arbiter": arbiter,
-            "agree_actuated": table == actuated, "agree_arbiter": table == arbiter}
+            "legacy": legacy,
+            "agree_actuated": table == actuated, "agree_arbiter": table == arbiter,
+            "agree_legacy": None if legacy is None else table == legacy}
 
 
 def replay(records, examples=5):
     out = {"records": 0, "replayed": 0, "skipped_trial": 0, "errors": 0,
            "skipped_no_strategy": 0, "groups": {},
            "agree_actuated": 0, "agree_arbiter": 0, "agree_both": 0,
-           "disagreements": []}
+           "agree_legacy": 0, "legacy_records": 0, "disagreements": []}
     for record in records:
         if record.get("stage") != "exp_autofire":
             continue
@@ -254,9 +264,13 @@ def replay(records, examples=5):
         out["agree_actuated"] += bool(result["agree_actuated"])
         out["agree_arbiter"] += bool(result["agree_arbiter"])
         out["agree_both"] += bool(result["agree_actuated"] and result["agree_arbiter"])
-        if not result["agree_actuated"] or not result["agree_arbiter"]:
+        if result["agree_legacy"] is not None:
+            out["legacy_records"] += 1
+            out["agree_legacy"] += bool(result["agree_legacy"])
+        if not result["agree_actuated"] or not result["agree_arbiter"] \
+                or result["agree_legacy"] is False:
             key = (f"table {result['table']} != actuated {result['actuated']}"
-                   f" / arbiter {result['arbiter']}")
+                   f" / arbiter {result['arbiter']} / legacy {result['legacy']}")
             group = out["groups"].setdefault(key, {"count": 0, "first": record.get("time"),
                                                    "why": result["why"]})
             group["count"] += 1
@@ -290,6 +304,9 @@ def main(argv=None):
         print(f"  table == actuated: {out['agree_actuated']}/{out['replayed']}")
         print(f"  table == arbiter:  {out['agree_arbiter']}/{out['replayed']}")
         print(f"  table == both:     {out['agree_both']}/{out['replayed']}")
+        if out["legacy_records"]:
+            # Phase 3c reverse shadow: the legacy chain's journaled answer.
+            print(f"  table == legacy:   {out['agree_legacy']}/{out['legacy_records']}")
     for item in out["disagreements"]:
         print(f"  {item.get('time')}: " + json.dumps(item, default=str))
     for key, group in sorted(out["groups"].items(), key=lambda kv: -kv[1]["count"]):

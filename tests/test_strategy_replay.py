@@ -50,11 +50,11 @@ def make(floor=30, applied="plenty", **kw):
     return b
 
 
-def record(floor=30, applied="plenty", actuated="plenty", arbiter="plenty",
+def record(floor=30, applied="plenty", actuated="plenty", arbiter="plenty", legacy=None,
            transmute_hold="off", force="off", stage="exp_autofire", **kw):
     return {"ts": NOW, "time": "2026-12-12 00:00:00", "stage": stage,
             "beliefs": beliefs.to_json(make(floor=floor, applied=applied, **kw), NOW),
-            "strategy": deep().as_dict(), "actuated": actuated,
+            "strategy": deep().as_dict(), "actuated": actuated, "legacy_bomb": legacy,
             "decision": {"autofire": arbiter},
             "settings": {"TRANSMUTE_HOLD": transmute_hold, "TRANSMUTE_HOLD_FORCE": force}}
 
@@ -121,9 +121,9 @@ class ReplayTest(unittest.TestCase):
 
     def test_replay_compares_table_with_actuated_and_arbiter(self):
         records = [
-            record(floor=30, plenty=300, transmuter=400),        # table transmuter
+            record(floor=30, plenty=300, transmuter=400, legacy="transmuter"),  # table transmuter
             record(floor=64, applied="infinity", mega=900, infinity=600,
-                   actuated="infinity", arbiter="infinity"),     # table infinity
+                   actuated="infinity", arbiter="infinity", legacy="infinity"),  # table infinity
             record(transmute_hold="pulse"),                      # trial: skipped
             record(stage="star_floor"),                          # not exp_autofire
         ]
@@ -135,8 +135,10 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(out["agree_actuated"], 1)
         self.assertEqual(out["agree_arbiter"], 1)
         self.assertEqual(out["agree_both"], 1)
+        self.assertEqual(out["agree_legacy"], 2)          # "transmuter" vs "transmuter", "infinity"
+        self.assertEqual(out["legacy_records"], 2)
         self.assertEqual(
-            out["groups"]["table transmuter != actuated plenty / arbiter plenty"]["count"], 1)
+            out["groups"]["table transmuter != actuated plenty / arbiter plenty / legacy transmuter"]["count"], 1)
 
     def test_a_record_without_a_strategy_is_counted_not_guessed(self):
         rec = record()

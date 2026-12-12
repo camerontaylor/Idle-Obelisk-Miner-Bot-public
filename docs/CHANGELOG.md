@@ -12,6 +12,102 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
+
+Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
+traced and for the PR body's head and rollback to be corrected. Docs and the
+PR body only; no code changed.
+
+- Group A (528 of 8640): floor 60 with the destruct stock unread - the legacy
+  chain fires Mega (`pick_destruct`'s all-unknown fallback), the table falls
+  to the next value row or `off`. Reproduced through `manage_autofire`: with
+  the counts read both sides say `mega`; unread is the whole cause. It is
+  design guard 3 (unknown stock never starts a bomb, accepted 2026-12-11),
+  and it is narrow live: the destruct counts are read in the same call that
+  decides, so only a fresh process whose panel read failed while a later
+  frame shows the panel can reach it (otherwise the switch stops at "bomb
+  panel not visible"). The three 2026-12-12 journal copies: 3,519 auto-fire
+  checks, 537 at floor 60, `bombs.mega` read in every one; the panel read was
+  missing in 10 checks (4 at floor 60 or deeper) with the remembered count
+  present.
+- Group B (48): floor below the destruct floor, Exp in excess,
+  `EXP_MIN_FLOOR` 0 - legacy fires Exp from the stock-only excess ranking,
+  the table's Exp rows need the Exp gate and start floor. Not one of the four
+  owner decisions; not reachable at the live 1000 (both sides block Exp
+  there; verified at floor 12: limit 1000 both `transmuter`, limit 0 table
+  `transmuter` vs legacy `exp`).
+- PR #7 body: the "Behaviours that change" table gained row 5 (guard 3 at the
+  destruct floor), a paragraph per sweep group, the stale head `649706b` was
+  replaced by a dated record line, and the rollback now says to restore the
+  saved `config/user_settings.json` (and `user_workflows.json`) with the
+  redeploy. The live file's `"arbiter": {"ARBITER_AUTOFIRE": "on"}` no longer
+  validates on this build (the section is gone, so `normalize_user_settings`
+  raises): the bot starts through the startup salvage, and since the fix below
+  so does the dashboard, so removing the section at deploy is now
+  belt-and-braces; the rollback restores the file (with the key gone the
+  rolled-back build reads the default `off`).
+- Dashboard settings API made salvage-safe (the one code change of this
+  review round): `config.user_overrides._salvage` became the public
+  `salvage_user_settings` (shared with `load_user_settings`, which now clears
+  `DROPPED` in one place; `dropped_settings()` exposes the result), and
+  `web/config_api._saved_overrides` uses it instead of normalizing the raw
+  file. A saved document with a retired key or section (or a key a rollback
+  brought back) no longer makes `GET /api/config/settings` answer 500 and
+  every PATCH 400: the valid overrides are kept, the dropped ones are pushed
+  to the dashboard log (`[CONFIG] saved settings: kept the valid values,
+  dropped 1: arbiter.ARBITER_AUTOFIRE ...`), and the next save writes the
+  cleaned file. Tests in `tests/test_settings_patch_api.py`: GET 200 with the
+  retired `arbiter` section saved, a patch that succeeds and writes the file
+  clean, and an unknown key inside a good section costing only that key.
+- Written up in [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md)
+  section 13.
+
+### Phase 3c: phase 3a merged on the phase 2 base; live's buff gate and fallback mirrored
+
+Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
+`4c9ee98` (itself the phase 2 base `d0c4e5c` merged). Pushed as `d642bab`
+(PR #7, base `saturn-autoplay`). Not deployed, not verified in game.
+
+- Conflicts: nine files, resolved keeping both sides' meaning - the table
+  helpers and `facts` from the cutover branch (`deep_order`, `value_order`,
+  `_deep_exp` were added identically on both sides, so one copy stays), guard
+  7 from phase 3a (it now carries live's `exp_floor_early_ok` gate), the live
+  test additions ported to the cutover branch's `_Check` harness (`star`
+  scenario field, `test_exp_buff_below_the_floor_leaves_the_choice`,
+  `test_blocked_helper`, the `OffParkTest` in `test_veinmorph`), and the docs
+  as a union (this file, the plan's status table, the development notes).
+- Live rules carried into the reverse shadow: below `EXP_MIN_FLOOR` the
+  3x buff row does not fire (`floors.exp_floor_blocked`, the 2026-12-12 23:36
+  fix), and the Exp floor block's fallback needs the resource rule's own
+  go-ahead (`floors.exp_floor_early_ok` - not a saving target, not below
+  `resource_min`; parking is no reason). `legacy_obs` now sets
+  `exp_buff` with the blocked check, and `legacy_autofire` answers the
+  fallback question with its own `bp.resource_rest` call, the same rule the
+  table's guard 7 uses, so table == shadow holds.
+- Tests updated to live's behaviour: `test_policy_autofire`'s
+  `ExpFloorTest` cases that assumed `early_ok = resource_bombs` now drive
+  guard 7 directly (the buff row no longer fires below the limit, so the
+  buff cannot be the path into it), and
+  `test_legacy_autofire.test_the_exp_floor_blocks_exp_below_it_like_the_live_chain`
+  pins the new gate on hand-built observations.
+
+- Merged again after the coordinator put phase 3a on the live branch:
+  `fork/saturn-autoplay` at `20da259` (the PR #4 merge, which also carries
+  live `1364c36`, the drone suit grid re-read after a tap). Clean merge, no
+  conflicts: the suit change is phase 4 code this branch never touched, so
+  `features/drone_suits.py` is live's file. Nothing new reaches the bomb path,
+  so the reverse shadow needs no further mirror; PR #7 now targets
+  `saturn-autoplay`.
+- Verified at the code head `d642bab` (docs follow-up `a9b4696`): full
+  Python suite file by file (memory-capped)
+  68 files / 1617 tests OK, `node --test tests/*.cjs` 74 pass, named modules
+  policy_autofire 95, legacy_autofire 19, arbiter_cutover 24, drone_suits 21;
+  CI green on 3.10/3.13/3.14 at `d642bab` and at `a9b4696`. Replay on the
+  read-only 2026-12-12 journal copy
+  unchanged (954 agree actuated / 450 arbiter; no `legacy_bomb` records, the
+  copy predates the shadow). PR #7's body now states what changes live, what
+  stays the same and the rollback.
+
 ### Phase 3a: merged the phase 2 base `d0c4e5c` and mirrored the two new settings
 
 - Merge: `fork/saturn-autoplay` at `d0c4e5c` (the phase 2 merge) into
@@ -85,6 +181,359 @@ Local, unversioned changes (`config/user_workflows.json`,
   the `[STRATEGY]` line and the backup of the two live files.
 
 ## 2026-12-12
+
+### Phase 3c: saturn-autoplay merged, DEEP_RESOURCE_BOMBS mirrored on both sides
+
+Branch `arch/p3c-bomb-cutover`, merge `770f33b` (of `fork/saturn-autoplay`
+at `5bd9c50`) and build `f9c05e2`, PR #7. Verified: affected modules one run
+each (policy_autofire 72, legacy_autofire 19, arbiter_cutover 22, policy_facts
+22, policy_journal 4, strategy_replay 14, transmute_hold 50, registry 14,
+settings_patch_api 18, targets 59, resource_panel 28, drone_pause 36,
+veinmorph 77, arbiter 43, autoplay 152, workflow_engine 32); full suite 1575
+tests OK (one run, `systemd-run -p MemoryMax=3G`), `node --test tests/*.cjs`
+74 pass at `f9c05e2`. Not deployed, not verified in game.
+
+- The merge carried nine live commits (resource panel totals, the Jungle vein
+  spawn target, the contract-jump waiter, the architecture plan's section 11,
+  the inverted-hold notes, the drone-pause floor, `DEEP_RESOURCE_BOMBS`). Code
+  conflicts resolved on the 3c side for the bomb path (the table actuates,
+  the legacy chain is the shadow), keeping both sides' doc entries; and
+  `floors.floor_waiter()` restored, which the `--ours` resolution had dropped
+  with the rest of `floors.py`'s incoming hunks (five `test_veinmorph` errors
+  found it).
+- Owner 2026-12-12 (live `5bd9c50`): `DEEP_RESOURCE_BOMBS` picks the deep
+  order's resource bombs and their rank, `plenty` never fires the Transmuter,
+  and below `EXP_MIN_FLOOR` the deep order carries no Exp Bomb. Mirrored in
+  the table as the plan's "where new things go" says - the owner preference
+  goes in the strategy's bomb order: `bomb_policy.deep_order` rewrites
+  `bombs.order` (rank per stock level, Exp entries dropped below the floor)
+  and `facts.value_order` applies it to a run that does not prestige, where
+  live's deep pick stops. `config/strategies.py` keeps `DEEP_BOMB_ORDER` as
+  the default and names the setting.
+- Guard 7 follows the same choice: the substitute for a blocked Exp pick is
+  Plenty alone under `plenty`, the larger stock otherwise
+  (`bp.resource_fallback`), still through guard 3's stock-known check.
+- The reverse shadow mirrors `5bd9c50` exactly: `Obs.deep_choice`,
+  `_deep_value(obs, floor)` for the parked pick (the parked floor) and the
+  deep pick (the exact floor), and `resource_fallback` in `exp_floor_block`;
+  `floors.legacy_obs` passes the setting.
+- Tests: `test_policy_autofire.DeepResourceBombsTest` (rank, Plenty only, no
+  Exp entry below the floor, the fallback, an excess Veinmorpher, a prestige
+  order untouched, an unread Plenty stock keeping the slot),
+  `test_legacy_autofire.DeepResourceBombsShadowTest` (the same on hand-built
+  observations, plus the parked pick) and
+  `test_arbiter_cutover.DeepResourceBombsCutoverTest`, which runs one real
+  `manage_autofire` check per case and asserts **table == shadow** for each of
+  the three values below and above `EXP_MIN_FLOOR`, in the Exp limit's
+  fallback and with an excess Veinmorpher against Plenty. Recorded in
+  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 12, including the two places the
+  table and live read the order differently (the generic `resource` entry is
+  kept as preset data; live's parked pick uses the parked floor, the table
+  the current one, which cannot show with the deep preset's empty park order).
+- Test hygiene: the new cutover cases read the Veinmorpher count, which
+  latches `floors._vein_stars` (`active_priority` then answers "stars" for
+  `contracts`), so `_Check.tearDown` now clears the latch with the other
+  remembered counts. The full suite found it
+  (`test_autoplay.test_floor_priority_setting_maps_to_modes` saw "always"
+  where it expects "buff_only").
+
+### Phase 3c: the bomb table actuates, the legacy chain runs as a reverse shadow
+
+Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980`, the reverse
+shadow and C1 rule in `112c8aa`, these notes in `a873f52`, PR #7 against
+`arch/p3a-bomb-table-shadow`. Verified: full Python suite 1488 tests OK and
+`node --test tests/*.cjs` 74 pass on `1206980`; 1500 tests OK and 74 JS on
+`112c8aa`. Not deployed.
+
+The coordinator rejected the first cutover (2026-12-12): the legacy chain
+must not be deleted until one prestige run's journal shows the table and the
+legacy chain agreeing. So it stays, computing as a pure reverse shadow
+(`features/policy/legacy_autofire.py`: frozen `Obs` + `decide()`, no taps, no
+logging, no state), `manage_autofire` journals its answer as
+`last_trace["legacy_bomb"]` / `legacy_because` on every check, and only the
+actuation is the table's. Deleting it is an open item of the plan.
+
+- Owner decision a (holds are not star parks) and b (Exp starts at its own
+  floor) go live with the whole table: `floors.manage_autofire` reads the
+  panel, the slot and the floor as before, asks `arbiter.decide` (the table's
+  `autofire.judge`, guards last) and switches to `decision.bomb`. One
+  `[DECIDE] strategy | activity floor N | bomb (why)` line per changed
+  decision.
+- Deleted as switches: `ARBITER_AUTOFIRE` (setting, registry row, validation
+  rule, dashboard section) and the module-level copies of the legacy helpers
+  (`floors.wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`,
+  `transmute_force_here`, `_arbiter_want`). Their rules live on in
+  `legacy_autofire.decide`, which nothing but the reverse shadow calls, so
+  rollback of the actuation is `git revert` until the shadow is removed too.
+- 3b group C1 decided by the owner 2026-12-12: during a contract hold the
+  table switches to the most valuable resource bomb in excess (the legacy
+  deep pick), not the applied one. It is the table's own rule, not an
+  override: `autofire._contract_row` walks the strategy order and takes the
+  first resource entry in excess, else the available pick (owner rule i, the
+  deep order lists the Transmuter before Plenty). The reverse shadow now
+  agrees with the table on the five 3b journal checks that raised the
+  question. The adopted transmute hold still turns the pick into Plenty on
+  auto-fire with the Transmuter held. Tests:
+  `test_policy_autofire.test_row_5_contract_floor_takes_the_resource_bomb_in_excess`
+  and the cutover test in `test_arbiter_cutover`.
+- Owner note for phase 4a (not this PR): a Veinmorpher in excess should
+  pre-empt contracts from taking the hold at all, i.e. `vein_spend` must
+  claim the tick before `delve`. Recorded in
+  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 5 and the 4a plan section.
+- `fork/saturn-autoplay` merged (`cacf207`, incl. `da87107`) and the live hold
+  fix mirrored in the table: `TRANSMUTE_HOLD_MIN_FLOOR` (live 60) reaches the
+  table through `config_belief()` and `autofire._hold_applies`, so the
+  Plenty-for-Transmuter swap happens only on a read floor at or above the
+  minimum; below it and on a guessed floor the rule that picked keeps the
+  bomb, the Transmuter included, and `Decision.hand` is None. Before this the
+  table swapped on every floor while the worker holds nothing below 60, so
+  Plenty went on auto and the Transmuter was never fired. The reverse shadow
+  mirrors it (`legacy_obs` passes `floors.transmute_hold_here(exact)` as the
+  chain's `on`, as the live chain does since `da87107`). Test:
+  `test_policy_autofire.test_the_swap_only_where_the_hold_worker_holds` (floor
+  59 vs 60 on the same counts, a guessed floor, and minimum 0). Drones are
+  the live code's business (`drones_wanted`), phase 4c mirrors them.
+  Verified after the merge: full Python suite 1527 tests OK, `node --test
+  tests/*.cjs` 74 pass.
+- Fixed on the way, both found while porting the legacy tests:
+  `features/beliefs.config_belief()` now carries `transmute_hold` and
+  `transmute_hold_force` (without them the adopted `TRANSMUTE_HOLD=long`
+  would have fired nothing after the cutover), and the farm row fires the
+  Veinmorpher from its charge buffer on a vein target again (it had used the
+  star-park eligibility, which gates on the star preference and lost owner
+  rule 2026-12-07).
+- Owner decision c stays: an excess Veinmorpher pre-empts a hold
+  (`vein_spend`), so on DEEP_HOLD_FLOOR with the Veinmorpher in excess the
+  table spends the veins instead of forcing Plenty. The legacy force put
+  Plenty over any pick.
+- Third fix, found by an order-dependent failure: the forced hold
+  (`TRANSMUTE_HOLD_FORCE=hold_floor`) required the top activity to be `hold`,
+  so a contract claim - design table #7, above #8 - made it inert, which is
+  the live configuration (`contracts_delve` on, a resource bomb in excess).
+  The legacy `transmute_force_here` forced on the hold floor regardless. The
+  gate is now the legacy rule: the miner is parked for good on a hold floor
+  (`"hold"` in the claims) and nothing but `delve` stands above it, so a vein
+  spend (owner decision c), a target farm, a star floor or a prestige still
+  wins. The adopted `TRANSMUTE_HOLD=long` without the force is unchanged.
+- Test hygiene for the same failure: `tests/test_floor_priority_api.py`
+  mirrors the policy switches through `strategy.set_field`, which fills
+  `state.workflows`, and `features/policy/strategy` derives the activities
+  from that map: every later test then saw `delve` + `target_farm` claims.
+  The test now restores the map.
+- New `Decision.hand`: the background input the decision adds beside the
+  auto-fire slot, `{"bomb": ..., "style": "hold" | "press"}` or None, set by
+  `autofire.hand()` and journaled with the decision (`last_trace["hand"]`,
+  `decision.hand` in the record). Today's adopted hold is Plenty in the slot
+  with `{"bomb": "transmuter", "style": "hold"}`; the worker
+  (`features/transmute_hold.py`) now fires exactly what the decision names
+  instead of re-deciding the bomb from the slot, and stops with "no
+  background input in the decision" when the decision carries none. Its
+  timing settings (`TRANSMUTE_HOLD*_MS`, `_MAX_S`) are unchanged, and
+  `slots["plenty_auto"]` is no longer read there. The inverted hold (designed
+  on `saturn-autoplay`, not built) is the case this field exists for: the
+  slowed bomb on the slot, the mining bomb pressed.
+- The Why? card reads `decision.bomb` and the new `decision.hand` (it had
+  read a `decision.autofire` key no record carries since 3a, so the row
+  showed "-").
+- Tests: the legacy-only unit tests are deleted and named in the PR and in
+  the development notes, their owner rules live in `test_policy_autofire` /
+  `test_policy_facts`. `test_arbiter_cutover.CutoverTest` pins the cutover,
+  the reverse-shadow journal fields and the contract-floor pick.
+  `tests/test_legacy_autofire.py` (10 tests) pins the restored chain as a pure
+  function: purity, the owner rules it encodes (guessed floor keeps what is
+  applied, the contract hold, the deep picks, the forced hold), and that
+  `actuated()` maps the category "early" to the stock the live code would
+  have taken. `tools/arbiter_journal.py --ready` still reads the shadow
+  journals and reports the reverse-shadow count.
+- Not deployed: the coordinator watches one deep-run hour and one star park
+  (the plan's deploy note).
+### Phase 3c review follow-up 2 (CodeRabbit): trace, force switch, counts
+
+- F1 (floors/arbiter): `last_trace["autofire"]` carried `decision.bomb`, the
+  request, and `arbiter.compare` compared it with `decision.bomb` - equal by
+  construction, so a switch that did not take could never be reported. The
+  trace now records the slot the check ended with (`floors._settled`, set on
+  every return after the decision; no decision means no field), the request
+  stays in `last_decision` and the `[DECIDE]` line, and `compare` gained
+  `_agrees` so `"early"` (the larger stock) still agrees with any resource
+  bomb it resolved to. Tests: `test_the_table_actuates_the_bomb` (the frame
+  keeps showing Plenty -> trace `plenty`, arbiter reports "autofire
+  actuated=plenty decision=exp"), the C1 test, and
+  `test_the_decision_is_journaled_next_to_the_legacy_answer` (a frame that
+  shows Exp on the slot -> no autofire difference); the cutover harness gained
+  a `then` frame.
+- F2 (floors): the Plenty / Transmuter counts were refreshed only with a
+  `resource_min` or a target floor, but the table can pick `"early"` without
+  either, leaving the stock comparison stale and the M4 guard returning
+  "counts unknown" forever. They are read whenever `resource_bombs` is on
+  (`test_the_resource_counts_refresh_without_a_resource_min`).
+- F4/F5/F6 (autofire): the force switch (`TRANSMUTE_HOLD_FORCE hold_floor`)
+  acted as an enable and a blanket veto: with the mode off it turned the hold
+  on, and off the hold floor it suspended a live hold. The legacy chain never
+  did either (`_transmute_force_here` excluded prestige runs;
+  `transmute_hold_pick(on=transmute_hold_here(...), force=...)` only widened
+  the pick). Now `_hold_applies` gates on the mode alone, `_forced_hold`
+  checks the switch, the claims and "not a prestige run", and
+  `_transmute_hold` uses it only to widen the pick. Tests:
+  `test_the_force_switch_does_not_enable_the_hold`,
+  `test_the_force_switch_changes_nothing_off_the_hold_floor`,
+  `test_the_forced_hold_never_on_a_prestige_run` (the old
+  `test_force_hold_floor_only_in_a_hold` asserted the suspension and was
+  rewritten).
+- F7 (tests): `_Check.check` reset the decide line before every call, so
+  `test_one_decide_line_per_changed_decision` never exercised the dedupe. It
+  gained `reset=False` for the second call (`check()` now takes `reset`), and
+  the test asserts the second check adds no `[DECIDE]` line.
+- F8 (transmute_hold) and F3 (hold gating): already fixed at `d9396b8`
+  (review follow-up 1, B1). `step` rechecks `_hand()` after the capture and
+  refuses unless the frame shows the decision's own slot bomb on auto-fire;
+  the status it sets is `waiting`, the module's existing word for every wait
+  reason (`holding` / `setup` / `waiting`), not a new `blocked`.
+- Verified: `6c3e1aa`, affected modules one run each (transmute_hold 47,
+  arbiter_cutover 15, policy_autofire 57, arbiter 15, strategy_replay 14,
+  policy_journal 4, policy_facts 22, legacy_autofire 11, drone_pause 36), full
+  suite 1535 OK, `node --test tests/*.cjs` 74 pass. Not verified in the real
+  game: that the arbiter now journals a failed switch is only shown with fake
+  frames.
+### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
+
+- B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places
+  (`step` and `_setup`), so with no live decision it held the Transmuter on
+  its own, and `read()` never checked the slot: it could hold Fire while
+  auto-fire ran Exp, the Veinmorpher or nothing. The fallbacks are gone (no
+  hand, no fresh decision -> idle), and `step` now refuses any Fire input
+  unless the fresh frame shows the decision's own slot bomb on auto-fire
+  (`read()` gained `auto` and `slot`). Tests:
+  `test_no_decision_means_idle_not_a_default_hold`,
+  `test_the_slot_must_show_the_decisions_bomb_on_auto`; a decision that names
+  a hand but no slot fails closed
+  (`test_a_decision_without_a_slot_fires_nothing`).
+- B2 (transmute_hold): `pulse` / `alternate` reused a verified frame for up to
+  3 s (`REUSE_S`), but the bomb rotation (Fire All every 10 min) resets the
+  fire mode and the selection with no tapper input, so a reused frame could
+  tap Fire in Fire All (the whole stock) or on the wrong bomb. The reuse is
+  gone: every Fire tap follows its own capture showing the Transmuter
+  selected and the mode on slow. Tests:
+  `test_pulse_and_alternate_read_a_fresh_frame_every_cycle`,
+  `test_a_panel_reset_before_the_next_fire_is_caught`; the `reused` field and
+  the summary text are gone.
+- M3 (floors): the check cleared `last_decision` but not `last_decision_ts`,
+  so the worker's 90 s freshness gate stayed open on a dead decision. Both
+  are cleared now (`test_a_check_without_a_decision_leaves_no_stale_timestamp`).
+- M4 (floors): the `"early"` pick chose Plenty on the tie when neither
+  resource count was readable, switching the slot on nothing. Unknown counts
+  now keep the slot (`resource bomb counts unknown (slot kept)`,
+  `test_an_early_pick_with_unreadable_counts_keeps_the_slot`).
+- m5 (autofire): row 1 returned `forced` / `before_prestige[0]` unvalidated;
+  an unknown name reached the actuation and raised once per check. The row
+  validates against the actuable set (every `floors.AF_BOMBS` name plus
+  `early` / `off`), takes the first actuable `before_prestige` entry, else
+  off (`test_row_1_an_unknown_bomb_reads_as_off`).
+- m6 (floors): the "auto-fire: off" line read `last_decision`, which the check
+  clears at its start. It reads the journal trace through `floors.off_reason`
+  (`test_the_off_line_reads_the_journals_reason`).
+- Verified: `0c77913`, affected modules one run each (transmute_hold 47, arbiter_cutover
+  14, policy_autofire 55, arbiter 15, policy_journal 4, policy_facts 22,
+  legacy_autofire 11, strategy_replay 14, drone_pause 36), full suite 1531
+  OK, `node --test tests/*.cjs` 74 pass. Nothing in the real game: the slot
+  check and the fresh-frame rule are unverified on the device. The
+  star-stream marker test moved to `tests/test_star_stream.py`, where the
+  module lives (`2335944`; `test_transmute_hold` 46 and `test_star_stream`
+  34 OK after it).
+
+### Phase 3c follow-up: the Veinmorpher's own row (row 6)
+
+Branch `arch/p3c-bomb-cutover`. Coordinator follow-up 2026-12-12 after the
+journal replay (docs/ARCH_PHASE3B_DIFFERENCES.md section 11): the table lost
+the owner's below-excess Veinmorpher on preferred star floors.
+
+- Owner 2026-12-06 (`bp.veinmorph`) and live `f302dcb` (`STAR_PREFER_ZONE`,
+  `VEINMORPH_MIN_FLOOR`): inside the star tracking preference, up to
+  `STAR_MAX_FLOOR` and from `VEINMORPH_MIN_FLOOR`, the Veinmorpher fires with
+  buffered charges - also below its excess count. The table's value order
+  (`veinmorph excess` first, `veinmorph available` after the resource excess
+  entries) only did that for an excess stock, so a star park at 1618 charges
+  with the Plenty in excess took the Plenty instead of the Veinmorpher.
+- New row 6 `autofire._star_vein_row`: the Veinmorpher's own answer, through
+  `_vein_eligible(f, None)` = the live picker (`floors.vein_prefer` ->
+  `bp.veinmorph`) on the same `cfg["star_prefer"]`, `star_max_floor` and
+  `veinmorph_min_floor`, after the contract row and before the park order and
+  the value rows. It stands aside on a prestige run whose Exp can fire (owner
+  2026-12-10, `bp.exp_over_vein`).
+- Precedence 3c-C2, decided by the owner 2026-12-12: on a preferred star floor
+  with the Veinmorpher below its excess and Plenty/Transmuter in excess, the
+  resource bomb in excess wins (today's actuated behaviour). Row 6 therefore
+  stands aside when the value order has an excess entry (`_excess_pick`);
+  Exp below `EXP_MIN_FLOOR` stays guard 7's. Pinned by
+  `test_row_6_c2_a_resource_bomb_in_excess_wins` (floor 57, 1944 charges, 2023
+  Transmuter in excess -> transmuter; the same counts with nothing in excess
+  -> veinmorph), and the 1900 firing hysteresis is untouched. Row 6 is live on
+  3 of the journal's 1099 checks and the replay matches the actuation: floor
+  57 equals it on all 71 ticks.
+- Test `test_policy_autofire.test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor`:
+  1867 charges at floor 46 inside the preference and 1618 at floor 60 both
+  give veinmorph with Plenty in excess; a floor outside the preference keeps
+  the value order's Transmuter; above `STAR_MAX_FLOOR` and below
+  `VEINMORPH_MIN_FLOOR` it does not fire.
+- Journal `2026-12-12c` replayed: of the 149 checks where the legacy chain
+  answers veinmorph below 1900 charges the table answered veinmorph on 73
+  before the row and 126 after; the 23 residuals are the 3x buff (9, owner g),
+  the contract row (8, owner i), the hold (4) and one paused check, and in all
+  of them the table matches the actuated bomb. Floor 57: the table now equals
+  the legacy chain on 58 of 71 ticks (36 before) and the pre-3c arbiter's
+  actuation on 49 (71 before) - the owner's rule, not a regression.
+- Verified: full Python suite 1550 tests OK; the affected modules one run each
+  (policy_autofire 64, arbiter_cutover 17, legacy_autofire 13, arbiter 15,
+  policy_facts 22, transmute_hold 47, strategy_replay 14, drone_pause 36).
+  Not verified in game.
+
+### Phase 3c: the live EXP_MIN_FLOOR carried into the table as guard 7
+
+Branch `arch/p3c-bomb-cutover`, merge `2a197ee` of live `68ce27a` and the
+rule itself in `100e1ca`.
+
+- Owner 2026-12-12 (live `68ce27a`): no Exp Bomb below `EXP_MIN_FLOOR` (60
+  live, `LIVE_KEY`, 0 = no limit). The table carries it as **guard 7** in
+  `features/policy/guards.py`: after every row that can pick Exp, an Exp pick
+  below the floor becomes the Veinmorpher when its row qualifies, else the
+  resource bomb ("early") when resource bombs are on, else off. The
+  prestige's forced bomb is exempt (row 1 is an input); it is skipped while
+  paused, where nothing actuates.
+- Precedence, decided: guard 7 runs after guards 1-6, so it wins over guard
+  1's "guessed floor keeps applied". It only ever moves *away* from Exp, and
+  the owner's rule says "a guessed floor uses the guess": `facts.floor` is
+  the exact floor else the guess, so a guessed 30 with a limit of 60 replaces
+  an applied Exp, while a guessed 64 keeps it.
+- The reverse shadow carries the same call so `legacy_bomb` matches live:
+  `bomb_policy.exp_floor_block` after the 3x buff rule, plus
+  `floors.star_exp`'s new gate. **Live gap closed:** the deployed call was
+  `bp.exp_floor_block(want, exact or floor, ...)` and `floor` already reads
+  None off an exact floor, so live never blocked on a guessed floor while the
+  table did. Live `2988c5c` ("EXP_MIN_FLOOR also blocks Exp on a guessed
+  floor (pass the guess, not the cleared floor)") passes `exact or guess`;
+  merged here and the shadow follows it (`Obs.guess`, filled by
+  `floors.legacy_obs`), so table, shadow and live read the same floor.
+- Review follow-up 3 (guard 7 bypassed guard 3): the substitute (the
+  Veinmorpher, `early`, off) now goes through guard 3's stock-known check
+  (`guards._unread_stock`). With the resource stocks unread, `early` keeps the
+  applied bomb and the reason says "resource stocks not read"; a Veinmorpher
+  pick with an unread count likewise. The actuation already failed closed; the
+  journal now names the same pick it actuates instead of a bomb the slot
+  does not show. Test
+  `test_policy_autofire.ExpFloorTest.test_unread_resource_stocks_keep_the_slot`.
+- Tests: `test_policy_autofire.ExpFloorTest` (3x buff at 37 -> not Exp;
+  veinmorph then early then off; forced prestige Exp at 37 -> exp; floor 60
+  and 0 -> exp; guessed 30 -> replaced, guessed 64 -> kept),
+  `test_legacy_autofire` (the four shadow cases and the star floor gate),
+  `test_veinmorph.ExpMinFloorTest` (from live), and the guessed-floor cases:
+  `test_arbiter_cutover.ExpMinFloorGuessTest` (guessed 30 replaces an applied
+  Exp, guessed 64 keeps it) and `test_legacy_autofire` (shadow guessed 30 ->
+  early, guessed 64 -> exp).
+- Verified: affected modules one run each (policy_autofire 62,
+  legacy_autofire 13, arbiter_cutover 15, arbiter 15, policy_facts 22,
+  transmute_hold 47, strategy_replay 14, drone_pause 36, registry 10,
+  settings_patch_api 18, autoplay 152, veinmorph 61 via discover). Not
+  verified in the real game: no live check of guard 7 below floor 60 yet.
 
 ### Phase 3b: the bomb table against the journal, three table bugs fixed
 

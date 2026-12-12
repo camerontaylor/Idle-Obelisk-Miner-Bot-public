@@ -24,7 +24,10 @@ The facts:
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
   today's flags (phase 4 replaces this with the Activity objects).
-- `order`, `park`, `exp`: the strategy's bomb data.
+- `order`, `park`, `exp`: the strategy's bomb data. `order` is what the
+  value rows read: for a run that does not prestige it is the strategy's
+  order with the DEEP_RESOURCE_BOMBS rank and the Exp entries dropped below
+  EXP_MIN_FLOOR (`value_order`, live `5bd9c50`).
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 
 `activity` derives the design's nine activities from today's flags: the
@@ -215,11 +218,10 @@ def _deep_exp(cfg, floor):
 
 
 def value_order(order, cfg, floor, prestige=False):
-    """The shadow table's value rows: the strategy's `bombs.order` with the
+    """The value rows' order: the strategy's `bombs.order` with the
     DEEP_RESOURCE_BOMBS choice applied to a run that does not prestige (live
-    `5bd9c50`'s deep pick, `bp.deep_value`; a prestige order keeps Exp first,
-    owner decision b). Below EXP_MIN_FLOOR the Exp entries drop out of the
-    deep order."""
+    `5bd9c50`'s deep pick; a prestige order keeps Exp first, owner decision
+    b). Below EXP_MIN_FLOOR the Exp entries drop out of the deep order."""
     if prestige:
         return tuple(order)
     return bp.deep_order(order, cfg.get("deep_resource_bombs"),

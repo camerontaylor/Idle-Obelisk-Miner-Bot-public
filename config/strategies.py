@@ -88,6 +88,10 @@ PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None), ("off", None))
 # Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
 # Plenty, Exp), then destructive from the destruct floor, then the same four
 # while available. No park order: a star floor uses this order.
+# This is the default order; the live setting DEEP_RESOURCE_BOMBS picks the
+# resource bombs and their rank and drops the Exp entries below
+# EXP_MIN_FLOOR (`bomb_policy.deep_order`, applied in `facts.value_order` for
+# a run that does not prestige). Live `5bd9c50`.
 DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty", "excess"),
                    ("exp", "excess"), ("destruct", None), ("veinmorph", "available"),
                    ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
