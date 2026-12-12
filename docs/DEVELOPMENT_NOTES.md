@@ -116,9 +116,8 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
 - One quick click on Fire in slow mode fires exactly one charge (a normal UI
   tap); the bomb lands at once, and only a held Fire then fires per tick
-  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
-  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
-  length").
+  (one per 1.25 s). A click is the tapper's minimum effective press (see
+  "How to click").
 - A hand fire does not disturb the auto-fire bomb's tick; only the order of
   the two is unpredictable.
 - Marks are independent: a Transmuter mark and a Plenty mark both apply on

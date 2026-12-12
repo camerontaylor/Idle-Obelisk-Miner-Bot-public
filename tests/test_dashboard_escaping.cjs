@@ -64,8 +64,9 @@ test('registry sections render from the schema: select, unit, hint and note',()=
   ctx.schema={bombs:{label:'Bomb Stock',note:'<b>note</b>',fields:[
     {key:'BOMB_EXCESS',kind:'int',min:1,max:100000,hint:'charge "count"',unit:'ch'},
     {key:'BOMB_FLAG',kind:'bool',hint:'flag'},
-    {key:'BOMB_MODE',kind:'choice',choices:['a','b'],hint:'mode'}]}};
-  vm.runInContext('settingsSchema=schema;renderSettings({bombs:{BOMB_EXCESS:5,BOMB_FLAG:false,BOMB_MODE:"b"}})',ctx);
+    {key:'BOMB_MODE',kind:'choice',choices:['a','b'],hint:'mode'},
+    {key:'BOMB_BANDS',kind:'text',hint:'from:mode'}]}};
+  vm.runInContext('settingsSchema=schema;renderSettings({bombs:{BOMB_EXCESS:5,BOMB_FLAG:false,BOMB_MODE:"b",BOMB_BANDS:"60:long,1:inverted"}})',ctx);
   const html=ctx.container.innerHTML;
   assert.match(html,/Bomb Stock/);
   assert.match(html,/<b>note<\/b>/);
@@ -73,6 +74,10 @@ test('registry sections render from the schema: select, unit, hint and note',()=
   assert.match(html,/\[1\.\.100000\]/);
   assert.match(html,/charge &quot;count&quot;/);
   assert.match(html,/<span class="cfg-unit">ch<\/span>/);
+  // text kind (TRANSMUTE_HOLD_BANDS): a wide plain text input, no numeric keypad or range
+  const bands=html.match(/<input[^>]*id="cfg-bombs-BOMB_BANDS"[^>]*>/)[0];
+  assert.match(bands,/value="60:long,1:inverted"/);
+  assert.doesNotMatch(bands,/inputmode/);
 });
 
 test('inspector summary describes found, below-threshold and failed runs',()=>{

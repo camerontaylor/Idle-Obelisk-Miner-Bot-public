@@ -1,4 +1,4 @@
-# Inverted transmute hold (design, not built)
+# Inverted transmute hold (built, off by default)
 
 Owner 2026-12-12: "Have an agent design a new mechanism like the auto plus
 intermittent click. But inverted. Auto fire transmute and manual fire either
@@ -7,11 +7,13 @@ what produces the most (trying to have trans apply and the clear close to
 auto speed.) Experimenting can wait until we are finished the jungle vein
 upgrade."
 
-Status: design only. No code, no live experiment and no enabling until the
-owner says the Jungle vein upgrade is done. Placement checked against the
-bomb table of phase 3a (`arch/p3a-bomb-table-shadow`,
-`features/policy/autofire.py`); to be checked again against phase 3c
-(`arch/p3c-bomb-cutover`) by the coordinator.
+Status: **built on `feat/inverted-hold`** (branched from
+`arch/p3c-bomb-cutover`), **off by default**: `TRANSMUTE_HOLD` keeps its
+value and `TRANSMUTE_HOLD_BANDS` is empty, so the live behaviour (long from
+floor 60) is unchanged. No live experiment and no enabling until the owner
+says the Jungle vein upgrade is done. Owner 2026-12-12 (later, scope change):
+the Veinmorpher may be the hand bomb, `TRANSMUTE_HOLD_HAND_BOMB` auto |
+plenty | veinmorph (section 11 lists what was built and the deviations).
 
 ## 1. What exists today (the "long" hold)
 
@@ -65,12 +67,8 @@ bot uses for other UI), it lands at once, and only a hold then fires per
 tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
 UI tap (`TAP_HOLD_MS`, 100 ms).
 
-Discrepancy to settle at the start of the trial: in the 2026-12-11/12 trial
-(`pulse`, Plenty on auto) 100 ms taps in slow mode moved the Transmuter count
-little (92 taps in 5 min, count at its cap) and gave 15-40 % of the bars of
-`long`. Refills near the cap may hide the spending; the first trial step
-presses N times with the stock below the cap and compares the count drop
-with N.
+How to click (what fires, how to judge it) is in DEVELOPMENT_NOTES.md "How to
+click"; core/tapper enforces it for every press, this worker's included.
 
 ## 3. Game answers (owner observation 2026-12-12)
 
@@ -100,8 +98,9 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty, veinmorph, auto | plenty | `auto`: the Veinmorpher where its table row qualifies, else Plenty (owner 2026-12-12, question A: yes) |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 750 | time between hand presses = the clear pace (measured 2026-12-12, section 10) |
-| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
+| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10) |
+| `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under 100 = the minimum effective press, core/tapper): a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
 
@@ -190,7 +189,14 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   paused: press. Wanted "paused" but not paused: the leave hook resumed
   them and the re-pause is pending, so no press. Wanted "running": drones
   run on purpose (floor >= 55); the mode then is not the hand-clears-only
-  case, and the worker presses as on floor 65;
+  case, and the worker presses as on floor 65. **Coordinator decision
+  2026-12-12 (PR #11): this non-strict gate is deliberate.** It is an
+  explicit exception to the premise of section 2 that the hand bomb is the
+  only clear: on floors >= `DRONE_PAUSE_BELOW_FLOOR` (55), or with that
+  setting 0, the drones clear too, so those floors serve only as comparison
+  runs (trial run 5 on floor 65). Every such press is tagged in the status
+  and the resource panel as `...:pressing:drones-running`, so their data is
+  never mixed with the hand-clears-only floors;
 - **exception needed in `drones_wanted`** (automator, da87107): it now
   returns "running" whenever the Transmuter is the applied auto bomb (owner:
   the Transmuter does no damage, so paused drones would clear nothing).
@@ -213,8 +219,10 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   star_buff_start does), plus a direct toggle when drones_wanted says
   paused and the toggle is running;
 - gates: the band for the read floor is `inverted`, not paused,
-  action lock free, no workflow waiting, no rainbow, the Transmuter shown on
-  auto-fire with Stop, the hand bomb stocked;
+  action lock free, no workflow waiting, the Transmuter shown on
+  auto-fire with Stop, the hand bomb stocked. A rainbow / star shower is no
+  gate (owner 2026-12-12: it only means more ore for that tick); presses on
+  a rainbow frame are counted in the 5-minute summary;
 - setup (action lock, non-blocking, at most every 20 s): open the panel,
   select the hand bomb, cycle the mode button to slow;
 - **hard gate** (coordinator 2026-12-12): never press Fire unless the
@@ -223,6 +231,72 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   press arms and the next spends every charge; in rapid mode a press fires
   hundreds. Unknown, rapid or Fire All -> no press, setup instead. Tests:
   a press is refused for each of those three mode readings;
+- **a clear is guaranteed** (CodeRabbit F1 / F3, PR #11): drones and the
+  Chain bomb are paused for the inverted hold only while the worker presses
+  or is ready to press (`transmute_hold.pressing_recently`: a step that
+  passed every frame gate, or a press, within max(2 x `HAND_EVERY_MS`, 5 s)).
+  A blocked worker (owner pause, stale decision, no charges, no
+  hand) stops refreshing it, and the next auto-fire check returns to the
+  normal rules (drones on under the no-damage Transmuter). **Restore on
+  stop** (coordinator 2026-12-12): on the edge from pressing to stopped the
+  worker clears its readiness at once and puts back what the hold paused,
+  each verified on a fresh frame: drones running, and a Chain it paused
+  itself (`floors._chain_held`, set only when its setup tapped a running
+  Chain to paused) running again: select the Chain (232,1231), read its
+  toggle, resume it, verify, then select back the auto-fire slot's bomb. It
+  uses the leave-the-mine routine (`floors.resume_drones_for_leaving`),
+  under the action lock taken without waiting. Seams: (1) **at lock
+  acquisition** (owner: "unpause prior to another workflow getting the
+  lock"): `state.ingame_action_lock` is a `config.app_state.ActionLock`
+  (the `threading.Lock` API) whose acquire hook (`floors._acquire_hook`)
+  runs in the thread that just took the lock, before its own body: while the
+  hold presses, or a Chain it paused is held, it stops the worker (readiness
+  cleared) and puts back drones and the held Chain (only the Chain when the
+  hold is not pressing: paused drones then belong to the normal rule),
+  verified, selecting back the slot's bomb. Nothing held: one flag check, no
+  capture; it never raises; the worker's own lock takes
+  (`action_lock_hook_suppressed`) and the hook's own work do not re-enter
+  it. The auto-fire check workflow (`floor_manager`, `floors.HOLD_DECIDERS`)
+  is exempt: it makes the hold's own drone / Chain decision, and the worker
+  stays ready while it holds the lock (otherwise every check would undo the
+  pause and the hold could never press). Its floor moves still restore
+  first: every bot floor move opens Floor Select through
+  `floors._open_panel` (star parks, the hold and climb floors, Floor Select
+  reads; also `targets` and the `floor_confirm` step), which runs the same
+  restore (`floors.restore_for_hold`) before tapping `PANEL_BUTTON`
+  (840,660), a tap outside the leave-the-mine boxes. Contract floor jumps
+  and Smart Craft's floor trips run in other workflows, which the acquire
+  hook covers. A game-side floor Auto step cannot happen during the hold: a
+  press needs floor Auto off on its own frame (`read()["floor_auto"]`,
+  unknown refuses). The leave-the-mine hook
+  (`core.tapper`, 1a492fc) also resumes a held Chain; (2) the owner's "Pause after
+  current": the restore is the worker finishing its current action, so it
+  runs then (`owner_pause_ok`) and nothing after it; the leave hook still
+  never taps under the owner pause; a rainbow does not defer it (owner
+  2026-12-12). Whatever is not put back (lock busy, toggle not verified)
+  stays flagged: the next auto-fire check
+  resumes a held Chain (`manage_autofire` -> `restore_held_chain`) and the
+  drones follow the normal rules; the worker queues that check at once (one
+  urgent `floor_manager` run through `workflows.queue_run`, the buff
+  watchers' path, once per edge, at most every 30 s), and only when it
+  could not restore itself. Start-up: the
+  worker marks itself ready before its drone gate, the auto-fire check then
+  pauses the drones and the next step presses (no deadlock). No press until
+  the Chain is confirmed paused: its toggle shows only with the Chain bomb
+  selected, so the inverted setup selects the Chain, reads and records the
+  toggle (`floors.note_chain_look`; the auto-fire check records it too when
+  it is visible), pauses it where the floor wants it paused, then selects the
+  hand bomb. A Chain the worker paused stays paused after the worker stops
+  until a frame with the Chain selected lets the normal rule act; the drones
+  resume, so something still clears;
+- **long hold stop** (review PR #11, tap safety): while Fire is held in
+  `long`, the stop predicate re-reads the floor, its band and the current
+  decision on every poll (`_long_hold_stop`): a band edge, a floor move or a
+  settings change away from `long`, or a decision hand other than
+  {transmuter, hold} (or a slot other than Plenty) lifts the finger at once,
+  so the hold never outlives the band into an inverted floor. The press,
+  pulse and alternate inputs are single fixed-length taps, each checked on
+  its own fresh frame;
 - **no frame reuse** (coordinator 2026-12-12; live worker 0a84289): every
   press gets its own fresh frame, captured for that press, showing the hand
   bomb selected and the slow icon. The bomb rotation (Fire All every 10 min)
@@ -347,8 +421,134 @@ floor-change banner, Plenty selected, slow mode; the bot's pause on.
 - The look-based floor check (`detect_floor.judge`) misreads floor 2 during
   fast clears and while marked rocks wait; it is logged only, not a gate.
 
-Recommended interval: **750 ms**, one press per field cycle, matching the
-0.71 s Transmuter period. Faster gives no more clears; slower loses clears
-linearly. Whether each set gets its Transmuter mark before the press is the
-open question for the on-rock mark detector (read only, to be built).
+### Findings: fixed gap vs press on mark (2026-12-12)
+
+Floor 2, Craft All before each run, the mark detector
+(`features/transmute_marks.py`, then `tools/mark_detector.py`) on every press
+frame; "marked at clear" is the share of presses whose frame showed the set
+Transmuter-marked.
+
+| Timing | Hand bomb | Marked at clear | Gap | Clears/s |
+|---|---|---|---|---|
+| fixed 0.54 s | Plenty | 3 % (1/33) | 0.54 s | |
+| fixed 0.74 s | Plenty | 16 % (5/32) | 0.74 s | 1.34 (the refill ceiling) |
+| fixed 1.05 s | Plenty | 62 % (8/13) | 1.05 s | |
+| fixed 1.10 s | Plenty | 79 % (15/19) | 1.10 s | |
+| press on mark | Plenty | 100 % (35/35) | 1.15 s mean (0.87-1.43) | 0.87 |
+| press on mark | Veinmorpher | 100 % (31/31) | 1.15 s | 0.87; ~0.6 Veinmorpher charges per clear net of recharge |
+
+Trade-off: pressing on the mark gives every set its Transmuter mark (its
+bars) at about 35 % fewer clears than the refill ceiling. A fixed gap under
+about 1 s clears most sets before the Transmuter has marked them.
+
+**Zone limit of the mark detector.** It is calibrated for the Stone zone
+(floors 1-8; frames from floor 2). On Jungle (floor 66) the automator saw
+every frame counted unmarked although marks were visible (2026-12-12): there
+press on mark would never see a mark and fall back to the
+`TRANSMUTE_HOLD_HAND_EVERY_MS` timeout (1200 ms; tested: an all-unmarked
+stream presses only on the fallback cadence). In zones with saturated-blue
+rock art (e.g. Deepsea / ice) it may count false marks and press early,
+which loses bars (not unsafe: every press keeps the selection, slow-mode and
+slot gates). So the detector is **zone-aware** (coordinator 2026-12-12):
+`transmute_marks.mark_state(img, floor)` answers "unknown" outside
+`CALIBRATED_ZONES` (Stone only, zones from `features/ore_map.VEIN_ZONES`)
+and on an unknown floor, and the worker then runs mark timing as interval
+timing (`HAND_EVERY_MS` as the fixed gap), tagged
+`inverted:<bomb>@interval(uncalibrated)`. This also guards a planned "tap
+when unmarked" variant, which would otherwise tap on every frame there.
+Calibrating more zones needs capture sessions on those floors (frames,
+thresholds and tests per zone): later work.
+
+Default (coordinator 2026-12-12): `TRANSMUTE_HOLD_HAND_TIMING` **mark** with
+a **1200 ms** fallback (`TRANSMUTE_HOLD_HAND_EVERY_MS`: press without a mark
+once that long has passed since the last press, so a missed mark cannot
+stall the clears). `interval` keeps the fixed gap for comparison runs.
+
+## 11. Build (feat/inverted-hold, 2026-12-12)
+
+**On the #6 Chain / drone tables (merge onto saturn-autoplay, 2026-12-13).**
+The floor check actuates the Chain and the right drone toggle from
+`features/policy/chain.py` and `drones.py`. The hold is expressed through them,
+via the `hold_mode` fact: `floors.hold_fact` reads "inverted" only while the
+hold presses or is ready (`inverted_hold_here`: the band, charges, the
+worker's readiness, no forced prestige bomb). A blocked worker therefore gets
+the normal rows back at once.
+- **Chain table:** a row "inverted hold presses: paused", after crit floors and
+  Grainbow hunting, before the strategy rows.
+- **Drone table:** the Transmuter row ("running: it does no damage") is lifted
+  while the hold presses, and the floor rows decide as everywhere else
+  (paused below `pause_below_floor`, running from it).
+- **The worker asks the same tables:** its Chain pause in setup and its drone
+  gate call `floors.hold_table_wants` (the tables with the same fact). So the
+  #6 actuator never undoes the hold's pause, and the legacy `chain_wanted` /
+  `drones_wanted` only feed the journal's comparison.
+- **Restore paths:** the ActionLock acquire hook and the restore in
+  `_open_panel` are unchanged. The leave-the-mine check honours `owner_pause_ok`
+  against the drone table's guard 6.
+
+
+What the code does, with the places it lives:
+
+- **Bands** (`features/policy/hold_bands.py`, pure): `parse`, `effective`,
+  `hold_mode_for(floor, exact, cfg)`, the one resolver for the bomb table,
+  the legacy chain (`floors.transmute_hold_mode` / `transmute_hold_here`),
+  the drone and Chain rows and the worker. Empty bands = legacy
+  `TRANSMUTE_HOLD` from `TRANSMUTE_HOLD_MIN_FLOOR` (0 = from floor 1); the live
+  values (long, 60) resolve to exactly `60:long` (test). A guessed floor gets
+  a mode only where the bands give one mode on every floor, and then only
+  while the slot shows that mode's bomb (Plenty for long, the Transmuter for
+  inverted); otherwise the rule that picked keeps its bomb. A malformed band
+  text (validation refuses it) fails closed to off.
+- **Settings** (registry `floors`, all `LIVE_KEYS`): `TRANSMUTE_HOLD` gains
+  `inverted`; `TRANSMUTE_HOLD_BANDS` (new registry kind `text`, validated by
+  the band parser, a plain text field in the dashboard form);
+  `TRANSMUTE_HOLD_HAND_BOMB` auto | plenty | veinmorph (default plenty);
+  `TRANSMUTE_HOLD_HAND_TIMING` mark | interval (mark);
+  `TRANSMUTE_HOLD_HAND_EVERY_MS` 300-60000 (1200); `_HAND_PRESS_MS` 50-3000
+  (100). `TRANSMUTE_HOLD_MIN_FLOOR` is marked deprecated in its hint.
+- **Table** (`features/policy/autofire.py` `_transmute_hold`, `hand`): per
+  band mode; inverted: resource picks -> slot Transmuter, hand Plenty (the
+  Veinmorpher with HAND_BOMB veinmorph); a Veinmorpher pick -> slot
+  Transmuter, hand Veinmorpher with HAND_BOMB veinmorph or auto, else it
+  stays on auto-fire. The Transmuter and the hand bomb both need charges
+  (`hold_bands.inverted_hand`). Same exceptions as long: Grainbow hunting,
+  guessed floors, the 3x Exp buff row and the prestige's forced bomb after
+  it (no hand while the prestige forces the Transmuter), guards last.
+- **Legacy chain** (`bomb_policy.transmute_hold_pick(mode=, vein=,
+  hand_bomb=)`, `legacy_autofire.Obs.hold_mode` / `hold_hand`): the same
+  answer through the same helper.
+- **Worker** (`features/transmute_hold.py`): hand `{plenty|veinmorph,
+  press}`; per press a fresh frame showing the hand bomb's gold frame, the
+  slow icon as the only mode icon (`fire_mode`: slow / rapid / fireall /
+  unknown; only slow presses) and the Transmuter on auto-fire with Stop; a
+  passive press of `HAND_PRESS_MS` on Fire. Timing `mark` (default): the
+  same fresh frame must also show the set marked
+  (`transmute_marks.count_marks` >= `MARKED_MIN` 10; calibration: fresh set
+  ~1, marked once ~20, twice ~32) or `HAND_EVERY_MS` (1200) must have passed
+  since the last press (fallback; its clock starts when pressing may start);
+  the 5-minute summary counts on-mark and fallback presses. Timing
+  `interval`: one press per `HAND_EVERY_MS` from the step start. Mark timing
+  applies only on the detector's calibrated zones (Stone, floors 1-8);
+  elsewhere, and on an unknown floor, it runs as interval
+  (`worker.effective_timing`, tag `@interval(uncalibrated)`). Drone gate (`_drone_gate`): wanted "paused" needs the toggle
+  seen paused; wanted "running" (floor >= `DRONE_PAUSE_BELOW_FLOOR`, or the
+  setting 0) presses as on floor 65 (section 6, kept non-strict by the
+  coordinator) and the status tag says so: `inverted:plenty@mark:pressing`,
+  `inverted:plenty@mark:pressing:drones-running` (`@1200` with timing
+  interval); no read floor: no press.
+  The worker's variant is the floor's band mode; a hand whose style does not
+  fit the band waits.
+- **Drones and Chain**: `floors.inverted_hold_here(floor)` (band inverted,
+  Transmuter and a pressable hand bomb stocked) skips the Transmuter rule in
+  `drones_wanted` and pauses the Chain bomb in `floors.chain_wanted` (the
+  legacy Chain row actuated by `manage_autofire`; the phase 4c Chain table is
+  not on this branch). The arbiter's shadow Chain row pauses it while the
+  decision carries a pressed hand. Precedence (coordinator 2026-12-12):
+  Grainbow hunting wins (no inverted hand while hunting, drones and Chain
+  run); the inverted pause beats the no-upgrades challenge's "Chain always
+  running" (that preset is deferred); while the prestige's forced bomb
+  decides, the inverted band does not apply to drones or Chain (normal
+  rules), so something always clears.
+- **Replay**: `tools/strategy_replay.py` skips records whose bands name a
+  trial mode; the journal settings carry `TRANSMUTE_HOLD_BANDS`.
 

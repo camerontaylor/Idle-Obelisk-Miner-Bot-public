@@ -149,10 +149,27 @@ def _schema(**groups):
     return result
 
 
+def hold_bands(value, path):
+    """TRANSMUTE_HOLD_BANDS: "from:mode,..." (features/policy/hold_bands.py);
+    empty means the legacy TRANSMUTE_HOLD / TRANSMUTE_HOLD_MIN_FLOOR pair."""
+    text(value, path)
+    from features.policy import hold_bands as bands   # pure module, no side effects
+    try:
+        bands.parse(value)
+    except ValueError as exc:
+        _error(path, str(exc))
+
+
+# Registry text settings with a format of their own (default: any string).
+TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands}
+
+
 def rule_for(setting):
     """Validation rule for one registry Setting (same checkers as the hand-written rules)."""
     if setting.kind == "bool":
         return boolean
+    if setting.kind == "text":
+        return TEXT_RULES.get(setting.key, text)
     if setting.kind == "choice":
         return choice(*setting.choices)
     return number(setting.min, setting.max, integer=setting.kind == "int")

@@ -41,20 +41,21 @@ DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
    1 leaving mine  - running: a workflow is about to leave the mine screen
                      (menus, shop, bag, contracts); a Transmuter firing there
                      only wastes charges (owner 2026-12-12)
-   2 inverted hold - paused: the planned inverted hold (hand Plenty clears
-                     while the hold runs, so the drones stay paused; design
-                     only, docs/INVERTED_HOLD.md section 6, not built). The
-                     input is `f.hold_mode`; today it is only "off" or the
-                     configured hold kind, so this row never fires
-   3 Transmuter    - running: the Transmuter is the auto-fire bomb and does
+   2 Transmuter    - running: the Transmuter is the auto-fire bomb and does
                      no damage (a game setting), so paused drones would clear
-                     nothing (owner 2026-12-12)
-   4 setting 0     - running (the old rule)
-   5 Grainbow on   - running (drones help the hunt)
-   6 guessed floor - leave it as it is
-   7 below floor   - paused (drones interfere with the auto bomber; bombs
+                     nothing (owner 2026-12-12). Not while the inverted hold
+                     presses (`f.hold_mode` "inverted", PR #11: floors.hold_fact
+                     says so only while its worker is pressing or ready): the
+                     hand-pressed bomb clears then, and the rows below decide
+                     as on any floor (paused below pause_below_floor, so the
+                     hand bomb is the only clear; running from it, "presses
+                     with the drones running on purpose", docs/INVERTED_HOLD.md 6)
+   3 setting 0     - running (the old rule)
+   4 Grainbow on   - running (drones help the hunt)
+   5 guessed floor - leave it as it is
+   6 below floor   - paused (drones interfere with the auto bomber; bombs
                      clear these floors alone)
-   8 otherwise     - running
+   7 otherwise     - running
 
 The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
 keep the Cherry toggle paused. They are not decisions. The owner, 2026-12-12:
@@ -102,13 +103,10 @@ def right_toggle(f):
         return None, "guard 6 (paused): right toggle left as is"
     if f.away:
         return "running", "leaving the mine: right toggle runs"
-    # The inverted hold (docs/INVERTED_HOLD.md section 6) is not built: today
-    # `hold_mode` is only "off" or the configured kind, so this row is inert.
-    # When it is built, hand-fired Plenty clears while the hold runs, so the
-    # drones stay paused.
-    if f.hold_mode == "inverted":
-        return "paused", "inverted hold: hand-fired Plenty clears, drones stay paused"
-    if f.applied == "transmuter":
+    # The inverted hold (PR #11, docs/INVERTED_HOLD.md 6): while it presses the
+    # hand bomb clears, so the Transmuter row does not force the drones on;
+    # the floor rows below decide as everywhere else.
+    if f.applied == "transmuter" and f.hold_mode != "inverted":
         return "running", "Transmuter on auto: right toggle runs (it does no damage)"
     try:
         below = max(0, int(_drones(f).get("pause_below_floor") or 0))

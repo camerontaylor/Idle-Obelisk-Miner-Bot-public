@@ -54,6 +54,23 @@ class ChainTableTest(unittest.TestCase):
         self.assertEqual(state, "running")
         self.assertIn("Grainbow hunting", why)
 
+    def test_the_inverted_hold_pauses_the_chain(self):
+        """PR #11: while the inverted hold presses (hold_mode "inverted") the
+        Chain is paused, beating the strategy rows (the challenge's
+        always_running too); a crit floor and Grainbow hunting still run it,
+        and a guess or the paused bot leave it."""
+        def ch(**k):
+            return chain.decide(live(**k))[0]
+        self.assertEqual(ch(floor=2, hold_mode="inverted"), "paused")
+        self.assertEqual(ch(floor=2, hold_mode="inverted",
+                            strategy=strategy(chain={"always_running": True})), "paused")
+        self.assertEqual(ch(floor=50, hold_mode="inverted", crit=True), "running")
+        self.assertEqual(ch(floor=2, hold_mode="inverted", hunting=True), "running")
+        self.assertIsNone(ch(floor=2, exact=False, hold_mode="inverted"))
+        self.assertIsNone(ch(floor=2, hold_mode="inverted", paused=True))
+        for mode in ("off", "long"):
+            self.assertEqual(ch(floor=2, hold_mode=mode), "running", mode)
+
     def test_always_running_row(self):
         state, why = chain.decide(live(floor=20, strategy=strategy(chain={"always_running": True,
                                                                         "default": "paused"})))
@@ -158,18 +175,24 @@ class RightToggleTest(unittest.TestCase):
         self.assertEqual(drones.right_toggle(live(floor=20, applied="plenty",
                                                   strategy=self.rows()))[0], "paused")
 
-    def test_the_inverted_hold_would_keep_the_drones_paused(self):
-        """The planned inverted hold (docs/INVERTED_HOLD.md section 6, not
-        built) has hand-fired Plenty clearing, so its row pauses the drones
-        above the Transmuter row. With today's "off" or "long" it never
-        fires."""
-        rows = self.rows()
-        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="inverted",
-                                                  strategy=rows))[0], "paused")
-        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="off",
-                                                  strategy=rows))[0], "running")
-        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="long",
-                                                  strategy=rows))[0], "running")
+    def test_the_inverted_hold_lifts_the_transmuter_row_only(self):
+        """PR #11 (docs/INVERTED_HOLD.md 6): while the inverted hold presses
+        (hold_mode "inverted", floors.hold_fact) the hand bomb clears, so the
+        Transmuter row no longer forces the drones on; the floor rows decide
+        as everywhere: paused below pause_below_floor, running from it, and
+        running with the setting 0 or Grainbow on. Other hold kinds keep the
+        Transmuter row."""
+        rows = self.rows()                         # pause below 55
+        def right(**k):
+            return drones.right_toggle(live(applied="transmuter", **k))[0]
+        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=rows), "paused")
+        self.assertEqual(right(floor=65, hold_mode="inverted", strategy=rows), "running")
+        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(below=0)), "running")
+        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(rainbow=True)), "running")
+        self.assertEqual(right(floor=2, hold_mode="inverted", away=True, strategy=rows), "running")
+        self.assertIsNone(right(floor=2, exact=False, hold_mode="inverted", strategy=rows))
+        for mode in ("off", "long"):
+            self.assertEqual(right(floor=2, hold_mode=mode, strategy=rows), "running", mode)
 
     def test_a_bad_row_reads_as_off(self):
         rows = strategy(drones={"pause_below_floor": "deep"})
