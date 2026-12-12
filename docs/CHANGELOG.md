@@ -10,6 +10,41 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-13
+
+### Phase 2: merged the live base `dbcab11` and ran the migration dry run
+
+- Merge (`10a7dfb`): `fork/saturn-autoplay` at `dbcab11` into
+  `arch/p2-strategy-source` (the live base moved from `df09028` to the
+  `dbcab11` head the coordinator named: 51 commits, including
+  `DEEP_RESOURCE_BOMBS` and the deep order's Exp floor limit, `SUIT_SWITCH`
+  and the drone suit pairs, saved-settings salvage, the tapper's minimum
+  press, the item bag and the target changes). Conflicts kept both sides:
+  `config/user_overrides.py` (the strategy section cleaner and the one-shot
+  load next to `DROPPED`/`_salvage`) and the plan's implementation status
+  table (the phase 2 row with its review note plus the 3a-4d, platinize and
+  inverted-hold rows). Prestige paths untouched; the strategy mirrors keep
+  the new live settings where the plan puts them (`DEEP_RESOURCE_BOMBS` ->
+  `bombs.order` in phase 3, `SUIT_SWITCH` and the pairs -> suit rows in
+  phase 4; no half-used store field yet).
+- Dry run on copies of the live saturn files (`~/scratch/merge-dryrun/`,
+  taken 00:09; `config.settings.BASE_DIR`/`TEMP_DIR` and
+  `strategy.BASE_DIR` pointed at a scratch root, source hashes checked after):
+  `load_user_settings` drops nothing and warns nothing (the salvage path of
+  `4604169` is not needed for this file); the migration writes only the
+  `strategy` section; the record is `deep`, `floor_mode` `stars` (override),
+  `prestige.rule` `never`, and the first `[STRATEGY]` record line reads
+  `[STRATEGY] deep: prestige never (PRESTIGE_TARGET_LEVEL)`; the six policy
+  switches mirror unchanged.
+- Tests: new `test_the_live_2026_12_12_settings_survive_the_migration` with
+  the fixture `tests/data/strategy/live_2026-12-12.json` pins the same
+  section and the phase 1 parity on that file; `MigrationTest.migrate` takes
+  the legacy settings values as a parameter.
+- Verified: named modules and the full suite file by file under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` (counts in
+  the PR body). Unverified: nothing has run in game; the deploy check stays
+  the `[STRATEGY]` line and the backup of the two live files.
+
 ## 2026-12-12
 
 ### Live settings: targeted mining on floor 61

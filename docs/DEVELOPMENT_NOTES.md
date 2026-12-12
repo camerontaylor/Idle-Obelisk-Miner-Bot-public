@@ -1029,6 +1029,16 @@ Pitfalls:
   have `retired=True`, so `/api/config/schema` hides them. The old keys stay
   in the file (phase 6 removes them); the bot no longer reads them except in
   the one-time migration.
+- The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
+  `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
+  the floor mode and the old strategy-owned keys move into the store: per the
+  plan's "Where new things go" `DEEP_RESOURCE_BOMBS` becomes `bombs.order` in
+  phase 3 and `SUIT_SWITCH` with the suit pairs a row in the suit table in
+  phase 4; the rest stay plain settings. Until then the migration keeps all of
+  them exactly as written
+  (`test_the_live_2026_12_12_settings_survive_the_migration`, fixture
+  `tests/data/strategy/live_2026-12-12.json`): do not retire them or add a
+  half-used store field for them before their phase.
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review
