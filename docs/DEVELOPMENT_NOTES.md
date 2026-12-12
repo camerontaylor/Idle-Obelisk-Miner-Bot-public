@@ -1639,6 +1639,12 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
       fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
       a slow host made the tap land ~88 px lower than the aim.
+  - Owner 2026-12-12: the drones run whenever a workflow is about to leave
+    the mine screen; `drones.right_toggle` has that as its top row and
+    `facts.live(away=...)` is the input. The automator implements the leave
+    hook on `fork/saturn-autoplay` first; merge that commit and pass its flag
+    to `live` instead of adding a second detector. Until then the actuator
+    passes False and the row is inert.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
   actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,

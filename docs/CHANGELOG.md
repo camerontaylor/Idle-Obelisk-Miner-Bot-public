@@ -82,6 +82,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   findings F9/F10 are base code from the merged `saturn-autoplay` commits and
   are routed to the automator, not changed here.
 
+### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wiring pending)
+
+- Owner 2026-12-12: drones must be running whenever any workflow takes the
+  game away from the mine screen (menus, shop, bag, contracts); the
+  auto-fired Transmuter has its damage turned off by a game setting, so with
+  the drones paused it only wastes charges.
+- Change: the top row of `drones.right_toggle` is now "leaving mine ->
+  running", above the setting, Grainbow, guessed-floor and pause-floor rows;
+  guard 6 (paused) stays first, so the owner's "Pause after current" taps
+  nothing. `facts.live` takes `away` and `Facts` carries it. The actuator
+  passes False until the automator's leave hook lands on
+  `fork/saturn-autoplay`; this branch merges that commit and wires the hook
+  instead of inventing a second one.
+- Verified: two new tests in `RightToggleTest` (pause floor and guessed floor
+  run; paused wins); `test_policy_chain_drones`, `test_arbiter` and
+  `test_autoplay` 207 tests OK.
+- Still unverified: the row has no live input until the hook is wired, so the
+  behavior change is not active yet.
+
 ### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
 
 - Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
