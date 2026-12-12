@@ -229,7 +229,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
 
 def _pick_star(p, min_floor, prefer=None):
     """The floor the live code would pick: `floors.pick_sign` over the star
-    floors recorded from the last panel look, bounded by STAR_MAX_FLOOR.
+    floors recorded from the last panel look, bounded by veins_unlocked_to.
     `prefer` defaults to floors.star_prefer(...)[0] (the star zone); the
     Veinmorpher spend passes floors.vein_prefer() instead. None when no star
     floor is known. No zone parsing here."""

@@ -18,7 +18,7 @@ The facts:
 - `applied`, `applied_exact`: the bomb in the auto-fire slot; the screen is
   the truth when it was read.
 - `stocks`, `levels`, `counts`: the four stock levels (design 4) per bomb,
-  from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE`. `unknown` is never `empty`.
+  from `stocks.excess` and `stocks.band`. `unknown` is never `empty`.
 - `exp_buff`: the Elixir 3x Experience buff shows.
 - `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
 - `plenty_firing`: the Bomb of Plenty is the auto-fire bomb, or the farm
