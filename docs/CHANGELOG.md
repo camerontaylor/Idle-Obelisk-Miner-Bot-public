@@ -309,6 +309,59 @@ rule itself in `100e1ca`.
   transmute_hold 47, strategy_replay 14, drone_pause 36, registry 10,
   settings_patch_api 18, autoplay 152, veinmorph 61 via discover). Not
   verified in the real game: no live check of guard 7 below floor 60 yet.
+### Live settings: targeted mining on floor 61
+
+- Owner 2026-12-12 ~16:55: "set a mode for targetted mining for floor 61 in the bot." Owner chose **live setting only**: no code change; the deep hold floor is used and the target workflow is parked.
+- Local `config/user_settings.json` floors: `DEEP_HOLD_FLOOR` 0 -> **61**, `FLOOR_PRIORITY` `delve_stars` -> **contracts** (with `contracts_delve` off, the contracts mode is `buff_only`: no star following, the hold branch runs, and a star buff still parks and returns). `TRANSMUTE_HOLD` `long` (min floor 60) is already live, so on floor 61 Plenty auto-fires while the Transmuter is held.
+- `target_upgrade` Auto switched off (dashboard command), because an armed target owns the floor before `DEEP_HOLD_FLOOR` (`state.target_hold` check) and would keep farming floor 66. `temp/targets.json` `_armed` cleared so a restart does not restore the target's holds; purchase counts kept. Backups: `temp/backup_20261212_floor61/` (`user_settings.json`, `workflow_auto.json`, `targets.json`).
+- Restart: `obelisk-bot restart` at 17:00:08 (owner pause none; automator messaged). Not a code change: the live checkout stays at `d784c87`.
+- Verified in `bot.log`: `[SETTINGS] DEEP_HOLD_FLOOR: 0 -> 61 (dashboard)` and `FLOOR_PRIORITY` patch live; `holding floor 61 (DEEP_HOLD_FLOOR) (was on 28)` at 17:00:47; `[WF] star_floor: holding floor 61` at every `floor_manager` run (17:01:37, 17:02:09, 17:02:52, 17:03:24); `FLOOR_AUTO check: blocked (staying on a star floor (Auto-catch))`; latest decision journal: floor 61, `star_floor_active` true, `target_floor`/`target_hold` null, strategy `deep: prestige never`, `floor_mode` contracts; `target_upgrade` does not run.
+- Unverified/known: an in-excess Veinmorpher (>= `BOMB_EXCESS` 2000) still flips `active_priority` to stars (owner rule of 2026-12-12), so the miner can leave the hold for a star floor until the Veinmorpher drops below `BOMB_EXCESS - BOMB_EXCESS_RANGE` (1900) and then returns; a star buff parks the same way. The hold does not prestige (`auto_prestige` off).
+- Same session (17:13): `DRONE_PAUSE_BELOW_FLOOR` 55 -> **62** (owner: "Change the drones pause level to 62 for now"), applied live (`[SETTINGS] DRONE_PAUSE_BELOW_FLOOR: 55 -> 62 (dashboard)`), saved in `user_settings.json`. `drones_wanted` pauses the bomb panel's right toggle on read floors below 62, runs at 62+ (`tests.test_drone_pause` threshold cases; the file passes 36/36 in a clean checkout; the live checkout's two failures there come from its `user_settings.json` overrides, not this change). Observed on floor 7: the right toggle pauses on the next check and the leave-mine hook switches it on again while any tap leaves the mine.
+- Seen while verifying: the Veinmorpher stock (cap above 2600) is refilled by the Battery/D20 bombs and the Chaos Totem's 10x Bomb Recharge buff, so it stayed above `BOMB_EXCESS` 2000 from 17:11 to past 17:24 and the miner remained on star floor 7 (mode stars) for that stretch instead of floor 61; it returns when the stock drains below 1900. Not changed (the owner's excess rule); flag if the hold should win over it.
+
+### Architecture plan: section 11, additions since the plan was accepted
+
+- docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md gains section 11: the owner
+  decisions of 2026-12-12 with where each is built (11.1), phase 4d the drone
+  suit protocol (11.2, design PR #9), the `platinize` preset (11.3), the
+  inverted transmute hold with `TRANSMUTE_HOLD_BANDS` and the tick recorder
+  (11.4) and process notes (11.5). Phase 3c and 4b are amended (legacy kept
+  as a reverse shadow until a prestige run is compared; `Decision.hand`;
+  4b tap guards), phase 4c's suit actuation is off by default, section 10
+  and the status table list PRs #3-#9. Docs only.
+
+### DEEP_RESOURCE_BOMBS: Veinmorpher or Plenty only (owner: super stars and gold)
+
+- Owner 2026-12-12 ~20:00: "Switch to star tracking, deepest. Confirm that Veinmorpher or BoP will be used. Currently we want to collect super stars and gold."
+- Problem: the deep-run order (no prestige) was Veinmorpher, Transmuter, Plenty, Exp. With the Transmuter in excess it beat Plenty. Below EXP_MIN_FLOOR, an Exp stock in excess still outranked an available Plenty, and the Exp limit's fallback "early" could resolve to the Transmuter.
+- Change: new live setting `DEEP_RESOURCE_BOMBS` (floors): `transmuter+plenty` (default, as before), `plenty+transmuter`, `plenty` (never the Transmuter). `bomb_policy.deep_value(choice, exp)` builds the order. Below EXP_MIN_FLOOR the Exp Bomb is left out of it, in the legacy path, the star-park path and the arbiter (beliefs config `deep_resource_bombs`, `exp_min_floor`). The Exp-limit fallback is Plenty under `plenty`.
+- Live settings: FLOOR_PRIORITY contracts -> stars, STAR_PREFER_ZONE deepest, DEEP_HOLD_FLOOR 61 -> 0, DEEP_RESOURCE_BOMBS plenty, EXP_MIN_FLOOR 60 -> 1000 (no Exp Bomb while the goal is stars and gold).
+- Not built: drone suit switching (Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst). That is in the unmerged redesign PRs #6/#9; the live suit code knows only the grid's first row.
+- Tests: test_veinmorph DeepResourceBombsTest, ExpMinFloorTest (fallback). Arbiter, cutover, registry, settings patch, transmute hold, drone pause, autoplay, econ, prestige safety, buff zone, challenges and targets suites OK.
+
+### Resource panel log: keep rows that show only a total
+
+- Problem: temp/resource_panel.csv got no rows from 13:27 on. The panel showed bare totals ("32034", no "+X/m"), and `csv_rows` kept only rows with both a gain and a total. Found while setting up the owner's pulse-0.6 transmute hold test.
+- Change: rows with a readable total are logged with an empty gain column. `tools/resource_rates.py` reads an empty gain as None; such rows count for rise/net, not for the shown/burst columns.
+- Test: test_resource_panel TotalOnlyRowsTest (logged, loaded, rise 5000/min from two reads).
+- Live settings, same session (owner: "Try pulse 0.6 (total)"): TRANSMUTE_HOLD long -> pulse, TRANSMUTE_HOLD_TAP_EVERY_MS 1250 -> 600.
+- Unverified: why the panel stopped showing gains at 13:27, possibly an in-game display change.
+
+### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
+
+- Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
+- Read in game at 14:03 (own pause; each tap only after a fresh screenshot showed the expected screen). Construct Research row 2 is "Jungle Vein Spawn Rate 2x": gems 4496/800 (met), Rafflenium 1.49e9/2.90e9 (orange flask), Carnivorian 15.3e6/2.90e9 (pink-green). No vein cost. Row 1 is now "Unlock Volcano Zone Veins" (Jungle veins 38/585e3, two bars 8.55e9).
+- New step after the Jungle unlock: costs `-,Rafflenium,Carnivorian`, label template `research_jungle_spawn_rate_tpl.png` (cut from that frame). The bars farm on floor 65 (Rafflenium/Carnivorian). The 800 gems are a Construct spend.
+- Test: test_targets `test_jungle_spawn_rate_row` (met [gems yes, bars no], not lit, Buy y 850; no match on the Jungle unlock or the old research frames). `load_workflow_definitions` OK.
+
+### Contract holds: no next contract jump while a target, star park or Veinmorpher spend waits
+
+- Owner 2026-12-12, via the coordinator: a 45 s contract hold is short, so it is not cut. Instead, no NEW contract jump (with its hold) is made while something else waits for the floor. Phase 4b of the redesign uses the same rule.
+- Before: `delve_active` blocked only once a target held its farm floor (`target_floor`) or a star park had already landed (`star_floor_active`). It still jumped while a target was armed but climbing or not yet moved, and while the star buff was on but not yet parked.
+- Now `floors.floor_waiter()` names who waits: an armed target (`targets._armed` or `state.target_hold`), the star buff, or the Veinmorpher in excess. `delve_active` is False while it is set, and the log line is written once per change. `floor_hold_until` is not touched, so a running hold finishes.
+- Live settings, same session: STAR_MAX_FLOOR 60 -> 66 (owner: yes). The owner set STAR_PREFER_ZONE valley+stone -> stone (file written 13:26:39).
+- Tests: test_veinmorph ContractHoldPrecedenceTest. The test_workflow_engine stub gets a `floor_waiter`; with no waiter, `delve_active` still equals all[delve_on, floor_free].
 
 ### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
 
