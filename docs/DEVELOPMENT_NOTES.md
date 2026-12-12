@@ -136,6 +136,26 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   switch logs `[FLOORS] auto-fire: Bomb of Plenty (..., transmute hold: ...)`.
   Exp-over-Transmuter (`early_or_exp`) still wins: it picks the Exp Bomb, not
   a resource bomb. The worker waits while the Transmuter is empty.
+- Exp floor (owner 2026-12-12, live `68ce27a`, `EXP_MIN_FLOOR` = 60 live,
+  `LIVE_KEY`, 0 = no limit): no Exp Bomb below it. The rule is a guard after
+  all rows that can pick Exp (3x buff, star and value rows, Exp over
+  Veinmorpher): below the floor the pick becomes the Veinmorpher when its row
+  qualifies, else the resource bomb ("early"), else off. The prestige's
+  forced bomb is exempt (row 1 is an input). Two things to know:
+  - The table uses the **guess** on a floored-but-unread floor (`facts.floor`
+    is exact else guess) and guard 7 runs after guard 1, so it wins over
+    "guessed floor keeps applied": an applied Exp below the guessed floor is
+    replaced. The owner asked for it ("A guessed floor uses the guess"); it
+    only ever moves away from Exp.
+  - The deployed live call passes `exact or floor` where `floor` already
+    reads None off an exact floor, so **live never blocks on a guessed
+    floor** while the table does. Base code, to be routed: `floors.py` line
+    `bp.exp_floor_block(want, exact or floor, ...)` should read
+    `exact or guess`. The reverse shadow mirrors live (the exact floor only),
+    so the journal will show a table/legacy difference on a guessed floor
+    with Exp below the floor until that lands.
+  - `floors.star_exp` (live) also returns False below the floor, so a
+    Grainbow run puts its Transmuter back; the shadow mirrors that gate.
 - Trial forcing (owner 2026-12-11, "force on hold floor only"): the deep run
   rarely picks a resource bomb (star parks take the Veinmorpher / Exp), so
   `TRANSMUTE_HOLD_FORCE` `hold_floor` makes Plenty + the hold replace any pick

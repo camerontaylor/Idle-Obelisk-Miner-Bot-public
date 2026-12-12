@@ -78,6 +78,7 @@ class Obs:
     mine_holds_min: int = 300
     hold_on: bool = False          # the hold's swap applies here (floors.transmute_hold_here)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
+    exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
     strategy: object = None
@@ -200,6 +201,16 @@ def _econ_override(obs, want, vein):
     return want, reason
 
 
+def _star_exp(obs, applied):
+    """floors.star_exp as the live code has it: `bomb_policy.star_exp` plus the
+    owner's EXP_MIN_FLOOR gate (2026-12-12, live `68ce27a`), which the live
+    wrapper applies on the exact floor it knows."""
+    if obs.exp_min_floor and obs.exact is not None and int(obs.exact) < int(obs.exp_min_floor):
+        return False
+    return bp.star_exp(obs.parked, obs.floor, obs.exp, applied, obs.star_exp_min_floor,
+                       obs.ex, obs.ex_range)
+
+
 def _transmute_force_here(obs):
     """floors.transmute_force_here: the FORCE trial's hold on the hold floor."""
     if not obs.hold_force or obs.hold_floor is None or obs.exact is None or obs.farming \
@@ -223,9 +234,7 @@ def decide(obs):
     if obs.farming:
         want = bp.farm_bomb(obs.early, applied, obs.ex, obs.ex_range, ore=obs.target_ore)
     hunting = obs.hunting
-    if hunting and not obs.farming and obs.exact and bp.star_exp(obs.parked, obs.floor, obs.exp, applied,
-                                                                 obs.star_exp_min_floor,
-                                                                 obs.ex, obs.ex_range):
+    if hunting and not obs.farming and obs.exact and _star_exp(obs, applied):
         want = "exp"
     elif hunting and not obs.farming:
         want = bp.hunt_bomb(obs.early, applied, obs.ex, obs.ex_range)
@@ -293,4 +302,13 @@ def decide(obs):
         if why:
             reasons.append(why)
             want = pick
+    # Owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR, after
+    # every rule that can pick it and before the caller's forced bomb. The live
+    # call passes `exact or floor` where `floor` already reads None off an exact
+    # floor, so the block only ever sees the exact floor (see the note in
+    # docs/DEVELOPMENT_NOTES.md); the table itself uses the guess.
+    want, why = bp.exp_floor_block(want, obs.exact or None, obs.exp_min_floor,
+                                   vein=bool(vein), early_ok=obs.resource_bombs)
+    if why:
+        reasons.append(why)
     return want, reasons

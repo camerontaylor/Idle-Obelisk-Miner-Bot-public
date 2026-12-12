@@ -281,6 +281,57 @@ def rainbow():
                        bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, exp=EXP_DEEP))
 
 
+class ExpFloorTest(unittest.TestCase):
+    """Guard 7 (owner 2026-12-12, live `68ce27a`): "For now, disable exp bomb
+    use below floor 60." No Exp Bomb below EXP_MIN_FLOOR, whatever row picks
+    it; the next choice takes the slot."""
+
+    def guard(self, bomb="exp", **kw):
+        """guards.apply on these beliefs: the pick `bomb` through guards 1-7."""
+        return guards.apply(facts.build(make(**kw), deep(), now=NOW), bomb, "test pick")
+
+    def test_the_3x_buff_below_the_floor_is_not_exp(self):
+        b = make(floor=37, exp=500, cfg={"exp_min_floor": 60})
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "early")
+        self.assertIn("guard 7 (Exp floor): no Exp Bomb below floor 60 (floor 37), early",
+                      run(b)[1])
+
+    def test_the_next_choice_is_the_veinmorpher_then_early_then_off(self):
+        self.assertEqual(self.guard(floor=37, exp=500, veinmorph=2000,
+                                    cfg={"exp_min_floor": 60})[0], "veinmorph")
+        self.assertEqual(self.guard(floor=37, exp=500, cfg={"exp_min_floor": 60})[0], "early")
+        self.assertEqual(self.guard(floor=37, exp=500,
+                                    cfg={"exp_min_floor": 60, "resource_bombs": False})[0], "off")
+
+    def test_the_forced_prestige_bomb_is_exempt(self):
+        b = make(floor=37, exp=500, cfg={"exp_min_floor": 60})
+        self.assertEqual(run(b, prestige(), forced="exp"), ("exp", "prestige in progress: the workflow forces exp"))
+
+    def test_at_the_floor_and_with_no_limit_exp_stays(self):
+        self.assertEqual(self.guard(floor=60, exp=500, cfg={"exp_min_floor": 60})[0], "exp")
+        self.assertEqual(self.guard(floor=59, exp=500, cfg={"exp_min_floor": 60})[0], "early")
+        self.assertEqual(self.guard(floor=37, exp=500, cfg={"exp_min_floor": 0})[0], "exp")
+        b = make(floor=37, exp=500)              # no exp_min_floor entry at all
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
+    def test_a_guessed_floor_uses_the_guess(self):
+        """Owner 2026-12-12: "A guessed floor uses the guess." Guard 7 runs
+        after guard 1 and therefore wins over its "kept as is": the applied
+        Exp is replaced, while an applied Exp on a guess at or above the floor
+        stays (guard 1's own job)."""
+        b = make(floor=30, exact=False, applied="exp", exp=500, cfg={"exp_min_floor": 60})
+        b["floor_guess"] = belief(30)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "early")
+        self.assertIn("guard 7 (Exp floor): no Exp Bomb below floor 60 (floor 30)", run(b)[1])
+        b = make(floor=64, exact=False, applied="exp", exp=500, cfg={"exp_min_floor": 60})
+        b["floor_guess"] = belief(64)
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
+
 class TransmuteHoldTest(unittest.TestCase):
     """Owner 2026-12-12: TRANSMUTE_HOLD=long is the adopted rule the table
     models (Plenty auto-fires while the Transmuter is held)."""

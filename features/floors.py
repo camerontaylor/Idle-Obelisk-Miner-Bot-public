@@ -265,8 +265,11 @@ def active_priority(log=None):
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
-    if mode not in ("veinmorph", "delve_stars"):
+    if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
+    # pre-empts Deep Delve / contract holds (star floors for it), as in
+    # veinmorph and delve_stars.
     if _vein_excess(log):
         return "stars"
     if mode == "delve_stars":
@@ -944,6 +947,11 @@ def hunt_bomb():
     return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
+def exp_floor_min():
+    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
+    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -952,6 +960,8 @@ def star_exp(floor=None, exp_count=None):
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
+    if floor is not None and int(floor) < exp_floor_min():
+        return False   # owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR
     return bp.star_exp(getattr(state, "star_floor_active", False), floor,
                        _last_exp_count if exp_count is None else exp_count, _applied,
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
@@ -1334,6 +1344,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         hold_on=transmute_hold_here(exact), hold_force=transmute_hold_force(),
+        exp_min_floor=exp_floor_min(),
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
 
 

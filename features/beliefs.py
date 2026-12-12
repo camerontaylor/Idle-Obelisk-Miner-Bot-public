@@ -218,6 +218,8 @@ def config_belief(step=None):
         # owner 2026-12-12: the hold's worker holds only from this floor, so the
         # table's Plenty swap belongs to those floors too (floors.transmute_hold_here)
         "transmute_hold_min_floor": int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0),
+        # owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR
+        "exp_min_floor": int(getattr(s, "EXP_MIN_FLOOR", 0) or 0),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors
