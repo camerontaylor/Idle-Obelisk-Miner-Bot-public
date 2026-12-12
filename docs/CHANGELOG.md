@@ -315,6 +315,16 @@ the owner's below-excess Veinmorpher on preferred star floors.
   `veinmorph_min_floor`, after the contract row and before the park order and
   the value rows. It stands aside on a prestige run whose Exp can fire (owner
   2026-12-10, `bp.exp_over_vein`).
+- Precedence 3c-C2, decided by the owner 2026-12-12: on a preferred star floor
+  with the Veinmorpher below its excess and Plenty/Transmuter in excess, the
+  resource bomb in excess wins (today's actuated behaviour). Row 6 therefore
+  stands aside when the value order has an excess entry (`_excess_pick`);
+  Exp below `EXP_MIN_FLOOR` stays guard 7's. Pinned by
+  `test_row_6_c2_a_resource_bomb_in_excess_wins` (floor 57, 1944 charges, 2023
+  Transmuter in excess -> transmuter; the same counts with nothing in excess
+  -> veinmorph), and the 1900 firing hysteresis is untouched. Row 6 is live on
+  3 of the journal's 1099 checks and the replay matches the actuation: floor
+  57 equals it on all 71 ticks.
 - Test `test_policy_autofire.test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor`:
   1867 charges at floor 46 inside the preference and 1618 at floor 60 both
   give veinmorph with Plenty in excess; a floor outside the preference keeps

@@ -257,6 +257,19 @@ def _contract_row(f):
     return None, None
 
 
+def _excess_pick(f):
+    """The value order's first entry that fires on an in-excess stock, i.e.
+    what the order (and C1's contract pick) would take before row 6."""
+    for item in f.order:
+        bomb, stock = facts.entry(item)
+        if stock != facts.EXCESS:
+            continue
+        pick = _entry_pick(f, item)
+        if pick:
+            return pick
+    return None
+
+
 def _star_vein_row(f):
     """The Veinmorpher's own answer, before the value rows: owner 2026-12-06
     (`bp.veinmorph`) and `f302dcb` (STAR_PREFER_ZONE) - in excess on any floor,
@@ -264,12 +277,18 @@ def _star_vein_row(f):
     and from VEINMORPH_MIN_FLOOR, with buffered charges. `_vein_eligible` is
     the live picker (`floors.vein_prefer` -> `bp.veinmorph`), so this row
     cannot drift from it. Without it a below-excess Veinmorpher lost to the
-    value order's excess resource entries on every preferred star floor
+    value order's *available* resource entries on a preferred star floor
     (journal 2026-12-12c: 149 checks where the legacy chain kept the
-    Veinmorpher below its excess, 76 of them answered differently), which the
-    owner's rule never did. The contract row stays above it: an excess
+    Veinmorpher below its excess). C2 (owner 2026-12-12, decided) keeps an
+    in-excess resource bomb ahead of it, so the row answers only where the
+    order has no excess entry. The contract row stays above it: an excess
     Veinmorpher pre-empting a contract hold is the phase 4a activity order."""
     if not _vein_eligible(f, None):
+        return None, None
+    if _excess_pick(f) is not None:
+        # Owner 2026-12-12 (3c-C2, decided): a resource bomb in excess wins
+        # over the below-excess Veinmorpher on a preferred star floor - today's
+        # actuated behaviour. Exp below EXP_MIN_FLOOR is guard 7's business.
         return None, None
     if f.prestige and _exp_eligible(f, None):
         # Owner 2026-12-10: on a prestige run whose Exp is first, an Exp that
