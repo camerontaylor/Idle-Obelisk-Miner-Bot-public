@@ -29,9 +29,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   guessed floor holds, no known star floor does not hold, parity with
   `floors._off_park()`), `test_arbiter_cutover.StarReverseShadowTest`.
 - Full suite after the merge, file-by-file (one process per test file):
-  68 files, `Ran 1593 tests`, `OK`; JS `74 pass`. Also merges live `4604169`
-  (settings salvage: one invalid saved key drops only itself); the live
-  settings merge and `test_config_safety` pass.
+  68 files, `Ran 1595 tests`, `OK`; JS `74 pass`. Merges live `4604169`
+  (settings salvage: one invalid saved key drops only itself) and `6899b13`
+  (every press is at least a 100 ms swipe); the live merges and
+  `test_config_safety`/`test_tapper` pass.
 
 ### Live settings: targeted mining on floor 61
 
