@@ -566,6 +566,20 @@ class ExpFloorGuardTest(unittest.TestCase):
         self.assertEqual(bomb, "transmuter")
         self.assertIn("not read", why)
 
+    def test_the_buff_row_is_skipped_below_the_limit(self):
+        """Live leaves the choice alone below EXP_MIN_FLOOR (the buff row does
+        not fire, so nothing falls back through guard 7): 2026-12-12 23:36."""
+        b = make(floor=20, applied="transmuter", transmuter=2000, exp=500,
+                 cfg={"exp_min_floor": 30})
+        b["exp_buff"] = belief(True)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "transmuter")
+        self.assertNotIn("guard 7", why)
+        b = make(floor=30, applied="transmuter", transmuter=2000, exp=500,
+                 cfg={"exp_min_floor": 30})
+        b["exp_buff"] = belief(True)
+        self.assertEqual(run(b)[0], "exp")
+
     def test_the_guard_agrees_with_the_live_block(self):
         """Parity: the same inputs through live's `bp.exp_floor_block` (with
         live's `early_ok` answer) must give the same bomb."""

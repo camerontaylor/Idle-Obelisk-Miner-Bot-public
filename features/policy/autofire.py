@@ -276,7 +276,14 @@ def _transmute_hold(f, pick, reason):
 
 
 def _buff_row(f, pick, reason):
+    """The 3x Experience buff (owner g/h), skipped below EXP_MIN_FLOOR: live
+    leaves the choice alone there (`not exp_floor_blocked(exact or guess)`,
+    the 2026-12-12 23:36 fix after the buff's blocked Exp fell back to "off"
+    on star floor 46), so the row must not fire and let guard 7 substitute."""
     if not f.exp_buff or not bool(f.cfg.get("exp_buff_autofire", True)):
+        return pick, reason
+    limit = facts._int(f.cfg.get("exp_min_floor"), 0)
+    if limit and f.floor is not None and int(f.floor) < limit:
         return pick, reason
     bomb, why = bp.exp_buff_fire(pick if pick is not None else OFF, active=True,
                                  exp_count=f.count("exp"), applied=f.applied,

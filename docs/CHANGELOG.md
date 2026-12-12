@@ -32,6 +32,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   `floors.exp_floor_early_ok`: not while a target saves, not below the charge
   threshold; parking is no reason), else off - and drops the Exp entries from
   the deep value order below the limit.
+- The same live base also moved the 3x buff row below the limit: live skips
+  the buff there (`not exp_floor_blocked(exact or guess)`, the 2026-12-12
+  23:36 fix after the buff's blocked Exp fell back to "off" on star floor
+  46), so `autofire._buff_row` now leaves the choice alone below
+  `EXP_MIN_FLOOR` instead of letting guard 7 substitute it.
 - Shadow only, unchanged: `features/arbiter.py` still writes the table to
   `d.table`/`d.table_because` in the journal only, `ARBITER_AUTOFIRE` stays
   `off` by default, and `d.autofire` (the actuated bomb) still comes from the

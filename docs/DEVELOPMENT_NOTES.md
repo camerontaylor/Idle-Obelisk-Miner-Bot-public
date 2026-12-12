@@ -1638,7 +1638,10 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   below the limit. Facts carries `delve_live` for that `delve` argument.
   `tests/test_policy_autofire.ExpFloorGuardTest` keeps a parity check against
   live's `bp.exp_floor_block`, so a later change to either side fails the
-  test. Replay after the merge still 954 of 955 on the 2026-12-12 journal
+  test. Live's `floors.exp_floor_blocked()` gate belongs to the buff row too:
+  below the limit live skips the 3x buff entirely (`2026-12-12 23:36`, star
+  floor 46), so `autofire._buff_row` returns the earlier pick rather than
+  letting guard 7 substitute the buff's Exp. Replay after the merge still 954 of 955 on the 2026-12-12 journal
   copy (`~/obelisk-journal/2026-12-12/`), same three groups.
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
