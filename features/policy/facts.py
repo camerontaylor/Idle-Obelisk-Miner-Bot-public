@@ -32,8 +32,8 @@ The facts:
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 - `away`: a workflow is about to leave the mine screen (menus, shop, bag,
   contracts); the drone right-toggle row runs the drones then (owner
-  2026-12-12). The actuator supplies it once the automator's leave hook
-  lands; until then it is False.
+  2026-12-12). The leave hook (features/floors.resume_drones_for_leaving)
+  supplies it; the floor check passes False.
 
 `activity` derives the design's nine activities from today's flags: the
 prestige workflow's forced bomb, an armed target, Grainbow hunting, a star

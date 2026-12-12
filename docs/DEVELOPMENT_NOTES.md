@@ -1664,10 +1664,13 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
       a slow host made the tap land ~88 px lower than the aim.
   - Owner 2026-12-12: the drones run whenever a workflow is about to leave
     the mine screen; `drones.right_toggle` has that as its top row and
-    `facts.live(away=...)` is the input. The automator implements the leave
-    hook on `fork/saturn-autoplay` first; merge that commit and pass its flag
-    to `live` instead of adding a second detector. Until then the actuator
-    passes False and the row is inert.
+    `facts.live(away=...)` is the input. The mechanism is the automator's
+    (merged from `fork/saturn-autoplay`): `core.tapper.LEAVE_MINE_BOXES` and
+    its leave hook call `floors.resume_drones_for_leaving`, which now asks the
+    table with `away=True` and acts only on "running"; `floors._drones_paused`
+    still gates it (only drones the bot paused) and it never acts during the
+    owner's pause. `floors.manage_autofire` passes `away=False`; its
+    `_note_drones(fresh)` updates `_drones_paused` after every check.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
   actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,

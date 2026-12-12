@@ -82,7 +82,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   findings F9/F10 are base code from the merged `saturn-autoplay` commits and
   are routed to the automator, not changed here.
 
-### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wiring pending)
+### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wired in merge `8fd4f9c`)
 
 - Owner 2026-12-12: drones must be running whenever any workflow takes the
   game away from the mine screen (menus, shop, bag, contracts); the
@@ -91,15 +91,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: the top row of `drones.right_toggle` is now "leaving mine ->
   running", above the setting, Grainbow, guessed-floor and pause-floor rows;
   guard 6 (paused) stays first, so the owner's "Pause after current" taps
-  nothing. `facts.live` takes `away` and `Facts` carries it. The actuator
-  passes False until the automator's leave hook lands on
-  `fork/saturn-autoplay`; this branch merges that commit and wires the hook
-  instead of inventing a second one.
-- Verified: two new tests in `RightToggleTest` (pause floor and guessed floor
-  run; paused wins); `test_policy_chain_drones`, `test_arbiter` and
-  `test_autoplay` 207 tests OK.
-- Still unverified: the row has no live input until the hook is wired, so the
-  behavior change is not active yet.
+  nothing. `facts.live` takes `away` and `Facts` carries it. The wiring is
+  the automator's hook (merged from `fork/saturn-autoplay` at `8fd4f9c`):
+  `core.tapper.tap` runs `floors.resume_drones_for_leaving` before a tap that
+  leaves the mine, and that function now asks the table with `away=True` and
+  acts only on a "running" answer (its `last_trace` records `right_leave` and
+  `right_leave_because`). `floors.manage_autofire` passes `away=False`: a
+  floor check is not a leave.
+- Verified: two row tests in `RightToggleTest` (pause floor and guessed floor
+  run; paused wins), the hook's existing tests plus a `right_leave` assertion
+  in `test_drone_pause`, and the merged focused suites (313 tests OK).
+- Still unverified: live behavior needs the coordinator's run; the automator's
+  own `_drones_paused` memory and re-pause on return are unchanged.
 
 ### Drones back on before leaving the mine; item quantity check on real frames
 

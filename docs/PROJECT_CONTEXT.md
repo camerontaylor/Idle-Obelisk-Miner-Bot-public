@@ -1162,9 +1162,15 @@ into pure tables. Their answers actuate today; the old code path stays in
   migrated row.
 - **`features/policy/drones.py`**: the pause mode (hunting -> the strategy's
   `grainbow_pause_mode`, else off; a guessed floor leaves it), the right
-  toggle row (`drones.pause_below_floor`: paused on an exact floor below it
-  while Grainbow is off, running from it or with Grainbow on, left alone on
-  a guessed floor; 0 keeps the old always-running rule), the fixed look
+  toggle rows: "leaving the mine" first (a workflow is about to leave the
+  mine screen -> running; owner 2026-12-12, the Transmuter only wastes
+  charges away from the mine), then `drones.pause_below_floor` (paused on an
+  exact floor below it while Grainbow is off, running from it or with
+  Grainbow on, left alone on a guessed floor; 0 keeps the old always-running
+  rule). The away input comes from `core.tapper`'s leave hook through
+  `floors.resume_drones_for_leaving`, which asks the table with
+  `facts.live(away=True)` and acts only on "running"; guard 6 keeps the
+  owner's pause tapping nothing. The fixed look
   guard 5 (`cherry` paused; the right toggle belongs to its row; the owner,
   2026-12-12: "Cherry should always be paused. There is no reason for that
   feature to even exist." It is a constant, not a strategy field, setting or
