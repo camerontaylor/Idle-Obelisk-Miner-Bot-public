@@ -1,4 +1,4 @@
-# Drone suit protocol (design, not built)
+# Drone suit protocol (design; phase 4d implementation, shadow by default)
 
 Owner requests, 2026-12-12:
 
@@ -24,11 +24,13 @@ Live context (2026-12-12 evening): the strategy is star tracking deepest,
 and `DEEP_RESOURCE_BOMBS=plenty` (5bd9c50), so the auto-fire bomb is
 normally the Veinmorpher or Plenty.
 
-Status: design only, on `arch/drone-suit-protocol` (PR #9, stacked on phase
-4c, PR #6). Nothing here changes the bot. The protocol **supersedes owner
-decision j** (design section 10: Midas while Plenty is in use, otherwise
-Veinseeker). Section 2.4 lists every behaviour that changes. Phase 4d
-implements it from section 5.
+Status: implemented in phase 4d on `arch/p4d-suit-protocol` (PR against
+phase 4c, PR #6), shadow by default behind the live Tuning setting
+`SUIT_PROTOCOL_ACTUATE`. The protocol **supersedes owner decision j**
+(design section 10: Midas while Plenty is in use, otherwise Veinseeker).
+Section 2.4 lists every behaviour that changes. Section 8 records the
+implementation: what was built, where it differs from this design, and the
+answers the collection run gave (Q1, Q6, Q8).
 
 Contents: 1 game facts, 2 the decision, 3 the swap actuator,
 4 interactions, 5 implementation plan and journal, 6 the collection run
@@ -498,6 +500,16 @@ per pair, `neither` share, and urgent visits per golden clear.
 3. **Cutover** (`on`): the coordinator flips it, with Void and Elixir
    confirmed owned (A3; both are, Q8). Rollback: the switch, or
    `drones.protocol = off`.
+   Cutover notes: the first swap after the flip can be up to a fresh 75 s
+   hold away. The protocol's clock starts when it first sees a want (a
+   restart and `resume_protocol()` set it to the current time) and nothing has
+   been applied yet, so the first acting call reports `holding` until that
+   hold elapses and then applies the pair. Harmless: the suits are whatever
+   the interim last wore, and both tables name the same pair for the same
+   bomb. Flipping back (`off`) leaves both clocks where they are: the interim
+   takes over on its next pass and its own hold, long elapsed while the
+   protocol acted, gates its first swap, which wears the same pair for the
+   bomb in use.
 
 ---
 
@@ -574,16 +586,114 @@ bomb decision regardless of the drone pause** (the owner's rule, literal).
 
 | Q | Question | Default until answered | Answered by |
 |---|---|---|---|
-| Q1 | Suits grid rows 2+ positions, header and pane, what a swap looks like | none; the actuator does not cut over without the frames | collection A3, B |
+| Q1 | Suits grid rows 2+ positions, header and pane, what a swap looks like | **answered 2026-12-12 (collection A3, A3b; the interim swaps from 20:14):** the grid is anchored on the panel's top border (BGR 98, 97, 127 under a black band) at y 387 / 385 / 185; row 1 top = border + 11; rows 107 px apart; tile centres x = 114 + 168 * column, every row. Equipped = white ring >= 300 px, padlock (orange) >= 300 px, "Capped!" text >= 200 px, stable between frames. A swap frees one slot and fills one; the ring and the header change within about 1.2 s. **Not read: the header digits and the pane names**; `grid_problem` (at most 2 rings, slots full exactly when every owned unequipped tile shows "Capped!") replaces the header, and it never taps an inconsistent grid | done |
 | Q3 | Is the Chain Bomber (and Midas, Void, Elixir) fuelled? Under `stars_gold` Chain is worn for all Plenty time and after golden clears, and burns fuel while worn | **the bot never fuels or defuels** (no fuel button exists in code); fuel burns as the game does. The journal records time per pair, so the coordinator can estimate the burn. Marked: owner to confirm whether Chain fuel should be saved for golden clears | owner; A4 shows the timers |
 | Q4 | Do suit effects work while the drones are paused? | suits follow the bomb regardless (4.5) | collection C (indicative), owner |
 | Q5 | 3x Exp buff | live now: Elixir is worn while the Veinmorpher runs, so the 3x Exp buff can fire on star-chasing time. Exp in the slot is "neither", so the suits are left as they are (no visit during the buff) | by design |
-| Q6 | Which suits are worn now? | the first visit reads it | collection A3 |
+| Q6 | Which suits are worn now? | **answered 2026-12-12 20:07:** Starburst (fuel 24:39) + Elixir (59:16). After the first interim swap at 20:14:22: Chain Bomber + Midas for Plenty | done |
 | Q7 | Why these pairs | answered: super stars and gold (owner) | done |
-| Q8 | Is Void owned? (not on 12-10; Elixir already is) | a locked target is skipped with a notice (3.5); no cutover before Void is owned | collection A3 |
+| Q8 | Is Void owned? (not on 12-10; Elixir already is) | **answered 2026-12-12: Void is owned** (unlocked in row 2); Angler, Prism and Minotaur are locked. A locked target is still skipped with a notice (3.5) | done |
 | Q9 | Order inside a pair when only one slot can change | the listed order (Chain before Midas, Void before Elixir) | owner, if it matters |
 | Q10 | Golden clear: is a full four-tap urgent pair change too slow? | urgent full pair; fallback Chain-only urgent (4.3) if the shadow journal shows lost rainbows | shadow journal |
 
 Q2 of the first version (put Elixir back) is withdrawn: the Veinmorpher
 pair keeps Elixir itself and the Plenty pair frees it, so no put-back row is
 needed.
+
+---
+
+## 8. Implementation (phase 4d, `arch/p4d-suit-protocol`)
+
+Shadow by default, and the live interim stays the only actuator: the Tuning
+setting `SUIT_PROTOCOL_ACTUATE` (off) keeps the Drones menu closed while the
+decision is journaled, and the interim pair switcher (`SUIT_SWITCH`, on
+saturn-autoplay since `6108d3e` / `79ae57f`) keeps switching. The two are
+mutually exclusive and never act on the same call:
+
+| `SUIT_PROTOCOL_ACTUATE` | who acts | what the other does |
+|---|---|---|
+| off | the interim (`manage_pair` + `queue_when_due`, if `SUIT_SWITCH` is on) | `settle` returns `status="shadow"`, opens no menu, logs the decision once per change |
+| on | `settle` | every caller skips `manage_pair`; the interim's clock is left alone |
+
+Each actuator keeps its own clock (`_pair` for the interim, `_state` for the
+protocol), so a shadowed decision never resets the live hold and a cutover
+starts the protocol's own hold from scratch. `SUIT_SWITCH` stays a live
+Floors setting (default off). `SUIT_SWAP_MIN_INTERVAL_S`, the 4c `ensure()`
+interval, is retired (hidden, kept in the file until phase 6);
+`GRAINBOW_CHAIN_SUIT` / `GRAINBOW_CHAIN_SUIT_RESTORE` stay retired and only
+feed the migration.
+
+Where it is, against section 5.1:
+
+| Piece | File |
+|---|---|
+| the protocol table | `config/strategies.py`: `SUIT_PROTOCOLS`, `suit_rows()`, the `drones.protocol` field, store version 4 |
+| the decision | `features/policy/drones.suit(f) -> (want, urgent, why)`, facts `veinmorph_in_use` / `transmuter_in_use` in `features/policy/facts.py` |
+| the actuator | `features/drone_suits.settle()` (75 s hold, 120 s between attempts, 30 min back-off, urgent for a golden clear), the whole-grid reader |
+| the live interim | `features/drone_suits.manage_pair()` / `queue_when_due()` / `switch_enabled()` (restored from `79ae57f`); its `due_at()` is `pair_due_at()` here so both clocks have names of their own |
+| call sites | `features/floors.manage_autofire` (floor check) and `features/floors.grainbow_mark` (golden clear, urgent, `blocked="prestige"`); `features/workflows._step_exp_autofire` (the immediate flow, exclusive with the interim) |
+| the arbiter | `Decision.suit` is the pair, `suit_urgent` the golden-clear flag, `suit_replace` dropped |
+| journal | `suit_table` (pair or None), `suit_urgent`, `suit_because`, `suit_actuate` (protocol allowed to act), `suit_status` (`shadow` while not), and the comparison pair `suit_interim` with `suit_switch` (the interim's pair for the bomb in the slot, and whether its switch is on) |
+| store v4 | `config.strategies.map_retired_suit_rows` on the read: `drones.suit` "off" -> protocol "off", any suit -> stars_gold; `plenty_suit` / `chain_restore` dropped with a warning |
+
+Differences from the design, all deliberate:
+
+1. **The header digits and the pane names are not read** (Q1): the
+   padlock/"Capped!" accounting answers the same question (are both slots
+   full, and which owned tiles are free) on every frame already captured,
+   and a locked tile is skipped by name, so the header text would only add a
+   digit-template dependency.
+2. **Guard 3 (guessed floor) is built**: `facts.live` now keeps a guessed
+   floor's number with `floor_exact` False (as `build()` always did), so the
+   table can tell a guess from an unknown floor. Every table checks
+   `floor_exact` before using `floor`; an unknown floor (the workflow step,
+   which knows the bomb without reading the floor) still answers.
+3. **`plenty_in_use` is the slot read plus the farm pulse**, as in 4c: the
+   hand-fire fact (`Decision.hand`) arrives with the inverted hold
+   (section 11.4 of the implementation plan), which is design only.
+4. **The immediate flow (owner):** `_step_exp_autofire` calls `settle` right
+   after the bomb check, in the same step. No timer and no `floor_manager`
+   queue (the interim's `queue_when_due` is gone); the hold, the interval and
+   the back-off live in the actuator, and the floor check continues the clock
+   on its next pass.
+5. **No put-back row:** after a golden clear nothing is unequipped. The
+   Plenty pair stays (Plenty was the clear bomb) and the next floor check
+   settles the pair for the bomb then in use once the interval allows.
+6. **`chain_clear` is the urgency switch** (it no longer means "put a suit
+   back"); `drones.protocol` "off" has no rows at all, the golden clear
+   included.
+7. **`blocked` beats `urgent`**: a golden clear during a prestige run does
+   not open the Drones menu, and an exception inside a visit is stamped as a
+   failed attempt (the back-off is the fix), so neither can leave the
+   actuator without a clock.
+8. **An urgent call skips a pair that is on record** (`done == want` within
+   `RECHECK_S`): the golden clear normally finds the Plenty pair already
+   worn, and a needless menu visit before a time-critical clear is worse
+   than trusting the record. A pair that is not on record is still visited
+   urgently (no hold, no interval). `resume_protocol()` (owner pause ->
+   running, called from `bot_app`'s resume command and so also from the
+   auto-resume) clears `done`/`done_ts` and restarts `since`, so a manual
+   suit change during a pause is re-read; the interim's clock is left alone.
+   A caller stops its pass when a failed visit reports it did not get back
+   to the mine: the panel and auto-fire taps below would land on the menu.
+9. **The interim runs first in `_step_exp_autofire`**: the live switch must
+   not depend on the shadow. The step switches (`manage_pair`) and then makes
+   the protocol's decision in its own `try`, so a surprise in the strategy or
+   the facts costs the journal line (`protocol shadow error ...`) and never
+   the live swap (Sonnet on PR #13).
+10. **Every grid read after a tap settles** (live `1364c36`, merged here):
+   the game redraws the Suits grid for a moment after a tap, and a read taken
+   in that window failed (`Suits grid not read`, `slots full but not capped`)
+   or saw a suit still on its old tile. `_fresh_grid(screen, sleep)` now
+   re-reads every 0.3 s for up to `SETTLE_S` (1.5 s) while the grid does not
+   read consistently, so no single frame after a tap decides anything. Both
+   actuators share the one reader (`_toggle` and `_apply_pair` pass their
+   `sleep` down), so the interim and the protocol see the same frames, and a
+   frame that never settles is kept under `temp/suits_fail/` (last 8) for the
+   next collection run.
+11. **The padlock read is trusted only while equipping** (live `0a29c50`,
+   merged here): a worn suit is owned, so a locked read on it is a misread
+   (live 2026-12-13 02:17: a worn Midas read as locked). `_toggle` taps a worn
+   suit anyway and keeps the frame, and `_apply_pair` counts a wanted suit
+   that is worn and reads locked as owned, so the pair visit does not free its
+   slot; a locked suit that is not worn is still skipped as not owned.
