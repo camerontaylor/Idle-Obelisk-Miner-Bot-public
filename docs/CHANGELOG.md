@@ -81,7 +81,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   settlement; (F7) the golden clear passes the strategy's own urgency
   (`drones.chain_clear`); (F8) the workflow's suit facts carry the hunting
   state. F9 is not a defect (the deep order already excludes the Transmuter in
-  Plenty mode) and F10 is a live-code finding, reported and left for live.
+  Plenty mode) and F10 was a live-code finding (`bomb_policy.exp_floor_block`
+  ignored `resource_min` and a target's `saving`), fixed on live in `0d58b78`
+  and merged here.
+- Review round 3 (Sonnet PASS on `710e84e`, two non-blocking notes) and a
+  second live merge: (a) in `_step_exp_autofire` the interim now runs first and
+  the protocol's shadow decision (facts, `drones.suit`, the shadow `settle`)
+  comes last in its own `try`, so a surprise in the strategy costs the journal
+  line (`protocol shadow error ...`) and never the live switch; test
+  `test_a_raising_shadow_still_lets_the_interim_run`. (b) Cutover notes in the
+  design (5.5 step 3): the first swap after flipping `SUIT_PROTOCOL_ACTUATE` on
+  can be up to a fresh 75 s hold away (the hold starts with the first want the
+  protocol sees, and nothing has been applied; harmless, both tables name the
+  same pair), and flipping back leaves both clocks alone. (c) `fork/saturn-autoplay`
+  merged again (`6899b13`, `0d58b78` plus live's earlier settings salvage): the
+  CodeRabbit F10 fix arrived as live's own `exp_floor_early_ok`, and
+  `config/user_overrides.py` kept both live's `_salvage` loader and this
+  branch's `tuning.SUIT_ACTUATE` drop (rerere resolved the same conflict the
+  same way). Verified after the merge: full Python suite 1615 tests OK (1
+  skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap; no game action.
 
 ### Live settings: targeted mining on floor 61
 

@@ -488,6 +488,16 @@ per pair, `neither` share, and urgent visits per golden clear.
    Grainbow session if the preset hunts.
 3. **Cutover** (`on`): the coordinator flips it, with Starburst and Void
    confirmed owned (A3). Rollback: the switch, or `drones.protocol = off`.
+   Cutover notes: the first swap after the flip can be up to a fresh 75 s
+   hold away. The protocol's clock starts when it first sees a want (a
+   restart and `resume_protocol()` set it to the current time) and nothing has
+   been applied yet, so the first acting call reports `holding` until that
+   hold elapses and then applies the pair. Harmless: the suits are whatever
+   the interim last wore, and both tables name the same pair for the same
+   bomb. Flipping back (`off`) leaves both clocks where they are: the interim
+   takes over on its next pass and its own hold, long elapsed while the
+   protocol acted, gates its first swap, which wears the same pair for the
+   bomb in use.
 
 ---
 
@@ -652,3 +662,8 @@ Differences from the design, all deliberate:
    suit change during a pause is re-read; the interim's clock is left alone.
    A caller stops its pass when a failed visit reports it did not get back
    to the mine: the panel and auto-fire taps below would land on the menu.
+9. **The interim runs first in `_step_exp_autofire`**: the live switch must
+   not depend on the shadow. The step switches (`manage_pair`) and then makes
+   the protocol's decision in its own `try`, so a surprise in the strategy or
+   the facts costs the journal line (`protocol shadow error ...`) and never
+   the live swap (Sonnet on PR #13).

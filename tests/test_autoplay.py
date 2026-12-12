@@ -2675,6 +2675,33 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
         queue.assert_not_called()
         self.assertTrue(any("interim off" in m for m in logs), logs)
 
+    def test_a_raising_shadow_still_lets_the_interim_run(self):
+        """Sonnet on PR #13: the shadow decision shares the step with the live
+        interim, so it runs last in its own try. A strategy or fact surprise
+        must cost the journal line, never the live switch."""
+        from features import floors
+        logs = []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda m, w=None: logs.append(m)), \
+                mock.patch("features.beliefs.snapshot", return_value=None), \
+                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
+                mock.patch.object(floors, "_applied", "plenty"), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(state, "automation_paused", False, create=True), \
+                mock.patch("features.policy.drones.suit", side_effect=KeyError("no protocol row")), \
+                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
+                mock.patch("features.drone_suits.switch_enabled", return_value=True), \
+                mock.patch("features.drone_suits.settle") as settle, \
+                mock.patch("features.drone_suits.manage_pair", return_value="switched") as manage, \
+                mock.patch("features.drone_suits.queue_when_due") as queue:
+            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
+        manage.assert_called_once()                     # the live interim still switched
+        settle.assert_not_called()                      # the shadow never got that far
+        queue.assert_not_called()                       # "switched" needs no follow-up
+        self.assertTrue(any("shadow error" in m and "interim switched" in m for m in logs), logs)
+
     def test_pause_blocks_both(self):
         """The owner's pause: the interim is blocked and settle gets the block."""
         settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)

@@ -1677,10 +1677,12 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     that record and restart the hold. A failed visit that reports "not back on
     the mine" stops the caller's pass before any panel read or auto-fire tap.
   - Live bug carried in from `fork/saturn-autoplay` (identical code, NOT
-    changed here): `features/bomb_policy.py:299 exp_floor_block` falls back to
+    changed here): `features/bomb_policy.py:299 exp_floor_block` fell back to
     the resource bomb below `EXP_MIN_FLOOR` without honouring `resource_min`
-    or a target's `saving`; the fallback also ignores `resource_min`. Reported
-    to the coordinator for the live branch.
+    or a target's `saving`. Fixed on live in `0d58b78` (`features/floors.py
+    exp_floor_early_ok`, the resource rule's own `_resource_rest == "early"`,
+    passed as `early_ok` at the call site); merged here, so the branch now has
+    the fix and no separate one.
   - The reader is the whole grid anchored on the panel's top border
     (`read_grid`, 2026-12-12), not the first row: Elixir sits in row 2, so
     the old first-row reader saw a free slot, tapped a suit the game rejects
