@@ -261,7 +261,7 @@ class PairTest(unittest.TestCase):
         self.assertEqual(self.run_pair(game, "plenty", 1300), "in place")
         self.assertEqual(self.run_pair(game, "veinmorph", 1301)[:7], "holding")
         self.assertEqual(self.run_pair(game, "veinmorph", 1377), "switched")
-        self.assertEqual(game.eq, {"void", "starburst"})
+        self.assertEqual(game.eq, {"void", "elixir"})
 
     def test_failed_equip_puts_back_and_backs_off(self):
         game = _Grid({"starburst", "elixir"}, fail=("chain",))
@@ -281,7 +281,7 @@ class PairTest(unittest.TestCase):
         game = _Grid({"chain", "midas"}, locked=("void", "angler", "prism", "minotaur"))
         self.run_pair(game, "veinmorph", 0)
         self.assertTrue(self.run_pair(game, "veinmorph", 80, ).startswith("switched"))
-        self.assertIn("starburst", game.eq)
+        self.assertIn("elixir", game.eq)
         self.assertEqual(len(game.eq), 2)
         self.assertTrue(any("void not owned" in m for m in game.log), game.log)
         ds.reset_pairs()
@@ -289,6 +289,43 @@ class PairTest(unittest.TestCase):
             ds.manage_pair("plenty", lambda: "img", game.tap, lambda s: None, game.log.append, now=0)
             self.assertEqual(ds.manage_pair("plenty", lambda: "img", game.tap, lambda s: None, game.log.append,
                                             now=80, blocked="paused"), "blocked (paused)")
+
+    def test_grid_settles_after_a_mid_redraw_frame(self):
+        """Live 2026-12-13 00:38-00:40: a frame right after a tap read as
+        "Suits grid not read" / "slots full but not capped"; re-read briefly."""
+        game = _Grid({"chain", "midas"})
+        bad = [2]
+        def grid(img):
+            if bad[0]:
+                bad[0] -= 1
+                return None
+            return game.grid()
+        sleeps = []
+        with mock.patch.object(ds, "read_grid", side_effect=grid):
+            g, problem = ds._fresh_grid(lambda: "img", sleeps.append)
+        self.assertEqual(problem, "")
+        self.assertEqual(ds.grid_equipped(g), {"chain", "midas"})
+        self.assertEqual(len(sleeps), 2)
+        with mock.patch.object(ds, "read_grid", return_value=None):
+            sleeps.clear()
+            g, problem = ds._fresh_grid(lambda: "img", sleeps.append)
+        self.assertEqual(problem, "Suits grid not read")                   # gives up after SETTLE_S
+        self.assertEqual(len(sleeps), 5)
+        with mock.patch.object(ds, "read_grid", return_value=None):
+            self.assertEqual(ds._fresh_grid(lambda: "img")[1], "Suits grid not read")   # no sleep: one frame
+
+    def test_worn_suit_read_as_locked_still_unequips(self):
+        """Live 2026-12-13 02:17: a worn Midas read as locked; _toggle refused."""
+        game = _Grid({"chain", "midas"})
+        def grid(img):
+            g = game.grid()
+            g["midas"] = dict(g["midas"], locked=True)
+            return g
+        with mock.patch.object(ds, "read_grid", side_effect=grid):
+            ok = ds._toggle(lambda: "img", game.tap, lambda s: None, game.log.append, "midas", False)
+        self.assertTrue(ok)
+        self.assertEqual(game.eq, {"chain"})
+        self.assertFalse(any("locked (not owned)" in m for m in game.log))
 
     def test_off_does_nothing(self):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):

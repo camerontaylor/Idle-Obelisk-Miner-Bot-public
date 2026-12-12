@@ -153,6 +153,62 @@ class SettingsPatchApiTest(unittest.TestCase):
         shown = {f["key"] for f in registry.schema()["floors"]["fields"]}
         self.assertFalse(retired & shown)
 
+    def _saved_retired_section(self, floors=None):
+        """A file an older build wrote: the retired `arbiter` section next to
+        valid overrides (2026-12-13, the ARBITER_AUTOFIRE section)."""
+        self.path.write_text(json.dumps({"arbiter": {"ARBITER_AUTOFIRE": "on"},
+                                         "floors": dict(floors or {"STAR_MAX_FLOOR": 44,
+                                                                   "FLOOR_PRIORITY": "stars"}),
+                                         "bombs": {"BOMB_EXCESS": 1050}}), encoding="utf-8")
+
+    def test_a_retired_section_is_salvaged_and_reported_instead_of_a_500(self):
+        """`_saved_overrides` salvages like `load_user_settings`: a saved key
+        this build no longer knows must not take the settings page down."""
+        self._saved_retired_section()
+        r = self.client.get("/api/config/settings")
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertNotIn("arbiter", body)
+        self.assertEqual(body["floors"]["STAR_MAX_FLOOR"], 44)
+        self.assertEqual(body["bombs"]["BOMB_EXCESS"], 1050)
+        self.assertTrue(any("arbiter.ARBITER_AUTOFIRE" in line and "dropped" in line
+                            for line in self.logs), self.logs)
+
+    def test_a_patch_works_with_a_retired_section_saved_and_writes_the_file_clean(self):
+        self._saved_retired_section()
+        r = self.post({"floors": {"STAR_MAX_FLOOR": 48}})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        saved = self.saved()
+        self.assertNotIn("arbiter", saved)
+        self.assertEqual(saved["floors"], {"STAR_MAX_FLOOR": 48, "FLOOR_PRIORITY": "stars"})
+        self.assertEqual(saved["bombs"], {"BOMB_EXCESS": 1050})
+
+    def test_an_unknown_key_in_a_good_section_costs_only_that_key(self):
+        """Per key as well as per section: the rest of the section survives."""
+        self._saved_retired_section(floors={"STAR_MAX_FLOOR": 44, "NO_SUCH_FIELD": 3})
+        r = self.client.get("/api/config/settings")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["floors"]["STAR_MAX_FLOOR"], 44)
+        self.assertNotIn("NO_SUCH_FIELD", r.get_json()["floors"])
+        self.assertTrue(any("floors.NO_SUCH_FIELD" in line for line in self.logs), self.logs)
+        self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 40}}).status_code, 200)
+        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 40})
+
+    def test_an_invalid_patch_with_a_retired_section_saved_answers_400_and_writes_nothing(self):
+        """Salvage is a read path only: a rejected patch writes nothing, so the
+        saved document keeps its valid values and the retired section until a
+        valid save writes it clean."""
+        self._saved_retired_section()
+        before = self.path.read_text(encoding="utf-8")
+        r = self.post({"floors": {"STAR_MAX_FLOOR": "not a number"}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("error", r.get_json())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 48}}).status_code, 200)
+        saved = self.saved()
+        self.assertNotIn("arbiter", saved)
+        self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
+
     def test_full_document_route_still_replaces_the_file_without_applying(self):
         r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
         self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})
