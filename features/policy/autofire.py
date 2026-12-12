@@ -31,15 +31,19 @@ The three questions design 7.1 separates:
    last nothing applies    - off
 
 The value rows are strategy data (`bombs.order` / `bombs.park`); the rows,
-the facts and the guards are code. Owner decisions encoded here: a (a hold
-floor is not a star park; the order fires there, Veinmorpher first), b (Exp
-only from its start floor, star parks use `park`), c (the contract row; an
-excess Veinmorpher pre-empts it through the `vein_spend` activity), g (the 3x
-buff in a never-prestige strategy), h (a deep-run star floor uses the deep
-order: excess first), i (owner 2026-12-12, 3b group C1: a contract floor
-switches to the most valuable resource bomb in excess, the legacy deep pick),
-f302dcb (row 6: the Veinmorpher's own answer, the live picker, ahead of the
-value rows).
+the facts and the guards are code. A deep run's order is rewritten before the
+rows see it (live `5bd9c50`): `DEEP_RESOURCE_BOMBS` sets the resource bombs
+and their rank (`plenty` never fires the Transmuter), and below
+EXP_MIN_FLOOR the Exp entries drop out so an Exp stock in excess cannot
+outrank an available resource bomb (`facts.value_order`). Owner decisions
+encoded here: a (a hold floor is not a star park; the order fires there,
+Veinmorpher first), b (Exp only from its start floor, star parks use `park`),
+c (the contract row; an excess Veinmorpher pre-empts it through the
+`vein_spend` activity), g (the 3x buff in a never-prestige strategy), h (a
+deep-run star floor uses the deep order: excess first), i (owner 2026-12-12,
+3b group C1: a contract floor switches to the most valuable resource bomb in
+excess, the legacy deep pick), f302dcb (row 6: the Veinmorpher's own answer,
+the live picker, ahead of the value rows).
 
 The adopted transmute hold (`TRANSMUTE_HOLD=long`, owner 2026-12-12) is an
 input applied after the rows: wherever a resource bomb is the pick and both

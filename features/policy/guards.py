@@ -35,6 +35,7 @@ The guard list does not change a bomb for a bomb's own reason; it only keeps
 or switches off, as the design says (guard 7 is the owner's exception: it
 substitutes the next choice instead).
 """
+from features import bomb_policy as bp
 from features.policy import facts
 
 KEEP_SKIP = (None, "pulse")
@@ -90,8 +91,10 @@ def _keep_or_off(f, bomb, reason):
 def _exp_floor(f, bomb, reason):
     """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
     `EXP_MIN_FLOOR` (settings, 0 = no limit). The pick becomes the Veinmorpher
-    when its row qualifies, else the resource bomb ("early") when resource
-    bombs are on, else off - the same shape as `bomb_policy.exp_floor_block`.
+    when its row qualifies, else the resource bomb when resource bombs are on
+    (the larger stock, or Plenty alone under DEEP_RESOURCE_BOMBS `plenty`: live
+    `5bd9c50`'s `bp.resource_fallback`), else off - the same shape as
+    `bomb_policy.exp_floor_block`.
     The prestige's forced bomb is an input (row 1), so it is exempt. A guessed
     floor uses the guess (the owner's rule), which is why this runs after
     guard 1 and wins over its "kept as is"."""
@@ -101,7 +104,8 @@ def _exp_floor(f, bomb, reason):
     floor = f.floor          # the exact floor, else the guess (owner's rule)
     if floor is None or int(floor) >= limit:
         return bomb, reason
-    pick = "veinmorph" if _vein_row(f) else "early" if f.resource_bombs else "off"
+    pick = "veinmorph" if _vein_row(f) else bp.resource_fallback(f.cfg.get("deep_resource_bombs")) \
+        if f.resource_bombs else "off"
     unread = _unread_stock(f, pick)
     if unread:
         # Guard 3's rule for the substitute (review follow-up 3): never name a
@@ -116,9 +120,10 @@ def _exp_floor(f, bomb, reason):
 
 def _unread_stock(f, pick):
     """'<bomb> stock not read' when guard 3 would reject the substitute, else
-    "". A concrete bomb is rejected unless it is already applied (guard 3);
-    the category "early" is rejected when no resource bomb's stock is known,
-    because the actuation would have nothing to pick."""
+    "". A concrete bomb (Plenty under DEEP_RESOURCE_BOMBS `plenty` included) is
+    rejected unless it is already applied (guard 3); the category "early" is
+    rejected when no resource bomb's stock is known, because the actuation
+    would have nothing to pick."""
     if pick == "early":
         return "" if any(f.level(name) != facts.UNKNOWN for name in facts.EARLY) \
             else "resource stocks not read"

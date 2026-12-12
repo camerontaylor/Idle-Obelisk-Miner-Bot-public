@@ -414,6 +414,97 @@ class ExpFloorTest(unittest.TestCase):
         self.assertEqual(run(b)[0], "exp")
 
 
+class DeepResourceBombsTest(unittest.TestCase):
+    """Live `5bd9c50` mirrored in the table: `DEEP_RESOURCE_BOMBS` ranks the
+    deep order's resource bombs (and `plenty` never fires the Transmuter), the
+    deep order carries no Exp entry below EXP_MIN_FLOOR, the Exp limit's
+    fallback is Plenty under `plenty`, and an excess Veinmorpher keeps its
+    place ahead of either."""
+
+    @staticmethod
+    def no_delve():
+        """The deep order without the contract claim, so the value rows decide
+        (the contract row would keep its resource bomb on every floor)."""
+        return ps.Strategy(bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(), exp=EXP_DEEP))
+
+    def test_the_choice_sets_the_resource_rank(self):
+        counts = dict(plenty=2900, transmuter=2900, veinmorph=0, exp=0)
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "plenty"),
+                             ("plenty", "plenty")):
+            bomb, why = run(make(floor=40, cfg={"deep_resource_bombs": choice}, **counts),
+                           self.no_delve())
+            self.assertEqual(bomb, want, (choice, why))
+        # the setting absent (or unknown) keeps the default rank
+        self.assertEqual(run(make(floor=40, cfg={"deep_resource_bombs": "nonsense"},
+                                  **counts), self.no_delve())[0], "transmuter")
+
+    def test_plenty_never_picks_the_transmuter(self):
+        counts = dict(plenty=300, transmuter=2900, veinmorph=0, exp=0)
+        bomb, why = run(make(floor=40, cfg={"deep_resource_bombs": "plenty"}, **counts),
+                        self.no_delve())
+        self.assertEqual(bomb, "plenty", why)
+        self.assertEqual(run(make(floor=40, cfg={"deep_resource_bombs": "transmuter+plenty"},
+                                  **counts), self.no_delve())[0], "transmuter")
+
+    def test_below_the_exp_min_floor_the_deep_order_has_no_exp(self):
+        counts = dict(exp=2900, plenty=800, transmuter=2900, veinmorph=0)
+        below = {"deep_resource_bombs": "plenty", "exp_min_floor": 60}
+        bomb, why = run(make(floor=59, cfg=below, **counts), self.no_delve())
+        self.assertEqual(bomb, "plenty", why)       # not the Exp stock in excess
+        # the rank still applies to the resources that remain
+        self.assertEqual(run(make(floor=59, cfg={"deep_resource_bombs": "plenty+transmuter",
+                                                 "exp_min_floor": 60}, **counts),
+                             self.no_delve())[0], "transmuter")
+        # the same counts with Exp in the order keep it, and at the floor too
+        self.assertEqual(run(make(floor=59, cfg={"deep_resource_bombs": "plenty"}, **counts),
+                             self.no_delve())[0], "exp")
+        self.assertEqual(run(make(floor=60, cfg=below, **counts), self.no_delve())[0], "exp")
+
+    def test_the_exp_limit_fallback_is_plenty_under_plenty(self):
+        """Guard 7's substitute for an Exp pick that did not come from the
+        order (here the 3x buff row): live `5bd9c50`'s `bp.resource_fallback`."""
+        for choice, want in (("plenty", "plenty"), ("transmuter+plenty", "early"),
+                             ("plenty+transmuter", "early"), (None, "early")):
+            cfg = {"exp_min_floor": 60}
+            if choice:
+                cfg["deep_resource_bombs"] = choice
+            b = make(floor=59, cfg=cfg, exp=2900, plenty=800, transmuter=2900, veinmorph=0,
+                     applied="off")
+            b["exp_buff"] = belief(True)
+            bomb, why = run(b, self.no_delve())
+            self.assertEqual(bomb, want, (choice, why))
+            self.assertIn("guard 7", why)
+
+    def test_an_excess_veinmorpher_keeps_its_place_ahead_of_either_resource(self):
+        counts = dict(veinmorph=2100, plenty=2900, transmuter=2900, exp=0)
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            bomb, why = run(make(floor=40, cfg={"deep_resource_bombs": choice}, **counts),
+                           self.no_delve())
+            self.assertEqual(bomb, "veinmorph", (choice, why))
+
+    def test_a_prestige_order_is_not_rewritten(self):
+        """Live's deep pick stops at a prestige run (`star_park_bomb`,
+        `manage_autofire`), so the prestige order keeps Exp first (owner
+        decision b) whatever the setting says."""
+        counts = dict(exp=2900, plenty=2900, transmuter=2900, veinmorph=2100)
+        bomb, why = run(make(floor=45, cfg={"deep_resource_bombs": "plenty"}, **counts),
+                        prestige())
+        self.assertEqual(bomb, "exp", why)
+
+    def test_a_plenty_fallback_with_an_unread_plenty_stock_keeps_the_slot(self):
+        """Guard 3's rule reaches the concrete substitute too (review
+        follow-up 3): naming Plenty with its stock unread would make the
+        journal disagree with the actuation."""
+        b = make(floor=59, cfg={"deep_resource_bombs": "plenty", "exp_min_floor": 60},
+                 exp=2900, veinmorph=0, applied="exp")
+        b.pop("bombs.plenty")
+        b["exp_buff"] = belief(True)
+        bomb, why = run(b, self.no_delve())
+        self.assertEqual(bomb, "exp")
+        self.assertIn("plenty stock not read", why)
+
+
 class TransmuteHoldTest(unittest.TestCase):
     """Owner 2026-12-12: TRANSMUTE_HOLD=long is the adopted rule the table
     models (Plenty auto-fires while the Transmuter is held)."""

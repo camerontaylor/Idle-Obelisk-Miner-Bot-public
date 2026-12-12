@@ -228,6 +228,32 @@ def resource_fallback(choice=None):
     return "plenty" if str(choice or "").strip().lower() == "plenty" else "early"
 
 
+def deep_order(order, choice=None, exp=True):
+    """A strategy's bomb order with the DEEP_RESOURCE_BOMBS choice applied
+    (live `5bd9c50`), for the deep run's value rows: the Plenty / Transmuter
+    entries of one stock level take the chosen rank, and an Exp entry is
+    dropped when `exp` is False (below EXP_MIN_FLOOR, so an Exp stock in
+    excess cannot outrank an available resource bomb). Every other entry,
+    including a preset's generic "resource" row, is kept in its place; a
+    prestige run's order is passed through untouched by `facts.build`, which
+    is where live's deep pick stops too."""
+    rank = DEEP_RESOURCE_CHOICES.get(str(choice or "").strip().lower(),
+                                    DEEP_RESOURCE_CHOICES["transmuter+plenty"])
+    out, emitted = [], set()
+    for item in order or ():
+        bomb, stock = (item if isinstance(item, (tuple, list)) else (item, None))[:2]
+        if bomb == "exp" and not exp:
+            continue
+        if bomb in DEEP_RESOURCE_CHOICES["transmuter+plenty"]:
+            if stock in emitted:
+                continue                 # the rank emitted this level together
+            emitted.add(stock)
+            out.extend((name, stock) for name in rank)
+        else:
+            out.append((bomb, stock))
+    return tuple(out)
+
+
 def deep_category(count, on, ex, ex_range):
     """'excess' (from `ex`, once firing down to `ex` - `ex_range`),
     'available' (from `ex_range`, once firing down to 0: buffered()) or

@@ -258,6 +258,88 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIn("autofire actuated=plenty decision=transmuter", rec["differs"])
 
 
+class DeepResourceBombsCutoverTest(_Check, unittest.TestCase):
+    """Live `5bd9c50` mirrored on both sides: `manage_autofire` actuates the
+    table and journals the legacy chain's answer, and the two must agree for
+    each DEEP_RESOURCE_BOMBS value - below and above EXP_MIN_FLOOR, in the Exp
+    limit's fallback, and with an excess Veinmorpher against Plenty."""
+
+    def both(self, choice, *, exp_min_floor=0, exp_buff=False, vein=None, **kw):
+        """(the table's resolved bomb, the shadow's resolved bomb) for one
+        real check with this setting. "early" is a category: both sides are
+        resolved by the shadow's own `actuated` rule, as the journal does."""
+        from features.policy import legacy_autofire
+        pads = [mock.patch.object(floors.s, "DEEP_RESOURCE_BOMBS", choice, create=True),
+                mock.patch.object(floors.s, "EXP_MIN_FLOOR", exp_min_floor, create=True)]
+        if exp_buff:
+            pads.append(mock.patch.object(floors, "exp_buff_active", return_value=True))
+        if vein is not None:
+            pads.append(mock.patch.object(floors, "vein_count", return_value=vein))
+        for pad in pads:
+            pad.start()
+        try:
+            self.check(frame("autofire_on_plenty"), **kw)
+        finally:
+            for pad in reversed(pads):
+                pad.stop()
+        early = kw.get("last_early") or {}
+        applied = kw.get("applied")
+        table = legacy_autofire.actuated(legacy_autofire.Obs(early=early, applied=applied),
+                                         floors.last_decision[0].bomb)
+        return table, floors.last_trace.get("legacy_bomb")
+
+    def test_below_the_exp_min_floor_the_two_agree(self):
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "plenty")):
+            table, shadow = self.both(choice, exp_min_floor=60, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_above_the_exp_min_floor_the_two_agree(self):
+        """With Exp in the order it ranks after the resource bombs: the
+        Transmuter in excess wins over it, and under `plenty` the excess Exp
+        wins over an available Plenty."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "exp")):
+            table, shadow = self.both(choice, exp_min_floor=30, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_the_exp_limit_fallback_agrees(self):
+        """The 3x buff row picks Exp below the limit; the substitute is Plenty
+        under `plenty` and the larger stock otherwise."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("plenty", "plenty"), ("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter")):
+            table, shadow = self.both(choice, exp_min_floor=60, exp_buff=True, exact=59,
+                                      applied="off", counts=counts,
+                                      last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_an_excess_veinmorpher_against_plenty_agrees(self):
+        counts = {"exp": 0, "plenty": 2900, "transmuter": 2900, "veinmorph": 0}
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            table, shadow = self.both(choice, exact=40, applied="plenty", counts=counts,
+                                      vein=2100,
+                                      last_early={"plenty": 2900, "transmuter": 2900})
+            self.assertEqual((table, shadow), ("veinmorph", "veinmorph"), choice)
+
+    def test_plenty_only_never_actuates_the_transmuter(self):
+        """The owner's live setting (`DEEP_RESOURCE_BOMBS plenty`): the
+        Transmuter in excess does not take the slot, and the shadow agrees."""
+        counts = {"exp": 0, "plenty": 300, "transmuter": 2900, "veinmorph": 0}
+        table, shadow = self.both("plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("plenty", "plenty"))
+        table, shadow = self.both("transmuter+plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("transmuter", "transmuter"))
+
+
 class ReadyTest(unittest.TestCase):
     """tools/arbiter_journal.py --ready: the exit-criteria checklist."""
 

@@ -153,5 +153,72 @@ class ReverseShadowTest(unittest.TestCase):
         self.assertEqual(legacy.decide(obs(strategy=None)), (None, ["no strategy record"]))
 
 
+class DeepResourceBombsShadowTest(unittest.TestCase):
+    """Live `5bd9c50` in the reverse shadow: DEEP_RESOURCE_BOMBS picks the
+    deep order's resource bombs and their rank (`plenty` never fires the
+    Transmuter), the deep order carries no Exp entry below EXP_MIN_FLOOR, and
+    the Exp limit's substitute is Plenty under `plenty`."""
+
+    def test_the_choice_sets_the_rank(self):
+        full = dict(early={"plenty": 2900, "transmuter": 2900})   # both in excess
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **full))[0],
+                         "transmuter")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **full))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **full))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(**full))[0], "transmuter")   # the default
+
+    def test_plenty_never_picks_the_transmuter(self):
+        only_trans = dict(early={"plenty": 300, "transmuter": 2900}, exp=0, exp_mem=0)
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **only_trans))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty",
+                                          **only_trans))[0], "transmuter")
+
+    def test_below_the_exp_min_floor_the_order_has_no_exp(self):
+        # the live test's counts: Exp and the Transmuter in excess, Plenty available
+        low = dict(early={"plenty": 800, "transmuter": 2900}, exp=2900, exp_mem=2900,
+                   floor=59, exact=59, applied="off")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", exp_min_floor=60, **low))[0],
+                         "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", exp_min_floor=60,
+                                          **low))[0], "transmuter")
+        # with Exp in the order (no limit) the excess stock wins
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **low))[0], "exp")
+
+    def test_the_exp_limit_fallback_is_plenty_under_plenty(self):
+        # the 3x buff override picks Exp whatever the order says; the limit's
+        # substitute is live `bp.resource_fallback`
+        blocked = dict(exp=2900, exp_mem=2900, applied="off", exp_buff=True, exp_min_floor=60,
+                       floor=59, exact=59)
+        bomb, reasons = legacy.decide(obs(deep_choice="plenty", **blocked))
+        self.assertEqual(bomb, "plenty")
+        self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **blocked))[0], "early")
+
+    def test_an_excess_veinmorpher_wins_over_either_resource(self):
+        vein = dict(vein=2100, early={"plenty": 2900, "transmuter": 2900})
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            self.assertEqual(legacy.decide(obs(deep_choice=choice, **vein))[0], "veinmorph")
+
+    def test_the_star_park_order_follows_the_choice_and_the_parked_floor(self):
+        """`floors.star_park_bomb` passed `deep_value(_parked_floor)`: the
+        parked floor decides whether Exp is in the parked pick's order, and the
+        choice decides the resource rank."""
+        park = dict(parked=True, parked_floor=57, applied="exp", exp=2900, exp_mem=2900,
+                    early={"plenty": 800, "transmuter": 2900})
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **park))[0],
+                         "transmuter")
+        # Exp in the parked order is in excess here: it outranks the available
+        # Plenty, as the live parked pick did without a limit
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **park))[0], "exp")
+        # below EXP_MIN_FLOOR on the parked floor, Exp is out of the order
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", exp_min_floor=60,
+                                          **park))[0], "plenty")
+        # both resources in excess: the choice sets the rank
+        both = dict(park, exp=0, exp_mem=0, early={"plenty": 2900, "transmuter": 2900})
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **both))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **both))[0],
+                         "transmuter")
+
+
 if __name__ == "__main__":
     unittest.main()
