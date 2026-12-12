@@ -67,6 +67,43 @@ Local, unversioned changes (`config/user_workflows.json`,
   node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. Unverified live: the settled
   read has not run a real swap on this branch; the interim on live is the
   one that has.
+||||||| 087890d
+
+### Phase 4c: merged the live base `eea501c` (bomb cutover, activities shadow, suit fixes)
+
+- Merge of `fork/saturn-autoplay` at `eea501c` (PR #3, #4, #7 the bomb
+  cutover, #5 the activities shadow, the live suit fixes `1364c36`,
+  `0a29c50`, `39fd7b2`). Conflicts resolved keeping both sides:
+  - `features/policy/facts.py`: the 4c `plenty_firing` / `golden_clear` facts
+    and `target_floor` next to live's `value_order` order and `delve_live`.
+  - `features/arbiter.py`: live's bomb cutover (`autofire.judge`, `d.bomb`,
+    `d.activity`, `d.hand`) and the activities claim shadow stay the
+    decision, and the 4c tables (Chain, pause mode, suits, toggles, the
+    mine-hold field, with `legacy_*` beside them as the reverse shadow) run on
+    the same beliefs; the 3a `table`/`table_because` journal fields are gone
+    with live's cutover, and the journal keeps the 4c table fields plus the
+    activity claim (`claim`, `claims`, `claim_error`, `claim_memory`).
+  - `features/policy/strategy.py`: live's `_floor_mode_activity_upgrade`
+    (floor-mode overrides become activity overrides) runs first on an
+    existing store, then the 4c version-3 seed; both are kept.
+  - `tests/test_arbiter.py`: live's rewrite (the cutover is the decision) is
+    the base, because it supersedes the 3a-era CASES grid; the 4c chain and
+    drone expectations it lost are covered by `test_policy_chain_drones`,
+    `test_autoplay` and `test_arbiter_cutover`, which pass on the merge.
+  - `tests/test_autoplay.py`: both sides' mocks (the 4c suit actuator and the
+    live `_bomb_count` stub).
+  - Docs: both sides' entries kept (the changelog, development notes, project
+    context and the implementation plan).
+- The live suit fix `0a29c50` arrives with the interim `_toggle`: a worn suit
+  that reads as locked is tapped anyway (the padlock read is wrong) and the
+  frame is kept; a locked suit is only refused when it is not worn, which is
+  the equip case. `_apply_pair`'s own locked check is the equip check
+  (`want` is what to wear), so a suit to drop still goes through `_toggle`.
+- Verified after the merge: named suites `test_arbiter`, `test_autoplay`,
+  `test_drone_suits`, `test_policy_chain_drones`, `test_policy_facts`,
+  `test_strategy_store`, `test_strategy_adapter` 329 tests OK; full suite and
+  node results are in the PR body. Unverified live: nothing on this branch
+  has run in game.
 ### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
 
 Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
