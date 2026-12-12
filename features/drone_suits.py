@@ -350,7 +350,7 @@ PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
 PAIR_INTERVAL_S = 120.0      # after every attempt
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
 PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
-_pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0, "done": None, "done_ts": 0.0}
+_pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0, "done": None, "done_ts": 0.0, "queued_at": 0.0}
 
 
 def switch_enabled():
@@ -363,7 +363,7 @@ def pair_status():
 
 
 def reset_pairs():
-    _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0)
+    _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0, queued_at=0.0)
 
 
 def _fresh_grid(screen):
@@ -472,3 +472,27 @@ def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
     log(f"[SUITS] {'+'.join(want)} for {applied} failed ({note}); next try in {wait:.0f} s"
         + (" - notice: backed off to 30 min" if wait >= PAIR_BACKOFF_MAX_S else ""))
     return "failed"
+
+
+def due_at():
+    """When the wanted pair may be swapped next (hold and interval), or None."""
+    if _pair["want"] is None or (_pair["done"] == _pair["want"]):
+        return None
+    return max(_pair["since"] + PAIR_HOLD_S, _pair["next_ts"])
+
+
+def queue_when_due(queue, now=None, timer=None):
+    """Owner 2026-12-12: a bomb change queues the swap (interim; the redesign
+    makes it an immediate flow). One timer per due time calls `queue()` (a
+    floor manager run) when the hold / interval ends. Returns the delay or None."""
+    import threading
+    import time as _time
+    now = _time.time() if now is None else now
+    due = due_at()
+    if due is None or due <= now or abs(_pair["queued_at"] - due) < 1.0:
+        return None
+    _pair["queued_at"] = due
+    t = (timer or threading.Timer)(due - now + 1.0, queue)
+    t.daemon = True
+    t.start()
+    return due - now + 1.0

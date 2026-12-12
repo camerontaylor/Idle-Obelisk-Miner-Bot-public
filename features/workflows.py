@@ -1343,6 +1343,11 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
                                             blocked=blocked)
             if suits in ("switched", "failed"):
                 _log_step(f"[WF] suits: {suits}", wf)
+            if suits.startswith(("holding", "next try", "failed")):
+                delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
+                                                                      source="suit pair due"))
+                if delay is not None:
+                    _log_step(f"[WF] suits: {suits}; floor manager queued in {delay:.0f} s", wf)
     except Exception as exc:
         _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:

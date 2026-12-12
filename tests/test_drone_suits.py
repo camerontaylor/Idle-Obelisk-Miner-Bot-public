@@ -293,3 +293,28 @@ class PairTest(unittest.TestCase):
     def test_off_does_nothing(self):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
             self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")
+
+
+class QueueTest(unittest.TestCase):
+    """Owner 2026-12-12: a bomb change queues the swap when the hold ends."""
+
+    def setUp(self):
+        ds.reset_pairs()
+        self.addCleanup(ds.reset_pairs)
+
+    def test_one_timer_per_due_time(self):
+        made = []
+
+        class T:
+            def __init__(self, delay, fn):
+                made.append((delay, fn))
+
+            def start(self):
+                pass
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True):
+            self.assertTrue(ds.manage_pair("plenty", None, None, None, None, now=1000).startswith("holding"))
+        self.assertEqual(ds.queue_when_due(lambda: None, now=1010, timer=T), 66.0)
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1020, timer=T))   # already queued
+        self.assertEqual(len(made), 1)
+        ds._pair["done"] = ds._pair["want"]
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1030, timer=T))   # in place: nothing
