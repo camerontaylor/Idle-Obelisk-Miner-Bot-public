@@ -102,7 +102,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         band list is refused and changes nothing."""
         for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "long"),
                             ("TRANSMUTE_HOLD_HAND_BOMB", "plenty"), ("TRANSMUTE_HOLD_HAND_EVERY_MS", 750),
-                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100)):
+                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100), ("TRANSMUTE_HOLD_HAND_TIMING", "mark")):
             patcher = patch.object(s, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -113,11 +113,13 @@ class SettingsPatchApiTest(unittest.TestCase):
             self.assertEqual(r.status_code, 400, bad)
         r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_BOMB": "mega"}})
         self.assertEqual(r.status_code, 400)
+        r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_TIMING": "sometimes"}})
+        self.assertEqual(r.status_code, 400)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
         r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
                                   "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
-                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100}})
+                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "interval"}})
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertEqual(body["apply"], "live")

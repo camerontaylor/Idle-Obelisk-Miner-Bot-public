@@ -15,8 +15,12 @@ it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
              once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
   inverted   (docs/INVERTED_HOLD.md, off by default) the Transmuter on
              auto-fire and the hand bomb (Plenty or the Veinmorpher,
-             TRANSMUTE_HOLD_HAND_BOMB) pressed once per
-             TRANSMUTE_HOLD_HAND_EVERY_MS for TRANSMUTE_HOLD_HAND_PRESS_MS.
+             TRANSMUTE_HOLD_HAND_BOMB) pressed for
+             TRANSMUTE_HOLD_HAND_PRESS_MS: with TRANSMUTE_HOLD_HAND_TIMING
+             mark when the press frame shows the set Transmuter-marked
+             (features/transmute_marks.py), or after
+             TRANSMUTE_HOLD_HAND_EVERY_MS without one; with interval once
+             per TRANSMUTE_HOLD_HAND_EVERY_MS.
              Every press needs its own fresh frame showing the hand bomb
              selected, the slow icon (rapid, Fire All or unreadable: no
              press) and the Transmuter on auto-fire with Stop, and the drones
@@ -100,6 +104,7 @@ SUMMARY_EVERY_S = 300.0
 # so every Fire tap needs "Transmuter selected + slow" on a fresh frame.
 # (Was REUSE_S = 3.0: a verified frame reused for up to 3 s.)
 WAIT_LOG_EVERY_S = 60.0
+MARK_POLL_S = 0.02                 # timing mark: the next frame is captured almost at once
 
 _thread = None
 _stop_evt = threading.Event()
@@ -116,6 +121,10 @@ class _Host:
         self.held_s = 0.0
         self.taps = 0
         self.presses = 0          # inverted: hand presses
+        self.presses_mark = 0     # ... of them on a Transmuter-marked frame (timing mark)
+        self.presses_fallback = 0  # ... after TRANSMUTE_HOLD_HAND_EVERY_MS without a mark (timing mark)
+        self.last_press_ts = 0.0  # inverted: last press (the mark timing's fallback clock)
+        self.last_press_kind = None   # "mark" | "fallback" | "interval"
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
         self.skipped = 0
@@ -164,8 +173,22 @@ def _set_status(host, phase, tag=None):
     _status = m if m == "off" else f"{tag or m}:{phase}"
 
 
+def timing():
+    """TRANSMUTE_HOLD_HAND_TIMING: "mark" (press on the Transmuter mark, the
+    EVERY_MS fallback) or "interval" (a fixed gap); unknown reads as mark."""
+    value = str(getattr(s, "TRANSMUTE_HOLD_HAND_TIMING", "mark")).strip().lower()
+    return value if value in ("mark", "interval") else "mark"
+
+
+def _every_s():
+    return int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200)) / 1000.0
+
+
 def _inverted_tag(bomb):
-    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 750))
+    """"inverted:plenty@mark" or "inverted:plenty@1200" (the interval)."""
+    if timing() == "mark":
+        return f"inverted:{bomb}@mark"
+    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
     return f"inverted:{bomb}@{every}"
 
 
@@ -342,11 +365,14 @@ def _summary(host, now, log):
         cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
                if host.cycle_n else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
-            f"{host.presses} hand press(es), "
+            f"{host.presses} hand press(es)"
+            + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
+               if host.presses_mark or host.presses_fallback else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
+    host.presses_mark = host.presses_fallback = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -507,8 +533,24 @@ def step(host, io=None, log=None, now=None):
         _note(host, "", log)
         # coordinator 2026-12-12: presses with the drones running on purpose
         # (e.g. floor 65) are marked so their resource-panel rows separate
-        return _press(host, io, ts, start, clock, tag,
-                      "pressing:drones-running" if drones == "running" else "pressing")
+        phase = "pressing:drones-running" if drones == "running" else "pressing"
+        if not host.phase.startswith("pressing"):
+            host.last_press_ts = clock()       # the fallback clock starts when pressing may start
+        kind = "interval"
+        if timing() == "mark":
+            # Press on mark (coordinator 2026-12-12): this same fresh frame,
+            # already checked for the selection, the slow icon and the slot,
+            # must show the set Transmuter-marked, or the fallback timeout
+            # (TRANSMUTE_HOLD_HAND_EVERY_MS since the last press) has passed.
+            from features import transmute_marks
+            if transmute_marks.marked(transmute_marks.count_marks(img)):
+                kind = "mark"
+            elif clock() - host.last_press_ts >= _every_s():
+                kind = "fallback"
+            else:
+                _set_status(host, phase, tag)
+                return MARK_POLL_S
+        return _press(host, io, ts, start, clock, tag, phase, kind)
     _note(host, "", log)
     # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
     if fm in ("pulse", "alternate"):
@@ -550,20 +592,30 @@ def _drone_gate(floor):
     return "", wanted
 
 
-def _press(host, io, ts, start, clock, tag, phase="pressing"):
+def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     """One hand press of TRANSMUTE_HOLD_HAND_PRESS_MS on Fire, passive input
-    checked against the frame captured at `ts` for this press. The cycle
-    (TRANSMUTE_HOLD_HAND_EVERY_MS) runs from `start`, the beginning of the
-    step, capture and checks included."""
+    checked against the frame captured at `ts` for this press. `kind`: "mark"
+    or "fallback" (timing mark: the next step captures at once and waits for
+    the next mark) or "interval" (the cycle of TRANSMUTE_HOLD_HAND_EVERY_MS
+    runs from `start`, the beginning of the step, capture and checks
+    included)."""
     _set_status(host, phase, tag)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
     if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
         host.skipped += 1
         return 0.3
+    at = clock()
     host.presses += 1
-    _note_fire(host, clock())
-    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 750)) / 1000.0
-    return max(0.02, every - (clock() - start))
+    host.last_press_ts = at
+    host.last_press_kind = kind
+    if kind == "mark":
+        host.presses_mark += 1
+    elif kind == "fallback":
+        host.presses_fallback += 1
+    _note_fire(host, at)
+    if kind != "interval":
+        return MARK_POLL_S
+    return max(0.02, _every_s() - (clock() - start))
 
 
 def _note_fire(host, at):

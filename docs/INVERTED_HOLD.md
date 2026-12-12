@@ -101,7 +101,8 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 750 | time between hand presses = the clear pace (measured 2026-12-12, section 10) |
+| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10) |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -343,15 +344,30 @@ floor-change banner, Plenty selected, slow mode; the bot's pause on.
 - The look-based floor check (`detect_floor.judge`) misreads floor 2 during
   fast clears and while marked rocks wait; it is logged only, not a gate.
 
-Interval: **750 ms is the current default, not a result.** It matches one
-press per field cycle and the 0.71 s Transmuter period, so it maximises
-clears, but it is not shown to be best for bars. The interval data is still
-being measured (coordinator 2026-12-12): fresh per-set data shows that
-presses under about 1 s clear most rock sets before the Transmuter has marked
-them, which loses those sets' bars. `TRANSMUTE_HOLD_HAND_EVERY_MS` stays at
-750 for now; the default may change once the coordinator sends the final
-value. Whether each set gets its Transmuter mark before the press is the open
-question for the on-rock mark detector (read only, to be built).
+### Findings: fixed gap vs press on mark (2026-12-12)
+
+Floor 2, Craft All before each run, the mark detector
+(`features/transmute_marks.py`, then `tools/mark_detector.py`) on every press
+frame; "marked at clear" is the share of presses whose frame showed the set
+Transmuter-marked.
+
+| Timing | Hand bomb | Marked at clear | Gap | Clears/s |
+|---|---|---|---|---|
+| fixed 0.54 s | Plenty | 3 % (1/33) | 0.54 s | |
+| fixed 0.74 s | Plenty | 16 % (5/32) | 0.74 s | 1.34 (the refill ceiling) |
+| fixed 1.05 s | Plenty | 62 % (8/13) | 1.05 s | |
+| fixed 1.10 s | Plenty | 79 % (15/19) | 1.10 s | |
+| press on mark | Plenty | 100 % (35/35) | 1.15 s mean (0.87-1.43) | 0.87 |
+| press on mark | Veinmorpher | 100 % (31/31) | 1.15 s | 0.87; ~0.6 Veinmorpher charges per clear net of recharge |
+
+Trade-off: pressing on the mark gives every set its Transmuter mark (its
+bars) at about 35 % fewer clears than the refill ceiling. A fixed gap under
+about 1 s clears most sets before the Transmuter has marked them.
+
+Default (coordinator 2026-12-12): `TRANSMUTE_HOLD_HAND_TIMING` **mark** with
+a **1200 ms** fallback (`TRANSMUTE_HOLD_HAND_EVERY_MS`: press without a mark
+once that long has passed since the last press, so a missed mark cannot
+stall the clears). `interval` keeps the fixed gap for comparison runs.
 
 ## 11. Build (feat/inverted-hold, 2026-12-12)
 
@@ -371,7 +387,8 @@ What the code does, with the places it lives:
   `inverted`; `TRANSMUTE_HOLD_BANDS` (new registry kind `text`, validated by
   the band parser, a plain text field in the dashboard form);
   `TRANSMUTE_HOLD_HAND_BOMB` auto | plenty | veinmorph (default plenty);
-  `TRANSMUTE_HOLD_HAND_EVERY_MS` 300-60000 (750); `_HAND_PRESS_MS` 50-3000
+  `TRANSMUTE_HOLD_HAND_TIMING` mark | interval (mark);
+  `TRANSMUTE_HOLD_HAND_EVERY_MS` 300-60000 (1200); `_HAND_PRESS_MS` 50-3000
   (100). `TRANSMUTE_HOLD_MIN_FLOOR` is marked deprecated in its hint.
 - **Table** (`features/policy/autofire.py` `_transmute_hold`, `hand`): per
   band mode; inverted: resource picks -> slot Transmuter, hand Plenty (the
@@ -388,12 +405,18 @@ What the code does, with the places it lives:
   press}`; per press a fresh frame showing the hand bomb's gold frame, the
   slow icon as the only mode icon (`fire_mode`: slow / rapid / fireall /
   unknown; only slow presses) and the Transmuter on auto-fire with Stop; a
-  passive press of `HAND_PRESS_MS` on Fire, cycle `HAND_EVERY_MS` from the
-  step start. Drone gate (`_drone_gate`): wanted "paused" needs the toggle
+  passive press of `HAND_PRESS_MS` on Fire. Timing `mark` (default): the
+  same fresh frame must also show the set marked
+  (`transmute_marks.count_marks` >= `MARKED_MIN` 10; calibration: fresh set
+  ~1, marked once ~20, twice ~32) or `HAND_EVERY_MS` (1200) must have passed
+  since the last press (fallback; its clock starts when pressing may start);
+  the 5-minute summary counts on-mark and fallback presses. Timing
+  `interval`: one press per `HAND_EVERY_MS` from the step start. Drone gate (`_drone_gate`): wanted "paused" needs the toggle
   seen paused; wanted "running" (floor >= `DRONE_PAUSE_BELOW_FLOOR`, or the
   setting 0) presses as on floor 65 (section 6, kept non-strict by the
-  coordinator) and the status tag says so: `inverted:plenty@750:pressing`,
-  `inverted:plenty@750:pressing:drones-running`; no read floor: no press.
+  coordinator) and the status tag says so: `inverted:plenty@mark:pressing`,
+  `inverted:plenty@mark:pressing:drones-running` (`@1200` with timing
+  interval); no read floor: no press.
   The worker's variant is the floor's band mode; a hand whose style does not
   fit the band waits.
 - **Drones and Chain**: `floors.inverted_hold_here(floor)` (band inverted,

@@ -406,9 +406,18 @@ SETTINGS = (
                  'a resource bomb is picked (a Veinmorpher pick stays on auto-fire); veinmorph: the Veinmorpher '
                  'for resource and Veinmorpher picks; auto: the Veinmorpher where its row picks it, else Plenty',
             choices=("auto", "plenty", "veinmorph")),
-    Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "floors", 750, "int",
-            hint='inverted: time between two hand presses (the clear pace), measured from the start of the '
-                 'step; 750 = one field cycle (2026-12-12), not yet shown best for bars: still being measured',
+    # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md 10): pressing on the
+    # Transmuter mark gave every set its mark; fixed gaps under ~1 s did not.
+    Setting("TRANSMUTE_HOLD_HAND_TIMING", "floors", "mark", "choice",
+            hint='inverted: when the hand bomb is pressed. mark (default): as soon as the press frame shows the '
+                 'rock set Transmuter-marked (features/transmute_marks.py), or once TRANSMUTE_HOLD_HAND_EVERY_MS '
+                 'has passed since the last press without a mark (fallback); interval: one press every '
+                 'TRANSMUTE_HOLD_HAND_EVERY_MS, marked or not',
+            choices=("mark", "interval")),
+    Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "floors", 1200, "int",
+            hint='inverted: with TRANSMUTE_HOLD_HAND_TIMING mark, the fallback timeout (press without a mark '
+                 'once this long has passed since the last press); with interval, the fixed gap between two '
+                 'presses, measured from the start of the step',
             unit="ms", min=300, max=60000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "floors", 100, "int",
             hint='inverted: length of one hand press on Fire (a normal UI tap fires one charge)',
@@ -485,7 +494,7 @@ LIVE_KEYS = frozenset({
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
-    "TRANSMUTE_HOLD_HAND_PRESS_MS",
+    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })
 

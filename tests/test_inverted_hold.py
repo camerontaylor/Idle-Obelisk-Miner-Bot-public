@@ -413,7 +413,7 @@ class ArbiterPrecedenceTest(unittest.TestCase):
 class RegistryTest(unittest.TestCase):
     def test_keys_live_and_choices(self):
         for key in ("TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
-                    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD"):
+                    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_HAND_TIMING"):
             setting = registry.by_key(key)
             self.assertEqual(setting.section, "floors", key)
             self.assertIn(key, registry.LIVE_KEYS)
@@ -423,7 +423,10 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").choices, ("auto", "plenty", "veinmorph"))
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").default, "plenty")
         every = registry.by_key("TRANSMUTE_HOLD_HAND_EVERY_MS")
-        self.assertEqual((every.min, every.max, every.default), (300, 60000, 750))
+        self.assertEqual((every.min, every.max, every.default), (300, 60000, 1200))
+        timing = registry.by_key("TRANSMUTE_HOLD_HAND_TIMING")
+        self.assertEqual((timing.choices, timing.default), (("mark", "interval"), "mark"))
+        self.assertIn("fallback", every.hint)
         press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
         self.assertEqual((press.min, press.max, press.default), (50, 3000, 100))
         self.assertIn('only means "on"', registry.by_key("TRANSMUTE_HOLD").hint)

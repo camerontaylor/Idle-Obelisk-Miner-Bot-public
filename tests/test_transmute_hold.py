@@ -606,7 +606,9 @@ class _InvEnv(_Env):
     bomb pressed. Drones wanted paused and seen paused unless overridden."""
 
     def __init__(self, view=None, hand=PRESS, floor=2, drones=("paused", True), **over):
+        # the gate tests run the interval timing; MarkTimingTest covers "mark"
         over = {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD_HAND_EVERY_MS": 750,
+                "TRANSMUTE_HOLD_HAND_TIMING": "interval",
                 "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_BOMB": "plenty", **over}
         super().__init__(view=None, hand=hand, slot="transmuter", **over)
         self.view = dict(INV_READY, **(view or {}))
@@ -775,6 +777,96 @@ class InvertedPressTest(unittest.TestCase):
         with _InvEnv(TRANSMUTE_HOLD="off"):
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [])
+
+
+class MarkTimingTest(unittest.TestCase):
+    """TRANSMUTE_HOLD_HAND_TIMING mark (coordinator 2026-12-12): press as soon
+    as the press frame shows the set Transmuter-marked, else after
+    TRANSMUTE_HOLD_HAND_EVERY_MS since the last press (fallback)."""
+
+    MARKED = None
+
+    @classmethod
+    def frame(cls, name):
+        from features import transmute_marks as tm
+        img = np.zeros((1600, 900, 3), np.uint8)
+        x1, y1, x2, y2 = tm.ROI
+        img[y1:y2, x1:x2] = cv2.imread(str(Path(__file__).parent / "data" / "mark_detector" / f"{name}.png"))
+        return img
+
+    def io(self, frames):
+        """screen() returns the next named frame; the clock advances 0.2 s per capture."""
+        io = _IO()
+        clock = {"t": 1000.0}
+        shots = []
+
+        def screen():
+            clock["t"] += 0.2
+            shots.append(clock["t"])
+            return self.frame(frames[min(len(shots) - 1, len(frames) - 1)]), clock["t"]
+        io.io.update(screen=screen, clock=lambda: clock["t"])
+        sinces = []
+        orig = io._ptap
+
+        def ptap(x, y, since, ms):
+            sinces.append(since)
+            return orig(x, y, since, ms)
+        io.io["ptap"] = ptap
+        return io, clock, shots, sinces
+
+    def env(self, **over):
+        return _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="mark", TRANSMUTE_HOLD_HAND_EVERY_MS=1200, **over)
+
+    def test_presses_on_a_marked_frame_only(self):
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked", "fresh_unmarked", "marked_once"])
+            host = th._Host()
+            waits = [th.step(host, io=io.io, log=lambda m: None) for _ in range(3)]
+        self.assertEqual(_fire_inputs(io.sent), [("ptap", *th.FIRE, 100)])
+        self.assertEqual(sinces, [shots[2]])                 # the marked frame itself, no reuse
+        self.assertEqual((host.presses, host.presses_mark, host.presses_fallback), (1, 1, 0))
+        self.assertEqual(host.last_press_kind, "mark")
+        self.assertTrue(all(w <= th.MARK_POLL_S for w in waits))
+        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+
+    def test_fallback_after_the_timeout_without_a_mark(self):
+        with self.env():
+            io, clock, shots, sinces = self.io(["fresh_unmarked"])
+            host = th._Host()
+            th.step(host, io=io.io, log=lambda m: None)       # pressing starts: the clock starts
+            for _ in range(4):                                # 0.8 s more: not yet due
+                th.step(host, io=io.io, log=lambda m: None)
+            self.assertEqual(host.presses, 0)
+            clock["t"] += 0.5                                 # past 1.2 s since the start
+            th.step(host, io=io.io, log=lambda m: None)
+        self.assertEqual((host.presses, host.presses_mark, host.presses_fallback), (1, 0, 1))
+        self.assertEqual(host.last_press_kind, "fallback")
+        self.assertEqual(sinces, [shots[-1]])
+
+    def test_the_gates_still_apply_on_a_marked_frame(self):
+        for view in ({"fire_mode": "fireall"}, {"fire_mode": "rapid"}, {"fire_mode": "unknown"},
+                     {"selected": False}, {"slot": "plenty"}):
+            with self.env(view=view), mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+                io, clock, shots, sinces = self.io(["marked_once"])
+                th.step(th._Host(), io=io.io, log=lambda m: None)
+            self.assertEqual(_fire_inputs(io.sent), [], view)
+        with self.env(drones=("paused", False)):
+            io, clock, shots, sinces = self.io(["marked_once"])
+            th.step(th._Host(), io=io.io, log=lambda m: None)
+        self.assertEqual(_fire_inputs(io.sent), [])
+
+    def test_summary_counts_mark_and_fallback_presses(self):
+        host, logs = th._Host(), []
+        host.presses, host.presses_mark, host.presses_fallback = 5, 4, 1
+        with self.env():
+            th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("5 hand press(es) (4 on mark, 1 fallback)", logs[-1])
+        self.assertEqual((host.presses_mark, host.presses_fallback), (0, 0))
+
+    def test_interval_tag(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval", TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
+            _run()
+        self.assertEqual(th.status(), "inverted:plenty@1200:pressing")
 
 
 class FireModeReadTest(unittest.TestCase):

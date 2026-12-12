@@ -40,6 +40,14 @@ section 11.
   pause, the inverted pause beats the deferred no-upgrades challenge, and the
   prestige's forced bomb keeps the normal drone and Chain rules. 750 ms is a
   default, not a measured optimum for bars (INVERTED_HOLD.md section 10).
+- Press on mark (coordinator 2026-12-12): `TRANSMUTE_HOLD_HAND_TIMING`
+  mark (default) | interval; in mark mode the press frame must also show the
+  rock set Transmuter-marked (`features/transmute_marks.py`, ported from
+  feat/tick-recorder 55ca658, `MARKED_MIN` 10), else the press waits for
+  `TRANSMUTE_HOLD_HAND_EVERY_MS` (default now 1200) since the last press.
+  Status `inverted:plenty@mark:pressing`; the summary counts on-mark and
+  fallback presses. `tools/mark_detector.py` is now a CLI over the feature
+  module. Findings table in INVERTED_HOLD.md section 10.
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in
