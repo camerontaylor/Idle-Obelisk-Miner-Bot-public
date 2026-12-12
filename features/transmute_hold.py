@@ -91,11 +91,10 @@ class _Host:
         self.skipped = 0
         self.yields = 0           # a hold lifted for another input / the lock
         self.setups = 0
-        self.ready_ts = 0.0       # capture time of the last verified ready frame (reused in pulse / alternate)
+        self.ready_ts = 0.0       # capture time of the last verified ready frame
         self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
         self.cycle_sum = 0.0      # Fire-to-Fire intervals in the window (pulse / alternate)
         self.cycle_n = 0
-        self.reused = 0           # cycles on a reused frame
         self.counts_first = {}    # bomb -> first count read in the window
         self.counts_last = {}
         self.summary_ts = time.time()
@@ -215,7 +214,7 @@ def _summary(host, now, log):
     if host.holds or host.taps or host.mine_holds or host.setups or host.skipped:
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
-        cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n} ({host.reused} on a reused frame)"
+        cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
                if host.cycle_n else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
@@ -223,7 +222,7 @@ def _summary(host, now, log):
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.held_s = 0.0
-    host.cycle_sum, host.cycle_n, host.reused = 0.0, 0, 0
+    host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
     host.summary_ts = now
 

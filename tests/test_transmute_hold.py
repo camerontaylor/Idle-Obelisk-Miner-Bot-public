@@ -452,7 +452,6 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 0.5
         self.assertEqual(len(screens), 3)           # one capture per cycle
         self.assertEqual(host.taps, 3)
-        self.assertEqual(host.reused, 0)
         self.assertFalse(hasattr(th, "REUSE_S"))
 
     def test_star_stream_off_mine_marker(self):
@@ -494,7 +493,7 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 1.05
             host.summary_ts = clock["t"] - th.SUMMARY_EVERY_S - 1
             th._summary(host, clock["t"], logs.append)
-        self.assertIn("(0 on a reused frame)", logs[-1])
+        self.assertIn("cycle 1.25s avg over 2;", logs[-1])
 
 
 if __name__ == "__main__":
