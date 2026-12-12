@@ -123,6 +123,11 @@ def _resource_eligible(f, name, need):
         return f.applied == name
     if not facts.at_least(level, need or facts.AVAILABLE):
         return False
+    if need == facts.EXCESS:
+        # The deep order's "in excess" rows fire on any floor, including past
+        # the destruct floor (owner h); the deep run's excess pick did so in
+        # the 3b journal. Only the available rows stop at the destruct floor.
+        return True
     if not f.floor_exact:
         return f.applied == name
     if f.floor is not None and f.floor >= f.destruct_floor:
@@ -305,6 +310,10 @@ def table(beliefs, strategy=None, now=None, forced=None):
         bomb, reason = _prestige_row(f)
     elif activity == "target_farm":
         bomb, reason = _farm_row(f)
+        # The hold applies to the farm pick too (owner 2026-12-11: wherever the
+        # policy picks a resource bomb; the 3b journal fired Plenty on a farm
+        # target while the Transmuter was held).
+        bomb, reason = _transmute_hold(f, bomb, reason)
     elif activity == "rainbow" and f.hunting is True:
         bomb, reason = _hunt_row(f)
     else:
