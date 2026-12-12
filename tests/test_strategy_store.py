@@ -421,17 +421,19 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current(), expected)
 
     def test_the_live_2026_12_12_settings_survive_the_migration(self):
-        """The settings the live base gained on 2026-12-12 are plain settings in
-        phase 2: the migration keeps every one of them as written and reads only
-        the fields the strategy owns (the floor mode here).
+        """The settings the live base gained on 2026-12-12 survive the migration:
+        every setting the phase does not own stays exactly as written, and the
+        rows phase 4c owns become overrides (never half-written plain settings).
 
         Per the plan's "Where new things go", `DEEP_RESOURCE_BOMBS` becomes the
         deep order in phase 3 (presets gain bombs.order) and `SUIT_SWITCH` with
-        the suit pairs a row in the suit table in phase 4. Until then neither the
-        store nor the record may claim them, so this pins that the strategy
-        section is the only addition and that the record equals the phase 1
-        answer for the same file (the dry run of the live saturn copies prints
-        the same section: active deep, floor_mode stars, prestige never)."""
+        the suit pairs a row in the suit table in phase 4d. Phase 4c owns the
+        Chain and drone rows (`chain.default`, `chain.run_floor`,
+        `drones.pause_below_floor`, `drones.suit`), so they are overrides here;
+        the settings phase 4c does not own must not become fields yet. The
+        record still equals the phase 1 answer for the same file (the dry run of
+        the live saturn copies prints the same section: active deep, floor_mode
+        stars, prestige never)."""
         data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
         floors = dict(data["floors"])
         self.write({"floors": dict(floors)})
@@ -451,11 +453,17 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(saved["floors"], floors)
         self.assertEqual(saved["strategy"]["overrides"]["deep"], {
             "activities.delve": False, "buy.contracts_on": False,
-            "buy.prestige_transmuter": True, "floor_mode": "stars",
+            "buy.prestige_transmuter": True, "chain.default": "paused",
+            "chain.run_floor": 55, "drones.pause_below_floor": 62,
+            "drones.suit": "midas", "floor_mode": "stars",
             "prestige.at_level": 160, "prestige.latest_level": 185})
-        # None of the new settings is a strategy field yet: phase 3 (bombs) and
-        # phase 4 (suits) take them, so the store must not half-claim them.
         fields = set(strategies.field_names())
+        # Phase 4c claims the Chain and drone rows the live base carried.
+        self.assertTrue({"chain.default", "chain.run_floor",
+                         "drones.pause_below_floor", "drones.suit"} <= fields)
+        # The settings phase 4c does not own stay plain settings: phase 3 (bombs)
+        # and phase 4d (the suit switch and its pairs) take them, so the store
+        # must not half-claim them here.
         self.assertFalse({"DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "EXP_MIN_FLOOR"} & fields)
         self.assertFalse({key for key in fields if key.startswith("bombs.")})
         # The record is exactly the phase 1 answer for the same configuration.
@@ -562,6 +570,74 @@ class MigrationTest(StoreTestCase):
             strategy.ensure_store()
         self.assertEqual(strategy.current().name, "farm")
         self.assertFalse(any("migration" in w for w in self.warnings), self.warnings)
+
+    def test_the_old_chain_and_suit_keys_become_overrides(self):
+        """Phase 4c: an explicit CHAIN_RUN_FLOOR / GRAINBOW_CHAIN_SUIT is the
+        owner's choice and is carried as a row; the old 0 means the destruct
+        floor and the old paused default. The file keeps the old keys."""
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
+                               "GRAINBOW_CHAIN_SUIT": "frogger",
+                               "GRAINBOW_CHAIN_SUIT_RESTORE": "off",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
+        section, expected = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 55)
+        self.assertEqual(overrides["chain.default"], "paused")
+        self.assertEqual(overrides["drones.suit"], "frogger")
+        self.assertEqual(overrides["drones.chain_restore"], "off")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+        self.assertIn("CHAIN_RUN_FLOOR", self.saved()["floors"])
+        self.assertEqual(strategy.current(), expected)
+
+    def test_an_explicit_zero_keeps_the_old_destruct_floor_rule(self):
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 0}})
+        self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]),
+                         (int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)), "paused"))
+
+    def test_an_existing_store_gets_the_4c_rows_once(self):
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
+        save_strategy_section(self.root, {"active": "deep", "overrides": {"deep": {"chain.run_floor": 60}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 60)
+        self.assertEqual(overrides["drones.suit"], "midas")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+
+    def test_a_version_2_store_only_gains_the_pause_below_row(self):
+        """PR #6 first shipped store version 2; an owner who already has one
+        gets the new row seeded once, without its own edits being overwritten."""
+        self.write({"floors": {"DRONE_PAUSE_BELOW_FLOOR": 62, "CHAIN_RUN_FLOOR": 50,
+                               "GRAINBOW_CHAIN_SUIT": "midas"}})
+        save_strategy_section(self.root, {"active": "deep", "version": 2,
+                                          "overrides": {"deep": {"chain.default": "paused"}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.default"], "paused")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+        # Version 2 already had the Chain and suit rows: seeding their old
+        # settings again would overwrite the owner's own edits (F1).
+        self.assertNotIn("chain.run_floor", overrides)
+        self.assertNotIn("drones.suit", overrides)
+
+    def test_an_out_of_range_seed_is_ignored_not_fatal(self):
+        """Review follow-up 1, F1: a seed outside the row's range would make the
+        commit reject the whole section, so it is dropped with a note."""
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 5000, "DRONE_PAUSE_BELOW_FLOOR": 5000}})
+        section, _ = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertNotIn("chain.run_floor", overrides)
+        self.assertNotIn("drones.pause_below_floor", overrides)
+        self.assertTrue(any("outside the row's range" in w for w in self.warnings), self.warnings)
 
 
 class PresetShapeTest(unittest.TestCase):

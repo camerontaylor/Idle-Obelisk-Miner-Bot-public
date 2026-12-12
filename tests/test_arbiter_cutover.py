@@ -70,6 +70,7 @@ class _Check:
             p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: (counts or {}).get(name)))
             p(mock.patch("features.drone_pause.fix_toggles"))
             p(mock.patch("features.drone_pause.set_mode"))
+            p(mock.patch("features.drone_suits.ensure", return_value=True))
             p(mock.patch("features.drone_pause._last_mode", None))
             p(mock.patch("features.catcher.rainbow_lasting", return_value=0.0))
             p(mock.patch("features.catcher.rainbow_burst", return_value=(False, None)))
@@ -131,7 +132,11 @@ class CutoverTest(_Check, unittest.TestCase):
         # (review follow-up 2, F1) and the arbiter reports the difference.
         self.assertEqual(floors.last_trace.get("autofire"), "plenty")
         self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
-        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
+        # Phase 4c: the Chain table runs Chain by default (owner decision f)
+        # where the legacy path pauses it on this floor, so the reverse shadow
+        # reports that beside the bomb.
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp",
+                                          f"chain legacy=paused arbiter={floors.last_decision[0].chain}"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
     def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
@@ -147,8 +152,12 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertTrue("legacy_bomb" in rec, rec)
         self.assertIn("legacy_because", rec)
         self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
-        self.assertEqual(rec["differs"], [f"autofire table=exp legacy={rec['legacy_bomb']}"]
-                         if rec["legacy_bomb"] != "exp" else [])
+        expected = ([f"autofire table=exp legacy={rec['legacy_bomb']}"]
+                    if rec["legacy_bomb"] != "exp" else [])
+        # Phase 4c: the Chain table's answer sits beside the legacy one (the
+        # table runs Chain by default, decision f, so it differs here).
+        expected.append(f"chain legacy=paused arbiter={rec['decision']['chain']}")
+        self.assertEqual(rec["differs"], expected)
 
     def test_one_decide_line_per_changed_decision(self):
         """The design section 8 line, once: a repeated decision adds nothing."""
