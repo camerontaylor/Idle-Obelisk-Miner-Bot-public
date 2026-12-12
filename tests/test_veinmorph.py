@@ -690,6 +690,26 @@ class ExpMinFloorTest(unittest.TestCase):
                 self.assertTrue(floors.star_exp(27, 5000))
 
 
+    def test_resource_fallback_obeys_saving_and_threshold(self):
+        """CodeRabbit PR #13: below EXP_MIN_FLOOR the fallback must not take a
+        resource bomb the resource rule would refuse."""
+        from features import floors
+        ok = floors.exp_floor_early_ok
+        with mock.patch.object(floors, "_last_early", {"plenty": 2500, "transmuter": 300}), \
+                mock.patch.object(floors, "_applied", None), \
+                mock.patch.object(floors, "delve_on", lambda: False), \
+                mock.patch.object(floors.s, "BOMB_EXCESS", 2000), \
+                mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+            self.assertTrue(ok(None, True, None, ""))                        # no threshold
+            self.assertTrue(ok(None, True, floors.EXCESS, ""))               # 2500 >= 2000
+            self.assertFalse(ok(None, True, 3000, ""))                       # below resource_min
+            self.assertFalse(ok(None, True, None, "target Jungle"))          # armed target saves
+            self.assertFalse(ok(None, True, 1700, "target Jungle"))
+            self.assertFalse(ok(46, True, None, ""))                         # parked
+            self.assertFalse(ok(None, False, None, ""))                      # resource bombs off
+            self.assertEqual(bp.exp_floor_block("exp", 2, 60, vein=False,
+                                                early_ok=ok(None, True, 3000, ""))[0], "off")
+
 class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""

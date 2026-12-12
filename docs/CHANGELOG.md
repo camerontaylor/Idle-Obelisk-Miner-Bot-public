@@ -34,6 +34,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Exp floor limit: the resource fallback obeys saving and the charge threshold
+
+- Problem (CodeRabbit on PR #13, confirmed on saturn-autoplay): below `EXP_MIN_FLOOR`, `bomb_policy.exp_floor_block` fell back to the resource bomb whenever resource bombs were on, ignoring a target's saving and `resource_min`, so it could fire charges the resource rule would refuse.
+- Change: `floors.exp_floor_early_ok` (the resource rule `_resource_rest` says "early") feeds `early_ok`; otherwise the fallback is "off".
+- Verified: `tests/test_veinmorph.py` (ExpMinFloorTest, 66 OK). Live settings (EXP_MIN_FLOOR 1000, Jungle target off) rarely reach the saving case; not yet seen live.
+
 ### Saved settings: one bad key drops only itself
 
 - Coordinator 2026-12-12 (found by the transmute-hold session): `config/user_overrides.load_user_settings` returned {} when `normalize_user_settings` raised on any one key, so the bot started silently on defaults (`config/settings.py` swallows errors around it). That happens after a rollback past a commit that added a key (e.g. floors.DEEP_RESOURCE_BOMBS, 5bd9c50) or with a value outside a tightened range.

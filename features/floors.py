@@ -1317,6 +1317,15 @@ def star_park_bomb(want, parked, farming):
     return "off" if want == "exp" else want
 
 
+def exp_floor_early_ok(parked, resource_bombs, resource_min, saving):
+    """May the EXP_MIN_FLOOR block fall back to a resource bomb? Only where
+    the resource rule itself would fire one (_resource_rest == "early"): not
+    while a target saves, not below resource_min, not while parked
+    (CodeRabbit on PR #13, 2026-12-12: the block ignored saving and the
+    charge threshold)."""
+    return _resource_rest(parked, resource_bombs, resource_min, saving) == "early"
+
+
 def early_swap(want, parked, saving, farming, resource_bombs, resource_min):
     """Owner 2026-12-09 20:15: "Plenty was at 2.3k. So it could switch
     directly to plenty instead of off." The off rule counts the resource bomb
@@ -1617,7 +1626,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
     # can pick it; the prestige's forced bomb below stays exempt.
     want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
-                                      vein=bool(vein), early_ok=bool(resource_bombs),
+                                      vein=bool(vein),
+                                      early_ok=exp_floor_early_ok(parked, resource_bombs, resource_min, saving),
                                       resource=bp.resource_fallback(getattr(s, "DEEP_RESOURCE_BOMBS", "")))
     if reason:
         last_trace["exp_floor"] = reason
