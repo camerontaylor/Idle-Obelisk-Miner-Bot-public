@@ -6,7 +6,8 @@ from unittest import mock
 import numpy as np
 
 import config.app_state as state
-from features import arbiter, catcher, drone_pause, floors, workflows
+from features import arbiter, beliefs, catcher, drone_pause, floors, workflows
+from features.beliefs import Belief
 from features.policy import activities
 from tests.test_policy_activities import belief, deep, make
 
@@ -225,7 +226,9 @@ class _ColdStartBase:
                                "_max_floor", "_parked_floor", "_parked_final",
                                "_tele_misses", "_sign_prefer")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
-                             ("star_floor_active", "policy_claims")}
+                             ("star_floor_active", "policy_claims", "current_floor",
+                              "current_floor_stale", "current_floor_ts",
+                              "current_floor_source")}
         self._cold()
 
     def tearDown(self):
@@ -249,6 +252,10 @@ class _ColdStartBase:
         floors._sign_prefer = None
         state.star_floor_active = False
         state.policy_claims = {}
+        state.current_floor = 48
+        state.current_floor_stale = False
+        state.current_floor_ts = time.time()
+        state.current_floor_source = "test"
 
     @staticmethod
     def _strategy():
@@ -263,13 +270,14 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
     `manage_star_floor` on a restart."""
 
     def test_the_first_pass_reads_the_signs_and_claims_star_follow(self):
-        pre, post = self._beliefs(()), self._beliefs((46, 55))
+        strategy = self._strategy()
         seen = []
         taps = []
         with mock.patch.object(workflows, "_game_io",
                                return_value=(_mine_frame, lambda *xy: taps.append(xy),
                                              lambda _seconds: None)), \
-                mock.patch("features.beliefs.snapshot", side_effect=[pre, post, post]), \
+                mock.patch.object(beliefs, "strategy_belief",
+                                  return_value=Belief(strategy.as_dict(), "test", 0.0, True)), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
