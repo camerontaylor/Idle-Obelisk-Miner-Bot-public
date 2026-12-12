@@ -124,6 +124,8 @@ READY_MIN_S = 5.0                  # pressing_recently: at least this window (wo
 _thread = None
 _stop_evt = threading.Event()
 _wait_wake = threading.Event()     # set by stop_pressing(): ends a phase wait at once
+_resume_wake = threading.Event()   # set by wake_resume() (lock released): ends the worker's wait
+REPAUSE_RETRY_S = 2.0              # a failed re-pause (lock busy, toggle not confirmed) retries after
 _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 _ready_seq = 0                     # counts those marks (step() tells a ready step by it)
@@ -134,6 +136,8 @@ class _Host:
         self.reason = None        # last blocked reason (logged on change)
         self.wait_log_ts = 0.0    # last "waiting" line (at most one a minute)
         self.phase = "idle"
+        self.repause_ts = 0.0     # last re-pause attempt (the resume transition)
+        self.repauses = 0         # re-pauses done by the worker (since the last summary)
         self.setup_ts = 0.0
         self.holds = 0            # since the last summary
         self.held_s = 0.0
@@ -827,6 +831,13 @@ def _step(host, io, log, now):
                 host.setups += 1
             return 0.3
         why, drones = _drone_gate(floor)
+        if why and drones == "paused" and not floors.drones_paused():
+            # The resume transition (owner 2026-12-13: "It is a distinct
+            # transitionary mechanism"): the interrupting activity is done and
+            # the leave-mine rule left the drones on, so the worker pauses
+            # them again itself, on this frame, and presses at once.
+            if _repause(host, io, img, log, now):
+                return 0.0
         if why:
             _note(host, why, log)
             _set_status(host, "waiting", tag)
@@ -901,6 +912,43 @@ def _long_hold_stop():
     if not hand or (hand.get("bomb"), hand.get("style")) != LONG_HAND:
         return True
     return _slot_bomb() != "plenty"
+
+
+def wake_resume():
+    """The action lock was released (floors._release_hook) on an inverted
+    floor with the drones waiting to be paused again: end the worker's wait so
+    its next step runs the resume transition at once."""
+    _resume_wake.set()
+
+
+def _repause(host, io, img, log, now):
+    """The resume transition: pause the right drone toggle again under the
+    action lock (taken without waiting, own take: no acquire hook) on the
+    step's fresh frame, verified (drone_pause.fix_toggle re-reads it), and
+    note the paused look for the drone gate. True when the drones are paused
+    now. Rate-limited to REPAUSE_RETRY_S between attempts."""
+    from features import drone_pause, floors
+    if now - host.repause_ts < REPAUSE_RETRY_S:
+        return False
+    host.repause_ts = now
+    if drone_pause.right_state(img) != "running":
+        return False
+    lock = state.ingame_action_lock
+    with state.action_lock_hook_suppressed():
+        if not lock.acquire(blocking=False):
+            return False
+    try:
+        screen = lambda: io["screen"]()[0]  # noqa: E731
+        ok = drone_pause.fix_toggle("right", screen, lambda x, y: io["tap"](x, y, "re-pause after an interruption"),
+                                    io["sleep"], img, log, want="paused")
+        floors._note_drones(screen())
+    finally:
+        lock.release()
+    if ok and floors.drones_paused():
+        host.repauses += 1
+        log("[TRANSMUTE_HOLD] inverted: drones paused again after the interruption (resume transition)")
+        return True
+    return False
 
 
 def _drone_gate(floor):
@@ -1346,7 +1394,8 @@ def _worker():
         except Exception as exc:
             bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
             wait = IDLE_S
-        _stop_evt.wait(wait)
+        _resume_wake.wait(wait)   # a lock release on an inverted floor ends it early
+        _resume_wake.clear()
 
 
 def start():

@@ -1312,7 +1312,11 @@ def _release_hook():
     released, the read floor's hold mode is inverted and the drones wait for
     that re-pause, a floor check (floor_manager, the hold's own drone decider)
     is queued at once. Other floors: nothing (normal play unchanged). Never
-    taps here: the hook runs in the releasing thread with the lock free."""
+    taps here: the hook runs in the releasing thread with the lock free.
+
+    Owner 2026-12-13: "It is a distinct transitionary mechanism": the hook
+    wakes the hold worker (transmute_hold.wake_resume), whose resume
+    transition pauses the drones itself on its next frame; no floor check."""
     global _repause_pending
     if not _repause_pending or _drones_paused:
         return
@@ -1324,11 +1328,8 @@ def _release_hook():
         if here is None or transmute_hold_mode(int(here)) != "inverted":
             return
         _repause_pending = False
-        from features import workflows
-        if workflows.queue_run("floor_manager", priority="urgent", expires_s=60,
-                               source="the inverted hold's drone re-pause"):
-            bot_log(f"[FLOORS] lock released on inverted floor {here}: floor check queued "
-                    "to pause the drones again", "TXT")
+        from features import transmute_hold
+        transmute_hold.wake_resume()
     except Exception as exc:
         bot_log(f"[FLOORS] re-pause hook failed: {type(exc).__name__}: {exc}", "FULL")
 

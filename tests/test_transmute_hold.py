@@ -1886,20 +1886,18 @@ class HoldFloorGateTest(unittest.TestCase):
 
 
 class ReleaseRepauseTest(unittest.TestCase):
-    """Coordinator 2026-12-13 (trial a2 lost about half its pressing time):
-    on an inverted floor, releasing the action lock while the leave-mine
-    resume left the drones on queues the floor check at once."""
+    """Coordinator / owner 2026-12-13 (trial a2 lost about half its pressing
+    time; owner: "It is a distinct transitionary mechanism"): on an inverted
+    floor, releasing the action lock while the leave-mine resume left the
+    drones on wakes the hold worker, whose resume transition pauses them."""
 
     def setUp(self):
-        from features import floors
+        from features import floors, detect_floor
         self.floors = floors
         for name in ("_drones_paused", "_repause_pending"):
             self.addCleanup(setattr, floors, name, getattr(floors, name))
-        self.queued = []
-        from features import workflows, detect_floor
-        p = mock.patch.object(workflows, "queue_run",
-                              side_effect=lambda slug, **kw: self.queued.append((slug, kw)) or True)
-        p.start(); self.addCleanup(p.stop)
+        th._resume_wake.clear()
+        self.addCleanup(th._resume_wake.clear)
         p = mock.patch.object(detect_floor, "known_floor", return_value=2)
         p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(state, "automation_paused", False, create=True)
@@ -1912,29 +1910,59 @@ class ReleaseRepauseTest(unittest.TestCase):
             lock.acquire()
             lock.release()
 
-    def test_inverted_floor_queues_the_floor_check_once(self):
+    def test_inverted_floor_wakes_the_worker_once(self):
         self.floors._drones_paused, self.floors._repause_pending = False, True
         self.release_with("inverted")
-        self.assertEqual([q[0] for q in self.queued], ["floor_manager"])
-        self.assertEqual(self.queued[0][1]["priority"], "urgent")
-        self.release_with("inverted")                      # no second queue
-        self.assertEqual(len(self.queued), 1)
+        self.assertTrue(th._resume_wake.is_set())
+        self.assertFalse(self.floors._repause_pending)
 
-    def test_other_floors_and_nothing_pending_do_nothing(self):
+    def test_other_floors_nothing_pending_or_owner_pause_do_nothing(self):
         self.floors._drones_paused, self.floors._repause_pending = False, True
         for mode in ("off", "long"):
             self.release_with(mode)
-        self.assertEqual(self.queued, [])
+        with mock.patch.object(state, "automation_paused", True, create=True):
+            self.release_with("inverted")
+        self.assertFalse(th._resume_wake.is_set())
         self.assertTrue(self.floors._repause_pending)
         self.floors._repause_pending = False
         self.release_with("inverted")
-        self.assertEqual(self.queued, [])
+        self.assertFalse(th._resume_wake.is_set())
 
-    def test_owner_pause_does_nothing(self):
-        self.floors._drones_paused, self.floors._repause_pending = False, True
-        with mock.patch.object(state, "automation_paused", True, create=True):
-            self.release_with("inverted")
-        self.assertEqual(self.queued, [])
+    def _io(self, taps):
+        return {"screen": lambda: ("frame", 0.0), "tap": lambda x, y, name: taps.append((x, y)),
+                "sleep": lambda s: None}
+
+    def test_the_resume_transition_pauses_the_drones_itself(self):
+        from features import drone_pause
+        host, taps, logs = th._Host(), [], []
+        self.floors._drones_paused = False
+
+        def fix(name, screen, tap, sleep, img, log, want=None):
+            tap(681, 1073)
+            return True
+        with mock.patch.object(state, "ingame_action_lock", state.ActionLock()), \
+                mock.patch.object(drone_pause, "right_state", return_value="running"), \
+                mock.patch.object(drone_pause, "fix_toggle", side_effect=fix), \
+                mock.patch.object(self.floors, "_note_drones",
+                                  side_effect=lambda img: setattr(self.floors, "_drones_paused", True)):
+            self.assertTrue(th._repause(host, self._io(taps), "frame", logs.append, now=100.0))
+            self.assertFalse(state.ingame_action_lock.locked())
+        self.assertEqual(taps, [(681, 1073)])
+        self.assertEqual(host.repauses, 1)
+        self.assertIn("resume transition", logs[-1])
+
+    def test_busy_lock_or_retry_window_does_not_tap(self):
+        from features import drone_pause
+        host, taps = th._Host(), []
+        busy = state.ActionLock()
+        busy.acquire()
+        with mock.patch.object(state, "ingame_action_lock", busy), \
+                mock.patch.object(drone_pause, "right_state", return_value="running"), \
+                mock.patch.object(drone_pause, "fix_toggle") as fix:
+            self.assertFalse(th._repause(host, self._io(taps), "frame", lambda m: None, now=100.0))
+            busy.release()
+            self.assertFalse(th._repause(host, self._io(taps), "frame", lambda m: None, now=101.0))
+            fix.assert_not_called()
 
 
 class ActionLockHookTest(unittest.TestCase):
