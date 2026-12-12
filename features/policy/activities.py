@@ -390,9 +390,15 @@ def _active_contract_hold(beliefs, p):
 
 
 def _higher_claim_waiting(beliefs, p):
-    """A star park, target farm or Veinmorpher spend wants the floor now."""
-    return any(activity(beliefs, p) is not None
-               for activity in (star_park, target_farm, vein_spend))
+    """The live `floors.floor_waiter()` waiters, in the same order: an armed
+    target (also while it climbs), the star buff, the Veinmorpher in excess.
+    This is deliberately not "a claim exists": the live gate blocks the next
+    jump before the waiting activity can claim a floor."""
+    if _v(beliefs, "target_hold", "") or _v(beliefs, "target_armed", ""):
+        return True
+    if _v(beliefs, "star_buff", False):
+        return True
+    return p.vein_excess is True
 
 
 def delve(beliefs, p):
