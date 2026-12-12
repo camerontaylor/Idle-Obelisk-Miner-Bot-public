@@ -12,6 +12,13 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Dashboard: "Star sign" on the Home card's Run settings
+
+- Owner asked where the tracked-star setting is: `STAR_SIGN` was only in the full Settings form
+  (Floors). It is now a QUICK key beside "Star zone" (live, applies at once).
+- Checks: test_settings_patch_api, test_registry, test_econ; node test_dashboard_editors /
+  test_dashboard_shell.
+
 ### Phase 5 (5a): prestige table in shadow, buying table live
 
 - Problem: the prestige check and the five `craft_and_buy` buy conditions were
