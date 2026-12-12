@@ -81,6 +81,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   and right-toggle comparison, prestige-run rows). `features/targets.py`
   findings F9/F10 are base code from the merged `saturn-autoplay` commits and
   are routed to the automator, not changed here.
+- Delta review of `59063d0` (PASS, one minor): the suit row's `facts.live`
+  passed neither `away` nor `hold_mode`, so the suit facts always read
+  False/"off"; both call sites now pass them (commit `d3c5c84`), with
+  `test_transmute_hold.ManageAutofireCallSiteTest.test_every_facts_call_carries_the_leave_and_hold_inputs`.
+  Full suite 1564 tests OK, node 74/74.
 
 ### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wired in merge `8fd4f9c`)
 

@@ -1662,6 +1662,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
       fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
       a slow host made the tap land ~88 px lower than the aim.
+    - Both `facts.live` call sites in `floors.manage_autofire` (the main
+      table and the suit row) must pass `away` and `hold_mode`; a new input
+      added to one call site silently reads its default in the other.
     - `floors._UNSET` must stay copy-safe (`_Unset.__copy__` returns self):
       `test_transmute_hold.ManageAutofireCallSiteTest` restores `floors`'s
       globals with `copy.copy`, which would otherwise create a second
