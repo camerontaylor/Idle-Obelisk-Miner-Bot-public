@@ -37,9 +37,11 @@ DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
    1 leaving mine  - running: a workflow is about to leave the mine screen
                      (menus, shop, bag, contracts); a Transmuter firing there
                      only wastes charges (owner 2026-12-12)
-   2 (reserved)    - the inverted hold's exception (Plenty by hand clears
-                     while the hold runs, drones stay paused; design only,
-                     docs/INVERTED_HOLD.md) goes above row 3
+   2 inverted hold - paused: the planned inverted hold (hand Plenty clears
+                     while the hold runs, so the drones stay paused; design
+                     only, docs/INVERTED_HOLD.md section 6, not built). The
+                     input is `f.hold_mode`; today it is only "off" or the
+                     configured hold kind, so this row never fires
    3 Transmuter    - running: the Transmuter is the auto-fire bomb and does
                      no damage (a game setting), so paused drones would clear
                      nothing (owner 2026-12-12)
@@ -98,9 +100,12 @@ def right_toggle(f):
         return None, "guard 6 (paused): right toggle left as is"
     if f.away:
         return "running", "leaving the mine: right toggle runs"
-    # The inverted hold's exception (drones stay paused while hand-fired
-    # Plenty clears) belongs here, above the Transmuter row; it is design
-    # only (docs/INVERTED_HOLD.md) and not built.
+    # The inverted hold (docs/INVERTED_HOLD.md section 6) is not built: today
+    # `hold_mode` is only "off" or the configured kind, so this row is inert.
+    # When it is built, hand-fired Plenty clears while the hold runs, so the
+    # drones stay paused.
+    if f.hold_mode == "inverted":
+        return "paused", "inverted hold: hand-fired Plenty clears, drones stay paused"
     if f.applied == "transmuter":
         return "running", "Transmuter on auto: right toggle runs (it does no damage)"
     try:

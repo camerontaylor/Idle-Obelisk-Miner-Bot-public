@@ -1164,7 +1164,11 @@ into pure tables. Their answers actuate today; the old code path stays in
   `grainbow_pause_mode`, else off; a guessed floor leaves it), the right
   toggle rows: "leaving the mine" first (a workflow is about to leave the
   mine screen -> running; owner 2026-12-12, the Transmuter only wastes
-  charges away from the mine), then `drones.pause_below_floor` (paused on an
+  charges away from the mine), then the inverted-hold row (paused, because
+  hand-fired Plenty clears; `facts.hold_mode` is "off" or the configured kind
+  today, so it is inert) and the Transmuter-on-auto row (running: it does no
+  damage, so paused drones would clear nothing), then
+  `drones.pause_below_floor` (paused on an
   exact floor below it while Grainbow is off, running from it or with
   Grainbow on, left alone on a guessed floor; 0 keeps the old always-running
   rule). The away input comes from `core.tapper`'s leave hook through

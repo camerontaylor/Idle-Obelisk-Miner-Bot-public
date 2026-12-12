@@ -34,6 +34,9 @@ The facts:
   contracts); the drone right-toggle row runs the drones then (owner
   2026-12-12). The leave hook (features/floors.resume_drones_for_leaving)
   supplies it; the floor check passes False.
+- `hold_mode`: the transmute hold in force on the read floor ("off", or the
+  configured kind such as "long"); the drone right toggle's inverted-hold row
+  reads it. `features/floors.transmute_hold_mode(floor)` supplies it.
 
 `activity` derives the design's nine activities from today's flags: the
 prestige workflow's forced bomb, an armed target, Grainbow hunting, a star
@@ -169,6 +172,7 @@ class Facts:
     target_veins: bool = False
     target_ore: bool = False
     away: bool = False          # a workflow is about to leave the mine screen
+    hold_mode: str = "off"      # the transmute hold in force on this floor
 
     @property
     def prestige(self):
@@ -358,7 +362,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
 
 def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
-         golden_clear=False, plenty_firing=None, activity="climb", away=False):
+         golden_clear=False, plenty_firing=None, activity="climb", away=False, hold_mode="off"):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/floors.py and the Grainbow run). The
     auto-fire table keeps `build()`; this factory is for actuators that hold
@@ -376,7 +380,7 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
         target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
-        away=bool(away))
+        away=bool(away), hold_mode=str(hold_mode or "off"))
 
 
 def bomb_entries(value):

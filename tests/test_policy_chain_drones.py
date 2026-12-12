@@ -16,7 +16,8 @@ from features.policy import chain, drones, facts, mine_holds
 
 
 def live(floor=30, exact=True, applied=None, hunting=False, crit=None, paused=False,
-         golden_clear=False, plenty_firing=None, strategy=None, cfg=None, away=False):
+         golden_clear=False, plenty_firing=None, strategy=None, cfg=None, away=False,
+         hold_mode="off"):
     config = {"grainbow_pause_mode": "grainbow", "farm_pulse": False,
               "destruct_floor": 60, "grainbow_max_floor": 30,
               "mine_holds": True, "mine_holds_min_floor": 0}
@@ -24,7 +25,7 @@ def live(floor=30, exact=True, applied=None, hunting=False, crit=None, paused=Fa
     return facts.live(floor=floor, exact=exact, applied=applied, hunting=hunting,
                       crit=crit, paused=paused, golden_clear=golden_clear,
                       plenty_firing=plenty_firing, strategy=strategy or {},
-                      cfg=config, away=away)
+                      cfg=config, away=away, hold_mode=hold_mode)
 
 
 def strategy(**sections):
@@ -155,6 +156,19 @@ class RightToggleTest(unittest.TestCase):
         # Another bomb below the pause floor still pauses the drones.
         self.assertEqual(drones.right_toggle(live(floor=20, applied="plenty",
                                                   strategy=self.rows()))[0], "paused")
+
+    def test_the_inverted_hold_would_keep_the_drones_paused(self):
+        """The planned inverted hold (docs/INVERTED_HOLD.md section 6, not
+        built) has hand-fired Plenty clearing, so its row pauses the drones
+        above the Transmuter row. With today's "off" or "long" it never
+        fires."""
+        rows = self.rows()
+        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="inverted",
+                                                  strategy=rows))[0], "paused")
+        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="off",
+                                                  strategy=rows))[0], "running")
+        self.assertEqual(drones.right_toggle(live(floor=2, applied="transmuter", hold_mode="long",
+                                                  strategy=rows))[0], "running")
 
     def test_a_bad_row_reads_as_off(self):
         rows = strategy(drones={"pause_below_floor": "deep"})

@@ -104,6 +104,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Still unverified: live behavior needs the coordinator's run; the automator's
   own `_drones_paused` memory and re-pause on return are unchanged.
 
+### Drone right toggle: the Transmuter on auto keeps the drones running (merge `ef40fc7`)
+
+- Owner 2026-12-12 (live rule in `saturn-autoplay` `da87107`): the Transmuter
+  does no damage (a game setting), so with it in the auto-fire slot and the
+  drones paused nothing would clear. The table's right-toggle row order gains
+  "Transmuter on auto -> running", above the setting, Grainbow, guessed-floor
+  and pause-floor rows; directly above it is the planned inverted hold's row
+  ("inverted" hold mode -> paused, because hand-fired Plenty clears while the
+  hold runs; design only, `docs/INVERTED_HOLD.md` section 6). Its input is
+  `facts.hold_mode`, fed by `floors.transmute_hold_mode(floor)`; today that is
+  only "off" or the configured kind, so the row never fires.
+  `floors.drones_wanted(floor, exact, applied)` mirrors the rule for the
+  reverse shadow and `manage_autofire` passes `_applied`.
+- Verified: `RightToggleTest.test_the_transmuter_on_auto_runs_above_the_pause`
+  (below the pause floor and on a guessed floor; another bomb still pauses)
+  and `test_the_inverted_hold_would_keep_the_drones_paused` (floor 2 with the
+  Transmuter: "inverted" -> paused, "off"/"long" -> running), plus the merged
+  automator tests; full-suite result in the PR.
+- Still unverified: live behavior; the inverted-hold exception remains design
+  only.
+
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
 - Owner ~11:25: "The drone pausing on lower floors probably can't happen when

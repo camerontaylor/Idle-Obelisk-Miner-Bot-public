@@ -1662,6 +1662,10 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
       fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
       a slow host made the tap land ~88 px lower than the aim.
+    - `floors._UNSET` must stay copy-safe (`_Unset.__copy__` returns self):
+      `test_transmute_hold.ManageAutofireCallSiteTest` restores `floors`'s
+      globals with `copy.copy`, which would otherwise create a second
+      sentinel, make `want is _UNSET` false and tap the pause-mode button.
   - Owner 2026-12-12: the drones run whenever a workflow is about to leave
     the mine screen; `drones.right_toggle` has that as its top row and
     `facts.live(away=...)` is the input. The mechanism is the automator's
@@ -1671,6 +1675,15 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     still gates it (only drones the bot paused) and it never acts during the
     owner's pause. `floors.manage_autofire` passes `away=False`; its
     `_note_drones(fresh)` updates `_drones_paused` after every check.
+  - Owner 2026-12-12: the Transmuter does no damage, so the right toggle runs
+    whenever `f.applied == "transmuter"`, even below the pause floor and on a
+    guessed floor. The table row sits below the away row and directly below
+    the inverted-hold row; `f.hold_mode` is the input
+    (`floors.transmute_hold_mode(floor)`, today "off" or the configured hold
+    kind), so the inverted row is inert until the hold is built
+    (`docs/INVERTED_HOLD.md` section 6); do not build it without the owner.
+    `floors.drones_wanted` takes `applied` for the reverse shadow, and
+    `manage_autofire` passes `_applied` to it.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
   actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,

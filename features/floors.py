@@ -974,7 +974,20 @@ def star_exp(floor=None, exp_count=None):
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
 
 
-_UNSET = object()
+class _Unset:
+    """The "no table answer" sentinel. Copy-safe: a test harness that copies
+    module globals (tests/test_transmute_hold.py restores floors' state with
+    copy.copy) must not create a second sentinel, or `want is _UNSET` would
+    stop matching the function default."""
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+_UNSET = _Unset()
 
 
 def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=None):
@@ -1257,6 +1270,17 @@ def transmute_hold_here(exact):
     return exact is not None and int(exact) >= lowest
 
 
+def transmute_hold_mode(exact):
+    """The hold mode in force on the read floor (`exact` is the floor or None):
+    "off" when the hold is off or the floor is below TRANSMUTE_HOLD_MIN_FLOOR,
+    otherwise the configured kind ("long", "pulse" or "alternate"). The
+    planned inverted hold (docs/INVERTED_HOLD.md section 6) is not built, so
+    "inverted" never comes out of here yet."""
+    if not transmute_hold_here(exact):
+        return "off"
+    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower()
+
+
 def transmute_hold_force():
     """Settings TRANSMUTE_HOLD_FORCE "hold_floor" (owner 2026-12-11 trial):
     Plenty + the transmute hold over any pick on DEEP_HOLD_FLOOR."""
@@ -1511,7 +1535,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
-                                     target_floor=getattr(state, "target_floor", None))
+                                     target_floor=getattr(state, "target_floor", None),
+                                     hold_mode=transmute_hold_mode(exact))
             chain_want, chain_why = chain_policy.decide(table_facts)
             pause_want, pause_why = drone_policy.pause_mode(table_facts)
             fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
