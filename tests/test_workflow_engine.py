@@ -40,7 +40,7 @@ class _Engine(unittest.TestCase):
         self.w.state.target_floor = None
 
     def floors_stub(self, delve=True):
-        stub = types.SimpleNamespace(delve_on=Mock(return_value=delve))
+        stub = types.SimpleNamespace(delve_on=Mock(return_value=delve), floor_waiter=Mock(return_value=""))
         return stub, (patch.dict(sys.modules, {"features.floors": stub}),
                       patch.object(features, "floors", stub, create=True))
 
