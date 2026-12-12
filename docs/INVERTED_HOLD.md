@@ -99,7 +99,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1250 | time between hand presses = the clear pace (the sweep variable) |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 750 | time between hand presses = the clear pace (measured 2026-12-12, section 10) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -196,6 +196,12 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   the floor (`transmute_hold_here`), and the Transmuter rule is skipped
   while the band is `inverted`. Test: floor 2, applied transmuter, band
   inverted -> "paused"; band off -> "running";
+- **Chain bomb paused** on inverted floors (fast tests 2026-12-12): the Chain
+  bomb runs below `CHAIN_RUN_FLOOR` and clears rock sets on its own, so the
+  hand Plenty is no longer the only clear. The phase 4c Chain table needs an
+  inverted-floor exception like the drones (Chain paused while the floor's
+  band is `inverted`). Its toggle (525,1332) shows only with the Chain bomb
+  selected, so the worker checks it at setup, not per press;
 - re-pause on the mine edge: **planned (automator)**, before the trial.
   Today the re-pause waits for the floor_manager auto-fire step (~30 s in
   practice plus queue delays), so after every menu visit the drones clear
@@ -277,8 +283,8 @@ The legacy gate (`floors.transmute_force_here`) and the 3c table rule
 (46f93fe, the force survives a Deep Delve contract claim) agree.
 Veinmorpher runs are out (question A: no, for now).
 
-The sweep starts at the auto tick (1250 ms) and goes slower: a press faster
-than the Transmuter tick would clear rock sets before they are marked.
+The measured auto period is 0.71 s and the field cycle ~0.75 s (section 10),
+so the sweep is centred there, not on the wiki's 1.25 s.
 Floor 65 has drones running, so its clears do not come from the hand Plenty
 alone; it is a comparison point only.
 
@@ -305,3 +311,38 @@ A. No Veinmorpher hand fire for now; revisit after testing if the mechanism
    is seamless (section 5).
 B. Floor 2 first, then a short comparison on 65.
 Game questions 1-6: section 3.
+
+## 10. Fast test results (2026-12-12, owner-authorised)
+
+Floor 2, Transmuter on auto (no-damage option on), hand Plenty in slow mode,
+drones, Chain bomb and floor Auto off, only the 2x game-speed item active.
+Driver: `~/scratch/th-trial/fast/fast_test.py` (scratch, not committed);
+recorder: `tools/tick_recorder.py`. Gates: an exact floor-panel reading at
+setup and after every interval; on every press frame floor Auto off, no
+floor-change banner, Plenty selected, slow mode; the bot's pause on.
+
+- **Auto period 0.71 s** from Transmuter charge counts with the recharge
+  (0.26/s) measured with auto-fire off: 0.70 / 0.74 / 0.714 s (40 / 30 /
+  90 s windows). The wiki's 1.25 s at 2x would be 0.625 s; the game gives
+  about 1.75x.
+- **Nothing else clears**: 0 ore ticks in 90 s without presses (once the
+  Chain bomb was paused). Each hand Plenty clears one rock set.
+- **Field cycle ~0.75 s**: 700 ms presses gave 0.99 clears per press and
+  1.34 clears/s; 400 ms gave the same 1.34 clears/s with 42 % of the presses
+  on an empty field.
+- **An empty-field press apparently spends no Plenty**: at 400 ms Plenty
+  fell 31 in 44.9 s; with the below-cap recharge from the first session
+  (+0.70/s) that is ~62 spent for 60 clears and 103 presses.
+- **Not measured**: per-set Transmuter misses. Bar stocks on floor 2 are
+  ~1e10 at 3 significant digits, and bar-row presence (65-72 %) does not
+  separate the intervals. The 500-1000 ms tick counts are not usable: the
+  ore stockpile grew to ~3.8e7 during the session, which hides one clear's
+  ore; a rerun needs Craft All before every interval.
+- The look-based floor check (`detect_floor.judge`) misreads floor 2 during
+  fast clears and while marked rocks wait; it is logged only, not a gate.
+
+Recommended interval: **750 ms**, one press per field cycle, matching the
+0.71 s Transmuter period. Faster gives no more clears; slower loses clears
+linearly. Whether each set gets its Transmuter mark before the press is the
+open question for the on-rock mark detector (read only, to be built).
+
