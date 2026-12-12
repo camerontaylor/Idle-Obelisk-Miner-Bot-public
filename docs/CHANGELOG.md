@@ -20,7 +20,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   `target_farm` while `target_farm` stays above `rainbow`. The docstring and
   `ACTIVITY_ORDER` test follow; `test_target_farm_outranks_rainbow` pins the
   second half.
-- **Muse B2.** The branch is rebased on saturn's `5772cee` (contracts-mode
+- **Muse B2.** The branch merges saturn's `5772cee` (contracts-mode
   Veinmorpher latch); the changelog conflict is resolved.
 - **Muse M1, `CLAIM_LEGACY_OWNER`.** The map now names only what
   `arbiter.legacy_owner()` can return: `prestige: None`, `hold: "floor_auto"`,
