@@ -88,181 +88,59 @@ Local, unversioned changes (`config/user_workflows.json`,
   `core/tapper._before_tap` logging are saturn's (`1a492fc`, `d266701`);
   no branch edit. Listed for the automator.
 
-### Phase 4a review follow-up 1 (Muse and CodeRabbit)
+### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
 
-- **Muse B1, activity order.** `ACTIVITIES` is now `prestige`, `star_park`,
-  `target_farm`, `rainbow`, `vein_spend`, `star_follow`, `delve`, `hold`,
-  `climb`: the owner's 2026-12-12 star-buff change moved `star_park` above
-  `target_farm` while `target_farm` stays above `rainbow`. The docstring and
-  `ACTIVITY_ORDER` test follow; `test_target_farm_outranks_rainbow` pins the
-  second half.
-- **Muse B2.** The branch merges saturn's `5772cee` (contracts-mode
-  Veinmorpher latch); the changelog conflict is resolved.
-- **Muse M1, `CLAIM_LEGACY_OWNER`.** The map now names only what
-  `arbiter.legacy_owner()` can return: `prestige: None`, `hold: "floor_auto"`,
-  every other activity its own name. The replay skips a claim whose mapped
-  owner is None instead of inventing one.
-- **Muse m1/m2.** A comment states the `policy_claims` invariant (shadow state,
-  no live reader), and the claim memory is journaled only when it changes
-  (`Decision.claim_memory`, `arbiter._last_claim_memory`); the replay carries
-  the last recorded memory forward (`replay_one(record, memory=None)`).
-- **CodeRabbit F1.** `strategy.ensure_store` checks a copy for the floor-mode
-  activity upgrade, then applies it to the fresh section inside `_commit`, so a
-  concurrent change is not overwritten. Test: `test_strategy_store`.
-- **CodeRabbit F2.** `arbiter._finish` journals the memory the decision used
-  (`Decision.claim_memory`), not `claims_policy.memory()` after the tick.
-  Test: `test_policy_journal`.
-- **CodeRabbit F3.** The replay counts `claim_errors` and continues past a
-  failed evaluation; the claim key handles a nullable claim. Test:
-  `test_strategy_replay`.
-- **CodeRabbit F4.** `_with_bomb_data` fills only absent bomb keys; a recorded
-  empty `park` stays meaningful. Test: `test_strategy_replay`.
-- **CodeRabbit F5.** `autofire._vein_eligible` honours the retained
-  `vein_excess` latch at `AVAILABLE` (and at a count below the excess
-  threshold) with the floor checks kept, so the vein bomb row and the
-  `vein_spend` claim agree. Test: `test_policy_autofire`.
-- **CodeRabbit F6/F7 (base code).** `features/targets.py` challenge charge
-  eligibility and the yield-first dispatch were fixed upstream in saturn
-  `8779d1b` (its CR F9/F10); no branch edit. Listed for the automator.
-- **CodeRabbit F8.** An activity override that equals the preset but differs
-  from the saved `floor_mode` fallback stays explicit (`_activity_differs_from_mode`).
-  Test: `test_strategy_store`.
-- **Replay difference review.** [ARCH_PHASE4A_DIFFERENCES.md](ARCH_PHASE4A_DIFFERENCES.md)
-  replays both 2026-12-12 journals: 1190 compared, 790 agree (66.4%), 400
-  differences in four groups, all classified A (expected journal shape or the
-  4b cutover) except four `target_farm` vs `contract` checks (C, owner
-  sign-off). The replay now fills floor activities from `floor_mode` for
-  pre-4a journals, which removed the 724/808 false `climb` differences. Claims
-  never exercised in the journals are listed as INCOMPLETE.
+- Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
+- Read in game at 14:03 (own pause; each tap only after a fresh screenshot showed the expected screen). Construct Research row 2 is "Jungle Vein Spawn Rate 2x": gems 4496/800 (met), Rafflenium 1.49e9/2.90e9 (orange flask), Carnivorian 15.3e6/2.90e9 (pink-green). No vein cost. Row 1 is now "Unlock Volcano Zone Veins" (Jungle veins 38/585e3, two bars 8.55e9).
+- New step after the Jungle unlock: costs `-,Rafflenium,Carnivorian`, label template `research_jungle_spawn_rate_tpl.png` (cut from that frame). The bars farm on floor 65 (Rafflenium/Carnivorian). The 800 gems are a Construct spend.
+- Test: test_targets `test_jungle_spawn_rate_row` (met [gems yes, bars no], not lit, Buy y 850; no match on the Jungle unlock or the old research frames). `load_workflow_definitions` OK.
 
-### The Veinmorpher pre-empts contracts in every preset (owner 2026-12-12)
+### Contract holds: no next contract jump while a target, star park or Veinmorpher spend waits
 
-- Owner: "a Veinmorpher in excess pre-empts contracts (delve) from taking the
-  floor hold in the first place - `vein_spend` before `delve` whenever the
-  Veinmorpher is in excess (latched, until below the hysteresis floor), in
-  every preset that has both activities, not only in `delve_stars`."
-- The phase 4a claim table already orders `vein_spend` before `delve`, but it
-  was only tested in `delve_stars`. `activities.delve()` now documents and
-  tests the rule for `contracts` and `veinmorph` too: it refuses on the
-  excess latch even when no spend floor is known, so no contract hold starts.
-  `facts._claims` now prefers the live latch (`cfg["vein_excess"]` from
-  `floors.vein_excess_peek()`) over its stock-level approximation, so the
-  shadow activity list also holds below the excess count. New tests: every
-  preset with both activities, the latch below the excess count
-  (`vein_excess=True` while the count is 1000), and no known spend floor.
-- Live fix (automator `5772cee`, merged here): `floors.active_priority` now
-  checks the shared excess latch in `contracts` mode too, so the live path
-  and the claim table agree. Before that commit `contracts` returned
-  `"contracts"` first and could start a contract hold while the Veinmorpher
-  was in excess; that was the only live difference, and it is gone.
-- No behaviour change (shadow only). Tests: `test_policy_activities` 31, `test_policy_facts` 22 OK.
+- Owner 2026-12-12, via the coordinator: a 45 s contract hold is short, so it is not cut. Instead, no NEW contract jump (with its hold) is made while something else waits for the floor. Phase 4b of the redesign uses the same rule.
+- Before: `delve_active` blocked only once a target held its farm floor (`target_floor`) or a star park had already landed (`star_floor_active`). It still jumped while a target was armed but climbing or not yet moved, and while the star buff was on but not yet parked.
+- Now `floors.floor_waiter()` names who waits: an armed target (`targets._armed` or `state.target_hold`), the star buff, or the Veinmorpher in excess. `delve_active` is False while it is set, and the log line is written once per change. `floor_hold_until` is not touched, so a running hold finishes.
+- Live settings, same session: STAR_MAX_FLOOR 60 -> 66 (owner: yes). The owner set STAR_PREFER_ZONE valley+stone -> stone (file written 13:26:39).
+- Tests: test_veinmorph ContractHoldPrecedenceTest. The test_workflow_engine stub gets a `floor_waiter`; with no waiter, `delve_active` still equals all[delve_on, floor_free].
 
-### Phase 4b: the floor cutover
+### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
 
-- Plan phase 4b (owner decisions d and i, plus the differences agreed from
-  the phase 4a shadow). New `features/actuators/floor.py`: one reconciler for
-  the activity claim. `plan(claim)` is pure (`auto`, `hold`, `move`, `delve`);
-  `reconcile()` switches floor Auto, calls `targets.move_to()` for a move, or
-  queues `contracts_delve` for the Deep Delve jump, then publishes
-  `state.floor_claim`, `state.floor_claim_activity` and
-  `state.floor_claim_hold` (read by the floor Auto guard and the workflow
-  conditions). It runs inside the `floor_manager` workflow, under the action
-  lock; it never raises and never moves without the floor panel's own
-  current-floor check.
-- The `star_floor` step now only calls `arbiter.decide()` and the actuator;
-  its old `mode`/`prefer_floors`/`min_sign_floor` parameters no longer decide
-  anything (the claim, built from the strategy, does). `targets.tick` and
-  `targets.challenge_tick` no longer move the miner: they request the farm
-  floor (`state.target_floor`, with a provisional `target_farm` claim) and
-  the actuator moves it. `targets.note_farmed()` turns a reached floor into
-  the saved `_farm_floor` mark, so a failed move cannot look like success and
-  the "floors must be reached again" rule after a prestige is intact.
-- `contracts_buy` no longer taps the contract floor button (decision d): the
-  jump belongs to `contracts_delve` and the `delve` claim only.
-  `contracts_delve` keeps its jump. The `hold_floor_s` side effect in
-  `click_template` is gone; the contract hold is the `delve` claim's expiry,
-  set by the actuator. `targets.restore_after_restart()` publishes a restored
-  target hold as a claim, so the first floor Auto check after a restart still
-  holds floor 17 before the floor manager runs.
-- The legacy flags remain as views, not decision inputs:
-  `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
-  `floor_hold_until` and `target_floor` are synced from the applied claim in
-  `features/actuators/floor.py` (the auto-fire chain and the dashboard still
-  read them). `floor_auto._blocked()` reads `floor_claim_hold` only;
-  `floor_free` and `delve_active` stay registered for saved user workflows
-  but now read the claim (`delve_active` = the `delve` claim, Deep Delve live,
-  hold elapsed). Removing the leaf kinds would have invalidated saved
-  workflow JSON, so they are re-pointed rather than deleted (deviation from
-  the plan's wording, recorded here).
-- The arbiter keeps journaling the legacy floor owner (`legacy_owner` and the
-  floor-owner trace) next to the claim; 4b does not delete any legacy input
-  whose only coverage is a prestige run.
-- The branch merges `fork/saturn-autoplay` `8779d1b` ("Challenge targets:
-  yield decided first; active state separate from the floor hold"). A yielded
-  challenge now keeps its arm without a floor claim: `targets.tick` decides
-  `floors.target_yield()` first, `yield_floor()` clears `target_floor` (so
-  `target_farm` is absent and the star/Veinmorpher claim wins), and the
-  prestige hold is read from `targets.holding_prestige()` (armed and
-  unfinished), never from the claim. The actuator's provisional
-  `target_farm` claim is published only after `targets.tick` sets the wanted
-  floor; during a yield there is nothing to publish.
-- Tests: new `tests/test_floor_actuator.py` (plan mapping, dict claims, Auto on/off, move,
-  delve queue once per hold, pause, legacy views, guard); `test_targets`,
-  `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`
-  updated for requested floors and claim-backed conditions. The merged
-  challenge-yield tests now call `note_farmed(18)` before expecting the
-  yellow dot (only the actuator publishes the reached mark) and no longer
-  expect `tick` to move. Full Python suite 1567 tests OK; `node --test
-  tests/*.cjs` 74 pass. CI on the head is the authority.
-- Nothing is deployed. 4b is not deployable alone: the coordinator must first
-  review 4a's shadow journal (claim vs legacy owner) on saturn.
-- Missing data: no prestige run has happened (the owner's upgrade tasks come
-  first), so the shifted prestige claim, the climb-floor hold and the forced
-  Transmuter path in a real prestiging run are **INCOMPLETE**, not verified.
-  Live Deep Delve jumping and the `contracts_buy` change are simulated only;
-  the owner's live workflow file must be checked after deploy.
+- Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+- New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
+- `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- Fix (coordinator): 68ce27a passed `exact or floor`, but `floor` is already None on a guess, so a guessed floor never blocked. Now `exact or guess`; test_arbiter_cutover ExpMinFloorGuessTest (guess 30 replaced, 64 kept; fails on the old line).
+- `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
+- Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
 
-### Phase 4a: activity claims in shadow
+### Archaeology after Minos: upgrade order and live build (docs, tools)
 
-- Plan phase 4a (design section 6), built on the phase 3a branch. New pure
-  `features/policy/activities.py`: the nine activities in one fixed order
-  (`prestige`, `rainbow`, `star_park`, `target_farm`, `vein_spend`,
-  `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) -> Claim |
-  None`. One claim memory in `config.app_state.policy_claims` keeps a claim
-  that outlives its trigger (the 45 s contract hold); it is new shadow state,
-  read by no live path.
-- Owner priorities encoded: a star buff outranks target farming in every
-  floor mode (`star_park` before `target_farm`); a yielded target loses its
-  floor claim but stays armed for the prestige hold; an excess Veinmorpher
-  pre-empts Deep Delve and moves the miner only where the current or held
-  floor cannot spend it (decision i).
-- The floor choice uses the live pickers, not a copy of the zone rules:
-  `floors.pick_sign` over `floors.star_prefer(...)[0]` for `star_park` and
-  `star_follow`, and `floors.vein_prefer()` for `vein_spend` (all floors in
-  happybot). The live `STAR_PREFER_ZONE valley+stone` and its several ranges
-  are covered.
-- Presets gain `activities`; the transitional `floor_mode` derives them. A
-  saved `floor_mode` override is persisted as the matching activity
-  overrides in the strategy store.
-- `arbiter.decide` runs the claims next to the table and journals `claim`,
-  `claims` and `claim_error`; `_finish` also records `legacy_owner`,
-  `target_prestige_hold` and the `claim_memory` the decision used (so a
-  remembered contract hold replays exactly). Nothing actuates from a claim and the arbiter's own
-  decision is unchanged. `tools/strategy_replay.py` recomputes the claim and
-  reports claim vs legacy owner and recompute agreement.
-- No behaviour change, no new setting, no ADB. The branch merges
-  `fork/saturn-autoplay` `f302dcb` (`STAR_PREFER_ZONE valley+stone`) and
-  `fork/arch/p3a-bomb-table-shadow` `865e445` (phase 3b); the picker
-  follow-up is `8d26fda`, the phase commit `604ec86`.
-- Tests: new `tests/test_policy_activities.py` (24: one per activity, the
-  owner priorities, the fixed order, purity and claim memory); journal and
-  replay tests extended for the new fields; the parity grid and the store
-  expectation updated for the activity fields. Full Python suite 1517 tests
-  OK; `node --test tests/*.cjs` 74 pass. CI on the PR head is the authority.
-- Missing data: no prestige run has happened (the owner's upgrade tasks come
-  first), so the `prestige` claim and the climb-floor hold in a real
-  prestiging run are unverified. The star-floor claims use the star floors
-  remembered from the last panel look (`exact=False`), not a fresh read.
+- Profile in `tools/arch_optimizer.py` updated to level 34 (owner
+  screenshots); new `AXOLOTL` setting for the quest skin rank (fragment gain
+  1.35x matches rank 2; inferred, not read).
+- docs/ARCHAEOLOGY.md "After Minos": the current 27/0/6/0/1 stays. Third
+  ability first, then Flat Damage +2 to 10 with a respec at each Strength
+  breakpoint, ending at 20/0/14/0/0 (+39% rare in the engine).
+- Verified: engine stats match the game (crit damage 2.95 vs 2.96). Full
+  rare and epic searches ran; finalists at 20,000 runs. Not verified in
+  game: the gains.
+- Follow-up: owner confirmed the third ability (row 8 = 3) and Axolotl rank
+  2. New `--card CARD=LEVEL` option in the tool; section "Gilding the Three
+  Archaeology Cards": all three gilds +34% rare (+57% with Flat Damage +2 at
+  10), Dirt first (one-shot at 80 damage, Str 21). Gild gem cost not read.
+
+### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
+
+- Coordinator finding: pulse / alternate reused a <= 3 s old "Transmuter
+  selected + slow" frame (REUSE_S, 2f9ce42). The bomb rotation (Fire All
+  every 10 min) and other workflows can change the fire mode or the selection
+  without a tapper input the worker sees, so a reused frame could send Fire
+  in Fire All mode (the whole stock) or with another bomb selected. The reuse
+  is removed: every pulse / alternate cycle captures a fresh frame and checks
+  selected + slow before its Fire tap (`long` never reused). Cost: about
+  0.2 s of capture per cycle (cycle stays at the setting while capture fits).
+- Tests: test_transmute_hold test_every_fire_tap_has_a_fresh_frame (replaces
+  the reuse tests); the rest of test_transmute_hold.
+
 ### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
 
 - Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in
@@ -437,29 +315,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_settings_patch_api, test_config_safety, test_arbiter, test_veinmorph,
   test_econ, test_buff_zone, test_challenges, test_prestige_safety.
 
-### Phase 3b: the bomb table against the journal, three table bugs fixed
-
-- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
-  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
-  the table matches the actuated bomb on 954. Review in
-  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
-- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
-  blocked (`_resource_eligible` applies the destruct-floor gate to the
-  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
-  floor; the transmute hold was missing on a target-farm row.
-- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
-  the recorded Exp gate and climb floor, the live hold trace), skips the
-  forced hold-floor trial by its trace, sorts records by time, and groups
-  differences with the arbiter's answer.
-- One owner question open (contract-hold bomb choice); prestige, hunting,
-  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
-  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
-  the journal; a row test pins the yielded-but-armed target.
-- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
-  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
-  test_prestige_safety 21; full suite before the PR. No behaviour change: the
-  table still does not actuate.
-
 ### STAR_PREFER_ZONE "valley+stone"
 
 - Owner ~09:30: "Star buff target priority to valley -> stone." New choice
@@ -575,72 +430,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_prestige_safety, test_autoplay, test_workflow_engine; node 59/59.
 - Not verified live yet: the first delve/stars flip.
 
-### Phase 3a: the auto-fire bomb table runs in shadow
-
-- Plan phase 3a (`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
-  behaviour change and no new setting: the table is journaled only.
-- New pure modules `features/policy/facts.py` (named facts, stock levels
-  `unknown`/`empty`/`available`/`excess` with hysteresis seeded from the
-  firing bomb), `autofire.py` (eligibility, rows 1-6, the strategy's value
-  rows, `off`) and `guards.py` (guards 1-4 and 6; guard 5 is drones, phase
-  4). Presets gain internal `bombs.order`, `bombs.park` and `bombs.exp`
-  (`config/strategies.bomb_data`, not stored fields, no dashboard editor
-  before phase 6).
-- `arbiter.decide` computes the table on the same beliefs and journals
-  top-level `table` and `table_because` next to `actuated`; nothing actuates
-  from it. `_journal_state` also records `TRANSMUTE_HOLD` and
-  `TRANSMUTE_HOLD_FORCE`. The owner's adopted `TRANSMUTE_HOLD=long` rule is
-  modelled as an input (Plenty on auto-fire, Transmuter held); the trial
-  variants and FORCE are not.
-- `tools/strategy_replay.py` rebuilds each `exp_autofire` record's beliefs
-  and strategy, recomputes the table, and groups table/actuated differences
-  with counts and first timestamps; trial records are skipped in a separate
-  count. `tools/arbiter_journal.py --ready` now explains the deep-run,
-  3x-buff and contract-hold reasons.
-- Verified: `tests/test_policy_facts.py` (16), `tests/test_policy_autofire.py`
-  (40: one per row, guard and owner decision a, b, c, g, h),
-  `tests/test_policy_journal.py` (3) and `tests/test_strategy_replay.py` (8);
-  the existing arbiter, strategy store and strategy adapter tests pass
-  unchanged; full suite 1457 tests OK on triton with
-  `OBELISK_NO_DEVICE=1`. Shadow only: no live check, no game action.
-- **Review follow-up 1** (Muse PASS; CodeRabbit 2 major, 4 minor): guard 3
-  no longer turns a Founders pick off (that bomb has no tracked stock); a
-  malformed `bombs`/`exp` strategy value reads as empty and a non-numeric
-  parked floor skips only the hold claim; `beliefs.config_belief` now carries
-  `deep_hold_floor` and `climb_floor`, so the live beliefs can claim a hold
-  (0 means off, the current `DEEP_HOLD_FLOOR` after the 2026-12-12 05:00
-  change); the replay tool exits 2 only when no input could be opened (a
-  readable empty journal succeeds) and runs as
-  `python tools/strategy_replay.py` from the repo root; the `--ready`
-  contract-hold explanation needs the expected legacy/arbiter pair and the
-  hold facts. Tests added for each; the table follows the delve claim under
-  the new `delve_stars` floor mode (it never reads the mode name).
-- Merged the phase 2 base head `8aff5ec` (which merged `saturn-autoplay`
-  `df09028`): `delve_stars` is offered by
-  `config/strategies.FLOOR_MODE_CHOICES` and `features/policy/strategy.py`
-  derives its own list from it. The table needed no new branch: it follows
-  the `delve` activity that `delve_stars` resolves to (and a star floor
-  otherwise), never the mode name; a test pins both resolutions.
-- Merged `saturn-autoplay` `305fa2a` on top: in `delve_stars` a target
-  releases its farm floor while the Veinmorpher is in excess
-  (`floors.vein_yield()`). `config_belief` carries `vein_yield` and the
-  activity claims skip `target_farm` on that tick, so the vein-spend row
-  fires; a test pins both states. The table still never branches on the mode
-  name.
-- **Review follow-up 2** (coordinator, Muse delta at `8decf4b`: PASS): the
-  shadow read must not move live state. `floors.vein_excess_peek()` is the
-  pure read (same answer from `_last_vein`, `excess()` and the current
-  `_vein_stars`, no latch move, no `[FLOORS]` transition log) and
-  `vein_yield(peek=True)` uses it; `config_belief` calls the peek, while
-  `active_priority` and `targets` keep the mutating path. Tested across both
-  threshold directions: `floors._vein_stars` is unchanged and nothing is
-  logged, the belief reports the would-be value, and the live call still
-  latches. `econ.exp_gain_ready()`'s lazy `_loaded` file load is left as is
-  and documented as an idempotent load, not a decision.
-- Not yet: phase 3b, the coordinator's replay of a copy of saturn's journal
-  and the owner's difference review; the cutover that actuates the table is
-  phase 3c.
-
 ### Hardening: windows left over the game, Freebies never leaves the Store open
 
 - Owner: "add hardening" after the 2026-12-11 23:20 stall (a Play billing
@@ -688,351 +477,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_autoplay.
 
 ## 2026-12-11
-
-### Phase 2 of the redesign: the strategy is the source
-
-- Problem: the owner's mode was spread over ten settings (`FLOOR_PRIORITY`,
-  `PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`, `PETS_PRESTIGE_LEVEL`,
-  `HAPPYBOT_PRESTIGE_LEVEL`, `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`,
-  `SELL_SURPLUS`, `CONTRACT_PLAN`, `PRESTIGE_TRANSMUTER`) and six workflow
-  Auto switches, and nothing recorded a saved set of them. Phase 1 read
-  them behind one record; the owner still had to flip them by hand.
-- Change (plan phase 2, behaviour: none intended):
-  - New `config/strategies.py` (pure data): six presets (`deep`, `farm`,
-    `leveling`, `prestige`, `pets` extends `prestige`, `happybot` extends
-    `pets`) with the design's values, an owner rationale per preset, the
-    `FIELDS` schema (dotted keys, group, kind, limits, editable) and strict
-    and lenient validation. The live 2026-12-11 configuration is `deep`.
-  - The strategy store is the section `strategy` of
-    `config/user_settings.json`: `{"active": "<preset>", "overrides":
-    {"<preset>": {"<dotted.field>": value}}}`. Written atomically and
-    merged into the existing document under a new reentrant
-    `document_lock()` in `config/json_store.py`, which the settings patch
-    route now also holds, so a patch and a store write cannot lose each
-    other's keys. `config/validation.py` validates the section.
-  - `features/policy/strategy.current()` now builds the record from the
-    store (cached only by the file's mtime and size) and fails closed to a
-    never-prestige record. Before the store exists it still answers from
-    the phase 1 adapter, so a dev host or a test keeps today's answers; a
-    level rule with no level reads as `xp`, never a prestige at 0.
-  - Migration, once at start (`web.app.run_server` calls
-    `strategy.ensure_store()` before the bot thread): when the section is
-    missing, the old settings and `temp/workflow_auto.json` become the
-    nearest preset plus one override per differing field; the old
-    `PETS_PRESTIGE_LEVEL` / `HAPPYBOT_PRESTIGE_LEVEL` (and the generic
-    target/latest levels) are seeded onto their presets, so switching to a
-    preset later behaves like today's mode. A missing, empty or corrupt
-    `user_settings.json` gives `deep` with prestige never and a
-    `[STRATEGY] migration: ...` warning; a corrupt file is not replaced.
-    The old keys stay in place and are no longer read (phase 6 removes
-    them), so reverting the phase restores the old behaviour.
-  - The six policy switches (`auto_prestige`, `contracts_delve`,
-    `grainbow_fire`, `target_upgrade`, `contracts_buy`, `exp_gain_rush`)
-    are views of strategy fields: scheduling reads the strategy (fail
-    closed), `toggle_wf` routes to `strategy.toggle_policy_switch`, and
-    every change mirrors the derived on/off into `temp/workflow_auto.json`
-    and the runtime entries through the existing `_save_auto` (coordinator
-    decision: the mirror stays, so a rollback sees the same switches).
-    The Auto-Prestige switch on a prestiging preset with an overridden
-    rule clears the override; off sets `never`; on a never preset it writes
-    the armed marker (review follow-up 2 below) and logs
-    `[STRATEGY] owner: ...`. The switch click is the owner's arming: the
-    toggle passes `confirm` itself, so there is no separate confirmation
-    prompt on that path (the cards ask for preset switches, resets and
-    field saves that would arm).
-  - The buy conditions (`upgrades_buy_on/off`, `sell_surplus_on`,
-    `contract_plan_deep/fight`, `prestige_transmuter_on`), the Buy All
-    pass limit, the prestige Transmuter override and the Chain belief now
-    read `strategy.current()`; the arbiter journal's `settings` block
-    records the strategy's floor mode and Transmuter field.
-  - Dashboard: a new Home card "Strategy" (phone first) with the preset
-    selector and the active preset's fields generated from `FIELDS`, each
-    marked "changed" with its preset value and a reset, a "changed from
-    the preset" count with Reset all, and a confirmation (and a server
-    `409 needs_confirm` guard) when a switch would start a prestiging
-    preset. `GET /api/strategy`, `POST /api/strategy/active|field|reset`.
-    The Run settings card no longer lists the ten retired keys; they stay
-    saved, validated and in `LIVE_KEYS` but are hidden from the settings
-    form (`registry.Setting.retired`). `POST /api/floor_priority` writes
-    the store and keeps the old key in sync. The full-replace
-    `POST /api/config/settings` (used by scripts, not the form) keeps an
-    existing strategy section when the posted document has none, so it
-    cannot wipe the store.
-  - The Strategy card separates the two Buy All meanings (automator,
-    2026-12-11): the stored field is labelled "Buy All passes (0 = no
-    limit)" and a read-only row "Buy All every pass (pets/happybot)" shows
-    `buy.buy_all_unlimited`, the flag the pets and Happy-Bot floor modes
-    derive. The `Buy` record docstring, the module note and the field hint
-    say the same. Labels and documentation only, no behaviour change.
-  - Review follow-up 2 (2026-12-11, after the Muse and CodeRabbit
-    reviews; nothing was live-triggerable with the 2026-12-11
-    configuration but every finding is fixed):
-    - One choke point: every store mutation (actions, policy switches,
-      migration, reset) goes through `strategy._commit(mutate, *,
-      confirm, owner_action, preset)`. It re-reads the store under a module
-      `RLock`, applies the change, validates, saves atomically, invalidates
-      the cache and mirrors the derived switches, so two dashboard saves
-      on different keys both persist instead of one overwriting the
-      other, and a save that follows a concurrent preset switch cannot
-      land on the wrong preset: `set_field` / `reset_field` / `reset_all`
-      take the preset the card had selected and are rejected as stale when
-      the active preset changed: `strategy.StalePreset` answers 409 with
-      `stale: true`, changes nothing, and the card reloads itself and asks
-      the owner to repeat the edit.
-    - A stored rule cannot start a prestige, though the marker can (a hand
-      edit is the owner's own file; see the honest wording in
-      PROJECT_CONTEXT). `config/strategies.py` gained the
-      internal marker field `prestige.armed_by_owner` (bool, accepted from
-      a hand-edited file); a stored `prestige.rule` other than `never` is
-      dropped on load with a warning (`... needs the Auto-Prestige
-      switch (dropped)`), an unknown value stays `never`, and
-      `validate_section()` now rejects a non-never rule on save. The
-      Auto-Prestige switch stores the intent as the marker, which
-      `current()` turns back into `level` (preset level) or `xp` (level
-      0); the phase 2 migration writes the marker for a derived
-      `auto_prestige` too, so a migrated armed config keeps its answer
-      and a `reset_field("prestige.rule")` / `("prestige.
-      armed_by_owner")` is refused because the switch owns them. A
-      contradictory hand-edited pair (explicit `never` plus the marker)
-      reads as `never`.
-    - Confirmations cover every transition out of `never`: any commit
-      whose preset rule goes `never` -> `level` / `xp` returns
-      `{"needs_confirm": true, "preset", "rule", "at_level"}` unless
-      called with `confirm=True`. That catches selecting a prestiging
-      preset from a never preset, the Auto-Prestige switch, and Reset /
-      Reset all on a prestiging preset whose rule had been overridden to
-      `never` (the earlier reset path could start a prestige without
-      asking). `/api/strategy/active` reports the target preset's
-      effective rule (overrides included), not the preset's base rule.
-    - `current()` no longer falls back to the legacy settings adapter
-      once `ensure_store()` has run: a store that is deleted or becomes
-      unreadable afterwards reads as `deep` with prestige never, so a
-      broken file cannot revive an old armed configuration.
-    - The full-replace `POST /api/config/settings` never writes a
-      strategyless document: it carries the current section over, and if
-      the current store cannot be read it answers 500 and writes nothing.
-    - Dashboard: every store action goes through one `stratSend()` helper
-      that posts with the selected preset, reads the server's 409 payload,
-      prompts with the server's own sentence (e.g. "happybot prestiges at
-      level 135; confirm the change") and repeats the request with
-      `confirm: true` only after the owner clicked OK; a cancelled prompt
-      sends nothing more. Field saves, resets, Reset all and preset
-      switches share it, and the helpers return their promise so a test
-      can await the flow (`web/static/js/dashboard-strategy.js`).
-  - Review follow-up 3 (2026-12-11, CodeRabbit delta review of the
-    follow-up 2 head; Muse passed):
-    - The settings endpoints never write the strategy section (CR F5): a
-      `strategy` section in a full-replace or patch body is dropped before
-      validation, with `[STRATEGY] settings save: strategy section in the
-      request ignored (use the Strategy card)` in `bot.log`, and the stored
-      section is carried over under the existing rules (unreadable current
-      file aborts without writing, initialized but sectionless gets
-      deep/never). `/api/strategy/*` and `_commit` remain the only way to
-      change the store, so no settings body can arm prestige without the
-      confirmation.
-    - `config/validation.py` accepts `prestige.armed_by_owner` only as a
-      boolean (CR F7), matching the store. Before this, a stored arming
-      marker made every `GET /api/config/settings` and every patch fail
-      with "unknown strategy field": the marker was introduced in
-      follow-up 2 without teaching the settings validator about it.
-    - `stratSend()` captures the preset the card showed once and sends it
-      with the first POST and the confirm retry (CR F8), so a refresh
-      between the two cannot land the edit on another preset.
-    - The card does not re-render from a `GET /api/strategy` that resolves
-      after the owner started editing (CR F3): `stratBusy()` is checked
-      again in the response handler, so the input and its value stay.
-    - `/api/strategy/reset` validates its body (CR F4): `{"all": true}`
-      resets every override, otherwise a field key is required; an empty,
-      ambiguous or malformed body is a 400 and changes nothing. Before,
-      `{}` (and any body without a key) reset every override.
-    - A non-finite number (`Infinity`, `-Infinity`, `NaN`, which Python's
-      JSON reader accepts) is a `ValueError` and a 400 instead of an
-      `OverflowError` and a 500 out of `int()` (CR F6).
-    - The final scheduler guard and `retry_waiting_now()` use
-      `_wf_auto_enabled(slug, rt)` like `_eligible_workflows` (CR F2), so a
-      policy workflow is judged by the strategy and a mirror that is a
-      moment behind (or stale after a hand-edited store) cannot skip it.
-      For every other workflow the predicate is the runtime flag, so their
-      behaviour is unchanged; the window was the time between `_commit`
-      writing the store and the mirror running, and after a stale mirror.
-    - CR F1 (mode_level) was already the phase 1 behaviour: `_record()` sets
-      `mode_level` only when the floor mode is pets or happybot, so a
-      prestige preset with `at_level` 160 keeps `mode_level` 0 and the
-      `prestige_level` watcher stays silent there. No code change; a test
-      pins it against `legacy_snapshot()`.
-  - Review follow-up 4 (2026-12-11, CodeRabbit full diff of the follow-up 3
-    head; Muse passed):
-    - Fail-closed load (CR F6/F7): a non-object `overrides` map, or a
-      non-object entry for the active preset, reads as prestige `never`
-      instead of the preset's own rule, and an unknown `active` falls back to
-      `deep` with deep's arming marker dropped, so an unknown name cannot
-      inherit an arming nobody gave. `_record()` applies the same rules, and
-      the normalized section keeps `prestige.rule: never`.
-    - The card and the bot agree when the store is unavailable (CR F8):
-      `payload()` adds `store_unavailable`, `_store_section()` shows the
-      conservative `Strategy()` record (prestige never, no activities,
-      contracts off, upgrades on) that `current()` runs on, and the card
-      renders a "strategy store unavailable" note. The deep preset's
-      defaults are never shown in that state, because they would turn Deep
-      Delve back on.
-    - A failed start no longer rewrites the saved switches (CR F9):
-      `sync_policy_switches(record, persist=False)` updates the runtime
-      entries only, so `temp/workflow_auto.json` keeps what it had.
-    - A confirmation is bound to the candidate the owner was shown (CR F4):
-      the 409 carries `{preset, rule, at_level}`, the card repeats the
-      request with `confirm: true` and `expect`, and `_commit` recomputes the
-      candidate under its lock. A changed candidate answers 409 again and
-      writes nothing; the card reloads and says so instead of retrying. The
-      Auto-Prestige switch still commits with `confirm=True` alone, because
-      the switch click is the arming.
-    - A mirror failure no longer reports the change as failed (CR F10):
-      `_commit` logs `[STRATEGY] could not mirror the policy switches: ...`
-      and returns the committed payload, and `toggle_wf` answers with
-      `policy_switch_state()` when the store call raised.
-    - `prestige.mode_level` is its own field (CR F2): the presets carry it
-      (0 for prestige/farm/leveling, 160 pets, 135 Happy-Bot), `_record()`
-      reads it and zeroes it outside pets/Happy-Bot, the migration writes it
-      from the old floor-mode level key, and `prestige.at_level` stays the
-      effective level. A legacy `PETS_PRESTIGE_LEVEL` 0 with a target of 160
-      migrates to `at_level` 160 and `mode_level` 0: the level rule fires and
-      the pets watcher stays silent, as in phase 1.
-    - A legacy level of 0 is a real value (CR F15): the migration writes it
-      as an explicit override when it differs from the preset, instead of
-      reading as absent. Unreadable values still seed nothing.
-    - `normalize_user_settings()` normalizes `strategy` on its own (CR F5):
-      `"strategy": null` or a broken value warns and reads as deep with
-      never, and the other sections (an ADB override, for example) still
-      load instead of failing the whole file.
-    - Both strategy POST handlers reject a non-object JSON body with 400 (CR
-      F14); before, `[]` reached `body.get(...)`.
-    - Dashboard (CR F12/F13): a mutation response does not replace a control
-      the owner is typing into (the accepted payload renders once editing
-      ends, on `focusout`), and a generation counter discards a
-      `GET /api/strategy` that began before a completed mutation.
-    - Docs state how a prestige can actually start (CR F1/F3/F11): a hand-
-      edited file can arm through `prestige.armed_by_owner` or by selecting a
-      prestiging preset, only a raw non-never `prestige.rule` is rejected,
-      the dashboard confirmation covers dashboard changes only, and the
-      Auto-Prestige switch is `confirm=True` itself.
-  - Review follow-up 5 (final) (2026-12-11, CodeRabbit full diff of the
-    follow-up 4 head; Muse passed, the coordinator's review closes the
-    follow-up):
-    - A present but invalid `prestige.at_level` / `prestige.mode_level` in a
-      stored preset disables that preset's prestige (`prestige.rule: never`)
-      instead of dropping the key and letting the preset's own level come
-      back; an absent threshold still inherits (CR F2).
-    - The store cache key includes the file identity and inode change time
-      as well as mtime and size (CR F3), so an in-place edit or a replacing
-      write with a restored mtime is read again. The test skips where the
-      filesystem records no ctime change for a rewrite inside its tick (the
-      CI runner on 3.14 did not); the dashboard's own writes invalidate the
-      cache explicitly, so the key is the fallback for an external edit.
-    - A confirmation is checked even when the change is armed-to-armed (CR
-      F8): a stale `expect` asks again. The unbound form (the Auto-Prestige
-      switch, scripts) is unchanged.
-    - Over HTTP a confirmation needs both `confirm: true` and the `expect`
-      candidate (CR F10): a direct API client cannot arm without naming what
-      it was shown. The Auto-Prestige switch still calls the store with its
-      own unbound confirm.
-    - A negative legacy prestige level is dropped with a
-      `[STRATEGY] migration:` warning instead of failing the whole migration
-      through `validate_section()`; the prestige, pets and Happy-Bot seeds
-      and the derived active fields all handle it the same way (CR F13).
-    - One decision reads one strategy record: the floor bomb override uses
-      the same record for the Exp gate, its log line and the Transmuter
-      check (`exp_gate_open(floor, record)`, `econ.summary(record)`), and
-      `econ.buy_all_spent()` reads one `Buy` record for the limit and the
-      unlimited flag (CR F4, F9).
-    - The startup fallback is scoped to its root (CR F5): a corrupt file in
-      one root no longer keeps another root from migrating.
-    - The migration only writes when the store is still absent, checked under
-      `_commit`'s lock, and logs `a strategy section appeared during start;
-      kept it` otherwise (CR F16).
-    - Policy switch toggles are refused while the store is unavailable (CR
-      F12): the fallback record is not what a save would start from, so a
-      toggle would write the deep defaults and change the other five
-      switches. `toggle_wf` logs the refusal and reports the state that is
-      still shown.
-    - Tests (CR F1, F6, F7, F11): `STAR_PREFER_ZONE` pinned in the settings
-      fixture, the mirror doubles accept `persist` and the migration test
-      asserts the six calls, the lost-update test holds worker 1 between its
-      read and its write and checks worker 2 cannot read until it commits,
-      and the arming fixture stubs `saved_auto_raw`.
-    - Docs (CR F14, F15): the plan and the changelog limit "a file cannot
-      arm" to raw `prestige.rule` edits and say the Auto-Prestige click is
-      the arming, with no separate prompt.
-    - Test isolation found while verifying this round: the strategy API tests
-      left the policy-switch mirror in the checkout (`temp/workflow_auto.json`
-      and `state.workflows`), so `tests/test_strategy_api` followed by
-      `tests/test_autoplay` read `auto_prestige: true` from the phase 1 record
-      and six tests failed. The fixture now points `s.TEMP_DIR` at the test
-      root and gives `state.workflows` a fresh dict.
-  - Follow-up 6 (2026-12-12, the base moved to `df09028` with the owner's
-    `delve_stars` floor mode): the base added the mode to
-    `floors.FLOOR_PRIORITY_MODES` and to the phase 1 adapter's list, but the
-    stored field still offered the old seven, so an unknown mode read as
-    `contracts` and the live `FLOOR_PRIORITY delve_stars` would have become
-    contracts on deploy. `config/strategies.FLOOR_MODE_CHOICES` now holds the
-    one list (with the `setting` sentinel), `features/policy/strategy` derives
-    its own from it, and a test compares both with
-    `floors.FLOOR_PRIORITY_MODES` and the registry's retired choices, so the
-    next mode cannot drift. Tests: the migration with
-    `FLOOR_PRIORITY=delve_stars` and the live-shaped settings gives deep,
-    never and that mode with `current() == legacy_snapshot()`; a stored
-    `floor_mode: delve_stars` override round-trips through the card; the
-    choice lists agree. Docs: PROJECT_CONTEXT (floor modes), DEVELOPMENT_NOTES
-    (adding a mode).
-  - `tools/dashboard_preview.py` points the store and `TEMP_DIR` at its
-    scratch directory, so preview edits never write the checkout.
-- Commit: see the branch `arch/p2-strategy-source` (schema and store,
-  migration, `current()`, policy switches, dashboard, tests, docs).
-- Verified: `tests/test_strategy_store.py` (new: store actions, preset
-  switches, reset, validation, hand-edited files, policy switches, the
-  fixture migration with a parity check against the phase 1 record, a
-  corrupt file, the full settings replace keeping the store), prestige
-  safety cases 10-12, `test_strategy_adapter`,
-  `test_prestige_safety`, `test_registry`, `test_settings_patch_api`,
-  `test_floor_priority_api`, `test_econ`, `test_workflow_engine`,
-  `test_workflow_safety`, `test_triggers`, `test_config_safety`,
-  `test_replay`, `test_arbiter`, plus the full suite on triton (count in
-  the PR). Dashboard preview at 390x844: zero horizontal overflow, the
-  changed mark, reset and preset selector render (screenshots kept outside
-  the repo, `/home/ctaylor/.jcode/scratch/shots/home-390.png` and
-  `strategy-changed-390.png`); the API's field save, 409 confirmation and
-  reset were exercised in the preview only.
-- Review follow-up 2 verified on triton with `OBELISK_NO_DEVICE=1`:
-  `test_strategy_store` 24, `test_strategy_adapter` + `test_prestige_safety`
-  (cases 13-16 new), `test_settings_patch_api` 36 with the store,
-  `test_floor_priority_api` (new stale-409 case), the affected suites, the
-  workflow suites via discover (52), `node --test tests/*.cjs` 67 pass
-  (8 in `test_dashboard_strategy.cjs`), and the full suite `Ran 1321 tests`,
-  `OK` at `4f984f2`. After merging fork base `36fab73` (which includes
-  `2f9ce42`, `5e5218c` and `/api/state` pause reporting) the full suite is
-  `Ran 1334 tests`, `OK`. Not re-checked live: nothing was run against a
-  device or the live dashboard; the dashboard flow is tested through the VM
-  harness, not in a browser.
-- Review follow-up 3 verified on triton with `OBELISK_NO_DEVICE=1`:
-  `test_strategy_store` 25, `test_strategy_api` 5 (new), `test_settings_patch_api`
-  18, `test_floor_priority_api`, the strategy adapter and prestige safety
-  suites, the workflow suites via discover (52), `test_autoplay` 150,
-  `node --test tests/*.cjs` 69 pass (10 in `test_dashboard_strategy.cjs`), and
-  the full suite `Ran 1345 tests`, `OK` at `d80badb`. Not checked live.
-- CI (Windows, Python 3.10 / 3.13 / 3.14) green at `a725610` (1345 tests
-  per version). Earlier green at `559e174` (where the 3.13 job failed once
-  on the known `test_secret_key` concurrent-starts flake and passed on the
-  rerun; `web/secret_key.py` is not touched here) and at `8eed20c` on
-  `arch/p2-strategy-source` (1310 tests per version, after the Freebies
-  scroll-strip base merge `a3c7fb2` and the two Buy All labels). The first run on the branch had one error on 3.10 only, the
-  known `test_secret_key` concurrent starts flake (a read still denied after
-  the loader's retries; `web/secret_key.py` is not touched by this change);
-  the re-run of that job passed.
-- Still unverified: live behaviour (nothing was run against a device), the
-  real migration on saturn's `user_settings.json` /
-  `temp/workflow_auto.json`, and the Workflows card's Auto button for a
-  policy workflow in the running bot (unit-tested through `toggle_wf`'s
-  branch only). The coordinator should check the startup
-  `[STRATEGY] migration:` / `[STRATEGY] deep: prestige never` lines and
-  that `temp/workflow_auto.json` kept the old switches mirrored.
 
 ### Freebies: scrolls only in the left margin (a scroll opened a real-money purchase)
 
@@ -1588,7 +1032,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   so recall there is untested. A false track could also absorb a real target
   within TRACK_MATCH_PX (`star_stream._track` matches any kind); with the
   false hits gone this no longer matters in practice.
-
 ### Elixir 3x Experience buff template (cut from a live frame)
 
 - Owner ~18:07: "grab shot, get exp gain template". The left buff column

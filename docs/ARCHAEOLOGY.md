@@ -275,12 +275,16 @@ max stamina 118, armor pen 23, crit 6%, crit damage 2.96x, fragment gain
 1.35x, exp gain 1.44x; rows Armor Pen 11, Exp 22, Crit 16, Max Stamina 9,
 Flat Damage +2 5, Loot Mod Gain 4, Enrage 1. Banked seconds are saved until
 the gem upgrades are bought; this section is about the **online** seconds.
-Fragment gain 1.35x = 1.24 (Per 6) x 1.09, which is Axolotl rank 2 in the
-engine (`AXOLOTL = 2` in the tool; **inference**, the rank was not read).
-Engine crit damage 2.95x vs 2.96x in game (display rounding, ignored).
-Unlock New Ability assumed still 2/3.
+Fragment gain 1.35x = 1.24 (Per 6) x 1.09 = Axolotl rank 2 (owner
+confirmed the rank; `AXOLOTL = 2` in the tool). Engine crit damage 2.95x vs
+2.96x in game (display rounding, ignored). The owner confirmed afterwards
+that the third ability was already bought: the first table below is without
+it; with it, 27/0/6/0/1 makes 0.0679 rare / 0.1296 common / 0.00189 epic /
+5.93 XP per minute and the best rare split 8/4/20/0/2 is 3% ahead (0.0699)
+with 31% less XP. The tables further down include the ability.
 
-Searches (72,330 splits) and finalists, 20,000 runs, per minute of attacks:
+Searches (72,330 splits) and finalists, 20,000 runs, per minute of attacks
+(without the third ability):
 
 | Build (Str/Agi/Per/Int/Luck) | Avg stage | Rare | Common | Epic | XP |
 | --- | --- | --- | --- | --- | --- |
@@ -323,18 +327,54 @@ With the third ability and Flat Damage +2 at 10 (20,000 runs):
 | 20/7/7/0/0 | 6.5 | 0.0708 | 0.1169 | 0.01218 | 6.71 |
 | 19/0/14/0/1 (one Str short) | 5.0 | 0.0710 | 0.1552 | 0.00012 | 4.88 |
 
-Recommended order (2026-12-12):
+### Gilding the Three Archaeology Cards (simulated 2026-12-12)
 
-1. Third ability at 1.5 epic. Until then, 27/3/4/0/0 earns epic about four
-   times faster for -3% rare; switch back afterwards.
+A gilded card (level 2) gives its block -20% HP and +20% XP and fragments,
+against -10% / +10% for the plain card (optimizer `GameMechanics.md`
+section 5; not checked in game). Gilding the Dirt card drops dirt to 80 HP,
+so the one-shot needs less Strength. Gem cost of an Archaeology card gild:
+not read yet.
+
+Re-optimized best split per case (search with 2,000-run finalists;
+**bold** confirmed at 20,000 runs), third ability owned, rare per minute:
+
+| Gilded | Best split | Damage | Rare | Common | Epic | XP | Rare vs today |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none (today) | **27/0/6/0/1** | 91 | 0.0679 | 0.1296 | 0.00189 | 5.93 | - |
+| Dirt | **21/0/10/0/3** | 80 | 0.0771 | 0.1506 | 0.00159 | 5.95 | +14% |
+| Common | 7/4/16/0/7 | 56 | 0.0731 | 0.1596 | 0.00041 | 4.76 | +8% |
+| Rare | 8/4/17/0/5 | 57 | 0.0799 | 0.1529 | 0.00034 | 4.74 | +18% |
+| all three | **21/0/11/0/2** | 80 | 0.0911 | 0.1722 | 0.00236 | 6.58 | +34% |
+| all three + Flat Damage +2 at 10 | 15/0/19/0/0 | 80 | 0.1066 | 0.2111 | 0.00152 | 6.15 | +57% |
+| Flat Damage +2 at 10, no gilds | 20/0/14/0/0 | 90 | 0.0875 | 0.1692 | 0.00160 | 5.74 | +29% |
+
+- The three gilds together are worth more than their parts (+34% against
+  +14/+8/+18%): with Dirt gilded the Strength one-shot build keeps the rare
+  and common bonuses as well. Gilding Common or Rare alone favours the
+  low-Strength builds, which lose a third of the XP.
+- Gilds are permanent and multiply the banked seconds too; the Gem Spending
+  Guide puts "gild all of your Archaeology cards" before spending the ticks.
+
+Minimum Strength for the dirt one-shot with the Dirt card gilded (damage 80):
+
+| Flat Damage +2 level | 5 (now) | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Minimum Str | 21 | 20 | 19 | 17 | 16 | 15 |
+
+Recommended order (2026-12-12, after the owner's answers):
+
+1. Gild the Dirt card first, then Rare, then Common, as gems allow (all three
+   before the banked seconds are spent). After the Dirt gild respec to
+   21/0/10/0/3 (check damage 80+ and dirt HP 80); after all three, 21/0/11/0/2.
 2. Flat Damage +2 to 10 (about 56 rare). After each level respec to the
-   minimum Strength in the table and put the freed points in Perception;
-   check the panel shows damage 90 or more.
-3. Then 20/0/14/0/0 for rare and common (+39% rare vs today), or 20/3/11/0/0
+   minimum Strength (table above for a gilded Dirt card, the earlier table
+   otherwise) and put the freed points in Perception (cap 25).
+3. End state 15/0/19/0/0 for rare and common; move 2-3 points into Agility
    when epic matters (Flat Damage + Super Crit unlocks at highest stage 9).
 4. Commons: Crit, then Exp Gain (more levels = more points); Armor Pen past
    25 waits for tier-2 blocks. Loot Mod Gain and Max Stamina later; Enrage
-   last. Re-run the search after each step (scripts: `tools/arch_optimizer.py`,
+   last. Re-run the search after each step: `tools/arch_optimizer.py` with
+   `--card dirt1=2` / `--set 15=10` for what-ifs (scratch scripts
    `~/scratch/arch/sim/upg_roi.py`, `pkg.py`, `mid.py`).
 
 ### How Reliable the Simulations Are (measured 2026-12-09)

@@ -337,6 +337,22 @@ def target_yield():
     return ""
 
 
+def floor_waiter():
+    """Who waits for the floor, or "" (owner 2026-12-12 via the coordinator):
+    a contract jump is not granted the NEXT 45 s hold while a targeted upgrade
+    is armed (also before it reaches its farm floor), the star buff waits to
+    park, or the Veinmorpher in excess wants a star floor. A running hold is
+    not cut (contracts_delve checks this before it jumps)."""
+    from features import targets
+    if getattr(state, "target_hold", "") or targets._armed:
+        return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
+    if star_buff_active():
+        return "the star buff waits for a star floor"
+    if _vein_excess():
+        return "the Veinmorpher in excess waits for a star floor"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
@@ -952,6 +968,11 @@ def hunt_bomb():
     return bp.hunt_bomb(_last_early, _applied, *excess())
 
 
+def exp_floor_min():
+    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
+    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -960,6 +981,8 @@ def star_exp(floor=None, exp_count=None):
     if floor is None:
         from features import detect_floor
         floor = detect_floor.known_floor()
+    if floor is not None and int(floor) < exp_floor_min():
+        return False   # owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR
     return bp.star_exp(getattr(state, "star_floor_active", False), floor,
                        _last_exp_count if exp_count is None else exp_count, _applied,
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
@@ -1626,6 +1649,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         if reason:
             last_trace["exp_buff"] = reason
             want = pick
+    # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
+    # can pick it; the prestige's forced bomb below stays exempt.
+    want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
+                                      vein=bool(vein), early_ok=bool(resource_bombs))
+    if reason:
+        last_trace["exp_floor"] = reason
     if force:
         want = force
         last_trace["forced"] = force   # the journal records the forced bomb (stage 3 replay)

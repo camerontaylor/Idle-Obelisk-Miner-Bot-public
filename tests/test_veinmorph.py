@@ -600,6 +600,69 @@ class DeepPickTest(unittest.TestCase):
                             "transmuter")
 
 
+class ContractHoldPrecedenceTest(unittest.TestCase):
+    """Owner 2026-12-12 (via the coordinator): a running contract hold is not
+    cut, but no NEXT contract jump while a target, a star park or a
+    Veinmorpher spend waits for the floor."""
+
+    def active(self, **kw):
+        from features import targets, workflows
+        with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+                mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch.object(workflows, "_floor_held", return_value=False), \
+                mock.patch.object(targets, "_armed", kw.get("armed", False)), \
+                mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
+                mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+            return workflows._cond_delve_active({}, "delve_active", {})[0]
+
+    def test_no_new_jump_while_something_waits(self):
+        self.assertTrue(self.active())
+        self.assertFalse(self.active(armed=True))                    # armed, still climbing
+        self.assertFalse(self.active(hold="Platinize Statue 1"))     # armed, not on its floor
+        self.assertFalse(self.active(buff=True))
+        self.assertFalse(self.active(vein=True))
+
+    def test_running_hold_finishes(self):
+        """The waiter only gates the next jump: floor_hold_until is left alone."""
+        from features import targets
+        until = time.time() + 30
+        with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
+            self.assertFalse(self.active(armed=True))
+            self.assertEqual(floors.state.floor_hold_until, until)
+        with mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(floors.state, "target_hold", "X", create=True):
+            self.assertIn("waits for its floor", floors.floor_waiter())
+
+
+class ExpMinFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
+
+    def test_exp_below_the_floor_takes_the_next_choice(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 59, 60, vein=True, early_ok=True)[0], "veinmorph")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True)[0], "early")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=False)[0], "off")
+
+    def test_no_change_at_or_above_the_floor_unknown_floor_or_no_limit(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_star_floor_exp_respects_the_floor(self):
+        from features import floors
+        with mock.patch.object(floors.state, "star_floor_active", True, create=True), \
+                mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 1, create=True), \
+                mock.patch.object(floors.s, "BOMB_EXCESS", 1000), \
+                mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+                self.assertFalse(floors.star_exp(27, 5000))
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+                self.assertTrue(floors.star_exp(27, 5000))
+
+
 class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
