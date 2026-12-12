@@ -23,6 +23,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Resource panel log: keep rows that show only a total
+
+- Problem: temp/resource_panel.csv got no rows from 13:27 on. The panel showed bare totals ("32034", no "+X/m"), and `csv_rows` kept only rows with both a gain and a total. Found while setting up the owner's pulse-0.6 transmute hold test.
+- Change: rows with a readable total are logged with an empty gain column. `tools/resource_rates.py` reads an empty gain as None; such rows count for rise/net, not for the shown/burst columns.
+- Test: test_resource_panel TotalOnlyRowsTest (logged, loaded, rise 5000/min from two reads).
+- Live settings, same session (owner: "Try pulse 0.6 (total)"): TRANSMUTE_HOLD long -> pulse, TRANSMUTE_HOLD_TAP_EVERY_MS 1250 -> 600.
+- Unverified: why the panel stopped showing gains at 13:27, possibly an in-game display change.
+
 ### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
 
 - Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
