@@ -127,5 +127,6 @@ stale list.
 
 ## 6. Owner sign-off
 
-- C1: may a `target_farm` claim cut an active contract hold short, or should
-  the contract hold finish first? (4 checks, section 4.)
+- C1: **answered 2026-12-12.** A 45 s contract hold runs out rather than
+  being cut by a `target_farm` claim, and `delve` starts no next hold while a
+  higher claim waits (section 4, first item; `ContractHoldPrecedenceTest`).
