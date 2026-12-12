@@ -320,8 +320,8 @@ reproduces the actuation. **No C item.**
 
 For the record, the same copy replayed whole: 1029 of 1099 records equal the
 actuated bomb, 533 of 575 star-park records do. None of the 70 residuals is a
-floor-57 tick, and they fall into families this review already knows: 48 sit
-in target-farm windows (an armed target in the arbiter's trace forces the
+floor-57 tick, and they fall into families this review already knows: 52 of
+them sit in target-farm windows (an armed target in the arbiter's trace forces the
 auto-fire slot outside the table, so the slot and the table answer
 differently), the transmute hold turns the pick into Plenty on auto-fire, and
 5 are the table's `vein_spend` taking an excess Veinmorpher ahead of a
