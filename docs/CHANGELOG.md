@@ -41,7 +41,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   order without Exp, floor minimum, record, no migration), `StonePickerTest`
   (lowest Stone in the mode and the setting, plain `stone` unchanged),
   `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
-- Full suite after the review fix: `Ran 1615 tests in 149.700s`, `OK`.
+- Full suite after the review fix: `Ran 1616 tests in 154.329s`, `OK`.
 - Not verified: no live game run; the preset is not switched on.
 
 ### Contract hold precedence (owner C1)
