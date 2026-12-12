@@ -76,7 +76,7 @@ class Obs:
     star_exp_min_floor: int = 25
     mine_holds: bool = False
     mine_holds_min: int = 300
-    hold_on: bool = False          # TRANSMUTE_HOLD is not off
+    hold_on: bool = False          # the hold's swap applies here (floors.transmute_hold_here)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on

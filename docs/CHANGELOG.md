@@ -55,6 +55,21 @@ actuation is the table's. Deleting it is an open item of the plan.
   pre-empt contracts from taking the hold at all, i.e. `vein_spend` must
   claim the tick before `delve`. Recorded in
   `docs/ARCH_PHASE3B_DIFFERENCES.md` section 5 and the 4a plan section.
+- `fork/saturn-autoplay` merged (`cacf207`, incl. `da87107`) and the live hold
+  fix mirrored in the table: `TRANSMUTE_HOLD_MIN_FLOOR` (live 60) reaches the
+  table through `config_belief()` and `autofire._hold_applies`, so the
+  Plenty-for-Transmuter swap happens only on a read floor at or above the
+  minimum; below it and on a guessed floor the rule that picked keeps the
+  bomb, the Transmuter included, and `Decision.hand` is None. Before this the
+  table swapped on every floor while the worker holds nothing below 60, so
+  Plenty went on auto and the Transmuter was never fired. The reverse shadow
+  mirrors it (`legacy_obs` passes `floors.transmute_hold_here(exact)` as the
+  chain's `on`, as the live chain does since `da87107`). Test:
+  `test_policy_autofire.test_the_swap_only_where_the_hold_worker_holds` (floor
+  59 vs 60 on the same counts, a guessed floor, and minimum 0). Drones are
+  the live code's business (`drones_wanted`), phase 4c mirrors them.
+  Verified after the merge: full Python suite 1527 tests OK, `node --test
+  tests/*.cjs` 74 pass.
 - Fixed on the way, both found while porting the legacy tests:
   `features/beliefs.config_belief()` now carries `transmute_hold` and
   `transmute_hold_force` (without them the adopted `TRANSMUTE_HOLD=long`

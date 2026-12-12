@@ -14,7 +14,8 @@ NOW = 1000.0
 CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
        "star_max_floor": 48, "star_prefer": None, "resource_bombs": True, "resource_min": None,
        "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
-       "transmute_hold": "off", "transmute_hold_force": "off", "exp_buff_autofire": True,
+       "transmute_hold": "off", "transmute_hold_force": "off", "transmute_hold_min_floor": 0,
+       "exp_buff_autofire": True,
        "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0, "tiers": None,
        "deep_hold_floor": 0, "climb_floor": 0}
 EXP_DEEP = ps.Exp(after_exp_gain=24, from_floor=44, excess_from_floor=38)
@@ -305,6 +306,28 @@ class TransmuteHoldTest(unittest.TestCase):
         hunting = make(floor=20, plenty=300, transmuter=400,
                        cfg={"transmute_hold": "long"})
         self.assertEqual(hand(hunting, rainbow()), ("off", None))
+
+    def test_the_swap_only_where_the_hold_worker_holds(self):
+        """Owner 2026-12-12 (live saturn da87107): the worker holds the
+        Transmuter only from TRANSMUTE_HOLD_MIN_FLOOR (60 since this morning).
+        The swap ran on every floor, so below the minimum Plenty went on auto
+        and the Transmuter was never fired. Mirror floors.transmute_hold_here:
+        from the floor the hold's swap applies; below it, and on a guessed
+        floor, the pick stays what the rule chose - the Transmuter included -
+        and the decision carries no hand."""
+        cfg = {"transmute_hold": "long", "transmute_hold_min_floor": 60}
+        # the same counts on both floors: the minimum decides (the Transmuter
+        # in excess is the value rows' pick on either)
+        b = make(floor=60, plenty=300, transmuter=1200, cfg=cfg)
+        self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
+        b = make(floor=59, plenty=300, transmuter=1200, cfg=cfg)
+        self.assertEqual(hand(b), ("transmuter", None))
+        b = make(floor=59, exact=False, applied="transmuter", plenty=300, transmuter=1200, cfg=cfg)
+        self.assertEqual(hand(b), ("transmuter", None))
+        # the minimum 0 means "no minimum" (floors.transmute_hold_here)
+        b = make(floor=20, plenty=300, transmuter=400,
+                 cfg={"transmute_hold": "long", "transmute_hold_min_floor": 0})
+        self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
 
     def test_the_forced_hold_survives_a_contract_claim(self):
         """The live configuration: with contracts_delve on, `delve` (#7)

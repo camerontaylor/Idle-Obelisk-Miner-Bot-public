@@ -1629,6 +1629,16 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   order must let `vein_spend` claim before `delve`. Today owner decision c
   only changes the bomb inside the hold. Rollback of the whole phase is a
   revert of its commits.
+- Phase 3c merged `fork/saturn-autoplay` (`cacf207`) and took `da87107`'s
+  hold-floor fix: the Plenty swap belongs to the floors where the worker
+  holds (`floors.transmute_hold_here`: TRANSMUTE_HOLD_MIN_FLOOR, live 60).
+  The table mirrors it in `_hold_applies` (cfg `transmute_hold_min_floor`,
+  from `config_belief`) and therefore `Decision.hand` is None below the
+  floor; the reverse shadow mirrors the live call by passing
+  `transmute_hold_here(exact)` as `hold_on`. Trap: any new table rule that
+  reads a *setting* needs the key in `config_belief()` too, or the table
+  silently runs with the fallback (`f.cfg.get(...)` returning None); the
+  hold's floor gate and the earlier hold would both have been wrong that way.
 - Phase 3c `Decision.hand`: the decision names the background input it
   adds beside the slot, `{"bomb": ..., "style": "hold" | "press"}` or None
   (`autofire.hand()`, journaled as `canonical decision.hand`; also in

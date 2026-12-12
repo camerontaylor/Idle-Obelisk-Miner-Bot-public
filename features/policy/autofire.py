@@ -311,6 +311,14 @@ def _hold_applies(f):
     plenty, transmuter = f.count("plenty"), f.count("transmuter")
     if not plenty or not transmuter:
         return False
+    lowest = facts._int(f.cfg.get("transmute_hold_min_floor"), 0)
+    if lowest > 0 and (not f.floor_exact or f.floor is None or f.floor < lowest):
+        # Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
+        # from TRANSMUTE_HOLD_MIN_FLOOR (60). Until this gate the table swapped
+        # on every floor, so below 60 Plenty went on auto and the Transmuter
+        # was never fired. Mirror floors.transmute_hold_here: below the floor,
+        # and on a guessed one, the rule that picked keeps its bomb.
+        return False
     if not f.floor_exact and f.applied != "plenty":
         return False
     return True
