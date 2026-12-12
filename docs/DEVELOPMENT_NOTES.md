@@ -140,7 +140,9 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   `LIVE_KEY`, 0 = no limit): no Exp Bomb below it. The rule is a guard after
   all rows that can pick Exp (3x buff, star and value rows, Exp over
   Veinmorpher): below the floor the pick becomes the Veinmorpher when its row
-  qualifies, else the resource bomb ("early"), else off. The substitute goes
+  qualifies, else the resource bomb (the larger stock, or **Plenty alone
+  under `DEEP_RESOURCE_BOMBS plenty`**, live `5bd9c50`'s
+  `bp.resource_fallback`), else off. The substitute goes
   through guard 3's stock-known rule (`_unread_stock`): a pick whose charges
   were not read is never named, the slot is kept and the reason says which
   stock is unread. The prestige's
@@ -1678,6 +1680,28 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   order must let `vein_spend` claim before `delve`. Today owner decision c
   only changes the bomb inside the hold. Rollback of the whole phase is a
   revert of its commits.
+- `DEEP_RESOURCE_BOMBS` (owner 2026-12-12 ~20:00, live `5bd9c50`, `LIVE_KEY`,
+  live value `plenty`): which resource bombs the deep order carries and in
+  which rank, and below `EXP_MIN_FLOOR` no Exp Bomb in it at all. The owner's
+  reason: "confirm that Veinmorpher or BoP will be used. Currently we want to
+  collect super stars and gold." Mirrored in the redesign as the plan's 11
+  "where new things go" says (an owner preference between bombs belongs in
+  the strategy's bomb order): `bomb_policy.deep_order(order, choice, exp)`
+  rewrites the preset order per stock level and `facts.value_order` applies
+  it to a run that does not prestige - the gate live's own deep pick has - so
+  a prestige order keeps Exp first. Two deliberate look-alike differences
+  from live, both harmless today: a preset's generic `resource` entry is kept
+  as it is (live rebuilds its own flat deep order and ignores the preset),
+  and live's parked pick passes the *parked* floor while the table
+  `order` uses the current one (the deep preset has no park order, so it
+  cannot show). Pinned by
+  `test_policy_autofire.DeepResourceBombsTest`,
+  `test_legacy_autofire.DeepResourceBombsShadowTest` and the whole-check
+  `test_arbiter_cutover.DeepResourceBombsCutoverTest` (table == shadow for
+  each of the three values below and above the floor, the fallback, and an
+  excess Veinmorpher against Plenty). The reverse shadow must carry the same
+  `deep_choice` in `Obs` (`floors.legacy_obs` fills it) or the journal starts
+  reporting false differences.
 - Phase 3c merged `fork/saturn-autoplay` (`cacf207`) and took `da87107`'s
   hold-floor fix: the Plenty swap belongs to the floors where the worker
   holds (`floors.transmute_hold_here`: TRANSMUTE_HOLD_MIN_FLOOR, live 60).

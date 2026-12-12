@@ -353,3 +353,36 @@ actuated veinmorph too). Everything else keeps the pre-row answer:
 No C item left: C2 is decided, the row encodes the owner's star-floor rule
 with the decided precedence, and the guards already handle Exp below 60. Not
 verified in game: the row is unit- and journal-level only.
+
+## 12. DEEP_RESOURCE_BOMBS: the setting mirrored, no replay needed
+
+Live `5bd9c50` (2026-12-12 19:57) added the setting `DEEP_RESOURCE_BOMBS`
+(`transmuter+plenty` default, `plenty+transmuter`, `plenty`) and took the Exp
+Bomb out of the deep order below `EXP_MIN_FLOOR`. Both sides were mirrored on
+`arch/p3c-bomb-cutover` (merge `770f33b`, build `f9c05e2`):
+
+- the table: the value rows' order is the strategy's `bombs.order` with the
+  chosen rank and without Exp entries below the floor
+  (`bomb_policy.deep_order` + `facts.value_order`); guard 7's substitute is
+  `bp.resource_fallback` (Plenty alone under `plenty`);
+- the reverse shadow: `Obs.deep_choice`, `_deep_value(obs, floor)` for the
+  parked pick and the deep pick, `resource_fallback` in `exp_floor_block`.
+
+No journal replay is quoted for this one: the setting changes which resource
+bomb a row takes, not a rule, and every rule it touches already has a replayed
+owner decision. What pins it instead is a whole-check comparison,
+`test_arbiter_cutover.DeepResourceBombsCutoverTest`, which runs
+`manage_autofire` and asserts the actuated table and the journaled shadow
+agree for each of the three values below and above `EXP_MIN_FLOOR`, in the Exp
+limit's fallback, and with an excess Veinmorpher against Plenty.
+
+Two live/look-alike notes for the next comparison:
+
+- live applies the choice in its own copy of the deep order (`bp.deep_value`)
+  on every deep pick; the table applies it to the strategy's order, so a
+  preset whose order lists `resource` (the generic entry, e.g. `leveling`)
+  keeps that entry and only the named Plenty / Transmuter rows are ranked;
+- live's parked pick passes the *parked* floor to `deep_value`, the table uses
+  the current floor. The deep preset has no park order, so the difference
+  cannot show today; a preset with a park order that lists Exp would show it
+  below `EXP_MIN_FLOOR`.

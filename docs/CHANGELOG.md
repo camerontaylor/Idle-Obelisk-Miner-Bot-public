@@ -12,6 +12,61 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 3c: saturn-autoplay merged, DEEP_RESOURCE_BOMBS mirrored on both sides
+
+Branch `arch/p3c-bomb-cutover`, merge `770f33b` (of `fork/saturn-autoplay`
+at `5bd9c50`) and build `f9c05e2`, PR #7. Verified: affected modules one run
+each (policy_autofire 72, legacy_autofire 19, arbiter_cutover 22, policy_facts
+22, policy_journal 4, strategy_replay 14, transmute_hold 50, registry 14,
+settings_patch_api 18, targets 59, resource_panel 28, drone_pause 36,
+veinmorph 77, arbiter 43, autoplay 152, workflow_engine 32); full suite 1575
+tests OK (one run, `systemd-run -p MemoryMax=3G`), `node --test tests/*.cjs`
+74 pass at `f9c05e2`. Not deployed, not verified in game.
+
+- The merge carried nine live commits (resource panel totals, the Jungle vein
+  spawn target, the contract-jump waiter, the architecture plan's section 11,
+  the inverted-hold notes, the drone-pause floor, `DEEP_RESOURCE_BOMBS`). Code
+  conflicts resolved on the 3c side for the bomb path (the table actuates,
+  the legacy chain is the shadow), keeping both sides' doc entries; and
+  `floors.floor_waiter()` restored, which the `--ours` resolution had dropped
+  with the rest of `floors.py`'s incoming hunks (five `test_veinmorph` errors
+  found it).
+- Owner 2026-12-12 (live `5bd9c50`): `DEEP_RESOURCE_BOMBS` picks the deep
+  order's resource bombs and their rank, `plenty` never fires the Transmuter,
+  and below `EXP_MIN_FLOOR` the deep order carries no Exp Bomb. Mirrored in
+  the table as the plan's "where new things go" says - the owner preference
+  goes in the strategy's bomb order: `bomb_policy.deep_order` rewrites
+  `bombs.order` (rank per stock level, Exp entries dropped below the floor)
+  and `facts.value_order` applies it to a run that does not prestige, where
+  live's deep pick stops. `config/strategies.py` keeps `DEEP_BOMB_ORDER` as
+  the default and names the setting.
+- Guard 7 follows the same choice: the substitute for a blocked Exp pick is
+  Plenty alone under `plenty`, the larger stock otherwise
+  (`bp.resource_fallback`), still through guard 3's stock-known check.
+- The reverse shadow mirrors `5bd9c50` exactly: `Obs.deep_choice`,
+  `_deep_value(obs, floor)` for the parked pick (the parked floor) and the
+  deep pick (the exact floor), and `resource_fallback` in `exp_floor_block`;
+  `floors.legacy_obs` passes the setting.
+- Tests: `test_policy_autofire.DeepResourceBombsTest` (rank, Plenty only, no
+  Exp entry below the floor, the fallback, an excess Veinmorpher, a prestige
+  order untouched, an unread Plenty stock keeping the slot),
+  `test_legacy_autofire.DeepResourceBombsShadowTest` (the same on hand-built
+  observations, plus the parked pick) and
+  `test_arbiter_cutover.DeepResourceBombsCutoverTest`, which runs one real
+  `manage_autofire` check per case and asserts **table == shadow** for each of
+  the three values below and above `EXP_MIN_FLOOR`, in the Exp limit's
+  fallback and with an excess Veinmorpher against Plenty. Recorded in
+  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 12, including the two places the
+  table and live read the order differently (the generic `resource` entry is
+  kept as preset data; live's parked pick uses the parked floor, the table
+  the current one, which cannot show with the deep preset's empty park order).
+- Test hygiene: the new cutover cases read the Veinmorpher count, which
+  latches `floors._vein_stars` (`active_priority` then answers "stars" for
+  `contracts`), so `_Check.tearDown` now clears the latch with the other
+  remembered counts. The full suite found it
+  (`test_autoplay.test_floor_priority_setting_maps_to_modes` saw "always"
+  where it expects "buff_only").
+
 ### Phase 3c: the bomb table actuates, the legacy chain runs as a reverse shadow
 
 Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980`, the reverse

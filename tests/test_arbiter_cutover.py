@@ -110,6 +110,7 @@ class _Check:
         floors._last_destruct.clear()
         floors._last_exp_count = None
         floors._last_vein = None
+        floors._vein_stars = False        # the Veinmorpher-excess latch (a real read latches it)
         floors._panel_read_ts = 0.0
         arbiter._latest = None
         arbiter._last_diffs.clear()
