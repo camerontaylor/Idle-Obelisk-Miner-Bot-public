@@ -1962,6 +1962,20 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - `floor_auto._blocked()` calls `targets.restore_after_restart()` before
     reading `floor_claim_hold`; that keeps the floor-17 restart protection
     (2026-12-03 21:25) now that the guard no longer reads `target_floor`.
+  - A resume (`detect_floor.recheck_after_pause()`, live `1a8b564`) sets
+    `state.floor_recheck_now` and marks the floor stale because a hand move
+    can happen while paused. `reconcile()` must return without publishing or
+    tapping while that flag is set and the floor belief is not exact: the
+    old claim can otherwise hold the remembered park (`_on_park()` accepts an
+    unknown floor) or move from the old read. `floor_confirm` clears the flag
+    after the panel read; the next step decides on the read floor.
+  - The activity switches are effective only because the claims read
+    `Strategy.activities`; live still derived the star step from
+    `floors.active_priority()` and ignored `activities.star_follow` /
+    `activities.vein_spend`. `test_star_parity.StrategySwitchClaimTest` pins
+    the switch-off cases and the plain `contracts` case through the real
+    `_step_star_floor`. Keep new floor behaviour in the activity list, not in
+    a `floor_mode` branch.
   - A yielded challenge (star buff or excess Veinmorpher) keeps its arm but
     has no floor claim; read the prestige hold from
     `targets.holding_prestige()` (armed and unfinished), not from

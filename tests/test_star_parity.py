@@ -6,7 +6,8 @@ from unittest import mock
 import numpy as np
 
 import config.app_state as state
-from features import arbiter, beliefs, catcher, drone_pause, floors, workflows
+from features import (arbiter, beliefs, catcher, detect_floor, drone_pause, floors,
+                      targets, workflows)
 from features.beliefs import Belief
 from features.policy import activities
 from tests.test_policy_activities import belief, deep, make
@@ -227,6 +228,193 @@ class StarStepRefreshTest(unittest.TestCase):
                                    return_value="on floor 46"):
                     self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
                 self.assertEqual(taps, [])
+
+
+class StrategySwitchClaimTest(unittest.TestCase):
+    """The claims read the strategy's activities, not the old floor-mode
+    string: turning `star_follow` or `vein_spend` off, or leaving `contracts`
+    without an excess Veinmorpher, must remove the claim through the real
+    `_step_star_floor`."""
+
+    def setUp(self):
+        self._saved_floors = (floors._sign_floors, floors._sign_floors_ts,
+                              floors._sign_looked)
+        self._saved_state = {name: getattr(state, name, None) for name in
+                             ("policy_claims", "automation_paused",
+                              "smart_craft_trip", "floor_recheck_now")}
+        now = time.time()
+        floors._sign_floors = (55, 59)
+        floors._sign_floors_ts = now
+        floors._sign_looked = now
+        state.policy_claims = {}
+        state.automation_paused = False
+        state.smart_craft_trip = None
+        state.floor_recheck_now = False
+
+    def tearDown(self):
+        (floors._sign_floors, floors._sign_floors_ts,
+         floors._sign_looked) = self._saved_floors
+        for name, value in self._saved_state.items():
+            if value is None and not hasattr(state, name):
+                continue
+            setattr(state, name, value)
+
+    def _run(self, strategy, floor=30, **beliefs):
+        b = make(floor=floor, star_floors=(55, 59), max_floor=60,
+                 strategy=strategy, **beliefs)
+        seen = []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *a: None,
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", return_value=b), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch("features.actuators.floor.reconcile",
+                           side_effect=lambda claim, *a, **k: seen.append(claim) or "ok"):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def test_star_follow_off_removes_the_star_follow_claim(self):
+        off = deep({"star_park"}, floor_mode="stars")
+        on = deep({"star_park", "star_follow"}, floor_mode="stars")
+        self.assertEqual(self._run(off)["activity"], "climb")
+        self.assertEqual(self._run(on)["activity"], "star_follow")
+
+    def test_vein_spend_off_removes_the_pre_empting_claim(self):
+        kwargs = dict(floor=62, veinmorph=1200,
+                      cfg={"vein_excess": True, "star_max_floor": 60},
+                      delve_live=True)
+        off = deep({"delve", "star_follow"}, floor_mode="contracts")
+        on = deep({"delve", "star_follow", "vein_spend"}, floor_mode="contracts")
+        self.assertEqual(self._run(off, **kwargs)["activity"], "climb")
+        self.assertEqual(self._run(on, **kwargs)["activity"], "vein_spend")
+
+    def test_contracts_without_an_excess_veinmorpher_makes_no_star_move(self):
+        strategy = deep({"star_park", "star_follow", "vein_spend"},
+                        floor_mode="contracts")
+        claim = self._run(strategy, cfg={"vein_excess": False})
+        self.assertEqual(claim["activity"], "climb")
+        self.assertNotIn(claim["activity"], ("star_park", "star_follow", "vein_spend"))
+
+
+class ResumeAfterExternalMoveTest(unittest.TestCase):
+    """A pause can hide a hand move (live 2026-12-13 06:05: 60 -> 2). The
+    resume marks the floor stale; no claim may move or hold on the old belief
+    until floor_confirm reads the panel, then the star claim returns to the
+    star floor."""
+
+    def setUp(self):
+        self._missing = object()
+        self._saved_floors = {name: getattr(floors, name) for name in
+                              ("_sign_floors", "_sign_floors_ts", "_sign_looked",
+                               "_max_floor", "_parked_floor", "_parked_final")}
+        self._saved_state = {name: getattr(state, name, self._missing) for name in
+                             ("star_floor_active", "policy_claims", "current_floor",
+                              "current_floor_stale", "current_floor_stale_since",
+                              "current_floor_ts", "current_floor_source",
+                              "floor_recheck_now", "floor_claim", "floor_claim_activity",
+                              "floor_claim_hold")}
+        now = time.time()
+        floors._sign_floors = (60,)
+        floors._sign_floors_ts = now
+        floors._sign_looked = now
+        floors._max_floor = 60
+        floors._parked_floor = 60
+        floors._parked_final = True
+        state.star_floor_active = True
+        state.policy_claims = {}
+        state.current_floor = 60
+        state.current_floor_stale = False
+        state.current_floor_stale_since = 0.0
+        state.current_floor_ts = now
+        state.current_floor_source = "move"
+        state.floor_recheck_now = False
+        state.floor_claim = None
+        state.floor_claim_activity = ""
+        state.floor_claim_hold = False
+
+    def tearDown(self):
+        for name, value in self._saved_floors.items():
+            setattr(floors, name, value)
+        for name, value in self._saved_state.items():
+            if value is self._missing:
+                if hasattr(state, name):
+                    delattr(state, name)
+            else:
+                setattr(state, name, value)
+
+    @staticmethod
+    def _strategy():
+        return deep({"star_park", "star_follow"}, floor_mode="stars", prestige="never")
+
+    def _beliefs(self, floor, exact):
+        b = make(floor=floor, exact=exact, star_floors=(60,), max_floor=60,
+                 strategy=self._strategy(), parked_floor=60)
+        b["star_floor_active"] = belief(True)
+        return b
+
+    @staticmethod
+    def _decide(beliefs, intents, now, claim_memory=None):
+        params = activities.params_from(beliefs["strategy"].value, beliefs, now=now,
+                                        memory=claim_memory)
+        return mock.Mock(claim=activities.decide(beliefs, params))
+
+    def _step(self, pre, logs):
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *a: None,
+                                             lambda _seconds: None)), \
+                mock.patch("features.beliefs.snapshot", return_value=pre), \
+                mock.patch.object(arbiter, "decide", side_effect=self._decide), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda msg, *a: logs.append(msg)), \
+                mock.patch("features.actuators.floor._auto") as auto, \
+                mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        return auto, move
+
+    def test_a_resume_waits_for_the_read_then_returns_to_the_star_floor(self):
+        detect_floor.recheck_after_pause()
+        stale = beliefs.snapshot()
+        self.assertFalse(stale["floor"].exact)
+        self.assertIsNone(detect_floor.known_floor())
+
+        logs = []
+        auto, move = self._step(self._beliefs(60, exact=False), logs)
+        self.assertTrue(any("floor not read" in line for line in logs), logs)
+        auto.assert_not_called()
+        move.assert_not_called()
+        self.assertIsNone(state.floor_claim)
+
+        taps = []
+        def _read_panel(_img):
+            detect_floor.note(2, "panel")
+            return 2
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_open_panel", return_value=object()), \
+                mock.patch.object(detect_floor, "note_panel", side_effect=_read_panel), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                mock.patch("features.metrics.record"), \
+                mock.patch.object(workflows, "_log_step"):
+            self.assertTrue(workflows._step_floor_confirm({"min_stale_s": 60}, {}))
+        self.assertEqual((state.current_floor, state.current_floor_stale), (2, False))
+        self.assertFalse(state.floor_recheck_now)
+        self.assertEqual(detect_floor.known_floor(), 2)
+        self.assertTrue(beliefs.snapshot()["floor"].exact)
+        self.assertEqual(taps, [floors.PANEL_CLOSE])
+
+        logs.clear()
+        auto, move = self._step(self._beliefs(2, exact=True), logs)
+        move.assert_called_once()
+        self.assertEqual(move.call_args[0][3], 60)     # the star floor, now an exact read
+        auto.assert_called_once()                     # Auto off after the move
+        self.assertEqual(state.floor_claim_activity, "star_follow")
+        self.assertTrue(state.floor_claim_hold)
 
 
 class _ColdStartBase:

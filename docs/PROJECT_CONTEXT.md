@@ -1255,6 +1255,12 @@ journal as the legacy reverse-shadow value.
   current or held floor cannot spend it (decision i). A target that yielded
   its floor has no `target_farm` claim; its prestige hold is the separate
   `target_prestige_hold` journal field.
+- **Activity switches are the control**: the claims read
+  `Strategy.activities`, not a floor-mode string. Turning `star_follow` or
+  `vein_spend` off removes that claim (with an excess Veinmorpher, `delve`
+  still refuses and nothing pre-empts), and `contracts` follows stars only
+  through an excess Veinmorpher. `StrategySwitchClaimTest` drives the real
+  `_step_star_floor` for both switches and the plain `contracts` case.
 - **Floors come from the live pickers**: `floors.pick_sign` over
   `floors.star_prefer(...)[0]` for `star_park` / `star_follow`, and
   `floors.vein_prefer()` for `vein_spend` (every floor in happybot). The
@@ -1317,6 +1323,12 @@ journal as the legacy reverse-shadow value.
   `floor_hold_until`, `target_floor`). The `star_floor` step is now only a
   call to the claim and the actuator; its old `mode`/`prefer_floors` fields
   remain valid JSON but decide nothing.
+  A resume marks the floor stale and asks `floor_confirm` to read at once
+  (`detect_floor.recheck_after_pause()`); while `state.floor_recheck_now` is
+  set and the floor belief is not exact, `reconcile()` publishes nothing and
+  makes no move, hold or Auto change. The next step after the panel read
+  claims on the read floor, so a hand move made while paused cannot be
+  acted on from the old belief.
 - **Targets request, the actuator moves**: `targets.tick` and
   `targets.challenge_tick` set `state.target_floor` and a provisional
   `target_farm` claim; `targets.move_to()` is called only by the actuator.

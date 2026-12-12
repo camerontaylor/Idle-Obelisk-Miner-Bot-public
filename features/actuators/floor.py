@@ -221,6 +221,12 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         # Review follow-up 1 (Muse M1): publish nothing for a paused tick; the
         # old claim and guard stay as they were until the pause lifts.
         return "paused after current"
+    if getattr(state, "floor_recheck_now", False) and not _exact_floor(beliefs):
+        # A resume marks the floor stale (`detect_floor.recheck_after_pause`):
+        # the miner may have been moved by hand while paused. Do not move, hold
+        # or switch Auto from that old belief; `floor_confirm` reads the panel
+        # at once and the next step decides on the read floor.
+        return "pause resume: floor not read yet, no floor action"
     if action.kind == MOVE:
         if getattr(state, "smart_craft_trip", None):
             # Review follow-up 1 (Muse B4): never move while Smart Craft is

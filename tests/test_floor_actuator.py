@@ -40,6 +40,7 @@ class ReconcileTest(unittest.TestCase):
                        ("floor_claim", "floor_claim_activity", "floor_claim_hold",
                         "floor_hold_until", "target_floor", "target_hold",
                         "automation_paused", "smart_craft_trip", "star_floor_active",
+                        "floor_recheck_now",
                         "delve_claim_token",
                         "delve_claim_run", "delve_claim_landed")}
         state.floor_claim = None
@@ -51,6 +52,7 @@ class ReconcileTest(unittest.TestCase):
         state.automation_paused = False
         state.smart_craft_trip = None
         state.star_floor_active = False
+        state.floor_recheck_now = False
         state.delve_claim_token = None
         state.delve_claim_run = None
         state.delve_claim_landed = 0.0
@@ -139,6 +141,19 @@ class ReconcileTest(unittest.TestCase):
         move.assert_not_called()
         self.assertFalse(auto.call_args[0][0])                    # _auto(on=False)
         self.assertTrue(state.floor_claim_hold)
+
+    def test_a_resume_with_an_unread_floor_takes_no_floor_action(self):
+        # Live 2026-12-13 06:05: a hand move while paused. The resume marks the
+        # floor stale; until floor_confirm reads the panel, neither the old
+        # target floor nor an Auto/hold decision may act on the old belief.
+        state.floor_recheck_now = True
+        claim = Claim("target_farm", 60, why="the old read floor")
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
+            result, auto = self._reconcile(claim, _beliefs(60, exact=False))
+        self.assertIn("floor not read", result)
+        move.assert_not_called()
+        auto.assert_not_called()                                  # no Auto on or off
+        self.assertIsNone(state.floor_claim)                      # nothing published
 
     def test_a_smart_craft_trip_holds_instead_of_moving(self):
         # Review follow-up 1 (Muse B4): never tap the floor panel while Smart

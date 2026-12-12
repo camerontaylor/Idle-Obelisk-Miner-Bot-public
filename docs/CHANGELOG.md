@@ -18,6 +18,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Change: resuming (dashboard/command) calls `detect_floor.recheck_after_pause()`. That marks the floor stale, so nothing acts on the old belief (`known_floor()` is None), and sets `state.floor_recheck_now`, so the next `floor_confirm` reads the panel at once instead of after 60 s stale.
 - Verified: `tests/test_detect_floor.py` (new test_resume_after_a_pause_reads_the_panel_at_once), test_workflow_engine, test_settings_patch_api OK.
 
+### Phase 4b (#14): a resume holds every floor action until the panel read
+
+- Problem: live `1a8b564` marks the floor stale and forces `floor_confirm`
+  after a resume, so legacy sees `known_floor() == None`. The #14 claim path
+  would still act on the stale belief: `star_follow` saw the remembered park
+  as `_on_park()` (an unknown floor cannot disprove it), and a move claim
+  could publish a hold or toggle floor Auto before the panel read.
+- Change: merge `fork/saturn-autoplay` at `1a8b564` into the PR branch
+  (`7fd4992`). `features/actuators/floor.py` `reconcile()` now returns
+  "pause resume: floor not read yet, no floor action" when
+  `state.floor_recheck_now` is set and the beliefs' floor is not exact. It
+  makes no move, hold or Auto change until `floor_confirm` reads the panel and
+  clears the flag; the next step claims on the read floor.
+- Tests: `test_floor_actuator` pins no move, no Auto toggle and no published
+  claim on the stale resume belief. `test_star_parity` drives the real
+  `_step_star_floor` from the live 60 -> 2 hand move: the pre-read pass makes
+  no move/hold, the real `_step_floor_confirm` reads floor 2 and clears the
+  flag, and the next pass moves back to star floor 60.
+- Also confirmed the activity switches drive the claims through the real
+  step (live took its mode from `active_priority()` and ignored
+  `activities.star_follow` / `activities.vein_spend`):
+  `StrategySwitchClaimTest` turns `star_follow` off (`climb`, no
+  `star_follow`), turns `vein_spend` off with the Veinmorpher in excess
+  (`climb`, no pre-empt; on gives `vein_spend`), and runs `contracts` without
+  an excess Veinmorpher (`climb`, no star claim).
+- Verified: targeted `test_floor_actuator`, `test_star_parity`,
+  `test_detect_floor`, `test_workflow_engine` and `test_arbiter_cutover`
+  (now 162 tests OK), and the full Python suite file by file under the 3 GB
+  cap (74 files, 1959 tests, 0 failures). Unverified: no game run; the
+  automator restart check is the live confirmation.
+
 ### Phase 4c merged to live `8e8e904`; the 4c entry states the crit-floor Chain row
 
 - Problem: the phase 4c entry here, and PR #6's body, said the seeded rows
