@@ -66,11 +66,11 @@ IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
 SUMMARY_EVERY_S = 300.0
-# pulse / alternate (owner 2026-12-12: "close to the 1.25 tick"): a frame on which
-# the Transmuter was verified selected in slow mode is reused for this long while
-# no active input went out since it (the Fire tap is passive: dropped otherwise);
-# saves the ~0.2 s capture + read per cycle.
-REUSE_S = 3.0
+# pulse / alternate: no frame reuse (coordinator 2026-12-12, tap safety): the
+# bomb rotation and other workflows can switch the fire mode (Fire All spends
+# the whole stock) or the selection without a tapper input this worker sees,
+# so every Fire tap needs "Transmuter selected + slow" on a fresh frame.
+# (Was REUSE_S = 3.0: a verified frame reused for up to 3 s.)
 WAIT_LOG_EVERY_S = 60.0
 
 _thread = None
@@ -91,11 +91,10 @@ class _Host:
         self.skipped = 0
         self.yields = 0           # a hold lifted for another input / the lock
         self.setups = 0
-        self.ready_ts = 0.0       # capture time of the last verified ready frame (reused in pulse / alternate)
+        self.ready_ts = 0.0       # capture time of the last verified ready frame
         self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
         self.cycle_sum = 0.0      # Fire-to-Fire intervals in the window (pulse / alternate)
         self.cycle_n = 0
-        self.reused = 0           # cycles on a reused frame
         self.counts_first = {}    # bomb -> first count read in the window
         self.counts_last = {}
         self.summary_ts = time.time()
@@ -215,7 +214,7 @@ def _summary(host, now, log):
     if host.holds or host.taps or host.mine_holds or host.setups or host.skipped:
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
-        cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n} ({host.reused} on a reused frame)"
+        cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
                if host.cycle_n else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
@@ -223,7 +222,7 @@ def _summary(host, now, log):
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.held_s = 0.0
-    host.cycle_sum, host.cycle_n, host.reused = 0.0, 0, 0
+    host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
     host.summary_ts = now
 
@@ -324,13 +323,6 @@ def step(host, io=None, log=None, now=None):
         _set_status(host, "off" if m == "off" else "blocked")
         host.ready_ts = 0.0
         return IDLE_S
-    last_active = io.get("last_active", lambda: 0.0)()
-    # Automator review 2026-12-12: a menu opened by hand is no tapper input, so a
-    # star stream frame off the mine since the verified frame also ends the reuse.
-    if m in ("pulse", "alternate") and host.ready_ts and start - host.ready_ts < REUSE_S \
-            and last_active <= host.ready_ts and not io.get("off_mine_since", lambda _ts: False)(host.ready_ts):
-        host.reused += 1
-        return _fire(host, io, m, host.ready_ts, start, clock)
     host.ready_ts = 0.0
     img, ts = io["screen"]()
     view = read(img)

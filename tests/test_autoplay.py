@@ -969,8 +969,9 @@ class CraftBuySettingTest(unittest.TestCase):
     def test_buy_part_is_gated_by_the_setting(self):
         from config import config_workflows as cw
         steps = cw.WORKFLOWS["craft_and_buy"]["steps"]
+        # owner 2026-12-12: all[upgrades_buy_on, not target_collecting]
         gate = [st for st in steps if st["type"] == "if"
-                and st["branches"][0]["condition"]["kind"] == "upgrades_buy_on"]
+                and {"kind": "upgrades_buy_on"} in st["branches"][0]["condition"].get("conditions", [])]
         self.assertEqual(len(gate), 1)
         inner = str(gate[0]["branches"][0]["steps"])
         self.assertIn("buy_all_tpl", inner)
@@ -2434,3 +2435,39 @@ class CatcherTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TapWhileLitTest(unittest.TestCase):
+    """Owner 2026-12-12: the Upgrade Pickaxe Buy (instead of Buy All) taps only
+    while the button is lit, and only until it goes dark."""
+
+    def run_step(self, looks):
+        import numpy as np
+        from features import workflows
+        lit = np.zeros((1600, 900, 3), np.uint8); lit[375:425, 702:802] = (55, 45, 170)
+        dark = np.zeros((1600, 900, 3), np.uint8); dark[375:425, 702:802] = (25, 20, 82)
+        frames = iter([lit if x else dark for x in looks])
+        taps = []
+        with mock.patch.object(workflows, "_wf_screen", side_effect=lambda force=False: next(frames, dark)), \
+                mock.patch.object(workflows, "_step_tap", side_effect=lambda i, x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False):
+            ok = workflows._step_tap_while_lit({"type": "tap_while_lit", "x": 752, "y": 400, "count": 5}, {})
+        return ok, len(taps)
+
+    def test_stops_when_dark(self):
+        self.assertEqual(self.run_step([True, True, False]), (True, 2))
+        self.assertEqual(self.run_step([False]), (True, 0))
+        self.assertEqual(self.run_step([True] * 9), (True, 5))
+
+    def test_real_frame_dark_pickaxe(self):
+        import cv2
+        from features import targets
+        img = cv2.imread(str(Path(__file__).parent / "data/metrics/upgrades_pickaxe_55_171_gems_309.png"))
+        self.assertFalse(targets.buy_lit(img, 752, 400))
+
+    def test_craft_and_buy_uses_it(self):
+        from config import config_workflows as cw
+        text = repr(cw.WORKFLOWS["craft_and_buy"])
+        self.assertNotIn("'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15", text)
+        self.assertEqual(text.count("'type': 'tap_while_lit'"), 2)

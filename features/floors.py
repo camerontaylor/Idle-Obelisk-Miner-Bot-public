@@ -265,8 +265,11 @@ def active_priority(log=None):
     mode = policy.current().floor_mode
     if mode in ("pets", "happybot"):
         return "progression"    # pets / happybot differ in the prestige, the buys and the Exp Bomb
-    if mode not in ("veinmorph", "delve_stars"):
+    if mode not in ("veinmorph", "delve_stars", "contracts"):
         return mode
+    # Owner 2026-12-12: in plain "contracts" too, a Veinmorpher in excess
+    # pre-empts Deep Delve / contract holds (star floors for it), as in
+    # veinmorph and delve_stars.
     if _vein_excess(log):
         return "stars"
     if mode == "delve_stars":
@@ -993,6 +996,119 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
+def drones_wanted(floor, exact, applied=None):
+    """The right drone toggle's wanted look (owner 2026-12-12, settings
+    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    Grainbow is off (drones interfere with the auto bomber, and bombs clear
+    those floors alone), "running" from it or with Grainbow on; None (leave
+    it) on a guessed floor. With the setting 0 the toggle keeps its old
+    rule: always running."""
+    try:
+        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0 or "rainbow" in policy.current().activities:
+        return "running"
+    if applied == "transmuter":
+        # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
+        # on auto-fire and no hand-fired clear, paused drones would clear nothing.
+        return "running"
+    if not exact or floor is None:
+        return None
+    return "paused" if floor < below else "running"
+
+
+_drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
+
+
+def drones_paused():
+    """True when the right drone toggle was last seen paused (set by the
+    auto-fire step's DRONE_PAUSE_BELOW_FLOOR rule, cleared when the leave-mine
+    hook switches it back on). For the transmute hold worker (3f9bee80)."""
+    return bool(_drones_paused)
+
+
+def _note_drones(img):
+    global _drones_paused
+    if img is None:
+        return
+    try:
+        from features import drone_pause
+        look = drone_pause.right_state(img)
+    except Exception:
+        return
+    if look in ("paused", "running"):
+        _drones_paused = look == "paused"
+
+
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+    """Owner 2026-12-12: "We must turn on drones when any workflow needs to
+    move away from the mine screen. Otherwise it does nothing but waste
+    transmute while away." Runs before a tap that leaves the mine
+    (core.tapper leave hook) while the drones were paused by
+    DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
+    needed, switches the right toggle to running (verified), and closes the
+    panel again if it opened it. Never while the owner's pause is on.
+    drones_wanted takes over again on the next auto-fire check on the mine."""
+    global _drones_paused
+    if not _drones_paused or getattr(state, "automation_paused", False):
+        return False
+    log = log or bot_log
+    if screen is None:
+        from core.screen_cache import get_screen
+        screen = lambda: get_screen("drones_scr", max_age=0.0, force=True, color=True)[0]  # noqa: E731
+    if tap is None:
+        from core import tapper
+        tap = lambda x, y: tapper.tap(x, y, name="drones on (leaving the mine)")  # noqa: E731
+    from features import drone_pause
+    img = screen()
+    if img is None:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return False                     # already away (or unknown): no blind taps
+    opened = False
+    if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
+        if not closed["found"]:
+            return False
+        tap(closed["cx"], closed["cy"])
+        sleep(1.0)
+        img = screen()
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
+            log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
+            return False
+        opened = True
+    look = drone_pause.right_state(img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "right", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        _drones_paused = False
+        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if opened:
+        img = screen()
+        if img is not None:
+            button = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
+            if button["found"]:
+                tap(button["cx"], button["cy"])
+                sleep(0.5)
+    return ok
+
+
+def _leave_mine_hook(_x, _y):
+    resume_drones_for_leaving()
+
+
+try:
+    from core import tapper as _tapper
+    _tapper.set_leave_mine_hook(_leave_mine_hook)
+except Exception:
+    pass
+
+
 def deep_hold_floor():
     """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
     of W2 ... the resources for the 20 levels of triple contract upgrade. That
@@ -1086,6 +1202,25 @@ def mine_holds_on():
 def transmute_hold_on():
     """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py)."""
     return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
+
+
+def transmute_hold_here(exact):
+    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
+    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
+    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
+    the resource bomb, the Transmuter included (owner: "When the auto click
+    strategy is not in play it should get treated as it used to, not
+    wasted"; until then the swap ran on every floor while the worker held the
+    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
+    if not transmute_hold_on():
+        return False
+    try:
+        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+    except (TypeError, ValueError):
+        lowest = 0
+    if lowest <= 0:
+        return True
+    return exact is not None and int(exact) >= lowest
 
 
 def transmute_hold_force():
@@ -1325,9 +1460,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
         if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
             chain = "running"
-        last_trace.update(chain=chain, hunting=hunting)
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want={"chain": chain})
+        drones = drones_wanted(floor, exact, _applied)
+        last_trace.update(chain=chain, hunting=hunting, drones=drones)
+        want = {"chain": chain}
+        if drones != "running":    # "running" is the right toggle's default look
+            want["right"] = drones
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
+        _note_drones(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
@@ -1464,7 +1604,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # Plenty on auto-fire + the Transmuter held (features/transmute_hold.py).
     # (not named `force`: that parameter is the prestige's forced bomb, applied below)
     hold_force = transmute_force_here(exact, parked, farming)
-    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_on(), hunting=hunting is not False,
+    want, reason = bp.transmute_hold_pick(want, _last_early, on=transmute_hold_here(exact), hunting=hunting is not False,
                                           exact=bool(exact), applied=_applied, force=hold_force)
     if reason:
         last_trace["transmute_hold"] = reason
