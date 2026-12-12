@@ -100,6 +100,16 @@ class RainbowActivityTest(unittest.TestCase):
         b["rainbow_lasting_s"] = belief(30.0)
         self.assertIsNone(called("rainbow", b))
 
+    def test_target_farm_outranks_rainbow(self):
+        # Review follow-up 1 (B1): the proposal and arbiter.priority() keep
+        # target above Grainbow; only the star buff moved above target.
+        b = make(strategy=deep({"target_farm", "rainbow"}))
+        b["target_hold"] = belief("Jungle")
+        b["target_floor"] = belief(18)
+        b["drone_mode"] = belief("grainbow")
+        b["rainbow_lasting_s"] = belief(30.0)
+        self.assertEqual(claim(b).activity, "target_farm")
+
 
 class StarParkOutranksTargetTest(unittest.TestCase):
     """Owner 2026-12-12 (live 09:17): a star buff outranks target farming in
@@ -305,7 +315,7 @@ class OrderAndPurityTest(unittest.TestCase):
 
     def test_the_fixed_order(self):
         self.assertEqual(activities.ACTIVITY_ORDER,
-                         ("prestige", "rainbow", "star_park", "target_farm",
+                         ("prestige", "star_park", "target_farm", "rainbow",
                           "vein_spend", "star_follow", "delve", "hold", "climb"))
 
     def test_the_shadow_never_moves_the_live_latches_or_flags(self):

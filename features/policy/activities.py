@@ -9,9 +9,9 @@ The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
 
     1 prestige      the prestige sequence runs              hold
-    2 rainbow       drones paused on a rainbow floor        hold, deadline
-    3 star_park     a star buff shows                       deepest star floor
-    4 target_farm   a target is armed and its floor is known the farm floor
+    2 star_park     a star buff shows                       deepest star floor
+    3 target_farm   a target is armed and its floor is known the farm floor
+    4 rainbow       drones paused on a rainbow floor        hold, deadline
     5 vein_spend    the Veinmorpher is in excess and this floor has no veins
                                                             a floor with veins
     6 star_follow   a star floor exists, no buff needed     deepest star floor
@@ -66,6 +66,9 @@ HOLD = "hold"          # Claim.floor: stay where the miner is
 FREE = "free"          # Claim.floor: floor Auto descends
 GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
 DEFAULT_DELVE_HOLD_S = 45.0   # contracts_delve click_template hold_floor_s
+# New shadow state only: no live path reads this key (invariant, review
+# follow-up 1 m1). Phase 4b's actuator never reads it; it reads the claim
+# memory only through arbiter.decide.
 MEMORY_KEY = "policy_claims"
 
 
@@ -425,7 +428,9 @@ def climb(beliefs, p):
     return Claim("climb", FREE, None, "no activity claims the floor")
 
 
-ACTIVITIES = (prestige, rainbow, star_park, target_farm, vein_spend,
+# The proposal's order (section 6) with the owner's 2026-12-12 star-buff
+# change: target_farm stays above rainbow; star_park moved above target_farm.
+ACTIVITIES = (prestige, star_park, target_farm, rainbow, vein_spend,
               star_follow, delve, hold, climb)
 ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
 

@@ -166,6 +166,15 @@ class RowTest(unittest.TestCase):
         b["parked_floor"] = belief(20)
         self.assertEqual(run(b, prestige())[0], "veinmorph")
 
+    def test_the_veinmorpher_latch_fires_below_the_excess_count(self):
+        # Review follow-up 1 (CR F5): the live latch is the authority; a count
+        # already below BOMB_EXCESS (hysteresis) still fires the Veinmorpher.
+        b = make(floor=30, applied="off", veinmorph=1000,
+                 cfg={"vein_excess": True})
+        self.assertEqual(run(b)[0], "veinmorph")
+        b["cfg"] = belief({**CFG, "vein_excess": False})
+        self.assertNotEqual(run(b)[0], "veinmorph")
+
     def test_row_6_an_empty_park_order_continues_with_the_value_rows(self):
         b = make(floor=26, veinmorph=1200)
         b["star_floor_active"] = belief(True)

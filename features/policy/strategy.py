@@ -924,10 +924,14 @@ def ensure_store(base_dir=None):
         # this keeps the store explicit for phase 4b's cutover. No migration
         # warning: an existing store stays an existing store.
         try:
-            upgraded = _floor_mode_activity_upgrade(section)
-            if upgraded is not None:
-                section = _commit(lambda _fresh: upgraded, confirm=True)["section"]
-                _warn("[STRATEGY] activities: floor-mode overrides saved as activity overrides")
+            # Review follow-up 1 (CR F1): check a copy, then apply the upgrade
+            # to the fresh section inside _commit, so a concurrent change to
+            # the store is not overwritten by the stale section.
+            if _floor_mode_activity_upgrade(_copy_section(section)) is not None:
+                committed = _commit(_floor_mode_activity_upgrade, confirm=True)
+                if committed.get("section") is not None:
+                    section = committed["section"]
+                    _warn("[STRATEGY] activities: floor-mode overrides saved as activity overrides")
         except Exception as exc:
             _warn(f"[STRATEGY] activities: could not persist the floor-mode activities "
                   f"({type(exc).__name__}: {exc}); the record still derives them")
@@ -982,13 +986,29 @@ def sync_policy_switches(record=None, persist=True):
         workflows.apply_policy_switch(slug, states[slug], persist=persist)
 
 
+_ACTIVITY_KEYS = {key: activity for key, activity in strategies.ACTIVITY_FIELDS}
+
+
+def _activity_differs_from_mode(fields, key, value):
+    """An activity override that matches the preset but not the saved
+    `floor_mode` must stay explicit (review follow-up 1, CR F8): the mode is
+    the fallback for a missing activity field, so dropping the override would
+    silently change the owner's choice."""
+    if key not in _ACTIVITY_KEYS or "floor_mode" not in fields:
+        return False
+    floor = _floor_mode_from(fields["floor_mode"])
+    mapping = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+    return bool(value) != bool(mapping.get(_ACTIVITY_KEYS[key], False))
+
+
 def _override(section, key, value, base):
     """Return a section with `key` overridden on the active preset; an override
-    equal to the preset's own value is removed, and empty maps are dropped."""
+    equal to the preset's own value is removed, and empty maps are dropped,
+    except an activity that differs from the saved floor mode's fallback."""
     name = section["active"]
     overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
     fields = overrides.setdefault(name, {})
-    if value == base:
+    if value == base and not _activity_differs_from_mode(fields, key, value):
         fields.pop(key, None)
     else:
         fields[key] = value

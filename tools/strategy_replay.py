@@ -149,6 +149,25 @@ def _preset_bombs(name):
             "exp": dict(data.get("bombs.exp") or {})}
 
 
+def _with_activities(strategy):
+    """Pre-4a journals carry only the workflow activities (target_farm,
+    rainbow, delve); the floor activities were not stored yet. Fill them from
+    the recorded `floor_mode`, the way phase 4a derives them, so the claim is
+    compared with the live floor owner instead of answering `climb` everywhere.
+    An activity already present is kept."""
+    from config import strategies
+    if not isinstance(strategy, dict):
+        return strategy
+    acts = set(strategy.get("activities") or ())
+    mapping = strategies.FLOOR_MODE_ACTIVITIES.get(strategy.get("floor_mode"), {})
+    for activity in ("star_park", "star_follow", "vein_spend", "hold"):
+        if mapping.get(activity):
+            acts.add(activity)
+    out = dict(strategy)
+    out["activities"] = sorted(acts)
+    return out
+
+
 def _with_bomb_data(strategy):
     """Live journals written before the phase 3a deploy carry only the phase
     1/2 bomb shape (no order, park or Exp floors). Fill the missing fields
@@ -160,7 +179,9 @@ def _with_bomb_data(strategy):
     bombs = strategy.get("bombs")
     bombs = dict(bombs) if isinstance(bombs, dict) else {}
     for key in ("order", "park"):
-        if not bombs.get(key):
+        # Review follow-up 1 (CR F4): fill only an absent key; a recorded
+        # empty order/park is a real configuration, not missing data.
+        if key not in bombs:
             bombs[key] = preset[key]
     exp = bombs.get("exp")
     exp = dict(exp) if isinstance(exp, dict) else {}
@@ -203,15 +224,18 @@ def _record_facts(beliefs, record):
 def _strategy(record, beliefs):
     record_strategy = record.get("strategy")
     if isinstance(record_strategy, dict) and record_strategy:
-        return _with_bomb_data(record_strategy)
+        return _with_activities(_with_bomb_data(record_strategy))
     belief = beliefs.get("strategy")
     if belief is not None and isinstance(belief.value, dict):
-        return _with_bomb_data(belief.value)
+        return _with_activities(_with_bomb_data(belief.value))
     return None
 
 
-def replay_one(record):
-    """One record's result dict, or None when it is not an exp_autofire check."""
+def replay_one(record, memory=None):
+    """One record's result dict, or None when it is not an exp_autofire check.
+
+    `memory` is the claim memory carried from the previous record when this
+    record omits an unchanged one (review follow-up 1 m2)."""
     if record.get("stage") != "exp_autofire":
         return None
     if is_trial(record):
@@ -234,13 +258,15 @@ def replay_one(record):
     # Phase 4a: recompute the winning activity claim and compare it with the
     # recorded claim and with today's floor owner.
     try:
+        used_memory = memory if memory is not None else record.get("claim_memory") or {}
         params = activities.params_from(strategy, beliefs, now=now,
-                                        memory=record.get("claim_memory") or {})
+                                        memory=used_memory)
         found = activities.claims(beliefs, params)
         claim = found[0].to_json() if found else None
         recomputed = claim
     except Exception as exc:
         claim, recomputed = None, {"error": f"{type(exc).__name__}: {exc}"}
+        claim_error = f"{type(exc).__name__}: {exc}"
     recorded_claim = record.get("claim")
     legacy_owner = record.get("legacy_owner")
     if legacy_owner is None:
@@ -257,7 +283,8 @@ def replay_one(record):
     recompute_agree = (recomputed == recorded_claim) if recorded_claim is not None else None
     return {"table": table, "why": why, "actuated": actuated, "arbiter": arbiter,
             "agree_actuated": table == actuated, "agree_arbiter": table == arbiter,
-            "claim": claim, "recorded_claim": recorded_claim,
+            "claim": claim, "claim_error": locals().get("claim_error"),
+            "recorded_claim": recorded_claim,
             "claim_owner": CLAIM_LEGACY_OWNER.get((claim or {}).get("activity")),
             "legacy_owner": legacy_owner, "owner_agree": owner_agree,
             "recompute_agree": recompute_agree}
@@ -270,8 +297,9 @@ def replay(records, examples=5):
            "disagreements": [],
            # Phase 4a activity claims
            "claim_compared": 0, "claim_owner_agree": 0,
-           "claim_recorded": 0, "claim_recompute_agree": 0,
-           "claim_groups": {}, "claim_disagreements": []}
+           "claim_recorded": 0, "claim_recompute_agree": 0, "claim_errors": 0,
+           "claim_groups": {}, "claim_disagreements": [],
+           "claim_activities": {}}
     for record in records:
         if record.get("stage") != "exp_autofire":
             continue
@@ -291,6 +319,8 @@ def replay(records, examples=5):
                 out["disagreements"].append({"time": record.get("time"), "error": result["error"]})
             continue
         out["replayed"] += 1
+        activity = (result.get("claim") or {}).get("activity") or "(none)"
+        out["claim_activities"][activity] = out["claim_activities"].get(activity, 0) + 1
         out["agree_actuated"] += bool(result["agree_actuated"])
         out["agree_arbiter"] += bool(result["agree_arbiter"])
         out["agree_both"] += bool(result["agree_actuated"] and result["agree_arbiter"])
@@ -298,8 +328,9 @@ def replay(records, examples=5):
             out["claim_compared"] += 1
             out["claim_owner_agree"] += bool(result["owner_agree"])
             if not result["owner_agree"]:
-                key = (f"claim {result.get('claim', {}).get('activity')} "
-                       f"(floor {result.get('claim', {}).get('floor')}) "
+                claim = result.get("claim") or {}
+                key = (f"claim {claim.get('activity')} "
+                       f"(floor {claim.get('floor')}) "
                        f"!= legacy {result.get('legacy_owner')}")
                 group = out["claim_groups"].setdefault(
                     key, {"count": 0, "first": record.get("time"),
@@ -309,6 +340,11 @@ def replay(records, examples=5):
                     out["claim_disagreements"].append(
                         {"time": record.get("time"), "claim": result.get("claim"),
                          "legacy_owner": result.get("legacy_owner")})
+        if result.get("claim_error"):
+            out["claim_errors"] += 1
+            if len(out["claim_disagreements"]) < examples:
+                out["claim_disagreements"].append(
+                    {"time": record.get("time"), "claim_error": result["claim_error"]})
         if result.get("recompute_agree") is not None:
             out["claim_recorded"] += 1
             out["claim_recompute_agree"] += bool(result["recompute_agree"])
