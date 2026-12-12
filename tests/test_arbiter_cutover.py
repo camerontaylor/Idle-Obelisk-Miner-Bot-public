@@ -37,12 +37,12 @@ def frame(name):
 
 
 def scenario(img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None, last_early=None,
-             last_destruct=None, panel_age=0.0, target_floor=None, wf=None, resource_min=None):
+             last_destruct=None, panel_age=0.0, target_floor=None, wf=None, resource_min=None, star=False):
     """One manage_autofire check as a dict (see run())."""
     return {"img": img, "exact": exact, "guess": guess, "applied": applied, "counts": dict(counts or {}),
             "last_exp": last_exp, "last_early": dict(last_early or {}), "last_destruct": dict(last_destruct or {}),
             "panel_age": panel_age, "target_floor": target_floor, "wf": dict(wf or {}),
-            "resource_min": resource_min}
+            "resource_min": resource_min, "star": star}
 
 
 class _Run:
@@ -83,7 +83,7 @@ class _Run:
             p(mock.patch("features.metrics.record"))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", sc["exact"]), ("current_floor_stale", not sc["exact"]),
-                                ("star_floor_active", False), ("target_floor", sc["target_floor"]),
+                                ("star_floor_active", sc.get("star", False)), ("target_floor", sc["target_floor"]),
                                 ("target_hold", ""), ("floor_hold_until", 0.0), ("grainbow_release_until", 0.0),
                                 ("smart_craft_trip", False), ("automation_paused", False),
                                 ("workflows", {k: {"enabled": v} for k, v in sc["wf"].items()})):
@@ -380,3 +380,25 @@ class ExpMinFloorGuessTest(_Run, unittest.TestCase):
         taps, result, _, _ = self.run_guess(64)
         self.assertNotIn("exp_floor", floors.last_trace)
         self.assertEqual((taps, result), ([], "unchanged"))
+
+    def test_exp_buff_below_the_floor_leaves_the_choice(self):
+        """2026-12-12 23:36 live: the 3x Experience buff's Exp, blocked below
+        EXP_MIN_FLOOR, fell back to "off" on star floor 46 for 11 min."""
+        sc = scenario(frame("autofire_on_exp_spark"), exact=46, applied="plenty", last_exp=3200,
+                      last_early={"plenty": 3200, "transmuter": 3200},
+                      counts={"exp": 3200, "plenty": 3200, "transmuter": 3200}, star=True)
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 1000, create=True), \
+                mock.patch.object(floors, "_parked_floor", 46), \
+                mock.patch.object(floors, "exp_buff_autofire", return_value=True), \
+                mock.patch.object(floors, "exp_buff_active", return_value=True):
+            self.check(sc, "on")
+        self.assertNotIn("exp_buff", floors.last_trace)
+        self.assertNotIn(floors.last_trace.get("autofire"), ("exp", "off"))
+
+    def test_blocked_helper(self):
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.exp_floor_blocked(46))
+            self.assertFalse(floors.exp_floor_blocked(60))
+            self.assertFalse(floors.exp_floor_blocked(None))
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+            self.assertFalse(floors.exp_floor_blocked(2))

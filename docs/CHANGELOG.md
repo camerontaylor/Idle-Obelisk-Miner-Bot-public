@@ -34,6 +34,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Exp floor limit: no "off" on star floors under the 3x Experience buff
+
+- Problem (live 2026-12-12 23:36-23:47, star floor 46): the 3x Experience buff picked the Exp Bomb, `EXP_MIN_FLOOR` (1000) blocked it, and since 0d58b78 the fallback asked the resource rule, which says "off" while parked on a star floor. Nothing fired for 11 min. The 23:43:26 bomb_chain "not in Fire All mode (icon 0.00)" failure fell inside that window.
+- Change: below `EXP_MIN_FLOOR` the buff leaves the choice alone (`floors.exp_floor_blocked`), and the fallback check ignores parking (`exp_floor_early_ok(None, ...)`), because on star floors the deep pick fires resource bombs. Saving and `resource_min` still apply.
+- Verified: `tests/test_arbiter_cutover.py` ExpMinFloorGuessTest (the parked buff case failed with "off" before the fix, passes after; the harness gained `star=`), plus test_veinmorph, test_arbiter, test_autoplay and test_workflow_engine OK.
+
 ### Drone suits: star chasing uses Void + Elixir
 
 - Owner 2026-12-12 ~22:15: "Change the drone setup when star chasing. Replace starburst with elixir. Keep void." `drone_suits.PAIRS["veinmorph"]` (the Veinmorpher, the star-chasing bomb) is now Void + Elixir; Plenty stays Chain + Midas.
