@@ -34,6 +34,13 @@ _wake_evt = threading.Event()
 _urgent_until = 0.0
 WAKE_RETRY_S = 1.0     # after a wake: retry a busy lock this often ...
 WAKE_WINDOW_S = 60.0   # ... for this long
+# 2026-12-13 07:03/07:13: 5 s after every restart the guard found Auto off (a
+# star floor hold from before the restart) and switched it on; the miner
+# climbed 60 -> 72 for ~40 s until the first floor claim moved it back. After a
+# start the guard now waits for the floor actuator's first claim, at most
+# BOOT_CLAIM_WAIT_S (workflows off: no claim ever comes, so it acts as before).
+BOOT_CLAIM_WAIT_S = 180.0
+_started_ts = None
 
 
 def wake():
@@ -82,6 +89,9 @@ def _blocked() -> str:
     if getattr(state, "floor_claim_hold", False):
         activity = getattr(state, "floor_claim_activity", "") or "claim"
         return f"holding the floor for {activity}"
+    if (not getattr(state, "floor_claim_published", False) and _started_ts is not None
+            and time.time() - _started_ts < BOOT_CLAIM_WAIT_S):
+        return "waiting for the first floor claim after the start"
     return ""
 
 
@@ -140,7 +150,8 @@ def check_once() -> str:
 
 
 def _worker():
-    global _last_result, _urgent_until
+    global _last_result, _urgent_until, _started_ts
+    _started_ts = time.time()
     _log("[FLOOR_AUTO] worker thread started")
     _stop_evt.wait(5.0)
     while not _stop_evt.is_set():

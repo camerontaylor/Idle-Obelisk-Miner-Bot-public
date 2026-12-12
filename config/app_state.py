@@ -139,6 +139,7 @@ policy_claims = {}
 floor_claim = None
 floor_claim_activity = ""
 floor_claim_hold = False
+floor_claim_published = False      # the actuator published a claim (or none) since the start
 # Per-WF runtime state, populated dynamically by features/workflows.py.
 # Keyed by WF slug. Each entry:
 #   {"enabled": bool, "next_due_ts": float, "last_run_ts": float,

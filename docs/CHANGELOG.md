@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Floor Auto guard: wait for the first floor claim after a start
+
+- Problem: 5 s after the 07:03 and 07:13 restarts the floor Auto guard found Auto off (the star
+  floor hold from before the restart) and switched it on before any floor claim existed; the miner
+  climbed (07:03: 21 -> 72) for ~40 s until the first claim moved it back. PR #14's cold-start
+  read worked, but the guard ran first.
+- Change: `state.floor_claim_published` (set by the floor actuator's `_remember`); the guard's
+  `_blocked()` answers "waiting for the first floor claim after the start" until it is set, at most
+  `BOOT_CLAIM_WAIT_S` 180 s after the worker started (workflows off: no claim comes, so it acts as
+  before).
+- Checks: test_floor_auto (two new tests), test_floor_actuator, test_arbiter_cutover,
+  test_detect_floor, test_targets, test_strategy_replay.
+
 ### Stars: chase one zodiac sign (STAR_SIGN, owner request: Scorpio)
 
 - Problem: the owner asked for star chasing to chase one particular star, Scorpio.

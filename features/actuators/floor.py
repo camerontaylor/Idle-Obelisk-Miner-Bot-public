@@ -77,6 +77,7 @@ def _remember(claim, action):
     state.floor_claim = (claim if isinstance(claim, dict) else claim.to_json()) if claim is not None else None
     state.floor_claim_activity = _read(claim, "activity", "")
     state.floor_claim_hold = action.kind != AUTO
+    state.floor_claim_published = True
 
 
 def _sync_legacy(claim, action, beliefs):

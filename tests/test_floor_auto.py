@@ -77,6 +77,23 @@ class FloorAutoTests(unittest.TestCase):
         self.assertEqual(self.f.check_once(), "failed")
         self.assertEqual(self.state.floor_auto_restored, 0)
 
+    def test_after_a_start_waits_for_the_first_floor_claim(self):
+        """2026-12-13 07:03/07:13: Auto went on 5 s after each restart and the
+        miner climbed 60 -> 72 before the first claim moved it back."""
+        self.f._started_ts = time.time()
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "blocked")
+        self.assertIn("first floor claim", self.f._blocked())
+        self.tap.assert_not_called()
+        self.state.floor_claim_published = True       # the actuator answered: free (Auto)
+        self.assertEqual(self.f.check_once(), "restored")
+
+    def test_the_start_wait_ends_without_a_claim(self):
+        """Workflows off: no claim ever comes, so the guard acts after the wait."""
+        self.f._started_ts = time.time() - self.f.BOOT_CLAIM_WAIT_S - 1
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "restored")
+
     def test_trip_pause_and_busy_lock_never_tap(self):
         self.state.smart_craft_trip = {"origin": 19, "floor": 11}
         self.reads(False)
