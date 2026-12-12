@@ -23,7 +23,9 @@ names the rows, top row wins):
                        (worn before the clear fires)
    1 plenty_in_use   - the Bomb of Plenty is the auto-fire bomb, or the farm
                        pulse fires it: Chain Bomber + Midas
-   2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb: Void + Starburst
+   2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb: Void + Elixir
+                       (owner 2026-12-12 ~22:15: Elixir keeps the buffs
+                       running while star chasing)
    3 transmuter_in_use - the Transmuter is the auto-fire bomb
    4 always          - every other bomb
 

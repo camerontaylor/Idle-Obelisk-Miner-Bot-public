@@ -240,7 +240,10 @@ def _open_suits(screen, tap, sleep, log):
 # SUIT_PROTOCOL_ACTUATE on -> settle() acts and every caller skips this path.
 # Each keeps its own clock on purpose: the interim's is live and must not be
 # reset by a shadowed protocol decision (and vice versa after a cutover).
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "starburst")}
+# Owner 2026-12-12 ~22:15 (live a4052c1): the Veinmorpher pair, worn while star
+# chasing, is Void + Elixir, so the Elixir buffs stay; Plenty stays Chain +
+# Midas. The protocol's stars_gold rows (config/strategies.py) say the same.
+PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "elixir")}
 PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
 PAIR_INTERVAL_S = 120.0      # after every attempt
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min

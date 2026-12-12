@@ -76,14 +76,16 @@ SUIT_CHOICES = ("off",) + SUITS
 # protocol is an ordered list of (condition, (suit_a, suit_b)); the first row
 # whose condition holds gives the wanted pair. No row holds: the suits are
 # left as they are (the owner's "neither bomb" state). A pair always names
-# two different known suits. Owner 2026-12-12 (supersedes decision j): the
-# goals are super stars and gold, so Elixir is not kept.
+# two different known suits. Owner 2026-12-12: the goals are super stars and
+# gold; ~22:15 superseded "Elixir is not kept" for the star-chasing pair
+# (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
+# runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
 SUIT_CONDITIONS = ("plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
 SUIT_PROTOCOLS = {
     "stars_gold": {
-        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Starburst",
+        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Elixir",
         "rows": (("plenty_in_use", ("chain", "midas")),
-                 ("veinmorph_in_use", ("void", "starburst"))),
+                 ("veinmorph_in_use", ("void", "elixir"))),
     },
     "off": {"label": "No suit changes", "rows": ()},
 }
@@ -213,8 +215,8 @@ FIELDS = (
           "It no longer follows the buying switch.",
           "Chain"),
     Field("drones.protocol", "Suit protocol", "choice",
-          "Which suit pair to wear, by the bomb in use (owner 2026-12-12: stars_gold - Plenty: "
-          "Chain Bomber + Midas, Veinmorpher: Void + Starburst; other bombs leave the suits as they "
+          "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
+          "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
           "are). off: no suit changes. Replaces the 4c 'Suit otherwise' / 'Suit while Plenty' / "
           "'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),

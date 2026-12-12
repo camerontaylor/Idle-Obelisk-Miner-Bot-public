@@ -193,9 +193,11 @@ class SuitTableTest(unittest.TestCase):
         self.assertEqual((want, urgent), (("chain", "midas"), False))
         self.assertIn("plenty_in_use", why)
 
-    def test_veinmorph_in_use_wears_void_and_starburst(self):
+    def test_veinmorph_in_use_wears_void_and_elixir(self):
+        """Owner 2026-12-12 ~22:15 (live a4052c1): while star chasing, Elixir
+        replaces Starburst and Void stays, so the Elixir buffs keep running."""
         want, urgent, why = drones.suit(live(applied="veinmorph"))
-        self.assertEqual((want, urgent), (("void", "starburst"), False))
+        self.assertEqual((want, urgent), (("void", "elixir"), False))
         self.assertIn("veinmorph_in_use", why)
 
     def test_other_bombs_leave_the_suits_as_they_are(self):

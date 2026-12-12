@@ -1181,7 +1181,7 @@ into pure tables. Their answers actuate today; the old code path stays in
   dashboard control, and the next active tick re-enforces it) and the
   suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
   clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
-  Midas; `veinmorph_in_use` -> Void + Starburst; `transmuter_in_use` and
+  Midas; `veinmorph_in_use` -> Void + Elixir; `transmuter_in_use` and
   `always` -> whatever the protocol's rows say; no row holding leaves the
   suits as they are. The protocol is the strategy row `drones.protocol`
   (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,

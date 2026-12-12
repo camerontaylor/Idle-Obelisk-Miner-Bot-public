@@ -12,6 +12,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+- Owner 2026-12-12 ~22:15 (live a4052c1, deployed 22:08): "Change the drone setup when star chasing. Replace starburst with elixir. Keep void."
+- Change: the Veinmorpher (star-chasing) pair is **Void + Elixir**; Plenty stays Chain Bomber + Midas. `config/strategies.py` `SUIT_PROTOCOLS["stars_gold"]` (label and row) and `features/drone_suits.PAIRS["veinmorph"]` (the live interim) both say so, so the shadow decision and the interim's action keep naming the same pair. Turn-around from the earlier plan: Elixir is now kept while the Veinmorpher runs (its buffs keep running through star chasing) and freed while the Plenty pair is worn, which is when the 3x Exp and the 10x Bomb Recharge buffs stop. Design `docs/DRONE_SUIT_PROTOCOL.md` (pairs, F13, 2.4 rows 4/6/7, section 4.6 retitled "Elixir is kept while the Veinmorpher runs", the 5.2 test plan, cutover, Q3/Q5/Q9 and the withdrawn put-Elixir-back note) and the same doc change is pushed to PR #9's branch. Tests: `test_policy_chain_drones.SuitTableTest` (Void + Elixir) and `test_drone_suits.PairTest` (the interim swaps to Void + Elixir; an unowned Void leaves Elixir worn).
+- Verified: full Python suite 1615 tests OK (1 skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. Unverified live: a mixed floor that alternates Plenty and Veinmorpher now changes two slots per switch (four taps), so watch the hold and interval in the journal.
+
 ### Phase 4d: the drone suit protocol (shadow by default)
 
 - PR against `arch/p4c-chain-drones` (phase 4c, PR #6), branch
@@ -122,6 +126,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   as a reverse shadow until a prestige run is compared; `Decision.hand`;
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
+
+### Drone suits: star chasing uses Void + Elixir
+
+- Owner 2026-12-12 ~22:15: "Change the drone setup when star chasing. Replace starburst with elixir. Keep void." `drone_suits.PAIRS["veinmorph"]` (the Veinmorpher, the star-chasing bomb) is now Void + Elixir; Plenty stays Chain + Midas.
+- Verified: `tests/test_drone_suits.py` (20 OK). Live: the next pair check swaps Starburst for Elixir after the 75 s hold.
 
 ### Exp floor limit: the resource fallback obeys saving and the charge threshold
 
