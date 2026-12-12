@@ -1147,8 +1147,14 @@ Pitfalls:
   `strategy.ensure_store` calls it after the store read, so the raw document
   still seeds the store. The file rewrite keeps the old keys for one release
   so the previous commit can start on it. The reverse shadow's
-  `floors.chain_floor()`/`drones_wanted()` read the old attrs with a 0 default
-  and are not runtime inputs.
+  `drones_wanted()` reads the old attrs with a 0 default and is not a runtime
+  input; `floors.chain_floor()` reads the strategy's `chain.run_floor` (0 keeps
+  the destruct-floor rule).
+- A settings PATCH translates an old key through `settings_migration.MOVED`
+  before merging it into the saved document. A stale tab posting
+  `floors.STAR_MAX_FLOOR` therefore overwrites a saved
+  `account.veins_unlocked_to` and applies live, exactly like a new-name PATCH;
+  translating after the merge would leave the saved new value in place.
 - Phase 6 tests: `tests/test_settings_migration.py` (fixture, empty/odd
   documents, idempotence, backup, cold-start equality, retired keys
   seeding from the raw document), `tests/test_stocks_settings.py` and
@@ -1856,9 +1862,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
   - The old keys are gone from the settings model since phase 6 (the file
-    keeps them for one release for rollback). `floors.chain_floor()` still
-    reads `CHAIN_RUN_FLOOR` for the reverse shadow only. A saved store row
-    wins over the old key on an upgrade.
+    keeps them for one release for rollback). `floors.chain_floor()` reads
+    `strategy.current().chain.run_floor` (destruct-floor fallback for 0), not
+    `CHAIN_RUN_FLOOR`. A saved store row wins over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones
     row 55); a migration or an older store seeds only explicit old keys.
     `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused

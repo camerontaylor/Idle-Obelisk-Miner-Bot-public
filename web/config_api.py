@@ -350,6 +350,22 @@ def _drop_posted_strategy(data):
     return data
 
 
+def _translate_legacy_patch(patch):
+    """Rename every posted pre-phase-6 key before the patch is merged.
+
+    A PATCH is the latest intent. Translating after the merge is too late when
+    the saved document already holds the new name: the migration keeps that
+    value and the old-name request silently changes nothing. Colliding keys
+    follow the request's order, so the last posted name wins.
+    """
+    translated = {}
+    for section, vals in patch.items():
+        for key, value in vals.items():
+            new_section, new_key = MOVED.get((section, key), (section, key))
+            translated.setdefault(new_section, {})[new_key] = value
+    return translated
+
+
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
@@ -403,6 +419,7 @@ def patch_settings(patch):
     patch = _drop_posted_strategy(patch)
     if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
         raise ValueError("settings: expected {section: {key: value}}")
+    patch = _translate_legacy_patch(patch)
     with _settings_file_lock, document_lock():
         saved = _saved_overrides()
         before = _effective(saved)
@@ -415,10 +432,9 @@ def patch_settings(patch):
         seen = set()
         for section, vals in patch.items():
             for key in vals:
-                # A stale tab or script may still post a pre-phase-6 key. Apply
-                # it under the name the migration saved it as, so a live key
-                # applies live (and the response names it) exactly as the new
-                # name would; normalize_user_settings already moved the value.
+                # The patch was translated before the merge, so a stale tab or
+                # script posting a pre-phase-6 key overwrote the saved new-name
+                # value and is reported under the new name.
                 new_section, new_key = MOVED.get((section, key), (section, key))
                 if (new_section, new_key) in seen:
                     continue

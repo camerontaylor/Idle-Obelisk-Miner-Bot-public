@@ -97,6 +97,21 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(saved["mine_holds"]["MINE_HOLDS_BOMB_MIN"], 4321)
         self.assertIn("[CONFIG] MINE_HOLDS_BOMB_MIN 300 -> 4321 (live, saved)", self.logs)
 
+    def test_an_old_key_patch_overwrites_a_saved_new_key(self):
+        """The saved document already has `account.veins_unlocked_to` (48).
+        An old-name PATCH is the latest intent and must replace that value,
+        apply live and leave only the new name saved."""
+        body = self.post({"floors": {"STAR_MAX_FLOOR": 60}}).get_json()
+        self.assertEqual(body["apply"], "live")
+        self.assertEqual(body["live"],
+                         [{"key": "veins_unlocked_to", "old": 48, "new": 60}])
+        self.assertEqual(body["restart"], [])
+        self.assertEqual(s.STAR_MAX_FLOOR, 60)
+        saved = self.saved()
+        self.assertNotIn("floors", saved)
+        self.assertEqual(saved["account"], {"veins_unlocked_to": 60})
+        self.assertIn("[CONFIG] veins_unlocked_to 48 -> 60 (live, saved)", self.logs)
+
     def test_unchanged_values_report_nothing(self):
         body = self.post({"stars": {"STAR_PREFER_ZONE": "auto"},
                           "stocks": {"stocks.excess": 1050}}).get_json()
