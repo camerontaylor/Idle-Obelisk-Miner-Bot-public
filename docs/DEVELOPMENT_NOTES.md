@@ -86,7 +86,30 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Bomb marks and hand fire (owner observation 2026-12-12)
+
+- One quick click on Fire in slow mode fires exactly one charge (a normal UI
+  tap); the bomb lands at once, and only a held Fire then fires per tick
+  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
+  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
+  length").
+- A hand fire does not disturb the auto-fire bomb's tick; only the order of
+  the two is unpredictable.
+- Marks are independent: a Transmuter mark and a Plenty mark both apply on
+  the same rock set. The Transmuter applies a Plenty mark 25 % of the time.
+- Bomb of Plenty marks every ore it hits, which is all of them, and kills
+  them at once.
+- The game option "Make Transmuter Bomb Do No Damage" is on (owner: always),
+  so with drones paused a Transmuter on auto-fire only marks; nothing clears
+  until another bomb, a drone or a click does.
+- Owner rule: drones must be on whenever a workflow leaves the mine screen,
+  or the no-damage Transmuter wastes its charges while away.
+
 ### Transmute hold (experiment, owner 2026-12-11)
+
+- Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
+  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  experiments wait for the Jungle vein upgrade (owner 2026-12-12).
 
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
   the same time in the bomb panel's **slow** fire mode, so both mark the

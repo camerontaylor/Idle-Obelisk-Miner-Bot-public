@@ -101,6 +101,112 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Still unverified: the row has no live input until the hook is wired, so the
   behavior change is not active yet.
 
+### Drones back on before leaving the mine; item quantity check on real frames
+
+- Owner (via the coordinator): "We must turn on drones when any workflow needs
+  to move away from the mine screen. Otherwise it does nothing but waste
+  transmute while away." (The Transmuter's damage is off by a game setting.)
+  One hook at the common point: `core.tapper.tap` runs a leave hook before a
+  tap in LEAVE_MINE_BOXES (bottom bar: pins, main menu, Store; the item bag
+  button; the Event button). `floors.resume_drones_for_leaving`: only while
+  the drones were paused by DRONE_PAUSE_BELOW_FLOOR (`_drones_paused`, read
+  from the right toggle after each auto-fire check) and never during the
+  owner's pause; on a fresh mine frame it opens the bomb panel if needed,
+  switches the right toggle to running (verified), closes the panel again if
+  it opened it. Back on the mine the auto-fire check pauses them again on
+  floors below the setting. `floors.drones_paused()` exposes the state.
+- Items (coordinator's frames tests/data/items/bag_qty_{1x,10x,100x,
+  1x_after_cycle}.png): the quantity button cycles 1x -> 10x -> 100x -> 1x and
+  carries no state; the Use text is "Use", "Use/10x", "Use/100x". New
+  templates use_10x_tpl / use_100x_tpl (1.0 on their faces, <= 0.66
+  elsewhere); 1x = plain "Use" >= 0.95 and no 10x / 100x line; at most 2
+  quantity taps, re-read after each; no Use otherwise.
+- Tests: test_drone_pause DronesOnBeforeLeavingTest; test_items
+  UseQuantityTests on the four real frames; test_tapper, test_autoplay,
+  test_freebies, test_transmute_hold, test_overlay_guard.
+
+### Items: Use only when the big Use button reads one item (1x)
+
+- Owner ~10:40: "Allow the flow that runs when the bomb recharge buff is
+  detected and goes and consumes the chaos totem to switch from 10x or 100x
+  around to 1x before firing" and "I always just look at the text on the
+  great big red button".
+- `items._use_one` (every item use, the Chaos Totem flow included): before
+  Use, the Use button must match the plain "Use" template at 0.95 (one item;
+  0.998 on the live bag). Otherwise tap the small red quantity button left of
+  it (~(658,1328), only while a fresh frame shows its red face) and re-read,
+  at most 3 taps; if Use never reads plain "Use", nothing is used.
+  `_bag_open` also accepts the open bag when Use shows another quantity (the
+  quantity button), which before would have read as "item bag did not open".
+- Unverified in game: that the small button is the quantity switch and what
+  the Use text looks like at 10x / 100x (no frame yet); the rule only ever
+  taps Use on the plain "Use" text.
+- Tests: test_items UseQuantityTests (synthetic "not 1x" frame from the live
+  bag: bag counts as open; one tap back to 1x; never 1x = no Use; no tap
+  without the button).
+
+### Challenge targets and the star-buff yield (CodeRabbit F9, F10)
+
+- Found by CodeRabbit on the phase 4c PR, relayed by the coordinator. F10:
+  `yield_floor` clears `state.target_hold`, which `challenge_tick` also read
+  as "this challenge is active", so a yielded challenge looked like an arm
+  saved before a restart and was released below `min_charges`. F9: `tick`
+  ran `challenge_tick` before the yield check, so a challenge could take its
+  floor back during the star buff.
+- `targets.tick` decides the yield first and passes it to `challenge_tick`.
+  A challenge is active while it holds its floor or is armed in this process
+  (`_armed` + saved arm); only an arm saved before a restart takes the old
+  release path. During a yield an active challenge keeps its arm (prestige
+  held) without taking the floor; completion (yellow dot) and Plenty 0 still
+  end it; an inactive challenge does not start. `holding_prestige()` also
+  covers a yielded, armed target.
+- Tests: test_challenges test_star_buff_yield_keeps_an_active_challenge,
+  test_yield_then_complete_while_active; test_targets, test_veinmorph,
+  test_autoplay, test_prestige_safety, test_arbiter.
+
+### Item bag: one more tap when the first one is dropped (Chaos Totem flow)
+
+- buff_totem logged "item bag did not open" at 09:08, 10:03 and 10:19. At
+  10:19 the flow closed the bomb panel at 10:19:05 and tapped the bag at
+  10:19:06; no frame in the next 4 s showed the open bag. The open-bag check
+  itself matches the live three-row bag (tests/data/items/
+  bag_three_rows_chaos_totem.png), so the tap was dropped.
+- `items._open_bag`: if the bag is not open after the wait and a fresh frame
+  still shows the closed bag button, tap it once more; otherwise abort as
+  before (no blind tap).
+- Not done yet: the owner's request to switch the item use quantity from
+  10x / 100x to 1x before the totem is used (the selector was not found on
+  the bag screen; asked the owner where it is).
+- Automator note: on 2026-12-12 10:27 a manual tap meant for the bag hit the
+  main menu's speaker button (the menu was open). Rule since then (coordinator):
+  manual taps and new flows tap only after a fresh frame confirms the expected
+  screen at that spot; an unexpected open menu aborts the step.
+- Tests: test_items OpenBagRetryTests (retry opens; no retry without the bag
+  button; the three-row bag reads the Chaos Totem).
+
+### No upgrade buying while a target collects its resources
+
+- Owner ~10:20: "For some reason the bot went back to the jungle when it
+  already had those resources. Then it collected to the threshold where the
+  resources could be used to buy an upgrade. Now they are lacking. Disable
+  auto-buy during active target seeking. (Not when they are queued but
+  waiting on gems, when they are actually collecting resources.)"
+- Cause (bot.log): 10:02:47 the Jungle target read Macawrock ok, Cocore ok;
+  10:03 the star buff made it give up its floor (still armed); craft_and_buy
+  at 10:04, 10:08 and 10:14 then ran Buy All, because its pickaxe-only branch
+  used `target_farming_w2` (a held World 2 farm floor), which a yielded target
+  does not have; Buy All spent the Cocore (World 2 Bomb Damage row) and the
+  target went back to floor 63 (10:10:43 "Cocore=short").
+- New condition `target_collecting` (armed via `targets.armed_name()`, not
+  `waiting_nonbar`). craft_and_buy's Buy part now runs only under
+  all[upgrades_buy_on, not target_collecting]: no Upgrades visit at all while
+  a target collects (Craft All still runs: it turns ores into the bars). A
+  target waiting for gems / veins releases its arm, so buying runs then.
+  Workflow editor option added.
+- Tests: test_targets TargetCollectingTest + the farming test; test_autoplay
+  CraftBuySettingTest (new gate); test_workflow_engine, test_config_safety,
+  test_veinmorph; node 59/59; load_workflow_definitions OK.
+
 ### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
 
 - Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->

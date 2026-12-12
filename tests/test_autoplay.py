@@ -969,8 +969,9 @@ class CraftBuySettingTest(unittest.TestCase):
     def test_buy_part_is_gated_by_the_setting(self):
         from config import config_workflows as cw
         steps = cw.WORKFLOWS["craft_and_buy"]["steps"]
+        # owner 2026-12-12: all[upgrades_buy_on, not target_collecting]
         gate = [st for st in steps if st["type"] == "if"
-                and st["branches"][0]["condition"]["kind"] == "upgrades_buy_on"]
+                and {"kind": "upgrades_buy_on"} in st["branches"][0]["condition"].get("conditions", [])]
         self.assertEqual(len(gate), 1)
         inner = str(gate[0]["branches"][0]["steps"])
         self.assertIn("buy_all_tpl", inner)

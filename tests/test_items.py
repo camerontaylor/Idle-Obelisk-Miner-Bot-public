@@ -113,6 +113,73 @@ class BagReadingTests(ItemsBase):
                          {"apple": 22, "pike": 16})
 
 
+class OpenBagRetryTests(ItemsBase):
+    """2026-12-12 buff_totem "item bag did not open": one more tap, only when a
+    fresh frame still shows the closed bag button."""
+
+    def test_second_tap_opens_the_bag(self):
+        self.play(*(["mine_bag_closed_jungle.png"] * 11 + ["bag_three_rows_chaos_totem.png"]))
+        img, gray = self.m._open_bag()
+        self.assertTrue(self.m._bag_open(gray))
+        self.assertEqual(len(self.taps), 2)
+
+    def test_no_retry_without_the_bag_button(self):
+        self.play(*(["mine_bag_closed_jungle.png"] + ["chests_page.png"] * 11))
+        with self.assertRaises(self.m._Abort):
+            self.m._open_bag()
+        self.assertEqual(len(self.taps), 1)
+
+    def test_three_row_bag_reads_chaos_totem(self):
+        bag = self.m.read_bag(*frame("bag_three_rows_chaos_totem.png"))
+        self.assertIn("chaos_totem", bag)
+
+
+class UseQuantityTests(ItemsBase):
+    """Owner 2026-12-12: switch the use quantity back to 1x before Use; the
+    big Use button's text shows it. bag_use_not_1x_synthetic.png is the live
+    bag with its Use label painted over (stands in for "Use 10x")."""
+
+    def test_open_bag_with_another_quantity(self):
+        img, gray = frame("bag_use_not_1x_synthetic.png")
+        self.assertTrue(self.m._bag_open(gray, img))
+        self.assertFalse(self.m._use_reads_one(gray))
+        self.assertTrue(self.m._use_reads_one(frame("bag_three_rows_chaos_totem.png")[1]))
+        self.assertFalse(self.m._bag_open(*reversed(frame("mine_bag_closed_jungle.png"))))
+
+    def test_real_quantity_faces(self):
+        """Coordinator's frames: 1x, 10x, 100x and 1x after a full cycle."""
+        for name, one in (("bag_qty_1x.png", True), ("bag_qty_10x.png", False),
+                          ("bag_qty_100x.png", False), ("bag_qty_1x_after_cycle.png", True)):
+            img, gray = frame(name)
+            self.assertEqual(self.m._use_reads_one(gray), one, name)
+            self.assertTrue(self.m._bag_open(gray, img), name)
+
+    def test_from_10x_two_taps_reach_1x(self):
+        self.play("bag_qty_10x.png", "bag_qty_100x.png", "bag_qty_1x_after_cycle.png")
+        self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON] * 2)
+
+    def test_from_100x_one_tap(self):
+        self.play("bag_qty_100x.png", "bag_qty_1x.png")
+        self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON])
+
+    def test_one_tap_back_to_1x(self):
+        self.play("bag_use_not_1x_synthetic.png", "bag_three_rows_chaos_totem.png")
+        self.assertIsNotNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON])
+
+    def test_never_1x_means_no_use(self):
+        self.play("bag_use_not_1x_synthetic.png")
+        self.assertIsNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [self.m._QTY_BUTTON] * self.m._QTY_MAX_TAPS)
+
+    def test_no_tap_without_the_quantity_button(self):
+        self.play("mine_bag_closed_jungle.png")
+        self.assertIsNone(self.m._use_one_quantity("Chaos Totem"))
+        self.assertEqual(self.taps, [])
+
+
 class ChestRelicTests(ItemsBase):
     def test_open_chests_arms_then_confirms(self):
         self.m._open_tile = Mock(return_value=frame("chests_page.png"))
