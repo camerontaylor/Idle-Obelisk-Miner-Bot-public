@@ -16,7 +16,8 @@ The three questions design 7.1 separates:
    3 Grainbow hunting      - the Veinmorpher, Exp in excess on a star floor,
                              the Transmuter in excess, else off
    4 3x Experience buff    - Exp, with owner decision g's exceptions
-   5 contract floor        - the resource bomb (an applied destructive bomb
+   5 contract floor        - the most valuable resource bomb in excess, else
+                             the available one (an applied destructive bomb
                              keeps the floor)
    6 star floor            - the strategy's `park` order; an entry that does
                              not apply continues with the value rows
@@ -29,7 +30,8 @@ floor is not a star park; the order fires there, Veinmorpher first), b (Exp
 only from its start floor, star parks use `park`), c (the contract row; an
 excess Veinmorpher pre-empts it through the `vein_spend` activity), g (the 3x
 buff in a never-prestige strategy), h (a deep-run star floor uses the deep
-order: excess first).
+order: excess first), i (owner 2026-12-12, 3b group C1: a contract floor
+switches to the most valuable resource bomb in excess, the legacy deep pick).
 
 The adopted transmute hold (`TRANSMUTE_HOLD=long`, owner 2026-12-12) is an
 input applied after the rows: wherever a resource bomb is the pick and both
@@ -207,10 +209,32 @@ def _hunt_row(f):
     return pick, f"Grainbow hunting: {pick} (only the Transmuter, in excess, else off)"
 
 
+def _excess_resource_pick(f):
+    """The most valuable resource bomb in excess, from the strategy's own
+    order (owner 2026-12-12, 3b group C1: on a contract floor switch the slot
+    to the excess stock whatever is firing; the deep order lists the
+    Transmuter before Plenty). A preset that orders Plenty first keeps that."""
+    for item in f.order:
+        bomb, stock = facts.entry(item)
+        if stock != facts.EXCESS:
+            continue
+        if bomb in EARLY and _resource_eligible(f, bomb, stock):
+            return bomb
+        if bomb == "resource":                       # the preset's generic row
+            pick = _resource_pick(f, stock)
+            if pick:
+                return pick
+    return None
+
+
 def _contract_row(f):
     if f.floor_exact and f.floor is not None and f.floor >= f.destruct_floor \
             and f.applied in ("mega", "infinity", "founders"):
         return f.applied, f"contract floor: the applied destructive bomb {f.applied} keeps it"
+    pick = _excess_resource_pick(f)
+    if pick:
+        return pick, (f"contract floor: the resource bomb in excess takes the floor "
+                      f"({pick}, Plenty {f.count('plenty')}, Transmuter {f.count('transmuter')})")
     pick = _resource_pick(f, facts.AVAILABLE)
     if pick:
         return pick, (f"contract floor: the resource bomb keeps the floor "

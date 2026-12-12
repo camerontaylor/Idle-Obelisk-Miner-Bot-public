@@ -1149,6 +1149,65 @@ _exp_held_logged = 0.0
 PLENTY_HELD_MIN = 300      # owner 2026-12-09: Plenty counts as "not empty" from 300 charges
 
 
+def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+               farming, vein_farm):
+    """The observations the legacy chain's reverse shadow decides on (phase
+    3c). Peek only: reads this module's memory, the strategy record and the
+    settings, and changes none of them (`_delve_live` is advanced by the live
+    `delve_on()` callers, not here)."""
+    from features import econ
+    from features.policy import legacy_autofire, strategy
+    record = strategy.current()
+    ex, ex_range = excess()
+    held = time.time() < float(getattr(state, "floor_hold_until", 0.0) or 0.0)
+    delve = bp.delve_next("delve" in record.activities, bool(_delve_live), _last_early, ex, ex_range)
+    try:
+        world2 = bool(econ.in_world2())
+    except Exception:
+        world2 = False
+    return legacy_autofire.Obs(
+        floor=int(exact) if exact else None, exact=exact, exp=exp_count,
+        exp_mem=exp_count if exp_count is not None else _last_exp_count, applied=_applied,
+        early=dict(_last_early), vein=_last_vein, destruct=dict(_last_destruct),
+        parked=bool(getattr(state, "star_floor_active", False)), parked_floor=_parked_floor,
+        parked_final=bool(_parked_final), world1_done=bool(_world1_done), world2=world2,
+        farming=farming, vein_farm=vein_farm,
+        target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
+        saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
+        tiers=tuple(tiers), resource_bombs=resource_bombs, resource_min=resource_min,
+        gate=exp_gate_open(exact or None, record), exp_buff=exp_buff_autofire() and exp_buff_active(),
+        star_cap=star_max_floor(), prefer=vein_prefer(), min_floor=int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
+        destruct_floor=destruct_floor(), destruct_min=int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
+        hold_floor=deep_hold_floor(), climb_floor=climb_floor(),
+        star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
+        mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
+        hold_on=transmute_hold_on(), hold_force=transmute_hold_force(),
+        farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
+
+
+def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+                farming, vein_farm):
+    """(bomb, reasons) of the legacy chain on this check's observations, and
+    the same in `last_trace` as `legacy_bomb` / `legacy_because` (phase 3c:
+    the reverse shadow the journal compares with the actuated bomb). Never
+    raises: a failure is journaled as no legacy answer."""
+    try:
+        from features.policy import legacy_autofire
+        obs = legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min,
+                         hunting, farming, vein_farm)
+        bomb, reasons = legacy_autofire.decide(obs)
+        resolved = legacy_autofire.actuated(obs, bomb)
+        if resolved != bomb:
+            reasons = reasons + [f"legacy chain answered {bomb!r} -> {resolved}"]
+        last_trace["legacy_bomb"] = resolved
+        last_trace["legacy_because"] = "; ".join(reasons)
+        return bomb, reasons
+    except Exception as exc:
+        last_trace["legacy_bomb"] = None
+        last_trace["legacy_because"] = f"legacy error: {type(exc).__name__}: {exc}"
+        return None, []
+
+
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
                     force=None):
     """One check of the auto-fire slot; returns a short result. Observes the
@@ -1284,9 +1343,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     hunting = grainbow_hunting()
     if exp_count is not None:
         _last_exp_count = exp_count
-    # Phase 3c: the arbiter's table decides the bomb; this check observed the
-    # panel, the slot and the floor it needs. No bomb decision (a table error
-    # or an unreadable state) leaves the slot exactly as it is.
+    # Phase 3c: the legacy chain runs as the reverse shadow on this check's
+    # own observations (journaled as `legacy_bomb`), then the arbiter's table
+    # decides. No bomb decision (a table error or an unreadable state) leaves
+    # the slot exactly as it is.
+    legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,
+                farming, vein_farm)
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
     if want is None:
         return "no bomb decision (slot kept)"

@@ -164,11 +164,19 @@ class RowTest(unittest.TestCase):
         b["bombs.exp"] = belief(500)
         self.assertEqual(run(b)[0], "exp")
 
-    def test_row_5_contract_floor_keeps_the_resource_bomb(self):
-        b = make(floor=29, plenty=1200, transmuter=1200)
+    def test_row_5_contract_floor_takes_the_resource_bomb_in_excess(self):
+        """Owner 2026-12-12, 3b group C1: during a contract hold the table
+        switches to the most valuable resource bomb in excess (the deep order
+        lists the Transmuter before Plenty), the legacy deep pick."""
+        b = make(floor=29, plenty=1200, transmuter=1200)      # both in excess
         b["delve_live"] = belief(True)
-        self.assertEqual(run(b)[0], "plenty")
-        b = make(floor=29, applied="off", plenty=300, transmuter=900)
+        self.assertEqual(run(b)[0], "transmuter")
+        b = make(floor=29, plenty=2789, transmuter=618)
+        b["delve_live"] = belief(True)
+        self.assertEqual(run(b)[0], "plenty")                 # only Plenty in excess
+        # none in excess: the contract row keeps the available resource bomb,
+        # here through the value rows (no excess stock -> no delve claim)
+        b = make(floor=29, applied="plenty", plenty=300, transmuter=900)
         b["delve_live"] = belief(True)
         self.assertEqual(run(b)[0], "transmuter")
 
@@ -201,7 +209,8 @@ class RowTest(unittest.TestCase):
         b = make(floor=30, plenty=300, transmuter=400)
         self.assertEqual(run(b)[0], "transmuter")            # first available
         b = make(floor=30, exp=1200, plenty=1200, transmuter=1200)
-        self.assertEqual(run(b)[0], "plenty")                # both excess: Deep Delve claims
+        # both excess: Deep Delve claims, most valuable first (owner 2026-12-12)
+        self.assertEqual(run(b)[0], "transmuter")
         b = make(floor=30, exp=1200)
         self.assertNotEqual(run(b)[0], "exp")                # floor 30 < 38: not yet
         b = make(floor=44, exp=1200)

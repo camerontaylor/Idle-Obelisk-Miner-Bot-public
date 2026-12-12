@@ -443,6 +443,11 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
               "decision": decision.to_json(), "differs": diffs, "repeat": count, "notes": notes,
               "intents": [asdict(i) for i in intents], "beliefs": bl.to_json(snap, now),
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
+    if isinstance(legacy, dict) and "legacy_bomb" in legacy:
+        # Phase 3c: the legacy chain's reverse-shadow answer beside the
+        # actuated bomb (tools/strategy_replay.py, tools/arbiter_journal.py).
+        record["legacy_bomb"] = legacy["legacy_bomb"]
+        record["legacy_because"] = legacy.get("legacy_because") or ""
     record.update(_journal_state(stage, legacy, snap))
     write_journal(record)
     with _lock:
@@ -493,6 +498,11 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
             blocked = None
         applied = _v(snap, "applied")
         diffs, notes = compare(decision, trace, blocked, applied, _v(snap, "drone_mode"), now=now)
+        if mode == "cutover" and trace.get("legacy_bomb") is not None:
+            # Phase 3c reverse shadow: the table actuated, the legacy chain
+            # answered next to it on the same observations.
+            if _norm(trace["legacy_bomb"], applied) != _norm(decision.bomb, applied):
+                diffs.append(f"autofire table={decision.bomb} legacy={trace['legacy_bomb']}")
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}

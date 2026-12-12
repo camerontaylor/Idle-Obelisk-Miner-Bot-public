@@ -1,13 +1,16 @@
-"""Phase 3c: the bomb table actuates and the legacy chain is gone.
+"""Phase 3c: the bomb table actuates, the legacy chain runs in reverse shadow.
 
 - `features/policy/autofire.judge` is the decision: `manage_autofire` reads
   the panel, the slot and the floor, asks `arbiter.decide`, switches to the
   bomb it names and journals that bomb with the reason.
 - One `[DECIDE]` line per changed decision (design section 8).
-- `ARBITER_AUTOFIRE` and the reversed legacy chain (`wanted_bomb`,
-  `star_park_bomb`, `early_swap`, `econ_override`, `transmute_force_here`)
-  are deleted; the setting, its registry row, its validation rule and the
-  dashboard section go with them.
+- The legacy chain is NOT deleted: `features/policy/legacy_autofire.py` holds
+  it as a pure reverse shadow, `manage_autofire` journals `legacy_bomb` next
+  to the actuated bomb every check, and deleting it waits for one prestige
+  run's journal (coordinator 2026-12-12). `ARBITER_AUTOFIRE` is gone as a
+  switch (the table actuates).
+- 3b group C1 is open (the contract-hold bomb choice): the legacy pick
+  actuates there until the owner decides (`floors.c1_contract_hold`, TODO).
 - `ReadyTest` stays: `tools/arbiter_journal.py --ready` still has to read the
   journals written during the shadow phases.
 """
@@ -38,7 +41,7 @@ class _Check:
 
     def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
               last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,
-              resource_min=None, logs=None):
+              resource_min=None, logs=None, held=False, delve=False):
         """(taps, result, logs, journal record or None) for one check."""
         floors.reset_after_prestige()
         floors._world1_done = True          # no floor panel read
@@ -49,7 +52,7 @@ class _Check:
         floors._last_destruct.clear()
         floors._last_destruct.update(last_destruct or {})
         floors._panel_read_ts = time.time() - panel_age if panel_age else 0.0
-        floors._delve_live = False
+        floors._delve_live = delve
         taps = []
         logs = [] if logs is None else logs
         rec = None
@@ -69,10 +72,14 @@ class _Check:
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
                                 ("star_floor_active", False), ("target_floor", target_floor),
-                                ("target_hold", ""), ("floor_hold_until", 0.0), ("grainbow_release_until", 0.0),
+                                ("target_hold", ""),
+                                ("floor_hold_until", time.time() + 120 if held else 0.0),
+                                ("grainbow_release_until", 0.0),
                                 ("smart_craft_trip", False), ("automation_paused", False),
                                 ("workflows", {k: {"enabled": v} for k, v in (wf or {}).items()})):
                 p(mock.patch.object(state, name, value, create=True))
+            from features.policy import strategy as policy
+            policy._invalidate_store()      # the activities come from state.workflows
             result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda _s: None,
                                             logs.append, resource_min=resource_min)
             rec = arbiter.shadow_check(None, {"resource_min": resource_min}, result, logs.append)
@@ -81,6 +88,8 @@ class _Check:
 
 class CutoverTest(_Check, unittest.TestCase):
     def tearDown(self):
+        from features.policy import strategy as policy
+        policy._invalidate_store()
         floors.reset_after_prestige()
         floors.last_trace.clear()
         floors.last_decision = None
@@ -103,15 +112,20 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIn(result, ("switched to exp", "Auto button not found"))
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
-    def test_the_decision_is_journaled(self):
-        """The journal records the bomb the table picked, not the legacy one."""
+    def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
+        """The journal records the bomb the table actuated and, beside it, what
+        the legacy chain would have done (the reverse shadow)."""
         _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                                                 counts={"exp": 1200, "plenty": 600, "transmuter": 200},
                                              last_early={"plenty": 600, "transmuter": 200})
         self.assertEqual(rec["mode"], "cutover")
         self.assertEqual(rec["decision"]["bomb"], "exp")
         self.assertEqual(rec["decision"]["activity"], "climb")
-        self.assertEqual(rec["differs"], [])
+        self.assertTrue("legacy_bomb" in rec, rec)
+        self.assertIn("legacy_because", rec)
+        self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
+        self.assertEqual(rec["differs"], [f"autofire table=exp legacy={rec['legacy_bomb']}"]
+                         if rec["legacy_bomb"] != "exp" else [])
 
     def test_one_decide_line_per_changed_decision(self):
         """The design section 8 line, once: a repeated decision adds nothing."""
@@ -146,19 +160,49 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertNotIn("arbiter", validation.SETTINGS)
         self.assertNotIn("arbiter", registry.schema())
 
-    def test_the_legacy_chain_is_gone(self):
-        for name in ("wanted_bomb", "star_park_bomb", "early_swap", "econ_override", "transmute_force_here"):
+    def test_the_legacy_chain_is_a_reverse_shadow(self):
+        """It decides next to the table and is journaled; nothing actuates it
+        (except the open 3b C1 contract-hold case below)."""
+        from features.policy import legacy_autofire
+        self.assertTrue(callable(legacy_autofire.decide))
+        # one home for the rules: the deleted helpers stay deleted
+        for name in ("wanted_bomb", "star_park_bomb", "early_swap", "econ_override",
+                     "transmute_force_here"):
             self.assertFalse(hasattr(floors, name), name)
-        self.assertFalse([n for n in dir(autofire) if n.startswith("_legacy")])
+        _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                                                counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                                last_early={"plenty": 600, "transmuter": 200})
+        self.assertIsNotNone(rec["legacy_bomb"])
+        self.assertIn(rec["legacy_bomb"], ("exp", "plenty", "transmuter", "off", "pulse"))
+
+    def test_the_contract_floor_switches_to_the_resource_bomb_in_excess(self):
+        """Owner 2026-12-12, 3b group C1 (docs/ARCH_PHASE3B_DIFFERENCES.md
+        section 7): during a contract hold the table switches to the most
+        valuable resource bomb in excess - the legacy deep pick - instead of
+        keeping the applied Plenty."""
+        taps, _result, logs, rec = self.check(
+            frame("autofire_on_plenty"), exact=59, applied="plenty",
+            counts={"exp": 600, "plenty": 618, "transmuter": 2789},
+            last_early={"plenty": 618, "transmuter": 2789}, resource_min=1050, held=True, delve=True,
+            wf={"contracts_delve": True})
+        self.assertEqual(floors.last_trace.get("autofire"), "transmuter")
+        self.assertEqual(floors.last_decision[0].bomb, "transmuter")
+        self.assertEqual(floors.last_trace.get("legacy_bomb"), "transmuter")   # the shadow agrees
+        self.assertTrue(any("in excess" in line for line in logs), logs)
+        self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+        self.assertNotIn("c1_table", floors.last_trace)
+        self.assertFalse([d for d in rec["differs"] if d.startswith("autofire")], rec["differs"])
 
 
 class ReadyTest(unittest.TestCase):
     """tools/arbiter_journal.py --ready: the exit-criteria checklist."""
 
     @staticmethod
-    def rec(i, differs=(), because=(), intents=(), floor=40, max_floor=None, target_floor=None, stage="exp_autofire"):
+    def rec(i, differs=(), because=(), intents=(), floor=40, max_floor=None, target_floor=None,
+            stage="exp_autofire", legacy_bomb="exp", bomb="exp"):
         return {"ts": 1000.0 + i, "time": f"2026-12-05 01:{i // 60:02d}:{i % 60:02d}", "stage": stage,
-                "differs": list(differs), "decision": {"because": list(because)},
+                "differs": list(differs), "legacy_bomb": legacy_bomb,
+                "decision": {"because": list(because), "bomb": bomb},
                 "intents": [{"owner": o} for o in intents],
                 "beliefs": {"floor": {"value": floor}, "max_floor": {"value": max_floor},
                             "target_floor": {"value": target_floor}}}
@@ -175,8 +219,9 @@ class ReadyTest(unittest.TestCase):
                            stage="star_floor")
         out = aj.readiness(recs, (), min_checks=5, max_unexplained=0.5)
         items = {label: ok for ok, label, _ in out["items"]}
-        self.assertEqual(items, {"checks": True, "prestige": False, "contract jump": True, "Grainbow": True,
-                                 "target farming": False, "unexplained auto-fire differences": True})
+        self.assertEqual(items, {"checks": True, "reverse shadow": True, "prestige": False,
+                                 "contract jump": True, "Grainbow": True, "target farming": False,
+                                 "unexplained auto-fire differences": True})
         self.assertFalse(out["ready"])
         self.assertEqual(len(out["unexplained"]), 1)
         self.assertEqual(sum(out["explained"].values()), 1)
