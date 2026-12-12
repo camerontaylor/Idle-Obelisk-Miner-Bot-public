@@ -46,7 +46,7 @@ class _Env:
                          mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
-                         mock.patch.object(th, "read", side_effect=lambda img, bomb="transmuter": dict(self.view))]
+                         mock.patch.object(th, "read", lambda img, bomb="transmuter": dict(self.view))]
         for p in self.patches:
             p.start()
         return self
@@ -717,7 +717,10 @@ class _InvEnv(_Env):
         super().__enter__()
         from features import floors
         extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
-                 mock.patch.object(th, "read", side_effect=self._read),
+                 # a plain function, not a Mock: a Mock keeps every call's frame
+                 # (900x1600, 4.3 MB) in call_args_list, which grew the simulated
+                 # PhaseTimingTest runs to GBs (PR #12, OOM on triton)
+                 mock.patch.object(th, "read", self._read),
                  mock.patch.object(floors, "hold_table_wants", return_value=("paused", self.drones[0])),
                  mock.patch.object(floors, "drones_paused", return_value=self.drones[1]),
                  mock.patch.object(floors, "chain_paused", return_value=self.chain_paused)]
@@ -958,16 +961,24 @@ class InvertedGuaranteeTest(unittest.TestCase):
         self.assertIn("Chain bomb paused", " ".join(logs))
         self.assertEqual(_fire_inputs(sent), [])
 
-    def test_setup_leaves_a_chain_wanted_running(self):
+    def test_a_chain_wanted_running_never_makes_the_worker_ready(self):
+        """Review (PR #12): where the Chain table keeps the Chain running (a
+        crit floor), the worker does not mark itself ready, so hold_fact
+        never reads "inverted" and the drone rows never pause the drones for
+        a hold that cannot press; no setup tap either."""
         from features import drone_pause, floors
+        th._ready_ts = 0.0
         with _InvEnv(chain_paused=False), \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
                 mock.patch.object(drone_pause, "toggle_state", return_value="running"), \
-                mock.patch.object(floors, "hold_table_wants", return_value=("running", "paused")), \
+                mock.patch.object(floors, "hold_table_wants", return_value=("running", "paused")) as wants, \
                 mock.patch.object(floors, "note_chain_look"):
             _wait, sent, _logs, host = _run()
-        self.assertEqual(sent, [("tap", *th.CHAIN)])
-        self.assertEqual(host.reason, "setup: Chain wanted running here")
+        self.assertEqual(sent, [])
+        self.assertEqual(th._ready_ts, 0.0)
+        self.assertFalse(th.pressing_recently())
+        self.assertEqual(host.reason, "Chain wanted running here (Chain table)")
+        self.assertTrue(wants.call_args.kwargs.get("assume_ready"))
 
 
 class LeavePressingWakeTest(unittest.TestCase):
@@ -1247,6 +1258,508 @@ class MarkTimingTest(unittest.TestCase):
         with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval", TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
             _run()
         self.assertEqual(th.status(), "inverted:plenty@1200:pressing")
+
+
+class PhaseSim:
+    """A discrete-event run of the real phase worker: the sync (th.step, one
+    capture after another) and the press scheduler (th._sched_tick) as two
+    processes on one simulated clock. A capture's frame is published only at
+    its arrival (the scheduler never sees a frame before it could exist); a
+    tap call blocks the scheduler for `tap_block`. The game: auto landings
+    every `period` from T0, the image taken IMG_BEFORE_ARRIVAL before a
+    frame arrives, a hand bomb landing so that the latency on the arrival
+    clock is `true_latency`, the field refilled `refill` after a clear."""
+
+    T0 = 1000.05
+    IMG_BEFORE_ARRIVAL = 0.1
+
+    def __init__(self, capture=lambda rnd: 0.226, tap_block=0.2, loop=lambda rnd: 0.0,
+                 period=0.582, true_latency=0.235, refill=0.450, seed=0, field=True, sched_delay=0.0,
+                 stream_period=None):
+        self.sched_delay = sched_delay
+        self.stream_period = stream_period          # frames from the star stream at this cadence
+        import random
+        self.rnd = random.Random(seed)
+        self.capture, self.tap_block, self.loop = capture, tap_block, loop
+        self.period, self.true_latency, self.refill, self.field = period, true_latency, refill, field
+        self.clock = {"t": 1000.0}
+        self.taps, self.sinces, self.landings, self.arrivals = [], [], [], []
+        self.capture_until = float("inf")
+        self.at = {}                                         # time -> callable(env) run once
+        io = _IO()
+        self.frame = None
+
+        def screen():
+            if self.stream_period is not None:
+                raise AssertionError("own capture while the stream delivers")
+            return self.frame
+
+        def stream(after, timeout, max_age=None):
+            if self.stream_period is None:
+                return None
+            img, before = self.frame                 # the frame arriving now (fresh by construction)
+            return img, before, self.clock["t"]
+
+        def ptap(x, y, since, ms):
+            io.sent.append(("ptap", x, y, ms))
+            self.taps.append(self.clock["t"])
+            self.sinces.append(since)
+            self.landings.append(self.clock["t"] + self.true_latency - self.IMG_BEFORE_ARRIVAL)
+            self.clock["t"] += self.tap_block
+            return "tapped"
+        io.io.update(screen=screen, ptap=ptap, clock=lambda: self.clock["t"], mono=lambda: self.clock["t"],
+                     sleep=lambda _s: None, wait=lambda _s: True, stream=stream)
+        self.io = io
+
+    def _image(self, t):
+        from tests.test_hold_phase import field_frame, synth_bar, true_fill
+        img = synth_bar(true_fill(t, self.T0, self.period))
+        if self.field:
+            cleared = any(L <= t < L + self.refill for L in self.landings[-3:])
+            img = field_frame("field_cleared_v1_f300.png" if cleared else "field_fresh_v1_f321.png", img)
+        return img
+
+    def run(self, seconds, host=None, env=None):
+        import heapq
+        host = host or th._Host()
+        end = self.clock["t"] + seconds
+        q = [(self.clock["t"], 0, "capture", None), (self.clock["t"], 1, "sched", None)]
+        n = 2
+        for _ in range(200000):
+            if not q:
+                break
+            t, _k, what, data = heapq.heappop(q)
+            if t >= end:
+                break
+            for when in [w for w in self.at if w <= t]:
+                self.at.pop(when)(env)
+            self.clock["t"] = t
+            if what == "capture":
+                if t >= self.capture_until:
+                    continue
+                dur = self.capture(self.rnd)
+                heapq.heappush(q, (t + dur, n, "sync", t))
+            elif what == "sync":
+                # the image is rendered when the frame arrives, from the game as it
+                # was at the image moment (a press during the capture is known by then)
+                self.frame = (self._image(t - self.IMG_BEFORE_ARRIVAL), data)
+                self.arrivals.append(t)
+                w = th.step(host, io=self.io.io, log=lambda m: None)
+                nxt = self.clock["t"] + w + self.loop(self.rnd)
+                if self.stream_period is not None:           # the stream: one frame per period from its start
+                    nxt = max(nxt, data + self.stream_period)
+                heapq.heappush(q, (nxt, n, "capture", None))
+            else:
+                w = th._sched_tick(host, self.io.io)
+                late = self.sched_delay if w > 0.002 else 0.0      # a sleep wakes this late
+                heapq.heappush(q, (self.clock["t"] + max(w, 1e-4) + late, n, "sched", None))
+            n += 1
+        return host
+
+    def offsets(self):
+        """Each hand landing after its auto landing (s)."""
+        out = []
+        for L in self.landings:
+            k = round((L - self.T0) / self.period - 0.25)
+            out.append(L - (self.T0 + k * self.period))
+        return out
+
+
+class PhaseTimingTest(unittest.TestCase):
+    """TRANSMUTE_HOLD_HAND_TIMING phase, clock-driven (owner 2026-12-12,
+    docs/INVERTED_HOLD.md 12): captures only sync the PhaseClock and arm the
+    gates; a scheduler presses on the clock at auto landing + offset -
+    latency, every tick the refill allows."""
+
+    def env(self, **over):
+        over = {"TRANSMUTE_HOLD_HAND_TIMING": "phase", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1200,
+                "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 60, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 235, **over}
+        return _InvEnv(**over)
+
+    def test_presses_go_out_every_tick_while_captures_are_slow_and_jittery(self):
+        """Trial 3's capture times (0.20-0.32 s) and loop jitter: the presses
+        keep the auto tick (they do not wait for a capture) and land in the
+        0-133 ms window after the Transmuter."""
+        sim = PhaseSim(capture=lambda rnd: rnd.uniform(0.20, 0.32), loop=lambda rnd: rnd.uniform(0.0, 0.1))
+        with self.env() as env:
+            sim.run(20.0, env=env)
+        gaps = [round((b - a) / sim.period) for a, b in zip(sim.taps, sim.taps[1:])]
+        self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.95, gaps)
+        offs = sim.offsets()[5:]
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
+        self.assertEqual(sim.io.io["sleep"].__name__, "<lambda>")
+
+    def test_star_stream_frames_drive_the_sync(self):
+        """With the star stream running (a frame every 0.43 s) the worker
+        takes no capture of its own and still presses every tick."""
+        sim = PhaseSim(capture=lambda rnd: rnd.uniform(0.20, 0.32), stream_period=0.43)
+        with self.env() as env:
+            host = sim.run(20.0, env=env)
+        self.assertEqual(host.frame_source, "stream")
+        settled = [t for t in sim.taps if t >= 1003.0]
+        self.assertGreater(len(settled), 17.0 / sim.period * 0.95)
+        offs = sim.offsets()[5:]
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
+
+    def test_no_stream_frame_falls_back_to_own_captures(self):
+        """While the stream delivers, the wait lasts until its next frame is
+        due; after a miss the worker captures itself and only probes the
+        stream without waiting (review PR #12: a fixed wait lapsed the gates
+        on every retry)."""
+        from features import star_stream
+        host = th._Host()
+        calls = []
+
+        def stream(after, timeout, max_age):
+            calls.append((timeout, max_age))
+            return None
+        io = {"stream": stream, "screen": lambda: None}
+        host.stream_live, host.stream_ts = True, time.time()
+        self.assertIsNone(th._stream_frame(host, io))
+        timeout, max_age = calls[0]
+        self.assertAlmostEqual(timeout, star_stream.PERIOD_S + th.STREAM_SLACK_S, delta=0.05)
+        self.assertEqual(max_age, th.GATE_VALID_S)
+        self.assertFalse(host.stream_live)
+        self.assertIsNone(th._stream_frame(host, io))           # probing: no wait at all
+        self.assertEqual(calls[1][0], 0.0)
+        frame = (np.zeros((4, 4, 3), np.uint8), 10.0, 10.2)
+        self.assertEqual(th._stream_frame(host, {"stream": lambda a, t, m: frame})[1:], (10.0, 10.2))
+        self.assertEqual((host.stream_ts, host.stream_live), (10.2, True))
+
+    def test_a_stale_stream_frame_is_never_a_sync_frame(self):
+        """Review PR #12: after a pause or a long workflow the stream's last
+        frame can be minutes old; it must not run the gate chain, mark the
+        worker ready or re-anchor the clock. The real wait_frame with
+        max_age GATE_VALID_S drops it and the worker captures itself."""
+        from features import star_stream
+        now = time.time()
+        with mock.patch.object(star_stream, "_latest", (np.zeros((1600, 900, 3), np.uint8), now - 100.2, now - 100.0)):
+            host = th._Host()
+            io = {"stream": star_stream.wait_frame, "screen": lambda: None}
+            self.assertIsNone(th._stream_frame(host, io))
+            host.stream_live, host.stream_ts = True, 0.0
+            self.assertIsNone(th._stream_frame(host, io))
+
+    def test_an_exception_in_the_step_still_disarms(self):
+        host = th._Host()
+        host.phase_gate_until = 1e12
+        with self.env(), mock.patch.object(th, "_step", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                th.step(host, io=_IO().io, log=lambda m: None)
+        self.assertEqual(host.phase_gate_until, 0.0)
+
+    def test_a_stream_frame_off_the_mine_blocks_the_press(self):
+        """Reviewer's check: a star stream frame captured after the arming
+        frame and off the mine (a menu, a popup) blocks the press, lock-free."""
+        from features import star_stream
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            host = sim.run(4.0, env=env)
+            self.assertTrue(sim.taps)
+            with mock.patch.object(star_stream, "_off_mine_ts", host.phase_gate_since + 0.01):
+                n = len(sim.taps)
+                for _ in range(20):                          # 0.2 s: the arming is still valid
+                    sim.clock["t"] += 0.01
+                    th._sched_tick(host, sim.io.io)
+                self.assertEqual(len(sim.taps), n)
+                self.assertIn("off the mine", host.sched_reason)
+
+    def test_a_repeating_scheduler_error_is_logged_rarely(self):
+        logs = []
+        with mock.patch.object(th, "bot_log", lambda m, *a: logs.append(m)), \
+                mock.patch.dict(th._sched_err, {"msg": None, "ts": 0.0, "repeats": 0}):
+            for _ in range(100):
+                th._log_sched_error(RuntimeError("boom"))
+            self.assertEqual(len(logs), 1)
+            th._log_sched_error(ValueError("other"))
+            self.assertEqual(len(logs), 2)
+
+    def test_presses_are_not_tied_to_capture_arrivals(self):
+        """Owner: the screenshot says where the cycle is, the press goes out
+        on the clock. With 0.45 s captures (slower than one per tick) every
+        tick is still pressed."""
+        sim = PhaseSim(capture=lambda rnd: 0.45)
+        with self.env() as env:
+            sim.run(15.0, env=env)
+        settled = [t for t in sim.taps if t >= 1003.0]                 # after the first frames
+        self.assertGreater(len(settled), 12.0 / sim.period * 0.9)
+
+    def test_a_failed_gate_stops_pressing_within_one_capture(self):
+        for change in ({"fire_mode": "fireall"}, {"selected": False}, {"slot": "plenty"},
+                       {"floor_auto": True}, {"on_mine": False}):
+            sim = PhaseSim(capture=lambda rnd: 0.25)
+            sim.at[1008.0] = lambda env, c=change: env.view.update(c)
+            with self.env() as env, mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+                sim.run(12.0, env=env)
+            first_bad = next(a for a in sim.arrivals if a >= 1008.0)
+            self.assertTrue([t for t in sim.taps if t < 1008.0], change)
+            self.assertEqual([t for t in sim.taps if t > first_bad], [], change)
+
+    def test_expired_gate_validity_stops_pressing(self):
+        """No capture arrives (the screenshot pipeline stalls): presses stop
+        GATE_VALID_S after the last arming frame."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        sim.capture_until = 1006.0
+        with self.env() as env:
+            sim.run(12.0, env=env)
+        last = max(a for a in sim.arrivals)
+        self.assertTrue([t for t in sim.taps if t > last])               # it presses on after the last frame
+        self.assertEqual([t for t in sim.taps if t > last + th.GATE_VALID_S], [])
+
+    def test_the_stop_event_stops_the_scheduler_at_once(self):
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            host = sim.run(5.0, env=env)
+            th._stop_evt.set()
+            try:
+                n = len(sim.taps)
+                self.assertEqual(th._sched_tick(host, sim.io.io), th.SCHED_IDLE_S)
+                self.assertEqual(host.sched_reason, "worker stopping")
+                self.assertEqual(len(sim.taps), n)
+                t0 = time.time()
+                self.assertFalse(th._phase_wait(2.0))
+                self.assertLess(time.time() - t0, 0.1)
+            finally:
+                th._stop_evt.clear()
+
+    def test_stop_pressing_disarms_and_wakes_the_scheduler(self):
+        """The action-lock acquire hook: stop_pressing() disarms at once and
+        ends the scheduler's sleep; nothing holds a lock meanwhile."""
+        import threading as _t
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            host = sim.run(5.0, env=env)
+            self.assertGreater(host.phase_gate_until, 0.0)
+            with mock.patch.object(th, "_phase_host", host):
+                th._wait_wake.clear()
+                timer = _t.Timer(0.02, th.stop_pressing)
+                timer.start()
+                t0 = time.time()
+                self.assertFalse(th._phase_wait(2.0))
+                self.assertLess(time.time() - t0, 0.5)
+            self.assertEqual(host.phase_gate_until, 0.0)
+            self.assertEqual(th._sched_tick(host, sim.io.io), th.SCHED_IDLE_S)
+
+    def test_the_cheap_checks_before_each_press(self):
+        """Right before a press, with no frame: the master switch, the owner's
+        pause, the action lock, a waiting workflow, emulator / game, the hand,
+        phase timing still set. Each blocks the press."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def lock_taken(env):
+            env.lock.acquire()
+            try:
+                yield
+            finally:
+                env.lock.release()
+        changes = {
+            "master switch off": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD", "off", create=True),
+            "owner pause": lambda env: mock.patch.object(state, "automation_paused", True),
+            "action lock": lock_taken,
+            "a workflow waits": lambda env: mock.patch.object(state, "workflows_waiting", ["x"], create=True),
+            "emulator restarting": lambda env: mock.patch.object(state, "emulator_restarting", True, create=True),
+            "hand expired": lambda env: mock.patch.object(th, "_hand", return_value=None),
+            "hand changed": lambda env: mock.patch.object(th, "_hand",
+                                                          return_value={"bomb": "veinmorph", "style": "press"}),
+            "timing changed": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD_HAND_TIMING", "mark", create=True),
+        }
+        for name, change in changes.items():
+            sim = PhaseSim(capture=lambda rnd: 0.25)
+            with self.env() as env:
+                host = sim.run(4.0, env=env)
+                self.assertTrue(sim.taps, name)
+                with change(env):
+                    n = len(sim.taps)
+                    for _ in range(40):                          # a whole second of scheduler rounds
+                        sim.clock["t"] += 0.025
+                        th._sched_tick(host, sim.io.io)
+                    self.assertEqual(len(sim.taps), n, name)
+
+    def test_rainbows_do_not_stop_pressing_and_are_logged(self):
+        """Owner 2026-12-12: a rainbow is more ore that tick, not a stop."""
+        import json as _json
+        import os as _os
+        import tempfile
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        sim.at[1004.0] = lambda env: env.view.update({"rainbow": True})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _os.path.join(tmp, "trace.jsonl")
+            with self.env() as env, mock.patch("features.catcher.rainbow_lasting", return_value=4.0), \
+                    mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
+                sim.run(10.0, env=env)
+            rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
+        self.assertGreater(len([t for t in sim.taps if t > 1005.0]), 5.0 / sim.period * 0.9)
+        presses = [r for r in rows if r["event"] == "press"]
+        self.assertTrue(any(r["rainbow"] for r in presses))
+        self.assertFalse(any(r.get("reason") == "rainbow floor" for r in rows))
+
+    def test_the_refill_gate_skips_a_tick_whose_set_is_not_back(self):
+        """At a 150 ms offset the refill of a clear comes after the next auto
+        landing: that tick is skipped, never pressed into an unrefilled field."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env(TRANSMUTE_HOLD_PHASE_OFFSET_MS=150) as env:
+            sim.run(12.0, env=env)
+        lands = sim.landings
+        self.assertTrue(len(lands) > 5)
+        for a, b in zip(lands, lands[1:]):
+            auto = b - (b - sim.T0) % sim.period
+            self.assertGreaterEqual(auto, a + sim.refill)
+
+    def test_the_tap_keeps_the_arming_frames_since(self):
+        """The passive tap's `since` is the last arming frame's pre-capture
+        time: an input after that frame (a setup tap) drops the press."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            sim.run(5.0, env=env)
+        starts = set(round(a - 0.25, 6) for a in sim.arrivals)
+        self.assertTrue(all(round(x, 6) in starts for x in sim.sinces))
+
+    def test_lateness_integral_and_its_bounds(self):
+        host = th._Host()
+        th._note_late(host, 0.02)
+        self.assertAlmostEqual(host.phase_late, th.PHASE_LATE_GAIN * 0.02, places=9)
+        for _ in range(200):
+            th._note_late(host, 1.0)
+        self.assertEqual(host.phase_late, th.PHASE_LATE_MAX_S)
+        for _ in range(200):
+            th._note_late(host, -1.0)
+        self.assertEqual(host.phase_late, -th.PHASE_LATE_MAX_S)
+
+    def test_lateness_closed_loop_cancels_a_constant_delay(self):
+        host = th._Host()
+        for _ in range(60):
+            th._note_late(host, 0.05 - host.phase_late)
+        self.assertAlmostEqual(host.phase_late, 0.05, places=4)
+
+    def test_a_late_wake_up_is_corrected(self):
+        """The scheduler wakes 30 ms after the time it asked for (a slow
+        sleep): the integral calls earlier, the landings stay on target. (A
+        delay inside the tap call is latency, not lateness.)"""
+        sim = PhaseSim(capture=lambda rnd: 0.25, sched_delay=0.03)
+        with self.env() as env:
+            host = sim.run(20.0, env=env)
+        self.assertAlmostEqual(host.phase_late, 0.03, delta=0.01)
+        offs = sim.offsets()[-10:]
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
+
+    def test_an_unreadable_bar_presses_only_on_the_fallback(self):
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        sim._image = lambda t: np.zeros((1600, 900, 3), np.uint8)
+        with self.env() as env:
+            host = sim.run(5.0, env=env)
+        gaps = [b - a for a, b in zip(sim.taps, sim.taps[1:])]
+        self.assertTrue(sim.taps)
+        self.assertTrue(all(g >= 1.2 for g in gaps), gaps)
+        self.assertEqual(host.presses_phase, 0)
+        self.assertEqual(host.presses_fallback, len(sim.taps))
+
+    def test_presses_follow_a_game_speed_change(self):
+        from tests.test_hold_phase import game_fill, synth_bar
+        sim = PhaseSim(capture=lambda rnd: 0.25, field=False)
+        segments = [(0.0, sim.T0, 0.582), (1010.0, 1010.0, 0.45)]
+        sim._image = lambda t: synth_bar(game_fill(t, segments))
+        with self.env() as env:
+            host = sim.run(30.0, env=env)
+        self.assertAlmostEqual(host.phase_clock.period, 0.45, delta=0.015)
+        late = [(t + sim.true_latency - sim.IMG_BEFORE_ARRIVAL - 1010.0) % 0.45 for t in sim.taps if t > 1020.0]
+        self.assertGreater(len(late), 10)
+        self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in late), late)
+
+    def test_continuous_captures_let_the_resync_see_clears(self):
+        """With captures back to back, fresh -> cleared frames bracket the
+        landings; a wrong latency setting is corrected towards the truth."""
+        sim = PhaseSim(capture=lambda rnd: 0.12, true_latency=0.235)
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=400) as env:
+            host = sim.run(30.0, env=env)
+        self.assertGreater(host.phase_seen, 5)
+        self.assertLess(host.phase_clock.latency, 0.33)
+
+    def test_a_seen_clear_corrects_the_latency(self):
+        from tests.test_hold_phase import field_frame
+        fresh = field_frame("field_fresh_v1_f321.png")
+        cleared = field_frame("field_cleared_v1_f300.png")
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=450):
+            host = th._Host()
+            clk = th._phase_clock(host)
+            host.phase_pending = (10.0, 10.0, False)
+            th._phase_resync(host, clk, fresh, 10.15, 2)
+            th._phase_resync(host, clk, cleared, 10.30, 2)
+        self.assertEqual(host.phase_seen, 1)
+        self.assertLess(clk.latency, 0.45)
+        self.assertGreaterEqual(clk.latency, 0.15)
+
+    def test_no_clear_by_the_bound_drops_the_observation(self):
+        from tests.test_hold_phase import field_frame
+        fresh = field_frame("field_fresh_v1_f321.png")
+        with self.env():
+            host = th._Host()
+            clk = th._phase_clock(host)
+            host.phase_pending = (10.0, 10.0, True)
+            th._phase_resync(host, clk, fresh, 10.0 + th.PHASE_OBS_LO_MAX_S + 0.05, 2)
+        self.assertIsNone(host.phase_pending)
+
+    def test_no_resync_outside_the_calibrated_zone(self):
+        sim = PhaseSim(capture=lambda rnd: 0.12)
+        with self.env(TRANSMUTE_HOLD_BANDS="1:inverted", floor=66) as env:
+            self.assertEqual(th.effective_timing(66), "phase")
+            host = sim.run(10.0, env=env)
+        self.assertTrue(host.presses_phase)
+        self.assertEqual((host.phase_seen, host.phase_clock.latency), (0, 0.235))
+
+    def test_a_latency_or_press_length_change_restarts_the_estimate(self):
+        host = th._Host()
+        with self.env():
+            clk = th._phase_clock(host)
+            clk.latency = 0.42
+            self.assertIs(th._phase_clock(host), clk)
+            self.assertEqual(clk.latency, 0.42)
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500):
+            self.assertEqual(th._phase_clock(host).latency, 0.5)
+            host.phase_clock.latency = 0.42
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500, TRANSMUTE_HOLD_HAND_PRESS_MS=600):
+            self.assertEqual(th._phase_clock(host).latency, 0.5)
+
+    def test_the_press_length_follows_the_setting(self):
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env(TRANSMUTE_HOLD_HAND_PRESS_MS=600) as env:
+            sim.run(3.0, env=env)
+        presses = _fire_inputs(sim.io.sent)
+        self.assertTrue(presses)
+        self.assertTrue(all(p == ("ptap", *th.FIRE, 600) for p in presses), presses)
+
+    def test_status_tag_and_trace_fields(self):
+        import json as _json
+        import os as _os
+        import tempfile
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _os.path.join(tmp, "trace.jsonl")
+            with self.env() as env:
+                with mock.patch("builtins.open", side_effect=AssertionError("no file without the flag")):
+                    _os.environ.pop("OBELISK_PHASE_TRACE", None)
+                    sim.run(1.0, env=env)
+                with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
+                    sim.run(3.0, env=env)
+                self.assertEqual(th.status(), "inverted:plenty@phase+60:pressing")
+            rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
+        events = {r["event"] for r in rows}
+        self.assertTrue({"sync", "press"} <= events, events)
+        sync = next(r for r in rows if r["event"] == "sync")
+        for key in ("arrival", "capture", "fill", "rainbow", "period", "latency"):
+            self.assertIn(key, sync)
+        press = next(r for r in rows if r["event"] == "press")
+        for key in ("kind", "tap_at", "late", "late_ctl", "rainbow"):
+            self.assertIn(key, press)
+
+    def test_summary_counts_phase_presses(self):
+        host, logs = th._Host(), []
+        with self.env():
+            th._phase_clock(host)
+            host.presses, host.presses_phase, host.phase_seen = 4, 4, 3
+            th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("4 hand press(es) (4 on phase, 3 clear(s) seen; latency 235 ms, period 582 ms)",
+                      logs[-1])
 
 
 class LongHoldStopTest(unittest.TestCase):

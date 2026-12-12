@@ -464,7 +464,20 @@ class TableAgreementTest(unittest.TestCase):
         src = inspect.getsource(th)
         self.assertNotIn("floors.chain_wanted(", src)
         self.assertNotIn("floors.drones_wanted(", src)
-        self.assertEqual(src.count("floors.hold_table_wants("), 2)
+        self.assertEqual(src.count("floors.hold_table_wants("), 3)   # readiness precheck, setup, drone gate
+
+    def test_assume_ready_answers_as_if_pressing(self):
+        """The worker's readiness precheck (review, PR #12): as if ready, the
+        hold reads "inverted" and the Chain table pauses the Chain, except on
+        a crit floor; without assume_ready a not-ready worker reads "off"."""
+        with _FloorsEnv(pressing=False, bands="1:inverted") as floors, \
+                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
+            self.assertEqual(floors.hold_fact(2), "off")
+            self.assertEqual(floors.hold_fact(2, assume_ready=True), "inverted")
+            self.assertEqual(floors.hold_table_wants(2, assume_ready=True)[0], "paused")
+            self.assertEqual(floors.hold_table_wants(50, assume_ready=True)[0], "running")   # crit floor
+            self.assertNotEqual(floors.hold_table_wants(2)[0], "paused")
 
 
 class ArbiterChainTest(unittest.TestCase):
@@ -518,7 +531,8 @@ class ArbiterPrecedenceTest(unittest.TestCase):
 class RegistryTest(unittest.TestCase):
     def test_keys_live_and_choices(self):
         for key in ("TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
-                    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_HAND_TIMING"):
+                    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_HAND_TIMING",
+                    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"):
             setting = registry.by_key(key)
             self.assertEqual(setting.section, "floors", key)
             self.assertIn(key, registry.LIVE_KEYS)
@@ -530,13 +544,36 @@ class RegistryTest(unittest.TestCase):
         every = registry.by_key("TRANSMUTE_HOLD_HAND_EVERY_MS")
         self.assertEqual((every.min, every.max, every.default), (300, 60000, 1200))
         timing = registry.by_key("TRANSMUTE_HOLD_HAND_TIMING")
-        self.assertEqual((timing.choices, timing.default), (("mark", "interval"), "mark"))
+        # docs/INVERTED_HOLD.md 12: phase added, the default stays mark
+        self.assertEqual((timing.choices, timing.default), (("mark", "interval", "phase"), "mark"))
+        offset = registry.by_key("TRANSMUTE_HOLD_PHASE_OFFSET_MS")
+        self.assertEqual((offset.min, offset.max, offset.default), (0, 1500, 60))
+        latency = registry.by_key("TRANSMUTE_HOLD_PHASE_LATENCY_MS")
+        self.assertEqual((latency.min, latency.max, latency.default), (0, 2000, 235))
         self.assertIn("fallback", every.hint)
         press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
         self.assertEqual((press.min, press.max, press.default), (0, 3000, 100))   # 0 = the minimum effective press
         self.assertIn('only means "on"', registry.by_key("TRANSMUTE_HOLD").hint)
         self.assertIn("deprecated", registry.by_key("TRANSMUTE_HOLD_MIN_FLOOR").hint)
         self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
+
+    def test_phase_timing_fields_reach_the_dashboard_form(self):
+        """docs/INVERTED_HOLD.md 12 / AGENTS.md: the phase choice and its two
+        keys are in the schema the settings form is built from, live, with
+        their hint, unit and range."""
+        from flask import Flask
+        from web.config_api import config_bp
+        app = Flask(__name__)
+        app.register_blueprint(config_bp)
+        schema = app.test_client().get("/api/config/schema").get_json()["floors"]
+        fields = {f["key"]: f for f in schema["fields"]}
+        self.assertEqual(fields["TRANSMUTE_HOLD_HAND_TIMING"]["choices"], ["mark", "interval", "phase"])
+        self.assertIn("timer bar", fields["TRANSMUTE_HOLD_HAND_TIMING"]["hint"])
+        for key, lo, hi in (("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 0, 1500), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 0, 2000)):
+            f = fields[key]
+            self.assertEqual((f["min"], f["max"], f["unit"]), (lo, hi, "ms"), key)
+            self.assertFalse(f["restart_required"], key)
+            self.assertIn("timing phase", f["hint"], key)
 
 
 

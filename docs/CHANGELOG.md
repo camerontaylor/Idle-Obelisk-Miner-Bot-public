@@ -332,6 +332,129 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 
 ## 2026-12-12
 
+### Inverted hold: phase timing from the auto-fire timer bar (off by default)
+
+Branch `feat/hold-phase-calibration` (on `feat/inverted-hold` f1464f3), not
+deployed, not enabled: `TRANSMUTE_HOLD_HAND_TIMING` keeps its default
+`mark`. Design and model: [INVERTED_HOLD.md](INVERTED_HOLD.md) section 12;
+measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
+
+- Problem (owner 2026-12-12): pressing on the mark is too slow (0.87
+  clears/s), fixed gaps drift through the window (a 0.6 s pulse left 105 of
+  109 frames unmarked). The timer bar on the auto-fire button shows the auto
+  cycle's phase.
+- Measured from the 2026-12-12 floor 2 recordings (v1 Plenty, v2 Transmuter
+  on auto): bar ROI (92,1042,148,1048), linear fill (0.514 s x fill +
+  0.019 s), the auto bomb lands on the bar-reset frame, period 0.582 s (sd
+  0.018), refill 0.450 s after a clear. One frame predicts the next landing
+  to 18 ms (p95).
+- New `features/hold_phase.py`: `read_fill`, `phase_of`, `field_state`,
+  `PhaseClock` (anchor, online period, `plan` with the refill gate, latency
+  resync from a seen clear). New `tools/phase_calibrate.py` (clip report;
+  `presses` mode for the v3 clip's latency and screenshot age).
+- `TRANSMUTE_HOLD_HAND_TIMING` gains `phase`; new live settings
+  `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (60, 0-1500) and
+  `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (300, 0-2000) in the registry `floors`
+  section and `LIVE_KEYS` (dashboard form from the registry). No migration:
+  the new choice and keys have defaults that change nothing.
+- Worker: the phase press runs after every existing gate on its own fresh
+  frame and goes out on that frame only when due within 40 ms; otherwise the
+  next step is timed to capture just before the tap and gates and re-plans
+  on its own frame. No sleep between a frame and its tap (review PR #12,
+  first version slept on a pre-sleep frame). The restore, acquire-hook,
+  owner-pause and rainbow rules are unchanged. Prestige code is not touched.
+- Verified: `tests/test_hold_phase.py` (bar reader on 6 bar fixtures, 2
+  field fixtures and synthetic bars, phase math, refill gate, period and
+  latency resync), `tests.test_transmute_hold.PhaseTimingTest` on a
+  simulated game (every press lands 0-0.133 s after an auto landing; 150 ms
+  offset -> every other tick; 14 kinds of change during the wait each
+  prevent the tap; fallback; resync converges from a wrong latency; zones;
+  summary), registry, settings API and dashboard schema; full suite run.
+  Fixtures: `tests/data/hold_phase/` (130 KB, manifest names clip and
+  frame).
+- CodeRabbit (PR #12): the period follows the game speed from the bar's
+  slope (three agreeing readings re-seed it, faster or slower); the
+  unreadable-bar fallback press sets the refill gate; `phase_calibrate`'s
+  screenshot age matches only frames before arrival within 0.5 s and
+  reports no age when two bar passes match; the master switch is the first
+  check of the authorising step (test added).
+- Test memory (PR #12, a reviewer's run OOM-killed triton): `_InvEnv` and
+  `_Env` patched `transmute_hold.read` with a Mock, which kept every call's
+  900x1600 frame in `call_args_list`; the simulated-game tests made that
+  2.5 GB for `tests.test_transmute_hold`. Now plain functions: 110 MB (base
+  224 MB); simulated runs are capped at 2000 steps.
+- Press length: `TRANSMUTE_HOLD_HAND_PRESS_MS` stays the live press length
+  (a zero-distance swipe); a change restarts the phase latency estimate.
+  Control run 2026-12-12 evening (transmute-hold session): a 100 ms swipe
+  fires in Fire Slow (3/3, set dark ~0.4 s after the swipe starts),
+  `input tap` does not (0/7).
+- Period tracking redone (Sonnet review, PR #12: a 15-20 % dead zone
+  between the 20 % slope re-seed and the 15 % whole-tick tolerance, and
+  false re-seeds under capture jitter): a least-squares fit of capture time
+  over an unwrapped cycle count across a 4 s window replaces both. Steady
+  bar with +-60 ms jitter within 2.8 %; changes of +-16-20 % and to 0.40 /
+  0.80 / 0.291 s within 0.6 % after ~4 s (INVERTED_HOLD 12 has the table).
+- Latency measured (v3, 5 presses): from frame arrival to the hand clear
+  0.240-0.355 s, median 0.257, sd 0.042; `TRANSMUTE_HOLD_PHASE_LATENCY_MS`
+  default 300 -> 260. The phase clock now stamps frames at their arrival
+  (the passive tap keeps the pre-capture `since`), the clock the latency
+  was measured on. `tools/phase_calibrate.py presses` matches each press
+  frame into the video (field signature + bar fill) instead of aligning
+  host and video clocks (screenrecord starts ~0.35 s late).
+- `phase_calibrate presses` keeps field signatures only for frames within
+  +-2 s of each press (~2.6 MB per press, flat with clip length; Sonnet
+  review PR #12).
+- Live trial 1 fixes (INVERTED_HOLD 12): the press step plans the next tap
+  and times the next capture to end there (was: capture at once, then the
+  press slipped a tick - every other tick live); tap lateness EWMA; the
+  period fit counts one-frame-per-tick gaps by rounding (6 s window; it
+  never ran live); the latency resync no longer pulls to the bracket middle
+  and drops presses with no clear by 0.45 s (it drifted to 280 ms against
+  226 measured); latency default 260 -> 230 ms; `phase_calibrate` skips a
+  press without `frame_ts`. A test-harness clock bug (`clock += step()`)
+  had hidden the capture and tap time from the simulated tests. Simulated
+  at the trial's timings: 1.57 presses/s (every tick 1.67), median landing
+  +60 ms, 99.9 % in the window.
+- Sonnet review (0bada28): documented the period-fit limits (aliasing;
+  at one frame per tick a change is followed only between ~0.75x and ~1.5x,
+  outside it the clock keeps the old period); unit tests for `_phase_nap`
+  and the lateness EWMA bounds (`_note_late`).
+- Live trial 2 fixes (INVERTED_HOLD 12): still every other tick live (0.90
+  presses/s) - not the refill gate (it blocked none of 134 next ticks) but
+  late press timing from a delay outside the step; the lateness EWMA
+  measured its own compensation and learned only from presses. Now integral
+  control over every timed capture (pressed or not). Reproduced with the
+  real step() and the trial's timings (0.90 presses/s); fixed: 1.43-1.49 in
+  the same simulation. Latency default 230 -> 235 ms.
+- Trial 3 (4f0dcae): 1.04 presses/s, landing +64 ms; the missed ticks
+  were timing spread (capture time, loop jitter), not gates. Wait window
+  (coordinator 2026-12-12): captures aim 50 ms early and a gated frame may
+  wait out up to `PHASE_WAIT_MAX_S` 100 ms from its arrival (interruptible
+  by the stop event and the acquire hook; every condition that needs no
+  frame re-checked after the wait; frame age at the tap <= capture time +
+  W). Simulated at the trial-3 timings: 1.03 -> 1.42 presses/s. Per-step
+  debug trace behind `OBELISK_PHASE_TRACE`.
+- Clock-driven phase pressing (owner 2026-12-12 / 13; replaces the wait
+  window of 4d5fcbc): captures only sync the PhaseClock and arm the gates
+  for 0.6 s; a scheduler thread presses at auto landing + offset - latency
+  every tick on the monotonic clock, with only non-frame checks before each
+  press. Documented as the exception to the precaution-shot rule
+  (INVERTED_HOLD 12). Rainbows are no stop in the phase path (logged per
+  press). The sync reuses the star stream's frames (new
+  `star_stream.wait_frame`), else captures itself. Latency resync: only
+  frames captured after the tap, edge-targeted moves. Simulated with trial
+  3's timings: 1.67 presses/s (every tick), 100 % in the window.
+- Review (Sonnet, ff1b49f): a stream frame older than GATE_VALID_S is
+  never a sync frame (`wait_frame(max_age)`); the stream wait ends when its
+  next frame is due, and after a miss the worker probes without waiting;
+  `step()` disarms in a `finally`; rate-limited scheduler error log; the
+  scheduler also refuses after a stream frame off the mine
+  (`star_stream.off_mine_since`); tests for `_publish` / `wait_frame`.
+- Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
+  is reliably reachable with the measured latency jitter;
+  no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
+  is a follow-up.
+
 ### Live merged into phase 4c: settled grid read, the live interim pair switcher, PR #3
 
 - Merged `fork/saturn-autoplay` (`1364c36`, `d0c4e5c` and the earlier live work).

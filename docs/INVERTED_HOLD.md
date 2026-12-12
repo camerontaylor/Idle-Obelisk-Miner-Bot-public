@@ -98,8 +98,10 @@ new choice, not a second switch (coordinator, 2026-12-12):
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
 | `TRANSMUTE_HOLD_HAND_BOMB` | plenty, veinmorph, auto | plenty | `auto`: the Veinmorpher where its table row qualifies, else Plenty (owner 2026-12-12, question A: yes) |
-| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
-| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10) |
+| `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval, phase | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
+| `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
+| `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 235 | phase timing: frame arrival / tap call -> landing (live 226 / 239 ms, section 12) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 0-3000 | 100 | length of one press (0 or under 100 = the minimum effective press, core/tapper): a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -552,3 +554,427 @@ What the code does, with the places it lives:
 - **Replay**: `tools/strategy_replay.py` skips records whose bands name a
   trial mode; the journal settings carry `TRANSMUTE_HOLD_BANDS`.
 
+## 12. Phase timing from the auto-fire timer bar (feat/hold-phase-calibration, 2026-12-12)
+
+Owner 2026-12-12: timing the hand bomb by hand worked at the auto period
+(slightly slower); reacting to a detected mark is too slow, but a detection
+can calibrate the next press; the auto-fire button's timer bar shows where
+the auto cycle is. Built as `TRANSMUTE_HOLD_HAND_TIMING=phase` (default
+stays `mark`), module `features/hold_phase.py`, measurements in
+DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
+
+**Measured (floor 2, screen recordings v1 / v2):** the bar
+(`BAR_ROI` (92,1042,148,1048)) fills linearly, 0.514 s x fill + 0.019 s
+after the reset, holds full ~0.053 s, resets; the auto bomb lands on the
+reset frame (within one frame); period 0.582 s (sd 0.018 per tick); the field
+refills 0.450 s after a clear. So for one clear per auto tick the hand bomb
+must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
+
+**The model.** Each fresh frame gives the time since the last auto landing
+from the fill (`phase_of`, in periods, so a game-speed change scales it);
+`PhaseClock` keeps that landing as its anchor. The period follows the
+game speed (CodeRabbit F2; Sonnet review, PR #12): 0.582 s is only the
+start value. Every frame gets a continuous cycle count (cycle index +
+phase) and the period is the least-squares slope of capture time over that
+count across the last 6 s of frames (at most 64; at one frame per tick
+about 10). The cycle index between two frames: under 0.5 periods apart, by
+the fill alone (rose: same cycle, dropped: the next; valid while the game
+is less than 2x faster than the estimate, and no wrong estimate can lock
+itself in); 0.5-2.5 periods apart (the phase worker captures about once per
+tick), by rounding the gap against the estimate, and a count more than 0.4
+cycles off a whole number restarts the window (a glitch, or a speed change
+beyond ~+-30 % between two frames); longer gaps restart it. Full-bar frames
+carry the count but stay out of the fit; a fit with an rms residual over
+50 ms is not used. There is no threshold, so there is no dead zone.
+Simulated, 30 runs each, 0.2 s capture cadence:
+
+| Case | Result |
+|---|---|
+| steady 0.582 s, capture jitter +-0 / 20 / 40 / 60 ms | worst deviation 0.1 / 0.6 / 1.2 / 1.8 %, none over 5 % (the earlier slope rule: 6/30 and 25-26/30 false re-seeds at +-40 / 60 ms) |
+| 0.582 -> 0.68 / 0.70 s (+17 / +20 %), -> 0.49 / 0.47 s (-16 / -19 %) | final error <= 0.4 % (the earlier rule settled ~7 % off at 0.68-0.70 s) |
+| 0.582 -> 0.40 / 0.80 / 0.291 s | final error <= 0.35 % |
+| time to within 3 % after a change | 5.1-5.8 s mean, 6.0 s worst (one window) |
+| one frame per tick at 0.600 s (the phase worker) | fits 0.600 (test) |
+| real clips v1 / v2 at 0.2 s cadence | 0.586 / 0.582 s |
+
+Limits of the period fit (Sonnet review, PR #12):
+- a true period shorter than the capture interval aliases (any sampler):
+  at one frame per tick a ~2x faster game looks the same on every frame, so
+  the clock keeps the old period and the presses stay aligned with every
+  other auto landing (half rate) until frames come closer together;
+- at about one frame per auto tick (the phase worker) a change is followed
+  only between ~0.75x and ~1.5x the old period (simulated from 0.600 s: 0.45
+  and 0.90 s followed, 1.0 s (1.67x) only sometimes, 1.2 s (2x slower) and
+  0.40 / 0.30 s not). Outside that range the rounding count is inconsistent,
+  the window restarts, and the clock keeps the old period rather than
+  locking onto a wrong one. A slowdown of 1.5x or more may therefore not be
+  followed until frames come closer together (e.g. after an interruption).
+Assumed: the bar's shape scales with the period (confirmed at 0.600 s,
+live trial: ramp 0.885 of the period against 0.883 at 0.582 s); the refill
+does not quite (0.481 s at 0.600 against 0.450 at 0.582: 0.80 against
+0.77 of the period), which the refill gate's 30 ms margin covers. `plan(now, offset, set_ready)`
+picks the first auto landing T that the tap can still reach (tap at
+T + offset - latency >= now) and that comes no earlier than `set_ready`, the
+predicted refill after the last hand clear: the Transmuter must find the set
+there, or the hand bomb would clear an unmarked set. With the measured
+numbers and a 60 ms offset that is every tick (1.72 clears/s, twice press
+on mark's 0.87); with an offset past ~0.10 s it becomes every other tick.
+This is the owner's "same period, slightly slower" made explicit: the hand
+press keeps the auto period and sits a fixed small delay behind each auto
+landing, re-read from the bar every press instead of left to drift.
+
+**Presence resync (detection calibrates, never triggers).** After a phase
+press the worker keeps capturing at <= 0.15 s. A frame showing the set
+fresh (the press frame or a later one) and then the first frame showing it
+cleared (`field_state`: the dark share of the field, mining indication on)
+bracket the hand landing; `observe_clear` moves the latency estimate into
+that bracket (half the distance, aiming a quarter inside), and the refill
+of that clear sets `set_ready` for the next press. A cleared frame before
+any fresh one is the previous clear (at one press per tick the refill
+comes only 0.07 s before the auto landing) and is ignored. The latency is
+measured on the frame-timestamp clock, so a constant screenshot age cancels
+out. Only on the Stone zone (as the mark detector); elsewhere the latency
+stays at `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (the bar itself reads the same on
+every zone, so `effective_timing` is `phase` everywhere).
+
+**The worker** - superseded 2026-12-13 by the clock-driven design below
+("Clock-driven pressing" and "Exception: phase pressing"). Until then each
+press needed its own fresh frame, captured for it and gated, with the tap
+timed from that frame (live trials 1-3).
+
+**Expected landing error.** Against the target (auto landing + offset):
+the bar's fill -> phase fit residual sd 10 ms; the tick-to-tick period
+jitter sd 18 ms (one frame predicts the next landing to 18 ms p95 in the
+clips); the tap tolerance +-40 ms (uniform, so sd ~23 ms); and the tap ->
+landing latency, whose mean and jitter are unknown until v3 (`adb shell
+input swipe` start-up). Without the latency term that is roughly sd
+~30 ms, which fits the 0-133 ms every-tick window around the 60 ms offset
+with ~2 sd of margin; a latency jitter above ~30 ms, or a mean the resync
+cannot correct (outside Stone), does not, and the offset should then move to
+every other tick (any 0.15-0.7 s). A tap later than the window costs only
+rate (the refill gate skips the next tick); earlier than the Transmuter it
+clears an unmarked set.
+
+**Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
+phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) are registry rows in the
+`floors` section, so the dashboard's Settings -> Floors form shows them
+with their hint, unit and range (generated from `/api/config/schema`), the
+settings API validates them, and they are live (`LIVE_KEYS`: a change
+applies at the next press, no restart; a new latency value restarts the
+estimate). No migration: the default `mark` is unchanged. Test:
+`tests/test_inverted_hold.py` `test_phase_timing_fields_reach_the_dashboard_form`.
+
+Tag `inverted:plenty@phase+60:pressing`; the 5-minute summary adds
+"N on phase, M clear(s) seen; latency X ms, period Y ms".
+
+**Open (needs a live test):** phase timing has not run live. The latency
+is measured on 5 presses (below); its jitter (sd ~42 ms) decides whether
+the 0.133 s every-tick window is reliably reachable or the offset should
+move to every other tick (any offset 0.15-0.7 s works there). Also open:
+the refill gate assumes 0.450 s from the clear; a late landing (latency
+underestimated outside Stone, where no clear resync runs) makes the next
+press clear an unmarked set.
+
+**The press (control run, 2026-12-12 evening, transmute-hold session).**
+On floor 2 in Fire Slow a 100 ms `adb` swipe on Fire fires the hand bomb
+(the set goes dark ~0.4 s after the swipe starts, 3/3); `input tap` does
+not (0/7); the hero alone never cleared a set within 2 s (0/8). The
+worker's press is `tapper.passive_tap(..., hold_ms=TRANSMUTE_HOLD_HAND_PRESS_MS)`,
+a zero-distance swipe of that length (100 ms default), i.e. the kind that
+fires; the earlier hand presses fired too. The press length stays a live
+setting read per press, and a change restarts the phase latency estimate
+(the latency runs from the tap call and includes the press if the game
+fires on release). **Latency (measured, v3 2026-12-12).** The phase clock stamps each frame
+at its arrival (`clock()` right after the capture returns; the passive
+tap's `since` stays the time before the capture), so the latency it needs
+is: (hand landing - press-frame capture, both in video time) - (tap_start -
+frame arrival, both host time). This needs no host/video clock alignment
+and folds the screenshot age in. `tools/phase_calibrate.py presses` on v3
+(5 presses, 100 ms swipes, Fire Slow, floor 2): each press frame matched
+into the video by field signature and bar fill (the bar-only match agrees
+on every press), the hand clear the next dark-share jump:
+
+| Press | capture -> landing (video) | tap_start - arrival (host) | latency |
+|---|---|---|---|
+| 0 | 0.263 s | 0.006 s | 0.257 s (+-0.018) |
+| 1 | 0.246 | 0.006 | 0.240 (+-0.014) |
+| 2 | 0.367 | 0.012 | 0.355 (+-0.032) |
+| 3 | 0.250 | 0.007 | 0.244 (+-0.017) |
+| 4 | 0.283 | 0.006 | 0.276 (+-0.031) |
+
+Median 0.257 s, mean 0.274, sd 0.042 (n 5; +- is the video frame gap).
+(Superseded as the default by the live trial below: median 226 ms with the
+worker's own capture path; default 230.)
+Press 2's frame took ~80 ms longer to capture (its host-aligned offset is
+0.43 s against 0.34-0.36 s for the others), which is part of the jitter.
+Default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` 260. The control run agrees
+(first frame after a 100 ms swipe arrives 0.36-0.41 s after its start and
+already shows the clear). With this jitter the expected landing error is
+about sd 50-55 ms (fit 10, tick 18, tolerance ~23, latency ~42), so at the
+60 ms offset roughly one press in eight lands before the Transmuter; an
+offset of ~80 ms trades early clears (~7 %) for some late ones (~16 %, a
+lost tick each). Not changed here; to be decided with live data.
+Caveats for the live trial (Sonnet review, PR #12): the latency rests on
+5 presses, so its mean and spread are rough until the trial adds more; and
+it now includes the screenshot age (frames stamped at arrival), which
+varies with the capture time - on Stone floors the in-run clear resync
+absorbs a shift of either, elsewhere it stays at the setting.
+
+**Live trial 1 (2026-12-12 evening, 2d68ad1, floor 2, offset 60 ms,
+~145 s; data triton `~/obelisk-video/2026-12-12/phase-trial/`, transmute-hold
+session).** 102 presses, but only every other tick or worse (gaps: one tick
+46, two 16, three 17, four or more 22); 0.66 clears/s against 0.87 with mark
+timing. Taps +20 ms late against plan (sd 21). Period 0.600 s in the video
+(the clock stayed at 0.582). Latency on the arrival clock: video median
+226 ms (70 prompt clears 221 +- 22; 12 presses cleared only later), worker
+resync ended at 280 ms. Hand - auto landing (n 81): median +24 ms, 70 % in
+0-133 ms, 25 % early (within -50 ms), 4 late; 65 % of sets marked just
+before the hand clear; refill 0.481 s. Causes and fixes (simulated by
+driving the real `step()` with the trial's timings: 0.226 s capture, a
+0.216 s blocking tap, period 0.600, refill 0.481 - the old code reproduces
+the every-other-tick pattern, 0.8 presses/s):
+
+- **Every other tick:** after a press the worker captured at once; the
+  frame arrived ~0.45 s after the tap, ~0.16 s before the next tap - too
+  early to press (tolerance 40 ms), too late for one more 0.23 s capture -
+  so the press slipped a tick. Not the refill gate (it allowed the next
+  tick). Now the press step plans the next tap at once and times the next
+  capture to end there (`_phase_nap`), and the observation cadence cap is
+  gone. Test `test_every_tick_with_the_live_capture_and_tap_times` (fails on
+  the old code: 12 presses in 20 s).
+- **Taps late:** an EWMA of each press's lateness against its plan starts
+  the next capture that much earlier (bounded +-0.1 s).
+- **Period stuck at 0.582:** at about one frame per tick the window
+  restarted on every gap (> 0.8 periods); rounding counts those gaps now (the
+  fit above), with a 6 s window so one-per-tick frames reach the minimum.
+- **Latency 280 vs 226 ms:** the resync pulled the estimate to the middle of
+  each bracket, and brackets are wide (a capture each side) and lopsided; it
+  also took brackets from presses that cleared nothing at once, whose fresh
+  frames pushed it up. The middle pull is gone (only an estimate outside a
+  bracket moves) and an observation with no clear 0.45 s after the tap is
+  dropped. At one press per tick no bracket forms (the authorising frames
+  still show the last clear), so the latency then stays at the setting:
+  default 260 -> **230 ms** (live median 226).
+- A test-harness bug hid the first point: `clock["t"] += th.step(...)` read
+  the clock before the step, so simulated captures and taps took no time.
+
+Expected with the fixes at the trial's timings (simulation, 5 x 150 s): 1.57
+presses/s (every tick would be 1.67; one-tick gaps 94 %), hand - auto landing
+median 60 ms, 99.9 % in 0-133 ms, 0.1 % early, every set marked; with a true
+latency of 257 ms (v3) instead: median 91 ms, 98 % in the window, 89 % of
+sets marked (late landings make the next refill miss its auto tick). The
+simulation has no rainbows, interruptions or presses that fail to clear.
+
+**Live trial 2 (2026-12-12 ~21:37, 0bada28, floor 2, offset 60 ms, 150 s;
+data triton `~/obelisk-video/2026-12-12/phase-trial-2/`; Void drone fuel
+active).** Accuracy fixed: 0 % early, 132/132 sets marked, 123/132 in 0-133
+ms; worker period / latency 601 / 230 ms against 600 / 239 in the video.
+Still every other tick: 0.90 presses/s (gaps one tick 61, two 50, three
+13), 0.86 clears/s; landings median +91 ms (taps +26 ms late against plan,
+latency 9 ms under). Mark timing pressed every tick in a 16 s sample.
+
+- **Not the refill gate.** Recomputed from the logged plans (press call time
+  + latency + refill + margin against the next auto landing), it blocked
+  none of the 134 next ticks; the gate already uses a predicted refill, not a
+  seen one.
+- **Cause: the press timing came late.** Pressed decisions were a median
+  +12 ms after their planned tap, up to the 40 ms tolerance; a step later
+  than that moves the press to the next tick. A constant delay between steps
+  that the step time does not see (the loop and sleep overhead, here the
+  harness's) makes every timed capture late. Reproduced by driving the real
+  `step()` with the trial's capture and tap-call times, 14 ms harness checks
+  before the swipe, a 50 ms delay between steps and refill 0.468: 0.90
+  presses/s, gaps 48 / 31 / 13 % (live 46 / 37 / 10 %).
+- **Why the lateness EWMA did not cancel it:** it measured the lateness of
+  decisions already started `phase_late` early, so it settled at about a
+  third of the delay (18 of 50 ms), and it learned only from presses: with
+  every timed capture late and no press, it learned nothing (with a steady
+  capture time the worker then never pressed).
+- **Fix:** integral control (`_note_late` accumulates, bounded +-0.1 s), so
+  the mean lateness goes to zero; every timed capture (not one that had to
+  start at once) is a sample against the tap it was timed for, pressed or
+  not (`host.phase_target`). With the timing on plan the press lands on the
+  +60 ms target up to the latency estimate. Tests:
+  `test_every_tick_despite_a_delay_outside_the_step` (fails on the trial's
+  code: no press at all), `test_lateness_closed_loop_cancels_a_constant_delay`.
+- **Latency:** measured from the swipe call, 226 (trial 1) and 239 ms
+  (trial 2): default 230 -> **235**. Anything between the worker's press call
+  and the swipe adds to it; the trial harness's checks add ~14 ms, so a
+  harness run should set ~250 to hold the +60 ms target.
+- A wider late tolerance (70 ms) gained 1 % rate for 4 % fewer landings in
+  the window: not taken.
+
+Expected live rate (the reproduced simulation, 3 x 150 s, offset 60, the
+trial's delays): 1.49 presses/s (latency setting 230) / 1.43 (250), one-tick
+gaps 88-91 % (every tick would be 1.67), 0 % early, 93-99 % in 0-133 ms;
+with no extra delay 1.58; with 80 ms 1.33 (trial code: 0.11). Rainbow stops
+and presses that do not clear come on top (not simulated).
+
+**Live trial 3 (2026-12-12 ~22:31, 4f0dcae, harness latency 250, Void fuel
+off; data triton `~/obelisk-video/2026-12-12/phase-trial-3/`).** 1.04
+presses/s, 1.00 clears/s (mark in the same hold 0.83), landing median +64 ms
+(target 60, sd 44), 88 % in 0-133 ms. Where the 93 missed ticks (of 248)
+went: the refill gate 0 (recomputed from every press's plan; margin median
+45 ms), the rainbow stop 5, refusal gates none seen, the other 88 timing - the
+authorising frame arrived outside +-40 ms of its planned tap. Pressed
+decisions were now centred (mean +2 ms, sd 23: the lateness integral works);
+what is left is spread: capture time (sd 26 ms, unbiased from the mark
+frames) and loop / sleep jitter, ~+-35 ms per step. With no wait a frame 50
+ms early can neither press (it would land early) nor fit another 0.23 s
+capture. (The earlier simulation drew capture times from the logged press
+frames, which lack the slow tail: slow captures missed and logged nothing.)
+Reproduced: capture times from the mark frames, 30 ms + U(0, 80 ms) between
+steps: 1.03 presses/s (live 1.04).
+
+**The wait window (4d5fcbc, withdrawn).** A first answer to trial 3 kept
+"every tap authorised by its own fresh frame" and let a gated frame wait up
+to 100 ms for its tap (simulated 1.03 -> 1.42 presses/s). The owner stopped
+it the same night and chose the design below.
+
+**Clock-driven pressing (owner 2026-12-12 / 13).** Owner: "Why is it
+waiting for screenshots before firing? It should be using a screenshot to
+be aware of where in the cycle it is and sending the press accordingly",
+then: "The precaution shots are a good guideline. Leave that as the normal
+process. Timing optimisations are allowed as an exception but require
+documentation of what makes a given exception mostly safe and timely ... the
+last frame is confirmed to have the correct button in place within an
+acceptable time frame." So phase timing is split in two:
+
+- **Sync** (the worker thread, `_step` -> `_phase_sync`): every frame runs
+  the whole gate chain of section 6 (on the mine, hand bomb and Transmuter
+  stocked, floor Auto off, the decision's slot on auto-fire with Stop, the
+  hand bomb selected, the slow icon only, Chain confirmed paused, the drone
+  gate, the read floor and its band, no menu / popup: `on_mine` and the
+  panel). A frame that passes updates the PhaseClock from the bar (and the
+  clear resync) and arms the press scheduler for `GATE_VALID_S` = 0.6 s from
+  its arrival, recording its pre-capture time as the passive tap's `since`.
+  A step that does not reach that point - any refusal, a yield, a setup, a
+  frame failing a gate - disarms at once (`step`), so a failed gate on any
+  frame stops pressing within one frame. It presses nothing.
+- **Press** (a scheduler thread, `_sched_tick`): plans each press at the
+  predicted auto landing + `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (60) -
+  `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (235), on the monotonic clock, every
+  tick the refill gate allows; a lateness integral calls earlier by the
+  measured wake-up delay. Right before each press only the cheap checks
+  that need no frame (`_sched_block`): the worker's stop event, the
+  TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
+  action lock and a waiting workflow, the decision's hand still the pressed
+  bomb on phase timing, the arming no older than `GATE_VALID_S`, no star
+  stream frame off the mine since the arming frame, the readiness the
+  acquire hook clears. The hard guarantee behind them is
+  `core/tapper.passive_tap`'s since rule (`_last_active_input_ts` against the
+  arming frame's capture time): any bot input after that frame drops the
+  press. The press is the tapper's minimum
+  effective press (a zero-distance swipe of `TRANSMUTE_HOLD_HAND_PRESS_MS`)
+  through `passive_tap` with the arming frame's `since`: dropped if any bot
+  input went out after that frame was captured. The scheduler sleeps
+  interruptibly (`_phase_wait`): `stop_pressing()` (the action-lock acquire
+  hook) disarms and wakes it at once, the stop event ends it, and it holds no
+  lock while sleeping, so the restore-on-interrupt never waits behind it.
+- **Rainbows** (owner: "Stop fussing about rainbows. Just note them as a
+  cause of more ore for that tick. Doesn't change operation."): no stop,
+  skip or refusal anywhere in the phase path (`busy` / `blocked` / the frame
+  gate ignore them there); each press records `rainbow` in the trace.
+  (The restore's own rainbow rule belongs to the PR #11 worker rules.)
+
+**Exception: phase pressing (documented per the owner's rule).** The normal
+process stays "precaution shots": every other input of this worker - mark
+and interval timing, the long / pulse / alternate holds, setup - goes out
+only on a frame captured and gated for it. Phase timing is the one exception.
+
+- *What is relaxed:* a phase press is not preceded by a capture of its own.
+  It is authorised by the most recent frame that passed every gate, provided
+  that frame arrived at most `GATE_VALID_S` = 0.6 s before the press. Its age
+  at the press is therefore at most its capture time + 0.6 s (live capture
+  0.20-0.32 s: at most ~0.9 s, typically capture time + under one stream
+  period, ~0.45-0.7 s). Mark timing's frames are ~0.25 s old at their tap.
+- *Why it is mostly safe - what can change inside that window:*
+  - the fire mode or the selection (Fire All, another bomb): only the bot
+    changes them, through workflows and setup that take the action lock or
+    send active input; the lock check right before each press and the
+    passive tap's `since` rule (no input after the arming frame's capture)
+    catch both. A rotation that needs the lock cannot run between the check
+    and the tap without the tap being refused;
+  - the floor, the band, the hand, the master switch, the owner's pause:
+    state, re-read right before each press;
+  - a popup, banner or menu opened by the game (or by hand): the next frame
+    fails `on_mine` / the panel and disarms; at most the presses inside the
+    window go out, onto a screen that changed in the last ~0.6 s. A Fire tap
+    on such an overlay is the residual risk; the same kind of window exists
+    for mark timing (its ~0.25 s frame);
+  - the Transmuter running out or auto-fire stopping by itself: a press then
+    clears an unmarked set (lost bars, not unsafe); the next frame disarms;
+  - a rainbow: wanted (more ore that tick).
+  Prestige is untouched: no prestige path, and the presses use the passive
+  tapper on the Fire button only.
+- *Why it is needed for timing:* the auto tick is 0.60 s and the every-tick
+  window 0-133 ms after it; a capture takes 0.20-0.32 s (sd 26 ms) plus loop
+  jitter, so tying each press to its own capture missed 37 % of the ticks in
+  trial 3 (1.04 presses/s), and the 100 ms wait window still ~15 %. On the
+  clock the press time no longer depends on any capture.
+
+**Frame source.** The sync reuses the star stream's frames when it runs
+(`STAR_STREAM_MODE` on, Stars enabled, not paused - the live setup): the
+stream captures one frame per `star_stream.PERIOD_S` = 0.43 s and now
+publishes it (`star_stream.wait_frame`, with its pre-capture and arrival
+times); while it delivers, the worker waits for its next frame until it
+is due (the last arrival + 0.43 s + `STREAM_SLACK_S` 0.1 s) and takes no
+capture of its own. A stream frame older than `GATE_VALID_S` is never
+used (`wait_frame(max_age=...)`; after the bot's pause, a restart or a long
+workflow the stream's last frame can be minutes old). One frame per 0.43 s
+is ~0.72 of an auto cycle: the PhaseClock counts those gaps by rounding
+against its period, and one frame predicts the next landing to 18 ms (p95;
+clips at up to 0.6 s spacing). The gate validity of 0.6 s covers one
+stream period plus a late frame. When the stream misses its slot (off,
+Stars disabled, the bot's pause, a stream error), the worker captures
+itself back to back (~0.29 s per frame live) and probes the stream on every
+step without waiting, so it switches back as soon as a fresh stream frame
+is there; the switch from stream to own captures costs one gate lapse of
+~0.2 s. Right before each press the scheduler also refuses when a stream
+frame captured after the arming frame was off the mine
+(`star_stream.off_mine_since`, lock-free). The trace records the source per
+sync.
+
+**What timing is used (summary).** Frames: the star stream's, one per
+0.43 s (own captures back to back, ~0.29 s, when it is not running). Gate
+validity: 0.6 s from the arming frame's arrival. Press: at predicted auto
+landing + 60 ms - 235 ms latency (frame-arrival clock, measured 226 / 239 /
+257 ms in the trials; 250 when a harness adds checks before the swipe),
+every tick the refill allows (refill 0.773 periods + 30 ms after the
+predicted clear), on the monotonic clock, corrected by the lateness
+integral; a 100 ms zero-distance swipe on Fire.
+
+Simulated with trial 3's real timings (capture times from the mark frames,
+tap-call times from the phase presses, period 0.600, refill 0.468, loop
+jitter 0-100 ms, 3 x 150 s; no per-press latency jitter in the model, live
+~22 ms):
+
+| Frames | True latency (setting 235) | Presses/s | One-tick gaps | Landing median | In 0-133 ms | Early |
+|---|---|---|---|---|---|---|
+| star stream, 0.43 s | 235 ms | 1.67 (every tick) | 100 % | +60 ms | 100 % | 0 % |
+| star stream, 0.43 s | 257 ms | 1.67 | 100 % | +82 ms | 100 % | 0 % |
+| own captures (~0.29 s) | 235 ms | 1.67 | 100 % | +60 ms | 100 % | 0 % |
+| own captures | 257 ms | 1.67 | 100 % | +67 ms (resync) | 100 % | 0 % |
+
+Trial 3 for comparison: 1.04 presses/s (+64 ms, 88 % in the window). The
+clear resync needs a frame captured inside the ~0.13 s between a tap and
+its landing, so it acts only with fast own captures; with stream frames the
+latency setting rules. It now uses only frames whose capture started after
+the tap (an earlier one can still show the previous clear: simulated drift
+to 151 ms), and moves the estimate to just inside a violated bracket edge
+(aiming a quarter in overshot the truth).
+
+**Debug trace.** `OBELISK_PHASE_TRACE=<file>` appends one JSON line per
+event: `sync` (source, arrival, capture time, bar fill, rainbow, period,
+latency), `press` (kind, planned tap, lateness, lateness control, rainbow,
+landing), `press-skipped`, `sched-blocked` (reason, on change), `refused`
+(the frame gates' reasons, including the silent yields), `fallback`. Off
+(one environment lookup) without it.
+
+**Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
+the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
+(between the refill and the next Plenty), i.e. an offset of ~0.51 s. It does
+not fit the current `pulse` variant cleanly (a timed Transmuter tap with
+the hold-family gates and its own `TRANSMUTE_HOLD_TAP_EVERY_MS`), so it is
+a separate change: a `pulse` timing key and the offset per variant.
