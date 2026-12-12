@@ -172,9 +172,22 @@ Same safety rules as `long` (`features/transmute_hold.py`):
 - **drones** (owner rule 2026-12-12, all modes): drones must be on whenever
   a workflow takes the game away from the mine screen, or the no-damage
   Transmuter only wastes charges while away (the automator builds the hook
-  at the common "leave the mine" point). On return the worker re-reads the
-  drone state before its first press and presses only when it matches the
-  floor's rule (paused below `DRONE_PAUSE_BELOW_FLOOR`), else it waits;
+  at the common "leave the mine" point; live since 1a492fc). On return the
+  worker checks the drone state before every press, without a capture:
+  `floors.drones_wanted(floor, exact)` ("paused" / "running" / None on a
+  guessed floor) and `floors.drones_paused()` (the toggle as last seen,
+  read after each auto-fire check and after the hook). Wanted "paused" and
+  paused: press. Wanted "paused" but not paused: the leave hook resumed
+  them and the re-pause is pending, so no press. Wanted "running": drones
+  run on purpose (floor >= 55); the mode then is not the hand-clears-only
+  case, and the worker presses as on floor 65;
+- re-pause on the mine edge: **planned (automator)**, before the trial.
+  Today the re-pause waits for the floor_manager auto-fire step (~30 s in
+  practice plus queue delays), so after every menu visit the drones clear
+  rock sets for up to that long and the worker waits. The plan: a
+  return-to-mine edge that queues floor_manager urgently (as
+  star_buff_start does), plus a direct toggle when drones_wanted says
+  paused and the toggle is running;
 - gates: the band for the read floor is `inverted`, not paused,
   action lock free, no workflow waiting, no rainbow, the Transmuter shown on
   auto-fire with Stop, the hand bomb stocked;
