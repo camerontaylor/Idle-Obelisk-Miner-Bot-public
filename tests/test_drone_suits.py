@@ -195,6 +195,17 @@ class InterimPairTest(unittest.TestCase):
             return ds.manage_pair(applied, lambda: "img", game.tap, lambda s: None, game.log.append,
                                   now=now, **kw)
 
+    def test_the_interim_pairs_match_the_protocols_rows(self):
+        """Shadow parity: the journal's `suit_interim` is only a comparison if
+        the interim's table and the protocol's stars_gold rows name the same
+        pair for the same bomb. Guarded here so a change to one side (owner
+        2026-12-12 ~22:15: Veinmorpher -> Void + Elixir) cannot drift."""
+        from config import strategies
+        rows = dict(strategies.SUIT_PROTOCOLS["stars_gold"]["rows"])
+        self.assertEqual(tuple(rows["plenty_in_use"]), ds.PAIRS["plenty"])
+        self.assertEqual(tuple(rows["veinmorph_in_use"]), ds.PAIRS["veinmorph"])
+        self.assertEqual(ds.PAIRS["veinmorph"], ("void", "elixir"))
+
     def test_hold_then_swap_one_slot_at_a_time(self):
         game = _Grid({"starburst", "elixir"})
         self.assertTrue(self.run_pair(game, "plenty", 1000).startswith("holding"))
