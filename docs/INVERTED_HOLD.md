@@ -244,12 +244,22 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   Chain to paused) running again: select the Chain (232,1231), read its
   toggle, resume it, verify, then select back the auto-fire slot's bomb. It
   uses the leave-the-mine routine (`floors.resume_drones_for_leaving`),
-  under the action lock taken without waiting. Seams: (1) a workflow that
-  leaves the mine is covered race-free by the leave-the-mine hook
-  (`core.tapper`, 1a492fc), which runs in that workflow's own tap before it
-  leaves and now also resumes a held Chain; a workflow that already holds
-  the lock when the hold stops (it stays on the mine) cannot be preceded,
-  so its flags go to the next auto-fire check; (2) the owner's "Pause after
+  under the action lock taken without waiting. Seams: (1) **at lock
+  acquisition** (owner: "unpause prior to another workflow getting the
+  lock"): `state.ingame_action_lock` is a `config.app_state.ActionLock`
+  (the `threading.Lock` API) whose acquire hook (`floors._acquire_hook`)
+  runs in the thread that just took the lock, before its own body: while the
+  hold presses, or a Chain it paused is held, it stops the worker (readiness
+  cleared) and puts back drones and the held Chain (only the Chain when the
+  hold is not pressing: paused drones then belong to the normal rule),
+  verified, selecting back the slot's bomb. Nothing held: one flag check, no
+  capture; it never raises; the worker's own lock takes
+  (`action_lock_hook_suppressed`) and the hook's own work do not re-enter
+  it. The auto-fire check workflow (`floor_manager`, `floors.HOLD_DECIDERS`)
+  is exempt: it makes the hold's own drone / Chain decision, and the worker
+  stays ready while it holds the lock (otherwise every check would undo the
+  pause and the hold could never press). The leave-the-mine hook
+  (`core.tapper`, 1a492fc) also resumes a held Chain; (2) the owner's "Pause after
   current": the restore is the worker finishing its current action, so it
   runs then (`owner_pause_ok`) and nothing after it; the leave hook still
   never taps under the owner pause; (3) a rainbow: no restore while one

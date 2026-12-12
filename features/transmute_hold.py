@@ -455,8 +455,11 @@ def _setup(view, screen, tap, sleep, log, hand=None, floor=None):
     mode to slow. Returns "ok" or why not."""
     from features import bomb_select, floors
     lock = state.ingame_action_lock
-    if busy() or not lock.acquire(blocking=False):
+    if busy():
         return "busy"
+    with state.action_lock_hook_suppressed():  # its own take: no acquire hook
+        if not lock.acquire(blocking=False):
+            return "busy"
     try:
         hand = hand or _hand()
         if not hand:
@@ -559,6 +562,11 @@ def step(host, io=None, log=None, now=None):
     before = _ready_seq
     wait = _step(host, io, log, now)
     ready = _ready_seq != before
+    if host.in_pressing and not ready and _held_by_hold_decider():
+        # the auto-fire check (floor_manager) holds the lock to make the
+        # hold's own drone / Chain decision: the worker stays ready for it
+        _mark_ready()
+        ready = True
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
         done = _restore(host, io or _default_io(), log)
@@ -573,9 +581,25 @@ def step(host, io=None, log=None, now=None):
     return wait
 
 
+def _held_by_hold_decider():
+    """The action lock is held by the auto-fire check workflow that decides
+    drones and Chain for the hold (floors.HOLD_DECIDERS)."""
+    from features import floors
+    lock = state.ingame_action_lock
+    return bool(lock.locked()) and getattr(state, "workflows_running", None) in floors.HOLD_DECIDERS
+
+
 def _clear_ready():
     global _ready_ts
     _ready_ts = 0.0
+
+
+def stop_pressing():
+    """Another feature took the action lock (floors._acquire_hook): the hold
+    stops pressing at once. Its readiness is cleared, so the floor rules are
+    the normal ones; the worker sees the lock busy on its next step, and the
+    acquiring thread puts back drones and the held Chain."""
+    _clear_ready()
 
 
 def _restore(host, io, log):
@@ -601,8 +625,9 @@ def _restore(host, io, log):
     except Exception:
         pass
     lock = state.ingame_action_lock
-    if not lock.acquire(blocking=False):
-        return False
+    with state.action_lock_hook_suppressed():  # its own take: no acquire hook
+        if not lock.acquire(blocking=False):
+            return False
     try:
         host.restores += 1
         floors.resume_drones_for_leaving(

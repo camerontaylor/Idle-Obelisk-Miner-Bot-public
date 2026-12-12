@@ -20,6 +20,7 @@ Scheduling rules:
       currently executing a step.
     - Master OFF cancels in-progress WFs cooperatively between steps.
 """
+import contextlib
 import math
 import random
 import threading
@@ -2751,7 +2752,10 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
         # star stream holds it from the first rainbow frame) passes over directly.
         from features import action_hold
         action_hold.expire()
-        if not action_hold.take_reserved(slug) and not lock.acquire(blocking=False):
+        acquiring = getattr(state, "acquiring_for", None)
+        with (acquiring(slug) if acquiring else contextlib.nullcontext()):   # the lock hook tells floor_manager apart (PR #11)
+            taken = action_hold.take_reserved(slug) or lock.acquire(blocking=False)
+        if not taken:
             _log_busy(f"[WF:{slug}] postponed — another feature busy", wf)
             return "busy"
         owns_lock = True

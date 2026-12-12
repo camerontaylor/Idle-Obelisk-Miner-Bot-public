@@ -74,6 +74,13 @@ section 11.
   during a rainbow. The leave-the-mine hook resumes a held Chain too; what
   is not put back stays flagged for the next auto-fire check, which the
   worker then wakes (the wake now runs only in that case).
+- Restore at lock acquisition (owner: "unpause prior to another workflow
+  getting the lock"): `state.ingame_action_lock` is now an `ActionLock`
+  (same API as `threading.Lock`) with an acquire hook; any thread taking it
+  while the hold presses or a held Chain is set first stops the hold and
+  puts drones and the Chain back. `floor_manager` (the hold's own drone /
+  Chain decision) is exempt and the worker stays ready while it runs; the
+  workflow engine names the slug it takes the lock for (`acquiring_for`).
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

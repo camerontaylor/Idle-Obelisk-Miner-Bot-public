@@ -1330,3 +1330,145 @@ class HoldFloorGateTest(unittest.TestCase):
             self.assertTrue(floors.transmute_hold_here(None))
         with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "off", create=True):
             self.assertFalse(floors.transmute_hold_here(65))
+
+
+class ActionLockHookTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11, owner: "unpause prior to another
+    workflow getting the lock"): config.app_state.ActionLock runs an
+    acquire-side hook; floors._acquire_hook stops the hold and puts back
+    drones and the held Chain before the acquiring thread's own body."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+
+    def lock(self, hook=None):
+        lock = state.ActionLock()
+        lock.set_acquire_hook(hook if hook is not None else self.floors._acquire_hook)
+        return lock
+
+    def test_same_api_as_a_lock(self):
+        lock = self.lock(hook=lambda: None)
+        self.assertTrue(lock.acquire())
+        self.assertTrue(lock.locked())
+        self.assertFalse(lock.acquire(blocking=False))
+        self.assertFalse(lock.acquire(timeout=0.01))
+        lock.release()
+        with lock:
+            self.assertTrue(lock.locked())
+        self.assertFalse(lock.locked())
+        self.assertIsInstance(state.ingame_action_lock, state.ActionLock)
+
+    def test_hook_after_success_only_never_raises_never_nested(self):
+        calls = []
+        inner = self.lock(hook=lambda: calls.append("inner"))
+
+        def hook():
+            calls.append("outer")
+            inner.acquire()               # a take inside the hook: no nested hook
+            inner.release()
+            raise RuntimeError("boom")    # swallowed
+        lock = self.lock(hook=hook)
+        self.assertTrue(lock.acquire())
+        self.assertFalse(lock.acquire(blocking=False))
+        lock.release()
+        self.assertEqual(calls, ["outer"])
+        with state.action_lock_hook_suppressed():
+            lock.acquire()
+        lock.release()
+        self.assertEqual(calls, ["outer"])
+        lock.acquire()                    # suppression ended
+        lock.release()
+        self.assertEqual(calls, ["outer", "outer"])
+
+    def test_nothing_held_costs_no_capture(self):
+        self.floors._chain_held = False
+        th._ready_ts = 0.0
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch("core.screen_cache.get_screen") as grab:
+            lock = self.lock()
+            with lock:
+                pass
+        restore.assert_not_called()
+        grab.assert_not_called()
+
+    def test_a_workflow_taking_the_lock_mid_press_restores_first(self):
+        events = []
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        th._mark_ready()                                   # the hold is pressing
+
+        def restore(*a, **k):
+            events.append(("restore", k.get("drones")))
+            self.floors._drones_paused = self.floors._chain_held = False
+        with mock.patch.object(self.floors, "resume_drones_for_leaving", side_effect=restore), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            lock = self.lock()
+            with state.acquiring_for("craft_and_buy"), lock:
+                events.append("first tap")
+        self.assertEqual(events, [("restore", True), "first tap"])
+        self.assertFalse(th.pressing_recently())             # the worker was stopped
+
+    def test_a_held_chain_alone_restores_only_the_chain(self):
+        self.floors._drones_paused, self.floors._chain_held = True, True   # drones: the normal rule's
+        th._ready_ts = 0.0
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
+            with self.lock():
+                pass
+        self.assertEqual(restore.call_args.kwargs.get("drones"), False)
+
+    def test_the_auto_fire_check_does_not_stop_the_hold(self):
+        th._mark_ready()
+        self.floors._chain_held = True
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore:
+            lock = self.lock()
+            with state.acquiring_for("floor_manager"), lock:
+                pass
+        restore.assert_not_called()
+        self.assertTrue(th.pressing_recently())
+
+    def test_owner_pause_and_rainbow_stop_without_taps(self):
+        for paused, rainbow in ((True, 0.0), (False, 3.0)):
+            th._mark_ready()
+            self.floors._chain_held = True
+            with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                    mock.patch.object(state, "automation_paused", paused), \
+                    mock.patch("features.catcher.rainbow_lasting", return_value=rainbow):
+                with self.lock():
+                    pass
+            restore.assert_not_called()
+            self.assertFalse(th.pressing_recently(), (paused, rainbow))
+            self.assertTrue(self.floors._chain_held)          # flagged for manage_autofire
+
+    def test_the_workers_own_lock_takes_do_not_run_the_hook(self):
+        hook = mock.Mock()
+        lock = self.lock(hook=hook)
+        self.floors._drones_paused, self.floors._chain_held = True, True
+        with mock.patch.object(state, "ingame_action_lock", lock), \
+                mock.patch.object(state, "automation_paused", False), \
+                mock.patch("features.catcher.rainbow_lasting", return_value=0.0), \
+                mock.patch.object(self.floors, "resume_drones_for_leaving"), \
+                mock.patch.object(th, "busy", return_value=""):
+            th._restore(th._Host(), _IO().io, lambda m: None)
+            th._setup(None, lambda: None, lambda *a: None, lambda s: None, lambda m: None,
+                      hand={"bomb": "plenty", "style": "press"})
+        hook.assert_not_called()
+        self.assertFalse(lock.locked())
+
+    def test_the_worker_stays_ready_while_the_auto_fire_check_holds_the_lock(self):
+        with _InvEnv() as env:
+            host = th._Host()
+            th.step(host, io=_IO().io, log=lambda m: None, now=1000)
+            env.lock.acquire()
+            with mock.patch.object(state, "workflows_running", "floor_manager"), \
+                    mock.patch.object(th, "_restore") as restore:
+                th.step(host, io=_IO().io, log=lambda m: None, now=1001)
+            env.lock.release()
+        restore.assert_not_called()
+        self.assertTrue(th.pressing_recently())

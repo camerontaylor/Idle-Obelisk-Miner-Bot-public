@@ -1052,7 +1052,7 @@ def _note_drones(img):
 
 
 def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine",
-                              owner_pause_ok=False):
+                              owner_pause_ok=False, drones=True):
     """Owner 2026-12-12: "We must turn on drones when any workflow needs to
     move away from the mine screen. Otherwise it does nothing but waste
     transmute while away." Runs before a tap that leaves the mine
@@ -1068,10 +1068,14 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     the mine (features/transmute_hold.py `_restore`; `why` names the cause in
     the log); `owner_pause_ok` is that call on the owner's "Pause after
     current" edge, where the restore is the worker finishing its current
-    action (coordinator 2026-12-12). Returns True when it switched what it
-    had to and verified it (False also when there was nothing to do)."""
+    action (coordinator 2026-12-12). `drones` False: only the held Chain (the
+    lock-acquire hook when the hold is not pressing; paused drones then
+    belong to the normal DRONE_PAUSE_BELOW_FLOOR rule). Returns True when it
+    switched what it had to and verified it (False also when there was
+    nothing to do)."""
     global _drones_paused
-    if not (_drones_paused or _chain_held):
+    drones = drones and _drones_paused
+    if not (drones or _chain_held):
         return False
     if getattr(state, "automation_paused", False) and not owner_pause_ok:
         return False
@@ -1105,7 +1109,7 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
             return False
         opened = True
     ok = True
-    if _drones_paused:
+    if drones:
         look = drone_pause.right_state(img)
         ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
             "right", screen, tap, sleep, img, log, want="running"))
@@ -1124,6 +1128,47 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     return ok
 
 
+# Workflows that make the hold's drone / Chain decision themselves: the
+# auto-fire check (manage_autofire) reads the worker's readiness and pauses the
+# drones for it. Stopping the hold whenever they take the lock would undo the
+# pause on every check and the hold could never press.
+HOLD_DECIDERS = ("floor_manager",)
+
+
+def _acquire_hook():
+    """state.ingame_action_lock acquire hook (config.app_state.ActionLock;
+    coordinator 2026-12-12, PR #11: "unpause prior to another workflow getting
+    the lock"). Runs in the thread that just took the lock, before its own
+    body. While the inverted hold presses, or a Chain it paused is still
+    held: stop the worker (its readiness is cleared, so the floor rules are
+    the normal ones and its queued passive presses are dropped by the active
+    taps below) and put back drones and the held Chain, verified, selecting
+    back the slot's bomb. Nothing held: one flag check, no capture. Owner
+    pause or a rainbow: no taps (the worker's own stop and the next
+    auto-fire check handle them); anything not put back stays flagged for
+    manage_autofire. Never raises (ActionLock swallows it too)."""
+    pressing = _hand_pressing()
+    if not (pressing or _chain_held):
+        return
+    if state.acquiring_slug() in HOLD_DECIDERS:
+        return       # the hold's own drone / Chain decision (see HOLD_DECIDERS)
+    try:
+        from features import transmute_hold
+        if pressing:
+            transmute_hold.stop_pressing()
+        if getattr(state, "automation_paused", False):
+            return
+        try:
+            from features import catcher
+            if catcher.rainbow_lasting() > 0:
+                return
+        except Exception:
+            pass
+        resume_drones_for_leaving(why="another feature took the action lock", drones=pressing)
+    except Exception as exc:
+        bot_log(f"[FLOORS] action-lock restore failed: {type(exc).__name__}: {exc}", "FULL")
+
+
 def _leave_mine_hook(_x, _y):
     resume_drones_for_leaving()
 
@@ -1132,6 +1177,11 @@ try:
     from core import tapper as _tapper
     _tapper.set_leave_mine_hook(_leave_mine_hook)
 except Exception:
+    pass
+
+try:
+    state.ingame_action_lock.set_acquire_hook(_acquire_hook)
+except Exception:          # a plain Lock (tests) has no hook
     pass
 
 
