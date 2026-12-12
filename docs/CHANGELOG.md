@@ -243,6 +243,13 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 
 ## 2026-12-12
 
+### Phase 4b: merged the latest live base `8e8e904`
+
+- Merge (`4a2d7c3`): `fork/saturn-autoplay` `8e8e904` (PR #5 bomb cutover and activities shadow, PR #6 chain-drone tables) into `arch/p4b-floor-cutover`, after the parity fix `9e70210`.
+- Conflicts: `features/policy/strategy.py` kept the platinize `min_floor` and the 4c `_chain_fields`/`_drones_fields` (one duplicated `min_floor` line removed); `docs/PROJECT_CONTEXT.md` kept the combined feature line and the 4a/4b heading; `docs/CHANGELOG.md` kept both sides; `.cq/queue-evidence/.../report.md` stays deleted (absent from `MERGE_HEAD`, deleted on live).
+- `.cq/queue-evidence/`: the merge only takes the live deletion; no queue evidence is restored on this branch.
+- Tests after the merge: parity, policy, actuator, autoplay, arbiter/cutover, strategy store, chain/drone tables, suit protocol, mine holds and replay modules, then the full Python suite file by file (72 files, 1804 tests, 0 failures) and 74 JS tests.
+
 ### Phase 4b parity: star sign re-read and mode-aware buff parks
 
 - Problem: 4b replaced `floors.manage_star_floor()`, the only writer of the
