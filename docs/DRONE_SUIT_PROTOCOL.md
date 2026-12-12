@@ -691,3 +691,9 @@ Differences from the design, all deliberate:
    `sleep` down), so the interim and the protocol see the same frames, and a
    frame that never settles is kept under `temp/suits_fail/` (last 8) for the
    next collection run.
+11. **The padlock read is trusted only while equipping** (live `0a29c50`,
+   merged here): a worn suit is owned, so a locked read on it is a misread
+   (live 2026-12-13 02:17: a worn Midas read as locked). `_toggle` taps a worn
+   suit anyway and keeps the frame, and `_apply_pair` counts a wanted suit
+   that is worn and reads locked as owned, so the pair visit does not free its
+   slot; a locked suit that is not worn is still skipped as not owned.

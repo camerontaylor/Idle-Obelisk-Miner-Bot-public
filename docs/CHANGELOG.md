@@ -12,6 +12,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 4d: the live base `eea501c` (bomb cutover, activities shadow) and `0a29c50`
+
+- Merge `6a899c0` of `arch/p4c-chain-drones` at `5e78dc5`, which carries
+  `fork/saturn-autoplay` at `eea501c` (PR #3, #4, #7 the bomb cutover, #5 the
+  activities claim shadow) and the live suit fixes `1364c36`, `0a29c50`,
+  `39fd7b2`. The arbiter now actuates the bomb table (`autofire.judge`) and
+  journals the activity claim next to this branch's Chain, pause-mode, suit,
+  toggle and mine-hold answers; the store runs live's floor-mode-to-activities
+  upgrade before the 4d version-4 migration.
+- Live `0a29c50` reaches the pair visit (`_apply_pair`): the padlock read is
+  trusted only for a suit that is not worn. A wanted suit that is worn and
+  reads locked is owned, so it stays in the target list (notice plus a kept
+  frame) instead of being dropped and freed; equipping a locked suit is still
+  refused with the "not owned" notice. `_toggle` keeps live's rule unchanged.
+- Tests: two new `test_drone_suits.PairTest` cases (a worn-but-locked wanted
+  suit is not dropped; an unworn locked suit is skipped), plus the whole live
+  and 4d suites on the merged tree. Unverified live: nothing on this branch
+  has run in game, and the protocol is still shadow (`SUIT_PROTOCOL_ACTUATE`
+  off) with the live interim as the only actuator.
 ### Phase 4d: the live settled grid read, and the live merge into 4c
 
 - Merge (`68bb3c8`, `1a76361`): `fork/saturn-autoplay` at `1364c36`
