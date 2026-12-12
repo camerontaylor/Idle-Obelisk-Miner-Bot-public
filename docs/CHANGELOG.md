@@ -81,6 +81,9 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   was measured on. `tools/phase_calibrate.py presses` matches each press
   frame into the video (field signature + bar fill) instead of aligning
   host and video clocks (screenrecord starts ~0.35 s late).
+- `phase_calibrate presses` keeps field signatures only for frames within
+  +-2 s of each press (~2.6 MB per press, flat with clip length; Sonnet
+  review PR #12).
 - Not verified: phase timing live; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

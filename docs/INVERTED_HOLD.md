@@ -693,6 +693,11 @@ about sd 50-55 ms (fit 10, tick 18, tolerance ~23, latency ~42), so at the
 60 ms offset roughly one press in eight lands before the Transmuter; an
 offset of ~80 ms trades early clears (~7 %) for some late ones (~16 %, a
 lost tick each). Not changed here; to be decided with live data.
+Caveats for the live trial (Sonnet review, PR #12): the latency rests on
+5 presses, so its mean and spread are rough until the trial adds more; and
+it now includes the screenshot age (frames stamped at arrival), which
+varies with the capture time - on Stone floors the in-run clear resync
+absorbs a shift of either, elsewhere it stays at the setting.
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

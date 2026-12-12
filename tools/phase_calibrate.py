@@ -42,10 +42,14 @@ def signature(img):
     return cv2.resize(g, SIG_SIZE, interpolation=cv2.INTER_AREA).astype(np.int16)
 
 
-def scan(path, sigs=None):
+def scan(path, sigs=None, keep=()):
     """[(t, fill, dark, diff)] per video frame (t from CAP_PROP_POS_MSEC: the
-    clips have a variable frame rate). With a list as `sigs`, each frame's
-    field signature is appended to it (11 KB a frame)."""
+    clips have a variable frame rate). With a list as `sigs`, one entry per
+    frame is appended: the field signature (11 KB) for a frame inside one of
+    the `keep` windows [(lo, hi)] of video time, else None. Memory bound:
+    signatures for len(keep) x window length x frame rate frames (presses
+    mode: 2 x MATCH_WINDOW_S = 4 s per press, ~240 frames at 60 fps,
+    ~2.6 MB per press), whatever the clip length."""
     cap = cv2.VideoCapture(str(path))
     out, prev = [], None
     x1, y1, x2, y2 = hp.FIELD_ROI
@@ -61,7 +65,7 @@ def scan(path, sigs=None):
         prev = small
         out.append((t, hp.read_fill(f), float((v < hp.DARK_V).mean()), diff))
         if sigs is not None:
-            sigs.append(signature(f))
+            sigs.append(signature(f) if any(lo <= t <= hi for lo, hi in keep) else None)
     return out
 
 
@@ -148,6 +152,14 @@ CLEAR_JUMP = 0.06         # dark-share rise that marks the hand clear
 LAND_MAX_S = 1.5
 
 
+def press_windows(meta):
+    """The video-time windows a press frame is searched in (host-aligned
+    guess +- MATCH_WINDOW_S): only these frames keep a signature."""
+    t0 = float(meta["host_before_record"])
+    return [(float(p["frame_ts"]) - t0 - MATCH_WINDOW_S, float(p["frame_ts"]) - t0 + MATCH_WINDOW_S)
+            for p in meta.get("presses", []) if "frame_ts" in p]
+
+
 def match_capture(rows, sigs, img, guess):
     """Video time of a saved frame's capture: the frame within
     MATCH_WINDOW_S of `guess` whose field signature and bar fill match it
@@ -156,7 +168,7 @@ def match_capture(rows, sigs, img, guess):
     fill = hp.read_fill(img)
     scored = []
     for (t, f, _d, _x), sg in zip(rows, sigs):
-        if abs(t - guess) <= MATCH_WINDOW_S:
+        if sg is not None and abs(t - guess) <= MATCH_WINDOW_S:
             score = float(np.abs(sg - s).mean())
             if f is not None and fill is not None:
                 score += MATCH_FILL_W * abs(f - fill)
@@ -233,8 +245,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not os.path.exists(args.clip):
         ap.error(f"no such clip: {args.clip}")
-    sigs = [] if args.cmd == "presses" else None
-    rows = scan(args.clip, sigs)
+    sigs, keep, meta = None, (), None
+    if args.cmd == "presses":
+        with open(args.json, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        sigs, keep = [], press_windows(meta)
+    rows = scan(args.clip, sigs, keep)
     if args.cmd == "clip":
         if args.csv:
             with open(args.csv, "w", newline="") as fh:
@@ -243,8 +259,6 @@ def main(argv=None):
                 w.writerows(rows)
         report_clip(rows)
         return 0
-    with open(args.json, encoding="utf-8") as fh:
-        meta = json.load(fh)
     report_clip(rows)
     report_presses(rows, sigs, meta, args.clip)
     return 0

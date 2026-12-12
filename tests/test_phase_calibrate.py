@@ -62,5 +62,50 @@ class MatchCaptureTest(unittest.TestCase):
         self.assertIsNone(t)
 
 
+class ScanMemoryTest(unittest.TestCase):
+    """Sonnet review (PR #12): signatures are kept only inside the press
+    windows, so their number does not grow with the clip length."""
+
+    class FakeCapture:
+        def __init__(self, n, fps=50.0):
+            import numpy as np
+            self.n, self.fps, self.i = n, fps, 0
+            self.frame = np.zeros((1600, 900, 3), np.uint8)
+
+        def read(self):
+            if self.i >= self.n:
+                return False, None
+            self.i += 1
+            return True, self.frame
+
+        def get(self, _prop):
+            return (self.i - 1) / self.fps * 1000.0
+
+    def kept(self, n):
+        from unittest import mock
+        sigs = []
+        with mock.patch.object(pc.cv2, "VideoCapture", lambda _p: self.FakeCapture(n)):
+            rows = pc.scan("clip.mp4", sigs, keep=[(1.0, 2.0)])
+        self.assertEqual(len(rows), n)
+        self.assertEqual(len(sigs), n)
+        return sum(1 for x in sigs if x is not None)
+
+    def test_kept_signatures_do_not_grow_with_the_clip(self):
+        self.assertEqual(self.kept(200), self.kept(1000))
+        self.assertEqual(self.kept(200), 51)                # 1.0-2.0 s at 50 fps
+
+    def test_press_windows(self):
+        meta = {"host_before_record": 100.0, "presses": [{"frame_ts": 105.0}, {"frame_ts": 110.0}]}
+        self.assertEqual(pc.press_windows(meta), [(5.0 - pc.MATCH_WINDOW_S, 5.0 + pc.MATCH_WINDOW_S),
+                                                  (10.0 - pc.MATCH_WINDOW_S, 10.0 + pc.MATCH_WINDOW_S)])
+
+    def test_matching_skips_frames_without_a_signature(self):
+        import numpy as np
+        img = np.zeros((1600, 900, 3), np.uint8)
+        rows = [(1.0, None, 0.0, 0.0), (1.2, None, 0.0, 0.0)]
+        t, _b = pc.match_capture(rows, [None, pc.signature(img)], img, guess=1.1)
+        self.assertEqual(t, 1.2)
+
+
 if __name__ == "__main__":
     unittest.main()
