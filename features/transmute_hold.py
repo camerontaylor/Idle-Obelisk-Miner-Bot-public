@@ -113,6 +113,7 @@ _thread = None
 _stop_evt = threading.Event()
 _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
+_ready_seq = 0                     # counts those marks (step() tells a ready step by it)
 
 
 class _Host:
@@ -129,6 +130,9 @@ class _Host:
         self.presses_fallback = 0  # ... after TRANSMUTE_HOLD_HAND_EVERY_MS without a mark (timing mark)
         self.last_press_ts = 0.0  # inverted: last press (the mark timing's fallback clock)
         self.last_press_kind = None   # "mark" | "fallback" | "interval"
+        self.in_pressing = False  # the last step marked the worker ready (inverted)
+        self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
+        self.wakes = 0
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
         self.skipped = 0
@@ -212,8 +216,9 @@ def _inverted_tag(bomb, floor=None):
 
 
 def _mark_ready():
-    global _ready_ts
+    global _ready_ts, _ready_seq
     _ready_ts = time.time()
+    _ready_seq += 1
 
 
 def pressing_recently(now=None):
@@ -519,12 +524,50 @@ def _default_io():
             "clock": time.time}
 
 
+WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
+WAKE_COOLDOWN_S = 30.0            # at most one wake per this long (a flapping block cannot flood)
+
+
+def _wake_floor_manager(log):
+    """Queue an urgent floor_manager run, the path the buff watchers use
+    (watchers -> workflows.queue_run, star_buff_start). True when queued."""
+    try:
+        from features import workflows
+        queued = workflows.queue_run(WAKE_WORKFLOW, priority="urgent", expires_s=60.0,
+                                     source="transmute hold left pressing")
+    except Exception:
+        queued = False
+    log(f"[TRANSMUTE_HOLD] inverted: stopped pressing -> {WAKE_WORKFLOW} "
+        f"{'queued' if queued else 'not queued'} (drones / Chain back to the normal rules)")
+    return queued
+
+
 def step(host, io=None, log=None, now=None):
     """One frame and one round of the current variant. Returns seconds to
     wait. `io` (tests): screen() -> (img, ts), tap(x, y, name), ptap(x, y,
     since, ms) -> "tapped"|"skipped"|"failed", hold(x, y, since, stop, max_s)
-    -> (result, held_s, why), sleep(s)."""
+    -> (result, held_s, why), sleep(s).
+
+    Coordinator 2026-12-12 (residual a of CodeRabbit F1): on the edge from
+    the pressing phase (a step that marked the worker ready) to a step that
+    did not (blocked for any reason), queue one urgent auto-fire check, so
+    drones and Chain go back to the normal rules at once instead of at the
+    next scheduled check. Once per edge, at most every WAKE_COOLDOWN_S."""
     log = log or (lambda m: bot_log(m, "TXT"))
+    before = _ready_seq
+    wait = _step(host, io, log, now)
+    ready = _ready_seq != before
+    if host.in_pressing and not ready:
+        at = time.time() if now is None else now
+        if at - host.wake_ts >= WAKE_COOLDOWN_S:
+            host.wake_ts = at
+            host.wakes += 1
+            _wake_floor_manager(log)
+    host.in_pressing = ready
+    return wait
+
+
+def _step(host, io, log, now):
     io = io or _default_io()
     clock = io.get("clock", time.time)
     start = clock()                     # the cycle runs from here (capture included)

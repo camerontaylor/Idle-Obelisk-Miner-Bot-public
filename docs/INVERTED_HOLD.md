@@ -236,7 +236,12 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   passed every frame gate, or a press, within max(2 x `HAND_EVERY_MS`, 5 s)).
   A blocked worker (owner pause, rainbow, stale decision, no charges, no
   hand) stops refreshing it, and the next auto-fire check returns to the
-  normal rules (drones on under the no-damage Transmuter). Start-up: the
+  normal rules (drones on under the no-damage Transmuter). That check comes
+  at once: on the edge from the pressing phase to a blocked step the worker
+  queues one urgent `floor_manager` run through `workflows.queue_run`, the
+  path the buff watchers use (`star_buff_start`), once per edge and at most
+  every 30 s (`WAKE_COOLDOWN_S`), so a flapping block cannot flood the
+  queue (coordinator 2026-12-12). Start-up: the
   worker marks itself ready before its drone gate, the auto-fire check then
   pauses the drones and the next step presses (no deadlock). No press until
   the Chain is confirmed paused: its toggle shows only with the Chain bomb

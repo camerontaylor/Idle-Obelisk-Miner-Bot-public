@@ -871,6 +871,55 @@ class InvertedGuaranteeTest(unittest.TestCase):
         self.assertEqual(host.reason, "setup: Chain wanted running here")
 
 
+class LeavePressingWakeTest(unittest.TestCase):
+    """Coordinator 2026-12-12: leaving the pressing phase queues one urgent
+    floor_manager check (the buff watchers' path), once per edge, with a
+    cooldown."""
+
+    def run_steps(self, plan, host=None):
+        """plan: [(now, ready?)]; ready steps pass every gate, the others are
+        blocked by a rainbow frame. Returns the queue_run calls."""
+        calls = []
+        host = host or th._Host()
+        with mock.patch("features.workflows.queue_run",
+                        side_effect=lambda *a, **k: calls.append((a, k)) or True):
+            for now, ready in plan:
+                with _InvEnv(view=None if ready else {"rainbow": True}):
+                    th.step(host, io=_IO().io, log=lambda m: None, now=now)
+        return calls, host
+
+    def test_the_edge_wakes_exactly_once(self):
+        calls, host = self.run_steps([(1000, True), (1001, True), (1002, False)])
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual(args, ("floor_manager",))
+        self.assertEqual(kwargs["priority"], "urgent")
+        self.assertEqual(host.wakes, 1)
+
+    def test_staying_blocked_wakes_nothing_more(self):
+        calls, _ = self.run_steps([(1000, True), (1001, False), (1002, False), (1010, False)])
+        self.assertEqual(len(calls), 1)
+        calls, _ = self.run_steps([(1000, False), (1001, False)])     # never pressing: no wake
+        self.assertEqual(calls, [])
+
+    def test_a_second_edge_wakes_again_after_the_cooldown(self):
+        calls, host = self.run_steps([(1000, True), (1001, False),            # edge 1: wake
+                                      (1005, True), (1006, False),            # edge 2 in cooldown: none
+                                      (1040, True), (1041, False)])           # edge 3: wake
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(host.wakes, 2)
+
+    def test_hold_variants_never_wake(self):
+        calls = []
+        with mock.patch("features.workflows.queue_run", side_effect=lambda *a, **k: calls.append(a)):
+            host = th._Host()
+            with _Env():
+                th.step(host, io=_IO().io, log=lambda m: None, now=1000)
+            with _Env(view={"rainbow": True}):
+                th.step(host, io=_IO().io, log=lambda m: None, now=1001)
+        self.assertEqual(calls, [])
+
+
 class MarkTimingTest(unittest.TestCase):
     """TRANSMUTE_HOLD_HAND_TIMING mark (coordinator 2026-12-12): press as soon
     as the press frame shows the set Transmuter-marked, else after
