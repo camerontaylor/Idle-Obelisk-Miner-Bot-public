@@ -104,6 +104,29 @@ def report_clip(rows):
         print(f"refill after a clear: median {np.median(g):.3f} s, mean {g.mean():.3f}, sd {g.std():.3f}")
 
 
+AGE_MAX_S = 0.5          # a screenshot older than this at arrival is not matched (< one ramp)
+FILL_TOL = 0.04          # bar fills within this match
+RUN_GAP_S = 0.1          # matching video frames further apart are separate bar passes
+
+
+def frame_age(rows, ft, fill):
+    """The screenshot's age at arrival (video time ft) from its bar fill:
+    the video frames before ft (the capture cannot be later than its
+    arrival), at most AGE_MAX_S earlier, showing the same fill. The fill
+    repeats once per auto cycle, so matches from two passes of the bar
+    (frames more than RUN_GAP_S apart) are ambiguous: None. Never negative
+    (CodeRabbit F1, PR #12)."""
+    near = [r for r in rows if r[1] is not None and 0.0 <= ft - r[0] <= AGE_MAX_S
+            and abs(r[1] - fill) < FILL_TOL]
+    if not near:
+        return None
+    times = sorted(r[0] for r in near)
+    if any(b - a > RUN_GAP_S for a, b in zip(times, times[1:])):
+        return None
+    best = min(near, key=lambda r: abs(r[1] - fill))
+    return ft - best[0]
+
+
 def report_presses(rows, meta, clip):
     t0 = float(meta["host_before_record"])
     clears = [rows[k][0] for k in range(1, len(rows)) if rows[k][2] - rows[k - 1][2] > 0.08]
@@ -123,11 +146,7 @@ def report_presses(rows, meta, clip):
                     break
         fill = hp.read_fill(img) if img is not None else None
         if fill is not None and 0.0 < fill < 1.0:
-            ft = float(p["frame_ts"]) - t0
-            near = [r for r in rows if r[1] is not None and abs(r[0] - ft) < 1.0 and abs(r[1] - fill) < 0.04]
-            if near:
-                cap_t = min(near, key=lambda r: abs(r[0] - ft))[0]
-                age = ft - cap_t
+            age = frame_age(rows, float(p["frame_ts"]) - t0, fill)
         if land is not None:
             lat.append(land)
         print(f"press {p.get('index')}: tap {tap:.3f}  landing +{land:.3f}s" if land is not None

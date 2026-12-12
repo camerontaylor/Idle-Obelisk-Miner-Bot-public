@@ -549,7 +549,15 @@ must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
 from the fill (`phase_of`, in periods, so a game-speed change scales it);
 `PhaseClock` keeps that landing as its anchor and refines the period from
 landings a whole number of ticks apart (outliers and full-bar frames, which
-are only known to +-27 ms, do not move it). `plan(now, offset, set_ready)`
+are only known to +-27 ms, do not move it). The period follows the game
+speed (CodeRabbit F2): 0.582 s is only the start value; two frames of one
+cycle give the period from the bar's slope (dt / (fill gain x RAMP)), and
+three such readings in a row off by more than 20 % in the same direction
+re-seed it to their median (faster or slower, at most 2x per re-seed; the
+anchor is dropped). On the clips (no speed change) that never fired in 200
+simulated runs at 0.1-0.3 s capture cadence; simulated changes to 0.40,
+0.80 and 0.291 s are followed within 1-3 %. Assumed, not measured at
+another speed: the bar's shape and the refill scale with the period. `plan(now, offset, set_ready)`
 picks the first auto landing T that the tap can still reach (tap at
 T + offset - latency >= now) and that comes no earlier than `set_ready`, the
 predicted refill after the last hand clear: the Transmuter must find the set
@@ -580,7 +588,8 @@ rainbow, hand bomb stocked, floor Auto off, the decision's slot on auto-fire,
 hand bomb selected, slow icon only, Chain confirmed paused, drone gate):
 
 - read the bar; unreadable -> press only on the `HAND_EVERY_MS` fallback
-  since the last press (counted as fallback);
+  since the last press (counted as fallback; it sets the refill gate and
+  starts the clear observation like a timed press, CodeRabbit F4);
 - plan the tap from this frame's bar; if it is due within
   `PHASE_TAP_TOL_S` (40 ms, early or late), press at once on this frame
   (its `ts` is the passive tap's `since`: dropped if any input went out

@@ -172,6 +172,57 @@ class PhaseMathTest(unittest.TestCase):
         self.assertEqual(clk.period, hp.PERIOD_S)
 
 
+def game_fill(t, segments):
+    """The bar of a game whose speed changes: `segments` [(from_t, t0, period)],
+    the last one starting at or before t applies; quantised to the bar's 56 px."""
+    t0, period = next((a, p) for start, a, p in reversed(segments) if t >= start)
+    return round(true_fill(t, t0, period) * 56) / 56
+
+
+class GameSpeedTest(unittest.TestCase):
+    """CodeRabbit F2 (PR #12): the period follows the game speed, faster and
+    slower, from the bar's own slope; a steady bar never re-seeds it."""
+
+    def run_clock(self, segments, until, cadence=0.2, seed=1):
+        import random
+        rnd = random.Random(seed)
+        clk = hp.PhaseClock()
+        t = 0.0
+        while t < until:
+            t += cadence * rnd.uniform(0.8, 1.2)
+            clk.observe(t + rnd.uniform(-0.01, 0.01), game_fill(t, segments))
+        return clk
+
+    def test_steady_bar_keeps_the_period(self):
+        for seed in range(5):
+            for cadence in (0.15, 0.2, 0.3):
+                clk = self.run_clock([(0.0, 0.0, 0.582)], 60.0, cadence, seed)
+                self.assertEqual(clk.speed_changes, 0, (seed, cadence))
+                self.assertAlmostEqual(clk.period, 0.582, delta=0.01)
+
+    def test_faster_game(self):
+        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.40)], 40.0)
+        self.assertGreaterEqual(clk.speed_changes, 1)
+        self.assertAlmostEqual(clk.period, 0.40, delta=0.012)
+
+    def test_slower_game(self):
+        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.80)], 50.0, cadence=0.25)
+        self.assertGreaterEqual(clk.speed_changes, 1)
+        self.assertAlmostEqual(clk.period, 0.80, delta=0.024)
+
+    def test_twice_as_fast(self):
+        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.291)], 40.0, cadence=0.12)
+        self.assertAlmostEqual(clk.period, 0.291, delta=0.01)
+
+    def test_slope_reading_needs_one_cycle(self):
+        clk = hp.PhaseClock()
+        clk.observe(10.0, 0.2)
+        self.assertIsNotNone(clk.slope_period(10.2, 0.6))
+        self.assertIsNone(clk.slope_period(10.2, 0.1))       # fill dropped: a reset between
+        self.assertIsNone(clk.slope_period(10.9, 0.9))       # too far apart to be one cycle
+        self.assertIsNone(clk.slope_period(10.2, 1.0))       # a full bar has no slope
+
+
 class ResyncTest(unittest.TestCase):
     def test_latency_moves_into_the_seen_bracket(self):
         clk = hp.PhaseClock(latency_s=0.3)

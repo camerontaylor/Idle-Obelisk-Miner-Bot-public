@@ -52,6 +52,12 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   summary), registry, settings API and dashboard schema; full suite run.
   Fixtures: `tests/data/hold_phase/` (130 KB, manifest names clip and
   frame).
+- CodeRabbit (PR #12): the period follows the game speed from the bar's
+  slope (three agreeing readings re-seed it, faster or slower); the
+  unreadable-bar fallback press sets the refill gate; `phase_calibrate`'s
+  screenshot age matches only frames before arrival within 0.5 s and
+  reports no age when two bar passes match; the master switch is the first
+  check of the authorising step (test added).
 - Not verified: the tap -> landing latency and the screenshot age (v3 clip
   or a live test), hence whether the every-tick 0.133 s window is reachable;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

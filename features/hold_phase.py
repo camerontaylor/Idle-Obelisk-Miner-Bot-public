@@ -25,7 +25,12 @@ tools/phase_calibrate.py re-measures them):
     frame where the bar drops to empty, within one frame (17-23 ms).
   - Period 0.582 s (v1 0.5813 mean, sd 0.018 tick to tick; v2 0.579);
     over 45 s a fixed period drifts up to 0.07 s, so the phase is re-read
-    from the bar on every frame rather than run from a clock.
+    from the bar on every frame rather than run from a clock. PERIOD_S is
+    only the starting value: the game speed can change (speed items), so
+    PhaseClock measures the period from the bar's slope and from landings
+    whole ticks apart. Assumed (not measured at another speed): the bar's
+    shape scales with the period, so RAMP0 / RAMP / REFILL are kept in
+    periods.
   - The field refills REFILL periods (0.450 s, sd 0.020) after a clear,
     0.133 s before the next auto landing.
 
@@ -115,9 +120,21 @@ class PhaseClock:
     between two frames (not cleared at lo_ts, cleared at hi_ts): the latency
     moves into that bracket."""
 
-    PERIOD_GAIN = 0.1          # EWMA weight of one measured period
-    PERIOD_TOL = 0.15          # a measured period further off than this share is ignored
+    PERIOD_GAIN = 0.1          # EWMA weight of one whole-tick period measurement
+    PERIOD_TOL = 0.15          # a whole-tick measurement further off than this share is ignored
     PERIOD_MAX_TICKS = 20      # longer gaps re-anchor without a period update
+    # Game speed (CodeRabbit F2, PR #12): the bar's own slope between two
+    # frames of one cycle measures the period directly, at any speed. One
+    # slope reading is coarse (the fill has 56 steps: ~5-10 % per reading),
+    # so it only re-seeds the period when SPEED_READINGS readings in a row
+    # agree on a change beyond SPEED_CHANGE; the whole-tick refinement then
+    # fine-tunes. Tuned on the v1 / v2 clips (no speed change): 0 false
+    # re-seeds in 200 simulated runs at 0.1-0.3 s capture cadence.
+    SLOPE_MIN_DFILL = 0.30     # fill gain needed for a slope reading
+    SPEED_READINGS = 3
+    SLOPE_MAX_DT = 0.45        # ... within this share of the current period (same cycle even at 2x faster)
+    SPEED_CHANGE = 0.20        # relative change two slope readings must both show
+    SPEED_RANGE = (0.5, 2.0)   # one re-seed moves the period at most this much
     LATENCY_GAIN = 0.5         # share of the distance into the bracket per seen clear
     LATENCY_BOUNDS = (0.0, 2.0)
 
@@ -128,13 +145,56 @@ class PhaseClock:
         self.anchor_full = False   # the anchor came from a full bar (+-0.03 s)
         self.observed = 0
         self.clears = 0            # seen clears used for the latency
+        self.last = None           # (ts, fill) of the last readable frame
+        self.slope_pending = []    # slope periods in a row that disagree with self.period
+        self.speed_changes = 0
+
+    def slope_period(self, ts, fill):
+        """The period from the bar's slope between the last frame and this
+        one, or None: both on the ramp (0 < fill < 1), the fill grown by at
+        least SLOPE_MIN_DFILL within SLOPE_MAX_DT periods (a fill that grew
+        within less than one true period is the same cycle; SLOPE_MAX_DT
+        keeps that true for a game up to 2x faster than the estimate)."""
+        if self.last is None:
+            return None
+        t0, f0 = self.last
+        dt, df = ts - t0, fill - f0
+        if not (0.0 < f0 < 1.0 and 0.0 < fill < 1.0) or df < self.SLOPE_MIN_DFILL:
+            return None
+        if not 0.0 < dt <= self.SLOPE_MAX_DT * self.period:
+            return None
+        return dt / (df * RAMP)
+
+    def _speed(self, ts, fill):
+        """Re-seed the period on a game-speed change (faster or slower):
+        SPEED_READINGS slope readings in a row, each off by more than
+        SPEED_CHANGE in the same direction, set it to their median."""
+        p = self.slope_period(ts, fill)
+        if p is None:
+            return
+        lo, hi = self.SPEED_RANGE
+        p = min(max(p, lo * self.period), hi * self.period)
+        if abs(p - self.period) <= self.SPEED_CHANGE * self.period:
+            self.slope_pending = []
+            return
+        if self.slope_pending and (self.slope_pending[-1] > self.period) != (p > self.period):
+            self.slope_pending = []
+        self.slope_pending.append(p)
+        if len(self.slope_pending) >= self.SPEED_READINGS:
+            self.period = float(np.median(self.slope_pending))
+            self.slope_pending = []
+            self.anchor = None             # the old anchor was placed with the old period
+            self.speed_changes += 1
 
     def observe(self, ts, fill):
         """Re-anchor on this frame's landing estimate; a later landing a
-        whole number of periods on refines the period."""
+        whole number of periods on refines the period; a changed bar slope
+        re-seeds it (game speed)."""
         ph = phase_of(fill)
         if ph is None:
             return False
+        self._speed(ts, fill)
+        self.last = (ts, fill)
         landing = ts - ph * self.period
         full = fill >= 1.0
         if self.anchor is not None and not full and not self.anchor_full:

@@ -962,7 +962,11 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     fill = hold_phase.read_fill(img)
     if not clk.observe(ts, fill):
         if clock() - host.last_press_ts >= _every_s():
-            return _press(host, io, ts, start, clock, tag, phase, "fallback")
+            pressed = host.presses
+            out = _press(host, io, ts, start, clock, tag, phase, "fallback")
+            if host.presses != pressed:
+                _after_phase_press(host, clk, img)   # CodeRabbit F4: the refill gate holds for it too
+            return out
         _set_status(host, phase, tag)
         return MARK_POLL_S
     now = clock()
@@ -977,12 +981,19 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     pressed = host.presses_phase
     out = _press(host, io, ts, start, clock, tag, phase, "phase")
     if host.presses_phase != pressed:
-        tap = host.tap_start
-        # the press frame fresh: the bracket starts at the tap; else it waits for a fresh frame
-        host.phase_pending = (tap, tap, hold_phase.field_state(img) == "fresh")
-        # until the clear is seen: the set is back one refill after the predicted landing
-        host.phase_set_ready = clk.refill_at(tap + clk.latency) + PHASE_REFILL_MARGIN_S
+        _after_phase_press(host, clk, img)
     return min(out, PHASE_OBSERVE_S)
+
+
+def _after_phase_press(host, clk, img):
+    """After a press under phase timing (a timed one or the unreadable-bar
+    fallback): start the clear observation and set the refill gate."""
+    from features import hold_phase
+    tap = host.tap_start
+    # the press frame fresh: the bracket starts at the tap; else it waits for a fresh frame
+    host.phase_pending = (tap, tap, hold_phase.field_state(img) == "fresh")
+    # until the clear is seen: the set is back one refill after the predicted landing
+    host.phase_set_ready = clk.refill_at(tap + clk.latency) + PHASE_REFILL_MARGIN_S
 
 
 def _note_fire(host, at):

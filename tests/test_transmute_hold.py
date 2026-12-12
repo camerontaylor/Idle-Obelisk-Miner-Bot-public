@@ -1357,6 +1357,8 @@ class PhaseTimingTest(unittest.TestCase):
             "owner pause": lambda env: mock.patch.object(state, "automation_paused", True),
             "drones resumed": lambda env: mock.patch("features.floors.drones_paused", return_value=False),
             "Chain unpaused": lambda env: mock.patch("features.floors.chain_paused", return_value=False),
+            # CodeRabbit F3: the master switch is the first check of the authorising step (blocked())
+            "master switch off": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD", "off", create=True),
         }
         for name, change in changes.items():
             with mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
@@ -1374,6 +1376,42 @@ class PhaseTimingTest(unittest.TestCase):
             clock["t"] += 0.3
             th.step(host, io=io.io, log=lambda m: None)
         self.assertEqual((host.presses, host.presses_fallback, host.presses_phase), (1, 1, 0))
+        # CodeRabbit F4: the fallback press sets the refill gate like a timed one
+        self.assertAlmostEqual(host.phase_set_ready, host.tap_start + 0.3 + 0.450 + th.PHASE_REFILL_MARGIN_S,
+                               delta=0.002)
+        self.assertIsNotNone(host.phase_pending)
+
+    def test_no_press_leaves_the_refill_gate_alone(self):
+        blank = np.zeros((1600, 900, 3), np.uint8)
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            io.io["screen"] = lambda: (clock.__setitem__("t", clock["t"] + 0.2), (blank, clock["t"]))[1]
+            host = th._Host()
+            host.phase_set_ready = 123.0
+            th.step(host, io=io.io, log=lambda m: None)
+        self.assertEqual((host.presses, host.phase_set_ready), (0, 123.0))
+
+    def test_presses_follow_a_game_speed_change(self):
+        """CodeRabbit F2: the game speeds up (0.582 -> 0.45 s) mid-run; the
+        clock re-seeds its period from the bar and the presses land in the
+        new every-tick window (0 to 0.227 periods after the auto landing)."""
+        from tests.test_hold_phase import game_fill, synth_bar
+        segments = [(0.0, self.T0, 0.582), (1010.0, 1010.0, 0.45)]
+        with self.env():
+            io, clock, shots, sinces, taps, sleeps = self.io()
+
+            def screen():
+                clock["t"] += 0.2
+                shots.append(clock["t"])
+                return synth_bar(game_fill(clock["t"], segments)), clock["t"]
+            io.io["screen"] = screen
+            host = th._Host()
+            self.run_steps(host, io, clock, 30.0)
+        self.assertGreaterEqual(host.phase_clock.speed_changes, 1)
+        self.assertAlmostEqual(host.phase_clock.period, 0.45, delta=0.015)
+        late = [(t + self.TRUE_LATENCY - 1010.0) % 0.45 for t in taps if t > 1020.0]
+        self.assertGreater(len(late), 10)
+        self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in late), late)
 
     def test_a_seen_clear_corrects_the_latency(self):
         """True latency 0.30 s, setting 0.45 s: the presses land late at
