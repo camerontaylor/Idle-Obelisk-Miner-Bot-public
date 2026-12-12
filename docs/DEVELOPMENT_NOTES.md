@@ -1592,6 +1592,21 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     when the Veinmorpher is in excess (live `active_priority`, saturn
     `305fa2a`); `vein_spend` then claims before `delve` and moves only when
     neither the current floor nor the hold floor lets the Veinmorpher fire.
+  - Owner 2026-12-12: the Veinmorpher pre-emption is **not** a
+    `delve_stars` rule. In every preset that has both activities,
+    `vein_spend` comes before `delve` whenever the excess latch is on (until
+    below the hysteresis floor). `delve()` refuses on `vein_excess` even
+    when no spend floor is known, so a contract hold cannot start.
+    `facts._claims` prefers the live latch (`cfg["vein_excess"]`) over
+    `levels["veinmorph"]`, so the shadow activity list agrees below the count.
+    Live difference (saturn `305fa2a`, for a routed fix): `floors.active_priority`
+    checks `_vein_excess` only in `veinmorph`/`delve_stars`; in `contracts`
+    mode it returns `"contracts"` first, so `contracts_delve`'s
+    `delve_active` (`active_priority() == "contracts"`) lets a contract hold
+    start while the Veinmorpher is in excess. `veinmorph` and `delve_stars`
+    return `"stars"` first, so they are already blocked. `progression`,
+    `stars`, `leveling`, `pets` and `happybot` do not return `"contracts"`,
+    so they cannot start a hold.
   - Claim memory (`config.app_state.policy_claims`) is shadow state, updated
     by `activities.remember()` once per shadow tick; it keeps only claims
     with an expiry (the 45 s contract hold). No live path reads it, and
@@ -1600,9 +1615,10 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     A saved `floor_mode` override is persisted as matching activity
     overrides (`_floor_mode_activity_upgrade`), so the store keeps what the
     owner chose.
-  Tests: `tests/test_policy_activities.py` (24; one per activity, the owner
-  priorities, the order, live-picker parity, purity, memory), the journal
-  and replay tests. Full suite 1517 tests OK; JS 74 pass.
+  Tests: `tests/test_policy_activities.py` (31; one per activity, the owner
+  priorities, the order, live-picker parity, purity, memory),
+  `test_policy_facts` (22; including the latch), the journal and replay
+  tests. Full suite 1517 tests OK; JS 74 pass.
   Missing data: no prestige run yet (the owner's upgrade tasks come first),
   so the `prestige` claim and the climb-floor hold in a real prestiging run
   are unverified. Never induce a prestige to test them.

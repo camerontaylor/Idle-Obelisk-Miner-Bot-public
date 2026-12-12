@@ -241,6 +241,39 @@ class DelveAndHoldTest(unittest.TestCase):
         self.assertIsNone(called("delve", b))
         self.assertEqual(claim(b).activity, "vein_spend")
 
+    def test_the_veinmorpher_pre_empts_delve_in_every_preset_with_both(self):
+        # Owner 2026-12-12: not only delve_stars. Live contracts mode lets a
+        # contract hold start while the Veinmorpher is in excess (shadow
+        # difference); the claim table must not.
+        for mode in ("contracts", "veinmorph", "delve_stars"):
+            with self.subTest(mode=mode):
+                b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
+                         strategy=deep(floor_mode=mode),
+                         cfg={"vein_excess": True, "star_max_floor": 60})
+                b["delve_live"] = belief(True)
+                self.assertIsNone(called("delve", b))
+                self.assertEqual(claim(b).activity, "vein_spend")
+
+    def test_the_latch_keeps_delve_blocked_below_the_excess_count(self):
+        # The owner's rule is latched, until below the hysteresis floor. The
+        # count alone (1000 < 1050, > 950) is not enough to let delve run.
+        common = dict(floor=62, star_floors=(55, 59), veinmorph=1000,
+                      strategy=deep(floor_mode="contracts"), cfg={"star_max_floor": 60})
+        latched = make(**{**common, "cfg": {**common["cfg"], "vein_excess": True}})
+        latched["delve_live"] = belief(True)
+        self.assertIsNone(called("delve", latched))
+        self.assertNotEqual(claim(latched).activity, "delve")
+        released = make(**{**common, "cfg": {**common["cfg"], "vein_excess": False}})
+        released["delve_live"] = belief(True)
+        self.assertEqual(claim(released).activity, "delve")
+
+    def test_an_excess_veinmorpher_blocks_delve_with_no_known_spend_floor(self):
+        b = make(floor=62, star_floors=(), veinmorph=1200,
+                 strategy=deep(floor_mode="contracts"), cfg={"vein_excess": True})
+        b["delve_live"] = belief(True)
+        self.assertIsNone(called("delve", b))
+        self.assertNotEqual(claim(b).activity, "delve")
+
     def test_hold_uses_the_climb_floor_or_the_deep_hold_floor(self):
         holding = {"target_farm", "star_park", "star_follow", "vein_spend", "hold"}
         b = make(floor=20, max_floor=48,

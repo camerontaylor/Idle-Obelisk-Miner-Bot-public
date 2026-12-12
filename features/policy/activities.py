@@ -28,6 +28,12 @@ Owner decisions encoded here:
   targeted upgrade yields its farm floor to the excess Veinmorpher
   (features/targets.py `target_yield`), so the target claim is absent and the
   spend claim fires.
+- 2026-12-12 (owner): the pre-emption is not a `delve_stars` rule. Whenever
+  the Veinmorpher is in excess (latched until below the hysteresis floor) and
+  the preset has both activities, `vein_spend` comes before `delve`: no
+  contract hold starts, in every floor mode. `delve` therefore refuses on
+  `vein_excess` even when no spend floor is known. Live code differs in
+  `contracts` mode (see the phase 4a shadow differences).
 - 2026-12-12 (owner, live 09:17): in every floor mode a star buff outranks
   target farming. The target yields its farm floor while the buff runs
   (`floors.target_yield`) and re-arms afterwards; the claim table puts
@@ -363,6 +369,9 @@ def delve(beliefs, p):
     if p.floor_mode not in ("contracts", "delve_stars", "veinmorph"):
         return None
     if p.vein_excess is True:
+        # Owner 2026-12-12: the pre-emption is in every preset with both
+        # activities, latched, not a delve_stars rule. Even with no known
+        # spend floor, the contract hold must not start.
         return None                          # vein_spend pre-empts it (owner c)
     live = _v(beliefs, "floor_hold_until", 0.0)
     try:

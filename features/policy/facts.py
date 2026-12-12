@@ -23,7 +23,10 @@ The facts:
 - `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags (phase 4 replaces this with the Activity objects).
+  today's flags (phase 4 replaces this with the Activity objects). The
+  Veinmorpher excess latch (`cfg["vein_excess"]` from
+  `floors.vein_excess_peek()`) is preferred over the stock level so a latched
+  excess below the count still pre-empts `delve` (owner 2026-12-12).
 - `order`, `park`, `exp`: the strategy's bomb data.
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 
@@ -283,7 +286,9 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     hold = parked if final and _int(parked, 0) in _hold_floor(cfg) else None
     if star and hold is None:
         out.append("star_follow" if final else "star_park")
-    vein_excess = levels.get("veinmorph") == EXCESS
+    vein_excess = cfg.get("vein_excess")
+    if vein_excess is None:
+        vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and "target_farm" not in out and "rainbow" not in out \
             and "star_park" not in out and "star_follow" not in out:
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
