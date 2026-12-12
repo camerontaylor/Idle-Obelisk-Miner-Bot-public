@@ -261,7 +261,7 @@ class PairTest(unittest.TestCase):
         self.assertEqual(self.run_pair(game, "plenty", 1300), "in place")
         self.assertEqual(self.run_pair(game, "veinmorph", 1301)[:7], "holding")
         self.assertEqual(self.run_pair(game, "veinmorph", 1377), "switched")
-        self.assertEqual(game.eq, {"void", "starburst"})
+        self.assertEqual(game.eq, {"void", "elixir"})
 
     def test_failed_equip_puts_back_and_backs_off(self):
         game = _Grid({"starburst", "elixir"}, fail=("chain",))
@@ -281,7 +281,7 @@ class PairTest(unittest.TestCase):
         game = _Grid({"chain", "midas"}, locked=("void", "angler", "prism", "minotaur"))
         self.run_pair(game, "veinmorph", 0)
         self.assertTrue(self.run_pair(game, "veinmorph", 80, ).startswith("switched"))
-        self.assertIn("starburst", game.eq)
+        self.assertIn("elixir", game.eq)
         self.assertEqual(len(game.eq), 2)
         self.assertTrue(any("void not owned" in m for m in game.log), game.log)
         ds.reset_pairs()

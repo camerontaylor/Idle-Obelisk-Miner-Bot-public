@@ -345,7 +345,9 @@ def chain_off(screen, tap, sleep, log):
 # Owner 2026-12-12 ~20:05 (interim, before the redesign's phase 4d; pairs as
 # PR #9 head 5144693): Plenty in use -> Chain Bomber + Midas, Veinmorpher in
 # use -> Void + Starburst, anything else -> leave the suits as they are.
-PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "starburst")}
+# Owner 2026-12-12 ~22:15: while star chasing (the Veinmorpher pair) Elixir
+# replaces Starburst; Void stays.
+PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "elixir")}
 PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
 PAIR_INTERVAL_S = 120.0      # after every attempt
 PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
