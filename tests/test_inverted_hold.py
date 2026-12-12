@@ -506,6 +506,24 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("deprecated", registry.by_key("TRANSMUTE_HOLD_MIN_FLOOR").hint)
         self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
 
+    def test_phase_timing_fields_reach_the_dashboard_form(self):
+        """docs/INVERTED_HOLD.md 12 / AGENTS.md: the phase choice and its two
+        keys are in the schema the settings form is built from, live, with
+        their hint, unit and range."""
+        from flask import Flask
+        from web.config_api import config_bp
+        app = Flask(__name__)
+        app.register_blueprint(config_bp)
+        schema = app.test_client().get("/api/config/schema").get_json()["floors"]
+        fields = {f["key"]: f for f in schema["fields"]}
+        self.assertEqual(fields["TRANSMUTE_HOLD_HAND_TIMING"]["choices"], ["mark", "interval", "phase"])
+        self.assertIn("timer bar", fields["TRANSMUTE_HOLD_HAND_TIMING"]["hint"])
+        for key, lo, hi in (("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 0, 1500), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 0, 2000)):
+            f = fields[key]
+            self.assertEqual((f["min"], f["max"], f["unit"]), (lo, hi, "ms"), key)
+            self.assertFalse(f["restart_required"], key)
+            self.assertIn("timing phase", f["hint"], key)
+
 
 if __name__ == "__main__":
     unittest.main()

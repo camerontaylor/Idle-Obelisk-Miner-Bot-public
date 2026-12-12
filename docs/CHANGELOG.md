@@ -38,14 +38,18 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   section and `LIVE_KEYS` (dashboard form from the registry). No migration:
   the new choice and keys have defaults that change nothing.
 - Worker: the phase press runs after every existing gate on its own fresh
-  frame, recaptures when the tap is more than one step away, re-checks
-  `busy()` after its short sleep, and keeps the restore, acquire-hook,
-  owner-pause and rainbow rules unchanged. Prestige code is not touched.
-- Verified: `tests/test_hold_phase.py` (bar reader on 6 bar fixtures and 2
-  field fixtures from the clips, phase math, refill gate, period and
-  latency resync), `tests.test_transmute_hold.PhaseTimingTest` (timing,
-  recapture, gates, lock and owner pause during the wait, fallback, resync,
-  zones, summary), registry and settings-API validation; full suite run.
+  frame and goes out on that frame only when due within 40 ms; otherwise the
+  next step is timed to capture just before the tap and gates and re-plans
+  on its own frame. No sleep between a frame and its tap (review PR #12,
+  first version slept on a pre-sleep frame). The restore, acquire-hook,
+  owner-pause and rainbow rules are unchanged. Prestige code is not touched.
+- Verified: `tests/test_hold_phase.py` (bar reader on 6 bar fixtures, 2
+  field fixtures and synthetic bars, phase math, refill gate, period and
+  latency resync), `tests.test_transmute_hold.PhaseTimingTest` on a
+  simulated game (every press lands 0-0.133 s after an auto landing; 150 ms
+  offset -> every other tick; 14 kinds of change during the wait each
+  prevent the tap; fallback; resync converges from a wrong latency; zones;
+  summary), registry, settings API and dashboard schema; full suite run.
   Fixtures: `tests/data/hold_phase/` (130 KB, manifest names clip and
   frame).
 - Not verified: the tap -> landing latency and the screenshot age (v3 clip

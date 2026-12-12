@@ -24,6 +24,24 @@ def bar_frame(name):
     return img
 
 
+def synth_bar(fill, base="bar_v1_f304.png"):
+    """A frame whose bar shows `fill` (a real bar fixture, interior repainted
+    green / black column by column)."""
+    img = bar_frame(base)
+    x1, y1, x2, y2 = hp.BAR_ROI
+    n = int(round(fill * (x2 - x1)))
+    green = img[y1:y2, x1:x1 + 1].copy()          # the fixture's first column is green (fill 0.5)
+    img[y1:y2, x1:x2] = 0
+    img[y1:y2, x1:x1 + n] = green
+    return img
+
+
+def true_fill(t, t0=0.0, period=hp.PERIOD_S):
+    """The bar a game with auto landings at t0 + k x period shows at t."""
+    ph = (t - t0) % period / period
+    return 1.0 if ph >= hp.FULL_PHASE else max(0.0, (ph - hp.RAMP0) / hp.RAMP)
+
+
 def field_frame(name, img=None):
     """The quarter-scale field fixture back at full size in FIELD_ROI."""
     img = np.zeros((1600, 900, 3), np.uint8) if img is None else img
@@ -62,6 +80,12 @@ class BarReaderTest(unittest.TestCase):
         stray = bar_frame("bar_v1_f304.png")
         stray[y1:y2, x2 - 10:x2] = (80, 160, 60)                                 # green after the run
         self.assertIsNone(hp.read_fill(stray))
+
+
+class SynthBarTest(unittest.TestCase):
+    def test_synthetic_bars_read_back(self):
+        for fill in (0.0, 0.25, 0.5, 0.9, 1.0):
+            self.assertAlmostEqual(hp.read_fill(synth_bar(fill)), fill, delta=1 / 56)
 
 
 class FieldStateTest(unittest.TestCase):

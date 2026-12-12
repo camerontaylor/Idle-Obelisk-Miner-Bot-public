@@ -1211,29 +1211,30 @@ class MarkTimingTest(unittest.TestCase):
 
 class PhaseTimingTest(unittest.TestCase):
     """TRANSMUTE_HOLD_HAND_TIMING phase (docs/INVERTED_HOLD.md 12): the press
-    is timed from the auto-fire timer bar on its own fresh frame, so the hand
-    bomb lands TRANSMUTE_HOLD_PHASE_OFFSET_MS after the Transmuter; seen
-    clears move the latency estimate."""
+    is timed from the auto-fire timer bar so the hand bomb lands
+    TRANSMUTE_HOLD_PHASE_OFFSET_MS after the Transmuter. A simulated game:
+    auto landings every 0.582 s from T0, each capture shows the bar of its
+    own time, a tap lands TRUE_LATENCY later. No sleep sits between a frame
+    and its tap (PR #12 review): the frame a press goes out on is the one
+    that step captured and gated."""
 
-    def frame(self, bar, field=None):
-        from tests.test_hold_phase import bar_frame, field_frame
-        img = bar_frame(bar)
-        return field_frame(field, img) if field else img
+    T0 = 1000.05
+    TRUE_LATENCY = 0.30
 
-    def io(self, frames, step_s=0.2):
-        """screen() returns the next frame (the last one repeats); a capture
-        takes step_s and sleep(s) advances the clock by s."""
+    def io(self, step_s=0.2, field=None):
+        """screen() advances the clock by step_s and returns the bar of that
+        moment (`field(t)` -> a field fixture name or None)."""
+        from tests.test_hold_phase import field_frame, synth_bar, true_fill
         io = _IO()
         clock = {"t": 1000.0}
-        shots, sinces, taps = [], [], []
+        shots, sinces, taps, sleeps = [], [], [], []
 
         def screen():
             clock["t"] += step_s
             shots.append(clock["t"])
-            return frames[min(len(shots) - 1, len(frames) - 1)], clock["t"]
-
-        def sleep(sec):
-            clock["t"] += max(0.0, sec)
+            img = synth_bar(true_fill(clock["t"], self.T0))
+            name = field(clock["t"]) if field else None
+            return (field_frame(name, img) if name else img), clock["t"]
 
         orig = io._ptap
 
@@ -1241,154 +1242,173 @@ class PhaseTimingTest(unittest.TestCase):
             sinces.append(since)
             taps.append(clock["t"])
             return orig(x, y, since, ms)
-        io.io.update(screen=screen, clock=lambda: clock["t"], sleep=sleep, ptap=ptap)
-        return io, clock, shots, sinces, taps
+        io.io.update(screen=screen, clock=lambda: clock["t"], ptap=ptap, sleep=sleeps.append)
+        return io, clock, shots, sinces, taps, sleeps
+
+    def run_steps(self, host, io, clock, seconds):
+        end = clock["t"] + seconds
+        while clock["t"] < end:
+            clock["t"] += th.step(host, io=io.io, log=lambda m: None)
 
     def env(self, **over):
         over = {"TRANSMUTE_HOLD_HAND_TIMING": "phase", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1200,
                 "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 60, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 300, **over}
         return _InvEnv(**over)
 
-    def test_the_press_lands_offset_after_the_auto_landing(self):
+    def landing_offsets(self, taps):
+        """Each hand landing's time after the last auto landing."""
+        from features import hold_phase as hp
+        return [(t + self.TRUE_LATENCY - self.T0) % hp.PERIOD_S for t in taps]
+
+    def test_presses_land_in_the_window_every_tick(self):
+        """True latency = the setting: every hand bomb lands 0-0.133 s after
+        an auto landing (the measured every-tick window), about one press
+        per auto tick."""
         from features import hold_phase as hp
         with self.env():
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])   # fill 0.5
+            io, clock, shots, sinces, taps, sleeps = self.io()
             host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
+            self.run_steps(host, io, clock, 12.0)
+            self.assertEqual(th.status(), "inverted:plenty@phase+60:pressing")
             self.assertEqual(th.effective_timing(2), "phase")
-        self.assertEqual(_fire_inputs(io.sent), [("ptap", *th.FIRE, 100)])
-        self.assertEqual(sinces, [shots[0]])                    # this step's own frame
-        landing = shots[0] + hp.PERIOD_S * (1 - hp.phase_of(0.5))
-        self.assertAlmostEqual(taps[0] + 0.3, landing + 0.06, places=6)
-        self.assertEqual((host.presses, host.presses_phase, host.last_press_kind), (1, 1, "phase"))
-        self.assertEqual(th.status(), "inverted:plenty@phase+60:pressing")
+        offsets = self.landing_offsets(taps)
+        self.assertGreater(len(taps), 12.0 / hp.PERIOD_S * 0.8)
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in offsets), offsets)
+        self.assertEqual(host.presses, host.presses_phase)
 
-    def test_a_far_tap_recaptures_before_pressing(self):
-        """The frame a press goes out on is at most about one step old: a tap
-        planned further off waits for the next step's capture."""
-        # just landed; with 100 ms latency and no offset the next landing is ~0.47 s off
-        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=100, TRANSMUTE_HOLD_PHASE_OFFSET_MS=0):
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f288.png"),
-                                                       self.frame("bar_v1_f312.png")])   # fill 0.77 later
-            host = th._Host()
-            wait = th.step(host, io=io.io, log=lambda m: None)
-            self.assertEqual(_fire_inputs(io.sent), [])
-            self.assertGreater(wait, 0.1)
-            clock["t"] += wait
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(sinces), 1)
-        self.assertEqual(sinces, [shots[1]])                    # the second, fresher frame
-        self.assertLess(taps[0] - shots[1], host.phase_step_s + th.PHASE_SLACK_S + 1e-6)
-
-    def test_the_next_press_waits_for_the_refill(self):
-        """After a press, a landing before the predicted refill is skipped:
-        the Transmuter must find the set there before the hand clears it."""
-        with self.env(TRANSMUTE_HOLD_PHASE_OFFSET_MS=150):      # too late for every tick
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            ready = host.phase_set_ready
-            self.assertIsNotNone(ready)
-            for _ in range(10):
-                wait = th.step(host, io=io.io, log=lambda m: None)
-                clock["t"] += wait
-                if len(taps) > 1:
-                    break
-        clk = host.phase_clock
-        landings = [t + clk.latency - 0.15 for t in taps]
-        self.assertGreaterEqual(landings[1], ready - 1e-6)
-
-    def test_the_gates_still_apply(self):
-        for view in ({"fire_mode": "fireall"}, {"fire_mode": "rapid"}, {"fire_mode": "unknown"},
-                     {"selected": False}, {"slot": "plenty"}, {"floor_auto": True}, {"floor_auto": None},
-                     {"rainbow": True}):
-            with self.env(view=view), mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
-                io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])
-                th.step(th._Host(), io=io.io, log=lambda m: None)
-            self.assertEqual(_fire_inputs(io.sent), [], view)
-        with self.env(drones=("paused", False)):
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])
-            th.step(th._Host(), io=io.io, log=lambda m: None)
-        self.assertEqual(_fire_inputs(io.sent), [])
-
-    def test_a_lock_taken_during_the_wait_drops_the_press(self):
-        with self.env() as env:
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])
-            orig = io.io["sleep"]
-
-            def sleep(sec):
-                env.lock.acquire()                              # another workflow takes the game
-                orig(sec)
-            io.io["sleep"] = sleep
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            env.lock.release()
-        self.assertEqual(_fire_inputs(io.sent), [])
-        self.assertEqual((host.presses, host.phase_skipped), (0, 1))
-
-    def test_owner_pause_during_the_wait_drops_the_press(self):
+    def test_no_sleep_between_the_authorising_frame_and_its_tap(self):
         with self.env():
-            io, clock, shots, sinces, taps = self.io([self.frame("bar_v1_f304.png")])
-            orig = io.io["sleep"]
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            self.run_steps(th._Host(), io, clock, 5.0)
+        self.assertEqual(sleeps, [])
+        self.assertTrue(taps)
+        for since, tap in zip(sinces, taps):
+            self.assertIn(since, shots)                     # a frame of its own step
+            self.assertEqual(tap, since)                    # tapped as soon as that step gated it
 
-            def sleep(sec):
-                state.automation_paused = True
-                orig(sec)
-            io.io["sleep"] = sleep
-            try:
-                th.step(th._Host(), io=io.io, log=lambda m: None)
-            finally:
-                state.automation_paused = False
-        self.assertEqual(_fire_inputs(io.sent), [])
+    def test_a_late_offset_presses_every_other_tick(self):
+        """At 150 ms the refill of a clear comes after the next auto landing:
+        that tick is skipped (the set would be unmarked), so presses come
+        about every other tick and never into an unrefilled field."""
+        from features import hold_phase as hp
+        with self.env(TRANSMUTE_HOLD_PHASE_OFFSET_MS=150):
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            self.run_steps(th._Host(), io, clock, 12.0)
+        lands = [t + self.TRUE_LATENCY for t in taps]
+        gaps = [b - a for a, b in zip(lands, lands[1:])]
+        self.assertTrue(gaps)
+        self.assertTrue(all(g > 1.5 * hp.PERIOD_S for g in gaps), gaps)
+        for a, b in zip(lands, lands[1:]):                  # the set is back before the auto lands
+            auto = b - (b - self.T0) % hp.PERIOD_S
+            self.assertGreaterEqual(auto, a + 0.450)
+
+    def schedule_then(self, change):
+        """One step plans a far tap; `change(env)` happens while it waits;
+        the next step must gate on its own frame. Returns the taps sent."""
+        with self.env() as env:
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            host = th._Host()
+            for _ in range(20):                             # until a step schedules a later tap
+                wait = th.step(host, io=io.io, log=lambda m: None)
+                if wait > 0.1 and not _fire_inputs(io.sent):
+                    break
+                io.sent.clear()
+                clock["t"] += wait
+            self.assertGreater(wait, 0.1)
+            with change(env):
+                clock["t"] += wait
+                th.step(host, io=io.io, log=lambda m: None)
+        return _fire_inputs(io.sent)
+
+    def test_the_scheduled_tap_goes_out_when_nothing_changed(self):
+        import contextlib
+        self.assertEqual(self.schedule_then(lambda env: contextlib.nullcontext()), [("ptap", *th.FIRE, 100)])
+
+    def test_a_change_during_the_wait_prevents_the_tap(self):
+        """PR #12 review: a floor move, a band change, a slot change, a
+        rainbow, floor Auto on, a mode/selection change or an expired hand
+        while the tap is scheduled: the authorising step's own frame and
+        gates refuse it."""
+        import contextlib
+
+        def view(**v):
+            @contextlib.contextmanager
+            def ctx(env):
+                saved = dict(env.view)
+                env.view.update(v)
+                try:
+                    yield
+                finally:
+                    env.view = saved
+            return ctx
+
+        changes = {
+            "floor move": lambda env: mock.patch("features.detect_floor.known_floor", return_value=70),
+            "band change": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD_BANDS", "60:long", create=True),
+            "slot change": view(slot="plenty"),
+            "auto-fire off": view(auto=False, slot=None),
+            "rainbow": view(rainbow=True),
+            "floor Auto on": view(floor_auto=True),
+            "floor Auto unread": view(floor_auto=None),
+            "Fire All": view(fire_mode="fireall"),
+            "hand bomb deselected": view(selected=False),
+            "hand bomb empty": view(counts={"transmuter": 900, "plenty": 0}),
+            "hand expired": lambda env: mock.patch.object(th, "_hand", return_value=None),
+            "owner pause": lambda env: mock.patch.object(state, "automation_paused", True),
+            "drones resumed": lambda env: mock.patch("features.floors.drones_paused", return_value=False),
+            "Chain unpaused": lambda env: mock.patch("features.floors.chain_paused", return_value=False),
+        }
+        for name, change in changes.items():
+            with mock.patch("features.bomb_select.selected_at", return_value=(False, "")):
+                self.assertEqual(self.schedule_then(change), [], name)
 
     def test_an_unreadable_bar_presses_only_on_the_fallback(self):
         blank = np.zeros((1600, 900, 3), np.uint8)
         with self.env():
-            io, clock, shots, sinces, taps = self.io([blank])
+            io, clock, shots, sinces, taps, sleeps = self.io()
+            io.io["screen"] = lambda: (clock.__setitem__("t", clock["t"] + 0.2), (blank, clock["t"]))[1]
             host = th._Host()
-            for _ in range(5):                                  # 1.0 s: not due
+            for _ in range(5):                              # 1.0 s: not due
                 th.step(host, io=io.io, log=lambda m: None)
             self.assertEqual(host.presses, 0)
             clock["t"] += 0.3
             th.step(host, io=io.io, log=lambda m: None)
         self.assertEqual((host.presses, host.presses_fallback, host.presses_phase), (1, 1, 0))
 
-    def test_a_seen_clear_moves_the_latency(self):
-        """Fresh press frame, then a cleared frame: the landing is bracketed
-        between the tap and that frame, so a 300 ms latency guess comes down
-        when the clear shows 0.2 s after the tap."""
-        fresh = self.frame("bar_v1_f304.png", "field_fresh_v1_f321.png")
-        cleared = self.frame("bar_v1_f312.png", "field_cleared_v1_f300.png")
-        with self.env():
-            io, clock, shots, sinces, taps = self.io([fresh, cleared])
+    def test_a_seen_clear_corrects_the_latency(self):
+        """True latency 0.30 s, setting 0.45 s: the presses land late at
+        first; fresh -> cleared frames bracket each landing and pull the
+        estimate to the truth, after which the landings sit in the window."""
+        def field(t):
+            last_tap = taps[-1] if taps else None
+            if last_tap is not None and last_tap + self.TRUE_LATENCY <= t < last_tap + self.TRUE_LATENCY + 0.45:
+                return "field_cleared_v1_f300.png"
+            return "field_fresh_v1_f321.png"
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=450):
+            io, clock, shots, sinces, taps, sleeps = self.io(field=field)
             host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            self.assertEqual(host.phase_pending[2], True)
-            th.step(host, io=io.io, log=lambda m: None)         # captured 0.2 s after the tap
-        self.assertEqual(host.phase_seen, 1)
-        self.assertIsNone(host.phase_pending)
-        self.assertLess(host.phase_clock.latency, 0.3)
-        self.assertGreaterEqual(host.phase_clock.latency, 0.0)
+            self.run_steps(host, io, clock, 15.0)
+        self.assertGreater(host.phase_seen, 5)
+        self.assertAlmostEqual(host.phase_clock.latency, self.TRUE_LATENCY, delta=0.1)
+        late = self.landing_offsets(taps[-5:])
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in late), late)
 
     def test_a_clear_before_any_fresh_frame_is_the_old_one(self):
-        cleared = self.frame("bar_v1_f304.png", "field_cleared_v1_f300.png")
         with self.env():
-            io, clock, shots, sinces, taps = self.io([cleared, cleared])
+            io, clock, shots, sinces, taps, sleeps = self.io(field=lambda t: "field_cleared_v1_f300.png")
             host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            th.step(host, io=io.io, log=lambda m: None)
+            self.run_steps(host, io, clock, 3.0)
+        self.assertTrue(taps)
         self.assertEqual((host.phase_seen, host.phase_clock.latency), (0, 0.3))
 
     def test_no_resync_outside_the_calibrated_zone(self):
-        fresh = self.frame("bar_v1_f304.png", "field_fresh_v1_f321.png")
-        cleared = self.frame("bar_v1_f312.png", "field_cleared_v1_f300.png")
         with self.env(TRANSMUTE_HOLD_BANDS="1:inverted", floor=66):
-            self.assertEqual(th.effective_timing(66), "phase")  # the bar is the same on every zone
-            io, clock, shots, sinces, taps = self.io([fresh, cleared])
+            self.assertEqual(th.effective_timing(66), "phase")   # the bar is the same on every zone
+            io, clock, shots, sinces, taps, sleeps = self.io(
+                field=lambda t: "field_cleared_v1_f300.png" if int(t * 5) % 2 else "field_fresh_v1_f321.png")
             host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(host.presses_phase, 1)
+            self.run_steps(host, io, clock, 3.0)
+        self.assertTrue(host.presses_phase)
         self.assertEqual((host.phase_seen, host.phase_clock.latency), (0, 0.3))
 
     def test_a_latency_setting_change_restarts_the_estimate(self):
@@ -1407,7 +1427,7 @@ class PhaseTimingTest(unittest.TestCase):
             th._phase_clock(host)
             host.presses, host.presses_phase, host.phase_seen = 4, 4, 3
             th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
-        self.assertIn("4 hand press(es) (4 on phase, 3 clear(s) seen, 0 dropped; latency 300 ms, period 582 ms)",
+        self.assertIn("4 hand press(es) (4 on phase, 3 clear(s) seen; latency 300 ms, period 582 ms)",
                       logs[-1])
         self.assertEqual((host.presses_phase, host.phase_seen), (0, 0))
 

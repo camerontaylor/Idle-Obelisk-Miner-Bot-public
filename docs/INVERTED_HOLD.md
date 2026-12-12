@@ -581,18 +581,49 @@ hand bomb selected, slow icon only, Chain confirmed paused, drone gate):
 
 - read the bar; unreadable -> press only on the `HAND_EVERY_MS` fallback
   since the last press (counted as fallback);
-- plan the tap; if it is further off than one step (capture and reads, EWMA,
-  plus 0.1 s), return and recapture, so the press frame is at most about one
-  step old and the phase is re-read close to the tap;
-- otherwise sleep until the tap, re-check `busy()` (owner pause, action lock,
-  a waiting workflow, a rainbow) without a capture, and press on this frame
-  (a passive tap: dropped if any active input went out since). A busy
-  re-check drops the press (`phase_skipped`);
+- plan the tap from this frame's bar; if it is due within
+  `PHASE_TAP_TOL_S` (40 ms, early or late), press at once on this frame
+  (its `ts` is the passive tap's `since`: dropped if any input went out
+  since);
+- otherwise return a wait timed so the next step's capture and gates end at
+  the planned tap (`phase_step_s`, the measured step time). That step runs
+  the whole gate chain above on its own fresh frame and re-plans from its
+  own bar read. **No sleep sits between a frame and its tap** (review PR
+  #12): a floor move, a band or slot change, a rainbow, floor Auto, the fire
+  mode or selection, an expired hand, the owner's pause, drones or Chain
+  changing while a tap is scheduled are all caught by that step's gates
+  (tests: `PhaseTimingTest.test_a_change_during_the_wait_prevents_the_tap`).
+  The authorising frame is as old at tap time as in mark timing (one
+  capture plus the gates, ~0.2 s on saturn); a step that misses the
+  tolerance moves the press to the next usable tick;
 - the restore-on-stop, acquire hook, owner-pause and rainbow rules of
   section 6 are unchanged (the phase press is one more press kind).
 
+**Expected landing error.** Against the target (auto landing + offset):
+the bar's fill -> phase fit residual sd 10 ms; the tick-to-tick period
+jitter sd 18 ms (one frame predicts the next landing to 18 ms p95 in the
+clips); the tap tolerance +-40 ms (uniform, so sd ~23 ms); and the tap ->
+landing latency, whose mean and jitter are unknown until v3 (`adb shell
+input swipe` start-up). Without the latency term that is roughly sd
+~30 ms, which fits the 0-133 ms every-tick window around the 60 ms offset
+with ~2 sd of margin; a latency jitter above ~30 ms, or a mean the resync
+cannot correct (outside Stone), does not, and the offset should then move to
+every other tick (any 0.15-0.7 s). A tap later than the window costs only
+rate (the refill gate skips the next tick); earlier than the Transmuter it
+clears an unmarked set.
+
+**Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
+phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 300) are registry rows in the
+`floors` section, so the dashboard's Settings -> Floors form shows them
+with their hint, unit and range (generated from `/api/config/schema`), the
+settings API validates them, and they are live (`LIVE_KEYS`: a change
+applies at the next press, no restart; a new latency value restarts the
+estimate). No migration: the default `mark` is unchanged. Test:
+`tests/test_inverted_hold.py` `test_phase_timing_fields_reach_the_dashboard_form`.
+
 Tag `inverted:plenty@phase+60:pressing`; the 5-minute summary adds
-"N on phase, M clear(s) seen, K dropped; latency X ms, period Y ms".
+"N on phase, M clear(s) seen; latency X ms, period Y ms".
 
 **Open (needs v3 or a live test):** the tap -> landing latency of
 `adb shell input swipe` (100 ms at Fire) and the screenshot age, i.e. the

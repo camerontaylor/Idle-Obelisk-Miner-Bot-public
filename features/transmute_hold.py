@@ -140,7 +140,6 @@ class _Host:
         self.phase_set_ready = None   # the set is back (refill after the last hand clear)
         self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
         self.phase_seen = 0       # presses whose clear was seen (latency resync)
-        self.phase_skipped = 0    # planned presses dropped on a busy re-check
         self.tap_start = 0.0      # clock just before the last press's tap call
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
@@ -436,8 +435,8 @@ def _summary(host, now, log):
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
                if host.presses_mark or host.presses_fallback else "")
-            + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen, "
-               f"{host.phase_skipped} dropped; latency {host.phase_clock.latency * 1000:.0f} ms, "
+            + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen; "
+               f"latency {host.phase_clock.latency * 1000:.0f} ms, "
                f"period {host.phase_clock.period * 1000:.0f} ms)"
                if host.presses_phase and host.phase_clock is not None else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
@@ -445,7 +444,7 @@ def _summary(host, now, log):
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.presses_mark = host.presses_fallback = 0
-    host.presses_phase = host.phase_seen = host.phase_skipped = 0
+    host.presses_phase = host.phase_seen = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -890,7 +889,7 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     return max(0.02, _every_s() - (clock() - start))
 
 
-PHASE_SLACK_S = 0.10      # phase: a planned tap further off than the step time + this recaptures first
+PHASE_TAP_TOL_S = 0.04    # phase: tap now when the planned tap is due within this (early or late)
 PHASE_OBSERVE_S = 0.15    # phase: frame cadence while a press waits for its clear to be seen
 PHASE_OBSERVE_MAX_S = 1.0  # ... given up after this long (the clear was missed)
 PHASE_REFILL_MARGIN_S = 0.03   # the set is taken as back this long after the predicted refill
@@ -942,16 +941,21 @@ def _phase_resync(host, clk, img, ts, floor):
 
 
 def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
-    """TRANSMUTE_HOLD_HAND_TIMING phase (docs/INVERTED_HOLD.md 12): this
-    step's frame (already through every gate) gives the auto-fire phase from
-    the timer bar; the press goes out so the hand bomb lands
+    """TRANSMUTE_HOLD_HAND_TIMING phase (docs/INVERTED_HOLD.md 12). Called
+    only after every gate of `_step` passed on this step's own fresh frame
+    (img, captured at ts): the authorising frame. Its timer bar gives the
+    auto-fire phase; the press should go out so the hand bomb lands
     TRANSMUTE_HOLD_PHASE_OFFSET_MS after an auto landing whose rock set is
-    there (after the refill of the last hand clear). A tap further off than
-    one step recaptures first, so the press frame is at most about one step
-    old; a short wait sleeps, re-checks `busy()` without a capture, and
-    presses on this frame (passive: dropped if any input went out since).
-    An unreadable bar falls back to TRANSMUTE_HOLD_HAND_EVERY_MS since the
-    last press."""
+    there (after the refill of the last hand clear).
+
+    No sleep between a frame and its tap (PR #12 review: a stale frame must
+    never authorise a tap): when the planned tap is due within
+    PHASE_TAP_TOL_S, this frame presses at once; otherwise the step returns
+    a wait timed so the next step's capture and gates end at the planned
+    tap, and that step re-plans from its own bar read. So the authorising
+    frame is exactly as old at tap time as in mark timing (one capture plus
+    the gates). An unreadable bar falls back to TRANSMUTE_HOLD_HAND_EVERY_MS
+    since the last press."""
     from features import hold_phase
     clk = _phase_clock(host)
     _phase_resync(host, clk, img, ts, floor)
@@ -963,18 +967,13 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
         return MARK_POLL_S
     now = clock()
     host.phase_step_s += 0.3 * ((now - start) - host.phase_step_s)
-    tap_at, landing = clk.plan(now, _phase_offset_ms() / 1000.0, host.phase_set_ready)
+    # a tap up to PHASE_TAP_TOL_S late still counts for this landing
+    tap_at, _landing = clk.plan(now - PHASE_TAP_TOL_S, _phase_offset_ms() / 1000.0, host.phase_set_ready)
     wait = tap_at - now
     _set_status(host, phase, tag)
-    if wait > host.phase_step_s + PHASE_SLACK_S:
-        # recapture so the press frame is fresh and the phase re-read close to the tap
-        nap = wait - host.phase_step_s - PHASE_SLACK_S / 2
+    if wait > PHASE_TAP_TOL_S:
+        nap = max(MARK_POLL_S, wait - host.phase_step_s)
         return min(nap, PHASE_OBSERVE_S) if host.phase_pending else nap
-    if wait > 0:
-        io["sleep"](wait)
-    if busy() or _stop_evt.is_set():
-        host.phase_skipped += 1
-        return 0.05
     pressed = host.presses_phase
     out = _press(host, io, ts, start, clock, tag, phase, "phase")
     if host.presses_phase != pressed:
