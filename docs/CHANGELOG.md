@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
+
+- Owner ~11:25: "The drone pausing on lower floors probably can't happen when
+  transmuter is on auto (without fancy auto click). Is transmuter currently
+  disabled? When the auto click strategy is not in play it should get
+  treated as it used to, not wasted."
+- Bug: the transmute hold's slot swap (`bomb_policy.transmute_hold_pick`:
+  any resource pick -> Plenty on auto, the Transmuter held) ran on every
+  floor, while the hold worker holds the Transmuter only from
+  TRANSMUTE_HOLD_MIN_FLOOR (60 since this morning). Below 60 the Transmuter
+  was never fired (stock near its cap, 2919). New `floors.transmute_hold_here
+  (exact)`: the swap only on a read floor >= the minimum; below it and on a
+  guessed floor the normal rule picks (larger stock), the Transmuter included.
+- `floors.drones_wanted(floor, exact, applied)`: "running" while the
+  Transmuter is the applied auto-fire bomb (it does no damage, game setting;
+  paused drones would clear nothing). The inverted hold will need its own
+  exception (hand-fired Plenty clears).
+- Tests: test_transmute_hold HoldFloorGateTest; test_drone_pause
+  test_transmuter_on_auto_keeps_drones; test_autoplay, test_arbiter,
+  test_arbiter_cutover, test_econ, test_veinmorph, test_prestige_safety.
+
 ### Upgrade Pickaxe Buy only while lit (craft_and_buy)
 
 - Owner ~11:20: "The manual click on buy pickaxe upgrade that happens as an
