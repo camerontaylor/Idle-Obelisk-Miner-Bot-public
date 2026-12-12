@@ -774,3 +774,20 @@ class ExpBuffTest(unittest.TestCase):
                  cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
         self.assertNotEqual(run(b).autofire, "exp")                      # Grainbow hunting (floor <= 30)
+
+
+class OffParkTest(unittest.TestCase):
+    """2026-12-12 20:21: parked on 46 in memory, the floor reads 2 -> not parked."""
+
+    def test_off_park(self):
+        kept = floors._parked_floor
+        try:
+            floors._parked_floor = 46
+            with mock.patch("features.detect_floor.known_floor", return_value=2):
+                self.assertTrue(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=46):
+                self.assertFalse(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=None):
+                self.assertFalse(floors._off_park())
+        finally:
+            floors._parked_floor = kept

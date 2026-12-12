@@ -34,6 +34,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Star follow: re-move when the read floor is not the parked star floor
+
+- Problem (2026-12-12 20:21, and likely 20:05): after a test session moved the miner to floor 2 and resumed, the star follower still counted itself parked on star floor 46. `manage_star_floor` returned "following star floors: on a star floor", and `_move_to_deepest_sign` returned "still the deepest star floor (46)". Both compared the deepest sign with the remembered `_parked_floor`, never with the floor read (panel: 2). The miner stayed on floor 2.
+- Change: `floors._off_park()` (the exact `detect_floor.known_floor()` differs from `_parked_floor`) now blocks both shortcuts, so the follower moves again. A guessed or unknown floor changes nothing.
+- Test: test_veinmorph OffParkTest.
+
 ### Interim drone suit switching by the bomb in use (owner)
 
 - Owner 2026-12-12 ~20:05: "When we are using BoP we should be using chain bomb and midas. When veinmorph we switch to void and starburst." Coordinator: build it interim on saturn-autoplay, aligned with PR #9 (head 5144693, docs/DRONE_SUIT_PROTOCOL.md) so phase 4d can replace it.
