@@ -27,10 +27,11 @@ ore than Plenty alone, so both marks apply. 100 ms Fire taps in slow mode
 
 - **Auto-fire slot:** the Transmuter (bars; 25 % chance to apply a Plenty
   stack).
-- **Hand fire:** Plenty (ores), selected in the bomb panel and fired with
-  the Fire button every `TRANSMUTE_HOLD_HAND_EVERY_MS`, one charge per
-  press. (The Veinmorpher as hand bomb is out of the first build, owner
-  2026-12-12; the field shape keeps room for it.)
+- **Hand fire:** Plenty (ores) or the Veinmorpher (veins), selected in the
+  bomb panel and fired with the Fire button every
+  `TRANSMUTE_HOLD_HAND_EVERY_MS`, one charge per press (owner 2026-12-12:
+  "allow veinmorpher to be used in place of BoP in the combination with
+  transmuter, now that we have established functionality").
 - **No other clears** (owner 2026-12-12): the game option "Make Transmuter
   Bomb Do No Damage" is on (owner: always) and the drones are paused on low
   floors (`DRONE_PAUSE_BELOW_FLOOR` 55), so the Transmuter only marks and
@@ -98,7 +99,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | Setting | Values | Default | Meaning |
 |---|---|---|---|
 | `TRANSMUTE_HOLD` | off, long, pulse, alternate, **inverted** | long (live) | `inverted`: Transmuter on auto, Plenty by hand |
-| `TRANSMUTE_HOLD_HAND_BOMB` | plenty | plenty | first build: Plenty only (owner 2026-12-12, question A: no Veinmorpher hand fire for now); the field stays so `veinmorph` / `auto` can return after testing |
+| `TRANSMUTE_HOLD_HAND_BOMB` | plenty, veinmorph, auto | plenty | `auto`: the Veinmorpher where its table row qualifies, else Plenty (owner 2026-12-12, question A: yes) |
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 750 | time between hand presses = the clear pace (measured 2026-12-12, section 10) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
@@ -151,12 +152,14 @@ value rows, off; then `_transmute_hold`, then guards.
   `transmuter` (with `long` it stays `plenty`). Same exceptions as today:
   not while Grainbow hunts, guessed floors keep what is applied, the 3x
   Exp buff row and the prestige's forced bomb still win, guards last.
-- **Veinmorpher picks** (owner 2026-12-12, question A: no): the mode
-  reshapes only resource picks (early, Plenty, Transmuter); a Veinmorpher
-  pick from the value rows stays a Veinmorpher on auto-fire, and the hand
-  bomb is Plenty. Revisit after testing if the mechanism is seamless;
-  converting Veinmorpher picks would then be a strategy bomb-order row
-  (coordinator), not a hold option.
+- **Veinmorpher picks** (owner 2026-12-12, question A: yes): where the
+  value rows pick the Veinmorpher and `TRANSMUTE_HOLD_HAND_BOMB` is
+  `veinmorph` or `auto`, the inverted mode answers slot `transmuter` + hand
+  `{veinmorph, press}` (both stocked). Resource picks take hand Plenty (or
+  the Veinmorpher with `veinmorph`). Same press safety: a fresh frame with
+  the Veinmorpher selected (591,1131) and slow mode. A hand Veinmorpher
+  clears like hand Plenty, so the drone and Chain pause on inverted floors
+  apply the same way.
 - **Hand output** (coordinator 2026-12-12): the decision carries *what*, not
   *how*. One field for both holds, journaled:
   `Decision.hand = {"bomb": "transmuter"|"plenty"|"veinmorph",
@@ -281,7 +284,10 @@ the force drops while a star buff parks the miner (targets yield to the buff,
 2d21469, but the buff park still wins). Those minutes count as not engaged.
 The legacy gate (`floors.transmute_force_here`) and the 3c table rule
 (46f93fe, the force survives a Deep Delve contract claim) agree.
-Veinmorpher runs are out (question A: no, for now).
+Veinmorpher runs (question A: yes): a star floor with veins, reached safely
+(panel-verified), hand Veinmorpher at the best Plenty interval and "press on
+mark"; the mark detector shows per set whether the Transmuter marked it, and
+the frames show whether a Veinmorpher mark and a Transmuter mark both apply.
 
 The measured auto period is 0.71 s and the field cycle ~0.75 s (section 10),
 so the sweep is centred there, not on the wiki's 1.25 s.
@@ -307,8 +313,8 @@ fewest charges.
 
 ## 9. Owner answers (2026-12-12)
 
-A. No Veinmorpher hand fire for now; revisit after testing if the mechanism
-   is seamless (section 5).
+A. Yes (2026-12-12): the Veinmorpher may replace Plenty as the hand bomb
+   (section 5).
 B. Floor 2 first, then a short comparison on 65.
 Game questions 1-6: section 3.
 
