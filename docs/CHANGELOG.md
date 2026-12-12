@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Activities: an explicit `activities.hold` switch holds in stars mode too
+
+- Problem: trial prep 08:48 set DEEP_HOLD_FLOOR 2 with the star activities off; the miner still
+  climbed ("floor claim: climb -> floor Auto on", 2 -> 10). `activities.hold` is off by default
+  in stars mode, and `policy.activities.hold` also vetoed never runs in the stars and leveling
+  modes, so even an explicit switch could not hold (the floor-mode veto #14 removed for
+  star_follow).
+- Change: the veto is gone; in never runs the `activities.hold` switch decides (its per-mode
+  default is unchanged, so live behaviour is the same until the switch is turned on).
+- Checks: test_policy_activities (new test), test_strategy_replay, test_arbiter_cutover,
+  test_floor_actuator, test_star_parity.
+
 ### Floor Auto guard: wait for the first floor claim after a start
 
 - Problem: 5 s after the 07:03 and 07:13 restarts the floor Auto guard found Auto off (the star

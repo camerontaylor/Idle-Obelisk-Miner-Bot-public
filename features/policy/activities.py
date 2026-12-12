@@ -496,8 +496,10 @@ def hold(beliefs, p):
             return None
         if not _climb_done(beliefs, p):
             return None
-    elif p.floor_mode in ("stars", "leveling"):
-        return None
+    # Never runs: the `activities.hold` switch decides (off by default in the
+    # stars and leveling modes, FLOOR_MODE_ACTIVITIES). A floor-mode veto here
+    # overrode an explicit switch (2026-12-13 08:49: hold on + DEEP_HOLD_FLOOR 2
+    # in stars mode still climbed), the defect #14 fixed for star_follow.
     here = _exact_floor(beliefs)
     if here == floor:
         return Claim("hold", HOLD, None, f"holding floor {floor}")

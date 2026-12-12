@@ -372,6 +372,17 @@ class DelveAndHoldTest(unittest.TestCase):
                  cfg={"deep_hold_floor": 0})
         self.assertIsNone(called("hold", b))
 
+    def test_an_explicit_hold_switch_holds_in_stars_mode(self):
+        """2026-12-13 08:49: activities.hold on + DEEP_HOLD_FLOOR 2 in stars
+        mode climbed; the switch, not the floor mode, decides."""
+        b = make(floor=20, max_floor=65, strategy=deep({"hold"}, floor_mode="stars"),
+                 cfg={"deep_hold_floor": 2})
+        self.assertEqual(called("hold", b).floor, 2)
+        self.assertEqual(claim(b).activity, "hold")
+        b = make(floor=20, max_floor=65, strategy=deep(set(), floor_mode="stars"),
+                 cfg={"deep_hold_floor": 2})
+        self.assertIsNone(called("hold", b))
+
 
 class ContractHoldPrecedenceTest(unittest.TestCase):
     """Owner 2026-12-12 (C1): a 45 s contract hold runs out before a waiting
