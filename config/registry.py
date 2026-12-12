@@ -354,6 +354,16 @@ SETTINGS = (
                  'deepest star floor up to STAR_MAX_FLOOR; stone_lowest: the LOWEST Stone floor (1-8)',
             choices=("auto", "deepest", "stone", "stone_lowest", "magma", "virtual", "space", "cloud", "atomic",
                      "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
+    # Owner 2026-12-13: "Change star chasing to a new mode that chases a
+    # particular star. In this case scorpio." features/zodiac.py reads the sign.
+    Setting("STAR_SIGN", "floors", "any", "choice",
+            hint='star chasing goes to the star floor with this zodiac sign (the deepest one with it, '
+                 'up to STAR_MAX_FLOOR), before the zone rule above; when no star floor shows it, '
+                 'STAR_PREFER_ZONE picks as before. any: no sign preference. A sign whose glyph is not '
+                 'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
+                 'temp/zodiac_unknown',
+            choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
+                     "sagittarius", "capricorn", "aquarius", "pisces")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
@@ -545,7 +555,7 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "STAR_PREFER_ZONE", "STAR_SIGN", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",

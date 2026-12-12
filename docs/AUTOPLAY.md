@@ -567,7 +567,8 @@ Coordinates are full-resolution screen pixels.
   Sea 43-44. The current floor is the green button; X at (450,1296); tapping
   a floor moves there at once, closes the panel and switches floor Auto off.
   Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
-  (2026-12-03: Taurus 3, Gemini 9, Aries 22); on such a floor the HUD shows a
+  (2026-12-03: Taurus 3, Gemini 9, Aries 22); the icon holds the sign's coloured glyph
+  (read by `features/zodiac.py` for STAR_SIGN, 2026-12-13); on such a floor the HUD shows a
   telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
   The panel lists only floors reached in this run (17 rows of buttons at
   13 min after a prestige); until floor 42 is cleared the World 2 tab shows

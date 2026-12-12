@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Stars: chase one zodiac sign (STAR_SIGN, owner request: Scorpio)
+
+- Problem: the owner asked for star chasing to chase one particular star, Scorpio.
+- Change: `features/zodiac.py` reads the sign glyph in each zodiac floor's teal icon on the floor
+  panel (labelled crops in `images/floors/signs/`: aries, taurus, gemini, cancer, capricorn,
+  sagittarius; same sign >= 0.97, different signs <= 0.26). `floors.sign_map` records
+  `{floor: sign}` with every panel read (both tabs); `pick_sign` (the live mover and the activity
+  claims both use it) takes the deepest usable floor with the STAR_SIGN sign first, whatever the
+  zone; without one the old rules pick. New live setting `floors.STAR_SIGN` (any or one of the 12
+  signs). The panel log lines now name the signs, e.g. "(59 sagittarius)".
+- Open: no Scorpio sample yet, so Scorpio is not recognised until its crop is labelled. Every
+  unrecognised glyph is saved to `temp/zodiac_unknown/` (newest 24); copy it to
+  `images/floors/signs/scorpio.png` (no restart: the folder is re-read when it changes).
+- Checks: tests test_zodiac (frames of both tabs), test_autoplay, test_policy_activities,
+  test_star_parity, test_targets, test_veinmorph, test_strategy_replay, test_arbiter_cutover,
+  test_settings_patch_api.
+
 ### Drones: a "Suit switching" toggle (owner request)
 
 - Problem: the owner had no drone fuel and asked to suspend suit switching, and asked for a toggle

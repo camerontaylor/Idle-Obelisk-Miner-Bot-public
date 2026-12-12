@@ -398,6 +398,7 @@ _sign_looked = 0.0     # last floor panel look for star floors
 _sign_prefer = None    # the floor preference of the last star-floor pick
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
+_sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
 _tele_misses = 0
 SIGN_RECHECK_S = 600.0
 
@@ -406,7 +407,7 @@ def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
     global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
-    global _sign_floors, _sign_floors_ts
+    global _sign_floors, _sign_floors_ts, _sign_names
     global last_decision, last_decision_ts, _last_decide_line
     _applied = None
     last_decision = None
@@ -425,6 +426,7 @@ def reset_after_prestige():
     _sign_looked = 0.0
     _sign_floors = ()
     _sign_floors_ts = 0.0
+    _sign_names = {}
     # The phase 4a claim memory belongs to the run: a contract hold from the
     # old run must not claim a floor in the new one.
     state.policy_claims = {}
@@ -481,6 +483,30 @@ def sign_floors(img_bgr):
             if int(teal[y - 25:y + 25, x1:x2].sum()) >= 150:
                 floors.append(2 * row + 1 + col)
     return sorted(floors)
+
+
+def sign_map(img_bgr, offset=0, unknown=None):
+    """{floor + offset: sign name or None} for the zodiac icons on the open
+    floor panel tab (features/zodiac.py reads the glyph). `unknown` (a list)
+    collects the floors whose glyph has no labelled crop; their crops are kept
+    for labelling."""
+    from features import zodiac
+    mask = zodiac.teal_mask(img_bgr)
+    out = {}
+    for col, (x1, x2) in enumerate(SIGN_X):
+        for row in range(FLOOR_ROWS):
+            y = int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
+            crop = zodiac.icon(img_bgr, x1, x2, y, mask)
+            if crop is None:
+                continue
+            floor = 2 * row + 1 + col + offset
+            name, _score = zodiac.classify(crop)
+            out[floor] = name
+            if name is None:
+                zodiac.save_unknown(crop, floor)
+                if unknown is not None:
+                    unknown.append(floor)
+    return out
 
 
 def _blobs(mask, roi, w=(60, 130), h=(30, 50), area=1500):
@@ -2253,12 +2279,35 @@ class StarPrefer(tuple):
         return obj
 
 
+def sign_note():
+    """ ' (59 sagittarius, 22 ?)' for the log: the signs of the last read."""
+    if not _sign_names:
+        return ""
+    return " (" + ", ".join(f"{f} {n or '?'}" for f, n in sorted(_sign_names.items())) + ")"
+
+
+def sign_floors_of(sign, usable):
+    """The floors in `usable` whose last read sign is `sign`."""
+    return [f for f in usable if _sign_names.get(int(f)) == sign]
+
+
 def pick_sign(usable, prefer=None):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
     deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
     inside any of them. A `StarPrefer(lowest=True)` (Stone-lowest, platinize)
-    takes the first inside instead."""
+    takes the first inside instead.
+
+    STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
+    scorpio") comes first: a usable floor with that sign wins (the deepest
+    of them), whatever the zone; when no usable floor has it, the rules
+    above pick as before."""
+    from features import zodiac
+    sign = zodiac.wanted()
+    if sign:
+        mine = sign_floors_of(sign, usable)
+        if mine:
+            return mine[-1]
     if prefer:
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
@@ -2322,7 +2371,7 @@ def star_max_floor():
     return cap if cap > 0 else None
 
 
-def _world2_signs(screen, tap, sleep):
+def _world2_signs(screen, tap, sleep, names=None):
     """On the open floor panel: switch to the World 2 tab and read its sign
     floors (+42). [] when World 2 is locked or unreadable. Owner 2026-12-06:
     star tracking in World 2 (the Deepsea veins for the Beach unlock). The tab
@@ -2336,6 +2385,8 @@ def _world2_signs(screen, tap, sleep):
         cv2.imwrite(str(s.TEMP_DIR / "floor_panel_world2_last.png"), img)
     except Exception:
         pass
+    if names is not None:
+        names.update(sign_map(img, WORLD1_LAST))
     return [f + WORLD1_LAST for f in sign_floors(img)]
 
 
@@ -2388,7 +2439,7 @@ def _read_sign_panel(screen, tap, sleep):
     panel title and `sign_floors`/`_world2_signs` validate their frames, so a
     failed capture never clears or replaces the remembered list.
     """
-    global _sign_floors, _sign_floors_ts
+    global _sign_floors, _sign_floors_ts, _sign_names
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
         return None, 1
@@ -2402,17 +2453,19 @@ def _read_sign_panel(screen, tap, sleep):
         sleep(0.5)
         return None, 1
     floors = sign_floors(img)
+    names = sign_map(img)
     # World 2 too, unless it is known not to be reached (a locked tab reads as
     # no floors; _max_floor is unknown after a restart).
     tab = 1
     if _max_floor is None or _max_floor > WORLD1_LAST:
-        floors = floors + _world2_signs(screen, tap, sleep)
+        floors = floors + _world2_signs(screen, tap, sleep, names)
         tab = 2
     # The activities read the star floors from the beliefs; this is a record
     # of the panel look. A verified read replaces the remembered list, even
     # when it found no star floor.
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
+    _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
     return floors, tab
 
 
@@ -2455,7 +2508,7 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     tap(*PANEL_CLOSE)
     sleep(0.5)
     if log:
-        log(f"[FLOORS] star floor panel refreshed: signs on {floors}")
+        log(f"[FLOORS] star floor panel refreshed: signs on {floors}{sign_note()}")
     return tuple(floors)
 
 
@@ -2488,7 +2541,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     sleep(1.5)
     _parked_floor = target
     _note_move(target)
-    log(f"[FLOORS] {reason} -> moved to star floor {target} (signs on {floors})")
+    log(f"[FLOORS] {reason} -> moved to star floor {target} (signs on {floors}){sign_note()}")
     return f"moved to floor {target}", target
 
 
