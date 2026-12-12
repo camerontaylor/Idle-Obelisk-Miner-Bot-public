@@ -1153,6 +1153,9 @@ def _note_drones(img):
         return
     if look in ("paused", "running"):
         _drones_paused = look == "paused"
+        if _drones_paused:
+            global _repause_pending
+            _repause_pending = False
 
 
 def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine",
@@ -1234,6 +1237,8 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
             "right", screen, tap, sleep, img, log, want="running"))
         if ok:
             _drones_paused = False
+            global _repause_pending
+            _repause_pending = True
             log(f"[FLOORS] {why} -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
     if _chain_held:
         ok = restore_held_chain(screen, tap, sleep, log, why) and ok
@@ -1292,6 +1297,40 @@ def _acquire_hook():
     restore_for_hold("another feature took the action lock")
 
 
+_repause_pending = False   # the leave-mine resume switched the drones on; not paused again yet
+
+
+def _release_hook():
+    """state.ingame_action_lock release hook (coordinator 2026-12-13, against
+    docs/INVERTED_HOLD.md section 6: drones stay paused on an inverted floor).
+    The trial (2026-12-13 a2) lost about half its pressing time: every lock
+    taker switched the drones on (leave-mine rule) and the press waited
+    20-60 s for the next floor check to pause them again. When the lock is
+    released, the read floor's hold mode is inverted and the drones wait for
+    that re-pause, a floor check (floor_manager, the hold's own drone decider)
+    is queued at once. Other floors: nothing (normal play unchanged). Never
+    taps here: the hook runs in the releasing thread with the lock free.
+
+    Owner 2026-12-13: "It is a distinct transitionary mechanism": the hook
+    wakes the hold worker (transmute_hold.wake_resume), whose resume
+    transition pauses the drones itself on its next frame; no floor check."""
+    global _repause_pending
+    if not _repause_pending or _drones_paused:
+        return
+    if getattr(state, "automation_paused", False):
+        return
+    try:
+        from features import detect_floor
+        here = detect_floor.known_floor()
+        if here is None or transmute_hold_mode(int(here)) != "inverted":
+            return
+        _repause_pending = False
+        from features import transmute_hold
+        transmute_hold.wake_resume()
+    except Exception as exc:
+        bot_log(f"[FLOORS] re-pause hook failed: {type(exc).__name__}: {exc}", "FULL")
+
+
 def _leave_mine_hook(_x, _y):
     resume_drones_for_leaving()
 
@@ -1304,6 +1343,7 @@ except Exception:
 
 try:
     state.ingame_action_lock.set_acquire_hook(_acquire_hook)
+    state.ingame_action_lock.set_release_hook(_release_hook)
 except Exception:          # a plain Lock (tests) has no hook
     pass
 
