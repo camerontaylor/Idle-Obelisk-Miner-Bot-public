@@ -45,9 +45,10 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   table uses a bomb's own excess count; empty (the default) changes nothing.
   The old band also becomes `stocks.start` on migration (the old model
   started a bomb at the band), so a non-default band keeps its meaning.
-- Checks: `tests/test_settings_migration` (13 tests: realistic fixture,
+- Checks: `tests/test_settings_migration` (15 tests: realistic fixture,
   empty/odd documents, input not mutated, idempotence, backup bytes, every
-  moved key through a cold settings load, retired keys seeding the store),
+  moved key through a cold settings load, retired keys seeding the store
+  from the raw document),
   `tests/test_stocks_settings` (5), `test_registry`, `test_config_safety`,
   `test_strategy_store`, `test_settings_patch_api`, `test_floor_priority_api`,
   `test_strategy_adapter`, the policy/arbiter/floor suites, `test_game`,
