@@ -117,15 +117,28 @@ class StarSignsDueGateTest(unittest.TestCase):
 
     def test_a_climb_claim_is_a_free_floor_and_is_due(self):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
-        self.assertTrue(workflows._star_signs_due(decision, 10000.0))
+        with mock.patch.object(floors, "active_priority", return_value="stars"):
+            self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
     def test_no_claim_with_an_empty_list_is_due_after_the_interval(self):
-        self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
+        with mock.patch.object(floors, "active_priority", return_value="stars"):
+            self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
     def test_no_claim_with_a_fresh_list_is_not_due(self):
         floors._sign_floors = (46,)
         floors._sign_floors_ts = 10000.0 - floors.SIGN_RECHECK_S + 1.0
         self.assertFalse(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
+
+    def test_a_non_star_mode_never_reads_a_free_floor(self):
+        decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
+        for mode in ("leveling", "contracts", "progression", "pets", "happybot"):
+            with self.subTest(mode=mode), \
+                    mock.patch.object(floors, "active_priority", return_value=mode), \
+                    mock.patch.object(floors, "climb_done", return_value=False):
+                self.assertFalse(workflows._star_signs_due(decision, 10000.0))
+        with mock.patch.object(floors, "active_priority", return_value="progression"), \
+                mock.patch.object(floors, "climb_done", return_value=True):
+            self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
 
 class StarStepRefreshTest(unittest.TestCase):
@@ -278,6 +291,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                                              lambda _seconds: None)), \
                 mock.patch.object(beliefs, "strategy_belief",
                                   return_value=Belief(strategy.as_dict(), "test", 0.0, True)), \
+                mock.patch.object(floors, "active_priority", return_value="stars"), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
@@ -296,6 +310,33 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
         self.assertEqual(seen[0]["activity"], "star_follow")
         self.assertEqual(seen[0]["floor"], 55)
         self.assertIn(floors.PANEL_CLOSE, taps)
+
+    def test_a_non_star_mode_makes_no_panel_tap_on_a_free_floor(self):
+        for mode in ("leveling", "progression"):
+            with self.subTest(mode=mode):
+                taps = []
+                with mock.patch.object(
+                        beliefs, "strategy_belief",
+                        return_value=Belief(deep({"star_park", "star_follow"},
+                                                 floor_mode=mode).as_dict(),
+                                            "test", 0.0, True)), \
+                        mock.patch.object(floors, "active_priority", return_value=mode), \
+                        mock.patch.object(floors, "climb_done", return_value=False), \
+                        mock.patch.object(arbiter, "shadow_star"), \
+                        mock.patch.object(floors, "_open_panel") as opened, \
+                        mock.patch.object(floors, "on_mine", return_value=True), \
+                        mock.patch.object(drone_pause, "_last_mode", None), \
+                        mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                        mock.patch("features.actuators.floor.reconcile",
+                                   return_value="on floor 48"), \
+                        mock.patch.object(workflows, "_game_io",
+                                          return_value=(_mine_frame,
+                                                        lambda *xy: taps.append(xy),
+                                                        lambda _seconds: None)):
+                    self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+                    opened.assert_not_called()
+                    self.assertEqual(taps, [])
+                    self.assertEqual(floors._sign_floors, ())
 
 
 class ColdStartParityTest(_ColdStartBase, unittest.TestCase):
@@ -329,6 +370,7 @@ class ColdStartParityTest(_ColdStartBase, unittest.TestCase):
                                              lambda _seconds: None)), \
                 mock.patch("features.beliefs.snapshot", side_effect=[pre, post, post]), \
                 mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(floors, "active_priority", return_value="stars"), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(floors, "on_mine", return_value=True), \

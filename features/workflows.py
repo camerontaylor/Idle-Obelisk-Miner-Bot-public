@@ -1544,6 +1544,26 @@ def _claim_floor(claim):
     return getattr(claim, "floor", None)
 
 
+def _star_following_now(floors) -> bool:
+    """The legacy `following` test before `manage_star_floor` reads the panel:
+    `always` for stars/platinize, `after_world1` only after the climb floor,
+    and the resolved veinmorph/delve_stars modes through `active_priority`.
+    A mode that never follows stars (leveling, contracts without an excess
+    Veinmorpher) must not open the panel on a free floor."""
+    try:
+        mode = floors.active_priority()
+    except Exception:
+        return False
+    if mode in ("stars", "platinize"):
+        return True
+    if mode in ("progression", "pets", "happybot"):
+        try:
+            return bool(floors.climb_done())
+        except Exception:
+            return False
+    return False
+
+
 def _star_signs_due(decision, now) -> bool:
     """A star claim is active, or the floor is free (climb / no claim) and the
     remembered list is empty, and the list is old enough to re-read (the live
@@ -1568,6 +1588,9 @@ def _star_signs_due(decision, now) -> bool:
         if not free_claim:
             return False
     if not star_claim and getattr(floors, "_sign_floors", ()):
+        return False
+    if not star_claim and not _star_following_now(floors):
+        # Live only enters the star path in a mode that follows stars now.
         return False
     try:
         # `_sign_looked` also moves on a failed panel attempt (live set it
