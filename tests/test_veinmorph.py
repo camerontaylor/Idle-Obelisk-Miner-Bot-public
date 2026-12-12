@@ -218,8 +218,18 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(None), "contracts")    # unread: last choice
 
     def test_other_settings_unchanged(self):
-        self.assertEqual(self.mode(1740, "contracts"), "contracts")
         self.assertEqual(self.mode(10, "stars"), "stars")
+        self.assertEqual(self.mode(1740, "stars"), "stars")
+
+    def test_contracts_mode_yields_to_veinmorpher_excess(self):
+        """Owner 2026-12-12: in "contracts" a Veinmorpher in excess pre-empts
+        Deep Delve (same latch and hysteresis as veinmorph)."""
+        self.assertEqual(self.mode(947, "contracts"), "contracts")
+        self.assertEqual(self.mode(1050, "contracts"), "stars")
+        self.assertEqual(self.mode(960, "contracts"), "stars")     # kept down to excess - range
+        self.assertEqual(self.mode(949, "contracts"), "contracts")
+        # Phase 4b: delve_active reads the applied claim, not active_priority;
+        # test_the_claim_follows_the_setting below covers the contract hold.
 
     def test_the_claim_follows_the_setting(self):
         """Phase 4b: the step applies the activity claim; FLOOR_PRIORITY

@@ -35,6 +35,7 @@ const STEP_TYPES = [
   {value:'if',              label:'If / ElseIf / Else (block)'},
   {value:'tap_roi',         label:'Tap (random in ROI)'},
   {value:'tap_xy',          label:'Tap (fixed XY)'},
+  {value:'tap_while_lit',   label:'Tap a Buy button while lit'},
   {value:'swipe',           label:'Swipe / Scroll'},
   {value:'click_template',  label:'Click Template'},
   {value:'click_rotating',  label:'Click Rotating Template'},
@@ -73,6 +74,14 @@ const STEP_FIELDS = {
     {k:'jitter',           label:'Jitter (px)',       type:'num', step:1},
     {k:'count',            label:'Count (repeats)',   type:'num', step:1, hint:'Blank/1 = single tap. Higher = repeat N times with interval.'},
     {k:'count_interval_s', label:'Count Interval (s)',type:'num', step:0.05, hint:'Sleep between repeats when Count > 1.'},
+    {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
+  ],
+  'tap_while_lit': [
+    {k:'x',                label:'X',                 type:'num', step:1},
+    {k:'y',                label:'Y',                 type:'num', step:1},
+    {k:'jitter',           label:'Jitter (px)',       type:'num', step:1},
+    {k:'count',            label:'Max taps',          type:'num', step:1, hint:'Taps only while a fresh frame shows the Buy button lit (bright red); stops at the first dark look.'},
+    {k:'count_interval_s', label:'Interval (s)',      type:'num', step:0.05},
     {k:'sleep_after',      label:'Sleep After (s)',   type:'num', step:0.05},
   ],
   'tap_xy': [

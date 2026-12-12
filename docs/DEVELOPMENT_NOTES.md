@@ -86,6 +86,25 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Bomb marks and hand fire (owner observation 2026-12-12)
+
+- One quick click on Fire in slow mode fires exactly one charge (a normal UI
+  tap); the bomb lands at once, and only a held Fire then fires per tick
+  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
+  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
+  length").
+- A hand fire does not disturb the auto-fire bomb's tick; only the order of
+  the two is unpredictable.
+- Marks are independent: a Transmuter mark and a Plenty mark both apply on
+  the same rock set. The Transmuter applies a Plenty mark 25 % of the time.
+- Bomb of Plenty marks every ore it hits, which is all of them, and kills
+  them at once.
+- The game option "Make Transmuter Bomb Do No Damage" is on (owner: always),
+  so with drones paused a Transmuter on auto-fire only marks; nothing clears
+  until another bomb, a drone or a click does.
+- Owner rule: drones must be on whenever a workflow leaves the mine screen,
+  or the no-damage Transmuter wastes its charges while away.
+
 ### Transmute hold (experiment, owner 2026-12-11)
 
 - Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
@@ -1603,14 +1622,12 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     when no spend floor is known, so a contract hold cannot start.
     `facts._claims` prefers the live latch (`cfg["vein_excess"]`) over
     `levels["veinmorph"]`, so the shadow activity list agrees below the count.
-    Live difference (saturn `305fa2a`, for a routed fix): `floors.active_priority`
-    checks `_vein_excess` only in `veinmorph`/`delve_stars`; in `contracts`
-    mode it returns `"contracts"` first, so `contracts_delve`'s
-    `delve_active` (`active_priority() == "contracts"`) lets a contract hold
-    start while the Veinmorpher is in excess. `veinmorph` and `delve_stars`
-    return `"stars"` first, so they are already blocked. `progression`,
-    `stars`, `leveling`, `pets` and `happybot` do not return `"contracts"`,
-    so they cannot start a hold.
+    Live agreement: the automator's `5772cee` makes `floors.active_priority`
+    check the shared excess latch in `contracts` mode too. Before it,
+    `contracts` returned `"contracts"` first and `contracts_delve`'s
+    `delve_active` could start a contract hold while the Veinmorpher was in
+    excess; `veinmorph` and `delve_stars` already returned `"stars"` first,
+    and the other modes never return `"contracts"`. No difference remains.
   - Claim memory (`config.app_state.policy_claims`) is shadow state, updated
     by `activities.remember()` once per shadow tick; it keeps only claims
     with an expiry (the 45 s contract hold). No live path reads it, and
