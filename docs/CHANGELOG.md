@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Contract hold precedence (owner C1)
+
+- Owner 2026-12-12: a 45 s contract hold is short, so a `target_farm` (or
+  `star_park` / `vein_spend`) claim does not cut it. The active `delve` claim
+  stays just below `prestige` until its expiry; only then does normal order
+  return. While a higher claim waits, `delve` starts no NEXT hold, so the
+  waiting claim takes the floor when the current one expires.
+- The next-hold gate matches live `floors.floor_waiter()` exactly: an armed
+  target (including while climbing), the star buff, or Veinmorpher excess.
+  `floor_hold_until` is untouched, so a running hold finishes.
+- Tests: `test_policy_activities.ContractHoldPrecedenceTest`,
+  `test_the_three_waiters_match_the_live_floor_waiter` and
+  `test_veinmorph.ContractHoldPrecedenceTest`; full suite `Ran 1572 tests`,
+  `OK`.
+
 ### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
 
 - Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
