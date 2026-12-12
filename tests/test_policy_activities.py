@@ -356,6 +356,30 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         self.assertEqual(claim(b).activity, "delve")
         self.assertEqual(claim(b, now=NOW + 21).activity, "vein_spend")
 
+    def test_the_three_waiters_match_the_live_floor_waiter(self):
+        # Live ac3c24c: floors.floor_waiter() is the authority. The claim
+        # must see the same three waiters, including an armed target still
+        # climbing and a star buff with no known star floor.
+        from features import floors, targets
+        for hold in ("", "Platinize Statue 1"):
+            for armed in (False, True):
+                for buff in (False, True):
+                    for vein in (False, True):
+                        b = make(floor=62, strategy=deep(floor_mode="contracts"),
+                                 cfg={"vein_excess": vein})
+                        b["target_hold"] = belief(hold)
+                        b["target_armed"] = belief("Jungle" if armed else "")
+                        b["star_buff"] = belief(buff)
+                        p = activities.params_from(b["strategy"].value, b, now=NOW)
+                        with mock.patch.object(state, "target_hold", hold, create=True), \
+                                mock.patch.object(targets, "_armed", armed), \
+                                mock.patch.object(floors, "star_buff_active", return_value=buff), \
+                                mock.patch.object(floors, "_vein_excess", return_value=vein):
+                            live = bool(floors.floor_waiter())
+                        claimed = activities._higher_claim_waiting(b, p)
+                        self.assertEqual(claimed, live,
+                                         (hold, armed, buff, vein, live))
+
 
 class OrderAndPurityTest(unittest.TestCase):
     def test_a_star_buff_drops_the_target_claim_even_without_a_star_floor(self):

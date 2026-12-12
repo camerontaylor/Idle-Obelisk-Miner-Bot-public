@@ -2370,10 +2370,19 @@ def _cond_delve_on(cond, kind, ctx):
 def _cond_delve_active(cond, kind, ctx):
     # Phase 4b: the delve activity claims the floor. The actuator queues the
     # jump and holds Auto off; this condition only lets the queued run through,
-    # and not again during the contract hold.
+    # and not again during the contract hold. Live `floors.floor_waiter()`
+    # (ac3c24c) still blocks any new jump while a target, star park or
+    # Veinmorpher spend waits; a running hold is left alone.
     from features import floors
     activity = getattr(state, "floor_claim_activity", "") or ""
     if activity != "delve" or not floors.delve_on():
+        return False, False
+    global _delve_waiter
+    waiter = floors.floor_waiter()
+    if waiter != _delve_waiter and waiter:
+        _log_step(f"[WF] delve_active: no contract jump ({waiter})")
+    _delve_waiter = waiter
+    if waiter:
         return False, False
     # The floor actuator binds the claim to the trigger entry it queued.
     # `_run_queue` sets `delve_claim_run` for that run only; scheduler or
@@ -2384,6 +2393,8 @@ def _cond_delve_active(cond, kind, ctx):
     until = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
     return until <= time.time(), False
 
+
+_delve_waiter = ""
 
 @condition("floor_free")
 def _cond_floor_free(cond, kind, ctx):

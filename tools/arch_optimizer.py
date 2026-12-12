@@ -8,7 +8,7 @@ ARCH_OPTIMIZER environment variable, or ~/scratch/IoM-Arch-Optimizer-Web.
 
   python3 tools/arch_optimizer.py check                 # engine stats for CURRENT; compare with the game
   python3 tools/arch_optimizer.py search --jobs 4       # full grid of stat splits, then finalists
-  python3 tools/arch_optimizer.py compare 27/0/6/0/0 8/6/11/0/8 --set 8=3
+  python3 tools/arch_optimizer.py --set 15=10 --card dirt1=2 compare 20/0/14/0/0 27/0/6/0/1
 
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
 """
@@ -26,7 +26,7 @@ MAX_FLOOR = 7          # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 UPGRADES = {
     3: 0, 4: 0, 5: 0,  # gem rows: Max Stamina, Exp Gain, Fragment Gain
-    8: 2,              # Unlock New Ability (2/3)
+    8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
     10: 11,            # Armor Penetration +1
     11: 22,            # Archaeology Exp Gain +2%
@@ -36,8 +36,8 @@ UPGRADES = {
     16: 4,             # Loot Mod Gain
     18: 1,             # Enrage Damage / Cooldown
 }
-AXOLOTL = 2           # Axolotl quest skin rank, -1 = not owned (game Fragment Gain 1.35x = 1.24 x 1.09 -> rank 2)
-CARDS = {'dirt1': 1, 'com1': 1, 'rare1': 1}   # block cards owned (level per card)
+AXOLOTL = 2           # Axolotl quest skin rank, -1 = not owned (rank 2 read 2026-12-12; Fragment Gain 1.35x = 1.24 x 1.09)
+CARDS = {'dirt1': 1, 'com1': 1, 'rare1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome
 CURRENT = {'Str': 27, 'Agi': 0, 'Per': 6, 'Int': 0, 'Luck': 1}
 # ------------------------------------------------------------------------------
 
@@ -46,7 +46,8 @@ CAP = {'Str': 50, 'Agi': 50, 'Per': 25, 'Int': 25, 'Luck': 25}
 TIER = {'common': 1, 'rare': 2, 'epic': 3}
 
 
-def load_engine(path):
+def load_engine(path, cards=None):
+    CARDS.update(cards or {})  # also runs in each pool worker (spawn start method)
     sys.path.insert(0, os.path.join(os.path.expanduser(path), 'public'))
     global Player, CombatSimulator
     from core.player import Player
@@ -124,7 +125,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--engine', default=os.environ.get('ARCH_OPTIMIZER', '~/scratch/IoM-Arch-Optimizer-Web'))
     ap.add_argument('--set', action='append', default=[], metavar='ROW=LEVEL',
-                    help='override an upgrade row for this run, e.g. 8=3 (third ability)')
+                    help='override an upgrade row for this run, e.g. 15=10 (Flat Damage +2 level 10)')
+    ap.add_argument('--card', action='append', default=[], metavar='CARD=LEVEL',
+                    help='override a block card for this run, e.g. dirt1=2 (gilded)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check')
     s = sub.add_parser('search')
@@ -138,8 +141,9 @@ def main():
     c.add_argument('builds', nargs='+', type=parse_build)
     c.add_argument('--runs', type=int, default=20000)
     args = ap.parse_args()
-    load_engine(args.engine)
     upg = {int(k): int(v) for k, v in (x.split('=') for x in args.set)}
+    cards = {k: int(v) for k, v in (x.split('=') for x in args.card)}
+    load_engine(args.engine, cards)
 
     if args.cmd == 'check':
         p = make(CURRENT, upg)
@@ -154,7 +158,7 @@ def main():
         builds = list(grid(points))
         t0 = time.time()
         print(f"{len(builds)} splits of {points} points x {args.runs} runs, {args.jobs} jobs", flush=True)
-        with Pool(args.jobs, load_engine, (args.engine,)) as pool:
+        with Pool(args.jobs, load_engine, (args.engine, cards)) as pool:
             first = pool.map(_job, [(b, args.runs, 7, upg) for b in builds], chunksize=64)
             first.sort(key=lambda x: -x[1][args.target])
             top = [b for b, _ in first[:args.top]]
@@ -165,7 +169,7 @@ def main():
             print(line(fmt(b), b, r, upg))
         print("Confirm the leaders (and current) with: compare <builds> (20,000 runs each)")
     else:
-        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine, (args.engine,)) as pool:
+        with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine, (args.engine, cards)) as pool:
             res = pool.map(_job, [(b, args.runs, 21, upg) for b in args.builds])
         for b, r in res:
             print(line(fmt(b), b, r, upg))

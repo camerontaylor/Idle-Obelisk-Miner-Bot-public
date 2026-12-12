@@ -88,6 +88,29 @@ Local, unversioned changes (`config/user_workflows.json`,
   `core/tapper._before_tap` logging are saturn's (`1a492fc`, `d266701`);
   no branch edit. Listed for the automator.
 
+### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
+
+- Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
+- Read in game at 14:03 (own pause; each tap only after a fresh screenshot showed the expected screen). Construct Research row 2 is "Jungle Vein Spawn Rate 2x": gems 4496/800 (met), Rafflenium 1.49e9/2.90e9 (orange flask), Carnivorian 15.3e6/2.90e9 (pink-green). No vein cost. Row 1 is now "Unlock Volcano Zone Veins" (Jungle veins 38/585e3, two bars 8.55e9).
+- New step after the Jungle unlock: costs `-,Rafflenium,Carnivorian`, label template `research_jungle_spawn_rate_tpl.png` (cut from that frame). The bars farm on floor 65 (Rafflenium/Carnivorian). The 800 gems are a Construct spend.
+- Test: test_targets `test_jungle_spawn_rate_row` (met [gems yes, bars no], not lit, Buy y 850; no match on the Jungle unlock or the old research frames). `load_workflow_definitions` OK.
+
+### Contract holds: no next contract jump while a target, star park or Veinmorpher spend waits
+
+- Owner 2026-12-12, via the coordinator: a 45 s contract hold is short, so it is not cut. Instead, no NEW contract jump (with its hold) is made while something else waits for the floor. Phase 4b of the redesign uses the same rule.
+- Before: `delve_active` blocked only once a target held its farm floor (`target_floor`) or a star park had already landed (`star_floor_active`). It still jumped while a target was armed but climbing or not yet moved, and while the star buff was on but not yet parked.
+- Now `floors.floor_waiter()` names who waits: an armed target (`targets._armed` or `state.target_hold`), the star buff, or the Veinmorpher in excess. `delve_active` is False while it is set, and the log line is written once per change. `floor_hold_until` is not touched, so a running hold finishes.
+- Live settings, same session: STAR_MAX_FLOOR 60 -> 66 (owner: yes). The owner set STAR_PREFER_ZONE valley+stone -> stone (file written 13:26:39).
+- Tests: test_veinmorph ContractHoldPrecedenceTest. The test_workflow_engine stub gets a `floor_waiter`; with no waiter, `delve_active` still equals all[delve_on, floor_free].
+
+### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
+
+- Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+- New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
+- `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- Fix (coordinator): 68ce27a passed `exact or floor`, but `floor` is already None on a guess, so a guessed floor never blocked. Now `exact or guess`; test_arbiter_cutover ExpMinFloorGuessTest (guess 30 replaced, 64 kept; fails on the old line).
+- `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
+- Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
 ### Phase 4a review follow-up 1 (Muse and CodeRabbit)
 
 - **Muse B1, activity order.** `ACTIVITIES` is now `prestige`, `star_park`,
@@ -150,83 +173,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   shadow activity list also holds below the excess count. New tests: every
   preset with both activities, the latch below the excess count
   (`vein_excess=True` while the count is 1000), and no known spend floor.
-- Live fix (automator `5772cee`, merged here): `floors.active_priority` now
-  checks the shared excess latch in `contracts` mode too, so the live path
-  and the claim table agree. Before that commit `contracts` returned
-  `"contracts"` first and could start a contract hold while the Veinmorpher
-  was in excess; that was the only live difference, and it is gone.
+- Live fix (automator `5772cee`): `floors.active_priority` now checks the
+  shared excess latch in `contracts` mode too, so the live path and the claim
+  table agree. Before that commit `contracts` returned `"contracts"` first
+  and could start a contract hold while the Veinmorpher was in excess; that
+  was the only live difference, and it is gone.
 - No behaviour change (shadow only). Tests: `test_policy_activities` 31, `test_policy_facts` 22 OK.
-
-### Phase 4b: the floor cutover
-
-- Plan phase 4b (owner decisions d and i, plus the differences agreed from
-  the phase 4a shadow). New `features/actuators/floor.py`: one reconciler for
-  the activity claim. `plan(claim)` is pure (`auto`, `hold`, `move`, `delve`);
-  `reconcile()` switches floor Auto, calls `targets.move_to()` for a move, or
-  queues `contracts_delve` for the Deep Delve jump, then publishes
-  `state.floor_claim`, `state.floor_claim_activity` and
-  `state.floor_claim_hold` (read by the floor Auto guard and the workflow
-  conditions). It runs inside the `floor_manager` workflow, under the action
-  lock; it never raises and never moves without the floor panel's own
-  current-floor check.
-- The `star_floor` step now only calls `arbiter.decide()` and the actuator;
-  its old `mode`/`prefer_floors`/`min_sign_floor` parameters no longer decide
-  anything (the claim, built from the strategy, does). `targets.tick` and
-  `targets.challenge_tick` no longer move the miner: they request the farm
-  floor (`state.target_floor`, with a provisional `target_farm` claim) and
-  the actuator moves it. `targets.note_farmed()` turns a reached floor into
-  the saved `_farm_floor` mark, so a failed move cannot look like success and
-  the "floors must be reached again" rule after a prestige is intact.
-- `contracts_buy` no longer taps the contract floor button (decision d): the
-  jump belongs to `contracts_delve` and the `delve` claim only.
-  `contracts_delve` keeps its jump. The `hold_floor_s` side effect in
-  `click_template` is gone; the contract hold is the `delve` claim's expiry,
-  set by the actuator. `targets.restore_after_restart()` publishes a restored
-  target hold as a claim, so the first floor Auto check after a restart still
-  holds floor 17 before the floor manager runs.
-- The legacy flags remain as views, not decision inputs:
-  `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
-  `floor_hold_until` and `target_floor` are synced from the applied claim in
-  `features/actuators/floor.py` (the auto-fire chain and the dashboard still
-  read them). `floor_auto._blocked()` reads `floor_claim_hold` only;
-  `floor_free` and `delve_active` stay registered for saved user workflows
-  but now read the claim (`delve_active` = the `delve` claim, Deep Delve live,
-  hold elapsed). Removing the leaf kinds would have invalidated saved
-  workflow JSON, so they are re-pointed rather than deleted (deviation from
-  the plan's wording, recorded here).
-- The arbiter keeps journaling the legacy floor owner (`legacy_owner` and the
-  floor-owner trace) next to the claim; 4b does not delete any legacy input
-  whose only coverage is a prestige run.
-- The branch merges `fork/saturn-autoplay` `8779d1b` ("Challenge targets:
-  yield decided first; active state separate from the floor hold"). A yielded
-  challenge now keeps its arm without a floor claim: `targets.tick` decides
-  `floors.target_yield()` first, `yield_floor()` clears `target_floor` (so
-  `target_farm` is absent and the star/Veinmorpher claim wins), and the
-  prestige hold is read from `targets.holding_prestige()` (armed and
-  unfinished), never from the claim. The actuator's provisional
-  `target_farm` claim is published only after `targets.tick` sets the wanted
-  floor; during a yield there is nothing to publish.
-- Tests: new `tests/test_floor_actuator.py` (plan mapping, dict claims, Auto on/off, move,
-  delve queue once per hold, pause, legacy views, guard); `test_targets`,
-  `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`
-  updated for requested floors and claim-backed conditions. The merged
-  challenge-yield tests now call `note_farmed(18)` before expecting the
-  yellow dot (only the actuator publishes the reached mark) and no longer
-  expect `tick` to move. Full Python suite 1567 tests OK; `node --test
-  tests/*.cjs` 74 pass. CI on the head is the authority.
-- Nothing is deployed. 4b is not deployable alone: the coordinator must first
-  review 4a's shadow journal (claim vs legacy owner) on saturn.
-- Missing data: no prestige run has happened (the owner's upgrade tasks come
-  first), so the shifted prestige claim, the climb-floor hold and the forced
-  Transmuter path in a real prestiging run are **INCOMPLETE**, not verified.
-  Live Deep Delve jumping and the `contracts_buy` change are simulated only;
-  the owner's live workflow file must be checked after deploy.
 
 ### Phase 4a: activity claims in shadow
 
 - Plan phase 4a (design section 6), built on the phase 3a branch. New pure
   `features/policy/activities.py`: the nine activities in one fixed order
-  (`prestige`, `rainbow`, `star_park`, `target_farm`, `vein_spend`,
+  (`prestige`, `star_park`, `target_farm`, `rainbow`, `vein_spend`,
   `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) -> Claim |
   None`. One claim memory in `config.app_state.policy_claims` keeps a claim
   that outlives its trigger (the 45 s contract hold); it is new shadow state,
@@ -263,6 +221,36 @@ Local, unversioned changes (`config/user_workflows.json`,
   first), so the `prestige` claim and the climb-floor hold in a real
   prestiging run are unverified. The star-floor claims use the star floors
   remembered from the last panel look (`exact=False`), not a fresh read.
+
+### Archaeology after Minos: upgrade order and live build (docs, tools)
+
+- Profile in `tools/arch_optimizer.py` updated to level 34 (owner
+  screenshots); new `AXOLOTL` setting for the quest skin rank (fragment gain
+  1.35x matches rank 2; inferred, not read).
+- docs/ARCHAEOLOGY.md "After Minos": the current 27/0/6/0/1 stays. Third
+  ability first, then Flat Damage +2 to 10 with a respec at each Strength
+  breakpoint, ending at 20/0/14/0/0 (+39% rare in the engine).
+- Verified: engine stats match the game (crit damage 2.95 vs 2.96). Full
+  rare and epic searches ran; finalists at 20,000 runs. Not verified in
+  game: the gains.
+- Follow-up: owner confirmed the third ability (row 8 = 3) and Axolotl rank
+  2. New `--card CARD=LEVEL` option in the tool; section "Gilding the Three
+  Archaeology Cards": all three gilds +34% rare (+57% with Flat Damage +2 at
+  10), Dirt first (one-shot at 80 damage, Str 21). Gild gem cost not read.
+
+### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
+
+- Coordinator finding: pulse / alternate reused a <= 3 s old "Transmuter
+  selected + slow" frame (REUSE_S, 2f9ce42). The bomb rotation (Fire All
+  every 10 min) and other workflows can change the fire mode or the selection
+  without a tapper input the worker sees, so a reused frame could send Fire
+  in Fire All mode (the whole stock) or with another bomb selected. The reuse
+  is removed: every pulse / alternate cycle captures a fresh frame and checks
+  selected + slow before its Fire tap (`long` never reused). Cost: about
+  0.2 s of capture per cycle (cycle stays at the setting while capture fits).
+- Tests: test_transmute_hold test_every_fire_tap_has_a_fresh_frame (replaces
+  the reuse tests); the rest of test_transmute_hold.
+
 ### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
 
 - Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in
@@ -459,7 +447,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
   test_prestige_safety 21; full suite before the PR. No behaviour change: the
   table still does not actuate.
-
 ### STAR_PREFER_ZONE "valley+stone"
 
 - Owner ~09:30: "Star buff target priority to valley -> stone." New choice
