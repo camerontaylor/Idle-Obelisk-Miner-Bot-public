@@ -79,6 +79,17 @@ class TargetPageTest(unittest.TestCase):
         self.assertIsNone(targets.read_row(_img("construct_research.png"),
                                            "workflows/targets/research_jungle_veins_tpl.png", "construct_research"))
 
+    def test_jungle_spawn_rate_row(self):
+        # 2026-12-12 14:03 (row 2): gems 4496/800, Rafflenium 1.49e9/2.90e9, Carnivorian 15.3e6/2.90e9
+        tpl = "workflows/targets/research_jungle_spawn_rate_tpl.png"
+        row = targets.read_row(_img("research_jungle_spawn_rate_unmet.png"), tpl, "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [True, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 850), 6)
+        for other in ("research_jungle_veins_unmet.png", "construct_research.png"):
+            self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
+
     def test_platinize_row(self):
         # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
         tpl = "workflows/targets/statues_gem_icon_tpl.png"
@@ -229,6 +240,7 @@ class TargetFlowTest(unittest.TestCase):
         self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 40: Buy All
+        self.assertEqual(workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false"), (True, False))  # no buying
         self.assertEqual(floors.manage_star_floor(None, None, None, logs.append), "paused for a targeted upgrade")
 
     def test_next_floor_when_a_cost_is_met(self):
@@ -723,3 +735,26 @@ class MegabombRowTest(unittest.TestCase):
         self.assertEqual((row["cy"], row["met"], row["buy"]), (488, [False, True, True], (770, 530)))
         row = targets.read_row(img, "workflows/targets/workshop_transmuter_plenty_chance_tpl.png", "workshop", 20)
         self.assertEqual((row["met"], row["buy"]), ([False, False, False], (770, 914)))   # two-line label
+
+
+class TargetCollectingTest(unittest.TestCase):
+    """Owner 2026-12-12: no upgrade buying while a target collects (armed,
+    also yielded), but buying while it only waits for gems/veins."""
+
+    def ev(self):
+        from features import workflows
+        return workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false")[0]
+
+    def test_states(self):
+        import time as _t
+        with mock.patch.object(targets, "armed_name", return_value=""):
+            self.assertFalse(self.ev())
+        with mock.patch.object(targets, "armed_name", return_value="T"):
+            self.assertTrue(self.ev())                   # farming or yielded: still armed
+            with mock.patch.dict(targets._blocked_until, {"T": _t.time() + 60}):
+                self.assertFalse(self.ev())              # waiting for gems/veins: buying allowed
+
+    def test_craft_and_buy_skips_the_buy_part(self):
+        from config import config_workflows as cfg_wf
+        text = repr(cfg_wf.WORKFLOWS["craft_and_buy"])
+        self.assertIn("'kind': 'not', 'condition': {'kind': 'target_collecting'}", text)

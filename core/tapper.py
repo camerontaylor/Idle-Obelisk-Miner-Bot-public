@@ -9,9 +9,14 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     that `input tap` emits. A zero-distance swipe with a real duration
     produces a proper press-and-release the game registers.
 
+    Every press is such a swipe of at least MIN_EFFECTIVE_PRESS_MS (100 ms,
+    the known effective press): hold_ms None, 0 or anything shorter sends
+    the minimum; longer holds go out as given. Never a plain `input tap`.
+    See docs/DEVELOPMENT_NOTES.md "How to click".
+
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
-    is enabled. Explicit hold_ms values are never varied. Set TAP_HOLD_MS = 0
-    to fall back to plain `input tap`.
+    is enabled (never below the minimum). Explicit hold_ms values are never
+    varied.
 
 Input gate:
     Every `adb shell input` command goes through `send_input`, which holds a
@@ -97,6 +102,9 @@ def send_input(*args) -> None:
             flight_recorder.note_input("input", args, result)
 
 
+MIN_EFFECTIVE_PRESS_MS = 100   # a zero-distance swipe this long fires; `input tap` does not
+
+
 def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     j = int(jitter) if jitter is not None else int(getattr(s, "TAP_JITTER_PX", 4))
     hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 100))
@@ -107,12 +115,47 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
             hold = max(1, round(random.triangular(
                 hold * (1.0 - variance), hold * (1.0 + variance), hold)))
 
+    hold = max(MIN_EFFECTIVE_PRESS_MS, hold)   # None / 0 / short -> the minimum effective press
+
     tx = int(x) + random.randint(-j, j)
     ty = int(y) + random.randint(-j, j)
-    if hold > 0:
-        # Zero-distance swipe = press-and-release with duration.
-        return ("swipe", tx, ty, tx, ty, hold)
-    return ("tap", tx, ty)
+    # Zero-distance swipe = press-and-release with duration (never `input tap`).
+    return ("swipe", tx, ty, tx, ty, hold)
+
+
+# Owner 2026-12-12 ("We must turn on drones when any workflow needs to move
+# away from the mine screen. Otherwise it does nothing but waste transmute
+# while away"): taps that leave the mine screen. One hook here instead of one
+# per workflow: every feature taps through tap(). Boxes (x1, y1, x2, y2):
+# the bottom bar (pins, main menu, Store; the X there only shows on menus),
+# the item bag button and the Event button on the mine HUD.
+LEAVE_MINE_BOXES = ((0, 1470, 900, 1600), (770, 1355, 870, 1450), (790, 975, 895, 1090))
+_leave_hook = None
+_in_leave_hook = threading.local()
+
+
+def set_leave_mine_hook(fn):
+    """fn(x, y) runs before a tap inside LEAVE_MINE_BOXES (features/floors.py
+    resumes paused drones there); its own taps do not re-enter it."""
+    global _leave_hook
+    _leave_hook = fn
+
+
+def leaves_mine(x, y) -> bool:
+    return any(x1 <= x <= x2 and y1 <= y <= y2 for x1, y1, x2, y2 in LEAVE_MINE_BOXES)
+
+
+def _before_tap(x, y):
+    hook = _leave_hook
+    if hook is None or getattr(_in_leave_hook, "on", False) or not leaves_mine(x, y):
+        return
+    _in_leave_hook.on = True
+    try:
+        hook(x, y)
+    except Exception:
+        pass
+    finally:
+        _in_leave_hook.on = False
 
 
 def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = None) -> bool:
@@ -120,7 +163,9 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
 
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
-    position there."""
+    position there. A tap that leaves the mine screen runs the leave hook
+    first (paused drones go back on)."""
+    _before_tap(x, y)
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms))
     except Exception:

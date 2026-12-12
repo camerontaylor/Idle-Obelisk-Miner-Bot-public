@@ -42,7 +42,7 @@ const FIELD_HINTS={
   'NOTICES_MAX_ARCHIVE_MB':'storage limit in MiB; stops saving and tapping when full; never deletes unread images',
   'NOTICES_LOG_LEVEL':'FULL = file and WebUI; TXT = file; UI = WebUI only',
   'TAP_HUMANIZE_ENABLED':'vary default tap duration; explicit workflow holds stay exact',
-  'TAP_HOLD_MS':'base press duration (0-2000); 0 uses a plain ADB tap without duration variation',
+  'TAP_HOLD_MS':'base press duration (0-2000); 0 or under 100 sends the minimum effective press (100 ms swipe)',
   'TAP_HOLD_VARIANCE_PCT':'bounded +/- duration variation (0-100); values near the base are more frequent',
   'TAP_JITTER_PX':'default +/- position jitter (0-100); feature and workflow jitter settings take precedence',
   'gem_statistics_enabled':'Gem Statistics tracking + card',

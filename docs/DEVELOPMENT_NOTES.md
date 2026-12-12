@@ -75,6 +75,32 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -86,7 +112,30 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Bomb marks and hand fire (owner observation 2026-12-12)
+
+- One quick click on Fire in slow mode fires exactly one charge (a normal UI
+  tap); the bomb lands at once, and only a held Fire then fires per tick
+  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
+  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
+  length").
+- A hand fire does not disturb the auto-fire bomb's tick; only the order of
+  the two is unpredictable.
+- Marks are independent: a Transmuter mark and a Plenty mark both apply on
+  the same rock set. The Transmuter applies a Plenty mark 25 % of the time.
+- Bomb of Plenty marks every ore it hits, which is all of them, and kills
+  them at once.
+- The game option "Make Transmuter Bomb Do No Damage" is on (owner: always),
+  so with drones paused a Transmuter on auto-fire only marks; nothing clears
+  until another bomb, a drone or a click does.
+- Owner rule: drones must be on whenever a workflow leaves the mine screen,
+  or the no-damage Transmuter wastes its charges while away.
+
 ### Transmute hold (experiment, owner 2026-12-11)
+
+- Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
+  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  experiments wait for the Jungle vein upgrade (owner 2026-12-12).
 
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
   the same time in the bomb panel's **slow** fire mode, so both mark the
