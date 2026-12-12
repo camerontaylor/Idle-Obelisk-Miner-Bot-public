@@ -571,21 +571,21 @@ refills 0.450 s after a clear. So for one clear per auto tick the hand bomb
 must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
 
 **The model.** Each fresh frame gives the time since the last auto landing
-from the fill (`phase_of`, in periods, so a game-speed change scales it);
-`PhaseClock` keeps that landing as its anchor. The period follows the
-game speed (CodeRabbit F2; Sonnet review, PR #12): 0.582 s is only the
-start value. Every frame gets a continuous cycle count (cycle index +
-phase) and the period is the least-squares slope of capture time over that
-count across the last 6 s of frames (at most 64; at one frame per tick
-about 10). The cycle index between two frames: under 0.5 periods apart, by
-the fill alone (rose: same cycle, dropped: the next; valid while the game
-is less than 2x faster than the estimate, and no wrong estimate can lock
-itself in); 0.5-2.5 periods apart (the phase worker captures about once per
-tick), by rounding the gap against the estimate, and a count more than 0.4
-cycles off a whole number restarts the window (a glitch, or a speed change
-beyond ~+-30 % between two frames); longer gaps restart it. Full-bar frames
-carry the count but stay out of the fit; a fit with an rms residual over
-50 ms is not used. There is no threshold, so there is no dead zone.
+from the fill (`phase_of`, in periods, so a game-speed change scales it).
+Since 2026-12-13 (owner, "Fixed timing" below) the period is the setting
+`TRANSMUTE_HOLD_PHASE_PERIOD_MS` (600 ms) and the anchor is fitted over the
+recent frames; the period the frames imply is still computed, but only
+logged. Every frame gets a continuous cycle count (cycle index + phase). The
+cycle index between two frames: under 0.5 periods apart, by the fill alone
+(rose: same cycle, dropped: the next); 0.5-2.5 periods apart (one frame per
+tick or per stream period), by rounding the gap against the period, and a
+count more than 0.4 cycles off a whole number restarts the window (a glitch,
+or the game speed off the setting by more than ~+-30 %); longer gaps restart
+it. Full-bar frames carry the count but stay out of the anchor and the fit.
+The logged period is the least-squares slope of capture time over that count
+across the last 6 s of frames (at most 64). Until 2026-12-13 that slope drove
+the plan (a fit with an rms residual over 50 ms was not used); the tables
+below were simulated then and still describe the logged fit.
 Simulated, 30 runs each, 0.2 s capture cadence:
 
 | Case | Result |
@@ -623,19 +623,21 @@ This is the owner's "same period, slightly slower" made explicit: the hand
 press keeps the auto period and sits a fixed small delay behind each auto
 landing, re-read from the bar every press instead of left to drift.
 
-**Presence resync (detection calibrates, never triggers).** After a phase
-press the worker keeps capturing at <= 0.15 s. A frame showing the set
-fresh (the press frame or a later one) and then the first frame showing it
-cleared (`field_state`: the dark share of the field, mining indication on)
-bracket the hand landing; `observe_clear` moves the latency estimate into
-that bracket (half the distance, aiming a quarter inside), and the refill
-of that clear sets `set_ready` for the next press. A cleared frame before
-any fresh one is the previous clear (at one press per tick the refill
-comes only 0.07 s before the auto landing) and is ignored. The latency is
-measured on the frame-timestamp clock, so a constant screenshot age cancels
-out. Only on the Stone zone (as the mark detector); elsewhere the latency
-stays at `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (the bar itself reads the same on
-every zone, so `effective_timing` is `phase` everywhere).
+**Presence observation (detection calibrates, never triggers).** After a
+phase press a frame showing the set fresh (captured after the tap) and then
+the first frame showing it cleared (`field_state`: the dark share of the
+field, mining indication on) bracket the hand landing. Since 2026-12-13
+(owner) the bracket is logged only (`observe_clear` returns it, the trace's
+`landing` event records it); the latency stays at
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS`. Until then the latency moved into each
+bracket (see the trials below). The refill of a seen clear (the clear
+predicted from the latency, held inside the bracket) sets `set_ready` for
+the next press. A cleared frame before any fresh one is the previous clear
+(at one press per tick the refill comes only 0.07 s before the auto landing)
+and is ignored. The latency is measured on the frame-timestamp clock, so a
+constant screenshot age is folded in. Only on the Stone zone (as the mark
+detector); the bar itself reads the same on every zone, so
+`effective_timing` is `phase` everywhere.
 
 **The worker** - superseded 2026-12-13 by the clock-driven design below
 ("Clock-driven pressing" and "Exception: phase pressing"). Until then each
@@ -657,16 +659,18 @@ clears an unmarked set.
 
 **Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
-`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) are registry rows in the
-`floors` section, so the dashboard's Settings -> Floors form shows them
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) and
+`TRANSMUTE_HOLD_PHASE_PERIOD_MS` (200-4000, 600; 2026-12-13) are registry
+rows in the `floors` section, so the dashboard's Settings -> Floors form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
-settings API validates them, and they are live (`LIVE_KEYS`: a change
-applies at the next press, no restart; a new latency value restarts the
-estimate). No migration: the default `mark` is unchanged. Test:
+settings API validates them, and they are live (`LIVE_KEYS`: read on
+every sync and press, so a change applies at the next press, no restart; a
+new period re-anchors on the frames already in the window at once). No migration: the default `mark` is unchanged. Test:
 `tests/test_inverted_hold.py` `test_phase_timing_fields_reach_the_dashboard_form`.
 
 Tag `inverted:plenty@phase+60:pressing`; the 5-minute summary adds
-"N on phase, M clear(s) seen; latency X ms, period Y ms".
+"N on phase, M clear(s) seen; latency X ms, period Y ms, frames imply Z ms"
+(the last part once the window holds enough frames for the logged fit).
 
 **Open (needs a live test):** phase timing has not run live. The latency
 is measured on 5 presses (below); its jitter (sd ~42 ms) decides whether
@@ -939,11 +943,13 @@ sync.
 **What timing is used (summary).** Frames: the star stream's, one per
 0.43 s (own captures back to back, ~0.29 s, when it is not running). Gate
 validity: 0.6 s from the arming frame's arrival. Press: at predicted auto
-landing + 60 ms - 235 ms latency (frame-arrival clock, measured 226 / 239 /
-257 ms in the trials; 250 when a harness adds checks before the swipe),
-every tick the refill allows (refill 0.773 periods + 30 ms after the
-predicted clear), on the monotonic clock, corrected by the lateness
-integral; a 100 ms zero-distance swipe on Fire.
+landing + 60 ms - 235 ms latency (fixed: the setting, frame-arrival clock,
+measured 226 / 239 / 257 ms in the trials; 250 when a harness adds checks
+before the swipe), every tick the refill allows (refill 0.773 periods +
+30 ms after the predicted clear), on the monotonic clock, corrected by the
+lateness integral; a 100 ms zero-distance swipe on Fire. The predicted auto
+landings: anchor (median of the last <= 5 ramp frames within 2.5 s) + k x
+600 ms (fixed: the setting).
 
 Simulated with trial 3's real timings (capture times from the mark frames,
 tap-call times from the phase presses, period 0.600, refill 0.468, loop
@@ -957,20 +963,88 @@ jitter 0-100 ms, 3 x 150 s; no per-press latency jitter in the model, live
 | own captures (~0.29 s) | 235 ms | 1.67 | 100 % | +60 ms | 100 % | 0 % |
 | own captures | 257 ms | 1.67 | 100 % | +67 ms (resync) | 100 % | 0 % |
 
-Trial 3 for comparison: 1.04 presses/s (+64 ms, 88 % in the window). The
-clear resync needs a frame captured inside the ~0.13 s between a tap and
-its landing, so it acts only with fast own captures; with stream frames the
-latency setting rules. It now uses only frames whose capture started after
-the tap (an earlier one can still show the previous clear: simulated drift
-to 151 ms), and moves the estimate to just inside a violated bracket edge
-(aiming a quarter in overshot the truth).
+Trial 3 for comparison: 1.04 presses/s (+64 ms, 88 % in the window). (That
+table predates the fixed timing; the last row's "resync" correction is gone
+since 2026-12-13.) A clear bracket needs a frame captured inside the
+~0.13 s between a tap and its landing, so it forms mostly with fast own
+captures. It uses only frames whose capture started after the tap (an
+earlier one can still show the previous clear).
 
 **Debug trace.** `OBELISK_PHASE_TRACE=<file>` appends one JSON line per
-event: `sync` (source, arrival, capture time, bar fill, rainbow, period,
-latency), `press` (kind, planned tap, lateness, lateness control, rainbow,
-landing), `press-skipped`, `sched-blocked` (reason, on change), `refused`
-(the frame gates' reasons, including the silent yields), `fallback`. Off
-(one environment lookup) without it.
+event (every row also has `t`, wall clock, and `presses`, the press count):
+
+- `sync`: `source`, `arrival`, `capture` (s), `fill`, `rainbow`, `period`
+  and `latency` (the settings), `anchor`, `anchor_n` (frames in its median;
+  1 = single-frame sync), `anchor_sd` (spread of their estimates),
+  `anchor_full`, `period_fit` / `fit_rms` (the period the frames imply,
+  logged only), `period_off` (the fit more than 5 % off the setting; nothing
+  acts on it), `field` (`field_state`), `marks` (`transmute_marks.mark_state`),
+  `bars` (the resource panel's bar rows on this frame, `[icon, gain, per_min,
+  total]`, `features/resource_panel.read_panel` on the frame already there,
+  ~1 ms);
+- `press`: `kind`, `tap_at` (planned), `late`, `late_ctl`, `rainbow`,
+  `landing` (the auto landing aimed at), `tap_start` / `tap_return` (the
+  scheduler's clock right before the tap call and right after it returns)
+  and `tap_dur`, `field` (the arming frame's field state);
+- `press-skipped`: `kind`, `tap_at`, `tap_start`, `tap_return`, `tap_dur`;
+- `landing` (the clear observation of one press, Stone floors): `outcome`
+  (`clear`, `no-clear`: still fresh 0.45 s after the tap, `missed`: nothing
+  within 1 s), `press` (ties it to the `press` row with that count),
+  `tap_start`, `lo` / `hi` (last fresh frame and first cleared frame,
+  arrival clock) and `lo_rel` / `hi_rel` (after the tap), `latency` (the
+  setting) and `inside` (it lies in the bracket), `marks` (the last fresh
+  frame before the clear), `fields` (every field state seen after the tap,
+  `[s after the tap, state]`), `bars_lo` / `bars_hi` (bar rows on those two
+  frames) and `bars_gained` (the rise of the bar totals between them, per
+  icon seen in both);
+- `sched-blocked` (reason, on change), `refused` (the frame gates' reasons,
+  including the silent yields), `fallback`.
+
+Off (one environment lookup) without it; the marks and panel reads run only
+with the trace on.
+
+**Fixed timing (owner 2026-12-13, feat/phase-timing-fixed).** The owner's
+decisions after the live trials, for after-the-fact analysis first:
+
+1. *Fixed tap latency, no live correction.* The latency is
+   `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (235). `PhaseClock.observe_clear` no
+   longer moves it; the bracket of every seen clear is logged (`landing`
+   event, with the marks before the clear, the field states and the bar
+   rows), and each press logs its tap call's return time and duration.
+   Dynamic latency logic comes back only if that data shows drift. The
+   lateness integral (`_note_late`) stays: it corrects the bot's own
+   wake-up lateness on the host clock. The refill gate still predicts the
+   clear from the latency.
+2. *Cycle position from a fit over the recent frames.* With the period
+   fixed, each ramp frame gives the landing at count 0 as
+   `ts_i - c_i x period`; the anchor is the median over the last
+   `ANCHOR_N` = 5 ramp frames within `ANCHOR_S` = 2.5 s, so the capture
+   jitter averages out. One usable frame (the first, or the first after the
+   window restarts, e.g. back on the mine) syncs alone as before; a full bar
+   right after one ramp frame keeps the ramp frame's anchor. Short on
+   purpose: the game's tick jitter (sd 18 ms per tick) walks the true phase.
+   Simulated (`tests/test_hold_phase.py` `AnchorFitTest`, period 600 ms,
+   gaussian capture jitter sd 26 ms, 5 x 120 s): the predicted next landing's
+   error, rms / p95, single frame 26 / 51 ms, fit 13 / 25 ms at 0.43 s
+   frames (stream) and 0.29 s (own captures) alike. The simulation has no
+   tick-to-tick game jitter, which a longer window would not average.
+3. *Fixed tick length.* The period is the live setting
+   `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (600, the measured live value; the clips
+   showed 582). The least-squares period over the window is logged
+   (`period_fit`, `period_off` past 5 %, the 5-minute summary's "frames
+   imply") and drives nothing. A game-speed change therefore needs the
+   setting changed; until then the presses drift against the auto ticks
+   (and a change beyond ~+-30 % keeps restarting the counting window, so
+   each frame syncs alone).
+
+Tests: `tests/test_hold_phase.py` (`AnchorFitTest`, `ResyncTest`, the
+period tests now on `fit_period`), `tests/test_transmute_hold.py`
+`PhaseTimingTest` (the PhaseSim runs at 600 ms with the setting 600:
+every tick, landings in 0-133 ms; `test_the_period_is_the_setting`,
+`test_a_wrong_period_setting_is_not_corrected`,
+`test_a_seen_clear_is_logged_not_applied`,
+`test_landing_events_from_continuous_captures`, the trace fields and the
+tap return time).
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

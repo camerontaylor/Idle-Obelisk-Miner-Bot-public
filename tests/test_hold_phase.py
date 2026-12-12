@@ -152,17 +152,21 @@ class PhaseMathTest(unittest.TestCase):
 
     def test_frames_too_far_apart_do_not_fit(self):
         """Frames more than GAP_ROUND_MAX periods apart cannot be counted:
-        the window restarts on every gap, so no fit moves the period."""
+        the window restarts on every gap, so there is no logged fit and each
+        frame syncs alone."""
         clk = hp.PhaseClock(period_s=0.582)
         for k in range(40):
             clk.observe(100.0 + k * 1.6, 0.5)
-        self.assertEqual(clk.period, hp.PERIOD_S)
+        self.assertEqual(clk.period, 0.582)
+        self.assertIsNone(clk.fit_period)
         self.assertEqual(len(clk.track), 1)
+        self.assertEqual(clk.anchor_n, 1)
 
-    def test_one_frame_per_tick_fits_the_period(self):
-        """The phase worker captures about once per auto tick (live trial
-        2026-12-12: the fit never ran, the period stayed 0.582 against
-        0.600): frames ~1 period apart are counted by rounding."""
+    def test_one_frame_per_tick_logs_the_implied_period(self):
+        """The phase worker captures about once per auto tick: frames ~1
+        period apart are counted by rounding, and the period they imply is
+        logged (fit_period) while the plan keeps the setting (owner
+        2026-12-13: fixed tick length)."""
         import random
         rnd = random.Random(3)
         clk = hp.PhaseClock(period_s=0.582)
@@ -170,7 +174,8 @@ class PhaseMathTest(unittest.TestCase):
         for _ in range(60):
             t += 0.600 + rnd.uniform(-0.03, 0.03)
             clk.observe(t + rnd.uniform(-0.01, 0.01), game_fill(t, [(0.0, 100.0, 0.600)]))
-        self.assertAlmostEqual(clk.period, 0.600, delta=0.004)
+        self.assertAlmostEqual(clk.fit_period, 0.600, delta=0.004)
+        self.assertEqual(clk.period, 0.582)
 
     def test_an_inconsistent_count_restarts_the_window(self):
         clk = hp.PhaseClock(period_s=0.582)
@@ -183,15 +188,113 @@ class PhaseMathTest(unittest.TestCase):
         for k in range(40):
             clk.observe(100.0 + k * 0.2, 1.0)
         self.assertEqual(clk.period, hp.PERIOD_S)
+        self.assertIsNone(clk.fit_period)
+        self.assertTrue(clk.anchor_full)
 
-    def test_a_steady_bar_fits_its_period(self):
+    def test_a_steady_bar_logs_its_period_and_keeps_the_setting(self):
         clk = hp.PhaseClock(period_s=0.582)
         t = 100.0
         for _ in range(40):
             t += 0.2
             clk.observe(t, game_fill(t, [(0.0, 100.0, 0.60)]))
-        self.assertAlmostEqual(clk.period, 0.60, delta=0.006)
+        self.assertAlmostEqual(clk.fit_period, 0.60, delta=0.006)
         self.assertLess(clk.fit_rms, 0.02)
+        self.assertEqual(clk.period, 0.582)
+
+    def test_the_period_is_whatever_the_caller_sets(self):
+        """The plan runs on clk.period (the live setting); nothing in the
+        clock moves it, a set value applies to the next plan at once."""
+        clk = hp.PhaseClock(period_s=0.600, latency_s=0.2)
+        t = 100.0
+        for _ in range(30):
+            t += 0.43
+            clk.observe(t, game_fill(t, [(0.0, 100.0, 0.600)]))
+        self.assertEqual(clk.period, 0.600)
+        _tap, a = clk.plan(t, 0.06)
+        _tap, b = clk.plan(a - clk.latency + 0.06 + 0.001, 0.06)
+        self.assertAlmostEqual(b - a, 0.600, places=6)
+        clk.set_period(0.450)
+        self.assertEqual(clk.period, 0.450)
+        _tap, c = clk.plan(t, 0.06)
+        _tap, d = clk.plan(c - clk.latency + 0.06 + 0.001, 0.06)
+        self.assertAlmostEqual(d - c, 0.450, places=6)
+        # the anchor is refitted at once on the new period (not left stale)
+        recent = [x for x in clk.track if x[3] and t - x[0] <= clk.ANCHOR_S][-clk.ANCHOR_N:]
+        self.assertAlmostEqual(clk.anchor, float(np.median([x[0] - x[1] * 0.450 for x in recent])), places=9)
+
+
+class AnchorFitTest(unittest.TestCase):
+    """Owner 2026-12-13: the cycle position comes from a fit over the recent
+    frames (median of ts_i - c_i x period, the period held fixed), so the
+    capture jitter averages out; one usable frame syncs alone."""
+
+    @staticmethod
+    def landing_errors(fit, jitter=0.026, cadence=0.43, period=0.600, seconds=120.0, seed=0):
+        """Error of the predicted next landing after each frame (s), with
+        gaussian capture-time jitter (live sd ~26 ms) on the frame stamps."""
+        import random
+        rnd = random.Random(seed)
+        clk = hp.PhaseClock(period_s=period)
+        t0, t, errs = 100.013, 100.0, []
+        while t < 100.0 + seconds:
+            t += cadence
+            fill = game_fill(t, [(0.0, t0, period)])
+            stamp = t + rnd.gauss(0.0, jitter)
+            clk.observe(stamp, fill)
+            if not fit:                                    # the old rule: this frame alone
+                clk.anchor = stamp - hp.phase_of(fill) * period
+            if t > 103.0 and fill < 1.0:
+                nxt = clk.next_landing(t + 0.3)
+                true = t0 + -(-(t + 0.3 - t0) // period) * period
+                err = (nxt - true + period / 2) % period - period / 2
+                errs.append(err)
+        return np.array(errs)
+
+    def test_jittered_frames_give_a_tighter_anchor(self):
+        for seed in range(3):
+            fit = self.landing_errors(True, seed=seed)
+            one = self.landing_errors(False, seed=seed)
+            rms_fit, rms_one = np.sqrt(np.mean(fit ** 2)), np.sqrt(np.mean(one ** 2))
+            self.assertGreater(rms_one, 0.02, seed)           # the jitter is there
+            self.assertLess(rms_fit, 0.65 * rms_one, (seed, rms_fit, rms_one))
+            self.assertLess(abs(np.mean(fit)), 0.01, seed)    # and the fit is not biased
+
+    def test_the_anchor_uses_recent_ramp_frames_only(self):
+        clk = hp.PhaseClock(period_s=0.600)
+        t = 100.0
+        for _ in range(20):
+            t += 0.43
+            clk.observe(t, game_fill(t, [(0.0, 100.0, 0.600)]))
+        self.assertGreaterEqual(clk.anchor_n, 2)
+        self.assertLessEqual(clk.anchor_n, clk.ANCHOR_N)
+        self.assertFalse(clk.anchor_full)
+        self.assertIsNotNone(clk.anchor_spread)
+        # exact frames: the anchor is on the true lattice
+        self.assertAlmostEqual((clk.anchor - 100.0 + 0.3) % 0.600 - 0.3, 0.0, delta=0.012)
+
+    def test_a_single_frame_syncs_alone(self):
+        """The first frame, and the first after a gap (back on the mine, a
+        restarted window): the anchor is that frame's, as before."""
+        clk = hp.PhaseClock(period_s=0.600)
+        clk.observe(100.0, 0.5)
+        self.assertEqual(clk.anchor_n, 1)
+        self.assertAlmostEqual(clk.anchor, 100.0 - hp.phase_of(0.5) * 0.600, places=9)
+        clk.observe(100.43, game_fill(100.43, [(0.0, clk.anchor, 0.600)]))
+        self.assertEqual(clk.anchor_n, 2)
+        clk.observe(130.0, 0.25)                           # a long gap restarts the window
+        self.assertEqual((len(clk.track), clk.anchor_n), (1, 1))
+        self.assertAlmostEqual(clk.anchor, 130.0 - hp.phase_of(0.25) * 0.600, places=9)
+        clk.observe(160.0, 1.0)                            # a lone full bar: its midpoint, flagged
+        self.assertTrue(clk.anchor_full)
+        self.assertAlmostEqual(clk.anchor, 160.0 - hp.phase_of(1.0) * 0.600, places=9)
+
+    def test_a_full_bar_after_one_ramp_frame_keeps_the_ramp_frame(self):
+        clk = hp.PhaseClock(period_s=0.600)
+        clk.observe(100.0, 0.5)
+        ramp = clk.anchor
+        clk.observe(100.25, 1.0)                           # 0.25 s on: the full bar of the same cycle
+        self.assertFalse(clk.anchor_full)
+        self.assertAlmostEqual(clk.anchor, ramp, places=9)
 
 
 def game_fill(t, segments):
@@ -202,9 +305,10 @@ def game_fill(t, segments):
 
 
 class GameSpeedTest(unittest.TestCase):
-    """CodeRabbit F2 and the Sonnet review (PR #12): the period follows the
-    game speed, faster and slower, with no dead zone (15-20 % changes), and
-    capture jitter on a steady bar does not move it."""
+    """The logged period fit (owner 2026-12-13: logged only, the plan keeps
+    the setting) follows the game speed, faster and slower, with no dead
+    zone (15-20 % changes), and capture jitter on a steady bar does not move
+    it; the clock's own period never moves."""
 
     def run_clock(self, segments, until, cadence=0.2, seed=1, jitter=0.01):
         import random
@@ -214,8 +318,9 @@ class GameSpeedTest(unittest.TestCase):
         while t < until:
             t += cadence * rnd.uniform(0.8, 1.2)
             clk.observe(t + rnd.uniform(-jitter, jitter), game_fill(t, segments))
-            if t > 6.0 and len(segments) == 1:
-                worst = max(worst, abs(clk.period / segments[0][2] - 1))
+            if t > 6.0 and len(segments) == 1 and clk.fit_period is not None:
+                worst = max(worst, abs(clk.fit_period / segments[0][2] - 1))
+        self.assertEqual(clk.period, hp.PERIOD_S)
         return clk, worst
 
     def test_steady_bar_with_capture_jitter(self):
@@ -238,12 +343,12 @@ class GameSpeedTest(unittest.TestCase):
         for period in (0.68, 0.70, 0.49, 0.47):
             for seed in range(3):
                 clk, _w = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, period)], 40.0, seed=seed, jitter=0.02)
-                self.assertAlmostEqual(clk.period, period, delta=0.01 * period, msg=(period, seed))
+                self.assertAlmostEqual(clk.fit_period, period, delta=0.01 * period, msg=(period, seed))
 
     def test_large_changes_are_tracked(self):
         for period, cadence in ((0.40, 0.2), (0.80, 0.25), (0.291, 0.12), (0.291, 0.15)):
             clk, _w = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, period)], 40.0, cadence)
-            self.assertAlmostEqual(clk.period, period, delta=0.01 * period, msg=(period, cadence))
+            self.assertAlmostEqual(clk.fit_period, period, delta=0.01 * period, msg=(period, cadence))
 
     def test_a_glitch_does_not_lock_a_wrong_period(self):
         """A frame stamped wrongly (as v2's recorder did) and a long gap:
@@ -255,7 +360,7 @@ class GameSpeedTest(unittest.TestCase):
         for k in range(60):
             t += 0.2
             clk.observe(t, game_fill(t, [(0.0, 0.0, 0.582)]))
-        self.assertAlmostEqual(clk.period, 0.582, delta=0.01)
+        self.assertAlmostEqual(clk.fit_period, 0.582, delta=0.01)
 
     def test_the_window_is_bounded(self):
         clk, _w = self.run_clock([(0.0, 0.0, 0.582)], 120.0, cadence=0.05)
@@ -263,32 +368,25 @@ class GameSpeedTest(unittest.TestCase):
 
 
 class ResyncTest(unittest.TestCase):
-    def test_latency_moves_into_the_seen_bracket(self):
+    """Owner 2026-12-13: a seen clear is logged, the latency stays the setting."""
+
+    def test_a_bracket_never_moves_the_latency(self):
+        for latency, lo, hi in ((0.3, 10.40, 10.55), (0.6, 10.10, 10.25), (0.2, 10.1, 10.5)):
+            clk = hp.PhaseClock(latency_s=latency)
+            for _ in range(9):
+                bracket = clk.observe_clear(10.0, lo, hi)
+            self.assertEqual(clk.latency, latency)
+            self.assertAlmostEqual(bracket[0], lo - 10.0, places=9)
+            self.assertAlmostEqual(bracket[1], hi - 10.0, places=9)
+            self.assertEqual(clk.clears, 9)
+
+    def test_a_lower_edge_before_the_tap_is_clamped(self):
         clk = hp.PhaseClock(latency_s=0.3)
-        clk.observe_clear(10.0, 10.40, 10.55)             # landed between +0.40 and +0.55
-        self.assertAlmostEqual(clk.latency, 0.3 + 0.5 * (0.405 - 0.3), places=6)   # toward just inside the edge
-        for _ in range(8):
-            clk.observe_clear(10.0, 10.40, 10.55)
-        self.assertGreater(clk.latency, 0.40)
-        self.assertLessEqual(clk.latency, 0.41)                # at the edge the observations allow
-        self.assertEqual(clk.clears, 9)
-
-    def test_latency_comes_down_too(self):
-        clk = hp.PhaseClock(latency_s=0.6)
-        clk.observe_clear(10.0, 10.10, 10.25)
-        self.assertAlmostEqual(clk.latency, 0.6 + 0.5 * (0.245 - 0.6), places=6)
-
-    def test_inside_the_bracket_no_move(self):
-        """Live trial 2026-12-12: a pull to the bracket's middle settled at
-        280 ms against 226 ms measured (wide, lopsided brackets)."""
-        clk = hp.PhaseClock(latency_s=0.2)
-        clk.observe_clear(10.0, 10.1, 10.5)
-        self.assertEqual(clk.latency, 0.2)
-        self.assertEqual(clk.clears, 1)
+        self.assertEqual(clk.observe_clear(10.0, 9.9, 10.2)[0], 0.0)
 
     def test_a_reversed_bracket_changes_nothing(self):
         clk = hp.PhaseClock(latency_s=0.3)
-        clk.observe_clear(10.0, 10.5, 10.4)
+        self.assertIsNone(clk.observe_clear(10.0, 10.5, 10.4))
         self.assertEqual((clk.latency, clk.clears), (0.3, 0))
 
     def test_refill(self):

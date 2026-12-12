@@ -23,22 +23,23 @@ tools/phase_calibrate.py re-measures them):
   - The auto bomb lands on the reset frame: all 86 v1 clears (the set goes
     dark) and the v2 Transmuter hits (the marked rocks shake) fall on the
     frame where the bar drops to empty, within one frame (17-23 ms).
-  - Period 0.582 s (v1 0.5813 mean, sd 0.018 tick to tick; v2 0.579);
-    over 45 s a fixed period drifts up to 0.07 s, so the phase is re-read
-    from the bar on every frame rather than run from a clock. PERIOD_S is
-    only the starting value: the game speed can change (speed items), so
-    PhaseClock fits the period over a sliding window of frames. Assumed (not measured at another speed): the bar's
-    shape scales with the period, so RAMP0 / RAMP / REFILL are kept in
-    periods.
+  - Period 0.582 s in the clips (v1 0.5813 mean, sd 0.018 tick to tick; v2
+    0.579), 0.600 s in the live trials; over 45 s a fixed period drifts up
+    to 0.07 s, so the phase is re-read from the bar on every frame rather
+    than run from a clock. The period itself is the setting
+    TRANSMUTE_HOLD_PHASE_PERIOD_MS (owner 2026-12-13, default 600); the
+    period the frames imply is only logged. Assumed (not measured at
+    another speed): the bar's shape scales with the period, so RAMP0 /
+    RAMP / REFILL are kept in periods.
   - The field refills REFILL periods (0.450 s, sd 0.020) after a clear,
     0.133 s before the next auto landing.
 
 Timing model: the auto landings are T_k = anchor + k x period. A hand press
 issued at t lands at t + latency (latency: from the tap call to the landing,
-on the same clock as the frame timestamps, so a constant screenshot age
-cancels out once the latency is calibrated from seen clears). The target is
-the landing T_k + offset for the first T_k whose rock set is there, i.e.
-after the refill of the last hand clear.
+on the same clock as the frame timestamps, so a constant screenshot age is
+folded in; the setting TRANSMUTE_HOLD_PHASE_LATENCY_MS, not corrected live).
+The target is the landing T_k + offset for the first T_k whose rock set is
+there, i.e. after the refill of the last hand clear.
 """
 from collections import deque
 
@@ -112,69 +113,75 @@ def field_state(img):
 
 
 class PhaseClock:
-    """The auto-fire cycle as last read from the bar, the period and the
-    hand latency, with the resync from seen clears.
+    """The auto-fire cycle as read from the bar, with a fixed period and a
+    fixed hand latency (owner 2026-12-13: both come from settings,
+    TRANSMUTE_HOLD_PHASE_PERIOD_MS and TRANSMUTE_HOLD_PHASE_LATENCY_MS; the
+    caller sets `period` and `latency`, nothing here moves them).
 
     observe(ts, fill): a frame captured at ts (the worker's capture clock)
     with this bar fill. plan(now, offset_s, set_ready): when to tap.
     observe_clear(tap_ts, lo_ts, hi_ts): a press at tap_ts was seen landing
-    between two frames (not cleared at lo_ts, cleared at hi_ts): the latency
-    moves into that bracket."""
+    between two frames; returns the bracket for the trace (logged only).
 
-    # The period (CodeRabbit F2 and review PR #12, game speed): a least-squares
-    # fit over a sliding window. Every frame gets a continuous cycle count c
-    # (cycle index + phase); the period is the slope of capture time over c
-    # across the last WINDOW_S seconds. The cycle index between two frames:
-    # under GAP_MAX periods apart by the fill alone (rose: same cycle,
-    # dropped: the next), so no wrong estimate can lock itself in; up to
-    # GAP_ROUND_MAX periods (the phase worker captures about once per tick)
-    # by rounding the gap against the estimate, where a count more than
-    # UNWRAP_TOL off a whole number restarts the window; longer gaps restart
-    # it. Full-bar frames (+-0.045 cycles) carry the count but stay out of
-    # the fit; a fit whose residual exceeds RESID_MAX (a glitch in the
-    # window) is not used. The long baseline averages capture jitter and has
-    # no threshold, so any speed change is followed once it fills the window
-    # (~6 s). Simulated (tests and docs/INVERTED_HOLD.md 12): steady bar with
-    # +-60 ms capture jitter within 1.8 %; changes to 0.68 / 0.70 / 0.40 /
-    # 0.80 / 0.291 s within 0.4 %. Limit: a period shorter than the capture
-    # interval aliases (as for any sampler).
+    Cycle counting: every frame gets a continuous cycle count c (cycle index
+    + phase). The cycle index between two frames: under GAP_MAX periods
+    apart by the fill alone (rose: same cycle, dropped: the next); up to
+    GAP_ROUND_MAX periods (the phase worker gets about one frame per tick)
+    by rounding the gap against the period, where a count more than
+    UNWRAP_TOL off a whole number restarts the window; longer gaps restart
+    it. Full-bar frames (+-0.045 cycles) carry the count but stay out of the
+    anchor and the fit.
+
+    The anchor (owner 2026-12-13): with the period fixed, every ramp frame
+    gives the time of the landing at count 0 as ts_i - c_i x period; the
+    anchor is the median of that over the last ANCHOR_N ramp frames within
+    ANCHOR_S, so the capture jitter (sd ~26 ms live) averages out. With one
+    usable frame (back on the mine, a restarted window) it is that frame's,
+    as before. The window is short on purpose: the game's own tick jitter
+    (sd 18 ms per tick) walks the true phase, so old frames would pull the
+    anchor behind it.
+
+    The period the frames imply (the least-squares slope of capture time
+    over c across WINDOW_S) is computed for the trace only (`fit_period`,
+    `fit_rms`); it no longer drives the plan."""
+
     WINDOW_S = 6.0
     WINDOW_MAX = 64            # frames kept at most (bounded memory)
-    GAP_MAX = 0.5              # periods between two frames counted by the fill alone (rose / dropped; valid
-                               # while the game is less than 2x faster than the estimate). A frame about one
-                               # true period on shows nearly the same fill, which reads as "rose" (live trial
-                               # sim 2026-12-12), so longer gaps are counted by rounding instead
-    GAP_ROUND_MAX = 2.5        # ... up to this, counted by rounding against the estimate
-    UNWRAP_TOL = 0.4           # cycles: a rounding further off restarts the window (one frame per tick: speed changes up to ~+-30 % count right)
-    MIN_FRAMES = 6             # ramp frames needed for a fit (one per tick: ~10 in the window)
+    GAP_MAX = 0.5              # periods between two frames counted by the fill alone (rose / dropped). A frame
+                               # about one true period on shows nearly the same fill, which reads as "rose" (live
+                               # trial sim 2026-12-12), so longer gaps are counted by rounding instead
+    GAP_ROUND_MAX = 2.5        # ... up to this, counted by rounding against the period
+    UNWRAP_TOL = 0.4           # cycles: a rounding further off restarts the window
+    MIN_FRAMES = 6             # ramp frames needed for the logged period fit
     MIN_CYCLES = 3.0           # ... spanning at least this many cycles
-    RESID_MAX = 0.05           # s, rms residual above which a fit is not used
-    PERIOD_RANGE = (0.25, 4.0)  # x PERIOD_S: a fit outside is not used
-    LATENCY_GAIN = 0.5         # share of the distance into the bracket per seen clear
-    EDGE_S = 0.005             # ... toward this far inside the violated edge
-    LATENCY_BOUNDS = (0.0, 2.0)
+    ANCHOR_N = 5               # ramp frames in the anchor's median at most
+    ANCHOR_S = 2.5             # ... no older than this before the newest frame
 
     def __init__(self, period_s=PERIOD_S, latency_s=0.3):
         self.period = float(period_s)
         self.latency = float(latency_s)
         self.anchor = None         # time of an auto landing
-        self.anchor_full = False   # the anchor came from a full bar (+-0.03 s)
+        self.anchor_full = False   # the anchor came from a full bar alone (+-0.03 s)
+        self.anchor_n = 0          # frames in the anchor's median (1: single-frame sync)
+        self.anchor_spread = None  # sd of the anchor estimates in the median (s; trace)
         self.observed = 0
-        self.clears = 0            # seen clears used for the latency
-        self.track = deque(maxlen=self.WINDOW_MAX)   # (ts, cycle count, phase, in the fit)
-        self.fit_rms = None        # rms residual of the last fit (s)
+        self.clears = 0            # seen clears (bracket observations, logged)
+        self.track = deque(maxlen=self.WINDOW_MAX)   # (ts, cycle count, phase, ramp frame)
+        self.fit_period = None     # the period the frames in the window imply (s; trace only)
+        self.fit_rms = None        # rms residual of that fit (s)
 
-    def _fit_period(self, ts, ph, full):
+    def _count(self, ts, ph, full):
+        """Append this frame with its continuous cycle count (unwrap)."""
         c = ph
         if self.track:
-            t0, c0, p0, _used = self.track[-1]
+            t0, c0, p0, _ramp = self.track[-1]
             dt = ts - t0
             if 0.0 < dt <= self.GAP_MAX * self.period:
                 c = c0 + (0 if ph >= p0 else 1) + (ph - p0)
             elif 0.0 < dt <= self.GAP_ROUND_MAX * self.period:
                 # one frame per tick (the phase worker, live trial 2026-12-12):
-                # count the cycles against the estimate; an inconsistent
-                # count (a glitch, or the speed changed by more than the
+                # count the cycles against the period; an inconsistent count
+                # (a glitch, or the game speed off the setting by more than the
                 # count can absorb) restarts the window instead
                 k = dt / self.period - (ph - p0)
                 if abs(k - round(k)) <= self.UNWRAP_TOL:
@@ -186,29 +193,67 @@ class PhaseClock:
         self.track.append((ts, c, ph, not full))
         while ts - self.track[0][0] > self.WINDOW_S:
             self.track.popleft()
+
+    def _fit_period(self):
+        """The logged period: least-squares slope of time over count (None
+        while the window holds too few ramp frames)."""
         used = [x for x in self.track if x[3]]
-        if len(used) < self.MIN_FRAMES:
-            return
         cs = np.array([x[1] for x in used])
-        tt = np.array([x[0] for x in used])
-        if cs.max() - cs.min() < self.MIN_CYCLES:
+        if len(used) < self.MIN_FRAMES or cs.max() - cs.min() < self.MIN_CYCLES:
+            self.fit_period = self.fit_rms = None
             return
+        tt = np.array([x[0] for x in used])
         slope, icpt = np.polyfit(cs, tt, 1)
+        self.fit_period = float(slope)
         self.fit_rms = float(np.sqrt(np.mean((tt - (slope * cs + icpt)) ** 2)))
-        lo, hi = self.PERIOD_RANGE
-        if self.fit_rms <= self.RESID_MAX and lo * PERIOD_S <= slope <= hi * PERIOD_S:
-            self.period = float(slope)
+
+    def _fit_anchor(self, ts, ph, full):
+        """The anchor from the recent ramp frames (median of ts_i - c_i x
+        period), or from this frame alone when it is the only usable one."""
+        newest = self.track[-1][0]
+        recent = [x for x in self.track if x[3] and newest - x[0] <= self.ANCHOR_S][-self.ANCHOR_N:]
+        if len(recent) >= 2:
+            est = np.array([t - c * self.period for t, c, _p, _r in recent])
+            self.anchor = float(np.median(est))
+            self.anchor_full = False
+            self.anchor_n = len(recent)
+            self.anchor_spread = float(est.std())
+            return
+        if len(recent) == 1 and full:
+            # a full bar now, one ramp frame before it: the ramp frame places
+            # the cycle better than the full bar's +-0.03 s
+            t, c, _p, _r = recent[0]
+            self.anchor = t - c * self.period
+            self.anchor_full = False
+        else:
+            self.anchor = ts - ph * self.period
+            self.anchor_full = full
+        self.anchor_n = 1
+        self.anchor_spread = None
+
+    def set_period(self, period_s):
+        """Use this period from now on (the live setting). The window's
+        cycle counts stay valid (they are counts, not times); the anchor is
+        refitted at once, or the landings would stretch from a stale anchor
+        until the next frame."""
+        period_s = float(period_s)
+        if period_s == self.period:
+            return
+        self.period = period_s
+        if self.track:
+            ts, c, ph, ramp = self.track[-1]
+            self._fit_anchor(ts, ph, not ramp)
 
     def observe(self, ts, fill):
-        """Re-anchor on this frame's landing estimate; the sliding-window fit
-        keeps the period (and so the game speed) current."""
+        """Count this frame into the window and re-anchor from the recent
+        frames; the logged period fit is refreshed alongside."""
         ph = phase_of(fill)
         if ph is None:
             return False
         full = fill >= 1.0
-        self._fit_period(ts, ph, full)
-        self.anchor = ts - ph * self.period
-        self.anchor_full = full
+        self._count(ts, ph, full)
+        self._fit_period()
+        self._fit_anchor(ts, ph, full)
         self.observed += 1
         return True
 
@@ -241,22 +286,12 @@ class PhaseClock:
     def observe_clear(self, tap_ts, lo_ts, hi_ts):
         """A press made at tap_ts cleared the set after lo_ts (a frame not
         cleared, or the tap itself) and by hi_ts (the first cleared frame).
-        Moves the latency into [lo - tap, hi - tap]; returns the new value."""
+        Owner 2026-12-13: logged only, the latency stays the setting (the
+        live correction it had drifted with lopsided brackets; it comes back
+        only if the logged brackets show drift). Returns the bracket
+        (lo, hi) in seconds after the tap, None when it is reversed."""
         lo, hi = max(0.0, lo_ts - tap_ts), hi_ts - tap_ts
         if hi < lo:
-            return self.latency
-        # toward just inside the violated edge: aiming further in (it was a
-        # quarter of the bracket) overshot the truth when it sat near that
-        # edge, and nothing pulled it back (clock-driven simulation
-        # 2026-12-13: 275 ms against 257)
-        if self.latency < lo:
-            self.latency += self.LATENCY_GAIN * (min(lo + self.EDGE_S, hi) - self.latency)
-        elif self.latency > hi:
-            self.latency += self.LATENCY_GAIN * (max(hi - self.EDGE_S, lo) - self.latency)
-        # inside the bracket: no move. (The pull to the middle it had was
-        # biased: the brackets are wide - a capture each side - and lopsided,
-        # and in the live trial 2026-12-12 it settled at 280 ms against
-        # 226 ms measured in the video.)
-        self.latency = min(max(self.latency, self.LATENCY_BOUNDS[0]), self.LATENCY_BOUNDS[1])
+            return None
         self.clears += 1
-        return self.latency
+        return lo, hi
