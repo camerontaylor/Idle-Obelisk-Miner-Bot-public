@@ -22,7 +22,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   breakpoint, ending at 20/0/14/0/0 (+39% rare in the engine).
 - Verified: engine stats match the game (crit damage 2.95 vs 2.96). Full
   rare and epic searches ran; finalists at 20,000 runs. Not verified in
-  game: the gains and the Axolotl rank.
+  game: the gains.
+- Follow-up: owner confirmed the third ability (row 8 = 3) and Axolotl rank
+  2. New `--card CARD=LEVEL` option in the tool; section "Gilding the Three
+  Archaeology Cards": all three gilds +34% rare (+57% with Flat Damage +2 at
+  10), Dirt first (one-shot at 80 damage, Str 21). Gild gem cost not read.
 
 ### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
 
