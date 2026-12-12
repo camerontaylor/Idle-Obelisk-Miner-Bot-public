@@ -24,6 +24,9 @@ with it on. See "interim suit pairs (live)" below.
 
 Callers hold the action lock (this navigates).
 """
+import os
+import time
+
 import numpy as np
 import time
 
@@ -391,7 +394,17 @@ def protocol_due_at():
 def _fresh_grid(screen):
     img = screen()
     grid = read_grid(img)
-    return grid, grid_problem(grid)
+    problem = grid_problem(grid)
+    waited = 0.0
+    while problem and sleep is not None and waited < settle_s:
+        sleep(0.3)
+        waited += 0.3
+        img = screen()
+        grid = read_grid(img)
+        problem = grid_problem(grid)
+    if problem:
+        _save_fail(img, problem)
+    return grid, problem
 
 
 def _toggle(screen, tap, sleep, log, name, want_on):
@@ -399,7 +412,7 @@ def _toggle(screen, tap, sleep, log, name, want_on):
     consistently with `name` in the other state before the tap; then up to
     1.2 s of frames for the change (a second tap only after that)."""
     for attempt in range(2):
-        grid, problem = _fresh_grid(screen)
+        grid, problem = _fresh_grid(screen, sleep)
         if problem:
             log(f"[SUITS] no tap on {name}: {problem}")
             return False
@@ -423,7 +436,7 @@ def _apply_pair(want, screen, tap, sleep, log):
     if img is None:
         note = "Suits tab not reached"
     else:
-        grid, problem = _fresh_grid(screen)
+        grid, problem = _fresh_grid(screen, sleep)
         if problem:
             note = problem
         else:
@@ -454,7 +467,7 @@ def _apply_pair(want, screen, tap, sleep, log):
                     note += f" ({dropped} put back)"
                 break
             if ok:
-                grid, problem = _fresh_grid(screen)
+                grid, problem = _fresh_grid(screen, sleep)
                 if problem or not set(targets) <= grid_equipped(grid):
                     ok, note = False, f"final check: {problem or sorted(grid_equipped(grid))}"
     page = ui_nav.back_to_mine(screen, tap, sleep, log)

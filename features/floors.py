@@ -976,6 +976,12 @@ def exp_floor_min():
     return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
 
 
+def exp_floor_blocked(floor):
+    """True below EXP_MIN_FLOOR on a known (exact or guessed) floor."""
+    mn = exp_floor_min()
+    return bool(mn) and floor is not None and int(floor) < mn
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -1405,9 +1411,10 @@ def star_park_bomb(want, parked, farming):
 def exp_floor_early_ok(parked, resource_bombs, resource_min, saving):
     """May the EXP_MIN_FLOOR block fall back to a resource bomb? Only where
     the resource rule itself would fire one (_resource_rest == "early"): not
-    while a target saves, not below resource_min, not while parked
-    (CodeRabbit on PR #13, 2026-12-12: the block ignored saving and the
-    charge threshold)."""
+    while a target saves, not below resource_min (CodeRabbit on PR #13,
+    2026-12-12: the block ignored saving and the charge threshold).
+    manage_autofire passes parked=None: on a star floor the deep pick fires
+    resource bombs, so parking must not turn the fallback "off"."""
     return _resource_rest(parked, resource_bombs, resource_min, saving) == "early"
 
 
@@ -1780,7 +1787,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # nothing undoes it (bomb_policy.exp_buff_fire: not a farming target, not
     # Grainbow hunting, not a destructive floor outside prestige runs unless Exp
     # is in excess). The prestige's forced bomb (`force`) still comes last.
-    if exp_buff_autofire() and exp_buff_active():
+    # Below EXP_MIN_FLOOR the buff leaves the choice alone (2026-12-12 23:36:
+    # the buff's Exp, blocked below, fell back to "off" on star floor 46).
+    if exp_buff_autofire() and not exp_floor_blocked(exact or guess) and exp_buff_active():
         ex, ex_range = excess()
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
                                         ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
@@ -1793,7 +1802,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     # can pick it; the prestige's forced bomb below stays exempt.
     want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
                                       vein=bool(vein),
-                                      early_ok=exp_floor_early_ok(parked, resource_bombs, resource_min, saving),
+                                      early_ok=exp_floor_early_ok(None, resource_bombs, resource_min, saving),
                                       resource=bp.resource_fallback(getattr(s, "DEEP_RESOURCE_BOMBS", "")))
     if reason:
         last_trace["exp_floor"] = reason

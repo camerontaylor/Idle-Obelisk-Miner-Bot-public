@@ -245,6 +245,30 @@ class InterimPairTest(unittest.TestCase):
         self.assertEqual(self.run_pair(game, "plenty", 80, blocked="paused"), "blocked (paused)")
         self.assertEqual(game.taps, [])
 
+    def test_grid_settles_after_a_mid_redraw_frame(self):
+        """Live 2026-12-13 00:38-00:40: a frame right after a tap read as
+        "Suits grid not read" / "slots full but not capped"; re-read briefly."""
+        game = _Grid({"chain", "midas"})
+        bad = [2]
+        def grid(img):
+            if bad[0]:
+                bad[0] -= 1
+                return None
+            return game.grid()
+        sleeps = []
+        with mock.patch.object(ds, "read_grid", side_effect=grid):
+            g, problem = ds._fresh_grid(lambda: "img", sleeps.append)
+        self.assertEqual(problem, "")
+        self.assertEqual(ds.grid_equipped(g), {"chain", "midas"})
+        self.assertEqual(len(sleeps), 2)
+        with mock.patch.object(ds, "read_grid", return_value=None):
+            sleeps.clear()
+            g, problem = ds._fresh_grid(lambda: "img", sleeps.append)
+        self.assertEqual(problem, "Suits grid not read")                   # gives up after SETTLE_S
+        self.assertEqual(len(sleeps), 5)
+        with mock.patch.object(ds, "read_grid", return_value=None):
+            self.assertEqual(ds._fresh_grid(lambda: "img")[1], "Suits grid not read")   # no sleep: one frame
+
     def test_off_does_nothing(self):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
             self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")

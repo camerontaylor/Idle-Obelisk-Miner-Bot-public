@@ -1,0 +1,40 @@
+{
+  "floors": {
+    "FLOOR_PRIORITY": "stars",
+    "STAR_PREFER_ZONE": "deepest",
+    "STAR_MAX_FLOOR": 66,
+    "STAR_CHASE_FROM_FLOOR": 60,
+    "DEEP_RESOURCE_BOMBS": "plenty",
+    "EXP_MIN_FLOOR": 1000,
+    "SUIT_SWITCH": "on",
+    "GRAINBOW_CHAIN_SUIT": "midas",
+    "GRAINBOW_CHAIN_SUIT_RESTORE": "on",
+    "DRONE_PAUSE_BELOW_FLOOR": 62,
+    "CHAIN_RUN_FLOOR": 55,
+    "CONTRACT_FLOOR_FOLLOW": false,
+    "CONTRACT_PLAN": "deep",
+    "DEEP_HOLD_FLOOR": 0,
+    "BUY_ALL_PASSES": 0,
+    "CRAFT_BUY_UPGRADES": true,
+    "SELL_SURPLUS": false,
+    "PRESTIGE_TRANSMUTER": true,
+    "PRESTIGE_TARGET_LEVEL": 160,
+    "PRESTIGE_MAX_LEVEL": 185,
+    "PETS_PRESTIGE_LEVEL": 163,
+    "HAPPYBOT_PRESTIGE_LEVEL": 137,
+    "EXP_GAIN_TARGET": 24
+  },
+  "arbiter": {
+    "ARBITER_AUTOFIRE": "on"
+  },
+  "workflows": {
+    "auto_prestige": false,
+    "prestige": false,
+    "floor_manager": true,
+    "contracts_delve": false,
+    "grainbow_fire": false,
+    "target_upgrade": true,
+    "contracts_buy": false,
+    "exp_gain_rush": false
+  }
+}
