@@ -48,10 +48,12 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   `features/drone_suits.py` is live's file. Nothing new reaches the bomb path,
   so the reverse shadow needs no further mirror; PR #7 now targets
   `saturn-autoplay`.
-- Verified at `d642bab`: full Python suite file by file (memory-capped)
+- Verified at the code head `d642bab` (docs follow-up `a9b4696`): full
+  Python suite file by file (memory-capped)
   68 files / 1617 tests OK, `node --test tests/*.cjs` 74 pass, named modules
   policy_autofire 95, legacy_autofire 19, arbiter_cutover 24, drone_suits 21;
-  CI green on 3.10/3.13/3.14. Replay on the read-only 2026-12-12 journal copy
+  CI green on 3.10/3.13/3.14 at `d642bab` and at `a9b4696`. Replay on the
+  read-only 2026-12-12 journal copy
   unchanged (954 agree actuated / 450 arbiter; no `legacy_bomb` records, the
   copy predates the shadow). PR #7's body now states what changes live, what
   stays the same and the rollback.
