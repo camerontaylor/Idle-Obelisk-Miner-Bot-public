@@ -150,7 +150,8 @@ def _known_floor():
 
 def status():
     """Short tag for logs and the resource panel log, e.g. "long:holding" or
-    "inverted:plenty@750:pressing" (mode, hand bomb, interval, phase)."""
+    "inverted:plenty@750:pressing" (mode, hand bomb, interval, phase);
+    "...:pressing:drones-running" where the drones run on purpose."""
     return _status
 
 
@@ -498,13 +499,16 @@ def step(host, io=None, log=None, now=None):
             host.setups += 1
         return 0.3
     if pressing:
-        why = _drone_gate(floor)
+        why, drones = _drone_gate(floor)
         if why:
             _note(host, why, log)
             _set_status(host, "waiting", tag)
             return IDLE_S
         _note(host, "", log)
-        return _press(host, io, ts, start, clock, tag)
+        # coordinator 2026-12-12: presses with the drones running on purpose
+        # (e.g. floor 65) are marked so their resource-panel rows separate
+        return _press(host, io, ts, start, clock, tag,
+                      "pressing:drones-running" if drones == "running" else "pressing")
     _note(host, "", log)
     # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
     if fm in ("pulse", "alternate"):
@@ -531,8 +535,8 @@ def step(host, io=None, log=None, now=None):
 
 
 def _drone_gate(floor):
-    """Why no press may go out for the drones ("" when it may), without a
-    capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
+    """(why, wanted): why no press may go out for the drones ("" when it
+    may) and floors.drones_wanted's answer, without a capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
     toggle last seen paused (a resume by the leave-mine hook means the
     re-pause is pending: the drones would clear the set, no press); "running"
     means drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go
@@ -540,18 +544,18 @@ def _drone_gate(floor):
     from features import floors
     wanted = floors.drones_wanted(floor, floor is not None, "transmuter")
     if wanted is None:
-        return "drone state unknown (floor not read)"
+        return "drone state unknown (floor not read)", wanted
     if wanted == "paused" and not floors.drones_paused():
-        return "drones not paused yet (re-pause pending)"
-    return ""
+        return "drones not paused yet (re-pause pending)", wanted
+    return "", wanted
 
 
-def _press(host, io, ts, start, clock, tag):
+def _press(host, io, ts, start, clock, tag, phase="pressing"):
     """One hand press of TRANSMUTE_HOLD_HAND_PRESS_MS on Fire, passive input
     checked against the frame captured at `ts` for this press. The cycle
     (TRANSMUTE_HOLD_HAND_EVERY_MS) runs from `start`, the beginning of the
     step, capture and checks included."""
-    _set_status(host, "pressing", tag)
+    _set_status(host, phase, tag)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
     if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
         host.skipped += 1

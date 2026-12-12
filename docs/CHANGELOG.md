@@ -35,6 +35,11 @@ section 11.
   clear.
 - Registry kind `text` (validated per key, plain text field in the settings
   form); all new keys are live.
+- Review (PR #11, coordinator): presses with drones running on purpose are
+  tagged `...:pressing:drones-running`; Grainbow hunting beats the inverted
+  pause, the inverted pause beats the deferred no-upgrades challenge, and the
+  prestige's forced bomb keeps the normal drone and Chain rules. 750 ms is a
+  default, not a measured optimum for bars (INVERTED_HOLD.md section 10).
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

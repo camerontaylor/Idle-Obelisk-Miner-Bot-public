@@ -408,7 +408,7 @@ SETTINGS = (
             choices=("auto", "plenty", "veinmorph")),
     Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "floors", 750, "int",
             hint='inverted: time between two hand presses (the clear pace), measured from the start of the '
-                 'step; 750 = one field cycle (measured 2026-12-12)',
+                 'step; 750 = one field cycle (2026-12-12), not yet shown best for bars: still being measured',
             unit="ms", min=300, max=60000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "floors", 100, "int",
             hint='inverted: length of one hand press on Fire (a normal UI tap fires one charge)',

@@ -173,6 +173,12 @@ class TableInvertedTest(unittest.TestCase):
     def test_hunting_guessed_floor_and_empty_stocks(self):
         b = make(floor=20, plenty=300, transmuter=400, cfg=INV)
         self.assertEqual(hand(b, rainbow())[1], None)                      # Grainbow hunting
+        for choice in ("plenty", "veinmorph", "auto"):                     # no inverted hand at all
+            b = make(floor=20, plenty=300, transmuter=400, veinmorph=900,
+                     cfg={**INV, "transmute_hold_hand_bomb": choice})
+            bomb, why = run(b, rainbow())
+            self.assertNotIn("transmute hold", why, choice)
+            self.assertIsNone(autofire.hand(facts.build(b, rainbow(), now=NOW), bomb), choice)
         # a guessed floor with two bands: the rule that picked keeps its bomb (guard 1)
         b = make(floor=30, exact=False, applied="plenty", plenty=300, transmuter=400, cfg=INV)
         self.assertEqual(hand(b), ("plenty", None))
@@ -328,8 +334,32 @@ class DronesAndChainTest(unittest.TestCase):
         with _FloorsEnv(hold="off") as floors:
             self.assertEqual(floors.chain_wanted(65, 65, False), "running")
             self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
-        with _FloorsEnv(bands="1:inverted", always=True) as floors:          # no-upgrades challenge
+        with _FloorsEnv(bands="1:inverted", always=True) as floors:
+            # coordinator 2026-12-12: the inverted pause beats the deferred
+            # no-upgrades challenge; Grainbow hunting still beats both
+            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
+            self.assertEqual(floors.chain_wanted(2, 2, True), "running")
+        with _FloorsEnv(bands="60:long", always=True) as floors:            # no inverted band
             self.assertEqual(floors.chain_wanted(2, 2, False), "running")
+
+    def test_grainbow_hunting_wins_over_the_inverted_drone_pause(self):
+        """Grainbow on: drones run (its own rule) even under the Transmuter
+        on an inverted floor."""
+        with _FloorsEnv() as floors, mock.patch.object(
+                floors.policy, "current", return_value=mock.Mock(activities=frozenset({"rainbow"}),
+                                                                 chain=mock.Mock(always_running=False))):
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+
+    def test_the_prestige_forced_bomb_keeps_the_normal_rules(self):
+        """Coordinator 2026-12-12: while the prestige's forced bomb decides,
+        the inverted band does not apply to drones or Chain, so something
+        always clears (the table names no hand then)."""
+        with _FloorsEnv(bands="1:inverted") as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter", forced="transmuter"), "running")
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+            self.assertEqual(floors.chain_wanted(65, 65, False, forced="transmuter"), "running")
+            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")
+            self.assertFalse(floors.inverted_hold_here(2, forced="transmuter"))
 
 
 class ArbiterChainTest(unittest.TestCase):
@@ -346,6 +376,38 @@ class ArbiterChainTest(unittest.TestCase):
                        cfg={"transmute_hold": "long", "chain_floor": 20}, wf={"auto_prestige": False}))
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
         self.assertEqual(d.chain, "running")
+
+
+class ArbiterPrecedenceTest(unittest.TestCase):
+    """The arbiter's shadow Chain row: the inverted pause beats the deferred
+    no-upgrades challenge; the prestige's forced bomb keeps the normal row."""
+
+    def beliefs(self, always=False):
+        from features.beliefs import Belief
+        from tests.test_arbiter import make as amake
+        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted", "chain_floor": 20}
+        b = amake(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv, wf={"auto_prestige": False})
+        record = dict(b["strategy"].value)
+        record["chain"] = {**(record.get("chain") or {}), "always_running": always}
+        b["strategy"] = Belief(record, "test", None)
+        return b
+
+    def test_the_challenge_loses(self):
+        from tests.test_arbiter import run as arun
+        d = arun(self.beliefs(always=True))
+        self.assertEqual(d.hand, {"bomb": "plenty", "style": "press"}, d.because)
+        self.assertEqual(d.chain, "paused", d.because)
+
+    def test_a_forced_prestige_bomb_keeps_the_normal_chain(self):
+        from features import arbiter
+        from features.beliefs import Belief
+        from tests.test_arbiter import NOW as ANOW
+        b = self.beliefs()
+        b["forced"] = Belief("transmuter", "workflow step (forced bomb)", ANOW, True)
+        d = arbiter.decide(b, arbiter.intents_from(b, ANOW), ANOW)
+        self.assertEqual(d.bomb, "transmuter", d.because)
+        self.assertIsNone(d.hand)
+        self.assertEqual(d.chain, "running", d.because)                  # deep (chain_floor 20)
 
 
 class RegistryTest(unittest.TestCase):

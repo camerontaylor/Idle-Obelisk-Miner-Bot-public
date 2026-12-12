@@ -720,6 +720,11 @@ class InvertedPressTest(unittest.TestCase):
         with _InvEnv(drones=("running", False)):               # running on purpose (floor >= 55)
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        # coordinator 2026-12-12: those presses are marked in the panel tag
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing:drones-running")
+        with _InvEnv(drones=("paused", True)):
+            _run()
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
 
     def test_a_hold_hand_on_an_inverted_band_waits(self):
         with _InvEnv(hand=HAND):

@@ -343,10 +343,15 @@ floor-change banner, Plenty selected, slow mode; the bot's pause on.
 - The look-based floor check (`detect_floor.judge`) misreads floor 2 during
   fast clears and while marked rocks wait; it is logged only, not a gate.
 
-Recommended interval: **750 ms**, one press per field cycle, matching the
-0.71 s Transmuter period. Faster gives no more clears; slower loses clears
-linearly. Whether each set gets its Transmuter mark before the press is the
-open question for the on-rock mark detector (read only, to be built).
+Interval: **750 ms is the current default, not a result.** It matches one
+press per field cycle and the 0.71 s Transmuter period, so it maximises
+clears, but it is not shown to be best for bars. The interval data is still
+being measured (coordinator 2026-12-12): fresh per-set data shows that
+presses under about 1 s clear most rock sets before the Transmuter has marked
+them, which loses those sets' bars. `TRANSMUTE_HOLD_HAND_EVERY_MS` stays at
+750 for now; the default may change once the coordinator sends the final
+value. Whether each set gets its Transmuter mark before the press is the open
+question for the on-rock mark detector (read only, to be built).
 
 ## 11. Build (feat/inverted-hold, 2026-12-12)
 
@@ -386,16 +391,22 @@ What the code does, with the places it lives:
   passive press of `HAND_PRESS_MS` on Fire, cycle `HAND_EVERY_MS` from the
   step start. Drone gate (`_drone_gate`): wanted "paused" needs the toggle
   seen paused; wanted "running" (floor >= `DRONE_PAUSE_BELOW_FLOOR`, or the
-  setting 0) presses as on floor 65 (section 6); no read floor: no press.
+  setting 0) presses as on floor 65 (section 6, kept non-strict by the
+  coordinator) and the status tag says so: `inverted:plenty@750:pressing`,
+  `inverted:plenty@750:pressing:drones-running`; no read floor: no press.
   The worker's variant is the floor's band mode; a hand whose style does not
-  fit the band waits. Status tag `inverted:plenty@750:pressing`.
+  fit the band waits.
 - **Drones and Chain**: `floors.inverted_hold_here(floor)` (band inverted,
   Transmuter and a pressable hand bomb stocked) skips the Transmuter rule in
   `drones_wanted` and pauses the Chain bomb in `floors.chain_wanted` (the
   legacy Chain row actuated by `manage_autofire`; the phase 4c Chain table is
   not on this branch). The arbiter's shadow Chain row pauses it while the
-  decision carries a pressed hand. The no-upgrades challenge still keeps the
-  Chain running everywhere, and Grainbow hunting keeps it running.
+  decision carries a pressed hand. Precedence (coordinator 2026-12-12):
+  Grainbow hunting wins (no inverted hand while hunting, drones and Chain
+  run); the inverted pause beats the no-upgrades challenge's "Chain always
+  running" (that preset is deferred); while the prestige's forced bomb
+  decides, the inverted band does not apply to drones or Chain (normal
+  rules), so something always clears.
 - **Replay**: `tools/strategy_replay.py` skips records whose bands name a
   trial mode; the journal settings carry `TRANSMUTE_HOLD_BANDS`.
 

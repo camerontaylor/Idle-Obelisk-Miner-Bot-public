@@ -271,10 +271,12 @@ def decide(beliefs, intents, now):
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
-        if d.hand and d.hand.get("style") == "press" and hunt is False and not kept \
-                and d.chain != "paused":
+        if d.hand and d.hand.get("style") == "press" and hunt is False and d.chain != "paused":
             # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
             # bomb is the only clear; the Chain bomb would clear on its own.
+            # Grainbow hunting wins (no hand while hunting); this beats the
+            # deferred no-upgrades challenge (coordinator 2026-12-12); the
+            # prestige's forced bomb names no hand, so the normal rule stays.
             d.chain = "paused"
             why.append("Chain paused (inverted transmute hold: the hand bomb clears)")
     except Exception as exc:

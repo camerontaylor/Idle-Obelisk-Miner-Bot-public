@@ -1003,20 +1003,21 @@ def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
-def drones_wanted(floor, exact, applied=None):
+def drones_wanted(floor, exact, applied=None, forced=None):
     """The right drone toggle's wanted look (owner 2026-12-12, settings
     DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
     Grainbow is off (drones interfere with the auto bomber, and bombs clear
     those floors alone), "running" from it or with Grainbow on; None (leave
     it) on a guessed floor. With the setting 0 the toggle keeps its old
-    rule: always running."""
+    rule: always running. `forced`: the prestige workflow's forced bomb on
+    this check; the inverted hold's exception does not apply then."""
     try:
         below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
     except (TypeError, ValueError):
         below = 0
     if below <= 0 or "rainbow" in policy.current().activities:
         return "running"
-    if applied == "transmuter" and not inverted_hold_here(floor if exact else None):
+    if applied == "transmuter" and not inverted_hold_here(floor if exact else None, forced):
         # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
         # on auto-fire and no hand-fired clear, paused drones would clear nothing.
         # Not on an inverted-hold floor: there the hand-pressed Plenty clears and
@@ -1135,21 +1136,25 @@ def chain_floor():
     return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
 
 
-def chain_wanted(floor, exact, hunting):
+def chain_wanted(floor, exact, hunting, forced=None):
     """The Chain bomb toggle's wanted state: "running" | "paused" | None
     (leave it). Running deep (from CHAIN_RUN_FLOOR) or while Grainbow hunts
-    (owner: the pause stops it too), paused otherwise on a read floor; on an
-    inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
-    2026-12-12: the Chain bomb clears rock sets on its own, so the hand-pressed
-    bomb, Plenty or the Veinmorpher, would no longer be the only clear); the
+    (owner: the pause stops it too), paused otherwise on a read floor; the
     no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
+    On an inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
+    2026-12-12: the Chain bomb clears rock sets on its own, so the
+    hand-pressed bomb, Plenty or the Veinmorpher, would no longer be the only
+    clear). Precedence (coordinator 2026-12-12): Grainbow hunting beats the
+    inverted pause, the inverted pause beats the challenge (its preset is
+    deferred), and while the prestige's forced bomb decides (`forced`) the
+    inverted pause does not apply, so something always clears.
     `floor` is the read floor or None, `exact` the detector's floor."""
     deep = (floor >= chain_floor() if floor is not None else None) if exact else None
     chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-    if hunting is False and exact and floor is not None and inverted_hold_here(floor):
-        chain = "paused"
     if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
         chain = "running"
+    if hunting is False and exact and floor is not None and inverted_hold_here(floor, forced):
+        chain = "paused"
     return chain
 
 
@@ -1235,13 +1240,16 @@ def transmute_hold_here(exact):
     return transmute_hold_mode(exact) != "off"
 
 
-def inverted_hold_here(exact):
+def inverted_hold_here(exact, forced=None):
     """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
     band is `inverted`, the Transmuter has charges and so does a bomb
     TRANSMUTE_HOLD_HAND_BOMB may press (Plenty, the Veinmorpher, either for
     auto; as last read). The hand-pressed bomb is then meant to be the only
-    clear, whichever it is, so drones and the Chain bomb stay paused."""
-    if exact is None or transmute_hold_mode(exact) != "inverted":
+    clear, whichever it is, so drones and the Chain bomb stay paused. Not
+    while the prestige's forced bomb decides (`forced`, this check's input):
+    the table names no hand then, so the normal drone and Chain rules keep
+    something clearing."""
+    if forced or exact is None or transmute_hold_mode(exact) != "inverted":
         return False
     if not _last_early.get("transmuter"):
         return False
@@ -1498,8 +1506,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if panel:
         from features import drone_pause
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        chain = chain_wanted(floor, exact, hunting)
-        drones = drones_wanted(floor, exact, _applied)
+        chain = chain_wanted(floor, exact, hunting, forced=force)
+        drones = drones_wanted(floor, exact, _applied, forced=force)
         last_trace.update(chain=chain, hunting=hunting, drones=drones)
         want = {"chain": chain}
         if drones != "running":    # "running" is the right toggle's default look
