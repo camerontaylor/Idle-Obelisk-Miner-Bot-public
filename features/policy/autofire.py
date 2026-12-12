@@ -283,33 +283,34 @@ def _lower_rows(f):
 
 
 FORCE_BESIDE = ("delve",)   # claims that may coexist with the forced hold
+HOLD_MODES = ("long", "pulse", "alternate")
 
 
 def _forced_hold(f):
     """The forced hold (TRANSMUTE_HOLD_FORCE hold_floor) applies: the miner is
-    parked for good on a hold floor and nothing but the contract claim stands
-    above it. A vein spend (owner decision c), a target farm, a star floor, a
-    rainbow hunt or a prestige wins over the force, as they do over the hold."""
+    parked for good on a hold floor in a run that does not prestige, and
+    nothing but the contract claim stands above it. The force is the FORCE
+    trial's switch, so it only widens the pick on the hold floor; it neither
+    enables the hold with the setting off nor suspends it elsewhere (legacy
+    `_transmute_force_here` and `transmute_hold_pick(on=..., force=...)`, which
+    excluded prestige runs). Requiring the top claim to be `hold` made the
+    force inert as soon as a contract hold outranked it (design #7 above #8),
+    which is the live configuration; see FORCE_BESIDE."""
+    if str(f.cfg.get("transmute_hold_force", "off")).lower() != "hold_floor":
+        return False
+    if f.prestige:
+        return False
     return "hold" in f.claims and set(f.claims) <= set(FORCE_BESIDE) | {"hold"}
 
 
 def _hold_applies(f):
     """The adopted hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD):
-    a hold variant is on (or the workflow forces it on the hold floor), the
-    miner is not hunting, both stocks have charges, and on a guessed floor
-    Plenty is what fires. The pick conditions are the caller's."""
-    mode = str(f.cfg.get("transmute_hold", "off")).lower()
-    force = str(f.cfg.get("transmute_hold_force", "off")).lower() == "hold_floor"
-    if mode not in ("long", "pulse", "alternate") and not force:
+    a hold variant is on, the miner is not hunting, both stocks have charges,
+    and on a guessed floor Plenty is what fires. The pick conditions are the
+    caller's; the force switch only widens them (`_forced_hold`)."""
+    if str(f.cfg.get("transmute_hold", "off")).lower() not in HOLD_MODES:
         return False
     if f.hunting is not False:
-        return False
-    if force and not _forced_hold(f):
-        # The legacy transmute_force_here rule (deleted in 3c) forced the hold
-        # wherever the run is parked for good on a hold floor, whatever else
-        # claims the miner. Requiring the top claim to be `hold` made the force
-        # inert as soon as a contract hold outranked it (design #7 above #8),
-        # which is the live configuration; see `_forced_hold`.
         return False
     plenty, transmuter = f.count("plenty"), f.count("transmuter")
     if not plenty or not transmuter:
@@ -332,7 +333,7 @@ def _transmute_hold(f, pick, reason):
     have charges, Plenty goes on auto-fire and the Transmuter is held. The
     slow firing itself is features/transmute_hold.py's worker, not the
     table (`hand` names that input)."""
-    force = str(f.cfg.get("transmute_hold_force", "off")).lower() == "hold_floor"
+    force = _forced_hold(f)
     if not _hold_applies(f):
         return pick, reason
     if not force and pick not in ("early", "plenty", "transmuter"):

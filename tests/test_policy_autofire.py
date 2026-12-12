@@ -368,10 +368,15 @@ class TransmuteHoldTest(unittest.TestCase):
         self.assertIn("transmute hold", why)
         self.assertEqual(autofire.hand(f, bomb), {"bomb": "transmuter", "style": "hold"})
 
-    def test_force_hold_floor_only_in_a_hold(self):
+    def test_the_force_switch_changes_nothing_off_the_hold_floor(self):
+        """Review follow-up 2 (F6): the force is a pick override on the hold
+        floor. Off it the hold keeps its own conditions (legacy `on` never
+        looked at the force), so a resource pick still becomes Plenty."""
         b = make(floor=30, plenty=300, transmuter=400,
                  cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor"})
-        self.assertNotEqual(run(b)[0], "plenty")
+        self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
+        # on the hold floor, forced: any pick that is not a resource bomb
+        # becomes Plenty too
         b = make(floor=75, plenty=300, transmuter=400,
                  cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
                       "deep_hold_floor": 75})
@@ -379,6 +384,37 @@ class TransmuteHoldTest(unittest.TestCase):
         b["parked_floor"] = belief(75)
         b["parked_final"] = belief(True)
         self.assertEqual(run(b)[0], "plenty")
+
+    def test_the_force_switch_does_not_enable_the_hold(self):
+        """Review follow-up 2 (F5): TRANSMUTE_HOLD off means no hold, force or
+        not (legacy `on=transmute_hold_here(...)` gated every hold path)."""
+        b = make(floor=75, plenty=300, transmuter=400,
+                 cfg={"transmute_hold": "off", "transmute_hold_force": "hold_floor",
+                      "deep_hold_floor": 75})
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(75)
+        b["parked_final"] = belief(True)
+        bomb, why = run(b)
+        self.assertNotIn("transmute hold", why)
+        self.assertIsNone(autofire.hand(facts.build(b, deep(), now=NOW), bomb))
+
+    def test_the_forced_hold_never_on_a_prestige_run(self):
+        """Review follow-up 2 (F4): legacy `_transmute_force_here` excluded
+        prestige runs, and a run that prestiges is not parked for good."""
+        b = make(floor=75, plenty=2700, transmuter=2700,
+                 cfg={"transmute_hold": "long", "transmute_hold_force": "hold_floor",
+                      "deep_hold_floor": 75})
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(75)
+        b["parked_final"] = belief(True)
+        f_deep = facts.build(b, deep(), now=NOW)
+        f_pres = facts.build(b, prestige(), now=NOW)
+        self.assertTrue(autofire._forced_hold(f_deep))
+        self.assertFalse(autofire._forced_hold(f_pres))
+        self.assertNotIn("transmute hold", run(b, prestige())[1])
+        # the normal hold keeps its own conditions there: the force was the
+        # only prestige-excluded part
+        self.assertEqual(autofire._hold_applies(f_pres), autofire._hold_applies(f_deep))
 
 
 class BuffTest(unittest.TestCase):

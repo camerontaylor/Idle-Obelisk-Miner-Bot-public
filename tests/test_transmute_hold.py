@@ -488,9 +488,13 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         pre-empts a hold and gets a floor to spend on. The legacy force put
         Plenty over any pick on the hold floor; since 3c the table's
         vein_spend claim wins there (the 3b journal's group C)."""
+        from features import floors
         _result, _taps, trace = self._run()      # the frame shows Veinmorpher 2716
-        self.assertEqual(trace.get("autofire"), "veinmorph")
+        self.assertEqual(floors.last_decision[0].bomb, "veinmorph")
         self.assertIn("vein spend", trace.get("decision_because", ""))
+        # The trace records the slot the check ended with, not the request
+        # (review follow-up 2, F1): this frame keeps showing Plenty on auto.
+        self.assertEqual(trace.get("autofire"), "plenty")
 
     def test_forces_plenty_on_the_hold_floor(self):
         _result, taps, trace = self._run(vein=0)      # no excess: the hold banks
@@ -500,8 +504,8 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
 
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
-        _result, taps, trace = self._run(force="transmuter")
-        self.assertEqual(trace.get("autofire"), "transmuter")
+        _result, taps, _trace = self._run(force="transmuter")
+        self.assertEqual(floors.last_decision[0].bomb, "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
 
 

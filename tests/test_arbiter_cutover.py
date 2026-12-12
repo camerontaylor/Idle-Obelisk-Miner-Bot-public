@@ -42,9 +42,14 @@ class _Check:
 
     def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
               last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,
-              resource_min=None, logs=None, held=False, delve=False):
-        """(taps, result, logs, journal record or None) for one check."""
-        floors.reset_after_prestige()
+              resource_min=None, logs=None, held=False, delve=False, then=None, reset=True):
+        """(taps, result, logs, journal record or None) for one check.
+        `then`: the frame every capture after the first one returns, so a
+        switch can be confirmed (the default repeats `img`: never confirmed).
+        `reset`: keep the previous check's state (dedupe, remember) as a real
+        sequence of checks would."""
+        if reset:
+            floors.reset_after_prestige()
         floors._world1_done = True          # no floor panel read
         floors._applied = applied
         floors._last_exp_count = last_exp
@@ -81,7 +86,12 @@ class _Check:
                 p(mock.patch.object(state, name, value, create=True))
             from features.policy import strategy as policy
             policy._invalidate_store()      # the activities come from state.workflows
-            result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda _s: None,
+            frames = [img] if then is None else [img, then]
+
+            def screen():
+                return frames.pop(0) if len(frames) > 1 else frames[0]
+
+            result = floors.manage_autofire(screen, lambda x, y: taps.append((x, y)), lambda _s: None,
                                             logs.append, resource_min=resource_min)
             rec = arbiter.shadow_check(None, {"resource_min": resource_min}, result, logs.append)
         return taps, result, logs, rec
@@ -107,10 +117,14 @@ class CutoverTest(_Check, unittest.TestCase):
         taps, result, logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                                              counts={"exp": 1200, "plenty": 600, "transmuter": 200},
                                              last_early={"plenty": 600, "transmuter": 200})
-        self.assertEqual(floors.last_trace.get("autofire"), "exp")
-        self.assertEqual(floors.last_decision[0].bomb, "exp")
-        self.assertIn(floors.AF_BOMBS["exp"], taps)   # the fake screen never confirms the Auto button
-        self.assertIn(result, ("switched to exp", "Auto button not found"))
+        self.assertEqual(floors.last_decision[0].bomb, "exp")          # the request
+        self.assertIn(floors.AF_BOMBS["exp"], taps)
+        # The frame keeps showing Plenty (auto-fire on): the switch cannot be
+        # confirmed, so the trace records the slot, not the request
+        # (review follow-up 2, F1) and the arbiter reports the difference.
+        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
     def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
@@ -118,7 +132,8 @@ class CutoverTest(_Check, unittest.TestCase):
         the legacy chain would have done (the reverse shadow)."""
         _taps, _result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                                                 counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                                             last_early={"plenty": 600, "transmuter": 200})
+                                                last_early={"plenty": 600, "transmuter": 200},
+                                                then=frame("autofire_on_exp_spark"))
         self.assertEqual(rec["mode"], "cutover")
         self.assertEqual(rec["decision"]["bomb"], "exp")
         self.assertEqual(rec["decision"]["activity"], "climb")
@@ -140,8 +155,9 @@ class CutoverTest(_Check, unittest.TestCase):
                                    "(value order: exp excess -> exp)")
         self.check(frame("autofire_on_plenty"), exact=40, applied="exp",
                    counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                   last_early={"plenty": 600, "transmuter": 200})
+                   last_early={"plenty": 600, "transmuter": 200}, logs=logs, reset=False)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
+        self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
 
     def test_a_table_error_keeps_the_slot(self):
         """A raised table keeps the applied bomb and logs one line."""
@@ -170,6 +186,16 @@ class CutoverTest(_Check, unittest.TestCase):
                                                 lambda *a: None), "no screenshot")
         self.assertIsNone(floors.last_decision)
         self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def test_the_resource_counts_refresh_without_a_resource_min(self):
+        """Review follow-up 2 (F2): "early" compares the two stocks, and the
+        table picks it with resource_min None too, so the counts must be read
+        whenever resource bombs are enabled."""
+        floors._last_early.clear()
+        self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                   counts={"exp": 1200, "plenty": 600, "transmuter": 200})
+        self.assertEqual(floors._last_early.get("plenty"), 600)
+        self.assertEqual(floors._last_early.get("transmuter"), 200)
 
     def test_an_early_pick_with_unreadable_counts_keeps_the_slot(self):
         """Review follow-up 1 (M4): "early" stands for the larger resource
@@ -215,13 +241,16 @@ class CutoverTest(_Check, unittest.TestCase):
             counts={"exp": 600, "plenty": 618, "transmuter": 2789},
             last_early={"plenty": 618, "transmuter": 2789}, resource_min=1050, held=True, delve=True,
             wf={"contracts_delve": True})
-        self.assertEqual(floors.last_trace.get("autofire"), "transmuter")
         self.assertEqual(floors.last_decision[0].bomb, "transmuter")
         self.assertEqual(floors.last_trace.get("legacy_bomb"), "transmuter")   # the shadow agrees
         self.assertTrue(any("in excess" in line for line in logs), logs)
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
         self.assertNotIn("c1_table", floors.last_trace)
-        self.assertFalse([d for d in rec["differs"] if d.startswith("autofire")], rec["differs"])
+        # No Transmuter slot fixture: the screen keeps showing Plenty, so the
+        # switch is not confirmed and the trace says so (review follow-up 2,
+        # F1); the arbiter reports it.
+        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertIn("autofire actuated=plenty decision=transmuter", rec["differs"])
 
 
 class ReadyTest(unittest.TestCase):

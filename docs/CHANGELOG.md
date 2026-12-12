@@ -123,6 +123,48 @@ actuation is the table's. Deleting it is an open item of the plan.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
 ||||||| f302dcb
+### Phase 3c review follow-up 2 (CodeRabbit): trace, force switch, counts
+
+- F1 (floors/arbiter): `last_trace["autofire"]` carried `decision.bomb`, the
+  request, and `arbiter.compare` compared it with `decision.bomb` - equal by
+  construction, so a switch that did not take could never be reported. The
+  trace now records the slot the check ended with (`floors._settled`, set on
+  every return after the decision; no decision means no field), the request
+  stays in `last_decision` and the `[DECIDE]` line, and `compare` gained
+  `_agrees` so `"early"` (the larger stock) still agrees with any resource
+  bomb it resolved to. Tests: `test_the_table_actuates_the_bomb` (the frame
+  keeps showing Plenty -> trace `plenty`, arbiter reports "autofire
+  actuated=plenty decision=exp"), the C1 test, and
+  `test_the_decision_is_journaled_next_to_the_legacy_answer` (a frame that
+  shows Exp on the slot -> no autofire difference); the cutover harness gained
+  a `then` frame.
+- F2 (floors): the Plenty / Transmuter counts were refreshed only with a
+  `resource_min` or a target floor, but the table can pick `"early"` without
+  either, leaving the stock comparison stale and the M4 guard returning
+  "counts unknown" forever. They are read whenever `resource_bombs` is on
+  (`test_the_resource_counts_refresh_without_a_resource_min`).
+- F4/F5/F6 (autofire): the force switch (`TRANSMUTE_HOLD_FORCE hold_floor`)
+  acted as an enable and a blanket veto: with the mode off it turned the hold
+  on, and off the hold floor it suspended a live hold. The legacy chain never
+  did either (`_transmute_force_here` excluded prestige runs;
+  `transmute_hold_pick(on=transmute_hold_here(...), force=...)` only widened
+  the pick). Now `_hold_applies` gates on the mode alone, `_forced_hold`
+  checks the switch, the claims and "not a prestige run", and
+  `_transmute_hold` uses it only to widen the pick. Tests:
+  `test_the_force_switch_does_not_enable_the_hold`,
+  `test_the_force_switch_changes_nothing_off_the_hold_floor`,
+  `test_the_forced_hold_never_on_a_prestige_run` (the old
+  `test_force_hold_floor_only_in_a_hold` asserted the suspension and was
+  rewritten).
+- F7 (tests): `_Check.check` reset the decide line before every call, so
+  `test_one_decide_line_per_changed_decision` never exercised the dedupe. It
+  gained `reset=False` for the second call (`check()` now takes `reset`), and
+  the test asserts the second check adds no `[DECIDE]` line.
+- F8 (transmute_hold) and F3 (hold gating): already fixed at `d9396b8`
+  (review follow-up 1, B1). `step` rechecks `_hand()` after the capture and
+  refuses unless the frame shows the decision's own slot bomb on auto-fire;
+  the status it sets is `waiting`, the module's existing word for every wait
+  reason (`holding` / `setup` / `waiting`), not a new `blocked`.
 ### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
 
 - B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places

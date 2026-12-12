@@ -1240,6 +1240,17 @@ def _log_decide(decision, bomb, log):
         log("[DECIDE] " + line)
 
 
+def _settled(result):
+    """Record the slot this check ended with (review follow-up 2, F1). The
+    arbiter compares `last_trace["autofire"]` with the decision to catch a
+    switch that did not take, so the trace must carry the actuated slot, not
+    the request (the request lives in `last_decision` and the `[DECIDE]`
+    line). A check without a decision records nothing."""
+    if last_decision is not None:
+        last_trace["autofire"] = _applied
+    return result
+
+
 def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log, now=None):
     """The bomb arbiter.decide() picks on the beliefs this check observed:
     the floor detect_floor knew (exact) or the guess, the Exp count read now,
@@ -1277,7 +1288,6 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         return None
     last_decision = (decision, snap)
     last_decision_ts = now
-    last_trace["autofire"] = decision.bomb
     if decision.hand:
         last_trace["hand"] = dict(decision.hand)
     if decision.bomb_because:
@@ -1469,7 +1479,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
-    if panel and (resource_min is not None or getattr(state, "target_floor", None)):
+    # Review follow-up 2 (F2): the "early" pick compares the two stocks and the
+    # table can pick it with resource_min None (no saving, no target floor), so
+    # the counts are read whenever resource bombs are enabled.
+    if panel and (resource_bombs or resource_min is not None or getattr(state, "target_floor", None)):
         for name in EARLY_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -1501,12 +1514,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 farming, vein_farm)
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
     if want is None:
-        return "no bomb decision (slot kept)"
+        return _settled("no bomb decision (slot kept)")
     _log_decide(last_decision[0] if last_decision else None, want, log)
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):
-        return "unchanged"
+        return _settled("unchanged")
     opened = False
     closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
     if closed["found"]:
@@ -1517,7 +1530,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         img = screen()
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-            return "bomb panel not visible"
+            return _settled("bomb panel not visible")
         if want == "off":
             stop = _found(gray, AF_STOP, AF_ROI, 0.85)
             if stop["found"]:
@@ -1525,11 +1538,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 sleep(0.8)
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
-                    return "switch off not confirmed"
+                    return _settled("switch off not confirmed")
                 why = off_reason(floor, parked, hunting, resource_bombs, saving)
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
-            return "switched off" if stop["found"] else "already off"
+            return _settled("switched off" if stop["found"] else "already off")
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
             known = {name: n for name, n in counts.items() if n is not None}
@@ -1537,14 +1550,14 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 # Review follow-up 1 (M4): "early" stands for the larger stock
                 # and both were unreadable, so a tie would have put Plenty on
                 # with nothing known. Keep the slot instead.
-                return "resource bomb counts unknown (slot kept)"
+                return _settled("resource bomb counts unknown (slot kept)")
             want = max(known, key=lambda n: known[n])
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
         if stop["found"] and slot_bomb(gray) == want:
             _applied = want
-            return f"{want} already on auto-fire"
+            return _settled(f"{want} already on auto-fire")
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
             sleep(0.7)
@@ -1554,7 +1567,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
         if not auto["found"]:
-            return "Auto button not found"
+            return _settled("Auto button not found")
         tap(auto["cx"], auto["cy"])
         ok = False
         for _ in range(3):  # the slot icon brightens a moment after the tap
@@ -1585,7 +1598,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if want == "plenty" and last_trace.get("transmute_hold"):
                 why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
-            return f"switched to {want}"
+            return _settled(f"switched to {want}")
         if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min
             try:
                 g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -1595,7 +1608,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 cv2.imwrite(str(s.TEMP_DIR / f"autofire_unconfirmed_{want}.png"), img)
             except Exception:
                 pass
-        return "switch not confirmed"
+        return _settled("switch not confirmed")
     finally:
         if opened:
             img = screen()

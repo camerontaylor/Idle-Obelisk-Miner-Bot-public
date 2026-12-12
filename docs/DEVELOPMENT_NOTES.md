@@ -143,7 +143,11 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   while a target farms (`floors.transmute_force_here`; the hold itself sets
   `star_floor_active` with `_parked_final` on that floor, which counts as not
   parked, as in `star_park_bomb`). The 3x Exp buff and the prestige's forced bomb still come
-  after it. Set it back to `off` after the trial.
+  after it. Set it back to `off` after the trial. Since review follow-up 2
+  the switch only widens the pick on that floor: it never turns the hold on
+  with `TRANSMUTE_HOLD` off, never suspends it elsewhere, and never acts in a
+  run that prestiges (the table mirrors the legacy `transmute_force_here` /
+  `transmute_hold_pick(on=..., force=...)` pair).
 - Gates: Plenty in the auto-fire slot with "Stop" shown, mine HUD, known floor
   >= `TRANSMUTE_HOLD_MIN_FLOOR`, no rainbow, not paused, action lock free and
   no workflow waiting. A Fire input needs the frame to show the Transmuter

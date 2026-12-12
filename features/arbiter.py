@@ -301,6 +301,17 @@ def _norm(want, applied):
     return applied if want == "early" and applied in EARLY else want
 
 
+def _agrees(actuated, want, applied):
+    """The slot the check ended with against the decision (review follow-up 2,
+    F1: `last_trace["autofire"]` is the actuated slot, so this comparison can
+    finally fail). "early" stands for the larger resource stock, so any
+    resource bomb agrees with it; everything else is compared literally, with
+    "early" resolved against the slot the check started from."""
+    if want == "early":
+        return actuated in EARLY or actuated == _norm("early", applied)
+    return _norm(actuated, applied) == _norm(want, applied)
+
+
 DRONE_SETTLE_S = 5.0   # after a pause-mode switch the observed mode lags (star worker frames)
 
 
@@ -315,7 +326,7 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     diffs = []
     switched = trace.get("drone_set_ts")
     settling = switched is not None and (time.time() if now is None else now) - switched < DRONE_SETTLE_S
-    if "autofire" in trace and _norm(trace["autofire"], applied) != _norm(decision.bomb, applied):
+    if "autofire" in trace and not _agrees(trace["autofire"], decision.bomb, applied):
         diffs.append(f"autofire actuated={trace['autofire']} decision={decision.bomb}")
     for key, mine in (("chain", decision.chain), ("drone", decision.drone_mode)):
         if key in trace and trace[key] != mine:
