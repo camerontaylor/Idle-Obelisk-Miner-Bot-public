@@ -227,6 +227,68 @@ class StepTest(unittest.TestCase):
         self.assertAlmostEqual(taps[1], 1 * DT - 0.17)
 
 
+class FramePublishTest(StepTest):
+    """star_stream._publish / wait_frame (review PR #12): the newest frame is
+    shared with the transmute hold's phase sync, never one older than the
+    caller's max_age, and sharing changes nothing in the stream itself."""
+
+    def setUp(self):
+        super().setUp()
+        p = patch.object(star_stream, "_latest", None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_publish_then_wait_returns_the_frame(self):
+        import time as _t
+        img = frame([])
+        now = _t.time()
+        star_stream._publish(img, now - 0.2, now)
+        got = star_stream.wait_frame(0.0, 0.0)
+        self.assertIs(got[0], img)
+        self.assertEqual(got[1:], (now - 0.2, now))
+
+    def test_only_a_frame_newer_than_after_ts(self):
+        import time as _t
+        now = _t.time()
+        star_stream._publish(frame([]), now - 0.2, now)
+        t0 = _t.time()
+        self.assertIsNone(star_stream.wait_frame(now, 0.05))          # times out
+        self.assertGreaterEqual(_t.time() - t0, 0.04)
+
+    def test_a_waiter_gets_the_next_published_frame(self):
+        import threading as _th
+        import time as _t
+        got = {}
+
+        def waiter():
+            got["frame"] = star_stream.wait_frame(0.0, 2.0)
+        t = _th.Thread(target=waiter)
+        t.start()
+        _t.sleep(0.05)
+        self.assertNotIn("frame", got)                                 # still waiting
+        now = _t.time()
+        star_stream._publish(frame([]), now - 0.2, now)
+        t.join(1.0)
+        self.assertEqual(got["frame"][2], now)
+
+    def test_max_age_drops_an_old_frame(self):
+        import time as _t
+        now = _t.time()
+        star_stream._publish(frame([]), now - 100.2, now - 100.0)     # the stream stopped long ago
+        self.assertIsNone(star_stream.wait_frame(0.0, 0.05, max_age=0.6))
+        self.assertIsNotNone(star_stream.wait_frame(0.0, 0.0))         # without max_age it is there
+        star_stream._publish(frame([]), now - 0.2, now)
+        self.assertEqual(star_stream.wait_frame(0.0, 0.0, max_age=0.6)[2], now)
+
+    def test_each_step_publishes_and_catching_is_unchanged(self):
+        taps = []
+        host = star_stream._Host(live=True)
+        self.run_steps(host, 4, tap=lambda x, y, since: taps.append(since) or "tapped")
+        self.assertEqual(len(taps), 1)                                 # as test_live_taps_once_...
+        self.assertAlmostEqual(taps[0], 0 * DT - 0.17)
+        self.assertEqual(star_stream._latest[1:], (3 * DT - 0.17, 3 * DT))
+
+
 class ActionHoldTest(unittest.TestCase):
     """features/action_hold.py on the real action lock."""
 

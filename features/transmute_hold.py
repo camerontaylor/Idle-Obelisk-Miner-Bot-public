@@ -20,11 +20,19 @@ it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
              mark when the press frame shows the set Transmuter-marked
              (features/transmute_marks.py), or after
              TRANSMUTE_HOLD_HAND_EVERY_MS without one; with interval once
-             per TRANSMUTE_HOLD_HAND_EVERY_MS.
+             per TRANSMUTE_HOLD_HAND_EVERY_MS; with phase timed from the
+             auto-fire timer bar so the hand bomb lands
+             TRANSMUTE_HOLD_PHASE_OFFSET_MS after the Transmuter
+             (features/hold_phase.py, docs/INVERTED_HOLD.md 12).
              Every press needs its own fresh frame showing the hand bomb
              selected, the slow icon (rapid, Fire All or unreadable: no
              press) and the Transmuter on auto-fire with Stop, and the drones
-             as the floor wants them (`_drone_gate`).
+             as the floor wants them (`_drone_gate`) - the "precaution
+             shot" rule. The documented exception (owner 2026-12-13,
+             docs/INVERTED_HOLD.md 12 "Exception: phase pressing"): with
+             phase timing a scheduler thread presses on the clock,
+             authorised by the last frame that passed every gate within
+             GATE_VALID_S, with only non-frame checks before each press.
 
 Which variant runs is the read floor's band (TRANSMUTE_HOLD_BANDS, or the
 legacy TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR), resolved by
@@ -68,6 +76,8 @@ Measurement: features/resource_panel.py tags its rows with status() (e.g.
 "long:holding"); the five-minute summary logs holds, seconds held, taps and
 the Transmuter / Plenty counts read from the frames.
 """
+import json
+import os
 import threading
 import time
 
@@ -113,6 +123,7 @@ READY_MIN_S = 5.0                  # pressing_recently: at least this window (wo
 
 _thread = None
 _stop_evt = threading.Event()
+_wait_wake = threading.Event()     # set by stop_pressing(): ends a phase wait at once
 _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 _ready_seq = 0                     # counts those marks (step() tells a ready step by it)
@@ -133,7 +144,29 @@ class _Host:
         self.presses_rainbow = 0   # ... whose frame showed a rainbow / star shower (logged only)
         self.rainbow_frame = False  # this step's frame showed a rainbow
         self.last_press_ts = 0.0  # inverted: last press (the mark timing's fallback clock)
-        self.last_press_kind = None   # "mark" | "fallback" | "interval"
+        self.last_press_kind = None   # "mark" | "fallback" | "interval" | "phase"
+        self.presses_phase = 0    # ... timed from the auto-fire bar (timing phase)
+        self.phase_clock = None   # hold_phase.PhaseClock (timing phase), made on first use
+        self.phase_latency_ms = None  # (LATENCY_MS, HAND_PRESS_MS) the latency estimate started from
+        self.phase_set_ready = None   # the set is back (refill after the last hand clear)
+        self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
+        self.phase_seen = 0       # presses whose clear was seen (latency resync)
+        self.tap_start = 0.0      # clock just before the last press's tap call
+        self.phase_late = 0.0     # how much earlier the scheduler calls a tap (integral of its lateness)
+        self.phase_gate_until = 0.0   # the press scheduler is armed until (monotonic; 0 = disarmed)
+        self.phase_gate_since = 0.0   # the arming frame's pre-capture time (the passive tap's since)
+        self.phase_bar_at = -1e9  # last bar read (monotonic)
+        self.phase_last_press = -1e9  # last phase press (monotonic)
+        self.phase_fresh = False  # the last synced frame showed the rock set fresh
+        self.phase_rainbow = False    # the last frame showed a rainbow (logged per press)
+        self.phase_floor = None
+        self.phase_synced = False # this step reached the sync point
+        self.frame_capture_s = None
+        self.frame_source = None  # "stream" (star stream frame) | "own" (this worker's capture)
+        self.stream_ts = 0.0      # the last stream frame used (wall clock)
+        self.stream_live = False  # the last stream wait got a frame (else: probe without waiting)
+        self.sched_reason = None
+        self.frame_arrival = None  # clock when this step's frame arrived (phase timing)
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
         self.wakes = 0
@@ -186,11 +219,15 @@ def _set_status(host, phase, tag=None):
     _status = m if m == "off" else f"{tag or m}:{phase}"
 
 
+TIMINGS = ("mark", "interval", "phase")
+
+
 def timing():
     """TRANSMUTE_HOLD_HAND_TIMING: "mark" (press on the Transmuter mark, the
-    EVERY_MS fallback) or "interval" (a fixed gap); unknown reads as mark."""
+    EVERY_MS fallback), "interval" (a fixed gap) or "phase" (timed from the
+    auto-fire timer bar, features/hold_phase.py); unknown reads as mark."""
     value = str(getattr(s, "TRANSMUTE_HOLD_HAND_TIMING", "mark")).strip().lower()
-    return value if value in ("mark", "interval") else "mark"
+    return value if value in TIMINGS else "mark"
 
 
 def _every_s():
@@ -202,7 +239,10 @@ def effective_timing(floor):
     "interval(uncalibrated)" where mark timing is set but the mark detector
     is not calibrated for the floor's zone (or the floor is unknown;
     features/transmute_marks.calibrated, Stone only for now). There
-    HAND_EVERY_MS is the fixed gap."""
+    HAND_EVERY_MS is the fixed gap. "phase" reads the timer bar, which is
+    the same on every zone (only its clear resync is Stone-calibrated)."""
+    if timing() == "phase":
+        return "phase"
     if timing() != "mark":
         return "interval"
     from features import transmute_marks
@@ -210,13 +250,16 @@ def effective_timing(floor):
 
 
 def _inverted_tag(bomb, floor=None):
-    """"inverted:plenty@mark", "inverted:plenty@1200" (timing interval) or
+    """"inverted:plenty@mark", "inverted:plenty@1200" (timing interval),
+    "inverted:plenty@phase+60" (timing phase, the landing offset in ms) or
     "inverted:plenty@interval(uncalibrated)" (mark timing set, floor outside
     the detector's calibrated zones)."""
     eff = effective_timing(floor)
     if eff == "interval":
         every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
         return f"inverted:{bomb}@{every}"
+    if eff == "phase":
+        return f"inverted:{bomb}@phase+{_phase_offset_ms()}"
     return f"inverted:{bomb}@{eff}"
 
 
@@ -237,9 +280,10 @@ def pressing_recently(now=None):
     return bool(_ready_ts) and now - _ready_ts <= max(2 * _every_s(), READY_MIN_S)
 
 
-def busy():
-    """Another feature has or wants the game (a rainbow is not a reason:
-    owner 2026-12-12)."""
+def busy(ignore_rainbow=False):
+    """Another feature has or wants the game. A rainbow is never a reason
+    (owner 2026-12-12: it only means more ore that tick, logged per press);
+    `ignore_rainbow` is kept for the phase path's callers and changes nothing."""
     if getattr(state, "automation_paused", False):
         return "paused"
     lock = state.ingame_action_lock
@@ -276,7 +320,7 @@ def blocked(floor=None):
     style = "press" if fm == "inverted" else "hold"
     if hand.get("style") != style:
         return f"hand {hand.get('style')} {hand.get('bomb')} does not fit the {fm} band"
-    return busy()
+    return busy(ignore_rainbow=style == "press" and timing() == "phase")
 
 
 # (bomb, style) pairs this worker actuates: the held Transmuter (long / pulse /
@@ -380,6 +424,8 @@ _YIELDS = ("action lock busy", "a workflow waits for the lock")
 def _note(host, reason, log):
     """Log each change of reason (start, stop, what it waits for); giving
     way to another feature is counted in the summary, not logged."""
+    if reason:
+        _trace(host, "refused", reason=reason)
     if reason in _YIELDS or reason == host.reason:
         return
     now = time.time()
@@ -413,12 +459,17 @@ def _summary(host, now, log):
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
                if host.presses_mark or host.presses_fallback else "")
+            + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen; "
+               f"latency {host.phase_clock.latency * 1000:.0f} ms, "
+               f"period {host.phase_clock.period * 1000:.0f} ms)"
+               if host.presses_phase and host.phase_clock is not None else "")
             + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
+    host.presses_phase = host.phase_seen = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -441,7 +492,7 @@ def _pause_chain(screen, tap, sleep, log, floor):
     if look is None:
         return "Chain toggle unreadable"
     if look == "running":
-        if floors.hold_table_wants(floor)[0] != "paused":       # the #6 Chain table, as actuated
+        if floors.hold_table_wants(floor, assume_ready=True)[0] != "paused":   # the #6 Chain table
             return "Chain wanted running here"
         tap(*drone_pause.TOGGLES["chain"]["button"], "chain toggle")
         floors.note_chain_held(True)           # ours to put back when the hold stops
@@ -531,6 +582,7 @@ def _default_io():
         return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3)
 
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
+            "wait": _phase_wait, "mono": time.monotonic, "default": True,
             "clock": time.time}
 
 
@@ -565,7 +617,15 @@ def step(host, io=None, log=None, now=None):
     next scheduled check. Once per edge, at most every WAKE_COOLDOWN_S."""
     log = log or (lambda m: bot_log(m, "TXT"))
     before = _ready_seq
-    wait = _step(host, io, log, now)
+    host.phase_synced = False
+    try:
+        wait = _step(host, io, log, now)
+    finally:
+        if not host.phase_synced:
+            # owner 2026-12-12 (clock-driven presses): any step that did not
+            # pass the whole gate chain - a refusal, a yield, a setup, another
+            # mode, an exception - stops the press scheduler at once
+            _disarm(host)
     ready = _ready_seq != before
     if host.in_pressing and not ready and _held_by_hold_decider():
         # the auto-fire check (floor_manager) holds the lock to make the
@@ -603,8 +663,14 @@ def stop_pressing():
     """Another feature took the action lock (floors._acquire_hook): the hold
     stops pressing at once. Its readiness is cleared, so the floor rules are
     the normal ones; the worker sees the lock busy on its next step, and the
-    acquiring thread puts back drones and the held Chain."""
+    acquiring thread puts back drones and the held Chain. The phase press
+    scheduler is disarmed and woken at once (its sleep is `_phase_wait`); it
+    holds no lock while it sleeps, so the acquiring thread never waits for
+    it."""
     _clear_ready()
+    if _phase_host is not None:
+        _disarm(_phase_host)
+    _wait_wake.set()
 
 
 def _restore(host, io, log):
@@ -664,11 +730,28 @@ def _step(host, io, log, now):
     pressing = hand.get("style") == "press"
     host.pressing = bomb if pressing else None
     tag = _inverted_tag(bomb, floor) if pressing else (fm if fm != "off" else None)
-    img, ts = io["screen"]()
+    phase_sync = pressing and effective_timing(floor) == "phase"
+    shared = _stream_frame(host, io) if phase_sync else None
+    if shared is not None:
+        # phase sync on the star stream's frame (one every ~0.43 s): no
+        # capture of our own (docs/INVERTED_HOLD.md 12, frame source)
+        img, ts, arrived_wall = shared
+        host.frame_arrival = _mono(io)() - (clock() - arrived_wall)
+        host.frame_capture_s = arrived_wall - ts
+        host.frame_source = "stream"
+    else:
+        img, ts = io["screen"]()
+        # phase timing stamps the frame at its arrival, on the monotonic clock
+        # (docs/INVERTED_HOLD.md 12); `ts` (wall, before the capture) stays the
+        # passive tap's `since`
+        host.frame_arrival = _mono(io)()
+        host.frame_capture_s = clock() - ts
+        host.frame_source = "own"
     view = read(img, bomb)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
+    host.phase_rainbow = bool(view["rainbow"])
     host.rainbow_frame = bool(view.get("rainbow"))   # logged per press only (owner: not a stop)
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else f"{NAMES.get(bomb, bomb)} empty" if view["counts"].get(bomb) == 0
@@ -710,13 +793,23 @@ def _step(host, io, log, now):
             host.setups += 1
         return 0.3
     if pressing:
+        from features import floors
+        # Review (PR #12): ready only where the Chain table lets the hold
+        # pause the Chain (asked as if ready, the same answer _setup refuses
+        # on). On a crit floor the table keeps the Chain running, so the
+        # worker never marks itself ready there and hold_fact never reads
+        # "inverted" (it would pause the drones below the pause floor while
+        # nothing presses).
+        if floors.hold_table_wants(floor, assume_ready=True)[0] != "paused":
+            _note(host, "Chain wanted running here (Chain table)", log)
+            _set_status(host, "waiting", tag)
+            return IDLE_S
         # CodeRabbit F1 (PR #11): every frame gate passed, so the worker is
         # ready; floors keeps drones and Chain paused for the hold only while
         # this is fresh (pressing_recently). Marked before the drone gate so
         # start-up cannot deadlock: ready -> the auto-fire check pauses the
         # drones -> the next step presses.
         _mark_ready()
-        from features import floors
         if not floors.chain_paused():
             # CodeRabbit F3: no press until the Chain is confirmed paused
             # (its toggle shows only with the Chain selected: setup reads and
@@ -745,6 +838,8 @@ def _step(host, io, log, now):
         if not host.phase.startswith("pressing"):
             host.last_press_ts = clock()       # the fallback clock starts when pressing may start
         kind = "interval"
+        if effective_timing(floor) == "phase":
+            return _phase_sync(host, io, img, ts, floor, view)
         if effective_timing(floor) == "mark":
             # Press on mark (coordinator 2026-12-12): this same fresh frame,
             # already checked for the selection, the slow icon and the slot,
@@ -833,6 +928,7 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     included)."""
     _set_status(host, phase, tag)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
+    host.tap_start = clock()               # the phase timing's latency runs from here
     if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
         host.skipped += 1
         return 0.3
@@ -840,17 +936,362 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     host.presses += 1
     if host.rainbow_frame:
         host.presses_rainbow += 1          # owner 2026-12-12: more ore for that tick, nothing else
-    host.last_press_ts = at
+    if kind not in ("phase", "phase-fallback"):
+        host.last_press_ts = at            # (the phase scheduler keeps its own, on the monotonic clock)
     _mark_ready()
     host.last_press_kind = kind
     if kind == "mark":
         host.presses_mark += 1
-    elif kind == "fallback":
+    elif kind in ("fallback", "phase-fallback"):
         host.presses_fallback += 1
+    elif kind == "phase":
+        host.presses_phase += 1
     _note_fire(host, at)
     if kind != "interval":
         return MARK_POLL_S
     return max(0.02, _every_s() - (clock() - start))
+
+
+GATE_VALID_S = 0.6        # phase: a frame that passed every gate arms the press scheduler this long from
+                          # its arrival (owner 2026-12-12/13, the documented exception in
+                          # docs/INVERTED_HOLD.md 12): one star stream period (0.43 s) plus slack for a
+                          # late frame, so the authorising frame is at most its capture time + 0.6 s old
+PHASE_TAP_LATE_S = 0.04   # phase: the scheduler still presses for a landing this late (a late wake-up)
+SCHED_IDLE_S = 0.05       # phase: scheduler re-check while not armed
+SCHED_MAX_SLEEP_S = 0.25  # ... and at most this long between plans while armed
+PHASE_LATE_GAIN = 0.2     # phase: integral gain on a press's lateness against its schedule
+PHASE_LATE_MAX_S = 0.1    # ... bounded
+PHASE_OBS_LO_MAX_S = 0.45  # phase: no clear by then after a tap -> that press's observation is dropped
+PHASE_OBSERVE_MAX_S = 1.0  # ... given up after this long (the clear was missed)
+PHASE_REFILL_MARGIN_S = 0.03   # the set is taken as back this long after the predicted refill
+
+
+def _phase_offset_ms():
+    return int(getattr(s, "TRANSMUTE_HOLD_PHASE_OFFSET_MS", 60))
+
+
+def _phase_clock(host):
+    """The host's PhaseClock; a changed TRANSMUTE_HOLD_PHASE_LATENCY_MS or
+    TRANSMUTE_HOLD_HAND_PRESS_MS (both live) restarts the latency from the
+    setting: the latency runs from the tap call, so it includes the press
+    when the game fires on release (not known yet: the press-kind test of
+    2026-12-12 decides what fires at all)."""
+    from features import hold_phase
+    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235))
+    key = (ms, int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)))
+    if host.phase_clock is None:
+        host.phase_clock = hold_phase.PhaseClock(latency_s=ms / 1000.0)
+    elif host.phase_latency_ms != key:
+        host.phase_clock.latency = ms / 1000.0
+    host.phase_latency_ms = key
+    return host.phase_clock
+
+
+def _phase_resync(host, clk, img, ts, floor, started=None):
+    """Presence resync (owner 2026-12-12: detection calibrates the next
+    click, it does not trigger it): after a phase press, a frame showing the
+    set fresh (the press frame or a later one) and then the first frame
+    showing it cleared bracket the landing between the two, which moves the
+    latency into that bracket, and the refill of that clear gates the next
+    press. A cleared frame before any fresh one is the previous clear (at
+    one press per auto tick the refill comes only ~0.07 s before the auto
+    landing) and is not used. Only frames whose capture STARTED after the
+    tap count (`started`, on the same clock as `ts`): a frame imaged before
+    the tap can still show the previous clear and would give a far too low
+    upper bound (clock-driven presses 2026-12-12: the estimate drifted to
+    151 ms against 235 in simulation). Only where the field detector is
+    calibrated (Stone, as the mark detector)."""
+    from features import hold_phase, transmute_marks
+    if host.phase_pending is None:
+        return
+    tap, lo, fresh_seen = host.phase_pending
+    if started is not None and started < tap:
+        return
+    if ts - tap > PHASE_OBSERVE_MAX_S or not transmute_marks.calibrated(floor):
+        host.phase_pending = None
+        return
+    look = hold_phase.field_state(img)
+    if look == "fresh" and ts - tap > PHASE_OBS_LO_MAX_S:
+        # no clear this long after the tap: the press did not clear at once
+        # (an empty field, a missed press); its bracket would push the
+        # latency up (live trial 2026-12-12), so it is not used
+        host.phase_pending = None
+    elif look == "fresh":
+        host.phase_pending = (tap, max(lo, ts), True)
+    elif look == "cleared" and fresh_seen:
+        clk.observe_clear(tap, lo, ts)
+        clear = min(max(tap + clk.latency, lo), ts)
+        host.phase_set_ready = clk.refill_at(clear) + PHASE_REFILL_MARGIN_S
+        host.phase_seen += 1
+        host.phase_pending = None
+
+
+STREAM_SLACK_S = 0.1      # phase: wait for the stream's next frame until its period plus this
+
+
+def _stream_frame(host, io):
+    """The next star stream frame for the phase sync, newer than the last
+    one used and at most GATE_VALID_S old: (img, before, arrived) on the
+    wall clock, or None (the worker captures itself). While the stream
+    delivers, the wait ends when its next frame is due (the last one's
+    arrival + star_stream.PERIOD_S + STREAM_SLACK_S); once it missed, the
+    worker captures itself and only probes the stream, without waiting, on
+    every step until a fresh frame is there again (review PR #12: a fixed
+    0.6 s wait lapsed the gates on every retry). io "stream" (tests) or
+    features/star_stream.wait_frame."""
+    from features import star_stream
+    wait = io.get("stream")
+    if wait is None:
+        if io.get("screen") is not None and io.get("default") is not True:
+            return None                    # a test io without a stream: its own screen
+        wait = star_stream.wait_frame
+    now = time.time()
+    if host.stream_live:
+        timeout = max(0.0, host.stream_ts + star_stream.PERIOD_S + STREAM_SLACK_S - now)
+    else:
+        timeout = 0.0
+    got = wait(host.stream_ts, timeout, GATE_VALID_S)
+    if got is None:
+        host.stream_live = False
+        return None
+    img, before, ts = got
+    host.stream_ts = ts
+    host.stream_live = True
+    return img, before, ts
+
+
+_phase_lock = threading.Lock()   # the PhaseClock and the arming, shared by the sync and the scheduler
+_phase_host = None               # the host the scheduler presses for (set by the first sync)
+
+
+def _mono(io):
+    """The monotonic clock of an io (tests: their simulated clock)."""
+    return io.get("mono") or io.get("clock") or time.monotonic
+
+
+def _disarm(host):
+    host.phase_gate_until = 0.0
+
+
+def _phase_sync(host, io, img, ts, floor, view):
+    """TRANSMUTE_HOLD_HAND_TIMING phase, the sync half (owner 2026-12-12:
+    "It should be using a screenshot to be aware of where in the cycle it is
+    and sending the press accordingly"). Called only after every gate of
+    `_step` passed on this frame (on the mine, hand bomb stocked, Transmuter
+    stocked, floor Auto off, the decision's slot on auto-fire with Stop, the
+    hand bomb selected, the slow icon only, Chain confirmed paused, the drone
+    gate): updates the PhaseClock from the timer bar (and the clear resync),
+    and arms the press scheduler for GATE_VALID_S from this frame's arrival,
+    with this frame's pre-capture time as the passive tap's `since`. It
+    presses nothing; the captures run back to back. A step that does not get
+    here disarms at once (`step`)."""
+    from features import hold_phase
+    global _phase_host
+    arrived = host.frame_arrival
+    fill = hold_phase.read_fill(img)
+    with _phase_lock:
+        clk = _phase_clock(host)
+        started = arrived - host.frame_capture_s if host.frame_capture_s is not None else None
+        _phase_resync(host, clk, img, arrived, floor, started)
+        if clk.observe(arrived, fill):
+            host.phase_bar_at = arrived
+        host.phase_gate_until = arrived + GATE_VALID_S
+        host.phase_gate_since = ts
+        host.phase_fresh = hold_phase.field_state(img) == "fresh"
+        host.phase_floor = floor
+        host.phase_synced = True
+        _phase_host = host
+    _trace(host, "sync", source=getattr(host, "frame_source", None), arrival=arrived,
+           capture=host.frame_capture_s, fill=fill,
+           rainbow=host.phase_rainbow, period=clk.period, latency=clk.latency)
+    _set_status(host, "pressing", _inverted_tag(host.pressing, floor))
+    return 0.0
+
+
+def _sched_block(host, now):
+    """Why the scheduler may not press now ("" when it may): the cheap
+    checks with no frame (owner 2026-12-12). The worker's stop event, the
+    TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
+    action lock and a waiting workflow (busy, rainbows ignored), the
+    decision's hand still the pressed bomb on phase timing, the gates armed
+    by a frame no older than GATE_VALID_S, no star stream frame off the mine
+    since the arming frame (star_stream.off_mine_since, lock-free), and the
+    readiness the acquire hook clears. The hard guarantee behind all of
+    them is core/tapper.passive_tap's since rule: the press is dropped if any
+    bot input went out after the arming frame's capture."""
+    if _stop_evt.is_set():
+        return "worker stopping"
+    if mode() == "off":
+        return "off"
+    if getattr(state, "emulator_restarting", False) or not getattr(state, "game_running", False):
+        return "game not available"
+    why = busy(ignore_rainbow=True)
+    if why:
+        return why
+    hand = _hand()
+    if not hand or hand.get("style") != "press" or hand.get("bomb") != host.pressing:
+        return "hand changed"
+    if timing() != "phase":
+        return "not phase timing"
+    if now > getattr(host, "phase_gate_until", 0.0):
+        return "gates not armed (no frame passed them within GATE_VALID_S)"
+    try:
+        from features import star_stream
+        if star_stream.off_mine_since(host.phase_gate_since):
+            # a star stream frame captured after the arming frame was off the
+            # mine (a menu, a popup): no press until a frame passes the gates
+            return "a stream frame was off the mine after the arming frame"
+    except Exception:
+        pass
+    if not pressing_recently():
+        return "readiness cleared"
+    return ""
+
+
+def _sched_tick(host, io, log=None):
+    """One round of the press scheduler. Returns seconds to sleep (the
+    thread sleeps interruptibly). Plans the next tap at predicted auto
+    landing + TRANSMUTE_HOLD_PHASE_OFFSET_MS - latency, minus the lateness
+    correction, on the monotonic clock; the refill gate skips a landing whose
+    rock set is not back. Presses when the time has come (up to
+    PHASE_TAP_LATE_S late), on the passive tapper with the last armed frame's
+    pre-capture `since` (dropped if any input went out since). With no bar
+    read for GATE_VALID_S it presses on the TRANSMUTE_HOLD_HAND_EVERY_MS
+    fallback."""
+    mono = _mono(io)
+    now = mono()
+    why = _sched_block(host, now)
+    if why:
+        if why != getattr(host, "sched_reason", None):
+            host.sched_reason = why
+            _trace(host, "sched-blocked", reason=why)
+        return SCHED_IDLE_S
+    host.sched_reason = ""
+    offset = _phase_offset_ms() / 1000.0
+    with _phase_lock:
+        clk = host.phase_clock
+        bar_fresh = clk is not None and now - getattr(host, "phase_bar_at", -1e9) <= GATE_VALID_S
+        plan = clk.plan(now - PHASE_TAP_LATE_S + host.phase_late, offset, host.phase_set_ready) \
+            if bar_fresh else None
+        since = host.phase_gate_since
+    tag = _inverted_tag(host.pressing, getattr(host, "phase_floor", None))
+    if plan is None:
+        if now - host.phase_last_press < _every_s():
+            return SCHED_IDLE_S
+        kind, target = "phase-fallback", now
+    else:
+        target = plan[0]
+        due = target - host.phase_late          # the lateness correction: call this much earlier
+        if due - now > 0.002:
+            return min(due - now, SCHED_MAX_SLEEP_S)
+        kind = "phase"
+    pressed = host.presses
+    _press(host, io, since, now, mono, tag, "pressing", kind)
+    if host.presses == pressed:
+        _trace(host, "press-skipped", kind=kind, tap_at=target)
+        return SCHED_IDLE_S
+    host.phase_last_press = host.tap_start
+    _note_late(host, host.tap_start - target if kind == "phase" else 0.0)
+    rainbow = host.phase_rainbow
+    try:
+        from features import catcher
+        rainbow = rainbow or catcher.rainbow_lasting() > 0
+    except Exception:
+        pass
+    with _phase_lock:
+        _after_phase_press(host, host.phase_clock, host.phase_fresh)
+    _trace(host, "press", kind=kind, tap_at=target, late=host.tap_start - target, late_ctl=host.phase_late,
+           rainbow=rainbow, landing=plan[1] if plan else None)
+    return 0.0
+
+
+SCHED_ERROR_LOG_S = 60.0   # a repeating scheduler error is logged at most this often
+_sched_err = {"msg": None, "ts": 0.0, "repeats": 0}
+
+
+def _log_sched_error(exc):
+    """Log a scheduler error when it changes, else at most every
+    SCHED_ERROR_LOG_S with the repeat count (the loop runs every 0.05 s)."""
+    msg = f"{type(exc).__name__}: {exc}"
+    now = time.time()
+    if msg == _sched_err["msg"] and now - _sched_err["ts"] < SCHED_ERROR_LOG_S:
+        _sched_err["repeats"] += 1
+        return False
+    extra = f" (repeated {_sched_err['repeats']} more time(s))" if _sched_err["repeats"] else ""
+    bot_log(f"[TRANSMUTE_HOLD] scheduler error: {msg}{extra}", "FULL")
+    _sched_err.update(msg=msg, ts=now, repeats=0)
+    return True
+
+
+def _scheduler():
+    """The press scheduler thread: idles until a sync armed it, presses on
+    the clock, sleeps interruptibly (the stop event, stop_pressing)."""
+    io = _default_io()
+    while not _stop_evt.is_set():
+        host = _phase_host
+        try:
+            wait = _sched_tick(host, io) if host is not None else SCHED_IDLE_S
+        except Exception as exc:
+            _log_sched_error(exc)
+            wait = SCHED_IDLE_S
+        _wait_wake.clear()
+        if wait > 0:
+            _phase_wait(wait)
+
+
+def _note_late(host, late):
+    """Integral control of the press timing: `late` is how late this
+    press's tap call came against its planned tap (s; negative = early),
+    with the scheduler already calling `host.phase_late` early. Accumulating
+    it drives the mean lateness to zero whatever constant delay sits between
+    the wake-up and the tap call; bounded to +-PHASE_LATE_MAX_S. (Live trial
+    2: an EWMA settled at a third of the delay.)"""
+    host.phase_late += PHASE_LATE_GAIN * late
+    host.phase_late = min(max(host.phase_late, -PHASE_LATE_MAX_S), PHASE_LATE_MAX_S)
+
+
+def _phase_wait(seconds):
+    """The scheduler's sleep: interruptible by the worker's stop event and by
+    stop_pressing() (the action-lock acquire hook), polled every 10 ms. True
+    when it ran the whole time."""
+    end = time.time() + max(0.0, seconds)
+    while True:
+        left = end - time.time()
+        if left <= 0:
+            return True
+        if _stop_evt.wait(min(0.01, left)) or _wait_wake.is_set():
+            return False
+
+
+def _trace(host, event, **fields):
+    """Per-step debug trace (coordinator 2026-12-12): one JSON line per
+    event to the file named by the environment variable
+    OBELISK_PHASE_TRACE, else nothing (one dict lookup). Events: sync
+    (frame source, arrival, capture time, bar fill, rainbow, period,
+    latency), press (kind, planned tap, lateness, lateness control,
+    rainbow, landing), press-skipped, sched-blocked (reason, on change),
+    refused (the frame gates' reasons, including the silent yields)."""
+    path = os.environ.get("OBELISK_PHASE_TRACE")
+    if not path:
+        return
+    row = {"t": time.time(), "event": event, "presses": host.presses, **fields}
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, default=str) + "\n")
+    except OSError:
+        pass
+
+
+def _after_phase_press(host, clk, fresh):
+    """After a press under phase timing (a timed one or the unreadable-bar
+    fallback): start the clear observation and set the refill gate.
+    `fresh`: the last synced frame showed the set fresh."""
+    tap = host.tap_start
+    # the bracket waits for a fresh frame captured after the tap (frames
+    # imaged before it say nothing about this press)
+    host.phase_pending = (tap, tap, False)
+    # until the clear is seen: the set is back one refill after the predicted landing
+    host.phase_set_ready = clk.refill_at(tap + clk.latency) + PHASE_REFILL_MARGIN_S
 
 
 def _note_fire(host, at):
@@ -916,3 +1357,4 @@ def start():
     _stop_evt.clear()
     _thread = threading.Thread(target=_worker, daemon=True, name="transmute-hold-worker")
     _thread.start()
+    threading.Thread(target=_scheduler, daemon=True, name="transmute-hold-scheduler").start()

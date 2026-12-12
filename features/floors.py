@@ -1500,24 +1500,28 @@ def _table_cfg():
                 int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
 
 
-def hold_table_wants(floor, applied="transmuter"):
+def hold_table_wants(floor, applied="transmuter", assume_ready=False):
     """(chain, right): what the #6 Chain and drone tables want on this read
     floor (None = leave it), with the hold fact as the floor check feeds it.
     The inverted worker asks this, not the legacy chain_wanted /
     drones_wanted, so its own Chain pause and drone gate agree with what the
     floor check actuates (else the actuator would undo the hold's pause on
-    every check: merge onto saturn-autoplay, PR #11)."""
+    every check: merge onto saturn-autoplay, PR #11). `assume_ready`: the
+    answer as if the worker were already pressing (hold_fact without the
+    readiness), which the worker asks before it marks itself ready, so a
+    floor where the Chain table keeps the Chain running (a crit floor)
+    never makes it ready (review, PR #12)."""
     from features.policy import chain as chain_policy, drones as drone_policy, facts
     exact = floor is not None
     f = facts.live(floor=floor, exact=exact, applied=applied, hunting=grainbow_hunting(floor) if exact else None,
                    strategy=policy.current(), cfg=_table_cfg(),
                    paused=bool(getattr(state, "automation_paused", False)),
                    target_floor=getattr(state, "target_floor", None), away=False,
-                   hold_mode=hold_fact(floor))
+                   hold_mode=hold_fact(floor, assume_ready=assume_ready))
     return chain_policy.decide(f)[0], drone_policy.right_toggle(f)[0]
 
 
-def hold_fact(exact, forced=None):
+def hold_fact(exact, forced=None, assume_ready=False):
     """The `hold_mode` fact for the Chain and drone tables
     (features/policy/chain.py, drones.py): "inverted" only while the
     inverted hold really works this floor (`inverted_hold_here`: its band,
@@ -1530,10 +1534,10 @@ def hold_fact(exact, forced=None):
     configured = transmute_hold_mode(exact)
     if configured != "inverted":
         return configured
-    return "inverted" if inverted_hold_here(exact, forced) else "off"
+    return "inverted" if inverted_hold_here(exact, forced, assume_ready=assume_ready) else "off"
 
 
-def inverted_hold_here(exact, forced=None):
+def inverted_hold_here(exact, forced=None, assume_ready=False):
     """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
     band is `inverted`, the Transmuter has charges and so does a bomb
     TRANSMUTE_HOLD_HAND_BOMB may press (Plenty, the Veinmorpher, either for
@@ -1561,7 +1565,7 @@ def inverted_hold_here(exact, forced=None):
     plenty, vein = bool(_last_early.get("plenty")), bool(_last_vein)
     if not {"plenty": plenty, "veinmorph": vein, "auto": plenty or vein}[choice]:
         return False
-    return _hand_pressing()
+    return True if assume_ready else _hand_pressing()
 
 
 def transmute_hold_force():

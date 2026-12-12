@@ -102,7 +102,8 @@ class SettingsPatchApiTest(unittest.TestCase):
         band list is refused and changes nothing."""
         for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "long"),
                             ("TRANSMUTE_HOLD_HAND_BOMB", "plenty"), ("TRANSMUTE_HOLD_HAND_EVERY_MS", 750),
-                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100), ("TRANSMUTE_HOLD_HAND_TIMING", "mark")):
+                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100), ("TRANSMUTE_HOLD_HAND_TIMING", "mark"),
+                            ("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 60), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300)):
             patcher = patch.object(s, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -115,11 +116,16 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_TIMING": "sometimes"}})
         self.assertEqual(r.status_code, 400)
+        for bad in ({"TRANSMUTE_HOLD_PHASE_OFFSET_MS": -1}, {"TRANSMUTE_HOLD_PHASE_OFFSET_MS": 1501},
+                    {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": 2001}, {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": "soon"}):
+            r = self.post({"floors": bad})
+            self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
         r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
                                   "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
-                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "interval"}})
+                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "phase",
+                                  "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 90, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 450}})
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertEqual(body["apply"], "live")
@@ -127,6 +133,8 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual((s.TRANSMUTE_HOLD_BANDS, s.TRANSMUTE_HOLD, s.TRANSMUTE_HOLD_HAND_BOMB,
                           s.TRANSMUTE_HOLD_HAND_EVERY_MS),
                          ("60:long,1:inverted", "inverted", "auto", 1250))
+        self.assertEqual((s.TRANSMUTE_HOLD_HAND_TIMING, s.TRANSMUTE_HOLD_PHASE_OFFSET_MS,
+                          s.TRANSMUTE_HOLD_PHASE_LATENCY_MS), ("phase", 90, 450))
         self.assertEqual(self.saved()["floors"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:inverted")
 
     def test_a_full_settings_save_keeps_the_strategy_store(self):
