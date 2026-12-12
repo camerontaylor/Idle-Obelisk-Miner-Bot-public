@@ -42,7 +42,8 @@ class _Check:
 
     def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
               last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,
-              resource_min=None, logs=None, held=False, delve=False, then=None, reset=True):
+              resource_min=None, star=False, logs=None, held=False, delve=False, then=None,
+              reset=True):
         """(taps, result, logs, journal record or None) for one check.
         `then`: the frame every capture after the first one returns, so a
         switch can be confirmed (the default repeats `img`: never confirmed).
@@ -69,6 +70,9 @@ class _Check:
             p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: (counts or {}).get(name)))
             p(mock.patch("features.drone_pause.fix_toggles"))
             p(mock.patch("features.drone_pause.set_mode"))
+            p(mock.patch("features.drone_suits.settle",
+                        return_value={"status": "shadow", "want": None, "hold_s": 0.0,
+                                      "fails": 0, "why": ""}))
             p(mock.patch("features.drone_pause._last_mode", None))
             p(mock.patch("features.catcher.rainbow_lasting", return_value=0.0))
             p(mock.patch("features.catcher.rainbow_burst", return_value=(False, None)))
@@ -77,7 +81,7 @@ class _Check:
             p(mock.patch("features.metrics.record"))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
-                                ("star_floor_active", False), ("target_floor", target_floor),
+                                ("star_floor_active", star), ("target_floor", target_floor),
                                 ("target_hold", ""),
                                 ("floor_hold_until", time.time() + 120 if held else 0.0),
                                 ("grainbow_release_until", 0.0),
@@ -110,6 +114,7 @@ class _Check:
         floors._last_destruct.clear()
         floors._last_exp_count = None
         floors._last_vein = None
+        floors._vein_stars = False        # the Veinmorpher-excess latch (a real read latches it)
         floors._panel_read_ts = 0.0
         arbiter._latest = None
         arbiter._last_diffs.clear()
@@ -129,7 +134,11 @@ class CutoverTest(_Check, unittest.TestCase):
         # (review follow-up 2, F1) and the arbiter reports the difference.
         self.assertEqual(floors.last_trace.get("autofire"), "plenty")
         self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
-        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
+        # Phase 4c: the Chain table runs Chain by default (owner decision f)
+        # where the legacy path pauses it on this floor, so the reverse shadow
+        # reports that beside the bomb.
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp",
+                                          f"chain legacy=paused arbiter={floors.last_decision[0].chain}"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
     def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
@@ -145,8 +154,12 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertTrue("legacy_bomb" in rec, rec)
         self.assertIn("legacy_because", rec)
         self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
-        self.assertEqual(rec["differs"], [f"autofire table=exp legacy={rec['legacy_bomb']}"]
-                         if rec["legacy_bomb"] != "exp" else [])
+        expected = ([f"autofire table=exp legacy={rec['legacy_bomb']}"]
+                    if rec["legacy_bomb"] != "exp" else [])
+        # Phase 4c: the Chain table's answer sits beside the legacy one (the
+        # table runs Chain by default, decision f, so it differs here).
+        expected.append(f"chain legacy=paused arbiter={rec['decision']['chain']}")
+        self.assertEqual(rec["differs"], expected)
 
     def test_one_decide_line_per_changed_decision(self):
         """The design section 8 line, once: a repeated decision adds nothing."""
@@ -258,6 +271,88 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIn("autofire actuated=plenty decision=transmuter", rec["differs"])
 
 
+class DeepResourceBombsCutoverTest(_Check, unittest.TestCase):
+    """Live `5bd9c50` mirrored on both sides: `manage_autofire` actuates the
+    table and journals the legacy chain's answer, and the two must agree for
+    each DEEP_RESOURCE_BOMBS value - below and above EXP_MIN_FLOOR, in the Exp
+    limit's fallback, and with an excess Veinmorpher against Plenty."""
+
+    def both(self, choice, *, exp_min_floor=0, exp_buff=False, vein=None, **kw):
+        """(the table's resolved bomb, the shadow's resolved bomb) for one
+        real check with this setting. "early" is a category: both sides are
+        resolved by the shadow's own `actuated` rule, as the journal does."""
+        from features.policy import legacy_autofire
+        pads = [mock.patch.object(floors.s, "DEEP_RESOURCE_BOMBS", choice, create=True),
+                mock.patch.object(floors.s, "EXP_MIN_FLOOR", exp_min_floor, create=True)]
+        if exp_buff:
+            pads.append(mock.patch.object(floors, "exp_buff_active", return_value=True))
+        if vein is not None:
+            pads.append(mock.patch.object(floors, "vein_count", return_value=vein))
+        for pad in pads:
+            pad.start()
+        try:
+            self.check(frame("autofire_on_plenty"), **kw)
+        finally:
+            for pad in reversed(pads):
+                pad.stop()
+        early = kw.get("last_early") or {}
+        applied = kw.get("applied")
+        table = legacy_autofire.actuated(legacy_autofire.Obs(early=early, applied=applied),
+                                         floors.last_decision[0].bomb)
+        return table, floors.last_trace.get("legacy_bomb")
+
+    def test_below_the_exp_min_floor_the_two_agree(self):
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "plenty")):
+            table, shadow = self.both(choice, exp_min_floor=60, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_above_the_exp_min_floor_the_two_agree(self):
+        """With Exp in the order it ranks after the resource bombs: the
+        Transmuter in excess wins over it, and under `plenty` the excess Exp
+        wins over an available Plenty."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter"),
+                             ("plenty", "exp")):
+            table, shadow = self.both(choice, exp_min_floor=30, exact=59, applied="off",
+                                      counts=counts, last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_the_exp_limit_fallback_agrees(self):
+        """The 3x buff row picks Exp below the limit; the substitute is Plenty
+        under `plenty` and the larger stock otherwise."""
+        counts = {"exp": 2900, "plenty": 800, "transmuter": 2900, "veinmorph": 0}
+        for choice, want in (("plenty", "plenty"), ("transmuter+plenty", "transmuter"),
+                             ("plenty+transmuter", "transmuter")):
+            table, shadow = self.both(choice, exp_min_floor=60, exp_buff=True, exact=59,
+                                      applied="off", counts=counts,
+                                      last_early={"plenty": 800, "transmuter": 2900})
+            self.assertEqual((table, shadow), (want, want), choice)
+
+    def test_an_excess_veinmorpher_against_plenty_agrees(self):
+        counts = {"exp": 0, "plenty": 2900, "transmuter": 2900, "veinmorph": 0}
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            table, shadow = self.both(choice, exact=40, applied="plenty", counts=counts,
+                                      vein=2100,
+                                      last_early={"plenty": 2900, "transmuter": 2900})
+            self.assertEqual((table, shadow), ("veinmorph", "veinmorph"), choice)
+
+    def test_plenty_only_never_actuates_the_transmuter(self):
+        """The owner's live setting (`DEEP_RESOURCE_BOMBS plenty`): the
+        Transmuter in excess does not take the slot, and the shadow agrees."""
+        counts = {"exp": 0, "plenty": 300, "transmuter": 2900, "veinmorph": 0}
+        table, shadow = self.both("plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("plenty", "plenty"))
+        table, shadow = self.both("transmuter+plenty", exact=40, applied="plenty", counts=counts,
+                                  last_early={"plenty": 300, "transmuter": 2900})
+        self.assertEqual((table, shadow), ("transmuter", "transmuter"))
+
+
 class ReadyTest(unittest.TestCase):
     """tools/arbiter_journal.py --ready: the exit-criteria checklist."""
 
@@ -356,8 +451,7 @@ class ReadyTest(unittest.TestCase):
         self.assertIsNone(aj.explain(rec, rec["differs"][0]))
 
 
-if __name__ == "__main__":
-    unittest.main()
+
 
 
 class ExpMinFloorGuessTest(_Check, unittest.TestCase):
@@ -383,3 +477,52 @@ class ExpMinFloorGuessTest(_Check, unittest.TestCase):
         taps, result, _logs, _rec = self.check_guess(64)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual((taps, result), ([], "unchanged"))
+
+    def test_exp_buff_below_the_floor_leaves_the_choice(self):
+        """2026-12-12 23:36 live: the 3x Experience buff's Exp, blocked below
+        EXP_MIN_FLOOR, fell back to "off" on star floor 46 for 11 min, so live
+        skips the buff row there. The table and the reverse shadow do too."""
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 1000, create=True), \
+                mock.patch.object(floors, "_parked_floor", 46), \
+                mock.patch.object(floors, "exp_buff_autofire", return_value=True), \
+                mock.patch.object(floors, "exp_buff_active", return_value=True):
+            self.check(frame("autofire_on_exp_spark"), exact=46, applied="plenty", star=True,
+                       last_exp=3200, last_early={"plenty": 3200, "transmuter": 3200},
+                       counts={"exp": 3200, "plenty": 3200, "transmuter": 3200})
+        # live's `last_trace["autofire"]` is the open slot in 3c, so the check
+        # reads the decision: the table kept the value row (not Exp, not off)
+        # and the reverse shadow agrees with it
+        self.assertNotIn(floors.last_decision[0].bomb, ("exp", "off"))
+        self.assertEqual(floors.last_trace["legacy_bomb"], floors.last_decision[0].bomb)
+
+    def test_blocked_helper(self):
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.exp_floor_blocked(46))
+            self.assertFalse(floors.exp_floor_blocked(60))
+            self.assertFalse(floors.exp_floor_blocked(None))
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+            self.assertFalse(floors.exp_floor_blocked(2))
+
+
+class StarReverseShadowTest(unittest.TestCase):
+    """The follower's parked shortcuts are holds the reverse shadow can see.
+
+    Live 01995ed guards them with floors._off_park(); without these strings a
+    legacy hold would journal no difference at all."""
+
+    def test_the_parked_shortcuts_are_held_results(self):
+        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
+        for result in ("following star floors: on a star floor",
+                       "still the deepest star floor (46)"):
+            with self.subTest(result):
+                self.assertEqual(
+                    arbiter.compare_star(decision, result),
+                    [f"star move legacy held ('{result}') arbiter=allowed"])
+
+    def test_a_move_after_the_read_floor_changed_agrees(self):
+        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
+        self.assertEqual(arbiter.compare_star(decision, "moved to floor 46"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

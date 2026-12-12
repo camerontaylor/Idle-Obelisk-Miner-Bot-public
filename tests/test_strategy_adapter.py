@@ -21,6 +21,17 @@ from features.policy import strategy as policy
 
 FLOOR_MODES = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
 SWITCHES = (("on", True), ("off", False), ("missing", None))
+# The phase 4a floor activities each transitional floor mode stands for
+# (a literal reference on purpose: the adapter must not edit its own answer).
+FLOOR_ACTIVITIES = {
+    "progression": {"star_park", "star_follow", "vein_spend", "hold"},
+    "pets": {"star_park", "star_follow", "vein_spend", "hold"},
+    "happybot": {"star_park", "star_follow", "vein_spend", "hold"},
+    "stars": {"star_park", "star_follow", "vein_spend"},
+    "veinmorph": {"star_park", "star_follow", "vein_spend"},
+    "contracts": {"star_park", "vein_spend"},
+    "leveling": set(),
+}
 
 # These tests exercise the phase 1 adapter, which answers only while no strategy
 # store exists. Point the store at an empty directory so a developer's
@@ -161,6 +172,7 @@ class ParityGridTest(unittest.TestCase):
             wants.add("rainbow")
         if _on(workflows_now, "contracts_delve"):
             wants.add("delve")
+        wants |= FLOOR_ACTIVITIES[mode]
         self.assertEqual(record.activities, frozenset(wants))
         self.assertEqual(record.bombs.exp.rule,
                          "tiers_happybot" if old_happybot_mode() else "exp_gain_gate")
@@ -306,7 +318,9 @@ class RecordShapeTest(unittest.TestCase):
     def test_as_dict_is_json_safe_and_carries_the_fields(self):
         data = policy.current().as_dict()
         json.dumps(data)   # no frozenset or dataclass left
-        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain", "buy"})
+        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain",
+                                     "drones", "buy"})
+        self.assertEqual(set(data["drones"]), {"protocol", "chain_clear", "pause_below_floor"})
         self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "mode_level"})
         self.assertIsInstance(data["activities"], list)
         self.assertTrue(all(isinstance(a, str) for a in data["activities"]))

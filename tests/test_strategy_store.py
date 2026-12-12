@@ -23,6 +23,7 @@ from features import workflows
 from features.policy import strategy
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
+LIVE_2026_12_12 = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-12.json"
 
 
 class StoreTestCase(unittest.TestCase):
@@ -187,7 +188,9 @@ class StoreActionsTest(StoreTestCase):
         save_strategy_section(self.root, {"active": "farm", "overrides": {}})
         record = strategy.current()
         self.assertEqual((record.name, record.floor_mode), ("farm", "stars"))
-        self.assertEqual(record.activities, frozenset({"target_farm", "rainbow", "delve"}))
+        self.assertEqual(record.activities,
+                         frozenset({"target_farm", "rainbow", "delve",
+                                    "star_park", "star_follow", "vein_spend"}))
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.prestige.rule, "never")
 
@@ -195,6 +198,42 @@ class StoreActionsTest(StoreTestCase):
         save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
             self.assertEqual(strategy.current().floor_mode, "veinmorph")
+
+    def test_a_preset_keeps_its_activity_fields_under_the_setting_sentinel(self):
+        save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
+        with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
+            record = strategy.current()
+        self.assertTrue({"star_park", "star_follow", "vein_spend", "hold"}
+                        <= record.activities)
+
+    def test_an_activity_matching_the_preset_survives_the_mode_fallback(self):
+        # Review follow-up 1 (CR F8): deep's own star_follow is True, but the
+        # saved contracts mode would derive False. The owner's explicit True
+        # must stay stored, not be dropped as equal to the preset.
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "deep": {"floor_mode": "contracts"}}})
+        strategy.set_field("activities.star_follow", True)
+        self.assertIs(self.saved()["strategy"]["overrides"]["deep"]["activities.star_follow"], True)
+        self.assertIn("star_follow", strategy.current().activities)
+
+    def test_ensure_store_persists_the_floor_mode_as_activity_overrides(self):
+        # Review follow-up 1 (CR F1): the upgrade is applied to the fresh
+        # section inside _commit, and the store keeps the owner's mode.
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "deep": {"floor_mode": "contracts"}}})
+        strategy.ensure_store(self.root)
+        fields = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(fields["floor_mode"], "contracts")
+        self.assertIs(fields["activities.star_follow"], False)
+
+    def test_a_saved_floor_mode_override_supplies_the_activities(self):
+        save_strategy_section(self.root, {"active": "prestige", "overrides": {
+            "prestige": {"floor_mode": "contracts"}}})
+        record = strategy.current()
+        self.assertEqual(record.floor_mode, "contracts")
+        self.assertTrue({"star_park", "vein_spend"} <= record.activities)
+        self.assertNotIn("star_follow", record.activities)
+        self.assertNotIn("hold", record.activities)
 
 
 class PolicySwitchTest(StoreTestCase):
@@ -322,18 +361,20 @@ class PolicySwitchTest(StoreTestCase):
 
 
 class MigrationTest(StoreTestCase):
-    def migrate(self, saved_auto, priority="veinmorph"):
+    def migrate(self, saved_auto, priority="veinmorph", settings=None):
         """Run the one start-up migration; also the phase 1 answer for the same
-        configuration, computed inside the same settings."""
+        configuration, computed inside the same settings.
+
+        `settings` overrides the legacy values the live fixture carries (the
+        defaults below are the live values of 2026-12-11)."""
+        values = {"CONTRACT_PLAN": "deep", "BUY_ALL_PASSES": 0,
+                  "CRAFT_BUY_UPGRADES": True, "PETS_PRESTIGE_LEVEL": 163,
+                  "HAPPYBOT_PRESTIGE_LEVEL": 137,
+                  "PRESTIGE_TARGET_LEVEL": 0, "PRESTIGE_MAX_LEVEL": 0}
+        values.update(settings or {})
         with mock.patch.object(workflows, "saved_auto_raw", lambda: saved_auto), \
                 mock.patch.object(s, "FLOOR_PRIORITY", priority, create=True), \
-                mock.patch.object(s, "CONTRACT_PLAN", "deep", create=True), \
-                mock.patch.object(s, "BUY_ALL_PASSES", 0, create=True), \
-                mock.patch.object(s, "CRAFT_BUY_UPGRADES", True, create=True), \
-                mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 163, create=True), \
-                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
-                mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 0, create=True), \
-                mock.patch.object(s, "PRESTIGE_MAX_LEVEL", 0, create=True):
+                mock.patch.multiple(s, create=True, **values):
             expected = strategy.legacy_snapshot(strategy._switch_map(saved_auto))
             section = strategy.ensure_store()
         return section, expected
@@ -377,6 +418,59 @@ class MigrationTest(StoreTestCase):
         saved = self.saved()
         self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48})
         self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
+        self.assertEqual(strategy.current(), expected)
+
+    def test_the_live_2026_12_12_settings_survive_the_migration(self):
+        """The settings the live base gained on 2026-12-12 survive the migration:
+        every setting the phase does not own stays exactly as written, and the
+        rows phases 4c and 4d own become overrides (never half-written plain
+        settings).
+
+        Per the plan's "Where new things go", `DEEP_RESOURCE_BOMBS` becomes the
+        deep order in phase 3 (presets gain bombs.order); `SUIT_SWITCH` stays a
+        plain setting and the suit pairs are the protocol rows. Phase 4c owns
+        the Chain and drone rows (`chain.default`, `chain.run_floor`,
+        `drones.pause_below_floor`), and phase 4d replaces the 4c suit rows with
+        `drones.protocol` (which here equals the preset default, so no override
+        is written). The record still equals the phase 1 answer for the same
+        file (the dry run of the live saturn copies prints the same section:
+        active deep, floor_mode stars, prestige never)."""
+        data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
+        floors = dict(data["floors"])
+        self.write({"floors": dict(floors)})
+        section, expected = self.migrate(
+            data["workflows"], priority=floors["FLOOR_PRIORITY"],
+            settings={"PRESTIGE_TARGET_LEVEL": floors["PRESTIGE_TARGET_LEVEL"],
+                      "PRESTIGE_MAX_LEVEL": floors["PRESTIGE_MAX_LEVEL"],
+                      "PRESTIGE_TRANSMUTER": floors["PRESTIGE_TRANSMUTER"],
+                      "SELL_SURPLUS": floors["SELL_SURPLUS"],
+                      "EXP_GAIN_TARGET": floors["EXP_GAIN_TARGET"]})
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(strategy.current().floor_mode, "stars")
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        saved = self.saved()
+        # Byte-for-byte the same floor settings, the 2026-12-12 additions
+        # included: the migration writes only the strategy section.
+        self.assertEqual(saved["floors"], floors)
+        self.assertEqual(saved["strategy"]["overrides"]["deep"], {
+            "activities.delve": False, "buy.contracts_on": False,
+            "buy.prestige_transmuter": True, "chain.default": "paused",
+            "chain.run_floor": 55, "drones.pause_below_floor": 62,
+            "floor_mode": "stars",
+            "prestige.at_level": 160, "prestige.latest_level": 185})
+        fields = set(strategies.field_names())
+        # Phases 4c and 4d claim the Chain and drone rows the live base carried;
+        # 4d replaces the 4c suit rows with the protocol, so `drones.suit` is
+        # gone (a stored one would migrate to `drones.protocol`).
+        self.assertTrue({"chain.default", "chain.run_floor",
+                         "drones.pause_below_floor", "drones.protocol"} <= fields)
+        self.assertNotIn("drones.suit", fields)
+        # The settings these phases do not own stay plain settings: phase 3
+        # (bombs) and the live interim suit switch take them, so the store must
+        # not half-claim them here.
+        self.assertFalse({"DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "EXP_MIN_FLOOR"} & fields)
+        self.assertFalse({key for key in fields if key.startswith("bombs.")})
+        # The record is exactly the phase 1 answer for the same configuration.
         self.assertEqual(strategy.current(), expected)
 
     def test_a_migrated_auto_prestige_becomes_the_armed_marker(self):
@@ -480,6 +574,117 @@ class MigrationTest(StoreTestCase):
             strategy.ensure_store()
         self.assertEqual(strategy.current().name, "farm")
         self.assertFalse(any("migration" in w for w in self.warnings), self.warnings)
+
+    def test_the_old_chain_and_suit_keys_become_overrides(self):
+        """Phase 4c: an explicit CHAIN_RUN_FLOOR / GRAINBOW_CHAIN_SUIT is the
+        owner's choice and is carried as a row; the old 0 means the destruct
+        floor and the old paused default. The file keeps the old keys."""
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
+                               "GRAINBOW_CHAIN_SUIT": "frogger",
+                               "GRAINBOW_CHAIN_SUIT_RESTORE": "off",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
+        section, expected = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        self.assertEqual(section["active"], "deep")
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 55)
+        self.assertEqual(overrides["chain.default"], "paused")
+        # 4d: a named suit means "manage the suits", and stars_gold is the
+        # preset, so it seeds nothing; the retired restore key seeds nothing.
+        self.assertNotIn("drones.protocol", overrides)
+        self.assertNotIn("drones.chain_restore", overrides)
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+        self.assertIn("CHAIN_RUN_FLOOR", self.saved()["floors"])
+        self.assertEqual(strategy.current(), expected)
+
+    def test_an_explicit_zero_keeps_the_old_destruct_floor_rule(self):
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 0}})
+        self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]),
+                         (int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)), "paused"))
+
+    def test_an_existing_store_gets_the_4c_rows_once(self):
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas",
+                               "DRONE_PAUSE_BELOW_FLOOR": 62}})
+        save_strategy_section(self.root, {"active": "deep", "overrides": {"deep": {"chain.run_floor": 60}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.run_floor"], 60)
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+
+    def test_a_version_2_store_only_gains_the_pause_below_row(self):
+        """PR #6 first shipped store version 2; an owner who already has one
+        gets the new row seeded once, without its own edits being overwritten."""
+        self.write({"floors": {"DRONE_PAUSE_BELOW_FLOOR": 62, "CHAIN_RUN_FLOOR": 50,
+                               "GRAINBOW_CHAIN_SUIT": "midas"}})
+        save_strategy_section(self.root, {"active": "deep", "version": 2,
+                                          "overrides": {"deep": {"chain.default": "paused"}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        overrides = saved["overrides"]["deep"]
+        self.assertEqual(overrides["chain.default"], "paused")
+        self.assertEqual(overrides["drones.pause_below_floor"], 62)
+        # Version 2 already had the Chain and suit rows: seeding their old
+        # settings again would overwrite the owner's own edits (F1).
+        self.assertNotIn("chain.run_floor", overrides)
+        self.assertNotIn("drones.protocol", overrides)
+
+    def test_old_suit_off_becomes_protocol_off(self):
+        """4d: GRAINBOW_CHAIN_SUIT off meant no suit management; it becomes the
+        protocol's off row (which differs from the preset, so it seeds)."""
+        self.write({"floors": {"GRAINBOW_CHAIN_SUIT": "off"}})
+        self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(overrides["drones.protocol"], "off")
+        self.assertEqual(overrides["drones.chain_clear"], "off")
+
+    def test_a_version_3_store_converts_its_suit_rows(self):
+        """4d (store version 4): every preset's drones.suit / plenty_suit /
+        chain_restore collapse into drones.protocol, in one commit."""
+        self.write({"floors": {},
+                    "strategy": {"active": "deep", "version": 3, "overrides": {
+                        "deep": {"drones.suit": "off", "drones.plenty_suit": "frogger",
+                                 "drones.chain_restore": "off", "drones.chain_clear": "off"},
+                        "farm": {"drones.suit": "veinseeker", "drones.plenty_suit": "midas",
+                                 "drones.chain_restore": "on"}}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], 4)
+        self.assertEqual(saved["overrides"]["deep"],
+                         {"drones.protocol": "off", "drones.chain_clear": "off"})
+        self.assertEqual(saved["overrides"]["farm"], {"drones.protocol": "stars_gold"})
+        self.assertEqual(strategy.current().drones.protocol, "off")
+        self.assertTrue(any("drones.suit 'off' -> drones.protocol 'off'" in w
+                            for w in self.warnings), self.warnings)
+
+    def test_a_version_3_store_seeds_nothing_from_the_old_settings(self):
+        """CodeRabbit F1 on PR #13: a version-3 store already has every 4c row,
+        so a v3 -> v4 upgrade must not re-seed drones.pause_below_floor from the
+        old key. An owner who removed that override on purpose keeps the
+        preset's value."""
+        self.write({"floors": {"DRONE_PAUSE_BELOW_FLOOR": 62, "CHAIN_RUN_FLOOR": 50}})
+        save_strategy_section(self.root, {"active": "deep", "version": 3,
+                                          "overrides": {"deep": {"chain.run_floor": 60}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        self.assertEqual(saved["overrides"]["deep"], {"chain.run_floor": 60})
+        self.assertFalse(any("pause_below_floor" in w for w in self.warnings), self.warnings)
+
+    def test_an_out_of_range_seed_is_ignored_not_fatal(self):
+        """Review follow-up 1, F1: a seed outside the row's range would make the
+        commit reject the whole section, so it is dropped with a note."""
+        self.write({"floors": {"CHAIN_RUN_FLOOR": 5000, "DRONE_PAUSE_BELOW_FLOOR": 5000}})
+        section, _ = self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertNotIn("chain.run_floor", overrides)
+        self.assertNotIn("drones.pause_below_floor", overrides)
+        self.assertTrue(any("outside the row's range" in w for w in self.warnings), self.warnings)
 
 
 class PresetShapeTest(unittest.TestCase):

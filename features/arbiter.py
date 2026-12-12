@@ -39,7 +39,8 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from features import bomb_policy as bp
-from features.policy import autofire
+from features.policy import activities as claims_policy
+from features.policy import autofire, chain, drones, facts, mine_holds
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 # Owner 2026-12-05: "contract chasing (when no star buff)": a star chase
@@ -86,11 +87,31 @@ class Decision:
     activity: object = None           # the activity facts.build picked (prestige | target_farm | ...)
     hand: object = None               # the background input beside the slot:
                                       # {"bomb": ..., "style": "hold"|"press"} or None
-    chain: object = None              # running | paused | None (leave)
-    drone_mode: object = None         # off | grainbow | rainbow | None (leave)
+    chain: object = None              # running | paused | None (leave): the Chain table's answer
+    chain_because: object = None      # the Chain row and guard that decided
+    drone_mode: object = None         # off | grainbow | rainbow | None (leave): the drone table
+    drone_because: object = None      # the pause-mode row that decided
+    suit: object = None               # the wanted suit pair, or None (no change)
+    suit_urgent: bool = False         # the golden-clear row: no hold
+    suit_because: object = None       # the suit row that decided
+    toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
+    toggles_because: object = None
+    right_toggle: object = None       # running | paused | None (leave): the right toggle row
+    right_because: object = None      # the row that decided it
+    mine_holds: object = None         # True / False (design 7.5)
+    # Reverse shadow, phase 4c: the legacy path's answers for the same check.
+    legacy_chain: object = None
+    legacy_drone: object = None
+    legacy_suit: object = None
     floor: object = None              # floor the policy used (None: unknown)
     floor_exact: bool = False
     because: list = field(default_factory=list)
+    # Phase 4a, shadow only: the winning activity's claim for the same
+    # beliefs, journaled next to the arbiter's floor owner. Nothing actuates.
+    claim: object = None              # {"activity", "floor", "expires", "why"}
+    claims: tuple = field(default_factory=tuple)   # every claiming activity, highest first
+    claim_error: object = None
+    claim_memory: dict = field(default_factory=dict)   # the memory the claim used
 
     def to_json(self):
         return asdict(self)
@@ -160,7 +181,7 @@ def _strategy_modes(beliefs):
             "chain_always": bool((_v(beliefs, "cfg") or {}).get("chain_kept_running"))}
 
 
-def decide(beliefs, intents, now):
+def decide(beliefs, intents, now, claim_memory=None):
     """The whole policy for one check. Pure: reads only its arguments."""
     d = Decision()
     why = d.because
@@ -248,16 +269,46 @@ def decide(beliefs, intents, now):
                                             False: "no (deeper floor or released)",
                                             None: "unknown (floor guessed): keep"}[hunt])
     chain_deep = (f >= cfg.get("chain_floor", df)) if f is not None else None   # CHAIN_RUN_FLOOR
-    d.chain = "running" if chain_deep or hunt else ("paused" if hunt is False and chain_deep is False else None)
+    legacy_chain = "running" if chain_deep or hunt else (
+        "paused" if hunt is False and chain_deep is False else None)
     kept = st["chain_always"]   # owner 2026-12-09: no-upgrades challenge
     if kept:
-        d.chain = "running"
-    why.append(f"Chain {d.chain or 'left as is'}" + (" (upgrade buying off: kept running)" if kept else
-                                                      " (deep floor)" if chain_deep else " (hunting)" if hunt else ""))
-    d.drone_mode = None if hunt is None else (cfg["grainbow_pause_mode"] if hunt else "off")
-    if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
-        d.drone_mode = None
-        why.append("drone pause left on: a paused rainbow floor is being handled")
+        legacy_chain = "running"
+    d.legacy_chain = legacy_chain
+    legacy_drone = None if hunt is None else (cfg["grainbow_pause_mode"] if hunt else "off")
+    if legacy_drone == "off" and any(i.owner == "grainbow" for i in live):
+        legacy_drone = None
+    d.legacy_drone = legacy_drone
+    # Phase 4c tables: Chain, the pause mode, the suits and the mine-hold
+    # field, on the same beliefs. The legacy answers above stay for the
+    # reverse shadow.
+    # A malformed strategy or belief must degrade to "no table answer", never
+    # break the legacy decision the bot still actuates on.
+    try:
+        table_facts = facts.build(beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
+        d.chain, d.chain_because = chain.decide(table_facts)
+        d.drone_mode, d.drone_because = drones.pause_mode(table_facts)
+        if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
+            d.drone_mode = None
+            d.drone_because = "a paused rainbow floor is being handled: pause mode kept"
+        d.suit, d.suit_urgent, d.suit_because = drones.suit(table_facts)
+        d.toggles, d.toggles_because = drones.fixed_toggles(table_facts)
+        d.right_toggle, d.right_because = drones.right_toggle(table_facts)
+        d.mine_holds = mine_holds.allowed(table_facts)
+    except Exception as exc:
+        reason = f"table error: {type(exc).__name__}: {exc}"
+        d.chain = d.drone_mode = d.suit = d.toggles = None
+        d.right_toggle = d.mine_holds = None
+        d.chain_because = d.drone_because = reason
+        d.suit_because = d.toggles_because = d.right_because = reason
+    why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})"
+               + (f"; legacy would say {legacy_chain}" if legacy_chain != d.chain else ""))
+    why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})"
+               + (f"; legacy {legacy_drone}" if legacy_drone != d.drone_mode else ""))
+    why.append(f"suit {'+'.join(d.suit) if d.suit else 'unchanged'}"
+               f"{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); mine holds "
+               f"{'allowed' if d.mine_holds else 'blocked'}")
+    why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
 
     # Phase 3c: the bomb table is the decision. The floor owner, Chain and
     # drone mode above stay here; the table reads the same beliefs. A table
@@ -282,6 +333,20 @@ def decide(beliefs, intents, now):
     except Exception as exc:
         d.bomb, d.bomb_because, d.hand = None, f"table error: {type(exc).__name__}: {exc}", None
         why.append(d.bomb_because)
+    # Phase 4a: the activity claim runs in shadow on the same beliefs. An
+    # error is journaled, never raised, and never changes the arbiter's own
+    # decision. `claim_memory` is the shadow run state (contract hold).
+    used_memory = dict(claim_memory or {})
+    try:
+        params = claims_policy.params_from(
+            _v(beliefs, "strategy"), beliefs, now=now, memory=used_memory)
+        found = claims_policy.claims(beliefs, params)
+        d.claims = tuple(claim.activity for claim in found)
+        d.claim = found[0].to_json() if found else None
+        d.claim_memory = used_memory
+    except Exception as exc:
+        d.claims, d.claim = (), None
+        d.claim_error = f"{type(exc).__name__}: {exc}"
     return d
 
 
@@ -291,6 +356,7 @@ JOURNAL = "decisions.jsonl"
 JOURNAL_MAX_BYTES = 5 * 1024 * 1024
 JOURNAL_KEEP = 2
 _latest = None
+_last_claim_memory = None   # the memory last written in the journal (m2 review follow-up 1)
 _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
@@ -354,7 +420,10 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     return diffs, notes
 
 
-STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)")
+STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)",
+             # The follower's two parked shortcuts (floors._off_park guards
+             # them now): the reverse shadow must see a hold, not silence.
+             "following star floors", "still the deepest star floor")
 
 
 def compare_star(decision, result):
@@ -451,8 +520,9 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     """Journal the check, remember it for the dashboard, log a changed set of
     differences (repeats are counted in the journal, not logged). `mode`
     "cutover": the table's bomb decision was actuated and `legacy` is the
-    observation trace of that check (phase 3c); "shadow" is the star stage."""
-    global _latest
+    observation trace of that check (phase 3c); "shadow" is the star stage
+    (which also journals the phase 4a activity claim)."""
+    global _latest, _last_claim_memory
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
     prev, count = _last_diffs.get(stage, ((), 0))
@@ -469,7 +539,47 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
         record["legacy_bomb"] = legacy["legacy_bomb"]
         record["legacy_because"] = legacy.get("legacy_because") or ""
     record.update(_journal_state(stage, legacy, snap))
+    # Phase 4c: the Chain, drone, suit and mine-hold answers, next to the
+    # legacy path's (reverse shadow after the cutover).
+    record["chain_table"] = getattr(decision, "chain", None)
+    record["chain_because"] = getattr(decision, "chain_because", None)
+    record["drone_table"] = getattr(decision, "drone_mode", None)
+    record["drone_because"] = getattr(decision, "drone_because", None)
+    record["suit_table"] = getattr(decision, "suit", None)
+    record["suit_urgent"] = getattr(decision, "suit_urgent", None)
+    record["suit_because"] = getattr(decision, "suit_because", None)
+    # Phase 4d shadow: who was allowed to act and what the shadowed protocol
+    # decided, next to the live interim's pair for the bomb in the slot.
+    record["suit_actuate"] = (legacy or {}).get("suit_actuate")
+    record["suit_status"] = (legacy or {}).get("suit_status")
+    record["suit_switch"] = (legacy or {}).get("suit_switch")
+    record["suit_interim"] = (legacy or {}).get("suit_interim")
+    record["toggles"] = getattr(decision, "toggles", None)
+    record["right_table"] = getattr(decision, "right_toggle", None)
+    record["right_because"] = getattr(decision, "right_because", None)
+    record["mine_holds"] = getattr(decision, "mine_holds", None)
+    record["legacy_chain"] = (legacy or {}).get("legacy_chain", (legacy or {}).get("chain"))
+    record["legacy_drone"] = (legacy or {}).get("legacy_drone", (legacy or {}).get("drone"))
+    record["legacy_suit"] = (legacy or {}).get("legacy_suit")
+    # Phase 4a: the winning activity claim next to today's floor owner.
+    record["claim"] = getattr(decision, "claim", None)
+    record["claims"] = list(getattr(decision, "claims", ()) or ())
+    record["claim_error"] = getattr(decision, "claim_error", None)
+    # The claim memory the decision was made with (before this tick's
+    # remember): the replay needs it to recompute a remembered contract hold.
+    # Review follow-up 1 (m2): write it only when it changes; the replay
+    # carries the last one forward.
+    memory = dict(getattr(decision, "claim_memory", claims_policy.memory()) or {})
+    if _last_claim_memory is None or memory != _last_claim_memory:
+        record["claim_memory"] = memory
+    _last_claim_memory = memory
+    blocked = legacy.get("floor_guard") if isinstance(legacy, dict) else None
+    record["legacy_owner"] = legacy_owner(blocked) if blocked is not None else None
+    record["target_prestige_hold"] = bool(_v(snap, "target_armed"))
     write_journal(record)
+    # `state.mine_holds_allowed` is published by the floor check only: a shadow
+    # or pre-step decision must never grant permission from stale beliefs
+    # (review follow-up 1, F4/F5).
     with _lock:
         _latest = (record, snap)
     if log and key != prev:
@@ -510,7 +620,7 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
                 if "applied_memory" in pre:
                     snap["applied_memory"] = pre["applied_memory"]
             intents = intents_from(snap, now)
-            decision = decide(snap, intents, now)
+            decision = decide(snap, intents, now, claim_memory=claims_policy.memory())
             mode = "shadow"
         try:
             blocked = floor_auto._blocked()
@@ -526,8 +636,10 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}
-        return _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
-                       mode)
+        record = _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
+                         mode)
+        claims_policy.remember(decision.claim, now)
+        return record
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow check failed: {type(exc).__name__}: {exc}")
@@ -540,10 +652,12 @@ def shadow_star(pre, result="", log=None, now=None):
     try:
         now = time.time() if now is None else now
         intents = intents_from(pre, now)
-        decision = decide(pre, intents, now)
+        decision = decide(pre, intents, now, claim_memory=claims_policy.memory())
         diffs = compare_star(decision, result)
-        return _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
-                       pre, ["star_move"], log)
+        record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
+                         pre, ["star_move"], log)
+        claims_policy.remember(decision.claim, now)
+        return record
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow star check failed: {type(exc).__name__}: {exc}")

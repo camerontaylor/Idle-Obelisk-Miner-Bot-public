@@ -54,6 +54,7 @@ card run on until a store can be read (section 2.2 item 4).
 Field names follow the design where they exist. Fields added beyond its
 sketch: `Prestige.source`, `Prestige.mode_level`, `Exp.rule`,
 `Exp.floor_estimate_ok`, `Exp.first`, `Chain.always_running`,
+`Chain.run_floor`, `Chain.default`, the `Drones` rows (phase 4c),
 `Buy.buy_all_unlimited`, `Buy.craft_buy_before_prestige` and the phase 2
 `Buy.exp_gain_rush` (the workflow's switch). `Buy.contracts` stays `off` while
 contract buying is off, as in phase 1; the store keeps the plan and its
@@ -77,6 +78,11 @@ DEFAULT_FLOOR_MODE = "contracts"
 ACTIVITY_TARGET_FARM = "target_farm"
 ACTIVITY_RAINBOW = "rainbow"
 ACTIVITY_DELVE = "delve"
+# The floor activities phase 4a adds through `strategies.ACTIVITY_FIELDS`.
+ACTIVITY_STAR_PARK = "star_park"
+ACTIVITY_STAR_FOLLOW = "star_follow"
+ACTIVITY_VEIN_SPEND = "vein_spend"
+ACTIVITY_HOLD = "hold"
 
 # The six workflows whose Auto switch is a strategy control from phase 2.
 POLICY_SWITCHES = ("auto_prestige", "contracts_delve", "grainbow_fire",
@@ -125,7 +131,24 @@ class Bombs:
 
 @dataclass(frozen=True)
 class Chain:
-    always_running: bool = False  # upgrade buying off: never pause Chain
+    """The Chain table's strategy rows (design 7.3)."""
+    always_running: bool = False  # a strategy row; no longer the buying switch
+    run_floor: int = 0            # run from this floor down; 0 = no floor row
+    default: str = "running"      # otherwise: running unless the strategy sets paused
+
+
+@dataclass(frozen=True)
+class Drones:
+    """The drone table's strategy rows (design 7.4; phase 4d protocol).
+
+    `protocol` names the suit pair rows in `config.strategies.SUIT_PROTOCOLS`
+    ("off": no suit changes). `chain_clear` makes a golden clear's pair urgent.
+    A clear no longer puts a suit back (4d retires `chain_restore`):
+    `plenty_in_use` applies while Plenty is the auto-fire bomb, so the Plenty
+    pair is restored by the normal settle once the clear ends."""
+    protocol: str = "stars_gold"      # stars_gold | off
+    chain_clear: bool = True          # the golden-clear row ranks urgent
+    pause_below_floor: int = 0        # right toggle: all drones paused below (0: always running)
 
 
 @dataclass(frozen=True)
@@ -161,6 +184,7 @@ class Strategy:
     activities: frozenset = frozenset()
     bombs: Bombs = Bombs()
     chain: Chain = Chain()
+    drones: Drones = Drones()
     buy: Buy = Buy()
 
     def as_dict(self):
@@ -297,12 +321,62 @@ def _name(mode, prestige_rule, workflows):
     return "deep"
 
 
-def _build(workflows=None):
+def _raw_floors(raw):
+    return raw.get("floors") if isinstance(raw, dict) and isinstance(raw.get("floors"), dict) else {}
+
+
+def _chain_fields(floors):
+    """The legacy Chain setup as rows. A saved CHAIN_RUN_FLOOR keeps the old
+    answer (0 = from the destruct floor, paused above; owner decision f leaves
+    the new running default for a configuration that never chose a floor)."""
+    # The old challenge coupling: the settings module, as the parity grid
+    # patches it (the saved key is the migration's own seed).
+    always = not _bool_setting("CRAFT_BUY_UPGRADES", True)
+    if "CHAIN_RUN_FLOOR" in floors:
+        try:
+            value = int(floors["CHAIN_RUN_FLOOR"])
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and value >= 0:
+            return Chain(always_running=always,
+                         run_floor=value or _int_setting("BOMB_DESTRUCT_FLOOR", 60),
+                         default="paused")
+    return Chain(always_running=always, run_floor=0, default="running")
+
+
+def _drones_fields(floors):
+    """The legacy suit setup as the protocol row: GRAINBOW_CHAIN_SUIT named the
+    suit the Chain Bomber replaced (off: no suit management), RESTORE put it
+    back. Phase 4d replaces both with the pair protocol: `off` becomes protocol
+    "off", any named suit becomes stars_gold (a configuration without the key
+    gets the preset, stars_gold). DRONE_PAUSE_BELOW_FLOOR is the right toggle's
+    row; an absent key adopts the preset default (55), an explicit 0 keeps the
+    old always-running rule."""
+    try:
+        below = max(0, int(floors.get("DRONE_PAUSE_BELOW_FLOOR",
+                                      strategies.DRONE_PAUSE_BELOW_DEFAULT) or 0))
+    except (TypeError, ValueError):
+        below = 0
+    if "GRAINBOW_CHAIN_SUIT" in floors:
+        value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
+        if value == "off":
+            return Drones(protocol="off", chain_clear=False, pause_below_floor=below)
+        if value in strategies.SUITS:
+            # The old single suit and the Plenty suit are superseded by the
+            # protocol (owner 2026-12-12); a named suit still means "manage
+            # the suits" with the golden-clear row on.
+            return Drones(protocol="stars_gold", chain_clear=True, pause_below_floor=below)
+    return Drones(pause_below_floor=below)
+
+
+def _build(workflows=None, raw=None):
     """The phase 1 record from the old settings and the given workflow map
-    (`state.workflows` when omitted)."""
+    (`state.workflows` when omitted). `raw` is the saved settings file; only
+    the 4c rows read it, to tell a saved old key from its registry default."""
     if workflows is None:
         import config.app_state as state
         workflows = getattr(state, "workflows", None) or {}
+    floors = _raw_floors(_raw_settings() if raw is None else raw)
     mode = floor_mode()
     rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode)
     activities = set()
@@ -312,6 +386,10 @@ def _build(workflows=None):
         activities.add(ACTIVITY_RAINBOW)
     if _workflow_enabled(workflows, "contracts_delve"):
         activities.add(ACTIVITY_DELVE)
+    # Phase 4a: the transitional floor mode stands for its activities.
+    for name, enabled in strategies.FLOOR_MODE_ACTIVITIES.get(mode, {}).items():
+        if enabled:
+            activities.add(name)
     name = _name(mode, rule, workflows)
     bombs = strategies.bomb_data(name)
     exp_flat = strategies.EXP_ORDER_HAPPYBOT if mode == "happybot" \
@@ -330,14 +408,15 @@ def _build(workflows=None):
                             after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
                             from_floor=_safe_int(exp_flat.get("from_floor"), 0),
                             excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
-        chain=Chain(always_running=not _bool_setting("CRAFT_BUY_UPGRADES", True)),
+        chain=_chain_fields(floors),
+        drones=_drones_fields(floors),
         buy=_buy_fields(workflows, mode),
     )
 
 
-def legacy_snapshot(workflows=None):
+def legacy_snapshot(workflows=None, raw=None):
     """The phase 1 record (the migration reference; see `_build`)."""
-    return _build(workflows)
+    return _build(workflows, raw)
 
 
 # ============ the strategy store ============
@@ -424,6 +503,10 @@ def _flat_for(record):
         "activities.target_farm": ACTIVITY_TARGET_FARM in record.activities,
         "activities.rainbow": ACTIVITY_RAINBOW in record.activities,
         "activities.delve": ACTIVITY_DELVE in record.activities,
+        "activities.star_park": ACTIVITY_STAR_PARK in record.activities,
+        "activities.star_follow": ACTIVITY_STAR_FOLLOW in record.activities,
+        "activities.vein_spend": ACTIVITY_VEIN_SPEND in record.activities,
+        "activities.hold": ACTIVITY_HOLD in record.activities,
         "buy.upgrades": record.buy.upgrades,
         "buy.buy_all_passes": record.buy.buy_all_passes,
         "buy.contracts": contracts if contracts in strategies.CONTRACT_PLANS else "prestige",
@@ -431,6 +514,12 @@ def _flat_for(record):
         "buy.sell_surplus": record.buy.sell_surplus,
         "buy.prestige_transmuter": "transmuter" in record.buy.before_prestige,
         "buy.exp_gain_rush": record.buy.exp_gain_rush,
+        "chain.run_floor": record.chain.run_floor,
+        "chain.default": record.chain.default,
+        "chain.always_running": record.chain.always_running,
+        "drones.protocol": record.drones.protocol,
+        "drones.chain_clear": "on" if record.drones.chain_clear else "off",
+        "drones.pause_below_floor": record.drones.pause_below_floor,
         # Internal preset data, not stored fields (phase 3a): included so the
         # conservative no-store fallback can override it back to empty.
         "bombs.order": tuple(record.bombs.order),
@@ -558,10 +647,29 @@ def _record(section):
     mode_level = _safe_int(flat.get("prestige.mode_level"), 0)
     if floor not in ("pets", "happybot"):
         mode_level = 0
-    activities = frozenset(
+    activities = {
         activity for key, activity in (("activities.target_farm", ACTIVITY_TARGET_FARM),
                                        ("activities.rainbow", ACTIVITY_RAINBOW),
-                                       ("activities.delve", ACTIVITY_DELVE)) if flat.get(key) is True)
+                                       ("activities.delve", ACTIVITY_DELVE))
+        if flat.get(key) is True}
+    # Phase 4a: the four floor activities. The preset's own values are the
+    # strategy's intent; a saved `floor_mode` override (the transitional
+    # input) supplies them instead, and an explicit activity override wins.
+    # The migration (or the store upgrade below) writes a saved mode as the
+    # matching activity overrides, so phase 4b can drop the mode without
+    # losing an owner's choice (plan section 7).
+    mode_activities = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+    mode_overridden = "floor_mode" in fields
+    for key, activity in strategies.ACTIVITY_FIELDS:
+        if key in fields:
+            enabled = flat.get(key) is True
+        elif mode_overridden:
+            enabled = mode_activities.get(activity, False)
+        else:
+            enabled = flat.get(key) is True
+        if enabled:
+            activities.add(activity)
+    activities = frozenset(activities)
     plan = flat.get("buy.contracts")
     if plan not in strategies.CONTRACT_PLANS:
         plan = "prestige"
@@ -589,7 +697,17 @@ def _record(section):
                             after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
                             from_floor=_safe_int(exp_flat.get("from_floor"), 0),
                             excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0))),
-        chain=Chain(always_running=not upgrades),
+        chain=Chain(
+            always_running=flat.get("chain.always_running") is True,
+            run_floor=max(0, _safe_int(flat.get("chain.run_floor"), 0)),
+            default=(flat.get("chain.default") if flat.get("chain.default") in strategies.CHAIN_STATES
+                     else "running")),
+        drones=Drones(
+            protocol=(flat.get("drones.protocol")
+                      if flat.get("drones.protocol") in strategies.SUIT_PROTOCOL_CHOICES
+                      else "stars_gold"),
+            chain_clear=flat.get("drones.chain_clear") != "off",
+            pause_below_floor=max(0, _safe_int(flat.get("drones.pause_below_floor"), 0))),
         buy=Buy(upgrades=upgrades,
                 buy_all_unlimited=pets,
                 craft_buy_before_prestige=pets,
@@ -730,11 +848,112 @@ def _seeded_overrides():
     return out
 
 
-def migration_section(workflows):
+def _raw_settings():
+    """The saved user_settings.json as written, for the provenance the
+    settings module loses (a default and an explicit value look the same).
+    {} when the file or a section is unreadable: the migration then seeds
+    nothing new."""
+    path = store_dir() / "config" / "user_settings.json"
+    if not path.exists():
+        return {}
+    from config.json_store import read_json
+    data = read_json(path)
+    return data if isinstance(data, dict) else {}
+
+
+def _seed_chain_drones(raw):
+    """The 4c strategy rows an explicit old setting implies (owner decision
+    f and j, design 7.3/7.4). Only keys the owner actually saved are read:
+    a settings default is not an intent. Returns (seeds, notes); old keys stay
+    in the file until phase 6."""
+    floors = raw.get("floors") if isinstance(raw.get("floors"), dict) else {}
+    seeds, notes = {}, []
+    if "CHAIN_RUN_FLOOR" in floors:
+        value = floors["CHAIN_RUN_FLOOR"]
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            value = None
+        if value is None or value < 0:
+            notes.append(f"CHAIN_RUN_FLOOR {floors['CHAIN_RUN_FLOOR']!r} ignored (not a floor)")
+        else:
+            # The old 0 meant "from the destruct floor"; the old pause above
+            # the floor is kept by the paused default, so the row stays
+            # meaningful with Chain running by default elsewhere (owner f).
+            run_floor = value or max(0, int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)))
+            if not _field_in_bounds("chain.run_floor", run_floor):
+                notes.append(f"CHAIN_RUN_FLOOR {floors['CHAIN_RUN_FLOOR']!r} ignored "
+                             f"(outside the row's range)")
+            else:
+                seeds["chain.run_floor"] = run_floor
+                seeds["chain.default"] = "paused"
+    if floors.get("CRAFT_BUY_UPGRADES") is False:
+        # The old challenge coupling; the buying switch no longer drives Chain.
+        seeds["chain.always_running"] = True
+    if "GRAINBOW_CHAIN_SUIT" in floors:
+        value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
+        if value == "off":
+            seeds["drones.protocol"] = "off"
+            seeds["drones.chain_clear"] = "off"
+        elif value in strategies.SUITS:
+            # The named suit is superseded by the pair protocol (4d): the old
+            # setting only tells us the owner wanted suit management on.
+            seeds["drones.protocol"] = "stars_gold"
+            seeds["drones.chain_clear"] = "on"
+            notes.append(f"GRAINBOW_CHAIN_SUIT {value!r}: the single suit is superseded by "
+                         f"the suit protocol (stars_gold)")
+        else:
+            notes.append(f"GRAINBOW_CHAIN_SUIT {floors['GRAINBOW_CHAIN_SUIT']!r} ignored (unknown suit)")
+    if "GRAINBOW_CHAIN_SUIT_RESTORE" in floors:
+        value = str(floors["GRAINBOW_CHAIN_SUIT_RESTORE"]).strip().lower()
+        # Retired by 4d: the pair is restored by the protocol row, not by a
+        # put-back after the clear.
+        notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} retired (the suit protocol "
+                     f"restores the Plenty pair itself)")
+    if "DRONE_PAUSE_BELOW_FLOOR" in floors:
+        value = floors["DRONE_PAUSE_BELOW_FLOOR"]
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            value = None
+        if value is None or value < 0:
+            notes.append(f"DRONE_PAUSE_BELOW_FLOOR {floors['DRONE_PAUSE_BELOW_FLOOR']!r} ignored "
+                         f"(not a floor)")
+        elif not _field_in_bounds("drones.pause_below_floor", value):
+            notes.append(f"DRONE_PAUSE_BELOW_FLOOR {floors['DRONE_PAUSE_BELOW_FLOOR']!r} ignored "
+                         f"(outside the row's range)")
+        else:
+            seeds["drones.pause_below_floor"] = value
+    return seeds, notes
+
+
+def _field_in_bounds(key, value):
+    """True when `value` passes the strategy field's own min/max. A migration
+    seed outside the range would make _commit reject the whole section."""
+    field = strategies.FIELD_BY_KEY.get(key)
+    if field is None:
+        return True
+    if field.min is not None and value < field.min:
+        return False
+    if field.max is not None and value > field.max:
+        return False
+    return True
+
+
+def _migration_seeds(raw, base):
+    """The 4c seeds that differ from the preset's own values."""
+    seeds, notes = _seed_chain_drones(raw or {})
+    for note in notes:
+        _warn(f"[STRATEGY] migration: {note}")
+    return {key: value for key, value in seeds.items() if base.get(key) != value}
+
+
+def migration_section(workflows, raw=None):
     """The store a phase 1 configuration migrates to: the phase 1 record's
     nearest preset, plus one override per field that differs from it, plus the
     other presets' old level keys (_seeded_overrides)."""
-    legacy = _build(workflows)
+    raw = _raw_settings() if raw is None else raw
+    legacy = _build(workflows, raw)
     name = legacy.name if legacy.name in strategies.PRESETS else "deep"
     base = strategies.preset(name)
 
@@ -748,6 +967,7 @@ def migration_section(workflows):
             return base[field]
         return value
 
+    mode_activities = strategies.FLOOR_MODE_ACTIVITIES.get(legacy.floor_mode, {})
     derived = {
         "prestige.rule": legacy.prestige.rule,
         "prestige.at_level": level("prestige.at_level", legacy.prestige.at_level),
@@ -757,6 +977,10 @@ def migration_section(workflows):
         "activities.target_farm": ACTIVITY_TARGET_FARM in legacy.activities,
         "activities.rainbow": ACTIVITY_RAINBOW in legacy.activities,
         "activities.delve": ACTIVITY_DELVE in legacy.activities,
+        "activities.star_park": bool(mode_activities.get(ACTIVITY_STAR_PARK, False)),
+        "activities.star_follow": bool(mode_activities.get(ACTIVITY_STAR_FOLLOW, False)),
+        "activities.vein_spend": bool(mode_activities.get(ACTIVITY_VEIN_SPEND, False)),
+        "activities.hold": bool(mode_activities.get(ACTIVITY_HOLD, False)),
         "buy.upgrades": legacy.buy.upgrades,
         "buy.buy_all_passes": legacy.buy.buy_all_passes,
         "buy.contracts": legacy.buy.contracts if legacy.buy.contracts in strategies.CONTRACT_PLANS
@@ -766,6 +990,15 @@ def migration_section(workflows):
         "buy.prestige_transmuter": "transmuter" in legacy.buy.before_prestige,
         "buy.exp_gain_rush": _workflow_enabled(workflows, "exp_gain_rush"),
     }
+    flat = _flat_for(legacy)
+    for key in ("chain.run_floor", "chain.default", "chain.always_running",
+                "drones.protocol", "drones.chain_clear"):
+        value = flat[key]
+        if not _field_in_bounds(key, value):
+            # A hand-edited old setting outside the row's range must not make
+            # the first migration fail closed: the preset value wins.
+            value = base[key]
+        derived[key] = value
     active = {}
     for key, value in derived.items():
         base_value = base[key]
@@ -786,13 +1019,86 @@ def migration_section(workflows):
     overrides = {preset_name: dict(fields) for preset_name, fields in _seeded_overrides().items()}
     # The active preset's derived fields win over a seeded value with the same key.
     overrides.setdefault(name, {}).update(active)
+    # The Chain and drone rows carry only explicit old settings (phase 4c).
+    for key, value in _migration_seeds(raw, base).items():
+        overrides.setdefault(name, {})[key] = value
     overrides = {preset_name: fields for preset_name, fields in overrides.items() if fields}
-    return {"active": name, "overrides": overrides}
+    return {"active": name, "overrides": overrides, "version": strategies.STORE_VERSION}
 
 
 def _saved_auto_raw():
     from features import workflows
     return workflows.saved_auto_raw()
+
+
+def _upgrade_store(raw):
+    """The phase 4c/4d seed on a store that already exists: one commit adds the
+    Chain and drone rows the old settings imply, maps every preset's 4c suit
+    rows to `drones.protocol` (config.strategies.map_retired_suit_rows, on the
+    read) and rewrites the store at STORE_VERSION. Idempotent: a store at that
+    version is left alone. Never raises; returns the section read back (or None
+    on failure)."""
+    state = {"seeded": []}
+
+    def mutate(section):
+        version = _safe_int(section.get("version"), 1)
+        if version >= strategies.STORE_VERSION:
+            return None
+        name = section["active"]
+        base = strategies.preset(name)
+        seeds = _migration_seeds(raw, base)
+        if version >= 3:
+            # A version-3 store already has every 4c row, `drones.pause_below_floor`
+            # included: seeding it again would replace the preset's default with the
+            # old setting's value for an owner who removed the override on purpose.
+            seeds = {}
+        elif version >= 2:
+            # A version-2 store already has the Chain and suit rows: only the
+            # row added by version 3 may be seeded. (Version 4 converts the
+            # stored suit rows below; it seeds nothing more.)
+            seeds = {key: value for key, value in seeds.items()
+                     if key == "drones.pause_below_floor"}
+        overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
+        fields = overrides.setdefault(name, {})
+        for key, value in seeds.items():
+            # An explicit store value wins over the old settings (a later
+            # migration must not undo an owner edit on the card).
+            if key not in fields:
+                fields[key] = value
+                state["seeded"].append(f"{key}={value!r}")
+        overrides = {preset: fields for preset, fields in overrides.items() if fields}
+        return _section(name, overrides, {**section, "version": strategies.STORE_VERSION})
+    
+    result = _commit(mutate, confirm=True)
+    if state["seeded"]:
+        _warn("[STRATEGY] migration: 4c rows seeded on the active preset: "
+              + ", ".join(state["seeded"]))
+    return result["section"] if "section" in result else None
+
+
+def _floor_mode_activity_upgrade(section):
+    """A store from phase 2 or 3 may carry a `floor_mode` override and no
+    activity overrides. Phase 4a reads the effective mode as those activities
+    already; this writes the matching overrides once, so phase 4b can stop
+    reading the mode without losing the owner's choice (plan section 7)."""
+    overrides = section.get("overrides") or {}
+    changed = False
+    for preset_name, preset_fields in overrides.items():
+        if preset_name not in strategies.PRESETS or not isinstance(preset_fields, dict):
+            continue
+        if "floor_mode" not in preset_fields:
+            continue
+        if any(key in preset_fields for key, _activity in strategies.ACTIVITY_FIELDS):
+            continue
+        floor = _floor_mode_from(preset_fields["floor_mode"])
+        mapping = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+        base = strategies.preset(preset_name)
+        for key, activity in strategies.ACTIVITY_FIELDS:
+            value = bool(mapping.get(activity, False))
+            if value != base[key]:
+                preset_fields[key] = value
+                changed = True
+    return _copy_section(section) if changed else None
 
 
 def ensure_store(base_dir=None):
@@ -810,6 +1116,12 @@ def ensure_store(base_dir=None):
         _set_fallback(None)
     _invalidate_store()
     try:
+        raw = _raw_settings()
+    except Exception as exc:
+        _warn(f"[STRATEGY] migration: raw settings unreadable ({type(exc).__name__}: {exc}); "
+              f"the old Chain / suit keys seed nothing")
+        raw = {}
+    try:
         section = _read_store()
     except Exception as exc:
         _warn(f"[STRATEGY] migration: cannot read config/user_settings.json "
@@ -821,7 +1133,7 @@ def ensure_store(base_dir=None):
             saved = _saved_auto_raw()
             if not isinstance(saved, dict):
                 saved = {}
-            candidate = migration_section(_switch_map(saved))
+            candidate = migration_section(_switch_map(saved), raw)
             wrote = {}
 
             def migrate(_fresh):
@@ -856,6 +1168,49 @@ def ensure_store(base_dir=None):
                   f"using deep with prestige never")
             _set_fallback(_fallback_store_section())
             section = None
+    elif section is not None:
+        # Phase 4a (live): turn a saved floor-mode override into the matching
+        # activity overrides. The record already derives them from the mode;
+        # this keeps the store explicit for phase 4b's cutover. No migration
+        # warning: an existing store stays an existing store.
+        try:
+            # Review follow-up 1 (CR F1): check a copy, then apply the upgrade
+            # to the fresh section inside _commit, so a concurrent change to
+            # the store is not overwritten by the stale section.
+            if _floor_mode_activity_upgrade(_copy_section(section)) is not None:
+                committed = _commit(_floor_mode_activity_upgrade, confirm=True)
+                if committed.get("section") is not None:
+                    section = committed["section"]
+                    _warn("[STRATEGY] activities: floor-mode overrides saved as activity overrides")
+        except Exception as exc:
+            _warn(f"[STRATEGY] activities: could not persist the floor-mode activities "
+                  f"({type(exc).__name__}: {exc}); the record still derives them")
+        # Phase 4c: seed the Chain, drone and suit rows the old settings imply
+        # on a store that already exists, then write STORE_VERSION.
+        try:
+            if _safe_int(section.get("version"), 1) < strategies.STORE_VERSION:
+                upgraded = _upgrade_store(raw)
+                if upgraded is not None:
+                    section = upgraded
+        except Exception as exc:
+            _warn(f"[STRATEGY] migration: 4c store upgrade failed "
+                  f"({type(exc).__name__}: {exc}); the old Chain / suit settings stay unread")
+        # Phase 4a: turn a saved floor-mode override into the matching
+        # activity overrides. The record already derives them from the mode;
+        # this keeps the store explicit for phase 4b's cutover. No migration
+        # warning: an existing store stays an existing store.
+        try:
+            # Review follow-up 1 (CR F1): check a copy, then apply the upgrade
+            # to the fresh section inside _commit, so a concurrent change to
+            # the store is not overwritten by the stale section.
+            if _floor_mode_activity_upgrade(_copy_section(section)) is not None:
+                committed = _commit(_floor_mode_activity_upgrade, confirm=True)
+                if committed.get("section") is not None:
+                    section = committed["section"]
+                    _warn("[STRATEGY] activities: floor-mode overrides saved as activity overrides")
+        except Exception as exc:
+            _warn(f"[STRATEGY] activities: could not persist the floor-mode activities "
+                  f"({type(exc).__name__}: {exc}); the record still derives them")
     # From here on a missing store means deep with prestige never, not the
     # phase 1 adapter (review follow-up 2, CR F3).
     _initialized_dir = str(store_dir())
@@ -907,19 +1262,43 @@ def sync_policy_switches(record=None, persist=True):
         workflows.apply_policy_switch(slug, states[slug], persist=persist)
 
 
+_ACTIVITY_KEYS = {key: activity for key, activity in strategies.ACTIVITY_FIELDS}
+
+
+def _activity_differs_from_mode(fields, key, value):
+    """An activity override that matches the preset but not the saved
+    `floor_mode` must stay explicit (review follow-up 1, CR F8): the mode is
+    the fallback for a missing activity field, so dropping the override would
+    silently change the owner's choice."""
+    if key not in _ACTIVITY_KEYS or "floor_mode" not in fields:
+        return False
+    floor = _floor_mode_from(fields["floor_mode"])
+    mapping = strategies.FLOOR_MODE_ACTIVITIES.get(floor, {})
+    return bool(value) != bool(mapping.get(_ACTIVITY_KEYS[key], False))
+
+
 def _override(section, key, value, base):
     """Return a section with `key` overridden on the active preset; an override
-    equal to the preset's own value is removed, and empty maps are dropped."""
+    equal to the preset's own value is removed, and empty maps are dropped,
+    except an activity that differs from the saved floor mode's fallback."""
     name = section["active"]
     overrides = {preset: dict(fields) for preset, fields in (section.get("overrides") or {}).items()}
     fields = overrides.setdefault(name, {})
-    if value == base:
+    if value == base and not _activity_differs_from_mode(fields, key, value):
         fields.pop(key, None)
     else:
         fields[key] = value
     if not fields:
         overrides.pop(name, None)
-    return {"active": name, "overrides": overrides}
+    return _section(name, overrides, section)
+
+
+def _section(name, overrides, old=None):
+    """A section dict, keeping the store version of `old` when it has one."""
+    out = {"active": name, "overrides": overrides}
+    if isinstance(old, dict) and "version" in old:
+        out["version"] = old["version"]
+    return out
 
 
 def _save(section):
@@ -969,9 +1348,10 @@ def _fresh_section():
 
 
 def _copy_section(section):
-    return {"active": section["active"],
-            "overrides": {name: dict(fields)
-                          for name, fields in (section.get("overrides") or {}).items()}}
+    return _section(section["active"],
+                    {name: dict(fields)
+                     for name, fields in (section.get("overrides") or {}).items()},
+                    section)
 
 
 def _arming_candidate(section):
@@ -1110,8 +1490,8 @@ def toggle_policy_switch(slug):
             overrides[name] = fields
         else:
             overrides.pop(name, None)
-        state["rule"] = _record({"active": name, "overrides": overrides}).prestige.rule
-        return {"active": name, "overrides": overrides}
+        state["rule"] = _record(_section(name, overrides, section)).prestige.rule
+        return _section(name, overrides, section)
 
     def action(saved):
         if slug == "auto_prestige":
@@ -1237,7 +1617,7 @@ def reset_field(key, *, preset=None, confirm=False, expect=None):
             overrides[name] = fields
         else:
             overrides.pop(name, None)
-        return {"active": name, "overrides": overrides}
+        return _section(name, overrides, section)
 
     def action(saved):
         return f"{key} reset" if state.get("changed") else None
@@ -1258,7 +1638,7 @@ def reset_all(*, preset=None, confirm=False, expect=None):
         state["changed"] = bool(overrides.pop(name, None))
         if not state["changed"]:
             return None
-        return {"active": name, "overrides": overrides}
+        return _section(name, overrides, section)
 
     def action(saved):
         return "all changes reset" if state.get("changed") else None

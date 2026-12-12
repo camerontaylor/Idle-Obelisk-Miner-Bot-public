@@ -69,12 +69,19 @@ class ReverseShadowTest(unittest.TestCase):
     def test_the_exp_floor_blocks_exp_below_it_like_the_live_chain(self):
         """Owner 2026-12-12 (live `68ce27a`, fix `2988c5c`): the shadow carries
         the same `bp.exp_floor_block` call on `exact or guess` - the floor the
-        table's guard 7 uses too, so a guessed floor counts on both sides."""
+        table's guard 7 uses too, so a guessed floor counts on both sides. The
+        fallback needs live's `exp_floor_early_ok` go-ahead (`0d58b78`,
+        `dbcab11`): not a saving target, not below `resource_min`."""
         pick = dict(exp=1200, exp_mem=1200, applied="off", vein=0,
-                    early={"plenty": 0, "transmuter": 0},   # the value order takes Exp
+                    early={"plenty": 300, "transmuter": 0},
+                    resource_min=None,            # the resource rule has no threshold
                     destruct_floor=100, exp_min_floor=60)
         bomb, reasons = legacy.decide(obs(**pick, floor=45, exact=45))
-        self.assertEqual(bomb, "early")                    # blocked below the floor
+        self.assertEqual(bomb, "plenty")               # the deep order leaves Exp out below the floor
+        # a prestige run keeps Exp in its order, so the block itself fires there
+        bomb, reasons = legacy.decide(obs(**dict(pick, strategy=deep(rule="xp", exp_first=True)),
+                                        floor=45, exact=45))
+        self.assertEqual(bomb, "early")
         self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
         self.assertEqual(legacy.decide(obs(**pick, floor=60, exact=60))[0], "exp")
         self.assertEqual(legacy.decide(obs(**dict(pick, exp_min_floor=0), floor=45, exact=45))[0], "exp")
@@ -84,8 +91,32 @@ class ReverseShadowTest(unittest.TestCase):
                                          exact=None, guess=30))[0], "early")
         self.assertEqual(legacy.decide(obs(**dict(pick, applied="exp"), floor=None,
                                          exact=None, guess=64))[0], "exp")
+        # live `exp_floor_early_ok`: the fallback only fires where the resource
+        # rule would - a saving target, a stock below `resource_min` or the
+        # resource bombs switched off turn the block off instead of naming a
+        # bomb the rule would not fire (a prestige run keeps Exp in its order,
+        # so the block itself answers here)
+        prestige = dict(pick, strategy=deep(rule="xp", exp_first=True))
+        self.assertEqual(legacy.decide(obs(**prestige, floor=45, exact=45))[0], "early")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, saving="target Stone"),
+                                         floor=45, exact=45))[0], "off")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_min=1050),
+                                         floor=45, exact=45))[0], "off")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_min=1050,
+                                                  early={"plenty": 1200, "transmuter": 0}),
+                                         floor=45, exact=45))[0], "early")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_bombs=False),
+                                         floor=45, exact=45))[0], "off")
         # the Veinmorpher when its row qualifies
         self.assertEqual(legacy.decide(obs(**dict(pick, vein=2000), floor=45, exact=45))[0], "veinmorph")
+        # the shadow's own early_ok answer is live's `exp_floor_early_ok`
+        self.assertTrue(legacy._exp_floor_early_ok(obs(**pick, floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, saving="target Stone"),
+                                                       floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, resource_min=1050),
+                                                       floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, resource_bombs=False),
+                                                       floor=45, exact=45)))
 
     def test_the_star_floor_exp_keeps_the_live_exp_min_floor_gate(self):
         """`floors.star_exp` (the live wrapper) returns False below
@@ -151,6 +182,73 @@ class ReverseShadowTest(unittest.TestCase):
 
     def test_no_strategy_record_gives_no_answer(self):
         self.assertEqual(legacy.decide(obs(strategy=None)), (None, ["no strategy record"]))
+
+
+class DeepResourceBombsShadowTest(unittest.TestCase):
+    """Live `5bd9c50` in the reverse shadow: DEEP_RESOURCE_BOMBS picks the
+    deep order's resource bombs and their rank (`plenty` never fires the
+    Transmuter), the deep order carries no Exp entry below EXP_MIN_FLOOR, and
+    the Exp limit's substitute is Plenty under `plenty`."""
+
+    def test_the_choice_sets_the_rank(self):
+        full = dict(early={"plenty": 2900, "transmuter": 2900})   # both in excess
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **full))[0],
+                         "transmuter")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **full))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **full))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(**full))[0], "transmuter")   # the default
+
+    def test_plenty_never_picks_the_transmuter(self):
+        only_trans = dict(early={"plenty": 300, "transmuter": 2900}, exp=0, exp_mem=0)
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **only_trans))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty",
+                                          **only_trans))[0], "transmuter")
+
+    def test_below_the_exp_min_floor_the_order_has_no_exp(self):
+        # the live test's counts: Exp and the Transmuter in excess, Plenty available
+        low = dict(early={"plenty": 800, "transmuter": 2900}, exp=2900, exp_mem=2900,
+                   floor=59, exact=59, applied="off")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", exp_min_floor=60, **low))[0],
+                         "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", exp_min_floor=60,
+                                          **low))[0], "transmuter")
+        # with Exp in the order (no limit) the excess stock wins
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **low))[0], "exp")
+
+    def test_the_exp_limit_fallback_is_plenty_under_plenty(self):
+        # the 3x buff override picks Exp whatever the order says; the limit's
+        # substitute is live `bp.resource_fallback`
+        blocked = dict(exp=2900, exp_mem=2900, applied="off", exp_buff=True, exp_min_floor=60,
+                       floor=59, exact=59)
+        bomb, reasons = legacy.decide(obs(deep_choice="plenty", **blocked))
+        self.assertEqual(bomb, "plenty")
+        self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **blocked))[0], "early")
+
+    def test_an_excess_veinmorpher_wins_over_either_resource(self):
+        vein = dict(vein=2100, early={"plenty": 2900, "transmuter": 2900})
+        for choice in ("transmuter+plenty", "plenty+transmuter", "plenty"):
+            self.assertEqual(legacy.decide(obs(deep_choice=choice, **vein))[0], "veinmorph")
+
+    def test_the_star_park_order_follows_the_choice_and_the_parked_floor(self):
+        """`floors.star_park_bomb` passed `deep_value(_parked_floor)`: the
+        parked floor decides whether Exp is in the parked pick's order, and the
+        choice decides the resource rank."""
+        park = dict(parked=True, parked_floor=57, applied="exp", exp=2900, exp_mem=2900,
+                    early={"plenty": 800, "transmuter": 2900})
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **park))[0],
+                         "transmuter")
+        # Exp in the parked order is in excess here: it outranks the available
+        # Plenty, as the live parked pick did without a limit
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", **park))[0], "exp")
+        # below EXP_MIN_FLOOR on the parked floor, Exp is out of the order
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty", exp_min_floor=60,
+                                          **park))[0], "plenty")
+        # both resources in excess: the choice sets the rank
+        both = dict(park, exp=0, exp_mem=0, early={"plenty": 2900, "transmuter": 2900})
+        self.assertEqual(legacy.decide(obs(deep_choice="plenty+transmuter", **both))[0], "plenty")
+        self.assertEqual(legacy.decide(obs(deep_choice="transmuter+plenty", **both))[0],
+                         "transmuter")
 
 
 if __name__ == "__main__":

@@ -1334,6 +1334,56 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH) while
+        # SUIT_PROTOCOL_ACTUATE is off, else the protocol's settle. Never both: the
+        # protocol journals its decision either way, next to the interim's action.
+        # The step runs under the workflow's action lock (this module's header):
+        # no re-acquire here, threading.Lock is not reentrant, and the interim's
+        # queued floor_manager run waits its turn like any other run.
+        from features import drone_suits
+        from features.policy import drones as drone_policy, facts as policy_facts
+        log = lambda m: _log_step(m, wf)
+        blocked = ("paused" if getattr(state, "automation_paused", False)
+                   else "prestige" if force or floors.prestige_runs() else "")
+
+        def protocol_decision():
+            facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
+                                      hunting=floors.grainbow_hunting(),
+                                      paused=bool(getattr(state, "automation_paused", False)),
+                                      cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+            return drone_policy.suit(facts)
+
+        if drone_suits.protocol_actuate_enabled():
+            want, urgent, why = protocol_decision()
+            rec = drone_suits.settle(screen, tap_, sleep, log, want,
+                                     urgent=urgent and not blocked, blocked=blocked)
+            pair = "+".join(want) if want else "none"
+            _log_step(f"[WF] suits: protocol {rec['status']} {pair} ({why})"
+                      + (f" - {rec['why']}" if rec["why"] else ""), wf)
+        else:
+            # The interim is the live actuator here, so it runs first and the
+            # protocol's shadow decision, read-only and opening no menu, comes
+            # last in its own try: a surprise in the strategy must never skip
+            # the live switch for this step (Sonnet on PR #13).
+            suits = "off"
+            if drone_suits.switch_enabled():
+                suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
+                if suits in ("switched", "failed"):
+                    _log_step(f"[WF] suits: interim {suits}", wf)
+                if suits.startswith(("holding", "next try", "failed")):
+                    delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
+                                                                          source="suit pair due"))
+                    if delay is not None:
+                        _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
+            try:
+                want, _urgent, why = protocol_decision()
+                drone_suits.settle(screen, tap_, sleep, log, want)   # shadow: journals, no menu
+                line = f"protocol shadow {'+'.join(want) if want else 'none'} ({why})"
+            except Exception as exc:
+                line = f"protocol shadow error {exc}"
+            _log_step(f"[WF] suits: {line}; interim {suits}", wf)
+    except Exception as exc:
+        _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
         try:  # the step never fails because of the shadow check
             from features import arbiter
@@ -2374,7 +2424,19 @@ def _cond_delve_active(cond, kind, ctx):
     held = _floor_held()
     # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
     mode = getattr(floors, "active_priority", lambda: "contracts")()
-    return (mode == "contracts" and floors.delve_on() and not held), False
+    if not (mode == "contracts" and floors.delve_on() and not held):
+        return False, False
+    # Owner 2026-12-12: no new contract jump (and 45 s hold) while a target,
+    # a star park or a Veinmorpher spend waits for the floor.
+    global _delve_waiter
+    waiter = floors.floor_waiter()
+    if waiter != _delve_waiter and waiter:
+        _log_step(f"[WF] delve_active: no contract jump ({waiter})")
+    _delve_waiter = waiter
+    return not waiter, False
+
+
+_delve_waiter = ""
 
 
 @condition("floor_free")

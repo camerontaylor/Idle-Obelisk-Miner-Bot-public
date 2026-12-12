@@ -429,6 +429,44 @@ class DronesAndChainTest(unittest.TestCase):
             self.assertFalse(floors.inverted_hold_here(2, forced="transmuter"))
 
 
+class TableAgreementTest(unittest.TestCase):
+    """Merge onto saturn-autoplay (#6 Chain / drone tables): the floor check
+    actuates the tables with floors.hold_fact, and the worker's Chain pause
+    and drone gate ask floors.hold_table_wants, the same tables with the same
+    fact, so the #6 actuator never undoes the hold's pause. hold_fact is
+    "inverted" only while the hold presses or is ready."""
+
+    def wants(self, floor, **env):
+        with _FloorsEnv(**env) as floors, \
+                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
+            return floors.hold_fact(floor), floors.hold_table_wants(floor)
+
+    def test_pressing_pauses_chain_and_drones(self):
+        self.assertEqual(self.wants(2), ("inverted", ("paused", "paused")))
+
+    def test_a_blocked_worker_gives_the_normal_rules(self):
+        hold, (chain, right) = self.wants(2, pressing=False)
+        self.assertEqual((hold, right), ("off", "running"))   # the no-damage Transmuter: drones on
+        self.assertNotEqual(chain, "paused")
+
+    def test_a_crit_floor_keeps_the_chain_running(self):
+        hold, (chain, _right) = self.wants(50, bands="1:inverted")
+        self.assertEqual((hold, chain), ("inverted", "running"))
+
+    def test_drones_from_the_pause_floor_run(self):
+        hold, (_chain, right) = self.wants(60, bands="1:inverted")
+        self.assertEqual((hold, right), ("inverted", "running"))
+
+    def test_the_worker_asks_the_tables_not_the_legacy_rules(self):
+        import inspect
+        from features import transmute_hold as th
+        src = inspect.getsource(th)
+        self.assertNotIn("floors.chain_wanted(", src)
+        self.assertNotIn("floors.drones_wanted(", src)
+        self.assertEqual(src.count("floors.hold_table_wants("), 2)
+
+
 class ArbiterChainTest(unittest.TestCase):
     """The arbiter's (shadow) Chain row follows the decision's pressed hand."""
 
@@ -501,7 +539,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual((latency.min, latency.max, latency.default), (0, 2000, 235))
         self.assertIn("fallback", every.hint)
         press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
-        self.assertEqual((press.min, press.max, press.default), (50, 3000, 100))
+        self.assertEqual((press.min, press.max, press.default), (0, 3000, 100))   # 0 = the minimum effective press
         self.assertIn('only means "on"', registry.by_key("TRANSMUTE_HOLD").hint)
         self.assertIn("deprecated", registry.by_key("TRANSMUTE_HOLD_MIN_FLOOR").hint)
         self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
@@ -523,6 +561,43 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual((f["min"], f["max"], f["unit"]), (lo, hi, "ms"), key)
             self.assertFalse(f["restart_required"], key)
             self.assertIn("timing phase", f["hint"], key)
+
+
+
+
+class HandPressFormTest(unittest.TestCase):
+    """The hand press goes out as the tapper's press (docs/DEVELOPMENT_NOTES.md
+    "How to click"): a zero-distance `input swipe x y x y <ms>`, never a
+    plain `input tap`."""
+
+    def _press(self, ms):
+        from core import tapper
+        from features import transmute_hold as th
+        calls = []
+        with mock.patch.object(tapper, "adb", side_effect=lambda *a: calls.append(a)), \
+                mock.patch.object(tapper, "_input_sink", None), \
+                mock.patch.object(tapper, "_last_active_input_ts", 0.0):
+            out = th._default_io()["ptap"](th.FIRE[0], th.FIRE[1], 1e12, ms)
+        return th, out, calls
+
+    def test_the_hand_press_is_a_zero_distance_swipe_of_the_press_ms(self):
+        th, out, calls = self._press(100)
+        self.assertEqual(out, "tapped")
+        self.assertEqual(len(calls), 1)
+        shell, inp, kind, x1, y1, x2, y2, ms = calls[0]
+        self.assertEqual((shell, inp, kind), ("shell", "input", "swipe"))
+        self.assertEqual((x1, y1), (x2, y2))                 # zero distance
+        self.assertLessEqual(abs(int(x1) - th.FIRE[0]), 3)  # passive jitter
+        self.assertLessEqual(abs(int(y1) - th.FIRE[1]), 3)
+        self.assertEqual(ms, "100")
+
+    def test_the_duration_follows_the_setting_unvaried(self):
+        th, out, calls = self._press(250)
+        self.assertEqual(calls[0][-1], "250")
+
+    def test_never_a_plain_tap(self):
+        th, out, calls = self._press(100)
+        self.assertNotIn("tap", calls[0][:3])
 
 
 if __name__ == "__main__":

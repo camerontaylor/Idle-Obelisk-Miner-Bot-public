@@ -31,15 +31,19 @@ The three questions design 7.1 separates:
    last nothing applies    - off
 
 The value rows are strategy data (`bombs.order` / `bombs.park`); the rows,
-the facts and the guards are code. Owner decisions encoded here: a (a hold
-floor is not a star park; the order fires there, Veinmorpher first), b (Exp
-only from its start floor, star parks use `park`), c (the contract row; an
-excess Veinmorpher pre-empts it through the `vein_spend` activity), g (the 3x
-buff in a never-prestige strategy), h (a deep-run star floor uses the deep
-order: excess first), i (owner 2026-12-12, 3b group C1: a contract floor
-switches to the most valuable resource bomb in excess, the legacy deep pick),
-f302dcb (row 6: the Veinmorpher's own answer, the live picker, ahead of the
-value rows).
+the facts and the guards are code. A deep run's order is rewritten before the
+rows see it (live `5bd9c50`): `DEEP_RESOURCE_BOMBS` sets the resource bombs
+and their rank (`plenty` never fires the Transmuter), and below
+EXP_MIN_FLOOR the Exp entries drop out so an Exp stock in excess cannot
+outrank an available resource bomb (`facts.value_order`). Owner decisions
+encoded here: a (a hold floor is not a star park; the order fires there,
+Veinmorpher first), b (Exp only from its start floor, star parks use `park`),
+c (the contract row; an excess Veinmorpher pre-empts it through the
+`vein_spend` activity), g (the 3x buff in a never-prestige strategy), h (a
+deep-run star floor uses the deep order: excess first), i (owner 2026-12-12,
+3b group C1: a contract floor switches to the most valuable resource bomb in
+excess, the legacy deep pick), f302dcb (row 6: the Veinmorpher's own answer,
+the live picker, ahead of the value rows).
 
 The adopted transmute hold (`TRANSMUTE_HOLD=long`, owner 2026-12-12) is an
 input applied after the rows: wherever a resource bomb is the pick and both
@@ -120,14 +124,29 @@ def _vein_eligible(f, need):
     level = f.level("veinmorph")
     if level == facts.UNKNOWN:
         return f.applied == "veinmorph"
-    if not facts.at_least(level, need or facts.AVAILABLE):
+    # Review follow-up 1 (CR F5): the live excess latch is the authority while
+    # it is on, including a count already below BOMB_EXCESS (hysteresis). The
+    # activity claim (facts.vein_spend) and the bomb row must agree.
+    latched = f.cfg.get("vein_excess") is True
+    if latched:
+        if level == facts.EMPTY:
+            return False
+    elif not facts.at_least(level, need or facts.AVAILABLE):
         return False
     if not f.floor_exact:
         return f.applied == "veinmorph"
+    cap = f.cfg.get("star_max_floor")
+    min_floor = facts._int(f.cfg.get("veinmorph_min_floor"), 0)
+    if latched:
+        if cap is not None and f.floor > cap:
+            return False
+        if min_floor and f.floor < min_floor:
+            return False
+        return True
     return bool(bp.veinmorph(f.floor, f.count("veinmorph"), f.applied,
-                             f.cfg.get("star_max_floor"), f.cfg.get("star_prefer"),
+                             cap, f.cfg.get("star_prefer"),
                              f.stocks.excess, f.stocks.band,
-                             min_floor=facts._int(f.cfg.get("veinmorph_min_floor"), 0)))
+                             min_floor=min_floor))
 
 
 def _resource_eligible(f, name, need):
@@ -215,8 +234,8 @@ def _hunt_row(f):
     if _vein_eligible(f, None):
         return "veinmorph", (f"Grainbow hunting: Veinmorpher worth firing "
                              f"({f.count('veinmorph')} charges)")
-    if f.parked and bp.star_exp(True, f.floor, f.count("exp"), f.applied, f.star_exp_min_floor,
-                                f.stocks.excess, f.stocks.band):
+    if f.parked and bp.star_exp(True, f.floor if f.floor_exact else None, f.count("exp"), f.applied,
+                                f.star_exp_min_floor, f.stocks.excess, f.stocks.band):
         return "exp", (f"Grainbow hunting on a star floor {f.floor}: Exp in excess "
                        f"({f.count('exp')} charges, from floor {f.star_exp_min_floor})")
     early = {name: f.count(name) for name in EARLY}
@@ -473,7 +492,14 @@ def hand(f, bomb):
 
 
 def _buff_row(f, pick, reason):
+    """The 3x Experience buff (owner g/h), skipped below EXP_MIN_FLOOR: live
+    leaves the choice alone there (`not exp_floor_blocked(exact or guess)`,
+    the 2026-12-12 23:36 fix after the buff's blocked Exp fell back to "off"
+    on star floor 46), so the row must not fire and let guard 7 substitute."""
     if not f.exp_buff or not bool(f.cfg.get("exp_buff_autofire", True)):
+        return pick, reason
+    limit = facts._int(f.cfg.get("exp_min_floor"), 0)
+    if limit and f.floor is not None and int(f.floor) < limit:
         return pick, reason
     bomb, why = bp.exp_buff_fire(pick if pick is not None else OFF, active=True,
                                  exp_count=f.count("exp"), applied=f.applied,

@@ -44,6 +44,12 @@ file_log(f"[STARTUP] SUPPRESS_EXCEPTIONS={SUPPRESS_EXCEPTIONS} | MAIN_LOOP_TICK=
 def run():
     """Start the bot main loop."""
     file_log("[STARTUP] Idle Obelisk Miner Bot started - main loop running")
+    try:  # one bad saved key no longer drops every override (config/user_overrides.DROPPED)
+        from config import user_overrides
+        for key, why in user_overrides.DROPPED.items():
+            file_log(f"[STARTUP] WARNING: saved setting {key} dropped ({why}); its default applies")
+    except Exception:
+        pass
     print("Bot main loop started.", flush=True)
 
     # Apply startup defaults to runtime state
@@ -147,6 +153,10 @@ def run():
             bot_log("[PAUSE] " + ("automation paused after the current action"
                                   if state.automation_paused else "automation resumed"))
             if not state.automation_paused:
+                from features import drone_suits
+                # Owner pause -> running: the protocol forgets the pair it wore and
+                # restarts its hold (a manual suit change during the pause is re-read).
+                drone_suits.resume_protocol()
                 workflows_feature.wake()
         elif c == "reload_cfg":
             workflows_feature.reload_workflows()

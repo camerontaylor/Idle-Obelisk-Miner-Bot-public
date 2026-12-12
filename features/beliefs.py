@@ -92,6 +92,10 @@ def floor_beliefs(r):
         return out
     parked = floors._parked_floor
     out["parked_floor"] = r.memory("parked_floor", parked, "floors.move")
+    # Phase 4a: the star floors of the last floor-panel look, so the star
+    # activities can claim a floor without reading the panel themselves.
+    out["star_floors"] = r.memory("star_floors", tuple(floors._sign_floors or ()),
+                                  "star floor panel (memory)", exact=False)
     out["max_floor"] = Belief(floors._max_floor, "floor panel (memory)",
                               (floors._floor_checked or None) if floors._max_floor is not None else None)
     out["world1_done"] = r.memory("world1_done", bool(floors._world1_done), "floors")
@@ -139,6 +143,20 @@ def flag_beliefs(r):
         until = float(_get(name, 0.0) or 0.0)
         out[name] = Belief(until, f"state.{name}", until or None)
     out["exp_buff"] = exp_buff_belief(r.now)
+    out["star_buff"] = star_buff_belief(r.now)
+    # Phase 4a: the prestige sequence owns the miner only while its workflow
+    # runs (this phase never starts it).
+    out["prestige_running"] = r.memory("prestige_running",
+                                       _get("workflows_running") == "prestige",
+                                       "state.workflows_running")
+    # The target's prestige hold: armed and unfinished, independent of the
+    # floor claim (coordinator 2026-12-12; targets.armed_name()).
+    try:
+        from features import targets
+        armed = targets.armed_name()
+    except Exception:
+        armed = ""
+    out["target_armed"] = r.memory("target_armed", armed, "targets.armed_name()")
     return out
 
 
@@ -154,6 +172,19 @@ def exp_buff_belief(now):
         return Belief(False, "floors unavailable", None, False)
     seen = float(_get("exp_buff_seen_ts", 0.0) or 0.0)
     return Belief(bool(active), "buff column (state.exp_buff_seen_ts)", seen or None, bool(fresh))
+
+
+def star_buff_belief(now):
+    """A star buff (telescope 2x or 3x Super Star) was seen in the buff column
+    within floors.BUFF_SEEN_S. The star park activity reads this."""
+    try:
+        from features import floors
+        active = floors.star_buff_active(now)
+        fresh = floors.buff_frame_fresh(now)
+    except Exception:
+        return Belief(False, "floors unavailable", None, False)
+    seen = float(_get("star_buff_seen_ts", 0.0) or 0.0)
+    return Belief(bool(active), "buff column (state.star_buff_seen_ts)", seen or None, bool(fresh))
 
 
 def drone_beliefs(r):
@@ -201,6 +232,7 @@ def config_belief(step=None):
         "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
         "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
+        "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0),
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
@@ -223,14 +255,24 @@ def config_belief(step=None):
         "transmute_hold_bands": str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or ""),
         "transmute_hold_hand_bomb": str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
         # owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR
+        # owner 2026-12-12 (live 5bd9c50): the deep run's resource bombs and their rank
+        "deep_resource_bombs": str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
         "exp_min_floor": int(getattr(s, "EXP_MIN_FLOOR", 0) or 0),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors
         cfg["star_max_floor"] = floors.star_max_floor()
         cfg["star_prefer"] = floors.vein_prefer()
+        # Phase 4a: the star zone (STAR_PREFER_ZONE, with auto's target-vein
+        # fallback then the deepest floor) and the excess-Veinmorpher latch
+        # read without moving it (phase 3a review follow-up 2).
+        cfg["star_zone"] = floors.star_prefer(floors.STAR_PREFER_DEFAULT)[0]
+        cfg["vein_excess"] = bool(floors.vein_excess_peek())
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
+        cfg["star_zone"], cfg["vein_excess"] = None, None
+    # contracts_delve's click_template hold_floor_s (config/config_workflows.py).
+    cfg["delve_hold_s"] = 45.0
     try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
         # econ.exp_gain_ready() lazily loads the per-run metrics file once
         # (`_loaded`); that is an idempotent load of this process's own state
