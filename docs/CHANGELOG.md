@@ -349,7 +349,7 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 ### Phase 4a: rebased on the live cutover base
 
 Branch `arch/p4a-activities-shadow`, PR #5. Merged `fork/saturn-autoplay` at
-`ae7291e` (including `1364c36` and `0a29c50`). The phase 2 strategy and
+`39fd7b2` (through `ae7291e`, including `1364c36` and `0a29c50`). The phase 2 strategy and
 phase 3a/3c bomb table remain the only actuation path; the activity claim is
 computed on the same beliefs and strategy, journaled as
 `claim`/`claims`/`claim_error`, and `remember()` writes only
@@ -359,6 +359,9 @@ the claim journal (the old `table` shadow field is gone), replay reports
 table/arbiter/legacy and the claim comparison together, and the tests keep
 both the row 6/latch cases and the star reverse shadow. Prestige paths are
 unchanged. Full suite 1682 tests file-by-file under the 3 GB cap; JS 74 pass.
+CI on `a740e7f`: 3.10, 3.13 and 3.14 passed after rerunning the known
+`test_secret_key` concurrent-starts flake; a docs-only follow-up gives the
+branch a clean check set.
 
 ### Phase 3c: saturn-autoplay merged, DEEP_RESOURCE_BOMBS mirrored on both sides
 
