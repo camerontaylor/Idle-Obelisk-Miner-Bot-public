@@ -190,8 +190,8 @@ def _hunt_row(f):
     if _vein_eligible(f, None):
         return "veinmorph", (f"Grainbow hunting: Veinmorpher worth firing "
                              f"({f.count('veinmorph')} charges)")
-    if f.parked and bp.star_exp(True, f.floor, f.count("exp"), f.applied, f.star_exp_min_floor,
-                                f.stocks.excess, f.stocks.band):
+    if f.parked and bp.star_exp(True, f.floor if f.floor_exact else None, f.count("exp"), f.applied,
+                                f.star_exp_min_floor, f.stocks.excess, f.stocks.band):
         return "exp", (f"Grainbow hunting on a star floor {f.floor}: Exp in excess "
                        f"({f.count('exp')} charges, from floor {f.star_exp_min_floor})")
     early = {name: f.count(name) for name in EARLY}

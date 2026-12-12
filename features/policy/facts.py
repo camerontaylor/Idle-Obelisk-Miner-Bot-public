@@ -23,6 +23,9 @@ The facts:
 - `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
 - `plenty_firing`: the Bomb of Plenty is the auto-fire bomb, or the farm
   pulse fires it (owner decision j: Midas while Plenty is in use).
+- `veinmorph_in_use`, `transmuter_in_use`: the Veinmorpher or the Transmuter
+  is the auto-fire bomb (phase 4d protocol conditions; a vein target pulses
+  the Veinmorpher, so its slot is the bomb in use).
 - `golden_clear`: a golden rainbow floor is being cleared (the Grainbow run
   sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
@@ -193,6 +196,16 @@ class Facts:
     @property
     def resource_bombs(self):
         return self.cfg.get("resource_bombs", True) is not False
+
+    @property
+    def veinmorph_in_use(self):
+        """The Veinmorpher is the auto-fire bomb (a vein target pulses it)."""
+        return self.applied == "veinmorph"
+
+    @property
+    def transmuter_in_use(self):
+        """The Transmuter is the auto-fire bomb."""
+        return self.applied == "transmuter"
 
     @property
     def mining(self):
@@ -371,7 +384,10 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
     cfg = dict(cfg or {})
     exact = bool(exact and floor is not None)
     return Facts(
-        floor=int(floor) if exact else None, floor_exact=exact,
+        # A guessed floor keeps its number with floor_exact False (as build()
+        # does): the suit protocol's guard 1 needs to tell a guess from an
+        # unknown floor. Every table checks floor_exact before using it.
+        floor=int(floor) if floor is not None else None, floor_exact=exact,
         applied=applied, applied_exact=applied is not None,
         stocks=Stocks.from_cfg(cfg),
         hunting=hunting,

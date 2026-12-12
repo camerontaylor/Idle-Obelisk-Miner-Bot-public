@@ -92,8 +92,8 @@ class Decision:
     chain_because: object = None      # the Chain row and guard that decided
     drone_mode: object = None         # off | grainbow | rainbow | None (leave): the drone table
     drone_because: object = None      # the pause-mode row that decided
-    suit: object = None               # the wanted suit, or None (no change)
-    suit_replace: object = None       # the suit it takes the place of
+    suit: object = None               # the wanted suit pair, or None (no change)
+    suit_urgent: bool = False         # the golden-clear row: no hold
     suit_because: object = None       # the suit row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
@@ -290,13 +290,13 @@ def decide(beliefs, intents, now):
         if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
             d.drone_mode = None
             d.drone_because = "a paused rainbow floor is being handled: pause mode kept"
-        d.suit, d.suit_replace, d.suit_because = drones.suit(table_facts)
+        d.suit, d.suit_urgent, d.suit_because = drones.suit(table_facts)
         d.toggles, d.toggles_because = drones.fixed_toggles(table_facts)
         d.right_toggle, d.right_because = drones.right_toggle(table_facts)
         d.mine_holds = mine_holds.allowed(table_facts)
     except Exception as exc:
         reason = f"table error: {type(exc).__name__}: {exc}"
-        d.chain = d.drone_mode = d.suit = d.suit_replace = d.toggles = None
+        d.chain = d.drone_mode = d.suit = d.toggles = None
         d.right_toggle = d.mine_holds = None
         d.chain_because = d.drone_because = reason
         d.suit_because = d.toggles_because = d.right_because = reason
@@ -304,7 +304,8 @@ def decide(beliefs, intents, now):
                + (f"; legacy would say {legacy_chain}" if legacy_chain != d.chain else ""))
     why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})"
                + (f"; legacy {legacy_drone}" if legacy_drone != d.drone_mode else ""))
-    why.append(f"suit {d.suit or 'unchanged'} ({d.suit_because}); mine holds "
+    why.append(f"suit {'+'.join(d.suit) if d.suit else 'unchanged'}"
+               f"{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); mine holds "
                f"{'allowed' if d.mine_holds else 'blocked'}")
     why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
 
@@ -388,7 +389,9 @@ def decide(beliefs, intents, now):
                                     {"exp": exp_count, "veinmorph": vein_count, **early},
                                     applied=applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
-                                    deep=f >= df, ex=ex, ex_range=ex_range)
+                                    deep=f >= df, ex=ex, ex_range=ex_range,
+                                    order=bp.deep_value(cfg.get("deep_resource_bombs"),
+                                                        exp=f >= cfg.get("exp_min_floor", 0)))
         if reason:
             want = pick
             why.append(f"deep run: {reason}")
@@ -614,8 +617,14 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["drone_table"] = getattr(decision, "drone_mode", None)
     record["drone_because"] = getattr(decision, "drone_because", None)
     record["suit_table"] = getattr(decision, "suit", None)
-    record["suit_replace"] = getattr(decision, "suit_replace", None)
+    record["suit_urgent"] = getattr(decision, "suit_urgent", None)
     record["suit_because"] = getattr(decision, "suit_because", None)
+    # Phase 4d shadow: who was allowed to act and what the shadowed protocol
+    # decided, next to the live interim's pair for the bomb in the slot.
+    record["suit_actuate"] = (legacy or {}).get("suit_actuate")
+    record["suit_status"] = (legacy or {}).get("suit_status")
+    record["suit_switch"] = (legacy or {}).get("suit_switch")
+    record["suit_interim"] = (legacy or {}).get("suit_interim")
     record["toggles"] = getattr(decision, "toggles", None)
     record["right_table"] = getattr(decision, "right_toggle", None)
     record["right_because"] = getattr(decision, "right_because", None)

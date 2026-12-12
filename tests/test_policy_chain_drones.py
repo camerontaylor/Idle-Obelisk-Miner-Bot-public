@@ -1,16 +1,17 @@
-"""Phase 4c policy tables: the Chain bomb, the drone pause mode and suits,
-the fixed toggles, the mine-hold decision field and the suit actuator
-(docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md "Phase 4c"; design 7.3-7.5, owner
-decisions f and j).
+"""Phase 4c/4d policy tables: the Chain bomb, the drone pause mode and suit
+protocol, the fixed toggles, the mine-hold decision field and the suit
+protocol actuator (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md "Phase 4c"/"Phase
+4d"; docs/DRONE_SUIT_PROTOCOL.md; design 7.3-7.5, owner decisions f and j).
 
-One test per row and per guard, plus the actuator's minimum interval. The
-tables are pure: each test builds facts from the beliefs-like record
-`facts.live` takes and the strategy record's rows.
+One test per row and per guard, plus the actuator's hold, interval and
+back-off. The tables are pure: each test builds facts from the beliefs-like
+record `facts.live` takes and the strategy record's rows.
 """
 import unittest
 from unittest import mock
 
 import config.settings as s
+from config import strategies
 from features import drone_suits
 from features.policy import chain, drones, facts, mine_holds
 
@@ -176,38 +177,72 @@ class RightToggleTest(unittest.TestCase):
 
 
 class SuitTableTest(unittest.TestCase):
-    def test_golden_clear_equips_chain_bomber_first(self):
-        suit, replace, why = drones.suit(live(golden_clear=True))
-        self.assertEqual((suit, replace), ("chain", "veinseeker"))
+    def test_golden_clear_wears_the_plenty_pair_urgently(self):
+        want, urgent, why = drones.suit(live(golden_clear=True))
+        self.assertEqual(want, ("chain", "midas"))
+        self.assertTrue(urgent)
         self.assertIn("golden clear", why)
 
     def test_golden_clear_row_off_falls_through_to_plenty(self):
         rows = strategy(drones={"chain_clear": "off"})
-        self.assertEqual(drones.suit(live(golden_clear=True, plenty_firing=True, strategy=rows))[0],
-                         "midas")
+        want, urgent, _why = drones.suit(live(golden_clear=True, plenty_firing=True, strategy=rows))
+        self.assertEqual((want, urgent), (("chain", "midas"), False))
 
-    def test_plenty_in_use_equips_midas(self):
-        suit, replace, why = drones.suit(live(plenty_firing=True))
-        self.assertEqual((suit, replace), ("midas", "veinseeker"))
-        self.assertIn("Plenty", why)
+    def test_plenty_in_use_wears_the_chain_bomber_and_midas(self):
+        want, urgent, why = drones.suit(live(applied="plenty"))
+        self.assertEqual((want, urgent), (("chain", "midas"), False))
+        self.assertIn("plenty_in_use", why)
 
-    def test_otherwise_equips_the_configured_suit(self):
-        self.assertEqual(drones.suit(live())[:2], ("veinseeker", "midas"))
-        rows = strategy(drones={"suit": "frogger", "plenty_suit": "bombbear"})
-        self.assertEqual(drones.suit(live(strategy=rows))[:2], ("frogger", "bombbear"))
+    def test_veinmorph_in_use_wears_void_and_elixir(self):
+        """Owner 2026-12-12 ~22:15 (live a4052c1): while star chasing, Elixir
+        replaces Starburst and Void stays, so the Elixir buffs keep running."""
+        want, urgent, why = drones.suit(live(applied="veinmorph"))
+        self.assertEqual((want, urgent), (("void", "elixir"), False))
+        self.assertIn("veinmorph_in_use", why)
 
-    def test_suit_off_disables_the_normal_rows(self):
-        rows = strategy(drones={"suit": "off", "chain_clear": "off"})
-        self.assertEqual(drones.suit(live(plenty_firing=True, strategy=rows))[0], None)
+    def test_other_bombs_leave_the_suits_as_they_are(self):
+        for applied in ("exp", "transmuter", "mega", "infinity", "off", None):
+            self.assertEqual(drones.suit(live(applied=applied))[:2], (None, False), applied)
 
-    def test_suit_off_disables_the_golden_clear_row_too(self):
-        """The card says off means no normal suit changes and the golden-clear
-        row is off too (review follow-up 1, M3)."""
-        rows = strategy(drones={"suit": "off"})
-        self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[0], None)
+    def test_protocol_off_has_no_rows(self):
+        rows = strategy(drones={"protocol": "off"})
+        self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))
+        self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[:2], (None, False))
+        self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
+
+    def test_transmuter_and_always_rows(self):
+        custom = {"label": "custom",
+                  "rows": (("transmuter_in_use", ("elixir", "frogger")),
+                           ("always", ("bombbear", "chain")))}
+        with mock.patch.dict(strategies.SUIT_PROTOCOLS, {"custom": custom}):
+            rows = strategy(drones={"protocol": "custom"})
+            self.assertEqual(drones.suit(live(applied="transmuter", strategy=rows))[0],
+                             ("elixir", "frogger"))
+            self.assertEqual(drones.suit(live(applied="exp", strategy=rows))[0],
+                             ("bombbear", "chain"))
+            self.assertEqual(drones.suit(live(applied="transmuter", paused=True, strategy=rows))[:2],
+                             (None, False))
+
+    def test_an_unknown_protocol_has_no_rows(self):
+        rows = strategy(drones={"protocol": "nope"})
+        self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))
+        self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
+
+    def test_guard_1_guessed_floor_only_keeps(self):
+        self.assertEqual(drones.suit(live(floor=30, exact=False, applied="plenty"))[:2], (None, False))
+        self.assertIn("guessed floor", drones.suit(live(floor=30, exact=False))[2])
+        # An unknown floor is not a guess (the workflow step knows the bomb).
+        self.assertEqual(drones.suit(live(floor=None, exact=False, applied="plenty"))[0],
+                         ("chain", "midas"))
+
+    def test_the_rainbow_activity_owns_the_suits_between_clears(self):
+        self.assertEqual(drones.suit(live(applied="plenty", hunting=True))[:2], (None, False))
+        self.assertIn("Grainbow run", drones.suit(live(applied="plenty", hunting=True))[2])
+        self.assertEqual(drones.suit(live(applied="plenty", hunting=True, golden_clear=True))[0],
+                         ("chain", "midas"))
 
     def test_guard_6_paused(self):
-        self.assertEqual(drones.suit(live(paused=True))[0], None)
+        self.assertEqual(drones.suit(live(paused=True))[:2], (None, False))
 
 
 class MineHoldDecisionTest(unittest.TestCase):
@@ -238,93 +273,90 @@ class MineHoldDecisionTest(unittest.TestCase):
         self.assertTrue(mine_holds.allowed(live(floor=70)))
 
 
-class SuitActuatorTest(unittest.TestCase):
+class ProtocolActuatorTest(unittest.TestCase):
     def setUp(self):
-        drone_suits.reset_actuator()
-        self.addCleanup(drone_suits.reset_actuator)
-        p = mock.patch.object(s, "SUIT_SWAP_MIN_INTERVAL_S", 120.0, create=True)
-        p.start()
-        self.addCleanup(p.stop)
-        p = mock.patch.object(s, "SUIT_ACTUATE", True, create=True)
+        drone_suits.reset_protocol()
+        self.addCleanup(drone_suits.reset_protocol)
+        p = mock.patch.object(s, "SUIT_PROTOCOL_ACTUATE", True, create=True)
         p.start()
         self.addCleanup(p.stop)
 
-    def call(self, on, off=None, urgent=False, now=1000.0):
+    def call(self, want, now=1000.0, urgent=False, ok=True, blocked=""):
         log = []
-        with mock.patch.object(drone_suits, "swap", return_value=True) as swap:
-            ok = drone_suits.ensure(None, None, None, log.append, on, off=off, urgent=urgent, now=now)
-        return ok, swap, log
+        with mock.patch.object(drone_suits, "_apply_pair", return_value=(ok, "" if ok else "no")) as apply:
+            rec = drone_suits.settle(None, None, None, log.append, want, now=now,
+                                     urgent=urgent, blocked=blocked)
+        return rec, apply, log
 
-    def test_a_kept_answer_does_not_navigate_again(self):
-        self.assertTrue(self.call("midas", off="veinseeker", now=1000)[0])
-        self.assertEqual(drone_suits.current_suit(), "midas")
-        ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
-        self.assertTrue(ok)
-        swap.assert_not_called()
+    def test_the_hold_wins_before_the_menu_opens(self):
+        rec, apply, _ = self.call(("chain", "midas"), now=1000)
+        self.assertEqual((rec["status"], rec["hold_s"]), ("holding", 0.0))
+        apply.assert_not_called()
+        rec, apply, _ = self.call(("chain", "midas"), now=1000 + drone_suits.HOLD_S - 1)
+        self.assertEqual(rec["status"], "holding")
+        apply.assert_not_called()
+        rec, apply, _ = self.call(("chain", "midas"), now=1000 + drone_suits.HOLD_S)
+        self.assertEqual((rec["status"], rec["hold_s"]), ("switched", drone_suits.HOLD_S))
+        apply.assert_called_once()
+
+    def test_the_pair_in_place_is_not_applied_again(self):
+        self.call(("chain", "midas"), now=1000)
+        self.call(("chain", "midas"), now=1075)
+        rec, apply, _ = self.call(("chain", "midas"), now=1100)
+        self.assertEqual(rec["status"], "in place")
+        apply.assert_not_called()
 
     def test_the_interval_holds_a_second_change(self):
-        self.call("midas", off="veinseeker", now=1000)
-        ok, swap, log = self.call("veinseeker", off="midas", now=1060)
-        self.assertFalse(ok)
-        swap.assert_not_called()
-        self.assertIn("minimum 120s", log[0])
+        self.call(("chain", "midas"), now=1000)
+        self.call(("chain", "midas"), now=1075)          # switched; next try at 1195
+        rec, apply, _ = self.call(("void", "starburst"), now=1080)
+        self.assertEqual(rec["status"], "holding")       # the new pair's 75 s first
+        rec, apply, _ = self.call(("void", "starburst"), now=1160)
+        self.assertEqual(rec["status"], "wait")          # then the attempt interval
+        self.assertAlmostEqual(rec["hold_s"], 35.0, places=1)
+        apply.assert_not_called()
+        rec, apply, _ = self.call(("void", "starburst"), now=1195)
+        self.assertEqual(rec["status"], "switched")
 
-    def test_after_the_interval_the_change_goes_out(self):
-        self.call("midas", off="veinseeker", now=1000)
-        ok, swap, _ = self.call("veinseeker", off="midas", now=1130)
-        self.assertTrue(ok)
-        swap.assert_called_once()
-        self.assertEqual(swap.call_args.args[-2:], ("veinseeker", "midas"))
-        self.assertEqual(drone_suits.current_suit(), "veinseeker")
+    def test_urgent_ignores_the_hold_and_the_interval(self):
+        self.call(("chain", "midas"), now=1000)
+        rec, apply, _ = self.call(("chain", "midas"), now=1001, urgent=True)
+        self.assertEqual(rec["status"], "switched")
+        apply.assert_called_once()
 
-    def test_urgent_ignores_the_interval(self):
-        self.call("midas", off="veinseeker", now=1000)
-        ok, swap, _ = self.call("chain", off="midas", urgent=True, now=1001)
-        self.assertTrue(ok)
-        swap.assert_called_once()
-        self.assertEqual(drone_suits.current_suit(), "chain")
+    def test_a_failure_starts_the_interval_and_backs_off(self):
+        self.call(("chain", "midas"), now=1000)
+        rec, apply, _ = self.call(("chain", "midas"), now=1075, ok=False)
+        self.assertEqual((rec["status"], rec["fails"]), ("failed", 1))
+        rec, apply, _ = self.call(("chain", "midas"), now=1080)
+        self.assertEqual(rec["status"], "wait")
+        apply.assert_not_called()
+        self.call(("chain", "midas"), now=1195, ok=False)
+        self.call(("chain", "midas"), now=1315, ok=False)
+        self.assertEqual(drone_suits.status()["fails"], 3)
+        # 120 s, 120 s, then doubling: 240 s on the third failure, capped at 30 min.
+        self.assertEqual(drone_suits.status()["next_ts"] - 1315, 240.0)
+        self.call(("chain", "midas"), now=1555, ok=False)
+        self.call(("chain", "midas"), now=2035, ok=False)
+        self.call(("chain", "midas"), now=2995, ok=False)
+        self.assertEqual(drone_suits.status()["next_ts"] - 2995, drone_suits.BACKOFF_MAX_S)
 
-    def test_unequip_leaves_the_slot_free(self):
-        self.call("chain", off="veinseeker", now=1000)
-        with mock.patch.object(drone_suits, "swap", return_value=True) as swap:
-            self.assertTrue(drone_suits.unequip(None, None, None, lambda _m: None, "chain", now=1200))
-        swap.assert_called_once()
-        self.assertEqual(swap.call_args.args[-2:], (None, "chain"))
-        self.assertIsNone(drone_suits.current_suit())
+    def test_blocked_keeps_the_clock(self):
+        self.call(("chain", "midas"), now=1000)
+        rec, apply, _ = self.call(("chain", "midas"), now=1075, blocked="paused")
+        self.assertEqual(rec["status"], "blocked (paused)")
+        apply.assert_not_called()
+        rec, apply, _ = self.call(("chain", "midas"), now=1076)
+        self.assertEqual(rec["status"], "switched")
 
-    def test_zero_interval_means_no_limit(self):
-        with mock.patch.object(s, "SUIT_SWAP_MIN_INTERVAL_S", 0.0, create=True):
-            self.call("midas", off="veinseeker", now=1000)
-            ok, swap, _ = self.call("veinseeker", off="midas", now=1001)
-        self.assertTrue(ok)
-        swap.assert_called_once()
+    def test_leave_does_not_restart_the_clock(self):
+        self.call(("chain", "midas"), now=1000)
+        self.assertEqual(self.call(None, now=1060)[0]["status"], "leave")
+        self.assertEqual(self.call(("chain", "midas"), now=1075)[0]["status"], "switched")
 
-    def test_a_failed_swap_forgets_the_suit_and_starts_the_interval(self):
-        """Review follow-up 1, F7: a failed attempt may have changed the page,
-        so `_current` must not keep claiming the target is equipped. Owner
-        2026-12-12 (Elixir finding): it also starts the minimum interval - a
-        failed swap (the game's "Capped!") must not reopen the Drones menu on
-        every floor check."""
-        with mock.patch.object(drone_suits, "swap", return_value=False):
-            self.assertFalse(drone_suits.ensure(None, None, None, lambda _m: None,
-                                                "midas", off="veinseeker", now=1000))
-        self.assertIsNone(drone_suits.current_suit())
-        ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
-        self.assertFalse(ok)
-        swap.assert_not_called()                 # inside the interval after the failure
-        ok, swap, _ = self.call("midas", off="veinseeker", now=1120)
-        self.assertTrue(ok)
-        swap.assert_called_once()
-
-    def test_a_failed_unequip_starts_the_interval(self):
-        """The restore-off path is a swap attempt too: its failure must hold the
-        next floor check's ensure() (no Drones menu on every check)."""
-        with mock.patch.object(drone_suits, "swap", return_value=False):
-            self.assertFalse(drone_suits.unequip(None, None, None, lambda _m: None, "chain", now=1000))
-        ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
-        self.assertFalse(ok)
-        swap.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_off_means_shadow(self):
+        with mock.patch.object(s, "SUIT_PROTOCOL_ACTUATE", False, create=True):
+            rec, apply, log = self.call(("chain", "midas"), now=1075)
+        self.assertEqual(rec["status"], "shadow")
+        apply.assert_not_called()
+        self.assertTrue(any("SUIT_PROTOCOL_ACTUATE off" in m for m in log), log)

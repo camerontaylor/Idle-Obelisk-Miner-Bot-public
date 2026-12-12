@@ -75,6 +75,32 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -503,6 +529,7 @@ screen):
 - Wiki (Prestige page): Drone Points are permanent (kept on prestige), as are Relics, Artifacts, Veins, bomb charges, challenge progress and items. The wiki does not say whether drone upgrades bought with Drone Points are kept; unverified.
 - The Drones page has top tabs Drone Upgrades / Drone Suits / Suit Upgrades and remembers the last one; the exchange panel is only on Drone Upgrades (2026-11-24: the page was on Drone Suits and every `buy_drone_points` since 05:00 failed, 30 times).
 - Drone suits (seen 2026-12-06, v2.2.61; frames in tests/data/drones): the tabs are now at the bottom (Upgrades / Suits / Fuel, about y 1395); the page reopens on the last tab. Suits tab: header "Drone Slots Available: N/2", grid first row #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger (tile centres x 114 + 168 i, y 448). An equipped tile has a white border. Tapping an equipped suit frees its slot; with both slots full the other suits show "Capped!" and ignore taps. Owner setup: Midas + Frogger; since 2026-12-09 Midas + Veinseeker (5th tile, x 786; bought for 1.00e6 drone points: +14% vein spawn rate, fuel effect +50% Golden Vein Multi). The golden clear swaps Midas for the Chain Bomber and puts it back.
+- Suits grid, whole panel (2026-12-12 20:07, v2.2.61, frames `tests/data/drones/suits_row2_*`): 11 tiles in rows of five, x = 114 + 168 * column for every row. Row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; **row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped that evening: Starburst (fuel 24:39) + Elixir (59:16); Void is owned.** The panel is anchored on its top border (BGR 98, 97, 127 under a black band) at y 387 / 385 / 185, row 1 top at border + 11 and rows 107 px apart; this replaces the y-448 row-1 assumption and the first-row-only read. Equipped tile: white ring >= 300 px; padlock: orange >= 300 px; "Capped!": white text >= 200 px. The first interim pair swap (20:14:22) wrote Chain + Midas and dropped Elixir (its random buffs stop). Owner 2026-12-12: Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst; goals are super stars and gold. **Owner ~22:15 reversed the Veinmorpher half (live a4052c1): Void + Elixir, so the Elixir buffs keep running while star chasing; the Plenty pair frees Elixir.** A mixed floor that alternates the two bombs now changes two slots per switch.
 - Fuel tab: per suit a fuel timer and "1 fuel -> time" (Chain 2:49, Midas 2:15, Frogger 1:51, Bomb Bear 2:28); 235 fuel in stock. Chain Bomber fuel effect: +100% Golden Floor Multiplier (Grade 5/12). The timer only runs while the suit is equipped (7:04 -> 6:56 over ~15 s equipped, then unchanged while unequipped). Owner: that is why the Chain suit goes on only for a golden clear (setting GRAINBOW_CHAIN_SUIT).
 - Stats export (2026-12-06, v2.2.61): Main menu -> Stats (opens scrolled to where it was; the button is at the bottom, about (124,1064) when scrolled down) -> "Export Stats To JSON". The first tap only turns the button orange (armed); the second shows "Stats JSON exported to clipboard!". The JSON (~11 KB, keys `stats` (283 entries), `time`, `version`) goes to the Android clipboard only: no file, and the headless emulator has no clipboard sharing or gRPC port. Read it by pasting into a web page: `adb reverse tcp:8999 tcp:8999`, a local Python server on the Mac serving a textarea that submits on paste, Chrome on the emulator opens http://localhost:8999 (first run: "Stay signed out", "No thanks"), tap the box, `input keyevent 279` (paste), then `am start -n com.checkbox.minershminer/.RunnerActivity` back to the game. A copy of the first export is in the live checkout's temp/stats_export/ (not in git).
 - Owner 2026-12-06 and the export: golden_floor_chance 100 (so every rainbow floor is a Golden Rainbow), golden_floor_multi 12.81, rainbow_floor_chance 2.5, rainbow_floor_multi 51, chain_fuel_grade 5. The export also has `is_drone_<suit>_equipped` / `_equipped_and_fueled` flags, `current_floor`, `xp_level_cap` (185) and `experience_multi`.
@@ -1102,10 +1129,10 @@ Pitfalls:
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
 Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
-`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, plus `SUIT_ACTUATE` from the
-2026-12-12 suit-protocol review; both live because every use is
-`getattr(s, KEY)` inside a function - `drone_suits.actuate_enabled`,
-`ensure` and `unequip`).
+`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, retired in 4d; plus
+`SUIT_PROTOCOL_ACTUATE` from the 2026-12-12 suit-protocol review - live,
+because its only use is `getattr(s, KEY)` inside
+`drone_suits.protocol_actuate_enabled`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -1602,7 +1629,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   hunting, `policy.current()`, a small cfg dict) and actuates the answers:
   `chain` through `drone_pause.fix_toggles`, the pause mode through
   `_manage_drone_mode(want=...)`, the suits through
-  `drone_suits.ensure`/`unequip`, and the mine holds by publishing
+  `drone_suits.settle`, and the mine holds by publishing
   `state.mine_holds_allowed`. The legacy answers stay in `last_trace`
   (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`) and in the
   journal (`chain_table`, `drone_table`, `suit_table`, `right_table` next to
@@ -1611,25 +1638,64 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   keeps only the Cherry toggle. `floors.drones_wanted` remains only for the
   reverse shadow.
   Pitfalls:
-  - The suit actuator is a menu visit: `ensure` remembers `_current` and
-    enforces `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, 120 s, live). The golden
-    clear and its restore pass `urgent=True`; do not add other urgent
-    callers without the owner. A failed attempt (`swap` False) also starts
-    the interval: the game rejects a tap with "Capped!" and without this the
-    Drones menu reopened on every floor check.
-  - `SUIT_ACTUATE` (Tuning, default off, live) gates all suit actuation:
-    `swap` refuses, `ensure`/`unequip` return False, and the three
-    `floors.py` call sites skip the call and journal `suit_actuate` with the
-    table's answer. Do not turn it on until the whole-grid read is built:
-    `equipped()` reads only the first Suits row and Elixir sits in the second,
-    so with Elixir plus another suit worn `swap` sees a free slot and taps a
-    suit the game rejects (owner 2026-12-12; the protocol is phase 4d,
-    `docs/DRONE_SUIT_PROTOCOL.md` on PR #9).
-  - `swap` must free `off` before equipping `on` when both slots are full,
-    and must not free anything when `on` is already equipped. The old code
-    freed the slot and never equipped; the phase 4c tests pin both cases.
-  - `drones.suit` treats a raw `"off"` string as off; the store record uses
-    booleans, but a migration/test may pass the raw field.
+  - The suit actuator is a menu visit (phase 4d): `drone_suits.settle(want,
+    urgent, blocked)` owns the hold (a new pair must hold 75 s), the interval
+    (120 s per attempt), the back-off (doubling after repeated failures to a
+    30 min cap) and the recheck (30 min for a pair in place). The golden
+    clear passes `urgent=True` (no hold); do not add other urgent callers
+    without the owner. A failed attempt starts the interval too: the game
+    rejects a tap with "Capped!" and without this the Drones menu reopened on
+    every floor check (2026-12-12).
+  - `SUIT_PROTOCOL_ACTUATE` (Tuning, default off, live) gates actuation: with
+    it off `settle` returns `status="shadow"` and opens no menu, the golden
+    clear included, and the decision stays in the journal. The live interim
+    pair switcher (`SUIT_SWITCH`, restored from `79ae57f`: `manage_pair`,
+    `queue_when_due`, the floor-manager queue) is then the only actuator, and
+    `_step_exp_autofire` runs both in one pass: the protocol's decision as a
+    shadow line beside the interim's actual action, so the comparison is in the
+    workflow log. With `SUIT_PROTOCOL_ACTUATE` on, `settle` acts and the interim
+    is skipped. Never both: a review finding (PR #13) removed the interim once
+    and that would have left nothing switching after a deploy. The two clocks
+    are separate (`_pair`, `_state`) so a shadowed decision never resets the
+    live hold.
+  - `blocked` beats `urgent`: a golden clear during a prestige run leaves the
+    suits alone (the clear passes `blocked="prestige"`), and an exception
+    inside a visit is stamped as a failed attempt so the back-off always runs
+    (`settle` never raises).
+  - `tuning.SUIT_ACTUATE` (4c's key) is dropped by
+    `config.user_overrides.normalize_user_settings` with a warning; it is not
+    migrated, because `SUIT_PROTOCOL_ACTUATE` gates a different actuator and
+    `floors.SUIT_SWITCH` is the live one. Without the drop, one old key made
+    validation reject the whole `user_settings.json` and the bot silently fell
+    back to defaults (CodeRabbit F2, PR #13).
+  - Store version 4 seeds nothing on a version-3 store: v3 already had every
+    4c row, so re-seeding `drones.pause_below_floor` would override the
+    preset for an owner who removed that override (CodeRabbit F1).
+  - An urgent `settle` skips a pair already on record (`done == want` within
+    `RECHECK_S`), and `drone_suits.resume_protocol()` runs on pause -> running
+    from `bot_app` (the auto-resume goes through the same command) to forget
+    that record and restart the hold. A failed visit that reports "not back on
+    the mine" stops the caller's pass before any panel read or auto-fire tap.
+  - Live bug carried in from `fork/saturn-autoplay` (identical code, NOT
+    changed here): `features/bomb_policy.py:299 exp_floor_block` fell back to
+    the resource bomb below `EXP_MIN_FLOOR` without honouring `resource_min`
+    or a target's `saving`. Fixed on live in `0d58b78` (`features/floors.py
+    exp_floor_early_ok`, the resource rule's own `_resource_rest == "early"`,
+    passed as `early_ok` at the call site); merged here, so the branch now has
+    the fix and no separate one.
+  - The reader is the whole grid anchored on the panel's top border
+    (`read_grid`, 2026-12-12), not the first row: Elixir sits in row 2, so
+    the old first-row reader saw a free slot, tapped a suit the game rejects
+    ("Capped!") and reopened the menu on every check. A grid that does not
+    read consistently (`grid_problem`) gets no tap.
+  - One slot changes at a time and never leaves two empty slots; a failed
+    equip puts the freed suit back once; an owned-but-locked target is
+    skipped with a notice. The pair is order-independent: `_apply_pair` keeps
+    whichever of the pair is already worn.
+  - `drones.protocol` "off" has no rows at all, the golden clear included;
+    `drones.chain_clear` is the golden-clear urgency switch, not a put-back
+    switch. There is no put-back row in 4d: after a clear the Plenty pair
+    stays and the next floor check settles the next bomb's pair.
   - `f.hunting` comes from the caller's fresh floor read; `f.rainbow` (the
     right-toggle row) reads the strategy's `rainbow` activity. A test that
     builds beliefs by hand must add a `strategy` belief or it sees the
@@ -1643,13 +1709,17 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
     reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
     over the old key on an upgrade.
-  - Store version 3: a missing store uses the preset defaults (the drones
+  - Store version 4: a missing store uses the preset defaults (the drones
     row 55); a migration or an older store seeds only explicit old keys.
     `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused
     above" rule; an absent key adopts the new running default.
-    `GRAINBOW_CHAIN_SUIT` off disables the normal suit rows and the
-    golden-clear row; an absent key adopts Veinseeker + Chain Bomber.
-    `DRONE_PAUSE_BELOW_FLOOR` 0 becomes the always-running row.
+    `GRAINBOW_CHAIN_SUIT` off becomes protocol "off"; a named suit becomes
+    `stars_gold` (the preset, so it seeds nothing). `DRONE_PAUSE_BELOW_FLOOR`
+    0 becomes the always-running row. Version 4 maps a 4c store's
+    `drones.suit` / `drones.plenty_suit` / `drones.chain_restore` to
+    `drones.protocol` on the read (`config.strategies.map_retired_suit_rows`
+    with a warning), and `ensure_store` rewrites the file at version 4.
+    `GRAINBOW_CHAIN_SUIT_RESTORE` is retired and only feeds a note.
   - Review follow-up 1 (PR #6, commit in the changelog):
     - A store already at version 2 seeds only `drones.pause_below_floor`;
       the Chain and suit rows it already has must not be reseeded from the

@@ -12,6 +12,238 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+- Owner 2026-12-12 ~22:15 (live a4052c1, deployed 22:08): "Change the drone setup when star chasing. Replace starburst with elixir. Keep void."
+- Change: the Veinmorpher (star-chasing) pair is **Void + Elixir**; Plenty stays Chain Bomber + Midas. `config/strategies.py` `SUIT_PROTOCOLS["stars_gold"]` (label and row) and `features/drone_suits.PAIRS["veinmorph"]` (the live interim) both say so, so the shadow decision and the interim's action keep naming the same pair. Turn-around from the earlier plan: Elixir is now kept while the Veinmorpher runs (its buffs keep running through star chasing) and freed while the Plenty pair is worn, which is when the 3x Exp and the 10x Bomb Recharge buffs stop. Design `docs/DRONE_SUIT_PROTOCOL.md` (pairs, F13, 2.4 rows 4/6/7, section 4.6 retitled "Elixir is kept while the Veinmorpher runs", the 5.2 test plan, cutover, Q3/Q5/Q9 and the withdrawn put-Elixir-back note) and the same doc change is pushed to PR #9's branch. Tests: `test_policy_chain_drones.SuitTableTest` (Void + Elixir) and `test_drone_suits.PairTest` (the interim swaps to Void + Elixir; an unowned Void leaves Elixir worn).
+- Verified: full Python suite 1616 tests OK (1 skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. `test_drone_suits.InterimPairTest` also guards the parity: the interim's `PAIRS` and the protocol's `stars_gold` rows must name the same pair per bomb, so a future change cannot drift one side. Unverified live: a mixed floor that alternates Plenty and Veinmorpher now changes two slots per switch (four taps), so watch the hold and interval in the journal.
+- Review follow-up (Sonnet PASS on `e4f38d8` / `7c53f74`): four leftovers in the design still named the old Starburst pair. F3 now says Void was the suit not owned (Elixir already was, and the protocol needs Void alone), Q8 asks whether Void is owned, the collection checks A3/A4 name Void and Elixir, and 2.4 row 6 says the Veinmorpher pair frees whatever else is worn. The same text is on both branches; docs only, no test change.
+
+### Phase 4d: the drone suit protocol (shadow by default)
+
+- PR against `arch/p4c-chain-drones` (phase 4c, PR #6), branch
+  `arch/p4d-suit-protocol`; the design is `docs/DRONE_SUIT_PROTOCOL.md`
+  (PR #9), now in the branch with the collection run's answers (Q1, Q6, Q8)
+  and an implementation section 8.
+- Problem: the 4c suit rows name one suit at a time and the actuator read
+  only the Suits grid's first row, so with Elixir worn in row 2 a swap saw a
+  free slot, tapped a suit the game rejects ("Capped!") and reopened the
+  Drones menu on every floor check. The live bot's interim pair switcher
+  (`SUIT_SWITCH`) fixed the read; 4d makes the protocol a strategy row.
+- Change: `drones.protocol` (`stars_gold`: Plenty -> Chain Bomber + Midas,
+  Veinmorpher -> Void + Starburst; `off`) replaces `drones.suit`,
+  `drones.plenty_suit` and `drones.chain_restore` (store version 4 maps them,
+  with a warning). The decision (`features/policy/drones.suit`) returns the
+  pair, its urgency (a golden clear) and the row, with guards for the
+  owner's pause, an "off" protocol, a guessed floor and the rainbow activity.
+  `features/drone_suits.settle()` replaces `ensure`/`unequip`: a new pair
+  must hold 75 s, every attempt starts 120 s, repeated failures back off to
+  30 min, a pair in place is rechecked after 30 min, one slot changes at a
+  time, a failed equip puts the freed suit back once and a locked target is
+  skipped with a notice. The reader is the whole grid anchored on the panel's
+  top border; a grid that does not read consistently gets no tap. The golden
+  clear wears the Plenty pair urgently (no hold) and there is no put-back
+  row. Once `settle` is the actuator, the workflow's auto-fire step settles in
+  the same step (owner: the immediate flow); the interim keeps its queued
+  `floor_manager` run for as long as it is the one acting.
+- Shadow, with the live interim kept: Tuning `SUIT_PROTOCOL_ACTUATE` (default
+  off, live) keeps the Drones menu closed while the decision is journaled
+  (`suit_table`, `suit_urgent`, `suit_because`, `suit_actuate`, `suit_status`),
+  and the interim pair switcher stays the only actuator (`SUIT_SWITCH`,
+  restored from `79ae57f`: `manage_pair`, `queue_when_due`, the floor-manager
+  queue). The two are mutually exclusive and never act on one call, each with
+  its own clock: with `SUIT_PROTOCOL_ACTUATE` on, `settle` acts and every caller
+  skips the interim; `SUIT_SWAP_MIN_INTERVAL_S` (the 4c `ensure()` interval) is
+  retired, and `SUIT_SWITCH` stays a live Floors setting. The golden clear now
+  passes `blocked="prestige"`, `blocked` is honoured for an urgent call too,
+  and an exception inside a visit is stamped as a failed attempt. The floor
+  check now calls `settle` in shadow too and journals `suit_status` plus the
+  comparison pair `suit_interim` with `suit_switch`, so the shadowed protocol
+  decision and the live interim's pair sit in the same journal record.
+- Tests: `test_drone_suits` (grid, protocol actuator, shadow), `test_policy_chain_drones`
+  (one per row, guard, hold, interval, back-off, shadow), updated
+  `test_autoplay`, `test_drone_pause`, `test_replay`, `test_arbiter_cutover`,
+  `test_strategy_store` (v3 -> v4), `test_strategy_adapter`. Verified:
+  full Python suite 1587 tests OK and node 74/74, all under
+  `OBELISK_NO_DEVICE=1` on triton; no game action was taken.
+- Unverified: no swap has run under this actuator yet (shadow only); the
+  pair's fuel burn and the golden clear's timing under urgency are unmeasured.
+- Review round 1 (Sonnet, ITERATE on #13): the live interim was deleted, which
+  would have left nothing switching after a deploy with `SUIT_PROTOCOL_ACTUATE`
+  off. It is restored (`manage_pair` / `queue_when_due` / `switch_enabled`,
+  `SUIT_SWITCH` live again) and the two actuators are mutually exclusive with
+  separate clocks; `blocked` now beats `urgent` (the golden clear passes
+  `blocked="prestige"`), a visit that raises is stamped as a failed attempt,
+  and the floor check journals `suit_status` plus `suit_interim` /
+  `suit_switch`, so the shadowed decision sits next to the live interim's pair.
+- Review round 2 (CodeRabbit): (F1) a version-3 store seeds nothing from the
+  old settings, so a removed `drones.pause_below_floor` override is not
+  re-seeded; (F2) `tuning.SUIT_ACTUATE` is dropped on load and save with a
+  warning (not migrated: `SUIT_PROTOCOL_ACTUATE` is a different switch and
+  `floors.SUIT_SWITCH` is the live one) - left unknown it failed validation and
+  silently dropped every other owner override; (F3) an urgent call skips a
+  pair already on record; (F4) a caller stops its pass when a failed visit
+  leaves the Drones menu open; (F5) `resume_protocol()` (pause -> running)
+  clears the pair on record and restarts the hold; (F6) a forced bomb blocks
+  settlement; (F7) the golden clear passes the strategy's own urgency
+  (`drones.chain_clear`); (F8) the workflow's suit facts carry the hunting
+  state. F9 is not a defect (the deep order already excludes the Transmuter in
+  Plenty mode) and F10 was a live-code finding (`bomb_policy.exp_floor_block`
+  ignored `resource_min` and a target's `saving`), fixed on live in `0d58b78`
+  and merged here.
+- Review round 3 (Sonnet PASS on `710e84e`, two non-blocking notes) and a
+  second live merge: (a) in `_step_exp_autofire` the interim now runs first and
+  the protocol's shadow decision (facts, `drones.suit`, the shadow `settle`)
+  comes last in its own `try`, so a surprise in the strategy costs the journal
+  line (`protocol shadow error ...`) and never the live switch; test
+  `test_a_raising_shadow_still_lets_the_interim_run`. (b) Cutover notes in the
+  design (5.5 step 3): the first swap after flipping `SUIT_PROTOCOL_ACTUATE` on
+  can be up to a fresh 75 s hold away (the hold starts with the first want the
+  protocol sees, and nothing has been applied; harmless, both tables name the
+  same pair), and flipping back leaves both clocks alone. (c) `fork/saturn-autoplay`
+  merged again (`6899b13`, `0d58b78` plus live's earlier settings salvage): the
+  CodeRabbit F10 fix arrived as live's own `exp_floor_early_ok`, and
+  `config/user_overrides.py` kept both live's `_salvage` loader and this
+  branch's `tuning.SUIT_ACTUATE` drop (rerere resolved the same conflict the
+  same way). Verified after the merge: full Python suite 1615 tests OK (1
+  skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap; no game action.
+
+### Live settings: targeted mining on floor 61
+
+- Owner 2026-12-12 ~16:55: "set a mode for targetted mining for floor 61 in the bot." Owner chose **live setting only**: no code change; the deep hold floor is used and the target workflow is parked.
+- Local `config/user_settings.json` floors: `DEEP_HOLD_FLOOR` 0 -> **61**, `FLOOR_PRIORITY` `delve_stars` -> **contracts** (with `contracts_delve` off, the contracts mode is `buff_only`: no star following, the hold branch runs, and a star buff still parks and returns). `TRANSMUTE_HOLD` `long` (min floor 60) is already live, so on floor 61 Plenty auto-fires while the Transmuter is held.
+- `target_upgrade` Auto switched off (dashboard command), because an armed target owns the floor before `DEEP_HOLD_FLOOR` (`state.target_hold` check) and would keep farming floor 66. `temp/targets.json` `_armed` cleared so a restart does not restore the target's holds; purchase counts kept. Backups: `temp/backup_20261212_floor61/` (`user_settings.json`, `workflow_auto.json`, `targets.json`).
+- Restart: `obelisk-bot restart` at 17:00:08 (owner pause none; automator messaged). Not a code change: the live checkout stays at `d784c87`.
+- Verified in `bot.log`: `[SETTINGS] DEEP_HOLD_FLOOR: 0 -> 61 (dashboard)` and `FLOOR_PRIORITY` patch live; `holding floor 61 (DEEP_HOLD_FLOOR) (was on 28)` at 17:00:47; `[WF] star_floor: holding floor 61` at every `floor_manager` run (17:01:37, 17:02:09, 17:02:52, 17:03:24); `FLOOR_AUTO check: blocked (staying on a star floor (Auto-catch))`; latest decision journal: floor 61, `star_floor_active` true, `target_floor`/`target_hold` null, strategy `deep: prestige never`, `floor_mode` contracts; `target_upgrade` does not run.
+- Unverified/known: an in-excess Veinmorpher (>= `BOMB_EXCESS` 2000) still flips `active_priority` to stars (owner rule of 2026-12-12), so the miner can leave the hold for a star floor until the Veinmorpher drops below `BOMB_EXCESS - BOMB_EXCESS_RANGE` (1900) and then returns; a star buff parks the same way. The hold does not prestige (`auto_prestige` off).
+- Same session (17:13): `DRONE_PAUSE_BELOW_FLOOR` 55 -> **62** (owner: "Change the drones pause level to 62 for now"), applied live (`[SETTINGS] DRONE_PAUSE_BELOW_FLOOR: 55 -> 62 (dashboard)`), saved in `user_settings.json`. `drones_wanted` pauses the bomb panel's right toggle on read floors below 62, runs at 62+ (`tests.test_drone_pause` threshold cases; the file passes 36/36 in a clean checkout; the live checkout's two failures there come from its `user_settings.json` overrides, not this change). Observed on floor 7: the right toggle pauses on the next check and the leave-mine hook switches it on again while any tap leaves the mine.
+- Seen while verifying: the Veinmorpher stock (cap above 2600) is refilled by the Battery/D20 bombs and the Chaos Totem's 10x Bomb Recharge buff, so it stayed above `BOMB_EXCESS` 2000 from 17:11 to past 17:24 and the miner remained on star floor 7 (mode stars) for that stretch instead of floor 61; it returns when the stock drains below 1900. Not changed (the owner's excess rule); flag if the hold should win over it.
+
+### Architecture plan: section 11, additions since the plan was accepted
+
+- docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md gains section 11: the owner
+  decisions of 2026-12-12 with where each is built (11.1), phase 4d the drone
+  suit protocol (11.2, design PR #9), the `platinize` preset (11.3), the
+  inverted transmute hold with `TRANSMUTE_HOLD_BANDS` and the tick recorder
+  (11.4) and process notes (11.5). Phase 3c and 4b are amended (legacy kept
+  as a reverse shadow until a prestige run is compared; `Decision.hand`;
+  4b tap guards), phase 4c's suit actuation is off by default, section 10
+  and the status table list PRs #3-#9. Docs only.
+
+### Drone suits: star chasing uses Void + Elixir
+
+- Owner 2026-12-12 ~22:15: "Change the drone setup when star chasing. Replace starburst with elixir. Keep void." `drone_suits.PAIRS["veinmorph"]` (the Veinmorpher, the star-chasing bomb) is now Void + Elixir; Plenty stays Chain + Midas.
+- Verified: `tests/test_drone_suits.py` (20 OK). Live: the next pair check swaps Starburst for Elixir after the 75 s hold.
+
+### Exp floor limit: the resource fallback obeys saving and the charge threshold
+
+- Problem (CodeRabbit on PR #13, confirmed on saturn-autoplay): below `EXP_MIN_FLOOR`, `bomb_policy.exp_floor_block` fell back to the resource bomb whenever resource bombs were on, ignoring a target's saving and `resource_min`, so it could fire charges the resource rule would refuse.
+- Change: `floors.exp_floor_early_ok` (the resource rule `_resource_rest` says "early") feeds `early_ok`; otherwise the fallback is "off".
+- Verified: `tests/test_veinmorph.py` (ExpMinFloorTest, 66 OK). Live settings (EXP_MIN_FLOOR 1000, Jungle target off) rarely reach the saving case; not yet seen live.
+
+### Saved settings: one bad key drops only itself
+
+- Coordinator 2026-12-12 (found by the transmute-hold session): `config/user_overrides.load_user_settings` returned {} when `normalize_user_settings` raised on any one key, so the bot started silently on defaults (`config/settings.py` swallows errors around it). That happens after a rollback past a commit that added a key (e.g. floors.DEEP_RESOURCE_BOMBS, 5bd9c50) or with a value outside a tightened range.
+- Change: on a validation error the loader rebuilds the overrides one key at a time. Every key that validates next to the kept ones stays; the others go into `user_overrides.DROPPED` with the reason, a RuntimeWarning, and a `[STARTUP] WARNING: saved setting ... dropped` line in bot.log. An unreadable file still falls back to defaults. A later dashboard save writes only the kept keys.
+- Tests: test_config_safety SalvageTests (an unknown field, an out-of-range value and an unknown section are dropped, the rest kept; the live user_settings.json loads with nothing dropped).
+
+### Star follow: re-move when the read floor is not the parked star floor
+
+- Problem (2026-12-12 20:21, and likely 20:05): after a test session moved the miner to floor 2 and resumed, the star follower still counted itself parked on star floor 46. `manage_star_floor` returned "following star floors: on a star floor", and `_move_to_deepest_sign` returned "still the deepest star floor (46)". Both compared the deepest sign with the remembered `_parked_floor`, never with the floor read (panel: 2). The miner stayed on floor 2.
+- Change: `floors._off_park()` (the exact `detect_floor.known_floor()` differs from `_parked_floor`) now blocks both shortcuts, so the follower moves again. A guessed or unknown floor changes nothing.
+- Test: test_veinmorph OffParkTest.
+
+### Interim drone suit switching by the bomb in use (owner)
+
+- Owner 2026-12-12 ~20:05: "When we are using BoP we should be using chain bomb and midas. When veinmorph we switch to void and starburst." Coordinator: build it interim on saturn-autoplay, aligned with PR #9 (head 5144693, docs/DRONE_SUIT_PROTOCOL.md) so phase 4d can replace it.
+- Collection run 20:06-20:07 (owner: "Go ahead now"; taps only main menu, Drones, Fuel tab, Suits tab, close, each after a fresh frame). Suits grid: row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped: Starburst (fuel 24:39) + Elixir (59:16). Void is owned. Fishing is unlocked (Obelisk 37).
+- Bug found: the first-row-only reader took the equipped row-2 tiles for Bomb Bear + Chain (it used the first bordered row as row 1). `equipped()` now reads the whole grid from the panel's top border (BGR 98,97,127 under a black band; rows 107 px apart, row 1 at +11). That also fixes the Grainbow Chain swap.
+- New: `read_grid` (equipped / padlock / "Capped!" per tile) and `grid_problem` (at most 2 equipped; slots full exactly when every owned unequipped tile shows Capped!). On a problem, no tap.
+- New: `manage_pair` (live setting `SUIT_SWITCH`, default off; on live). Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst, others leave the suits alone without restarting the clock. A pair must hold 75 s. One slot at a time: free one, equip one, so never two empty slots. A failed equip puts the freed suit back once. Every attempt starts 120 s; from the 3rd failure in a row it doubles up to 30 min (notice). An unowned target is skipped with a notice. A pair in place is rechecked after 30 min. Skipped during a pause, with a forced (prestige) bomb, or in prestige runs. Called by the floor manager's exp_autofire step after the auto-fire check.
+- Owner same evening: "The bomb swap should queue the swap mechanism for now. In the later version this should be immediate flow." While a new pair holds, or waits out a retry, `drone_suits.queue_when_due` starts one timer that queues a floor_manager run (`workflows.queue_run`, normal priority, expires 120 s) for the moment the swap is due. Test: QueueTest. Live: first switch 20:14:22, chain+midas for plenty.
+- Note: the first swap unequips Elixir, which stops its random buffs.
+- Tests: test_drone_suits GridTest (real frames: suits_row2_starburst_elixir, suits_row2_midas_elixir_void_locked, old fixtures), PairTest (swap order, never two empty slots, put-back, back-off, unowned, blocked, off).
+
+### DEEP_RESOURCE_BOMBS: Veinmorpher or Plenty only (owner: super stars and gold)
+
+- Owner 2026-12-12 ~20:00: "Switch to star tracking, deepest. Confirm that Veinmorpher or BoP will be used. Currently we want to collect super stars and gold."
+- Problem: the deep-run order (no prestige) was Veinmorpher, Transmuter, Plenty, Exp. With the Transmuter in excess it beat Plenty. Below EXP_MIN_FLOOR, an Exp stock in excess still outranked an available Plenty, and the Exp limit's fallback "early" could resolve to the Transmuter.
+- Change: new live setting `DEEP_RESOURCE_BOMBS` (floors): `transmuter+plenty` (default, as before), `plenty+transmuter`, `plenty` (never the Transmuter). `bomb_policy.deep_value(choice, exp)` builds the order. Below EXP_MIN_FLOOR the Exp Bomb is left out of it, in the legacy path, the star-park path and the arbiter (beliefs config `deep_resource_bombs`, `exp_min_floor`). The Exp-limit fallback is Plenty under `plenty`.
+- Live settings: FLOOR_PRIORITY contracts -> stars, STAR_PREFER_ZONE deepest, DEEP_HOLD_FLOOR 61 -> 0, DEEP_RESOURCE_BOMBS plenty, EXP_MIN_FLOOR 60 -> 1000 (no Exp Bomb while the goal is stars and gold).
+- Not built: drone suit switching (Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst). That is in the unmerged redesign PRs #6/#9; the live suit code knows only the grid's first row.
+- Tests: test_veinmorph DeepResourceBombsTest, ExpMinFloorTest (fallback). Arbiter, cutover, registry, settings patch, transmute hold, drone pause, autoplay, econ, prestige safety, buff zone, challenges and targets suites OK.
+
+### Resource panel log: keep rows that show only a total
+
+- Problem: temp/resource_panel.csv got no rows from 13:27 on. The panel showed bare totals ("32034", no "+X/m"), and `csv_rows` kept only rows with both a gain and a total. Found while setting up the owner's pulse-0.6 transmute hold test.
+- Change: rows with a readable total are logged with an empty gain column. `tools/resource_rates.py` reads an empty gain as None; such rows count for rise/net, not for the shown/burst columns.
+- Test: test_resource_panel TotalOnlyRowsTest (logged, loaded, rise 5000/min from two reads).
+- Live settings, same session (owner: "Try pulse 0.6 (total)"): TRANSMUTE_HOLD long -> pulse, TRANSMUTE_HOLD_TAP_EVERY_MS 1250 -> 600.
+- Unverified: why the panel stopped showing gains at 13:27, possibly an in-game display change.
+
+### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
+
+- Owner 2026-12-12, via the coordinator: add the Jungle vein spawn rate upgrade as a target, enabled. Platinize Statue 1 stays disabled ("wait for a couple of contract hunts").
+- Read in game at 14:03 (own pause; each tap only after a fresh screenshot showed the expected screen). Construct Research row 2 is "Jungle Vein Spawn Rate 2x": gems 4496/800 (met), Rafflenium 1.49e9/2.90e9 (orange flask), Carnivorian 15.3e6/2.90e9 (pink-green). No vein cost. Row 1 is now "Unlock Volcano Zone Veins" (Jungle veins 38/585e3, two bars 8.55e9).
+- New step after the Jungle unlock: costs `-,Rafflenium,Carnivorian`, label template `research_jungle_spawn_rate_tpl.png` (cut from that frame). The bars farm on floor 65 (Rafflenium/Carnivorian). The 800 gems are a Construct spend.
+- Test: test_targets `test_jungle_spawn_rate_row` (met [gems yes, bars no], not lit, Buy y 850; no match on the Jungle unlock or the old research frames). `load_workflow_definitions` OK.
+
+### Contract holds: no next contract jump while a target, star park or Veinmorpher spend waits
+
+- Owner 2026-12-12, via the coordinator: a 45 s contract hold is short, so it is not cut. Instead, no NEW contract jump (with its hold) is made while something else waits for the floor. Phase 4b of the redesign uses the same rule.
+- Before: `delve_active` blocked only once a target held its farm floor (`target_floor`) or a star park had already landed (`star_floor_active`). It still jumped while a target was armed but climbing or not yet moved, and while the star buff was on but not yet parked.
+- Now `floors.floor_waiter()` names who waits: an armed target (`targets._armed` or `state.target_hold`), the star buff, or the Veinmorpher in excess. `delve_active` is False while it is set, and the log line is written once per change. `floor_hold_until` is not touched, so a running hold finishes.
+- Live settings, same session: STAR_MAX_FLOOR 60 -> 66 (owner: yes). The owner set STAR_PREFER_ZONE valley+stone -> stone (file written 13:26:39).
+- Tests: test_veinmorph ContractHoldPrecedenceTest. The test_workflow_engine stub gets a `floor_waiter`; with no waiter, `delve_active` still equals all[delve_on, floor_free].
+
+### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
+
+- Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+- New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
+- `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- Fix (coordinator): 68ce27a passed `exact or floor`, but `floor` is already None on a guess, so a guessed floor never blocked. Now `exact or guess`; test_arbiter_cutover ExpMinFloorGuessTest (guess 30 replaced, 64 kept; fails on the old line).
+- `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
+- Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
+
+### Archaeology after Minos: upgrade order and live build (docs, tools)
+
+- Profile in `tools/arch_optimizer.py` updated to level 34 (owner
+  screenshots); new `AXOLOTL` setting for the quest skin rank (fragment gain
+  1.35x matches rank 2; inferred, not read).
+- docs/ARCHAEOLOGY.md "After Minos": the current 27/0/6/0/1 stays. Third
+  ability first, then Flat Damage +2 to 10 with a respec at each Strength
+  breakpoint, ending at 20/0/14/0/0 (+39% rare in the engine).
+- Verified: engine stats match the game (crit damage 2.95 vs 2.96). Full
+  rare and epic searches ran; finalists at 20,000 runs. Not verified in
+  game: the gains.
+- Follow-up: owner confirmed the third ability (row 8 = 3) and Axolotl rank
+  2. New `--card CARD=LEVEL` option in the tool; section "Gilding the Three
+  Archaeology Cards": all three gilds +34% rare (+57% with Flat Damage +2 at
+  10), Dirt first (one-shot at 80 damage, Str 21). Gild gem cost not read.
+
+### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
+
+- Coordinator finding: pulse / alternate reused a <= 3 s old "Transmuter
+  selected + slow" frame (REUSE_S, 2f9ce42). The bomb rotation (Fire All
+  every 10 min) and other workflows can change the fire mode or the selection
+  without a tapper input the worker sees, so a reused frame could send Fire
+  in Fire All mode (the whole stock) or with another bomb selected. The reuse
+  is removed: every pulse / alternate cycle captures a fresh frame and checks
+  selected + slow before its Fire tap (`long` never reused). Cost: about
+  0.2 s of capture per cycle (cycle stays at the setting while capture fits).
+- Tests: test_transmute_hold test_every_fire_tap_has_a_fresh_frame (replaces
+  the reuse tests); the rest of test_transmute_hold.
+
+### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
+
+- Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in
+  excess pre-empts Deep Delve / contract holds, like delve_stars and
+  veinmorph. `floors.active_priority`: "contracts" now uses the shared
+  `_vein_excess` latch (BOMB_EXCESS, kept down to excess - range): "stars"
+  while in excess, else "contracts" as before.
+- Tests: test_veinmorph test_contracts_mode_yields_to_veinmorpher_excess
+  (hysteresis; delve_active false in excess, true below); test_autoplay,
+  test_strategy_adapter, test_targets, test_arbiter, test_prestige_safety,
+  test_econ.
+
 ### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
 
 - Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR

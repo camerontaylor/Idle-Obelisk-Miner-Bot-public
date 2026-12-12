@@ -333,6 +333,28 @@ SETTINGS = (
                  'at the excess count (BOMB_EXCESS, down to excess - range), also while Grainbow hunting '
                  '(instead of the Transmuter). 0 = never',
             min=0, max=1000),
+    # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
+    # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
+    # actuator; with it on the protocol's settle() acts and this path is skipped.
+    Setting("SUIT_SWITCH", "floors", "off", "choice",
+            hint='on: swap the drone suits to the pair of the bomb in auto-fire (Plenty: Chain Bomber + '
+                 '+ Midas, Veinmorpher: Void + Elixir; other bombs leave them) and queue the floor '
+                 'manager when the hold ends. The live actuator until the Tuning SUIT_PROTOCOL_ACTUATE '
+                 'switch takes over; the two never act together',
+            choices=("off", "on")),
+    # Owner 2026-12-12: "we want to collect super stars and gold ... confirm
+    # that Veinmorpher or BoP will be used".
+    Setting("DEEP_RESOURCE_BOMBS", "floors", "transmuter+plenty", "choice",
+            hint='deep runs (no prestige): the resource bombs after the Veinmorpher and their rank, '
+                 'in excess first, else available. transmuter+plenty: as before (bars first); '
+                 'plenty+transmuter: Plenty first (ore, gold); plenty: Plenty only, never the Transmuter',
+            choices=("transmuter+plenty", "plenty+transmuter", "plenty")),
+    # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+    Setting("EXP_MIN_FLOOR", "floors", 0, "int",
+            hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
+                 '(tiers, star floors, 3x Experience buff, Exp over Veinmorpher); the next choice '
+                 'takes the slot. A guessed floor counts. The prestige forced bomb is exempt. 0 = no limit',
+            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
@@ -450,18 +472,19 @@ SETTINGS = (
     # burns only while a suit is equipped, so a bomb that alternates every
     # tick must not swap suits every tick. 0: no limit.
     Setting("SUIT_SWAP_MIN_INTERVAL_S", "tuning", 120.0, "float",
-            hint='minimum seconds between two automatic drone-suit changes (the golden-clear row is '
-                 'time-critical and always acts at once); 0: no limit',
-            unit="s", min=0.0, max=3600.0),
-    # Owner 2026-12-12 (coordinator, suit-protocol design review): the grid
-    # read only sees the first Suits row, so a second-row suit (Elixir)
-    # makes swap() believe a slot is free and the game rejects the tap
-    # ("Capped!"). Off by default: the table runs in shadow and nothing
-    # opens the Drones menu. The full protocol is phase 4d.
-    Setting("SUIT_ACTUATE", "tuning", False, "bool",
-            hint='off (default): the drone-suit table runs in shadow (journaled as suit_table/'
-                 'legacy_suit) and the Drones menu is never opened, golden clear included; on: '
-                 'swaps suit. Keep off until phase 4d reads the whole Suits grid. Rollback: off'),
+            hint='Retired in phase 4d: the suit protocol actuator owns its interval (120 s between '
+                 'attempts, 30 min back-off); a new pair must hold 75 s. Kept in the file until '
+                 'phase 6.',
+            unit="s", min=0.0, max=3600.0, retired=True),
+    # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
+    # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
+    # section 1) keeps the live bot's interim pair switcher authoritative until
+    # the coordinator has watched this one journal the same pairs.
+    Setting("SUIT_PROTOCOL_ACTUATE", "tuning", False, "bool",
+            hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
+                 'suit_because / suit_status) but the Drones menu is never opened, golden clear '
+                 'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
+                 'attempts, 30 min back-off). Rollback: off'),
 )
 
 
@@ -478,13 +501,13 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "SUIT_SWAP_MIN_INTERVAL_S",
-    "SUIT_ACTUATE",
+    "SUIT_PROTOCOL_ACTUATE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

@@ -75,7 +75,9 @@ class _Run:
             p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: counts.get(name)))
             p(mock.patch("features.drone_pause.fix_toggles"))
             p(mock.patch("features.drone_pause.set_mode"))
-            p(mock.patch("features.drone_suits.ensure", return_value=True))
+            p(mock.patch("features.drone_suits.settle",
+                        return_value={"status": "shadow", "want": None, "hold_s": 0.0,
+                                      "fails": 0, "why": ""}))
             p(mock.patch("features.drone_pause._last_mode", None))
             p(mock.patch("features.catcher.rainbow_lasting", return_value=0.0))
             p(mock.patch("features.catcher.rainbow_burst", return_value=(False, None)))
@@ -376,3 +378,25 @@ class ReadyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpMinFloorGuessTest(_Run, unittest.TestCase):
+    """Owner 2026-12-12 (EXP_MIN_FLOOR 60): a guessed floor counts too
+    (coordinator: 68ce27a passed the cleared `floor`, so a guess never blocked)."""
+
+    def run_guess(self, guess):
+        sc = scenario(frame("autofire_on_exp_spark"), guess=guess, applied="exp", last_exp=2500,
+                      counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            return self.check(sc, "on")
+
+    def test_guessed_30_replaces_exp(self):
+        taps, result, logs, _ = self.run_guess(30)
+        self.assertIn("held below floor 60 (floor 30)", floors.last_trace.get("exp_floor", ""))
+        self.assertNotEqual(floors.last_trace.get("autofire"), "exp")
+        self.assertTrue(taps, (result, logs))
+
+    def test_guessed_64_keeps_exp(self):
+        taps, result, _, _ = self.run_guess(64)
+        self.assertNotIn("exp_floor", floors.last_trace)
+        self.assertEqual((taps, result), ([], "unchanged"))
