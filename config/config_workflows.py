@@ -383,13 +383,6 @@ WORKFLOWS = {
                           'strict_order': False},
                      ]}]},
              ]},
-            {'type': 'if', 'on_missing_template': 'false', 'else_steps': None,
-             'note': 'not while parked on a star floor or farming for a targeted upgrade: the jump would pull the miner off it; settings CONTRACT_FLOOR_FOLLOW off: never (owner 2026-12-09)',
-             'branches': [{'condition': {'kind': 'all', 'conditions': [{'kind': 'floor_free'}, {'kind': 'contract_follow_on'}]}, 'steps': [
-                 {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs; floor Auto then descends again',
-                  'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
-                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
-             ]}]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
              'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
         ],
@@ -424,7 +417,7 @@ WORKFLOWS = {
                   'sleep_after': 1.0},
                  {'type': 'click_template', 'note': 'floor button of the current contract (arrow + floor number): moves the miner to the floor whose ore the contract needs',
                   'template': 'menu/this_prestige/contracts/contract_floor_btn_tpl', 'roi': [110, 330, 260, 400],
-                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0, 'hold_floor_s': 45},
+                  'threshold': 0.85, 'optional': True, 'sleep_after': 1.0},
                  {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',
                   'roi': [405, 1471, 658, 1546], 'threshold': 0.9, 'optional': True, 'sleep_after': 0.3},
                  # Owner 2026-12-05: the bombs follow the jump at once (Plenty / Transmuter in
@@ -656,7 +649,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'While the Auto-catch buff runs, park on a World 1 star floor (Virtual zone 19-24 first, else the deepest); without the buff the floor is free for contract jumps; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'display': 'watch',
         'enabled_default': True,
         'inactive': False,
@@ -665,7 +658,7 @@ WORKFLOWS = {
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',
-        'name': 'Floors: star floor + auto-fire bomb',
+        'name': 'Floors: activity claim + auto-fire bomb',
         'order': 9,
         'steps': [
             # owner 2026-12-05: back to contract chasing - park on a star floor

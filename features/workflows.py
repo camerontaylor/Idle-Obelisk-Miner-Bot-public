@@ -526,10 +526,8 @@ def _step_click_template(step: dict, wf: dict) -> bool:
             _log_step(f"[WF] contract floor button: floor {floor if floor is not None else 'unread'}", wf)
         except Exception as exc:
             _log_step(f"[WF] contract floor read failed: {exc}", wf)
-    hold = float(step.get("hold_floor_s") or 0)
-    if hold > 0:  # owner 2026-12-04: stay on the contract floor before floor Auto descends
-        state.floor_hold_until = time.time() + hold
-        _log_step(f"[WF] floor Auto held off for {hold:.0f}s", wf)
+    # Phase 4b: the contract floor hold is the delve claim's expiry (set by the
+    # floor actuator). A template step must not set floor state itself.
     return True
 
 
@@ -1533,44 +1531,138 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     return True
 
 
-def _step_star_floor(step: dict, wf: dict) -> bool:
-    """While Auto-catch runs, stay on a zodiac floor (features/floors.py).
-    mode "immediate" (default), "after_world1" (climb first, then park on the
-    deepest World 1 sign floor), "buff_only", "always", "off", or "setting"
-    (settings FLOOR_PRIORITY picks one). Never fails."""
-    from features import floors
-    screen, tap_, sleep = _game_io()
-    mode = str(step.get("mode") or "immediate")
-    if mode == "setting":   # owner 2026-12-05: settings FLOOR_PRIORITY decides
-        mode = floors.FLOOR_PRIORITY_MODES[floors.active_priority(lambda m: _log_step(m, wf))]
+def _claim_activity(claim):
+    if claim is None:
+        return ""
+    if isinstance(claim, dict):
+        return str(claim.get("activity") or "")
+    return str(getattr(claim, "activity", "") or "")
+
+
+def _claim_floor(claim):
+    if claim is None:
+        return None
+    if isinstance(claim, dict):
+        return claim.get("floor")
+    return getattr(claim, "floor", None)
+
+
+def _star_following_now(floors) -> bool:
+    """The legacy `following` test before `manage_star_floor` reads the panel:
+    `always` for stars/platinize, `after_world1` only after the climb floor,
+    and the resolved veinmorph/delve_stars modes through `active_priority`.
+    A mode that never follows stars (leveling, contracts without an excess
+    Veinmorpher) must not open the panel on a free floor."""
     try:
-        min_sign = int(step.get("min_sign_floor") or floors.MIN_SIGN_FLOOR)
-    except (TypeError, ValueError):
-        min_sign = floors.MIN_SIGN_FLOOR
-    try:  # arbiter experiment (features/arbiter.py): shadow only, never acts
-        from features import arbiter, beliefs
-        pre = beliefs.snapshot()
-        shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
+        mode = floors.active_priority()
     except Exception:
-        shadow = lambda res: None  # noqa: E731
-    try:  # a drone-paused rainbow floor waits for its Grainbow run (found by the shadow arbiter)
-        from features import catcher, drone_pause
-        paused_rainbow = drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0
-    except Exception:
-        paused_rainbow = False
-    if paused_rainbow:
-        _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
-        shadow("skip (drone-paused rainbow floor)")
+        return False
+    if mode in ("stars", "platinize"):
         return True
-    # STAR_PREFER_ZONE; auto: a target short of veins, else the deepest
-    prefer, note = floors.star_prefer(step.get("prefer_floors"))
-    result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
-                                      min_sign_floor=min_sign, prefer=prefer)
-    result = f"{result}{note}"
-    _log_step(f"[WF] star_floor: {result}", wf)
+    if mode in ("progression", "pets", "happybot"):
+        try:
+            return bool(floors.climb_done())
+        except Exception:
+            return False
+    return False
+
+
+def _star_signs_due(decision, now) -> bool:
+    """A star claim is active, or the floor is free (climb / no claim) and the
+    remembered list is empty, and the list is old enough to re-read (the live
+    `SIGN_RECHECK_S`, 600 s).
+    `_sign_floors_ts` is 0 before the first successful panel look, so the
+    first need reads once; a read that found no star floor is trusted for the
+    same interval instead of opening the panel every step."""
+    from features import floors
+    from features.policy.activities import FREE
+    if not hasattr(floors, "refresh_sign_floors"):
+        return False                       # a test/stub floors seam
+    claim = getattr(decision, "claim", None)
+    claim_activity = _claim_activity(claim)
+    star_claim = claim_activity in ("star_park", "star_follow")
+    free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
+    if not star_claim:
+        # A rainbow/Grainbow, target, delve, contract or prestige claim owns
+        # the floor: opening the panel would tap over it (review follow-up 3).
+        # `climb` is the free-floor fallback, not an owner: on a cold start
+        # (empty list, no star known yet) the first pass must still read the
+        # signs, exactly like live `manage_star_floor` on restart.
+        if not free_claim:
+            return False
+    if not star_claim and getattr(floors, "_sign_floors", ()):
+        return False
+    if not star_claim and not _star_following_now(floors):
+        # Live only enters the star path in a mode that follows stars now.
+        return False
+    try:
+        # `_sign_looked` also moves on a failed panel attempt (live set it
+        # before opening), so a broken panel is retried on the next interval,
+        # not on every step.
+        last = max(float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0),
+                   float(getattr(floors, "_sign_looked", 0.0) or 0.0))
+        age = float(now) - last
+    except (TypeError, ValueError):
+        return True
+    return age >= floors.SIGN_RECHECK_S
+
+
+def _step_star_floor(step: dict, wf: dict) -> bool:
+    """Phase 4b: apply the activity claim through the floor actuator.
+
+    The step keeps its old name and parameters so existing workflow JSON
+    keeps validating; the claim (not the step mode) decides the floor now.
+    Never fails."""
+    import time
+    from features import arbiter, beliefs, floors
+    from features.actuators import floor as floor_actuator
+    from features.policy import activities
+    screen, tap_, sleep = _game_io()
+    # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
+    # unbound when the claim path runs. There is no strategy or cfg without
+    # it, so the step leaves the floor exactly as it is and says why.
+    try:
+        pre = beliefs.snapshot()
+    except Exception as exc:
+        _log_step(f"[WF] floor claim skipped: beliefs unavailable "
+                  f"({type(exc).__name__}: {exc})", wf)
+        return True
+    shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
+    now = time.time()
+    try:
+        intents = arbiter.intents_from(pre, now)
+        decision = arbiter.decide(pre, intents, now, claim_memory=activities.memory())
+        # Phase 4b parity: the live star step re-read the floor panel every
+        # SIGN_RECHECK_S while following. The claim path must do the same, or
+        # a deeper star floor is never learned after the last look.
+        if _star_signs_due(decision, now) \
+                and not getattr(state, "automation_paused", False) \
+                and not getattr(state, "smart_craft_trip", None) \
+                and callable(screen) and callable(tap_):
+            refreshed = floors.refresh_sign_floors(screen, tap_, sleep,
+                                                   lambda m: _log_step(m, wf))
+            if refreshed is not None:
+                pre = beliefs.snapshot()
+                now = time.time()
+                intents = arbiter.intents_from(pre, now)
+                decision = arbiter.decide(pre, intents, now,
+                                          claim_memory=activities.memory())
+                _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
+        claim = decision.claim
+        result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
+                                          lambda m: _log_step(m, wf), now)
+        activities.remember(claim, now)
+        where = (claim or {}).get("activity") if isinstance(claim, dict) else getattr(claim, "activity", "")
+        where = where or "none"
+        _log_step(f"[WF] floor claim: {where} -> {result}", wf)
+    except Exception as exc:
+        _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
+        result = f"error: {type(exc).__name__}"
     shadow(result)
-    if str(result).startswith("moved to floor"):
-        _note_hit(f"star floor: {result}")
+    # Review follow-up 1 (CR F4): only an actual move is a watch hit; an
+    # "on floor" confirmation is not a move.
+    if str(result).startswith("moved"):
+        _note_hit(f"floor claim: {result}")
     return True
 
 
@@ -2304,7 +2396,8 @@ def condition(*kinds):
 
 
 def _floor_held() -> bool:
-    return bool(getattr(state, "star_floor_active", False) or getattr(state, "target_floor", None))
+    # Phase 4b: one value from the floor actuator, not the legacy flags.
+    return bool(getattr(state, "floor_claim_hold", False))
 
 
 @condition("last_step_ok", "last_step_failed")
@@ -2420,27 +2513,33 @@ def _cond_delve_on(cond, kind, ctx):
 
 @condition("delve_active")
 def _cond_delve_active(cond, kind, ctx):
-    # all[delve_on, floor_free], and only in the contracts floor priority
-    # (owner 2026-12-05, settings FLOOR_PRIORITY): the other modes give the
-    # floor to stars or to floor Auto.
+    # Phase 4b: the delve activity claims the floor. The actuator queues the
+    # jump and holds Auto off; this condition only lets the queued run through,
+    # and not again during the contract hold. Live `floors.floor_waiter()`
+    # (ac3c24c) still blocks any new jump while a target, star park or
+    # Veinmorpher spend waits; a running hold is left alone.
     from features import floors
-    held = _floor_held()
-    # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
-    mode = getattr(floors, "active_priority", lambda: "contracts")()
-    if not (mode == "contracts" and floors.delve_on() and not held):
+    activity = getattr(state, "floor_claim_activity", "") or ""
+    if activity != "delve" or not floors.delve_on():
         return False, False
-    # Owner 2026-12-12: no new contract jump (and 45 s hold) while a target,
-    # a star park or a Veinmorpher spend waits for the floor.
     global _delve_waiter
     waiter = floors.floor_waiter()
     if waiter != _delve_waiter and waiter:
         _log_step(f"[WF] delve_active: no contract jump ({waiter})")
     _delve_waiter = waiter
-    return not waiter, False
+    if waiter:
+        return False, False
+    # The floor actuator binds the claim to the trigger entry it queued.
+    # `_run_queue` sets `delve_claim_run` for that run only; scheduler or
+    # unrelated runs see no token and wait for the hold. The flag stays set
+    # for the whole run, so an inner re-check passes too (review follow-up 2).
+    if getattr(state, "delve_claim_run", None):
+        return True, False
+    until = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
+    return until <= time.time(), False
 
 
 _delve_waiter = ""
-
 
 @condition("floor_free")
 def _cond_floor_free(cond, kind, ctx):
@@ -3246,6 +3345,8 @@ def _trigger_result(slug, result, started_ts=None):
             if again is not None:        # coalesce: still one pending run
                 if again["priority"] == "urgent":
                     entry["priority"] = "urgent"
+                if again.get("claim_token"):
+                    entry["claim_token"] = again["claim_token"]
                 entry["again"] = None
             entry["state"] = "queued"
             delay = float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0)) if result == "busy" \
@@ -3308,7 +3409,22 @@ def _run_queue() -> bool:
             rt = state.workflows[slug]
         _reset_defer()
         started = time.time()
-        result = _run_workflow(slug, wf, manual=True)
+        with _manual_lock:
+            entry = _triggers.get(slug)
+            claim_token = entry.get("claim_token") if entry and entry.get("state") == "running" else None
+        state.delve_claim_run = claim_token
+        if claim_token:
+            # Keep the actuator's state token on the claim this run owns, so
+            # a retried claim cannot leave a stale token behind.
+            state.delve_claim_token = claim_token
+        try:
+            result = _run_workflow(slug, wf, manual=True)
+        finally:
+            state.delve_claim_run = None
+        if claim_token and result == "ok":
+            state.delve_claim_landed = time.time()
+            if getattr(state, "delve_claim_token", None) == claim_token:
+                state.delve_claim_token = None
         _trigger_result(slug, result, started)
         with state.workflows_lock:
             rt["last_status"] = result
@@ -3585,7 +3701,22 @@ def manual_trigger(slug: str):
     _log(f"[WORKFLOWS] manual '{slug}' queued")
 
 
-def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature") -> bool:
+def claim_token_pending(slug: str, token) -> bool:
+    """True while a trigger entry still owns `token` (queued or running)."""
+    if not token:
+        return False
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        if entry is None:
+            return False
+        if entry.get("claim_token") == token:
+            return True
+        again = entry.get("again") or {}
+        return again.get("claim_token") == token
+
+
+def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature",
+              claim_token=None) -> bool:
     """Trigger a run (Founders after a claim, a trigger_workflow step). Unlike
     manual_trigger it also queues while a workflow is running (the run waits
     its turn) and survives a busy lock or a missing game until `expires_s`
@@ -3610,14 +3741,21 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
         entry = _triggers.get(slug)
         if entry is None:
             _triggers[slug] = _new_trigger(source, priority, expires_s, now)
+            _triggers[slug]["claim_token"] = claim_token
             outcome = "queued"
         elif entry["state"] == "running" and entry["again"] is None:
             entry["again"] = _new_trigger(source, priority, expires_s, now)
+            entry["again"]["claim_token"] = claim_token
             outcome = "queued once more (target running)"
         else:
             pending = entry["again"] or entry
             if priority == "urgent":
                 pending["priority"] = "urgent"
+            if claim_token:
+                # Review follow-up 2 (B1-cycle): a duplicate is not a lost
+                # claim when it has a carrier. Bind the token to the queued or
+                # next run instead of leaving it unowned.
+                pending["claim_token"] = claim_token
             outcome = "dropped as duplicate"
         per_hour = _count_trigger(slug, now)
     if outcome == "dropped as duplicate":
