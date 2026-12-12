@@ -312,6 +312,22 @@ def target_yield():
     return ""
 
 
+def floor_waiter():
+    """Who waits for the floor, or "" (owner 2026-12-12 via the coordinator):
+    a contract jump is not granted the NEXT 45 s hold while a targeted upgrade
+    is armed (also before it reaches its farm floor), the star buff waits to
+    park, or the Veinmorpher in excess wants a star floor. A running hold is
+    not cut (contracts_delve checks this before it jumps)."""
+    from features import targets
+    if getattr(state, "target_hold", "") or targets._armed:
+        return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
+    if star_buff_active():
+        return "the star buff waits for a star floor"
+    if _vein_excess():
+        return "the Veinmorpher in excess waits for a star floor"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World

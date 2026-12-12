@@ -597,6 +597,41 @@ class DeepPickTest(unittest.TestCase):
                             "transmuter")
 
 
+class ContractHoldPrecedenceTest(unittest.TestCase):
+    """Owner 2026-12-12 (via the coordinator): a running contract hold is not
+    cut, but no NEXT contract jump while a target, a star park or a
+    Veinmorpher spend waits for the floor."""
+
+    def active(self, **kw):
+        from features import targets, workflows
+        with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+                mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch.object(workflows, "_floor_held", return_value=False), \
+                mock.patch.object(targets, "_armed", kw.get("armed", False)), \
+                mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
+                mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+            return workflows._cond_delve_active({}, "delve_active", {})[0]
+
+    def test_no_new_jump_while_something_waits(self):
+        self.assertTrue(self.active())
+        self.assertFalse(self.active(armed=True))                    # armed, still climbing
+        self.assertFalse(self.active(hold="Platinize Statue 1"))     # armed, not on its floor
+        self.assertFalse(self.active(buff=True))
+        self.assertFalse(self.active(vein=True))
+
+    def test_running_hold_finishes(self):
+        """The waiter only gates the next jump: floor_hold_until is left alone."""
+        from features import targets
+        until = time.time() + 30
+        with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
+            self.assertFalse(self.active(armed=True))
+            self.assertEqual(floors.state.floor_hold_until, until)
+        with mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(floors.state, "target_hold", "X", create=True):
+            self.assertIn("waits for its floor", floors.floor_waiter())
+
+
 class ExpMinFloorTest(unittest.TestCase):
     """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
 

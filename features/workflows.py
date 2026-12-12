@@ -2369,7 +2369,19 @@ def _cond_delve_active(cond, kind, ctx):
     held = _floor_held()
     # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
     mode = getattr(floors, "active_priority", lambda: "contracts")()
-    return (mode == "contracts" and floors.delve_on() and not held), False
+    if not (mode == "contracts" and floors.delve_on() and not held):
+        return False, False
+    # Owner 2026-12-12: no new contract jump (and 45 s hold) while a target,
+    # a star park or a Veinmorpher spend waits for the floor.
+    global _delve_waiter
+    waiter = floors.floor_waiter()
+    if waiter != _delve_waiter and waiter:
+        _log_step(f"[WF] delve_active: no contract jump ({waiter})")
+    _delve_waiter = waiter
+    return not waiter, False
+
+
+_delve_waiter = ""
 
 
 @condition("floor_free")
