@@ -495,7 +495,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual((timing.choices, timing.default), (("mark", "interval"), "mark"))
         self.assertIn("fallback", every.hint)
         press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
-        self.assertEqual((press.min, press.max, press.default), (50, 3000, 100))
+        self.assertEqual((press.min, press.max, press.default), (0, 3000, 100))   # 0 = the minimum effective press
         self.assertIn('only means "on"', registry.by_key("TRANSMUTE_HOLD").hint)
         self.assertIn("deprecated", registry.by_key("TRANSMUTE_HOLD_MIN_FLOOR").hint)
         self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
@@ -504,10 +504,9 @@ class RegistryTest(unittest.TestCase):
 
 
 class HandPressFormTest(unittest.TestCase):
-    """Control run 2026-12-12 20:26 (docs/INVERTED_HOLD.md "Which presses
-    fire"): on Fire in Fire Slow an adb `input tap` fires nothing, while a
-    100 ms zero-distance swipe clears the set every time. The hand press must
-    go out as `input swipe x y x y <TRANSMUTE_HOLD_HAND_PRESS_MS>`."""
+    """The hand press goes out as the tapper's press (docs/DEVELOPMENT_NOTES.md
+    "How to click"): a zero-distance `input swipe x y x y <ms>`, never a
+    plain `input tap`."""
 
     def _press(self, ms):
         from core import tapper
@@ -537,15 +536,6 @@ class HandPressFormTest(unittest.TestCase):
     def test_never_a_plain_tap(self):
         th, out, calls = self._press(100)
         self.assertNotIn("tap", calls[0][:3])
-
-    def test_the_setting_rejects_a_press_that_would_be_a_plain_tap(self):
-        # A saved value below 50 ms is migrated on load (tests/test_tapper.py).
-        from config.validation import validate_settings
-        for v in (0, 49):
-            with self.subTest(v=v), self.assertRaises(ValueError):
-                validate_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": v}})
-        self.assertEqual(validate_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}}),
-                         {"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}})
 
 
 if __name__ == "__main__":

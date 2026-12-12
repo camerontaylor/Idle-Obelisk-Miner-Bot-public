@@ -197,23 +197,12 @@ def _step_tap_while_lit(step: dict, wf: dict) -> bool:
     return True
 
 
-def _step_hold_ms(step: dict):
-    """A step's `hold_ms`, or None for the tapper default (TAP_HOLD_MS). 0 or
-    less also means the default: core/tapper sends a 0 ms hold as a plain
-    `input tap`, which the game ignores (control run 2026-12-12 20:26:
-    Fire fired 0 of 7 plain taps, 3 of 3 100 ms swipes)."""
-    _hm = step.get("hold_ms")
-    if _hm in (None, ""):
-        return None
-    hold = int(_hm)
-    return hold if hold > 0 else None
-
-
 def _step_tap_xy(step: dict, wf: dict) -> bool:
     x = int(step.get("x", 0))
     y = int(step.get("y", 0))
     j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
-    hold_ms = _step_hold_ms(step)
+    _hm = step.get("hold_ms")
+    hold_ms = int(_hm) if _hm not in (None, "") else None  # None => tapper default
     hold_note = f" hold={hold_ms}ms" if hold_ms and hold_ms > 0 else ""
     count, interval = _wf_count(step)
     cnote = f" count={count} interval={interval}s" if count > 1 else ""
@@ -485,7 +474,8 @@ def _step_click_template(step: dict, wf: dict) -> bool:
     clicks = max(1, int(_cl) if _cl not in (None, "") else 1)
     _ci = step.get("click_interval_s")
     click_interval = max(0.0, float(_ci) if _ci not in (None, "") else 0.5)
-    hold_ms = _step_hold_ms(step)
+    _hm = step.get("hold_ms")
+    hold_ms = int(_hm) if _hm not in (None, "") else None
     hold_note = f" hold={hold_ms}ms" if hold_ms and hold_ms > 0 else ""
     _log_step(
         f"[WF] click_template '{tpl_name}' hit (score={m['score']:.3f}) "
@@ -633,7 +623,8 @@ def _step_click_rotating(step: dict, wf: dict) -> bool:
     clicks = max(1, int(_cl) if _cl not in (None, "") else 1)
     _ci = step.get("click_interval_s")
     click_interval = max(0.0, float(_ci) if _ci not in (None, "") else 0.5)
-    hold_ms = _step_hold_ms(step)
+    _hm = step.get("hold_ms")
+    hold_ms = int(_hm) if _hm not in (None, "") else None
     hold_note = f" hold={hold_ms}ms" if hold_ms and hold_ms > 0 else ""
     if log_hit:
         _log_step(

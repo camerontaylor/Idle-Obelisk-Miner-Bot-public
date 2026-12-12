@@ -10,10 +10,8 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     produces a proper press-and-release the game registers.
 
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
-    is enabled. Explicit hold_ms values are never varied. An explicit
-    hold_ms of 0 still sends a plain `input tap`, which Fire ignores (control
-    run 2026-12-12), so the settings keep TAP_HOLD_MS at 50 ms or more and
-    workflow steps treat hold_ms 0 as the default.
+    is enabled. Explicit hold_ms values are never varied. Set TAP_HOLD_MS = 0
+    to fall back to plain `input tap`.
 
 Input gate:
     Every `adb shell input` command goes through `send_input`, which holds a

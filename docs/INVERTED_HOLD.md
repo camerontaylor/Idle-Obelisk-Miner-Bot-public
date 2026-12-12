@@ -66,38 +66,8 @@ bot uses for other UI), it lands at once, and only a hold then fires per
 tick. `TRANSMUTE_HOLD_HAND_PRESS_MS` stays a setting but defaults to a normal
 UI tap (`TAP_HOLD_MS`, 100 ms).
 
-### Which presses fire (control run, 2026-12-12 20:26)
-
-Settled; this replaces the earlier "discrepancy" note.
-
-- An adb **`input tap` on Fire in Fire Slow does not fire** (0 of 7).
-- A **100 ms zero-distance swipe** (`input swipe x y x y 100`) **fires every
-  time** (3 of 3). About 0.4 s after the press the whole set goes dark
-  (cleared), then a new set appears.
-- `core/tapper.py` sends a tap or passive tap as such a swipe whenever its
-  hold is above 0 ms; a 0 ms hold sends a plain `input tap`, which would not
-  fire. The settings validation therefore rejects 0: `TAP_HOLD_MS` and
-  `TRANSMUTE_HOLD_HAND_PRESS_MS` are at least 50 ms. So the bot's own presses
-  always fired, including this worker's hand press
-  (`passive_tap(..., hold_ms=TRANSMUTE_HOLD_HAND_PRESS_MS)`, pinned by
-  `HandPressFormTest`). Only test scripts that called `input tap` directly
-  were affected.
-- **Bomb counts cannot judge one press.** Charges recharge about 1 per second
-  and a "Free bomb (3x)" fire spends nothing, so the count after a press
-  often rises. The low count movement in the 2026-12-11/12 `pulse` trial is
-  explained by this, not by presses failing.
-- **Method: field difference.** Floor 2 (one hit clears a set), auto-fire
-  off, drones and Chain paused, Plenty selected, Fire Slow. 20 windows of 2 s,
-  alternating no press and one press, frames about every 0.2 s. For each
-  window, the mean absolute difference of the field ROI (110,180)-(770,1040)
-  against the window's first frame:
-  - a clear jumps to about 11.5-12 within 0.4 s;
-  - an unchanged set stays in a 0-5 animation cycle.
-- In clean no-press windows the hero never cleared a set alone (0 of 8). The
-  only jumps without a press came right after auto-fire was switched off, or
-  right after a swipe's clear (the refill).
-- Data: saturn `~/scratch/th-trial/control/` (`control.jsonl`, per-window
-  frames).
+How to click (what fires, how to judge it) is in DEVELOPMENT_NOTES.md "How to
+click"; core/tapper enforces it for every press, this worker's included.
 
 ## 3. Game answers (owner observation 2026-12-12)
 

@@ -115,33 +115,9 @@ def normalize_user_settings(overrides: dict) -> dict:
         startup = dict(result["startup_defaults"])
         startup.pop("lootbug_buy_bonus", None)
         result["startup_defaults"] = startup
-    result = _migrate_press_holds(result)
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
     return validate_settings(result)
-
-
-# Press lengths below 50 ms are rejected since 2026-12-12 (a 0 ms hold is a
-# plain `input tap`, which the game ignores). A saved value from before would
-# otherwise fail the whole load and drop every override: migrate it.
-_PRESS_HOLD_MIGRATIONS = (("tapping", "TAP_HOLD_MS", 100),
-                          ("floors", "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
-PRESS_HOLD_MIN_MS = 50
-
-
-def _migrate_press_holds(result: dict) -> dict:
-    for section, key, default in _PRESS_HOLD_MIGRATIONS:
-        values = result.get(section)
-        if not isinstance(values, dict) or key not in values:
-            continue
-        value = values[key]
-        if isinstance(value, int) and not isinstance(value, bool) and value < PRESS_HOLD_MIN_MS:
-            values = dict(values)
-            values[key] = default
-            result[section] = values
-            warnings.warn(f"settings.{section}.{key}: {value} ms is below {PRESS_HOLD_MIN_MS} ms "
-                          f"(a plain tap the game ignores); migrated to {default} ms", RuntimeWarning)
-    return result
 
 
 def settings_path(base_dir: Path) -> Path:

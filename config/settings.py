@@ -74,7 +74,7 @@ LOG_BACKUP_COUNT = 3
 
 # ========= Tap =========
 TAP_JITTER_PX = 4   # default +/- pixel jitter for tap()
-TAP_HOLD_MS = 100   # press duration (50-2000 ms); a zero-distance swipe: the game ignores plain `input tap`
+TAP_HOLD_MS = 100   # press duration; 0 = use plain `input tap` (often ignored by games)
 TAP_HUMANIZE_ENABLED = True  # vary default hold duration; explicit workflow holds stay exact
 TAP_HOLD_VARIANCE_PCT = 30.0  # bounded +/- duration variation, concentrated near TAP_HOLD_MS
 

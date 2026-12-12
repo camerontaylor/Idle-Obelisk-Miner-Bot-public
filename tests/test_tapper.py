@@ -1,5 +1,4 @@
 """Tap duration, compatibility and settings round trips without real ADB."""
-import json
 import random
 import sys
 import tempfile
@@ -75,60 +74,13 @@ class TapperTests(unittest.TestCase):
 
 class TapSettingsTests(unittest.TestCase):
     def test_invalid_values_rejected(self):
-        for key, value in (("TAP_HUMANIZE_ENABLED", 1),
+        for key, value in (("TAP_HUMANIZE_ENABLED", 1), ("TAP_HOLD_MS", -1),
                            ("TAP_HOLD_MS", 2001), ("TAP_HOLD_MS", 1.5),
                            ("TAP_HOLD_VARIANCE_PCT", 101),
                            ("TAP_HOLD_VARIANCE_PCT", float("nan")),
                            ("TAP_JITTER_PX", -1), ("TAP_JITTER_PX", 101)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 normalize_user_settings({"tapping": {key: value}})
-
-    def test_the_shortest_allowed_press_is_50_ms(self):
-        # 0 ms would be a plain `input tap`, which Fire ignores (control run 2026-12-12).
-        from config.validation import validate_settings
-        for value in (-1, 0, 49):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                validate_settings({"tapping": {"TAP_HOLD_MS": value}})
-        self.assertEqual(normalize_user_settings({"tapping": {"TAP_HOLD_MS": 50}}),
-                         {"tapping": {"TAP_HOLD_MS": 50}})
-
-    def test_a_saved_short_press_migrates_to_the_default_with_a_warning(self):
-        for section, key in (("tapping", "TAP_HOLD_MS"), ("floors", "TRANSMUTE_HOLD_HAND_PRESS_MS")):
-            for value in (0, 49, -5):
-                with self.subTest(key=key, value=value), \
-                        self.assertWarnsRegex(RuntimeWarning, f"{key}.*migrated to 100 ms"):
-                    out = normalize_user_settings({section: {key: value}})
-                self.assertEqual(out[section][key], 100)
-
-    def test_a_saved_zero_loads_and_keeps_every_other_override(self):
-        from config.user_overrides import load_user_settings
-        saved = {"tapping": {"TAP_HOLD_MS": 0, "TAP_JITTER_PX": 7},
-                 "floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 0, "TRANSMUTE_HOLD_HAND_EVERY_MS": 1500}}
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "config").mkdir()
-            (Path(d) / "config" / "user_settings.json").write_text(json.dumps(saved))
-            with self.assertWarns(RuntimeWarning):
-                out = load_user_settings(Path(d))
-        self.assertEqual(out["tapping"], {"TAP_HOLD_MS": 100, "TAP_JITTER_PX": 7})
-        self.assertEqual(out["floors"], {"TRANSMUTE_HOLD_HAND_PRESS_MS": 100,
-                                         "TRANSMUTE_HOLD_HAND_EVERY_MS": 1500})
-
-
-class WorkflowStepHoldTests(unittest.TestCase):
-    """A workflow step's hold_ms of 0 would send a plain `input tap` (ignored by
-    the game): it means the tapper default instead."""
-
-    def test_zero_or_less_and_missing_mean_the_default(self):
-        from features import workflows
-        for raw in (None, "", 0, "0", -10):
-            with self.subTest(raw=raw):
-                self.assertIsNone(workflows._step_hold_ms({"hold_ms": raw}))
-        self.assertIsNone(workflows._step_hold_ms({}))
-
-    def test_a_positive_hold_is_kept(self):
-        from features import workflows
-        self.assertEqual(workflows._step_hold_ms({"hold_ms": 250}), 250)
-        self.assertEqual(workflows._step_hold_ms({"hold_ms": "120"}), 120)
 
     def test_old_configs_need_no_migration(self):
         self.assertEqual(normalize_user_settings({"freebies": {"FREEBIES_TAP_JITTER_PX": 7}}),

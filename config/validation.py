@@ -207,7 +207,7 @@ def _strategy_overrides(value, path):
 SETTINGS = {
     "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
-                "TAP_HOLD_MS": number(50, 2000, integer=True),  # 0 would send `input tap`, which Fire ignores (control run 2026-12-12)
+                "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,
                 "TAP_JITTER_PX": number(0, 100, integer=True)},
     "adb": {"DEVICE": text, "ADB_AUTO_CONNECT": boolean, "ADB_CONNECT_TIMEOUT": POS,

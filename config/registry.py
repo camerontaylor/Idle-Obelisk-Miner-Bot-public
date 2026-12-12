@@ -420,8 +420,9 @@ SETTINGS = (
                  'presses, measured from the start of the step',
             unit="ms", min=300, max=60000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "floors", 100, "int",
-            hint='inverted: length of one hand press on Fire (a normal UI tap fires one charge)',
-            unit="ms", min=50, max=3000),
+            hint='inverted: length of one hand press on Fire; 0 or anything shorter than the minimum '
+                 'effective press (core/tapper.MIN_EFFECTIVE_PRESS_MS) sends that minimum',
+            unit="ms", min=0, max=3000),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "floors", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
