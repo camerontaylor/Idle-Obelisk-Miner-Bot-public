@@ -223,32 +223,60 @@ class RowTest(unittest.TestCase):
     def test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor(self):
         """Owner 2026-12-06 / live f302dcb (STAR_PREFER_ZONE): inside the star
         preference the Veinmorpher fires with buffered charges, also below its
-        excess, ahead of the value order's excess resource entries. The journal
-        2026-12-12c has 76 checks where the table lost this pick."""
+        excess, ahead of the value rows' available entries. The journal
+        2026-12-12c has 149 checks where the legacy chain keeps it there; row
+        6 exists so the cutover does not lose them."""
         run_ = lambda b: run(b, self.no_delve())            # no contract claim
-        # 1867 charges, floor 46 inside the preference, Plenty in excess
-        b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885,
+        # 1867 charges, floor 46 inside the preference, nothing else in excess
+        b = make(floor=46, applied="plenty", veinmorph=1867, plenty=600, transmuter=700,
                  cfg={"star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100})
         self.assertEqual(run_(b)[0], "veinmorph")
         self.assertIn("Veinmorpher on auto-fire: floor 46, 1867 charges", run_(b)[1])
-        # 1618 charges at the star cap, Plenty in excess (journal 09:30:20)
-        b = make(floor=60, applied="plenty", veinmorph=1618, plenty=2762, transmuter=1704,
+        # 1618 charges at the star cap (journal 09:30:20 had these counts)
+        b = make(floor=60, applied="plenty", veinmorph=1618, plenty=600, transmuter=700,
                  cfg={"star_prefer": [[1, 8], [55, 60]], "star_max_floor": 60,
                       "excess": 2000, "excess_range": 100})
         self.assertEqual(run_(b)[0], "veinmorph")
-        # outside the preference the value order still takes the excess bomb
-        b = make(floor=57, applied="plenty", veinmorph=1867, plenty=2900, transmuter=2200,
+        # outside the preference the row does not fire: the value order decides
+        b = make(floor=57, applied="plenty", veinmorph=1867, plenty=600, transmuter=700,
                  cfg={"star_prefer": [[1, 8], [19, 24]], "excess": 2000, "excess_range": 100})
-        self.assertEqual(run_(b)[0], "transmuter")
+        self.assertNotEqual(run_(b)[0], "veinmorph")
         # above STAR_MAX_FLOOR and below VEINMORPH_MIN_FLOOR it does not fire
-        b = make(floor=64, applied="plenty", veinmorph=1867, plenty=2900,
+        b = make(floor=64, applied="plenty", veinmorph=1867, plenty=600,
                  cfg={"star_prefer": [[1, 8], [55, 70]], "star_max_floor": 60,
                       "excess": 2000, "excess_range": 100})
-        self.assertEqual(run_(b)[0], "plenty")
-        b = make(floor=5, applied="plenty", veinmorph=1867, plenty=2900,
+        self.assertNotEqual(run_(b)[0], "veinmorph")
+        b = make(floor=5, applied="plenty", veinmorph=1867, plenty=600,
                  cfg={"star_prefer": [[1, 8]], "veinmorph_min_floor": 6,
                       "excess": 2000, "excess_range": 100})
-        self.assertEqual(run_(b)[0], "plenty")
+        self.assertNotEqual(run_(b)[0], "veinmorph")
+
+    def test_row_6_c2_a_resource_bomb_in_excess_wins(self):
+        """3c-C2, owner 2026-12-12: with the Veinmorpher below its excess on a
+        preferred star floor and a resource bomb in excess, the resource bomb
+        wins (today's actuated behaviour, the pre-3c arbiter's pick). The
+        journal 2026-12-12c: 24 floor-57 ticks are exactly this case."""
+        b = make(floor=57, applied="transmuter", veinmorph=1944, plenty=2923, transmuter=2023,
+                 cfg={"star_prefer": [[1, 8], [55, 60]], "excess": 2000, "excess_range": 100,
+                      "star_max_floor": 60})
+        self.assertEqual(run(b, self.no_delve())[0], "transmuter")
+        # the same counts with the veins off (nothing in excess): row 6 wins
+        b = make(floor=57, applied="transmuter", veinmorph=1944, plenty=600, transmuter=700,
+                 cfg={"star_prefer": [[1, 8], [55, 60]], "excess": 2000, "excess_range": 100,
+                      "star_max_floor": 60})
+        self.assertEqual(run(b, self.no_delve())[0], "veinmorph")
+        # once it fires, the vein stays "in excess" down to 1900 (the firing
+        # hysteresis), so the value order's own first entry keeps it
+        b = make(floor=57, applied="veinmorph", veinmorph=1944, plenty=2923, transmuter=2023,
+                 cfg={"star_prefer": [[1, 8], [55, 60]], "excess": 2000, "excess_range": 100,
+                      "star_max_floor": 60})
+        self.assertEqual(run(b, self.no_delve())[0], "veinmorph")
+        # below the hysteresis and with a resource bomb in excess, the default
+        # switches away from the applied Veinmorpher (today's actuation)
+        b = make(floor=57, applied="veinmorph", veinmorph=1200, plenty=2923, transmuter=2023,
+                 cfg={"star_prefer": [[1, 8], [55, 60]], "excess": 2000, "excess_range": 100,
+                      "star_max_floor": 60})
+        self.assertEqual(run(b, self.no_delve())[0], "transmuter")
 
     @staticmethod
     def no_delve():

@@ -1654,6 +1654,13 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   the zone (`STAR_PREFER_ZONE`) and the happybot override, and the row only
   consumes its answer. Pinned by
   `test_policy_autofire.test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor`.
+  Precedence against a bomb in excess is **3c-C2, decided by the owner
+  2026-12-12: the resource bomb in excess wins** (today's actuated
+  behaviour), so row 6 stands aside when the value order has an excess entry
+  (`_excess_pick`), and Exp below `EXP_MIN_FLOOR` is guard 7's. Pinned by
+  `test_row_6_c2_a_resource_bomb_in_excess_wins`. The row is live on 3 of the
+  1099 checks in journal `2026-12-12c` (unread floor, applied Veinmorpher
+  kept).
 - Phase 3c 3b group C1 decided (owner 2026-12-12): during a contract hold the
   table switches to the most valuable resource bomb in excess - the legacy
   deep pick - not the applied one. It is the table's rule

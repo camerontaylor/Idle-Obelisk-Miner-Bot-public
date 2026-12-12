@@ -214,7 +214,11 @@ prestige, happybot or rainbow presets.
 2. **The three B fixes** (section 4): confirm they describe the intended
    rules, in particular B1 (an excess resource bomb fires above the destruct
    floor) and B3 (the hold applies to a farm pick).
-3. **The coverage gaps** in section 6: the prestige row, the hunting row and
+3. **C2, the below-excess Veinmorpher against a bomb in excess**: DECIDED
+   2026-12-12 - the resource bomb in excess wins (today's actuated behaviour).
+   Built as row 6's own guard (`autofire._star_vein_row`: stand aside when the
+   value order has an excess entry) in 3c, section 11.3.
+4. **The coverage gaps** in section 6: the prestige row, the hunting row and
    the non-empty park orders stay unverified until the owner's next prestige
    run and a rainbow workflow exist. The plan forbids inducing a prestige for
    this.
@@ -308,7 +312,7 @@ floor 60: Veinmorpher"), which the table's row 2 already reproduced. One
 plenty and the slot kept what it showed, so nothing chose the Veinmorpher
 there.
 
-### 11.3 The row
+### 11.3 The row, and the precedence 3c-C2
 
 `autofire._star_vein_row`, row 6 in the module's order: the Veinmorpher's own
 answer, `_vein_eligible(f, None)`, which is the live picker (`floors.vein_prefer`
@@ -317,41 +321,35 @@ answer, `_vein_eligible(f, None)`, which is the live picker (`floors.vein_prefer
 before the star floor's park order and the value rows, and stands aside on a
 prestige run whose Exp can fire (owner 2026-12-10, `bp.exp_over_vein`).
 
-After the row: **126 of the 149** answer veinmorph. The 23 residuals are the
-3x buff (9; owner g, and live actuated Exp in all nine), the contract row (8;
-owner i, live actuated the resource bomb), the transmute hold (4) and one
-paused check. In all 23 the table matches the **actuated** bomb and the legacy
-chain is the side that differs; the vein-versus-contract precedence is the
-phase 4a activity-order note in section 5.
+**3c-C2, DECIDED 2026-12-12: the resource bomb in excess wins.** On a
+preferred star floor with the Veinmorpher below its excess and Plenty or the
+Transmuter in excess, the resource bomb in excess is the pick - today's
+actuated behaviour, the pre-3c arbiter's choice, and the 24 floor-57 ticks
+where the owner's 2026-12-06 star-floor rule alone would have kept the
+Veinmorpher. Row 6 therefore stands aside whenever the value order has an
+excess entry to take (`_excess_pick`). Exp below `EXP_MIN_FLOOR` stays guard
+7's business. Pinned by
+`test_row_6_c2_a_resource_bomb_in_excess_wins`: floor 57, 1944 Veinmorpher
+charges, 2023 Transmuter in excess -> transmuter; the same counts with the
+veins off (nothing in excess) -> veinmorph. The firing hysteresis is untouched
+(an applied Veinmorpher at 1944 stays, at 1200 the rule switches away).
 
-### 11.4 Star floor 57 after the row
+### 11.4 What the decided rule does to the replay
 
-71 ticks (05:00:29 to 13:26:35, every floor read exactly):
+Row 6 is live on only 3 of the copy's 1099 checks under the decided rule (all
+with the floor unread: the picker keeps an applied Veinmorpher there, and live
+actuated veinmorph too). Everything else keeps the pre-row answer:
 
-| Legacy chain (`legacy.legacy_autofire`) | Table | Actuated | Ticks |
-|----------------------------------------|-------|----------|-------|
-| veinmorph | veinmorph | veinmorph | 36 |
-| veinmorph | veinmorph | transmuter | 18 |
-| veinmorph | transmuter | transmuter | 7 |
-| veinmorph | veinmorph | plenty | 4 |
-| exp | plenty | plenty | 3 |
-| veinmorph | exp | exp | 2 |
-| veinmorph | plenty | plenty | 1 |
+- the 149 below-excess-vein checks: table veinmorph on 73, exp 33, transmuter
+  32, plenty 11 - identical to the row-3 answer, and 128 of the 149 match the
+  actuated bomb;
+- star floor 57, 71 ticks: the table equals the **actuated** bomb on all 71
+  (36 veinmorph, 25 transmuter, 5 plenty, 2 exp, 3 exp->plenty) and the legacy
+  chain on 36. The 24 ticks where the legacy chain and the arbiter disagree
+  are C2, decided for the arbiter's side;
+- whole copy: 1029 of 1099 records equal the actuated bomb, 533 of the 575
+  star-park records do, and 487 of 1085 equal the legacy chain.
 
-The table now equals the **legacy chain** on 58 of the 71 (it was 36) and the
-pre-3c arbiter's actuation on 49 (it was 71). That is the intended change: on
-the 24 ticks where the two differ the arbiter took an excess resource bomb or
-Exp, and the owner's rule keeps the Veinmorpher. The 7 transmuter ticks are
-contract floors (activity `delve`), where the table and the arbiter both take
-the resource bomb; the 2 exp and the 1 plenty are the 3x buff and the hold.
-
-Whole copy after the row: 983 of 1099 records equal the actuated bomb, 555 of
-1085 equal the legacy chain (the journals written before the 3c build carry no
-`legacy_bomb`, so that column is `legacy.legacy_autofire`), and 487 of the 575
-star-park records equal the slot. The remaining slot mismatches are the
-arbiter-versus-owner families above, the target-farm windows (the armed target
-forces the slot outside the table) and the transmute hold.
-
-No C item: the row encodes the owner's existing rule, and nothing here needs a
-new owner decision. Not verified in game: the row is unit- and journal-level
-only.
+No C item left: C2 is decided, the row encodes the owner's star-floor rule
+with the decided precedence, and the guards already handle Exp below 60. Not
+verified in game: the row is unit- and journal-level only.
