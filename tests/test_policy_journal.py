@@ -58,6 +58,44 @@ class JournalTest(unittest.TestCase):
         # The table is shadow: the arbiter's own choice is untouched.
         self.assertIn(d.autofire, ("exp", "early", "plenty", "transmuter", "off"))
 
+    def test_a_claim_error_is_journaled_not_raised(self):
+        snap = make()
+        with mock.patch.object(arbiter.claims_policy, "params_from",
+                               side_effect=ValueError("bad claim")):
+            d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        self.assertIsNone(d.claim)
+        self.assertEqual(d.claims, ())
+        self.assertIn("ValueError", d.claim_error)
+
+    def test_finish_journals_the_memory_the_decision_used(self):
+        # Review follow-up 1 (CR F2): the actuated decide call passes no
+        # memory, so its record must carry {} even when the shadow memory is
+        # non-empty.
+        snap = make()
+        memory = {"delve": {"floor": 35, "expires": NOW + 30}}
+        with mock.patch.object(arbiter.claims_policy, "memory", return_value=memory):
+            d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+            arbiter._last_claim_memory = None
+            with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
+                    mock.patch.object(s, "TEMP_DIR", tmp):
+                rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+                                      snap, ["autofire"], None)
+        self.assertEqual(rec["claim_memory"], {})
+        self.assertEqual(d.claim_memory, {})
+
+    def test_the_claim_memory_is_written_only_when_it_changes(self):
+        snap = make()
+        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        arbiter._last_claim_memory = None
+        with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
+                mock.patch.object(s, "TEMP_DIR", tmp):
+            first = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+                                    snap, ["autofire"], None)
+            second = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+                                     snap, ["autofire"], None)
+        self.assertIn("claim_memory", first)
+        self.assertNotIn("claim_memory", second)
+
     def test_the_table_error_is_journaled_not_raised(self):
         snap = make()
         malformed = deep().as_dict()
@@ -70,6 +108,7 @@ class JournalTest(unittest.TestCase):
     def test_finish_writes_table_next_to_actuated_and_the_hold_settings(self):
         snap = make()
         d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        arbiter._last_claim_memory = None
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                 mock.patch.object(s, "TEMP_DIR", tmp):
             rec = arbiter._finish("exp_autofire", NOW, "ok", {"forced": "transmuter"}, d,
@@ -81,6 +120,13 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["table"], d.table)
         self.assertEqual(lines[0]["table_because"], d.table_because)
+        self.assertIn("claim", lines[0])
+        self.assertEqual(lines[0]["claim"]["activity"], "climb")
+        self.assertEqual(lines[0]["claims"], ["climb"])
+        self.assertIsNone(lines[0]["claim_error"])
+        self.assertIsInstance(lines[0]["claim_memory"], dict)
+        self.assertIn("legacy_owner", lines[0])
+        self.assertIn("target_prestige_hold", lines[0])
         self.assertIn("settings", lines[0])
         self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
         self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])

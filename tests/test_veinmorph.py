@@ -1,6 +1,7 @@
 """Veinmorpher Bomb on auto-fire while it qualifies (owner 2026-12-06):
 features/bomb_policy.veinmorph, the arbiter and legacy rules, the panel read."""
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -217,8 +218,26 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(None), "contracts")    # unread: last choice
 
     def test_other_settings_unchanged(self):
-        self.assertEqual(self.mode(1740, "contracts"), "contracts")
         self.assertEqual(self.mode(10, "stars"), "stars")
+        self.assertEqual(self.mode(1740, "stars"), "stars")
+
+    def test_contracts_mode_yields_to_veinmorpher_excess(self):
+        """Owner 2026-12-12: in "contracts" a Veinmorpher in excess pre-empts
+        Deep Delve (same latch and hysteresis as veinmorph)."""
+        self.assertEqual(self.mode(947, "contracts"), "contracts")
+        self.assertEqual(self.mode(1050, "contracts"), "stars")
+        self.assertEqual(self.mode(960, "contracts"), "stars")     # kept down to excess - range
+        self.assertEqual(self.mode(949, "contracts"), "contracts")
+        from features import workflows
+        for count, delve in ((1740, False), (500, True)):
+            floors._vein_stars = False
+            floors._last_vein = count
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
+                    mock.patch.object(floors, "delve_on", return_value=True), \
+                    mock.patch.object(workflows, "_floor_held", return_value=False):
+                self.assertEqual(workflows._cond_delve_active({}, "delve_active", {})[0], delve)
 
     def test_star_step_and_deep_delve_follow_it(self):
         from features import workflows
@@ -273,16 +292,78 @@ class DelveStarsPriorityTest(unittest.TestCase):
         import config.app_state as state
         state.target_hold, state.target_floor = "Unlock Jungle Zone Veins", 62
         logs = []
-        with mock.patch.object(floors, "vein_yield", return_value=True), \
+        with mock.patch.object(floors, "target_yield", return_value="the Veinmorpher is in excess"), \
                 mock.patch.object(targets, "bought", return_value=0), \
                 mock.patch.object(targets, "_armed_saved", return_value="Unlock Jungle Zone Veins"), \
                 mock.patch.object(targets, "_set_armed_saved"), \
                 mock.patch.object(targets, "_set_saved"):
             res = targets.tick(lambda: None, None, None, logs.append,
                                {"name": "Unlock Jungle Zone Veins", "purchases": 1})
+            self.assertEqual(targets.armed_name(), "Unlock Jungle Zone Veins")   # still armed: prestige held
         self.assertIn("Veinmorpher", res)
         self.assertEqual((state.target_hold, state.target_floor), ("", None))
         self.assertTrue(any("star floors first" in m for m in logs))
+
+    def test_yielded_target_still_blocks_prestige(self):
+        """Coordinator 2026-12-12: the prestige hold follows "armed and
+        unfinished", not "holds the floor"; it frees on completion or when the
+        step is disabled."""
+        from features import targets, workflows
+        import config.app_state as state
+        step = {"type": "target_upgrade", "name": "T", "page": "construct_research", "purchases": 1}
+        wfs = {"target_upgrade": {"steps": [step]}}
+        saved = {"_armed": "T"}
+
+        def check():
+            logs = []
+            with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfs), \
+                    mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}, create=True), \
+                    mock.patch.object(targets, "_load", return_value=saved), \
+                    mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: logs.append(m)), \
+                    mock.patch("features.run_tracker.prestige_due", return_value=(False, "not due")):
+                workflows._step_prestige_check({"type": "prestige_check"}, {})
+            return any("held - targeted upgrade" in m for m in logs)
+
+        state.target_hold, state.target_floor = "T", 62
+        with mock.patch.object(targets, "_set_saved"):
+            targets.yield_floor(lambda m: None, "the star buff is on")
+        self.assertEqual((state.target_hold, state.target_floor), ("", None))
+        self.assertTrue(check())                            # yielded, still blocks
+        step["_disabled"] = True
+        self.assertFalse(check())                           # disabled step frees it
+        step.pop("_disabled")
+        with mock.patch.object(targets, "bought", return_value=1), \
+                mock.patch.object(targets, "_load", return_value=saved), \
+                mock.patch.object(targets, "_set_armed_saved", side_effect=lambda n: saved.update(_armed=n)), \
+                mock.patch.object(targets, "_set_saved"):
+            targets.tick(lambda: None, None, None, lambda m: None, {"name": "T", "purchases": 1})
+        self.assertFalse(check())                           # bought: released, prestige free
+
+    def test_star_buff_yields_in_every_mode(self):
+        import config.app_state as state
+        from features import targets
+        saved = getattr(state, "star_buff_seen_ts", 0.0)
+        try:
+            state.star_buff_seen_ts = time.time()
+            for mode in ("contracts", "delve_stars", "happybot"):
+                with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
+                    self.assertEqual(floors.target_yield(), "the star buff is on")
+            state.star_buff_seen_ts = 0.0
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
+                self.assertEqual(floors.target_yield(), "")
+            # manage_star_floor releases a held target while the buff runs
+            state.star_buff_seen_ts = time.time()
+            state.target_hold, state.target_floor = "T", 62
+            logs = []
+            with mock.patch.object(targets, "_armed_saved", return_value="T"), \
+                    mock.patch.object(targets, "_set_armed_saved"), mock.patch.object(targets, "_set_saved"):
+                floors.manage_star_floor(lambda: None, None, None, logs.append, mode="buff_only")
+                self.assertEqual(targets.armed_name(), "T")   # still armed
+            self.assertEqual((state.target_hold, state.target_floor), ("", None))
+            self.assertTrue(any("star buff is on" in m for m in logs))
+        finally:
+            state.star_buff_seen_ts = saved
+            state.target_hold, state.target_floor = "", None
 
     def test_follows_delve_on(self):
         from features import workflows
@@ -323,6 +404,17 @@ class TwoZonePreferenceTest(unittest.TestCase):
         self.assertTrue(bp.veinmorph(34, 200, None, 60, both, 1500, 100, min_floor=19))
         self.assertFalse(bp.veinmorph(27, 200, None, 60, both, 1500, 100, min_floor=19))   # Space: excess only
         self.assertTrue(bp.veinmorph(27, 1600, None, 60, both, 1500, 100, min_floor=19))
+
+    def test_valley_then_stone(self):
+        """Owner 2026-12-12: "Star buff target priority to valley -> stone"."""
+        from features import floors
+        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "valley+stone", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, _note = floors.star_prefer("19-24")
+        self.assertEqual(prefer, ((1, 8), (55, 60)))
+        self.assertEqual(floors.pick_sign([4, 21, 39, 57], prefer), 57)     # Valley first
+        self.assertEqual(floors.pick_sign([4, 21, 39, 42], prefer), 4)      # then Stone
+        self.assertEqual(floors.pick_sign([12, 21, 39], prefer), 39)        # else the deepest
 
     def test_setting_and_star_floor_pick(self):
         from features import floors
@@ -505,6 +597,99 @@ class DeepPickTest(unittest.TestCase):
                             "transmuter")
 
 
+class ContractHoldPrecedenceTest(unittest.TestCase):
+    """Owner 2026-12-12 (via the coordinator): a running contract hold is not
+    cut, but no NEXT contract jump while a target, a star park or a
+    Veinmorpher spend waits for the floor."""
+
+    def active(self, **kw):
+        from features import targets, workflows
+        with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+                mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch.object(workflows, "_floor_held", return_value=False), \
+                mock.patch.object(targets, "_armed", kw.get("armed", False)), \
+                mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
+                mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+            return workflows._cond_delve_active({}, "delve_active", {})[0]
+
+    def test_no_new_jump_while_something_waits(self):
+        self.assertTrue(self.active())
+        self.assertFalse(self.active(armed=True))                    # armed, still climbing
+        self.assertFalse(self.active(hold="Platinize Statue 1"))     # armed, not on its floor
+        self.assertFalse(self.active(buff=True))
+        self.assertFalse(self.active(vein=True))
+
+    def test_running_hold_finishes(self):
+        """The waiter only gates the next jump: floor_hold_until is left alone."""
+        from features import targets
+        until = time.time() + 30
+        with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
+            self.assertFalse(self.active(armed=True))
+            self.assertEqual(floors.state.floor_hold_until, until)
+        with mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(floors.state, "target_hold", "X", create=True):
+            self.assertIn("waits for its floor", floors.floor_waiter())
+
+
+class DeepResourceBombsTest(unittest.TestCase):
+    """Owner 2026-12-12: "Veinmorpher or BoP" - DEEP_RESOURCE_BOMBS plenty."""
+
+    def pick(self, choice, counts, applied=None, deep=False):
+        return bp.deep_pick("early", counts=counts, applied=applied, vein_ok=True, vein_avail_ok=True,
+                            deep=deep, ex=2000, ex_range=100, order=bp.deep_value(choice))[0]
+
+    def test_default_keeps_the_transmuter_first(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("transmuter+plenty", full), "transmuter")
+        self.assertEqual(self.pick(None, full), "transmuter")
+        self.assertEqual(bp.deep_value("nonsense"), bp.DEEP_VALUE)
+
+    def test_plenty_only_never_picks_the_transmuter(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", full), "plenty")
+        low = {"veinmorph": 50, "transmuter": 2900, "plenty": 800, "exp": 2900}
+        self.assertEqual(self.pick("plenty", low), "exp")                      # Exp in excess, allowed here
+        noexp = bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True, deep=False,
+                             ex=2000, ex_range=100, order=bp.deep_value("plenty", exp=False))[0]
+        self.assertEqual(noexp, "plenty")                                      # below EXP_MIN_FLOOR: Plenty
+        self.assertEqual(bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True,
+                                      deep=False, ex=2000, ex_range=100,
+                                      order=bp.deep_value("plenty+transmuter", exp=False))[0], "transmuter")
+        vein = {"veinmorph": 2100, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", vein), "veinmorph")
+
+
+class ExpMinFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
+
+    def test_exp_below_the_floor_takes_the_next_choice(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 59, 60, vein=True, early_ok=True)[0], "veinmorph")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True)[0], "early")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=False)[0], "off")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True,
+                               resource=bp.resource_fallback("plenty"))[0], "plenty")
+
+    def test_no_change_at_or_above_the_floor_unknown_floor_or_no_limit(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_star_floor_exp_respects_the_floor(self):
+        from features import floors
+        with mock.patch.object(floors.state, "star_floor_active", True, create=True), \
+                mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 1, create=True), \
+                mock.patch.object(floors.s, "BOMB_EXCESS", 1000), \
+                mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+                self.assertFalse(floors.star_exp(27, 5000))
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+                self.assertTrue(floors.star_exp(27, 5000))
+
+
 class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
@@ -589,3 +774,20 @@ class ExpBuffTest(unittest.TestCase):
                  cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
         self.assertNotEqual(run(b).autofire, "exp")                      # Grainbow hunting (floor <= 30)
+
+
+class OffParkTest(unittest.TestCase):
+    """2026-12-12 20:21: parked on 46 in memory, the floor reads 2 -> not parked."""
+
+    def test_off_park(self):
+        kept = floors._parked_floor
+        try:
+            floors._parked_floor = 46
+            with mock.patch("features.detect_floor.known_floor", return_value=2):
+                self.assertTrue(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=46):
+                self.assertFalse(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=None):
+                self.assertFalse(floors._off_park())
+        finally:
+            floors._parked_floor = kept

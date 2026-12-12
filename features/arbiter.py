@@ -46,6 +46,7 @@ from dataclasses import asdict, dataclass, field
 
 from features import bomb_policy as bp
 from features.policy import autofire
+from features.policy import activities as claims_policy
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 # Owner 2026-12-05: "contract chasing (when no star buff)": a star chase
@@ -97,6 +98,12 @@ class Decision:
     # beliefs, journaled next to `actuated`; nothing actuates from it.
     table: object = None              # exp | plenty | ... | off | None
     table_because: object = None      # the table row and guard that decided
+    # Phase 4a, shadow only: the winning activity's claim for the same
+    # beliefs, journaled next to the arbiter's floor owner. Nothing actuates.
+    claim: object = None              # {"activity", "floor", "expires", "why"}
+    claims: tuple = field(default_factory=tuple)   # every claiming activity, highest first
+    claim_error: object = None
+    claim_memory: dict = field(default_factory=dict)   # the memory the claim used
 
     def to_json(self):
         return asdict(self)
@@ -166,7 +173,7 @@ def _strategy_modes(beliefs):
             "chain_always": bool((_v(beliefs, "cfg") or {}).get("chain_kept_running"))}
 
 
-def decide(beliefs, intents, now):
+def decide(beliefs, intents, now, claim_memory=None):
     """The whole policy for one check. Pure: reads only its arguments."""
     d = Decision()
     why = d.because
@@ -345,7 +352,9 @@ def decide(beliefs, intents, now):
                                     {"exp": exp_count, "veinmorph": vein_count, **early},
                                     applied=applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
-                                    deep=f >= df, ex=ex, ex_range=ex_range)
+                                    deep=f >= df, ex=ex, ex_range=ex_range,
+                                    order=bp.deep_value(cfg.get("deep_resource_bombs"),
+                                                        exp=f >= cfg.get("exp_min_floor", 0)))
         if reason:
             want = pick
             why.append(f"deep run: {reason}")
@@ -391,6 +400,20 @@ def decide(beliefs, intents, now):
             beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
     except Exception as exc:
         d.table, d.table_because = None, f"table error: {type(exc).__name__}: {exc}"
+    # Phase 4a: the activity claim runs in shadow on the same beliefs. An
+    # error is journaled, never raised, and never changes the arbiter's own
+    # decision. `claim_memory` is the shadow run state (contract hold).
+    used_memory = dict(claim_memory or {})
+    try:
+        params = claims_policy.params_from(
+            _v(beliefs, "strategy"), beliefs, now=now, memory=used_memory)
+        found = claims_policy.claims(beliefs, params)
+        d.claims = tuple(claim.activity for claim in found)
+        d.claim = found[0].to_json() if found else None
+        d.claim_memory = used_memory
+    except Exception as exc:
+        d.claims, d.claim = (), None
+        d.claim_error = f"{type(exc).__name__}: {exc}"
     return d
 
 
@@ -400,6 +423,7 @@ JOURNAL = "decisions.jsonl"
 JOURNAL_MAX_BYTES = 5 * 1024 * 1024
 JOURNAL_KEEP = 2
 _latest = None
+_last_claim_memory = None   # the memory last written in the journal (m2 review follow-up 1)
 _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
@@ -452,7 +476,10 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     return diffs, notes
 
 
-STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)")
+STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)",
+             # The follower's two parked shortcuts (floors._off_park guards
+             # them now): the reverse shadow must see a hold, not silence.
+             "following star floors", "still the deepest star floor")
 
 
 def compare_star(decision, result):
@@ -549,7 +576,7 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     differences (repeats are counted in the journal, not logged). `mode`
     "arbiter": the arbiter's auto-fire choice was actuated (settings
     ARBITER_AUTOFIRE on) and legacy is the reverse shadow."""
-    global _latest
+    global _latest, _last_claim_memory
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
     prev, count = _last_diffs.get(stage, ((), 0))
@@ -564,6 +591,21 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     # Phase 3a: the table's shadow answer next to the actuated bomb.
     record["table"] = getattr(decision, "table", None)
     record["table_because"] = getattr(decision, "table_because", None)
+    # Phase 4a: the winning activity claim next to today's floor owner.
+    record["claim"] = getattr(decision, "claim", None)
+    record["claims"] = list(getattr(decision, "claims", ()) or ())
+    record["claim_error"] = getattr(decision, "claim_error", None)
+    # The claim memory the decision was made with (before this tick's
+    # remember): the replay needs it to recompute a remembered contract hold.
+    # Review follow-up 1 (m2): write it only when it changes; the replay
+    # carries the last one forward.
+    memory = dict(getattr(decision, "claim_memory", claims_policy.memory()) or {})
+    if _last_claim_memory is None or memory != _last_claim_memory:
+        record["claim_memory"] = memory
+    _last_claim_memory = memory
+    blocked = legacy.get("floor_guard") if isinstance(legacy, dict) else None
+    record["legacy_owner"] = legacy_owner(blocked) if blocked is not None else None
+    record["target_prestige_hold"] = bool(_v(snap, "target_armed"))
     write_journal(record)
     with _lock:
         _latest = (record, snap)
@@ -606,7 +648,7 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
                 if "applied_memory" in pre:
                     snap["applied_memory"] = pre["applied_memory"]
             intents = intents_from(snap, now)
-            decision = decide(snap, intents, now)
+            decision = decide(snap, intents, now, claim_memory=claims_policy.memory())
             mode = "shadow"
         try:
             blocked = floor_auto._blocked()
@@ -617,8 +659,10 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace] \
             + (["floor_guard"] if blocked is not None else [])
         legacy = {**trace, "floor_guard": blocked}
-        return _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
-                       mode)
+        record = _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
+                         mode)
+        claims_policy.remember(decision.claim, now)
+        return record
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow check failed: {type(exc).__name__}: {exc}")
@@ -631,10 +675,12 @@ def shadow_star(pre, result="", log=None, now=None):
     try:
         now = time.time() if now is None else now
         intents = intents_from(pre, now)
-        decision = decide(pre, intents, now)
+        decision = decide(pre, intents, now, claim_memory=claims_policy.memory())
         diffs = compare_star(decision, result)
-        return _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
-                       pre, ["star_move"], log)
+        record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
+                         pre, ["star_move"], log)
+        claims_policy.remember(decision.claim, now)
+        return record
     except Exception as exc:
         if log:
             log(f"[ARBITER] shadow star check failed: {type(exc).__name__}: {exc}")

@@ -328,13 +328,32 @@ SETTINGS = (
                  'at the excess count (BOMB_EXCESS, down to excess - range), also while Grainbow hunting '
                  '(instead of the Transmuter). 0 = never',
             min=0, max=1000),
+    # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
+    Setting("SUIT_SWITCH", "floors", "off", "choice",
+            hint='on: Plenty in use -> Chain Bomber + Midas, Veinmorpher in use -> Void + Starburst '
+                 '(other bombs: suits left as they are); a new pair must hold 75 s, 120 s between '
+                 'attempts, repeated failures back off to 30 min; never during a pause or in prestige runs',
+            choices=("off", "on")),
+    # Owner 2026-12-12: "we want to collect super stars and gold ... confirm
+    # that Veinmorpher or BoP will be used".
+    Setting("DEEP_RESOURCE_BOMBS", "floors", "transmuter+plenty", "choice",
+            hint='deep runs (no prestige): the resource bombs after the Veinmorpher and their rank, '
+                 'in excess first, else available. transmuter+plenty: as before (bars first); '
+                 'plenty+transmuter: Plenty first (ore, gold); plenty: Plenty only, never the Transmuter',
+            choices=("transmuter+plenty", "plenty+transmuter", "plenty")),
+    # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+    Setting("EXP_MIN_FLOOR", "floors", 0, "int",
+            hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
+                 '(tiers, star floors, 3x Experience buff, Exp over Veinmorpher); the next choice '
+                 'takes the slot. A guessed floor counts. The prestige forced bomb is exempt. 0 = no limit',
+            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
-            hint='star floors of this vein zone first (deepest inside it; virtual+cloud: inside either), else the deepest; auto: the '
-                 'workflow default (Virtual 19-24) or the zone a waiting gild is short of; deepest: no zone, the '
+            hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
+                 'zone a waiting target is short of, else the deepest; deepest: no zone, the '
                  'deepest star floor up to STAR_MAX_FLOOR',
             choices=("auto", "deepest", "stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea",
-                     "beach", "valley", "jungle", "volcano", "virtual+cloud")),
+                     "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
@@ -363,6 +382,14 @@ SETTINGS = (
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
                  'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
+            min=0, max=1000),
+    # Owner 2026-12-12: "Below that level [where a bomb no longer one-shots the
+    # ores] drones are to be paused unless grainbow activity is on. Note that
+    # drones do interfere with auto bomb."
+    Setting("DRONE_PAUSE_BELOW_FLOOR", "floors", 0, "int",
+            hint='0: off. Otherwise all drones paused (the bomb panel\'s right "Drones Paused" toggle) on read '
+                 'floors below this one, unless Grainbow (workflow grainbow_fire) is on; running from it '
+                 '(55: the first "Ultra crit+ only" floor, where clears take more than one tick)',
             min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
@@ -451,8 +478,8 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
-    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",

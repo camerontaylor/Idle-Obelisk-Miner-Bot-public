@@ -160,6 +160,23 @@ def release(log=None, why=""):
     state.target_ore = False
 
 
+def yield_floor(log=None, why=""):
+    """Give up the farm floor but stay armed (coordinator 2026-12-12 on the
+    owner's star-buff / Veinmorpher yields): the target still holds back the
+    prestige (`_armed` and the saved `_armed` stay, workflows
+    `_saved_target_enabled`) until it is bought, released or its step is
+    disabled. The next tick without a yield takes the floor back."""
+    global _farm_floor
+    if getattr(state, "target_hold", "") and log:
+        log(f"[TARGET] floor given up ({why}); still armed, prestige held")
+    _farm_floor = None
+    _set_saved("_farm_floor", None)
+    state.target_hold = ""
+    state.target_floor = None
+    state.target_veins = ""
+    state.target_ore = False
+
+
 def armed_name():
     """The target that is armed now (this process or saved before a restart), or ""."""
     return _armed_saved() or getattr(state, "target_hold", "") or ""
@@ -194,7 +211,9 @@ def saving():
 
 
 def holding_prestige():
-    return bool(getattr(state, "target_hold", ""))
+    """A target holds the prestige: it holds its floor, or it is armed and gave
+    the floor up for a while (yield_floor; coordinator 2026-12-12)."""
+    return bool(getattr(state, "target_hold", "")) or (bool(_armed) and bool(_armed_saved()))
 
 
 def bought(name):
@@ -487,7 +506,7 @@ def move_to(screen, tap, sleep, floor):
     return f"moved to floor {floor} (was {current})"
 
 
-def challenge_tick(screen, tap, sleep, log, cfg):
+def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     """A challenge that counts mined ore (page "challenge", owner 2026-12-09:
     "Mine 666e6 Demonite Ore"; "a targeted upgrade that happens to be on
     another page"). Farms the best floor of the `costs` ore with Plenty on
@@ -522,7 +541,10 @@ def challenge_tick(screen, tap, sleep, log, cfg):
             _read_charges(again)
     plenty = _charges.get("plenty")
     start = int(cfg.get("min_charges") or 0)
-    farming = bool(getattr(state, "target_hold", "") == name)
+    # CodeRabbit F10: "active" is the challenge's own state, not the floor
+    # hold: a challenge that gave its floor to a star buff (yield_floor keeps
+    # _armed) is still active; only an arm saved before a restart is not.
+    farming = bool(getattr(state, "target_hold", "") == name) or (bool(_armed) and _armed_saved() == name)
     if not farming and _armed_saved() == name:
         # Armed before a restart (or by the first version, which saved no start
         # mark): it has farmed, and the saved hold must not keep prestige held
@@ -539,11 +561,18 @@ def challenge_tick(screen, tap, sleep, log, cfg):
             return f"waiting for Plenty (count unread; start at {start})"
         if plenty < start:
             return f"waiting for Plenty ({plenty}/{start})"
+        if yielded:
+            return f"not starting ({yielded})"
         log(f"[TARGET] {name}: armed (challenge, Plenty {plenty}); prestige held while Plenty lasts")
         _last_check = 0.0
         _farm_floor = None
     _armed = True
     _set_armed_saved(name)
+    if yielded:
+        # Completion and Plenty exhaustion above still apply; the floor waits.
+        if getattr(state, "target_hold", "") == name:
+            yield_floor(log, f"{name}: {yielded} -> star floors first")
+        return f"yielding the floor ({yielded}; still armed)"
     state.target_hold = name
     state.target_saves_gems = False
     state.target_ore = True
@@ -580,13 +609,17 @@ def tick(screen, tap, sleep, log, cfg):
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
         return f"done ({name})"
+    why = floors.target_yield()
     if cfg.get("page") == "challenge":
-        return challenge_tick(screen, tap, sleep, log, cfg)
-    if floors.vein_yield():
-        # Owner 2026-12-12: the Veinmorpher in excess goes first (star floors).
-        if getattr(state, "target_hold", "") == name or _armed_saved() == name:
-            release(log, f"{name}: the Veinmorpher is in excess -> star floors first")
-        return "yielding the floor to the Veinmorpher (in excess)"
+        # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
+        # take the floor back while the star buff runs.
+        return challenge_tick(screen, tap, sleep, log, cfg, yielded=why)
+    if why:
+        # Owner 2026-12-12: the star buff, and the Veinmorpher in excess in
+        # delve_stars, go first (star floors); the target re-arms afterwards.
+        if getattr(state, "target_hold", "") == name:
+            yield_floor(log, f"{name}: {why} -> star floors first")
+        return f"yielding the floor ({why}; still armed)"
     img = screen()
     if img is None:
         return "no screenshot"

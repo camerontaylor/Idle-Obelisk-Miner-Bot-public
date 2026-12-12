@@ -64,6 +64,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 DEFAULT = ROOT / "temp" / "decisions.jsonl"
 ADOPTED = ("long", "off")
+# The activity that claims the floor -> today's floor owner
+# (features.arbiter.legacy_owner's names). A yield clears the floor claim but
+# leaves the target's prestige hold alone (targets.yield_floor).
+CLAIM_LEGACY_OWNER = {"prestige": None, "rainbow": "grainbow",
+                      "star_park": "star", "target_farm": "target",
+                      "vein_spend": "star", "star_follow": "star",
+                      "delve": "contract", "hold": "floor_auto", "climb": "floor_auto"}
 
 
 def read(paths, opened=None):
@@ -142,6 +149,25 @@ def _preset_bombs(name):
             "exp": dict(data.get("bombs.exp") or {})}
 
 
+def _with_activities(strategy):
+    """Pre-4a journals carry only the workflow activities (target_farm,
+    rainbow, delve); the floor activities were not stored yet. Fill them from
+    the recorded `floor_mode`, the way phase 4a derives them, so the claim is
+    compared with the live floor owner instead of answering `climb` everywhere.
+    An activity already present is kept."""
+    from config import strategies
+    if not isinstance(strategy, dict):
+        return strategy
+    acts = set(strategy.get("activities") or ())
+    mapping = strategies.FLOOR_MODE_ACTIVITIES.get(strategy.get("floor_mode"), {})
+    for activity in ("star_park", "star_follow", "vein_spend", "hold"):
+        if mapping.get(activity):
+            acts.add(activity)
+    out = dict(strategy)
+    out["activities"] = sorted(acts)
+    return out
+
+
 def _with_bomb_data(strategy):
     """Live journals written before the phase 3a deploy carry only the phase
     1/2 bomb shape (no order, park or Exp floors). Fill the missing fields
@@ -153,7 +179,9 @@ def _with_bomb_data(strategy):
     bombs = strategy.get("bombs")
     bombs = dict(bombs) if isinstance(bombs, dict) else {}
     for key in ("order", "park"):
-        if not bombs.get(key):
+        # Review follow-up 1 (CR F4): fill only an absent key; a recorded
+        # empty order/park is a real configuration, not missing data.
+        if key not in bombs:
             bombs[key] = preset[key]
     exp = bombs.get("exp")
     exp = dict(exp) if isinstance(exp, dict) else {}
@@ -196,20 +224,24 @@ def _record_facts(beliefs, record):
 def _strategy(record, beliefs):
     record_strategy = record.get("strategy")
     if isinstance(record_strategy, dict) and record_strategy:
-        return _with_bomb_data(record_strategy)
+        return _with_activities(_with_bomb_data(record_strategy))
     belief = beliefs.get("strategy")
     if belief is not None and isinstance(belief.value, dict):
-        return _with_bomb_data(belief.value)
+        return _with_activities(_with_bomb_data(belief.value))
     return None
 
 
-def replay_one(record):
-    """One record's result dict, or None when it is not an exp_autofire check."""
+def replay_one(record, memory=None):
+    """One record's result dict, or None when it is not an exp_autofire check.
+
+    `memory` is the claim memory carried from the previous record when this
+    record omits an unchanged one (review follow-up 1 m2)."""
     if record.get("stage") != "exp_autofire":
         return None
     if is_trial(record):
         return {"skipped": "trial"}
     from features.policy import autofire
+    from features.policy import activities
     beliefs = _record_facts(beliefs_from(record), record)
     strategy = _strategy(record, beliefs)
     if strategy is None:
@@ -223,15 +255,54 @@ def replay_one(record):
     decision = record.get("decision") or {}
     actuated = record.get("actuated")
     arbiter = decision.get("autofire")
+    # Phase 4a: recompute the winning activity claim and compare it with the
+    # recorded claim and with today's floor owner.
+    try:
+        used_memory = memory if memory is not None else record.get("claim_memory") or {}
+        params = activities.params_from(strategy, beliefs, now=now,
+                                        memory=used_memory)
+        found = activities.claims(beliefs, params)
+        claim = found[0].to_json() if found else None
+        recomputed = claim
+    except Exception as exc:
+        claim, recomputed = None, {"error": f"{type(exc).__name__}: {exc}"}
+        claim_error = f"{type(exc).__name__}: {exc}"
+    recorded_claim = record.get("claim")
+    legacy_owner = record.get("legacy_owner")
+    if legacy_owner is None:
+        blocked = (record.get("legacy") or {}).get("floor_guard")
+        if blocked is not None:
+            from features.arbiter import legacy_owner as owner_from_blocked
+            legacy_owner = owner_from_blocked(blocked)
+    paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value)
+                  or (beliefs.get("smart_craft_trip") and beliefs["smart_craft_trip"].value))
+    owner_agree = None
+    activity_name = (claim or {}).get("activity")
+    mapped_owner = CLAIM_LEGACY_OWNER.get(activity_name)
+    if legacy_owner is not None and not paused and mapped_owner is not None:
+        # A prestige claim has no floor-manager owner (`None`): it is not
+        # comparable, not a disagreement (review follow-up 1 M1).
+        owner_agree = mapped_owner == legacy_owner
+    recompute_agree = (recomputed == recorded_claim) if recorded_claim is not None else None
     return {"table": table, "why": why, "actuated": actuated, "arbiter": arbiter,
-            "agree_actuated": table == actuated, "agree_arbiter": table == arbiter}
+            "agree_actuated": table == actuated, "agree_arbiter": table == arbiter,
+            "claim": claim, "claim_error": locals().get("claim_error"),
+            "recorded_claim": recorded_claim,
+            "claim_owner": mapped_owner,
+            "legacy_owner": legacy_owner, "owner_agree": owner_agree,
+            "recompute_agree": recompute_agree}
 
 
 def replay(records, examples=5):
     out = {"records": 0, "replayed": 0, "skipped_trial": 0, "errors": 0,
            "skipped_no_strategy": 0, "groups": {},
            "agree_actuated": 0, "agree_arbiter": 0, "agree_both": 0,
-           "disagreements": []}
+           "disagreements": [],
+           # Phase 4a activity claims
+           "claim_compared": 0, "claim_owner_agree": 0,
+           "claim_recorded": 0, "claim_recompute_agree": 0, "claim_errors": 0,
+           "claim_groups": {}, "claim_disagreements": [],
+           "claim_activities": {}}
     for record in records:
         if record.get("stage") != "exp_autofire":
             continue
@@ -251,9 +322,39 @@ def replay(records, examples=5):
                 out["disagreements"].append({"time": record.get("time"), "error": result["error"]})
             continue
         out["replayed"] += 1
+        activity = (result.get("claim") or {}).get("activity") or "(none)"
+        out["claim_activities"][activity] = out["claim_activities"].get(activity, 0) + 1
         out["agree_actuated"] += bool(result["agree_actuated"])
         out["agree_arbiter"] += bool(result["agree_arbiter"])
         out["agree_both"] += bool(result["agree_actuated"] and result["agree_arbiter"])
+        if result.get("owner_agree") is not None:
+            out["claim_compared"] += 1
+            out["claim_owner_agree"] += bool(result["owner_agree"])
+            if not result["owner_agree"]:
+                claim = result.get("claim") or {}
+                key = (f"claim {claim.get('activity')} "
+                       f"(floor {claim.get('floor')}) "
+                       f"!= legacy {result.get('legacy_owner')}")
+                group = out["claim_groups"].setdefault(
+                    key, {"count": 0, "first": record.get("time"),
+                          "why": (result.get("claim") or {}).get("why", "")})
+                group["count"] += 1
+                if len(out["claim_disagreements"]) < examples:
+                    out["claim_disagreements"].append(
+                        {"time": record.get("time"), "claim": result.get("claim"),
+                         "legacy_owner": result.get("legacy_owner")})
+        if result.get("claim_error"):
+            out["claim_errors"] += 1
+            if len(out["claim_disagreements"]) < examples:
+                out["claim_disagreements"].append(
+                    {"time": record.get("time"), "claim_error": result["claim_error"]})
+        if result.get("recompute_agree") is not None:
+            out["claim_recorded"] += 1
+            out["claim_recompute_agree"] += bool(result["recompute_agree"])
+            if not result["recompute_agree"] and len(out["claim_disagreements"]) < examples:
+                out["claim_disagreements"].append(
+                    {"time": record.get("time"), "recorded_claim": result.get("recorded_claim"),
+                     "recomputed": result.get("claim")})
         if not result["agree_actuated"] or not result["agree_arbiter"]:
             key = (f"table {result['table']} != actuated {result['actuated']}"
                    f" / arbiter {result['arbiter']}")
@@ -294,6 +395,14 @@ def main(argv=None):
         print(f"  {item.get('time')}: " + json.dumps(item, default=str))
     for key, group in sorted(out["groups"].items(), key=lambda kv: -kv[1]["count"]):
         print(f"  {group['count']}x {key} (first {group['first']}): {group['why']}")
+    if out["claim_compared"] or out["claim_recorded"]:
+        print(f"activity claims: compared with the legacy owner: {out['claim_compared']} "
+              f"({out['claim_owner_agree']} agree); recorded == recomputed: "
+              f"{out['claim_recompute_agree']}/{out['claim_recorded']}")
+        for item in out["claim_disagreements"]:
+            print(f"  {item.get('time')}: " + json.dumps(item, default=str))
+        for key, group in sorted(out["claim_groups"].items(), key=lambda kv: -kv[1]["count"]):
+            print(f"  {group['count']}x {key} (first {group['first']}): {group['why']}")
     return 0
 
 

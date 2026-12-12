@@ -75,6 +75,17 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -86,7 +97,30 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Bomb marks and hand fire (owner observation 2026-12-12)
+
+- One quick click on Fire in slow mode fires exactly one charge (a normal UI
+  tap); the bomb lands at once, and only a held Fire then fires per tick
+  (one per 1.25 s). Not yet reconciled with the 2026-12-11/12 trial, where
+  100 ms taps moved the Transmuter count little (see INVERTED_HOLD.md "Press
+  length").
+- A hand fire does not disturb the auto-fire bomb's tick; only the order of
+  the two is unpredictable.
+- Marks are independent: a Transmuter mark and a Plenty mark both apply on
+  the same rock set. The Transmuter applies a Plenty mark 25 % of the time.
+- Bomb of Plenty marks every ore it hits, which is all of them, and kills
+  them at once.
+- The game option "Make Transmuter Bomb Do No Damage" is on (owner: always),
+  so with drones paused a Transmuter on auto-fire only marks; nothing clears
+  until another bomb, a drone or a click does.
+- Owner rule: drones must be on whenever a workflow leaves the mine screen,
+  or the no-damage Transmuter wastes its charges while away.
+
 ### Transmute hold (experiment, owner 2026-12-11)
+
+- Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
+  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  experiments wait for the Jungle vein upgrade (owner 2026-12-12).
 
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
   the same time in the bomb panel's **slow** fire mode, so both mark the
@@ -1565,6 +1599,61 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+- Phase 4a: activity claims in shadow (2026-12-12, branch
+  `arch/p4a-activities-shadow`, stacked on phase 3a). New pure
+  `features/policy/activities.py`: nine activities in one fixed order
+  (`prestige`, `rainbow`, `star_park`, `target_farm`, `vein_spend`,
+  `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) ->
+  Claim | None`. `arbiter.decide` journals `claim`, `claims` and
+  `claim_error`; `_finish` records `legacy_owner` and
+  `target_prestige_hold`. Nothing actuates (phase 4b is the cutover).
+  Design points learned while building it:
+  - A star buff outranks target farming in every floor mode (owner
+    2026-12-12). `targets.yield_floor()` clears the farm floor but keeps
+    `_armed`, so the target has no `target_farm` claim and still blocks a
+    prestige through `target_prestige_hold`. Do not model the prestige hold
+    as the target claim.
+  - Star/vein floor choice must use the live pickers, not a copy:
+    `floors.pick_sign` over `floors.star_prefer(...)[0]` for `star_park`
+    and `star_follow`, and `floors.vein_prefer()` for `vein_spend` (all
+    floors in happybot). `beliefs.config_belief` carries `star_zone` and
+    `star_prefer`; a several-range zone (`virtual+cloud`, `valley+stone`)
+    is a tuple of tuples, which `bp.in_prefer`/`pick_sign` handle. The
+    activities only choose among `floors._sign_floors` remembered from the
+    last panel look (`star_floors` belief, `exact=False`), so a claim can
+    rest on a stale list; a fresh panel read stays in the live step.
+  - `delve_stars` star following is active while Deep Delve is live only
+    when the Veinmorpher is in excess (live `active_priority`, saturn
+    `305fa2a`); `vein_spend` then claims before `delve` and moves only when
+    neither the current floor nor the hold floor lets the Veinmorpher fire.
+  - Owner 2026-12-12: the Veinmorpher pre-emption is **not** a
+    `delve_stars` rule. In every preset that has both activities,
+    `vein_spend` comes before `delve` whenever the excess latch is on (until
+    below the hysteresis floor). `delve()` refuses on `vein_excess` even
+    when no spend floor is known, so a contract hold cannot start.
+    `facts._claims` prefers the live latch (`cfg["vein_excess"]`) over
+    `levels["veinmorph"]`, so the shadow activity list agrees below the count.
+    Live agreement: the automator's `5772cee` makes `floors.active_priority`
+    check the shared excess latch in `contracts` mode too. Before it,
+    `contracts` returned `"contracts"` first and `contracts_delve`'s
+    `delve_active` could start a contract hold while the Veinmorpher was in
+    excess; `veinmorph` and `delve_stars` already returned `"stars"` first,
+    and the other modes never return `"contracts"`. No difference remains.
+  - Claim memory (`config.app_state.policy_claims`) is shadow state, updated
+    by `activities.remember()` once per shadow tick; it keeps only claims
+    with an expiry (the 45 s contract hold). No live path reads it, and
+    `remember(None)` prunes without storing.
+  - Presets carry `activities`; the transitional `floor_mode` derives them.
+    A saved `floor_mode` override is persisted as matching activity
+    overrides (`_floor_mode_activity_upgrade`), so the store keeps what the
+    owner chose.
+  Tests: `tests/test_policy_activities.py` (31; one per activity, the owner
+  priorities, the order, live-picker parity, purity, memory),
+  `test_policy_facts` (22; including the latch), the journal and replay
+  tests. Full suite 1517 tests OK; JS 74 pass.
+  Missing data: no prestige run yet (the owner's upgrade tasks come first),
+  so the `prestige` claim and the climb-floor hold in a real prestiging run
+  are unverified. Never induce a prestige to test them.
 - Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
   deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
   registry section `arbiter`, dashboard card "Arbiter", restart to apply).
@@ -2225,3 +2314,4 @@ grouped into tracks: tap on the first detection, retap a track still seen
 - Bomb rotation: one round every 30 s; Basic's and Infinity's "0" are checked (drain), other bombs still get one tap even when empty (no-op). Infinity Bomb added 2026-11-25 (slot 5, `infinity_bomb_tpl` 0.998 live); live 09:49 it fired 5 times from a full 5, and at 09:51 the slot read "0" so the drain steps skipped (shots 2.7 s apart all register). Whether the damage multiplier is visible anywhere, and whether it lasts until prestige, is unverified. Recharge upgrades change the ideal interval.
 - Bar types beyond World 1 floor 20 (VR-Demonite has an ore icon but no bar template yet) need templates as they unlock.
 - The default workflows in `config/config_workflows.py` still contain the original `auto_prestige` (level 127 plus an unconditional floor-Auto tap) and `close_pin_tpl`.
+- Star follower after an external move (2026-12-12 20:21, fixed live `01995ed`): a test driver moved the miner to floor 2 while the follower still remembered floor 46, and both parked shortcuts trusted the memory. Reads from `detect_floor.known_floor()` are exact (banners, panel events); a guessed or stale floor cannot disprove the park. Phase 4a's `activities._on_park()` mirrors the live `floors._off_park()` guard; `test_policy_activities.OffParkTest` pins the rule and its parity.

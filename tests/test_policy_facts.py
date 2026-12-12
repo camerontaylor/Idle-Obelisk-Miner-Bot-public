@@ -149,6 +149,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.activity, "vein_spend")
         self.assertNotIn("delve", f.claims)
 
+    def test_the_veinmorpher_latch_preempts_delve_below_the_excess_count(self):
+        """Owner 2026-12-12: latched until below the hysteresis floor."""
+        b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1000,
+                 cfg={"vein_excess": True})
+        b["delve_live"] = belief(True)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.levels["veinmorph"], facts.AVAILABLE)   # count alone
+        self.assertEqual(f.activity, "vein_spend")                  # latch decides
+        self.assertNotIn("delve", f.claims)
+
     def test_deep_delve_claims_the_floor_without_an_excess_veinmorpher(self):
         b = make(floor=29, applied="off", plenty=1200, transmuter=1200)
         b["delve_live"] = belief(True)

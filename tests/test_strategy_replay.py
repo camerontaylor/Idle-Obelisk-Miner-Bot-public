@@ -138,6 +138,70 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(
             out["groups"]["table transmuter != actuated plenty / arbiter plenty"]["count"], 1)
 
+    def test_the_claim_is_compared_with_the_recorded_claim_and_legacy_owner(self):
+        rec = record()
+        rec["claim"] = {"activity": "climb", "floor": "free", "expires": None,
+                        "why": "no activity claims the floor"}
+        rec["legacy_owner"] = "floor_auto"
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_compared"], 1)
+        self.assertEqual(out["claim_owner_agree"], 1)
+        self.assertEqual(out["claim_recorded"], 1)
+        self.assertEqual(out["claim_recompute_agree"], 1)
+        self.assertEqual(out["claim_disagreements"], [])
+
+    def test_a_remembered_hold_is_recomputed_with_the_recorded_memory(self):
+        rec = record(floor=35)
+        rec["claim"] = {"activity": "delve", "floor": 35, "expires": NOW + 30,
+                        "why": "contract hold remembered, 30s left"}
+        rec["claim_memory"] = {"delve": {"floor": 35, "expires": NOW + 30}}
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_recorded"], 1)
+        self.assertEqual(out["claim_recompute_agree"], 1)
+        self.assertEqual(out["claim_disagreements"], [])
+
+    def test_a_claim_owner_disagreement_is_grouped(self):
+        rec = record()
+        rec["claim"] = {"activity": "climb", "floor": "free", "expires": None,
+                        "why": "no activity claims the floor"}
+        rec["legacy_owner"] = "target"
+        out = strategy_replay.replay([rec])
+        self.assertEqual(out["claim_owner_agree"], 0)
+        self.assertEqual(
+            out["claim_groups"]["claim climb (floor free) != legacy target"]["count"], 1)
+
+    def test_the_claim_owner_map_only_names_what_legacy_can_emit(self):
+        # Review follow-up 1 (M1): prestige has no floor-manager owner, hold
+        # is the floor Auto guard's answer, not star.
+        self.assertIsNone(strategy_replay.CLAIM_LEGACY_OWNER["prestige"])
+        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["hold"], "floor_auto")
+        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["climb"], "floor_auto")
+
+    def test_a_claim_evaluation_error_is_reported_without_stopping(self):
+        from unittest import mock
+        from features.policy import activities
+        rec = record()
+        with mock.patch.object(activities, "params_from", side_effect=ValueError("bad claim")):
+            out = strategy_replay.replay([rec])
+        self.assertEqual(out["replayed"], 1)
+        self.assertEqual(out["claim_errors"], 1)
+        self.assertTrue(any("claim_error" in item for item in out["claim_disagreements"]))
+
+    def test_old_journals_get_the_floor_activities_from_the_mode(self):
+        strategy = {"floor_mode": "delve_stars", "activities": ["target_farm", "delve"]}
+        filled = strategy_replay._with_activities(strategy)
+        self.assertTrue({"star_park", "star_follow", "vein_spend"} <= set(filled["activities"]))
+        self.assertIn("target_farm", filled["activities"])
+        contracts = strategy_replay._with_activities(
+            {"floor_mode": "contracts", "activities": ["target_farm"]})
+        self.assertNotIn("star_follow", contracts["activities"])
+
+    def test_the_preset_fills_only_absent_bomb_keys(self):
+        strategy = {"name": "deep", "bombs": {"order": [], "park": []}}
+        filled = strategy_replay._with_bomb_data(strategy)
+        self.assertEqual(filled["bombs"]["order"], [])
+        self.assertEqual(filled["bombs"]["park"], [])
+
     def test_a_record_without_a_strategy_is_counted_not_guessed(self):
         rec = record()
         rec["strategy"] = None
