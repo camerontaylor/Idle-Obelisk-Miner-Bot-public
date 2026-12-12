@@ -417,6 +417,27 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         self.assertEqual(trace.get("autofire"), "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
 
+    def test_every_facts_call_carries_the_leave_and_hold_inputs(self):
+        """Review follow-up: the suit row's facts.live must get `away` and
+        `hold_mode` like the main table's call, or the two views of one floor
+        disagree (and suit facts always read False/"off")."""
+        from features.policy import facts as policy_facts
+        calls = []
+        real = policy_facts.live
+
+        def spy(**kw):
+            calls.append(kw)
+            return real(**kw)
+
+        with mock.patch.object(s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True), \
+                mock.patch.object(policy_facts, "live", side_effect=spy):
+            self._run()
+        self.assertGreaterEqual(len(calls), 2, calls)
+        for kw in calls:
+            self.assertIn("away", kw)
+            self.assertFalse(kw["away"])
+            self.assertEqual(kw["hold_mode"], "long", kw)
+
 
 class CycleTest(unittest.TestCase):
     """Owner 2026-12-12: pulse / alternate close to the 1.25 s tick."""

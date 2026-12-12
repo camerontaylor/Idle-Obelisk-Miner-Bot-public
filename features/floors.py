@@ -1536,6 +1536,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
                                      target_floor=getattr(state, "target_floor", None),
+                                     away=False,       # a floor check is not a leave
                                      hold_mode=transmute_hold_mode(exact))
             chain_want, chain_why = chain_policy.decide(table_facts)
             pause_want, pause_why = drone_policy.pause_mode(table_facts)
@@ -1601,7 +1602,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         suit_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
                                 strategy=policy.current(), cfg=table_cfg,
                                 paused=bool(getattr(state, "automation_paused", False)),
-                                target_floor=getattr(state, "target_floor", None))
+                                target_floor=getattr(state, "target_floor", None),
+                                away=False,       # a floor check is not a leave
+                                hold_mode=transmute_hold_mode(exact))
         suit_want, suit_replace, suit_why = drone_policy.suit(suit_facts)
         last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why)
         if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
