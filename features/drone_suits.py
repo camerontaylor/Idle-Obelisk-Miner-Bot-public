@@ -28,7 +28,6 @@ import os
 import time
 
 import numpy as np
-import time
 
 import config.app_state as state
 import config.settings as s
@@ -391,7 +390,35 @@ def protocol_due_at():
     return max(_state["since"] + HOLD_S, _state["next_ts"])
 
 
-def _fresh_grid(screen):
+SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
+FAIL_DIR = os.path.join("temp", "suits_fail")
+FAIL_KEEP = 8
+
+
+def _save_fail(img, problem):
+    """Keep the last FAIL_KEEP frames whose grid stayed inconsistent
+    (live 1364c36: the frames show what the reader saw)."""
+    try:
+        if img is None or os.environ.get("OBELISK_NO_DEVICE"):
+            return              # tests: no frames written
+        import cv2
+        os.makedirs(FAIL_DIR, exist_ok=True)
+        tag = "".join(ch if ch.isalnum() else "_" for ch in problem)[:40]
+        cv2.imwrite(os.path.join(FAIL_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}_{tag}.png"), img)
+        old = sorted(os.listdir(FAIL_DIR))
+        for f in old[:-FAIL_KEEP]:
+            os.remove(os.path.join(FAIL_DIR, f))
+    except Exception:
+        pass
+
+
+def _fresh_grid(screen, sleep=None, settle_s=SETTLE_S):
+    """A fresh frame's grid and its problem. With `sleep`, frames are re-read
+    every 0.3 s for up to `settle_s` until the grid reads consistently (live
+    2026-12-12/13: "Suits grid not read" and "slots full but not capped" on
+    the frame right after a tap, gone a moment later). Every protocol read
+    from a caller that has `sleep` goes through here, so no single frame after
+    a tap decides anything."""
     img = screen()
     grid = read_grid(img)
     problem = grid_problem(grid)
