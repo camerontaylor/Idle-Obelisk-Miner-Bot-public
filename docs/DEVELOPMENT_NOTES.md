@@ -75,6 +75,32 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -1006,6 +1032,16 @@ Pitfalls:
   `/api/config/schema` hides them. The old keys stay in the file (phase 6
   removes them); the bot no longer reads them except in the one-time
   migration and the reverse shadow.
+- The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
+  `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
+  the floor mode and the old strategy-owned keys move into the store: per the
+  plan's "Where new things go" `DEEP_RESOURCE_BOMBS` becomes `bombs.order` in
+  phase 3 and `SUIT_SWITCH` with the suit pairs a row in the suit table in
+  phase 4; the rest stay plain settings. Until then the migration keeps all of
+  them exactly as written
+  (`test_the_live_2026_12_12_settings_survive_the_migration`, fixture
+  `tests/data/strategy/live_2026-12-12.json`): do not retire them or add a
+  half-used store field for them before their phase.
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review

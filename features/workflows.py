@@ -1334,6 +1334,22 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    try:  # owner 2026-12-12: the drone suits follow the bomb in use (SUIT_SWITCH, interim)
+        from features import drone_suits
+        if drone_suits.switch_enabled():
+            blocked = ("paused" if getattr(state, "automation_paused", False)
+                       else "prestige" if force or floors.prestige_runs() else "")
+            suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, lambda m: _log_step(m, wf),
+                                            blocked=blocked)
+            if suits in ("switched", "failed"):
+                _log_step(f"[WF] suits: {suits}", wf)
+            if suits.startswith(("holding", "next try", "failed")):
+                delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
+                                                                      source="suit pair due"))
+                if delay is not None:
+                    _log_step(f"[WF] suits: {suits}; floor manager queued in {delay:.0f} s", wf)
+    except Exception as exc:
+        _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
         try:  # the step never fails because of the shadow check
             from features import arbiter
@@ -2374,7 +2390,19 @@ def _cond_delve_active(cond, kind, ctx):
     held = _floor_held()
     # "veinmorph" (owner 2026-12-07): contracts while the Veinmorpher is not in excess
     mode = getattr(floors, "active_priority", lambda: "contracts")()
-    return (mode == "contracts" and floors.delve_on() and not held), False
+    if not (mode == "contracts" and floors.delve_on() and not held):
+        return False, False
+    # Owner 2026-12-12: no new contract jump (and 45 s hold) while a target,
+    # a star park or a Veinmorpher spend waits for the floor.
+    global _delve_waiter
+    waiter = floors.floor_waiter()
+    if waiter != _delve_waiter and waiter:
+        _log_step(f"[WF] delve_active: no contract jump ({waiter})")
+    _delve_waiter = waiter
+    return not waiter, False
+
+
+_delve_waiter = ""
 
 
 @condition("floor_free")
