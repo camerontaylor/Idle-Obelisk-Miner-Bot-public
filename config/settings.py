@@ -214,13 +214,22 @@ STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" togg
 STAR_CATCHER_INTERVAL_S = 2.0          # between checks; a check takes three frames ~0.25 s apart
 STAR_CATCHER_SETTLE_S = 0.6            # skip the tap when another feature sent input this soon before the frames
 
-# --- Bomb stock (owner 2026-12-04) ------------------------------------------------
-# BOMB_* are declared in config/registry.py (default, limits, hint) and defined
-# here from it: BOMB_EXCESS, BOMB_EXCESS_RANGE, BOMB_EXCESS_CLEAR, BOMB_FARM_PULSE,
-# BOMB_DESTRUCT_FLOOR, BOMB_DESTRUCT_MIN, BOMB_GRAINBOW_MAX_FLOOR,
-# BOMB_GRAINBOW_PAUSE_MODE, BOMB_GRAINBOW_FROZEN_PX.
+# --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
+# The registry declares each default, limit and hint; the attrs keep their old
+# names for one release (see config/registry.py): stocks.excess -> BOMB_EXCESS,
+# stocks.start -> BOMB_EXCESS_START, stocks.band -> BOMB_EXCESS_RANGE.
 from config import registry as _registry
 _registry.install_defaults(globals(), "bombs")
+_registry.install_defaults(globals(), "stocks")
+# --- Account (progress facts) --------------------------------------------------------
+# veins_unlocked_to -> the STAR_MAX_FLOOR attribute (one release of compatibility).
+_registry.install_defaults(globals(), "account")
+# --- Star chasing, prestige and contracts (Strategy-tier settings) --------------------
+for _section in ("stars", "prestige", "contracts"):
+    _registry.install_defaults(globals(), _section)
+# --- Tuning components -----------------------------------------------------------------
+for _section in ("mine_holds", "transmute_hold", "tuning", "operation"):
+    _registry.install_defaults(globals(), _section)
 
 # --- Star stream (features/star_stream.py; experiment) ------------------------------
 # STAR_STREAM_MODE ("off" | "shadow" | "on") is declared in config/registry.py.
@@ -231,11 +240,6 @@ _registry.install_defaults(globals(), "buff_zone")
 # --- Resource panel (features/resource_panel.py) ----------------------------------------
 # RESOURCE_PANEL_LOG ("off" | "on") and RESOURCE_PANEL_INTERVAL_S are declared in config/registry.py.
 _registry.install_defaults(globals(), "resource_panel")
-# --- Tuning (timings that do not change with the strategy) ---------------------------
-# SUIT_SWAP_MIN_INTERVAL_S (retired in 4d) and SUIT_PROTOCOL_ACTUATE are declared in config/registry.py.
-_registry.install_defaults(globals(), "tuning")
-# FLOOR_PRIORITY and STAR_CHASE_FROM_FLOOR (floor priority modes) are declared in config/registry.py.
-_registry.install_defaults(globals(), "floors")
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
 ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps

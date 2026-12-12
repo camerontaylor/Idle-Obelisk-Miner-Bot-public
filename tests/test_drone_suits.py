@@ -158,11 +158,11 @@ class ProtocolSwitchTest(unittest.TestCase):
     def test_the_interim_switch_stays_live(self):
         """The live interim pair switcher is the only suit actuator while
         SUIT_PROTOCOL_ACTUATE is off, so its switch must stay usable; the 4c
-        ensure() interval is what phase 4d retired."""
+        ensure() interval is what phase 4d retired and phase 6 removed."""
         switch = registry.by_key("SUIT_SWITCH")
         self.assertFalse(switch.retired)
         self.assertEqual(switch.default, "off")
-        self.assertTrue(registry.by_key("SUIT_SWAP_MIN_INTERVAL_S").retired)
+        self.assertIsNone(registry.by_key("SUIT_SWAP_MIN_INTERVAL_S"))
         with mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True):
             self.assertTrue(ds.switch_enabled())
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):

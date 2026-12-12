@@ -14,7 +14,7 @@ from unittest import mock
 import cv2
 
 import config.settings as s
-from config import config_workflows as cw
+from config import config_workflows as cw, strategies
 from features import econ, floors, workflows
 from features.policy import strategy
 
@@ -547,18 +547,14 @@ class ContractPlanTest(unittest.TestCase):
         self.assertTrue(ran[2].startswith("deep plan D7+D8"), ran)
 
     def test_the_setting_is_retired_and_the_strategy_owns_the_plan(self):
-        from config import registry, validation
-        setting = registry.by_key("CONTRACT_PLAN")
-        self.assertEqual((setting.section, setting.kind, setting.default, setting.choices),
-                         ("floors", "choice", "prestige", ("prestige", "deep", "fight")))
-        self.assertIn("CONTRACT_PLAN", registry.LIVE_KEYS)
-        self.assertTrue(setting.retired)                       # phase 2: set on the Strategy card
-        self.assertNotIn(("CONTRACT_PLAN", "Contract plan"), registry.QUICK)
-        self.assertEqual(s.CONTRACT_PLAN, "prestige")
-        validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
-        for bad in ("resources", "", 1, None):
-            with self.assertRaises(ValueError):
-                validation.validate_settings({"floors": {"CONTRACT_PLAN": bad}})
+        from config import registry, settings_migration, validation
+        self.assertIsNone(registry.by_key("CONTRACT_PLAN"))    # phase 6: gone
+        self.assertFalse(hasattr(s, "CONTRACT_PLAN"))
+        self.assertIn(("floors", "CONTRACT_PLAN"), settings_migration.RETIRED)
+        self.assertEqual(strategies.CONTRACT_PLANS, ("prestige", "deep", "fight"))
+        # The old section is salvaged on load; direct validation rejects it.
+        with self.assertRaises(ValueError):
+            validation.validate_settings({"floors": {"CONTRACT_PLAN": "deep"}})
 
 
 if __name__ == "__main__":

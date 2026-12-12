@@ -183,7 +183,8 @@ def _stock_excess(beliefs, cfg):
     if count is None:
         return None
     stocks = facts.Stocks.from_cfg(cfg)
-    return facts.stock_level(count, _v(beliefs, "applied") == "veinmorph", stocks) == facts.EXCESS
+    return facts.stock_level(count, _v(beliefs, "applied") == "veinmorph", stocks,
+                             "veinmorph") == facts.EXCESS
 
 
 def params_from(strategy, beliefs, now=0.0, memory=None):

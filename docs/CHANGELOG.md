@@ -12,6 +12,55 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 6: settings tiers, one floor belief, and the migration
+
+- Problem: the settings were a flat list of sections whose names reflected the
+  code's history (`floors`, `bombs`, `star_stream`), with strategy-owned keys
+  still saved next to the settings the owner changes. The plan's phase 6 asks
+  for four tiers, a `game/` data package, one floor belief and the removal of
+  the old strategy-owned keys.
+- Change: the registry sections now carry a tier (`Account`, `Strategy`,
+  `Tuning`, `System`) and the dashboard groups Settings by it (`cfg-tier`).
+  New sections: `account` (`veins_unlocked_to`, the old `STAR_MAX_FLOOR`),
+  `stocks` (`stocks.excess`, `stocks.start`, `stocks.band`,
+  `stocks.excess_overrides`), `stars`, `prestige`, `contracts`, `mine_holds`,
+  `transmute_hold`, `operation`. `config/settings.py` keeps the old attribute
+  names for one release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
+  `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`), so no reader changed:
+  behaviour is unchanged and every live value keeps its number.
+  `config/settings_migration.py` moves every old key (40 mappings, table in
+  `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
+  the strategy store took over, writes one
+  `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once;
+  a second start is a no-op.
+  The in-memory loader applies the same mapping on every load. The store
+  seeding reads retired values from the raw document, because the normalizer
+  drops them before the settings module loads.
+  `features/beliefs.floor_beliefs` now publishes one floor belief with
+  `exact`, `estimate` and `deepest`; `chain_floor` reads
+  `strategy.current().chain.run_floor`.
+  `stocks.excess_overrides` is validated (`bomb=count,...`) and the fact
+  table uses a bomb's own excess count; empty (the default) changes nothing.
+  The old band also becomes `stocks.start` on migration (the old model
+  started a bomb at the band), so a non-default band keeps its meaning.
+- Checks: `tests/test_settings_migration` (13 tests: realistic fixture,
+  empty/odd documents, input not mutated, idempotence, backup bytes, every
+  moved key through a cold settings load, retired keys seeding the store),
+  `tests/test_stocks_settings` (5), `test_registry`, `test_config_safety`,
+  `test_strategy_store`, `test_settings_patch_api`, `test_floor_priority_api`,
+  `test_strategy_adapter`, the policy/arbiter/floor suites, `test_game`,
+  `test_prestige_safety`, `test_inverted_hold`, `test_econ`, the drone
+  suites, `test_autoplay`, `test_workflow_engine`, `test_strategy_api`,
+  `test_star_parity`, `test_targets` and `test_veinmorph`: 948 tests OK
+  (1 skipped). Dashboard `test_dashboard_editors.cjs` (tier order and legacy
+  sections as System); all 76 JavaScript tests pass. A 390x844 screenshot
+  through `tools/dashboard_preview.py` shows the four tier headings. CI is
+  the authority for the 3.10/3.13/3.14 matrix.
+- Unverified: no real game action and no live restart; the migration has run
+  only on test fixtures, never on a copy of a saturn settings file. The
+  previous commit does not crash on a migrated file (old attrs remain), but
+  it cannot see the new sections and needs the backup to roll back.
+
 ### Floor Auto guard: wait for the first floor claim after a start
 
 - Problem: 5 s after the 07:03 and 07:13 restarts the floor Auto guard found Auto off (the star

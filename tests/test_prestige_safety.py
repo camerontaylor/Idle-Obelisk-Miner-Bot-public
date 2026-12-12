@@ -211,8 +211,8 @@ class TriggerStepInterlockTests(_Engine):
 class WatcherInterlockTests(_Engine):
     def test_6_level_watcher_is_silent_while_auto_prestige_is_off(self):
         img = np.zeros((1600, 900), dtype=np.uint8)
-        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot"), \
-                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137), \
+        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot", create=True), \
+                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137, create=True), \
                 mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
                 mock.patch.object(run_tracker, "note_level"), \
                 mock.patch.object(run_tracker, "snapshot",
@@ -319,7 +319,7 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
         self.assertEqual(record.floor_mode, "veinmorph")
         saved = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(saved["floors"], before)          # the old keys stay in place
+        self.assertNotIn("floors", saved)                  # phase 6: migrated or retired
         self.assertEqual(saved["strategy"]["active"], "deep")
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)

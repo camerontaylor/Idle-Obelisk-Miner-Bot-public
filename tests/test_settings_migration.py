@@ -1,0 +1,279 @@
+"""Phase 6 settings migration (plan section 9).
+
+Every test works in a temporary root: no developer's config/user_settings.json
+is read or written. The cold-start test applies the migrated document to a copy
+of the settings globals and compares every moved key with the value the old
+file held, so a rename that loses a value fails here.
+"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import config.settings as s
+from config import registry, settings_migration
+from config.settings_migration import MOVED, RETIRED, migrate_sections
+from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
+
+
+def _changed_value(setting):
+    """A valid value that differs from the registered default."""
+    if setting.kind == "bool":
+        return not setting.default
+    if setting.kind == "choice":
+        return next((c for c in setting.choices if c != setting.default), setting.default)
+    if setting.kind == "text":
+        return {"TRANSMUTE_HOLD_BANDS": "1:inverted",
+                "stocks.excess_overrides": "veinmorph=2500"}.get(setting.key, "")
+    value = (setting.default or 0) + 1
+    if setting.max is not None:
+        value = min(value, setting.max)
+    return value
+
+
+def _legacy_document():
+    """A realistic pre-phase-6 file: every moved key and every retired key with a
+    valid value that differs from today's default, plus unrelated keys that must
+    survive untouched."""
+    document = {}
+    for section, key in sorted(MOVED):
+        target = registry.by_key(MOVED[(section, key)][1])
+        document.setdefault(section, {})[key] = _changed_value(target)
+    for section, key in sorted(RETIRED):
+        document.setdefault(section, {})[key] = f"retired-{key}"
+    # The two live values that must keep their exact meaning and number.
+    document["floors"]["STAR_MAX_FLOOR"] = 60
+    document["bombs"]["BOMB_EXCESS"] = 4321
+    document["bombs"]["BOMB_EXCESS_RANGE"] = 77
+    document["bombs"]["BOMB_DESTRUCT_FLOOR"] = 55       # stays in bombs
+    document["buff_zone"] = {"BUFF_ZONE_MODE": "observe"}   # untouched section
+    return document
+
+
+class MigrateSectionsTest(unittest.TestCase):
+    def test_every_moved_key_keeps_its_value(self):
+        document = _legacy_document()
+        before = json.loads(json.dumps(document))
+        clean, changed = migrate_sections(document)
+        self.assertTrue(changed)
+        self.assertEqual(document, before, "migrate_sections must not mutate its input")
+        for (section, key), (new_section, new_key) in MOVED.items():
+            with self.subTest(key=key):
+                self.assertEqual(clean[new_section][new_key], before[section][key])
+        self.assertEqual(clean["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(clean["stocks"]["stocks.excess"], 4321)
+        self.assertEqual(clean["stocks"]["stocks.band"], 77)
+        # The old available threshold was the band; preserve it on the move.
+        self.assertEqual(clean["stocks"]["stocks.start"], 77)
+        self.assertEqual(clean["bombs"]["BOMB_DESTRUCT_FLOOR"], 55)
+        self.assertEqual(clean["buff_zone"], {"BUFF_ZONE_MODE": "observe"})
+
+    def test_retired_keys_are_gone(self):
+        clean, _ = migrate_sections(_legacy_document())
+        for section, key in RETIRED:
+            self.assertNotIn(key, clean.get(section, {}), key)
+        self.assertNotIn("floors", clean)
+        self.assertNotIn("SUIT_SWAP_MIN_INTERVAL_S", clean.get("tuning", {}))
+
+    def test_new_value_wins_over_old(self):
+        document = _legacy_document()
+        document["account"] = {"veins_unlocked_to": 71}
+        document["stocks"] = {"stocks.excess": 2222}
+        clean, _ = migrate_sections(document)
+        self.assertEqual(clean["account"]["veins_unlocked_to"], 71)
+        self.assertEqual(clean["stocks"]["stocks.excess"], 2222)
+        # An explicit new start is not overwritten by the band's old twin.
+        document["stocks"]["stocks.start"] = 55
+        clean, _ = migrate_sections(document)
+        self.assertEqual(clean["stocks"]["stocks.start"], 55)
+
+    def test_migrated_document_is_a_no_op(self):
+        clean, _ = migrate_sections(_legacy_document())
+        again, changed = migrate_sections(clean)
+        self.assertFalse(changed)
+        self.assertEqual(again, clean)
+
+    def test_empty_and_odd_documents(self):
+        for document in ({}, {"floors": {}}, {"floors": None}, None, []):
+            with self.subTest(document=document):
+                clean, changed = migrate_sections(document)
+                self.assertFalse(changed)
+                self.assertEqual(clean, document)
+
+    def test_every_target_is_a_registered_setting(self):
+        for (section, key), (new_section, new_key) in MOVED.items():
+            with self.subTest(key=key):
+                self.assertIsNotNone(registry.by_key(new_key), new_key)
+                self.assertIn(new_section, registry.section_names())
+        # Retired keys must not come back through the registry.
+        for section, key in RETIRED:
+            self.assertIsNone(registry.by_key(key), key)
+
+
+class MigrationFileTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="settings-migration-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+
+    def _write(self, document):
+        self.path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+    def _backups(self):
+        return sorted((self.root / "config").glob("user_settings.json.phase6-*.bak"))
+
+    def test_missing_file_is_a_no_op(self):
+        self.assertIsNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(self._backups(), [])
+
+    def test_file_without_old_keys_is_not_rewritten_or_backed_up(self):
+        clean, _ = migrate_sections(_legacy_document())
+        self._write(clean)
+        before = self.path.read_text(encoding="utf-8")
+        self.assertIsNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self._backups(), [])
+
+    def test_file_is_backed_up_and_rewritten_once(self):
+        self._write(_legacy_document())
+        before = self.path.read_text(encoding="utf-8")
+        backup = settings_migration.migrate_file(self.root)
+        self.assertIsNotNone(backup)
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.read_text(encoding="utf-8"), before)
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("floors", rewritten)
+        self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(rewritten["stocks"],
+                         {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
+        # Idempotent: a second start finds nothing to move.
+        self.assertIsNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_normalize_applies_the_same_mapping_in_memory(self):
+        document = _legacy_document()
+        before = json.loads(json.dumps(document))
+        normalized = normalize_user_settings(document)
+        self.assertEqual(document, before)
+        self.assertNotIn("floors", normalized)
+        self.assertEqual(normalized["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(normalized["stocks"]["stocks.excess"], 4321)
+
+
+class ColdStartEqualityTest(unittest.TestCase):
+    """The migrated file, applied through settings, gives exactly the values the
+    old file gave: every moved key, the two threshold values and the four
+    settings this phase explicitly places in a new tier."""
+
+    def test_every_moved_value_survives_the_settings_load(self):
+        document = normalize_user_settings(_legacy_document())
+        namespace = dict(vars(s))
+        apply_overrides_to_settings(namespace, document)
+        for (section, key), (new_section, new_key) in MOVED.items():
+            setting = registry.by_key(new_key)
+            with self.subTest(key=key):
+                expected = document[new_section][new_key]
+                self.assertEqual(namespace[setting.name], expected, setting.name)
+
+    def test_phase_six_placements_and_attrs(self):
+        namespace = dict(vars(s))
+        apply_overrides_to_settings(namespace, normalize_user_settings(_legacy_document()))
+        # The live value 60 moves to account.veins_unlocked_to, still readable as
+        # STAR_MAX_FLOOR for one release.
+        self.assertEqual(namespace["STAR_MAX_FLOOR"], 60)
+        self.assertEqual(registry.by_key("veins_unlocked_to").section, "account")
+        self.assertEqual(namespace["BOMB_EXCESS"], 4321)
+        self.assertEqual(namespace["BOMB_EXCESS_RANGE"], 77)
+        # The old available threshold was the band (77 here), so the migration
+        # carries it to stocks.start; a fresh file takes the 100 default.
+        self.assertEqual(namespace["BOMB_EXCESS_START"], 77)
+        self.assertEqual(namespace["BOMB_EXCESS_OVERRIDES"], "")
+
+    def test_retired_settings_are_not_installed(self):
+        for section, key in RETIRED:
+            with self.subTest(key=key):
+                self.assertIsNone(registry.by_key(key))
+        # install_defaults only defines registered names; a stale attr would
+        # otherwise make `_bool_setting` read a retired key again.
+        for name in ("FLOOR_PRIORITY", "CRAFT_BUY_UPGRADES", "CHAIN_RUN_FLOOR"):
+            self.assertFalse(hasattr(s, name), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RetiredKeysSeedTheStoreTest(unittest.TestCase):
+    """The retired keys are gone from the settings module before the strategy
+    store migrates, so the seeding must read them from the saved document."""
+
+    def setUp(self):
+        import config.app_state  # noqa: F401  (strategy reads state.workflows)
+        from features import workflows
+        from features.policy import strategy
+        self.strategy = strategy
+        self.workflows = workflows
+        self._tmp = tempfile.TemporaryDirectory(prefix="settings-seed-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.warnings = []
+        from unittest import mock
+        for patcher in (
+                mock.patch.object(strategy, "BASE_DIR", self.root),
+                mock.patch.object(strategy, "_fallback_section", None),
+                mock.patch.object(strategy, "_warn", self.warnings.append),
+                mock.patch.object(strategy, "_log_change", lambda record: None),
+                mock.patch.object(workflows, "saved_auto_raw", lambda: {}),
+                mock.patch.object(workflows, "apply_policy_switch",
+                                  lambda *args, **kwargs: None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def test_a_retired_contract_plan_and_challenge_switch_survive(self):
+        document = {
+            "floors": {
+                "FLOOR_PRIORITY": "pets",
+                "CONTRACT_PLAN": "deep",
+                "CRAFT_BUY_UPGRADES": False,
+                "BUY_ALL_PASSES": 2,
+                "SELL_SURPLUS": True,
+                "PRESTIGE_TRANSMUTER": True,
+                "PETS_PRESTIGE_LEVEL": 140,
+                "PRESTIGE_TARGET_LEVEL": 50,
+            },
+        }
+        self.path.write_text(json.dumps(document), encoding="utf-8")
+        self.strategy.ensure_store(self.root)
+        record = self.strategy.current()
+        self.assertEqual(record.name, "deep")       # auto-prestige is off in this file
+        self.assertEqual(record.floor_mode, "pets")
+        self.assertEqual(record.prestige.at_level, 140)
+        self.assertEqual(record.prestige.mode_level, 140)
+        self.assertFalse(record.buy.upgrades)
+        self.assertEqual(record.buy.contracts, "deep")
+        self.assertEqual(record.buy.buy_all_passes, 2)
+        self.assertTrue(record.buy.sell_surplus)
+        self.assertEqual(record.buy.before_prestige, ("transmuter",))
+        self.assertTrue(record.chain.always_running)   # challenge: no buying
+        self.assertTrue(any("settings migration" in w for w in self.warnings), self.warnings)
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("floors", rewritten)
+
+    def test_a_file_with_the_new_sections_only_seeds_nothing_old(self):
+        document = {"account": {"veins_unlocked_to": 48},
+                    "stars": {"STAR_CHASE_FROM_FLOOR": 40}}
+        self.path.write_text(json.dumps(document), encoding="utf-8")
+        self.strategy.ensure_store(self.root)
+        record = self.strategy.current()
+        self.assertEqual(record.buy.contracts, "prestige")
+        self.assertTrue(record.buy.upgrades)
+        self.assertFalse(record.buy.sell_surplus)
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(rewritten["account"], {"veins_unlocked_to": 48})
+        self.assertEqual(rewritten["stars"], {"STAR_CHASE_FROM_FLOOR": 40})

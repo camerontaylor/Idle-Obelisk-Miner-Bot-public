@@ -489,15 +489,20 @@ def settings_live():
 # ============ FLOOR PRIORITY (kept for scripts; the dashboard uses the patch route) ============
 
 def _floor_priority_setting():
-    return registry.by_key("FLOOR_PRIORITY")
+    """The legacy drop-down's choices and hint. FLOOR_PRIORITY itself was a
+    settings key until phase 6; the choices are the strategy's floor modes now."""
+    from config import strategies
+    return {"choices": strategies.FLOOR_MODE_CHOICES,
+            "hint": "Who decides the floor mode (the Home Strategy card's field)."}
 
 
 @config_bp.route("/api/floor_priority", methods=["GET"])
 def floor_priority_get():
     """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
     from features.policy import strategy
-    return jsonify({"mode": strategy.current().floor_mode, "choices": list(_floor_priority_setting().choices),
-                    "hint": _floor_priority_setting().hint})
+    setting = _floor_priority_setting()
+    return jsonify({"mode": strategy.current().floor_mode, "choices": list(setting["choices"]),
+                    "hint": setting["hint"]})
 
 
 @config_bp.route("/api/floor_priority", methods=["POST"])
@@ -507,12 +512,11 @@ def floor_priority_set():
     try:
         body = request.get_json(silent=True) or {}
         mode = str(body.get("mode", "")).strip().lower()
-        choices = _floor_priority_setting().choices
+        choices = _floor_priority_setting()["choices"]
         if mode not in choices:
             return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
         from features.policy import strategy
         strategy.set_field("floor_mode", mode)
-        patch_settings({"floors": {"FLOOR_PRIORITY": mode}})
         return jsonify({"ok": True, "mode": mode, "apply": "live"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
         return jsonify({"ok": False, "error": str(e)}), 400

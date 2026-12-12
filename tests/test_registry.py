@@ -20,10 +20,11 @@ PROBES = [0, 1, 2, 50, 1050, 100000, 100001, 1000000, 1000001, -1, 1.5, 0.5, Tru
           "x", "", "grainbow", "rainbow", "golden", "Grainbow", None, [], [1], {},
           float("inf"), float("nan")]
 OVERRIDES = {"bombs": {
-    "BOMB_EXCESS": 7, "BOMB_EXCESS_RANGE": 3, "BOMB_EXCESS_CLEAR": True,
+    "BOMB_EXCESS_CLEAR": True,
     "BOMB_FARM_PULSE": True, "BOMB_DESTRUCT_FLOOR": 9, "BOMB_DESTRUCT_MIN": 4,
     "BOMB_GRAINBOW_MAX_FLOOR": 11, "BOMB_GRAINBOW_PAUSE_MODE": "golden",
-    "BOMB_GRAINBOW_FROZEN_PX": 5}}
+    "BOMB_GRAINBOW_FROZEN_PX": 5, "DEEP_RESOURCE_BOMBS": "plenty",
+    "EXP_MIN_FLOOR": 61}}
 
 
 def probe_label(value):
@@ -138,13 +139,13 @@ class RegistryShape(unittest.TestCase):
         from config.validation import validate_settings
 
         def check(values, path):
-            if values.get("BOMB_EXCESS_RANGE", 0) > values.get("BOMB_EXCESS", 10**9):
-                raise ValueError(path + ": range above excess")
-        registry.CROSS_CHECKS["bombs"] = check
+            if values.get("stocks.band", 0) > values.get("stocks.excess", 10**9):
+                raise ValueError(path + ": band above excess")
+        registry.CROSS_CHECKS["stocks"] = check
         try:
             with self.assertRaises(ValueError):
-                validate_settings({"bombs": {"BOMB_EXCESS": 5, "BOMB_EXCESS_RANGE": 9}})
-            validate_settings({"bombs": {"BOMB_EXCESS": 50, "BOMB_EXCESS_RANGE": 9}})
+                validate_settings({"stocks": {"stocks.excess": 5, "stocks.band": 9}})
+            validate_settings({"stocks": {"stocks.excess": 50, "stocks.band": 9}})
         finally:
             registry.CROSS_CHECKS.clear()
 

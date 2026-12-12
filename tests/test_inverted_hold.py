@@ -534,7 +534,7 @@ class RegistryTest(unittest.TestCase):
                     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_HAND_TIMING",
                     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"):
             setting = registry.by_key(key)
-            self.assertEqual(setting.section, "floors", key)
+            self.assertEqual(setting.section, "transmute_hold", key)
             self.assertIn(key, registry.LIVE_KEYS)
             self.assertFalse(setting.restart_required)
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD").choices,
@@ -565,7 +565,7 @@ class RegistryTest(unittest.TestCase):
         from web.config_api import config_bp
         app = Flask(__name__)
         app.register_blueprint(config_bp)
-        schema = app.test_client().get("/api/config/schema").get_json()["floors"]
+        schema = app.test_client().get("/api/config/schema").get_json()["transmute_hold"]
         fields = {f["key"]: f for f in schema["fields"]}
         self.assertEqual(fields["TRANSMUTE_HOLD_HAND_TIMING"]["choices"], ["mark", "interval", "phase"])
         self.assertIn("timer bar", fields["TRANSMUTE_HOLD_HAND_TIMING"]["hint"])

@@ -41,6 +41,8 @@ class Belief:
     source: str
     ts: float = None     # last confirmation (None: never seen)
     exact: bool = True   # False: a guess, only safer actions may follow from it
+    estimate: object = None   # the best guess when this is not exact (one floor belief)
+    deepest: object = None    # the deepest floor of this run (persisted with the run)
 
     def age(self, now=None):
         if self.ts is None:
@@ -50,7 +52,9 @@ class Belief:
     def to_json(self, now=None):
         age = self.age(now)
         return {"value": self.value, "source": self.source, "exact": self.exact,
-                "age_s": None if age is None else round(age, 1)}
+                "age_s": None if age is None else round(age, 1),
+                **({} if self.estimate is None else {"estimate": self.estimate}),
+                **({} if self.deepest is None else {"deepest": self.deepest})}
 
 
 _seen = {}   # key -> (value, first ts) for memory beliefs without their own timestamp
@@ -118,6 +122,12 @@ def floor_beliefs(r):
     else:
         guess = Belief(floors._max_floor, "deepest floor reached (guess)", out["max_floor"].ts, False)
     out["floor_guess"] = guess
+    # One floor belief (design section 5): `floor` also carries the guess and the
+    # run's deepest floor. `floor_guess`/`max_floor` stay readable for the
+    # consumers written before that merge.
+    out["floor"] = Belief(out["floor"].value, out["floor"].source, out["floor"].ts,
+                          out["floor"].exact, estimate=guess.value,
+                          deepest=floors._max_floor)
     counts = {"exp": floors._last_exp_count}
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
@@ -226,6 +236,9 @@ def config_belief(step=None):
         "resource_min": step.get("resource_min"),
         "excess": int(getattr(s, "BOMB_EXCESS", 1050)),
         "excess_range": int(getattr(s, "BOMB_EXCESS_RANGE", 100)),
+        "stocks_start": int(getattr(s, "BOMB_EXCESS_START",
+                                       getattr(s, "BOMB_EXCESS_RANGE", 100)) or 0),
+        "stocks_overrides": str(getattr(s, "BOMB_EXCESS_OVERRIDES", "") or ""),
         "destruct_floor": int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
@@ -239,8 +252,8 @@ def config_belief(step=None):
         # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge);
         # phase 2 reads it from the strategy (buy.upgrades).
         "chain_kept_running": not strategy.current().buy.upgrades,
-        # owner 2026-12-11: Chain from CHAIN_RUN_FLOOR down (0 = the destruct floor)
-        "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
+        # owner 2026-12-11: Chain from `chain.run_floor` down (0 = the destruct floor)
+        "chain_floor": int(strategy.current().chain.run_floor or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
         "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
         # owner 2026-12-12 (adopted TRANSMUTE_HOLD=long): the hold's pick is

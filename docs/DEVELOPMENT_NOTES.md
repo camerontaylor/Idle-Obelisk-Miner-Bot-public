@@ -1137,15 +1137,22 @@ Pitfalls:
   directory. Without that, editing a strategy field in the preview would
   write the checkout's `config/user_settings.json` and
   `temp/workflow_auto.json`.
-- The retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+- Phase 6 removed the retired settings from the registry, validation and
+  `LIVE_KEYS`: `FLOOR_PRIORITY`, the three prestige levels,
   `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
-  `PRESTIGE_TRANSMUTER`, and from phase 4c `CHAIN_RUN_FLOOR`,
-  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`,
-  `DRONE_PAUSE_BELOW_FLOOR`) stay in the registry,
-  validation and `LIVE_KEYS` but have `retired=True`, so
-  `/api/config/schema` hides them. The old keys stay in the file (phase 6
-  removes them); the bot no longer reads them except in the one-time
-  migration and the reverse shadow.
+  `PRESTIGE_TRANSMUTER`, `CHAIN_RUN_FLOOR`, `GRAINBOW_CHAIN_SUIT`,
+  `GRAINBOW_CHAIN_SUIT_RESTORE`, `DRONE_PAUSE_BELOW_FLOOR` and
+  `SUIT_SWAP_MIN_INTERVAL_S`. `config/settings_migration.py` moves the
+  remaining keys and drops these; `strategy.ensure_store` calls it after
+  the store read, so the raw document still seeds the store. The reverse
+  shadow's `floors.chain_floor()`/`drones_wanted()` read the old attrs with
+  a 0 default and are not runtime inputs.
+- Phase 6 tests: `tests/test_settings_migration.py` (fixture, empty/odd
+  documents, idempotence, backup, cold-start equality, retired keys
+  seeding from the raw document), `tests/test_stocks_settings.py` and
+  `tests/test_game.py`. To migrate a development copy without the bot,
+  call `settings_migration.migrate_file(root)` after the store has read the
+  file; it writes `config/user_settings.json.phase6-<stamp>.bak` once.
 - The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
   `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
   the floor mode and the old strategy-owned keys move into the store: per the
@@ -1713,7 +1720,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   a replay can tell the adopted `long` rule from the old trials. Preset bomb
   data (`bombs.order`, `bombs.park`, `bombs.exp`) lives in
   `config/strategies.py` as internal preset data, not stored fields: do not
-  add it to `FIELDS`/`field_names()` before the phase 6 order editor, or the
+  add it to `FIELDS`/`field_names()` outside a dedicated order editor, or the
   strategy store's field-shape tests and the dashboard form will expose it.
   `beliefs.config_belief` now carries `exp_gain_ready` (econ) with `None`
   when unreadable; the table treats unknown as open, not closed.
@@ -1838,9 +1845,8 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The mine-hold policy is published on every floor check, also while
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
-  - The old keys are retired in the form but still in `config/settings.py`,
-    validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
-    reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
+  - The old keys are gone since phase 6. `floors.chain_floor()` still reads
+    `CHAIN_RUN_FLOOR` for the reverse shadow only. A saved store row wins
     over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones
     row 55); a migration or an older store seeds only explicit old keys.

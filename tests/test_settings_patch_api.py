@@ -26,18 +26,19 @@ class SettingsPatchApiTest(unittest.TestCase):
         root = Path(self.folder.name)
         (root / "config").mkdir()
         self.path = root / "config/user_settings.json"
-        self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars", "STAR_MAX_FLOOR": 48},
-                                         "bombs": {"BOMB_EXCESS": 1050}}), encoding="utf-8")
+        self.path.write_text(json.dumps({"account": {"veins_unlocked_to": 48},
+                                         "stars": {"STAR_SIGN": "scorpio"},
+                                         "stocks": {"stocks.excess": 1050}}), encoding="utf-8")
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         self.client = app.test_client()
         self.logs = []
-        for target, name, value in ((api, "BASE_DIR", root), (s, "FLOOR_PRIORITY", "stars"),
+        for target, name, value in ((api, "BASE_DIR", root), (s, "STAR_SIGN", "scorpio"),
                                     (s, "STAR_MAX_FLOOR", 48), (s, "BOMB_EXCESS", 1050),
                                     # A valid local choice must not decide the fixture
                                     # assertion (review follow-up 5, CR F1).
                                     (s, "STAR_PREFER_ZONE", "auto"),
-                                    (s, "PRESTIGE_TARGET_LEVEL", 0), (s, "STAR_STREAM_MODE", "off"),
+                                    (s, "STAR_STREAM_MODE", "off"),
                                     (s, "LOOTBUG_CHECK_INTERVAL_S", 15.0)):
             patcher = patch.object(target, name, value, create=True)
             patcher.start()
@@ -53,24 +54,24 @@ class SettingsPatchApiTest(unittest.TestCase):
         return self.client.post("/api/config/settings/patch", json=body)
 
     def test_live_key_is_applied_saved_and_logged_and_nothing_else_is_touched(self):
-        r = self.post({"floors": {"PRESTIGE_TARGET_LEVEL": 165}})
+        r = self.post({"account": {"veins_unlocked_to": 60}})
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertEqual(body["apply"], "live")
-        self.assertEqual(body["live"], [{"key": "PRESTIGE_TARGET_LEVEL", "old": 0, "new": 165}])
+        self.assertEqual(body["live"], [{"key": "veins_unlocked_to", "old": 48, "new": 60}])
         self.assertEqual(body["restart"], [])
-        self.assertEqual(s.PRESTIGE_TARGET_LEVEL, 165)
-        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "stars", "STAR_MAX_FLOOR": 48,
-                                                   "PRESTIGE_TARGET_LEVEL": 165},
-                                        "bombs": {"BOMB_EXCESS": 1050}})     # no defaults pinned
-        self.assertEqual(self.logs, ["[CONFIG] PRESTIGE_TARGET_LEVEL 0 -> 165 (live, saved)"])
+        self.assertEqual(s.STAR_MAX_FLOOR, 60)
+        self.assertEqual(self.saved(), {"account": {"veins_unlocked_to": 60},
+                                        "stars": {"STAR_SIGN": "scorpio"},
+                                        "stocks": {"stocks.excess": 1050}})
+        self.assertEqual(self.logs, ["[CONFIG] veins_unlocked_to 48 -> 60 (live, saved)"])
 
     def test_mixed_patch_reports_restart_keys_and_leaves_them_unapplied(self):
-        r = self.post({"floors": {"STAR_MAX_FLOOR": 54}, "star_stream": {"STAR_STREAM_MODE": "shadow"},
+        r = self.post({"account": {"veins_unlocked_to": 54}, "star_stream": {"STAR_STREAM_MODE": "shadow"},
                        "lootbug": {"LOOTBUG_CHECK_INTERVAL_S": 20}})
         body = r.get_json()
         self.assertEqual(body["apply"], "mixed")
-        self.assertEqual([c["key"] for c in body["live"]], ["STAR_MAX_FLOOR"])
+        self.assertEqual([c["key"] for c in body["live"]], ["veins_unlocked_to"])
         self.assertEqual(sorted(body["restart"]), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_STREAM_MODE"])
         self.assertEqual(s.STAR_MAX_FLOOR, 54)
         self.assertEqual(s.STAR_STREAM_MODE, "off")              # read once at worker start: restart
@@ -81,21 +82,21 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertIn("restart the bot to apply", self.logs[-1])
 
     def test_unchanged_values_report_nothing(self):
-        body = self.post({"floors": {"FLOOR_PRIORITY": "stars"}, "bombs": {"BOMB_EXCESS": 1050}}).get_json()
+        body = self.post({"stars": {"STAR_PREFER_ZONE": "auto"},
+                          "stocks": {"stocks.excess": 1050}}).get_json()
         self.assertEqual((body["apply"], body["live"], body["restart"]), ("none", [], []))
         self.assertEqual(self.logs, [])
         self.assertEqual(self.client.get("/api/config/pending").get_json(), {"restart": []})
 
     def test_invalid_patch_changes_neither_the_file_nor_the_module(self):
         before = self.path.read_text(encoding="utf-8")
-        for bad in ({"floors": {"PRESTIGE_TARGET_LEVEL": 1000, "FLOOR_PRIORITY": "contracts"}},
-                    {"floors": {"PRESTIGE_TARGET_LEVEL": "165"}}, {"floors": {"NOPE": 1}},
-                    {"nope": {"X": 1}}, {"floors": 3}, [1, 2], None):
+        for bad in ({"account": {"veins_unlocked_to": -1}}, {"bombs": {"EXP_MIN_FLOOR": "x"}},
+                    {"stars": {"NOPE": 1}}, {"nope": {"X": 1}}, {"stars": 3}, [1, 2], None):
             r = self.post(bad)
             self.assertEqual(r.status_code, 400, bad)
             self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual((s.FLOOR_PRIORITY, s.PRESTIGE_TARGET_LEVEL), ("stars", 0))
+        self.assertEqual((s.STAR_SIGN, s.STAR_MAX_FLOOR), ("scorpio", 48))
 
     def test_transmute_hold_bands_patch_is_validated_and_applied_live(self):
         """docs/INVERTED_HOLD.md 4: the bands are a live text field; a malformed
@@ -110,19 +111,19 @@ class SettingsPatchApiTest(unittest.TestCase):
         before = self.path.read_text(encoding="utf-8")
         for bad in ("60:long,1:off", "0:inverted", "1000:long", "60:long,60:inverted", "60", "x:long",
                     "1:sideways", 60):
-            r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": bad}})
+            r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": bad}})
             self.assertEqual(r.status_code, 400, bad)
-        r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_BOMB": "mega"}})
+        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_HAND_BOMB": "mega"}})
         self.assertEqual(r.status_code, 400)
-        r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_TIMING": "sometimes"}})
+        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_HAND_TIMING": "sometimes"}})
         self.assertEqual(r.status_code, 400)
         for bad in ({"TRANSMUTE_HOLD_PHASE_OFFSET_MS": -1}, {"TRANSMUTE_HOLD_PHASE_OFFSET_MS": 1501},
                     {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": 2001}, {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": "soon"}):
-            r = self.post({"floors": bad})
+            r = self.post({"transmute_hold": bad})
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
-        r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
+        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
                                   "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
                                   "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "phase",
                                   "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 90, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 450}})
@@ -135,18 +136,18 @@ class SettingsPatchApiTest(unittest.TestCase):
                          ("60:long,1:inverted", "inverted", "auto", 1250))
         self.assertEqual((s.TRANSMUTE_HOLD_HAND_TIMING, s.TRANSMUTE_HOLD_PHASE_OFFSET_MS,
                           s.TRANSMUTE_HOLD_PHASE_LATENCY_MS), ("phase", 90, 450))
-        self.assertEqual(self.saved()["floors"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:inverted")
+        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:inverted")
 
     def test_a_full_settings_save_keeps_the_strategy_store(self):
-        self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars"},
+        self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},
                                          "strategy": {"active": "farm", "overrides": {}}}),
                              encoding="utf-8")
-        r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        r = self.client.post("/api/config/settings", json={"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
         # A posted strategy section is ignored, not written (follow-up 3, CR F5).
         posted = self.client.post("/api/config/settings", json={
-            "floors": {"STAR_MAX_FLOOR": 50},
+            "account": {"veins_unlocked_to": 50},
             "strategy": {"active": "leveling", "overrides": {}}})
         self.assertEqual(posted.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "farm", "overrides": {}})
@@ -155,43 +156,42 @@ class SettingsPatchApiTest(unittest.TestCase):
         from features.policy import strategy
         self.path.write_text("{not json", encoding="utf-8")
         with patch.object(strategy, "_initialized_dir", str(Path(self.folder.name))):
-            r = self.client.post("/api/config/settings", json={"floors": {"STAR_MAX_FLOOR": 50}})
+            r = self.client.post("/api/config/settings", json={"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 500)
         self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
 
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
-        self.post({"bombs": {"BOMB_EXCESS": 1500.0}})
+        self.post({"stocks": {"stocks.excess": 1500.0}})
         self.assertIs(type(s.BOMB_EXCESS), int)
         self.assertEqual(s.BOMB_EXCESS, 1500)
-        self.assertIs(type(self.saved()["bombs"]["BOMB_EXCESS"]), int)
+        self.assertIs(type(self.saved()["stocks"]["stocks.excess"]), int)
 
     def test_a_missing_file_is_created_with_only_the_patch(self):
         self.path.unlink()
-        self.assertEqual(self.post({"floors": {"FLOOR_PRIORITY": "veinmorph"}}).status_code, 200)
-        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "veinmorph"}})
-        self.assertEqual(s.FLOOR_PRIORITY, "veinmorph")
+        self.assertEqual(self.post({"stars": {"STAR_SIGN": "scorpio"}}).status_code, 200)
+        self.assertEqual(self.saved(), {"stars": {"STAR_SIGN": "scorpio"}})
+        self.assertEqual(s.STAR_SIGN, "scorpio")
 
     def test_live_endpoint_lists_the_quick_fields_with_the_values_in_use(self):
         fields = self.client.get("/api/config/live").get_json()["fields"]
         self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
         zone = fields[0]
         self.assertEqual((zone["key"], zone["label"], zone["section"], zone["value"]),
-                         ("STAR_PREFER_ZONE", "Star zone", "floors", "auto"))
+                         ("STAR_PREFER_ZONE", "Star zone", "stars", "auto"))
         self.assertIn("deepest", zone["choices"])
-        excess = next(f for f in fields if f["key"] == "BOMB_EXCESS")
+        excess = next(f for f in fields if f["key"] == "stocks.excess")
         self.assertEqual((excess["kind"], excess["min"], excess["max"]), ("int", 1, 100000))
         self.assertTrue(all(f["restart_required"] is False and f["hint"] for f in fields))
-        # Phase 2: the strategy-owned settings are retired from the Home card and the
-        # settings form, but stay saved and validated (the old keys, plan section 5).
-        retired = {key for key in ("FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
-                                   "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES", "BUY_ALL_PASSES",
-                                   "SELL_SURPLUS", "CONTRACT_PLAN", "PRESTIGE_TRANSMUTER")
-                   if registry.by_key(key).retired}
-        self.assertEqual(len(retired), 9)
-        self.assertFalse(retired & set(registry.QUICK_KEYS))
-        shown = {f["key"] for f in registry.schema()["floors"]["fields"]}
-        self.assertFalse(retired & shown)
+        # Phase 6: the phase 2 / 4c / 4d keys are gone from the registry (their
+        # values live in the strategy store, which the Home Strategy card edits).
+        for key in ("FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
+                    "PETS_PRESTIGE_LEVEL", "CRAFT_BUY_UPGRADES", "BUY_ALL_PASSES",
+                    "SELL_SURPLUS", "CONTRACT_PLAN", "PRESTIGE_TRANSMUTER",
+                    "GRAINBOW_CHAIN_SUIT", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR"):
+            self.assertIsNone(registry.by_key(key), key)
+        shown = {f["key"] for f in registry.schema()["stars"]["fields"]}
+        self.assertIn("STAR_PREFER_ZONE", shown)
 
     def _saved_retired_section(self, floors=None):
         """A file an older build wrote: the retired `arbiter` section next to
@@ -209,30 +209,32 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertNotIn("arbiter", body)
-        self.assertEqual(body["floors"]["STAR_MAX_FLOOR"], 44)
-        self.assertEqual(body["bombs"]["BOMB_EXCESS"], 1050)
+        self.assertNotIn("floors", body)
+        self.assertEqual(body["account"]["veins_unlocked_to"], 44)
+        self.assertEqual(body["stocks"]["stocks.excess"], 1050)
         self.assertTrue(any("arbiter.ARBITER_AUTOFIRE" in line and "dropped" in line
                             for line in self.logs), self.logs)
 
     def test_a_patch_works_with_a_retired_section_saved_and_writes_the_file_clean(self):
         self._saved_retired_section()
-        r = self.post({"floors": {"STAR_MAX_FLOOR": 48}})
+        r = self.post({"account": {"veins_unlocked_to": 48}})
         self.assertEqual(r.status_code, 200, r.get_json())
         saved = self.saved()
         self.assertNotIn("arbiter", saved)
-        self.assertEqual(saved["floors"], {"STAR_MAX_FLOOR": 48, "FLOOR_PRIORITY": "stars"})
-        self.assertEqual(saved["bombs"], {"BOMB_EXCESS": 1050})
+        self.assertNotIn("floors", saved)
+        self.assertEqual(saved["account"], {"veins_unlocked_to": 48})
+        self.assertEqual(saved["stocks"], {"stocks.excess": 1050})
 
     def test_an_unknown_key_in_a_good_section_costs_only_that_key(self):
         """Per key as well as per section: the rest of the section survives."""
         self._saved_retired_section(floors={"STAR_MAX_FLOOR": 44, "NO_SUCH_FIELD": 3})
         r = self.client.get("/api/config/settings")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.get_json()["floors"]["STAR_MAX_FLOOR"], 44)
-        self.assertNotIn("NO_SUCH_FIELD", r.get_json()["floors"])
+        self.assertEqual(r.get_json()["account"]["veins_unlocked_to"], 44)
+        self.assertNotIn("floors", r.get_json())
         self.assertTrue(any("floors.NO_SUCH_FIELD" in line for line in self.logs), self.logs)
-        self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 40}}).status_code, 200)
-        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 40})
+        self.assertEqual(self.post({"account": {"veins_unlocked_to": 40}}).status_code, 200)
+        self.assertEqual(self.saved()["account"], {"veins_unlocked_to": 40})
 
     def test_an_invalid_patch_with_a_retired_section_saved_answers_400_and_writes_nothing(self):
         """Salvage is a read path only: a rejected patch writes nothing, so the
@@ -240,20 +242,20 @@ class SettingsPatchApiTest(unittest.TestCase):
         valid save writes it clean."""
         self._saved_retired_section()
         before = self.path.read_text(encoding="utf-8")
-        r = self.post({"floors": {"STAR_MAX_FLOOR": "not a number"}})
+        r = self.post({"account": {"veins_unlocked_to": "not a number"}})
         self.assertEqual(r.status_code, 400)
         self.assertIn("error", r.get_json())
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 48}}).status_code, 200)
+        self.assertEqual(self.post({"account": {"veins_unlocked_to": 48}}).status_code, 200)
         saved = self.saved()
         self.assertNotIn("arbiter", saved)
-        self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
+        self.assertEqual(saved["account"]["veins_unlocked_to"], 48)
 
     def test_full_document_route_still_replaces_the_file_without_applying(self):
-        r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
+        r = self.client.post("/api/config/settings", json={"stars": {"STAR_SIGN": "leo"}})
         self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})
-        self.assertEqual(self.saved(), {"floors": {"FLOOR_PRIORITY": "leveling"}})
-        self.assertEqual(s.FLOOR_PRIORITY, "stars")
+        self.assertEqual(self.saved(), {"stars": {"STAR_SIGN": "leo"}})
+        self.assertEqual(s.STAR_SIGN, "scorpio")
 
 
 class SettingsStrategyIsolationTest(unittest.TestCase):
@@ -295,12 +297,12 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
     def test_a_full_replace_cannot_arm_prestige(self):
         from features import prestige_gate
         r = self.client.post("/api/config/settings", json={
-            "floors": {"STAR_MAX_FLOOR": 50},
+            "account": {"veins_unlocked_to": 50},
             "strategy": {"active": "deep",
                          "overrides": {"deep": {"prestige.armed_by_owner": True}}}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "deep", "overrides": {}})
-        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 50})
+        self.assertEqual(self.saved()["account"], {"veins_unlocked_to": 50})
         self.assertFalse(prestige_gate.prestige_allowed()[0])
         self.assertTrue(any("strategy section in the request ignored" in m for m in self.logs),
                         self.logs)
@@ -331,10 +333,10 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
             "farm": {"prestige.armed_by_owner": True}}}}), encoding="utf-8")
         self.strategy._invalidate_store()
         self.assertEqual(self.client.get("/api/config/settings").status_code, 200)
-        r = self.client.post("/api/config/settings/patch", json={"floors": {"STAR_MAX_FLOOR": 50}})
+        r = self.client.post("/api/config/settings/patch", json={"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()["apply"], "live")
-        self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 50})
+        self.assertEqual(self.saved()["account"], {"veins_unlocked_to": 50})
         self.assertEqual(self.saved()["strategy"]["overrides"]["farm"],
                          {"prestige.armed_by_owner": True})
 
@@ -350,8 +352,8 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
 class LiveKeysTest(unittest.TestCase):
     def test_schema_marks_live_and_restart_fields(self):
         schema = registry.schema()
-        self.assertFalse(any(f["restart_required"] for f in schema["floors"]["fields"]))
-        self.assertFalse(schema["floors"]["restart_required"])
+        self.assertFalse(any(f["restart_required"] for f in schema["stars"]["fields"]))
+        self.assertFalse(schema["stars"]["restart_required"])
         self.assertTrue(schema["star_stream"]["fields"][0]["restart_required"])
         self.assertTrue(set(registry.QUICK_KEYS) <= registry.LIVE_KEYS)
         self.assertEqual(len(set(registry.QUICK_KEYS)), len(registry.QUICK_KEYS))
@@ -398,17 +400,17 @@ class RetiredTuningKeyTest(unittest.TestCase):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             out = self.normalize({"tuning": {"SUIT_ACTUATE": True, "SUIT_PROTOCOL_ACTUATE": True},
-                                  "bombs": {"BOMB_EXCESS": 1050}})
+                                  "stocks": {"stocks.excess": 1050}})
         self.assertEqual(out["tuning"], {"SUIT_PROTOCOL_ACTUATE": True})
-        self.assertEqual(out["bombs"], {"BOMB_EXCESS": 1050})
+        self.assertEqual(out["stocks"], {"stocks.excess": 1050})
         self.assertTrue(any("SUIT_ACTUATE: retired in phase 4d" in str(w.message) for w in caught),
                         [str(w.message) for w in caught])
 
     def test_the_live_interim_switch_is_preserved(self):
         out = self.normalize({"floors": {"SUIT_SWITCH": "on"},
                               "tuning": {"SUIT_ACTUATE": True}})
-        self.assertEqual(out["floors"]["SUIT_SWITCH"], "on")
-        self.assertEqual(out["tuning"], {})
+        self.assertEqual(out["tuning"]["SUIT_SWITCH"], "on")
+        self.assertEqual(set(out["tuning"]), {"SUIT_SWITCH"})
 
 
 class PauseCommandTest(unittest.TestCase):

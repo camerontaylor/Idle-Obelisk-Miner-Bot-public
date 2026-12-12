@@ -1,0 +1,181 @@
+"""Phase 6 settings migration (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 9).
+
+One list of moved keys and one list of retired keys, so the registry, the
+loader and the tests cannot drift apart. The mapping is applied in memory on
+every load (``config.user_overrides.normalize_user_settings``); the old file is
+rewritten, once, by ``migrate_file`` after ``features.policy.strategy.
+ensure_store`` has seeded the strategy store from those values. Without that
+order a retired value (``CHAIN_RUN_FLOOR``, for example) would be deleted
+before the store could read it.
+
+The backup keeps the exact pre-migration document next to the settings file:
+``user_settings.json.phase6-YYYYmmddTHHMMSS.bak``. Re-running is a no-op: a
+document without any old key is not backed up again or rewritten.
+"""
+from datetime import datetime
+from pathlib import Path
+import shutil
+
+from config.json_store import atomic_write_json, document_lock, read_json
+
+# (old section, old key) -> (new section, new key). The value is unchanged.
+MOVED = {
+    ("floors", "AUTO_RESUME_PAUSE_MIN"): ("operation", "AUTO_RESUME_PAUSE_MIN"),
+    ("floors", "HAPPYBOT_EXP_FLOOR"): ("prestige", "HAPPYBOT_EXP_FLOOR"),
+    ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"): ("prestige", "HAPPYBOT_EXP_EXCESS_FLOOR"),
+    ("floors", "PRESTIGE_HOLD_MAX_MIN"): ("prestige", "PRESTIGE_HOLD_MAX_MIN"),
+    ("floors", "PRESTIGE_HOLD_XP_FRACTION"): ("prestige", "PRESTIGE_HOLD_XP_FRACTION"),
+    ("floors", "EXP_BUFF_AUTOFIRE"): ("prestige", "EXP_BUFF_AUTOFIRE"),
+    ("floors", "EXP_GAIN_TARGET"): ("prestige", "EXP_GAIN_TARGET"),
+    ("floors", "CONTRACT_FLOOR_FOLLOW"): ("contracts", "CONTRACT_FLOOR_FOLLOW"),
+    ("floors", "FLOOR_PANEL_READ"): ("operation", "FLOOR_PANEL_READ"),
+    ("floors", "STAR_CHASE_FROM_FLOOR"): ("stars", "STAR_CHASE_FROM_FLOOR"),
+    ("floors", "STAR_MAX_FLOOR"): ("account", "veins_unlocked_to"),
+    ("floors", "VEINMORPH_MIN_FLOOR"): ("stars", "VEINMORPH_MIN_FLOOR"),
+    ("floors", "STAR_EXP_MIN_FLOOR"): ("stars", "STAR_EXP_MIN_FLOOR"),
+    ("floors", "SUIT_SWITCH"): ("tuning", "SUIT_SWITCH"),
+    ("floors", "DEEP_RESOURCE_BOMBS"): ("bombs", "DEEP_RESOURCE_BOMBS"),
+    ("floors", "EXP_MIN_FLOOR"): ("bombs", "EXP_MIN_FLOOR"),
+    ("floors", "STAR_PREFER_ZONE"): ("stars", "STAR_PREFER_ZONE"),
+    ("floors", "STAR_SIGN"): ("stars", "STAR_SIGN"),
+    ("floors", "MINE_HOLDS"): ("mine_holds", "MINE_HOLDS"),
+    ("floors", "DEEP_HOLD_FLOOR"): ("mine_holds", "DEEP_HOLD_FLOOR"),
+    ("floors", "MINE_HOLDS_MIN_FLOOR"): ("mine_holds", "MINE_HOLDS_MIN_FLOOR"),
+    ("floors", "MINE_HOLDS_MS"): ("mine_holds", "MINE_HOLDS_MS"),
+    ("floors", "MINE_HOLDS_BOMB_MIN"): ("mine_holds", "MINE_HOLDS_BOMB_MIN"),
+    ("floors", "TRANSMUTE_HOLD"): ("transmute_hold", "TRANSMUTE_HOLD"),
+    ("floors", "TRANSMUTE_HOLD_BANDS"): ("transmute_hold", "TRANSMUTE_HOLD_BANDS"),
+    ("floors", "TRANSMUTE_HOLD_HAND_BOMB"): ("transmute_hold", "TRANSMUTE_HOLD_HAND_BOMB"),
+    ("floors", "TRANSMUTE_HOLD_HAND_TIMING"): ("transmute_hold", "TRANSMUTE_HOLD_HAND_TIMING"),
+    ("floors", "TRANSMUTE_HOLD_HAND_EVERY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_HAND_EVERY_MS"),
+    ("floors", "TRANSMUTE_HOLD_HAND_PRESS_MS"): ("transmute_hold", "TRANSMUTE_HOLD_HAND_PRESS_MS"),
+    ("floors", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"): ("transmute_hold", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"),
+    ("floors", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_PHASE_LATENCY_MS"),
+    ("floors", "OVERLAY_GUARD"): ("tuning", "OVERLAY_GUARD"),
+    ("floors", "TRANSMUTE_HOLD_FORCE"): ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
+    ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"): ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
+    ("floors", "TRANSMUTE_HOLD_MAX_S"): ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
+    ("floors", "TRANSMUTE_HOLD_TAP_EVERY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_TAP_EVERY_MS"),
+    ("floors", "TRANSMUTE_HOLD_CYCLE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_CYCLE_MS"),
+    ("floors", "TRANSMUTE_HOLD_MINE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
+    ("bombs", "BOMB_EXCESS"): ("stocks", "stocks.excess"),
+    ("bombs", "BOMB_EXCESS_RANGE"): ("stocks", "stocks.band"),
+}
+
+# Removed after the strategy store has read them (phase 2 / 4c / 4d keys). The
+# migration seed is in features.policy.strategy; this file only deletes them.
+RETIRED = {
+    ("floors", "FLOOR_PRIORITY"),
+    ("floors", "PETS_PRESTIGE_LEVEL"),
+    ("floors", "HAPPYBOT_PRESTIGE_LEVEL"),
+    ("floors", "PRESTIGE_TARGET_LEVEL"),
+    ("floors", "PRESTIGE_MAX_LEVEL"),
+    ("floors", "CRAFT_BUY_UPGRADES"),
+    ("floors", "BUY_ALL_PASSES"),
+    ("floors", "SELL_SURPLUS"),
+    ("floors", "CONTRACT_PLAN"),
+    ("floors", "PRESTIGE_TRANSMUTER"),
+    ("floors", "GRAINBOW_CHAIN_SUIT"),
+    ("floors", "GRAINBOW_CHAIN_SUIT_RESTORE"),
+    ("floors", "CHAIN_RUN_FLOOR"),
+    ("floors", "DRONE_PAUSE_BELOW_FLOOR"),
+    ("tuning", "SUIT_SWAP_MIN_INTERVAL_S"),
+}
+
+def has_legacy(document) -> bool:
+    """True when the document still holds a moved or retired key."""
+    if not isinstance(document, dict):
+        return False
+    for section, key in {*MOVED, *RETIRED}:
+        values = document.get(section)
+        if isinstance(values, dict) and key in values:
+            return True
+    return False
+
+
+def migrate_sections(document):
+    """(new document, changed) with every moved key renamed and every retired
+    key dropped. A value already present under the new name wins; the input is
+    not modified."""
+    if not isinstance(document, dict):
+        return document, False
+    result = {section: (dict(values) if isinstance(values, dict) else values)
+              for section, values in document.items()}
+    changed = False
+    for (section, key), (new_section, new_key) in MOVED.items():
+        values = result.get(section)
+        if not isinstance(values, dict) or key not in values:
+            continue
+        value = values.pop(key)
+        target = result.get(new_section)
+        if not isinstance(target, dict):
+            target = {}
+        if new_key not in target:
+            target[new_key] = value
+        # The old stock model started a bomb at the band (`Stocks.start = band`);
+        # keep that exact rule when the band moves, unless the new key exists.
+        if (section, key) == ("bombs", "BOMB_EXCESS_RANGE") and "stocks.start" not in target:
+            target["stocks.start"] = value
+        result[new_section] = target
+        changed = True
+        if not values:
+            result.pop(section, None)
+        else:
+            result[section] = values
+    for section, key in RETIRED:
+        values = result.get(section)
+        if not isinstance(values, dict) or key not in values:
+            continue
+        values.pop(key)
+        changed = True
+        if not values:
+            result.pop(section, None)
+        else:
+            result[section] = values
+    return result, changed
+
+
+def _backup_path(path: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    candidate = path.with_name(f"{path.name}.phase6-{stamp}.bak")
+    counter = 1
+    while candidate.exists():
+        candidate = path.with_name(f"{path.name}.phase6-{stamp}-{counter}.bak")
+        counter += 1
+    return candidate
+
+
+def migrate_file(base_dir: Path):
+    """Back up and rewrite config/user_settings.json once.
+
+    Returns the backup path when the file changed, else None. Never raises for
+    an unreadable document (the caller keeps its in-memory migration); a failed
+    write propagates, because a half-migrated file is worse than a retry at the
+    next start.
+    """
+    path = Path(base_dir) / "config" / "user_settings.json"
+    if not path.exists():
+        return None
+    try:
+        raw = read_json(path)
+    except (OSError, ValueError):
+        # A malformed file is not ours to rewrite; load_user_settings already
+        # warned and the in-memory migration still runs.
+        return None
+    clean, changed = migrate_sections(raw)
+    if not changed:
+        return None
+    with document_lock():
+        # Re-read under the lock: another process may have migrated or saved
+        # between the read above and this write.
+        try:
+            raw = read_json(path)
+        except (OSError, ValueError):
+            return None
+        clean, changed = migrate_sections(raw)
+        if not changed:
+            return None
+        backup = _backup_path(path)
+        shutil.copy2(path, backup)
+        atomic_write_json(path, clean)
+    return backup

@@ -379,6 +379,16 @@ class MigrationTest(StoreTestCase):
             section = strategy.ensure_store()
         return section, expected
 
+    def migrated_floors(self, saved):
+        """The legacy floors view of a phase-6 document (moved keys only)."""
+        from config.settings_migration import MOVED
+        out = {}
+        for (old_section, old_key), (new_section, new_key) in MOVED.items():
+            values = saved.get(new_section)
+            if old_section == "floors" and isinstance(values, dict) and new_key in values:
+                out[old_key] = values[new_key]
+        return out
+
     def test_the_live_fixture_migrates_to_deep_never_with_the_old_keys_kept(self):
         data = json.loads(DATA.read_text(encoding="utf-8"))
         self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "STAR_MAX_FLOOR": 48}})
@@ -386,7 +396,11 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(section["active"], "deep")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "veinmorph", "STAR_MAX_FLOOR": 48})
+        # Phase 6: the moved keys live in their tier sections now; FLOOR_PRIORITY
+        # was the strategy store's and is deleted (the store holds floor_mode).
+        self.assertNotIn("floors", saved)
+        self.assertEqual(self.migrated_floors(saved), {"STAR_MAX_FLOOR": 48})
+        self.assertEqual(saved["account"], {"veins_unlocked_to": 48})
         overrides = saved["strategy"]["overrides"]
         self.assertEqual(overrides["deep"], {"activities.delve": False, "buy.contracts_on": False})
         # A legacy target of 0 is a real value and becomes an override on the
@@ -416,7 +430,8 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current().floor_mode, "delve_stars")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48})
+        self.assertNotIn("floors", saved)
+        self.assertEqual(self.migrated_floors(saved), {"STAR_MAX_FLOOR": 48})
         self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
         self.assertEqual(strategy.current(), expected)
 
@@ -449,9 +464,18 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current().floor_mode, "stars")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        # Byte-for-byte the same floor settings, the 2026-12-12 additions
-        # included: the migration writes only the strategy section.
-        self.assertEqual(saved["floors"], floors)
+        # Byte-for-byte the same values, in the phase 6 sections: the deprecated
+        # floor-priority keys are consumed by the strategy store and dropped.
+        self.assertNotIn("floors", saved)
+        expected_migrated = {key: value for key, value in floors.items()
+                             if key not in {"FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL",
+                                            "PRESTIGE_MAX_LEVEL", "PRESTIGE_TRANSMUTER",
+                                            "SELL_SURPLUS", "CRAFT_BUY_UPGRADES",
+                                            "BUY_ALL_PASSES", "CONTRACT_PLAN",
+                                            "GRAINBOW_CHAIN_SUIT", "GRAINBOW_CHAIN_SUIT_RESTORE",
+                                            "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR",
+                                            "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL"}}
+        self.assertEqual(self.migrated_floors(saved), expected_migrated)
         self.assertEqual(saved["strategy"]["overrides"]["deep"], {
             "activities.delve": False, "buy.contracts_on": False,
             "buy.prestige_transmuter": True, "chain.default": "paused",
@@ -594,7 +618,8 @@ class MigrationTest(StoreTestCase):
         self.assertNotIn("drones.protocol", overrides)
         self.assertNotIn("drones.chain_restore", overrides)
         self.assertEqual(overrides["drones.pause_below_floor"], 62)
-        self.assertIn("CHAIN_RUN_FLOOR", self.saved()["floors"])
+        # Phase 6: the old keys were read once and are gone from the file.
+        self.assertNotIn("floors", self.saved())
         self.assertEqual(strategy.current(), expected)
 
     def test_an_explicit_zero_keeps_the_old_destruct_floor_rule(self):
@@ -930,6 +955,8 @@ class FloorModeChoicesTest(unittest.TestCase):
         modes = set(strategies.FLOOR_MODE_CHOICES) - {"setting"}
         self.assertEqual(modes, set(floors.FLOOR_PRIORITY_MODES))
         self.assertEqual(set(strategy.FLOOR_MODE_CHOICES), modes)
-        self.assertEqual(set(registry.by_key("FLOOR_PRIORITY").choices), modes)
+        # Phase 6: the mode lives only on the Strategy card; the old settings
+        # key is gone (a rollback keeps its value in the store's floor_mode).
+        self.assertIsNone(registry.by_key("FLOOR_PRIORITY"))
         self.assertIn("setting", strategies.FLOOR_MODE_CHOICES)
         self.assertIn("delve_stars", modes)

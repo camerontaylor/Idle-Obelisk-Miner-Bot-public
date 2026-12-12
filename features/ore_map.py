@@ -15,6 +15,11 @@ breaks, so a zone's last ore exists only on its last two floors (20%, 50%).
 Owner (2026-12-03): prefer the 80% floor; when two needed ores share a
 floor, its 50/50 split is better.
 """
+# Vein zones live in the Game tier (game/zones.py); this module keeps the ore
+# table and re-exports the zone helpers for the existing callers. Stone 1-8
+# and Magma 9-18 also match the 2026-12-03 zone-art sweep; Jungle and Volcano
+# came with the Jungle unlock and the World 3 monument.
+from game.zones import VEIN_ZONES, zone_floors  # noqa: F401 (re-exported)
 
 # First floor of each pair -> (first ore, second ore)
 PAIRS = {
@@ -32,22 +37,6 @@ PAIRS = {
     67: ("Infernite", "Blood-Onyx"), 69: ("Blood-Onyx", "Cyrogem"), 71: ("Cyrogem", "Pinnaclite"),
 }
 LAST_FLOOR = 72
-
-# Vein zones -> floors (wiki Floors; Stone 1-8 and Magma 9-18 also match the
-# 2026-12-03 zone-art sweep). Stone and Magma added 2026-12-11 (owner: star
-# chasing on Stone for the Stone veins of Platinize 1); Jungle and Volcano
-# for the Jungle unlock and the World 3 monument.
-VEIN_ZONES = {
-    "stone": (1, 8), "magma": (9, 18),
-    "virtual": (19, 24), "space": (25, 30), "cloud": (31, 36), "atomic": (37, 42),
-    "deepsea": (43, 48), "beach": (49, 54), "valley": (55, 60),
-    "jungle": (61, 66), "volcano": (67, 72),
-}
-
-
-def zone_floors(zone):
-    """(first, last) floor of a vein zone, e.g. "Space" -> (25, 30); None if unknown."""
-    return VEIN_ZONES.get(str(zone or "").strip().lower())
 
 
 def _key(name):

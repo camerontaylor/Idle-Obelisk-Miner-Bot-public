@@ -9,6 +9,7 @@ import re
 from pathlib import PurePosixPath
 
 from config import registry, strategies
+from game.bombs import STOCKED_BOMBS
 
 
 def _error(path, message):
@@ -160,8 +161,28 @@ def hold_bands(value, path):
         _error(path, str(exc))
 
 
+def stock_overrides(value, path):
+    """stocks.excess_overrides: "bomb=count,..." or empty (optional per-bomb
+    excess). Rejects an unknown bomb and a non-numeric count."""
+    text(value, path)
+    for part in str(value).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        name, sep, count = part.partition("=")
+        name = name.strip().lower()
+        if not sep or name not in STOCKED_BOMBS:
+            _error(path, f"{part!r}: expected bomb=count with bomb one of "
+                         f"{', '.join(STOCKED_BOMBS)}")
+        try:
+            number(0, 100000, integer=True)(int(count), path)
+        except ValueError:
+            _error(path, f"{part!r}: the count must be 0 to 100000")
+
+
 # Registry text settings with a format of their own (default: any string).
-TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands}
+TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands,
+              "stocks.excess_overrides": stock_overrides}
 
 
 def rule_for(setting):
@@ -244,11 +265,18 @@ SETTINGS = {
         LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK FOUNDERS_LOG_LEVEL_BUSY")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
+    "account": registry_rules("account"),
+    "stocks": registry_rules("stocks"),
+    "stars": registry_rules("stars"),
+    "prestige": registry_rules("prestige"),
+    "contracts": registry_rules("contracts"),
+    "mine_holds": registry_rules("mine_holds"),
+    "transmute_hold": registry_rules("transmute_hold"),
+    "operation": registry_rules("operation"),
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),
     "tuning": registry_rules("tuning"),
-    "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
     "flight_recorder": {"FLIGHT_RECORDER_ENABLED": boolean,

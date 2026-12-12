@@ -44,18 +44,17 @@ class FloorPriorityApiTest(unittest.TestCase):
                 self.assertIn("contracts", got["choices"])
                 r = client.post("/api/floor_priority", json={"mode": "contracts"})
                 self.assertEqual(r.status_code, 200)
-                self.assertEqual(s.FLOOR_PRIORITY, "contracts")              # live
+                self.assertEqual(s.FLOOR_PRIORITY, "stars")     # phase 6: no old-key write
                 saved = json.loads(path.read_text(encoding="utf-8"))
-                self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "contracts")
+                self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "stars")
                 self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
                 self.assertEqual(saved["bombs"]["BOMB_EXCESS"], 1050)
-                # Phase 2: the store carries the floor mode; the old key stays in
-                # sync for a rollback (plan section 5, coordinator decision A).
+                # Phase 2/6: the store is the only home of the floor mode.
                 self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "contracts")
                 self.assertEqual(client.get("/api/floor_priority").get_json()["mode"], "contracts")
                 before = path.read_text(encoding="utf-8")
                 self.assertEqual(client.post("/api/floor_priority", json={"mode": "nope"}).status_code, 400)
-                self.assertEqual(s.FLOOR_PRIORITY, "contracts")
+                self.assertEqual(s.FLOOR_PRIORITY, "stars")
                 self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_a_stale_field_edit_answers_409_and_changes_nothing(self):

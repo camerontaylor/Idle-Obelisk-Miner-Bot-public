@@ -38,7 +38,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
 | `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"). |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream`, `tuning` and the other sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
@@ -971,8 +971,14 @@ decision cannot combine two presets.
   the owner configured), and the migration writes only while the store is
   still absent (checked under the commit lock): a section written during
   start is kept and logged.
-  The old keys stay in the file and are no longer read (phase 6 removes
-  them), so reverting the phase restores the old behaviour.
+  Since phase 6 the old keys are moved to their tier sections and the
+  retired ones are removed by `config/settings_migration` after the store
+  has read them (one timestamped backup, then one rewrite). `config/
+  settings.py` keeps the old attribute names for one release (`STAR_MAX_
+  FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`,
+  `BOMB_EXCESS_OVERRIDES`), so the previous commit does not crash; it reads
+  the old keys, which a started phase 6 removes, so a rollback needs the
+  backup file.
 - **Policy switches**: `auto_prestige`, `contracts_delve`, `grainbow_fire`,
   `target_upgrade`, `contracts_buy` and `exp_gain_rush` are views of strategy
   fields. Scheduling reads the strategy (fail closed); their Auto button in
@@ -1104,8 +1110,9 @@ setting.
   its exactness, applied bomb, counts, Grainbow hunting, the 3x Experience
   buff, crit floor, the claiming activity, the strategy's bomb data) and the
   four stock levels `unknown` / `empty` / `available` / `excess`. The levels
-  come from `BOMB_EXCESS` and `BOMB_EXCESS_RANGE` (the phase 6 split of
-  `stocks.start` is not built); `unknown` is never `empty`, and the excess
+  come from `stocks.excess`, `stocks.start` and `stocks.band` (read through
+  the `BOMB_EXCESS*` attributes for one release; `stocks.excess_overrides`
+  optionally gives one bomb its own count); `unknown` is never `empty`, and the excess
   hysteresis starts from the bomb firing in the slot (guard 4). The hold
   claims read `deep_hold_floor` and `climb_floor`, which
   `features/beliefs.config_belief()` supplies (0 = off, the current
@@ -1140,7 +1147,8 @@ setting.
 - **Preset data**: `config/strategies.py` gains `bombs.order`, `bombs.park`
   and `bombs.exp` per preset (`bomb_data()`, `bomb_entries()`). They are
   internal preset data, not stored fields: `resolve()` and `field_names()`
-  do not expose them and the dashboard has no editor until phase 6. Owner
+  do not expose them and the dashboard has no editor (phase 6 grouped the
+  settings; it did not add an order editor). Owner
   decisions a and b are the prestige order/park and Exp rule; decision h is
   the deep order (excess first) with no park; decision g is the buff row.
 - **Replay**: `python tools/strategy_replay.py temp/decisions.jsonl` rebuilds
@@ -1237,8 +1245,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   `drones.protocol` and drops `drones.plenty_suit` / `drones.chain_restore`
   (`config.strategies.map_retired_suit_rows`, with a warning). A saved store
   value wins over the old settings.
-  The old keys stay in the file until phase 6 and are retired (hidden from
-  the settings form).
+  Since phase 6 the old keys are retired by the migration (hidden from the
+  settings form) and the seeding reads them from the raw document, because
+  the in-memory normalization drops them before the settings module loads.
 ## Activity Claims and the Floor Actuator (phases 4a and 4b)
 
 Phase 4a (proposal section 6) asks "who owns the miner?" as nine pure

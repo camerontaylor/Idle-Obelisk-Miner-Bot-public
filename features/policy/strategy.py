@@ -217,18 +217,30 @@ def _int_setting(key, default=0):
         return default
 
 
-def _level_setting(key):
+def _legacy_value(raw, key, default=None):
+    """A retired `floors` key from the saved document when it is still there,
+    else the settings attribute (tests and the pre-migration runtime). Phase 6
+    drops the old key from the settings module before the migration reads it,
+    so the saved document is the only place the owner's value survives."""
+    floors = (raw or {}).get("floors") if isinstance(raw, dict) else None
+    if isinstance(floors, dict) and key in floors:
+        return floors[key]
+    return getattr(s, key, default)
+
+
+def _level_setting(key, raw=None):
     """(value, error) for a prestige level setting. A missing key or an
     empty value reads 0. A present value that does not parse gives (0, key);
     `_prestige_fields` then makes the rule never instead of prestiging by XP,
     while the rest of the record keeps today's values."""
-    if not hasattr(s, key):
+    floors = (raw or {}).get("floors") if isinstance(raw, dict) else None
+    if not (isinstance(floors, dict) and key in floors) and not hasattr(s, key):
         return 0, None
-    raw = getattr(s, key)
-    if raw is None or raw == "":
+    value = _legacy_value(raw, key)
+    if value is None or value == "":
         return 0, None
     try:
-        return int(raw), None
+        return int(value), None
     except (TypeError, ValueError):
         return 0, key
 
@@ -256,25 +268,26 @@ def _workflow_enabled(workflows, name):
     return entry.get("enabled") is True
 
 
-def floor_mode():
+def floor_mode(raw=None):
     """The old FLOOR_PRIORITY value (the `setting` sentinel resolves here)."""
-    value = _str_setting("FLOOR_PRIORITY", DEFAULT_FLOOR_MODE)
+    value = _legacy_value(raw, "FLOOR_PRIORITY", DEFAULT_FLOOR_MODE)
+    value = str(value).strip().lower()
     return value if value in FLOOR_MODE_CHOICES else DEFAULT_FLOOR_MODE
 
 
-def _prestige_fields(workflows, mode):
+def _prestige_fields(workflows, mode, raw=None):
     """(rule, at_level, latest_level, source, mode_level). The level fields
     follow the logic of workflows._prestige_check_xp and
     floors.mode_prestige_level and are independent of `rule`."""
-    target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL")
-    latest, bad_latest = _level_setting("PRESTIGE_MAX_LEVEL")
+    target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL", raw)
+    latest, bad_latest = _level_setting("PRESTIGE_MAX_LEVEL", raw)
     mode_level, bad_mode = 0, None
     source = "PRESTIGE_TARGET_LEVEL"
     if mode == "happybot":
-        mode_level, bad_mode = _level_setting("HAPPYBOT_PRESTIGE_LEVEL")
+        mode_level, bad_mode = _level_setting("HAPPYBOT_PRESTIGE_LEVEL", raw)
         source = "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
     elif mode == "pets":
-        mode_level, bad_mode = _level_setting("PETS_PRESTIGE_LEVEL")
+        mode_level, bad_mode = _level_setting("PETS_PRESTIGE_LEVEL", raw)
         source = "PETS_PRESTIGE_LEVEL, floor mode pets"
     if mode_level:
         at, latest = mode_level, 0
@@ -290,23 +303,28 @@ def _prestige_fields(workflows, mode):
     return "xp", 0, latest, source, mode_level
 
 
-def _buy_fields(workflows, mode):
+def _buy_fields(workflows, mode, raw=None):
     pets = mode in ("pets", "happybot")
     # The old contract-plan condition compared str(CONTRACT_PLAN) as it is
     # (features/workflows.py, _cond_contract_plan): no strip or lowercase.
     try:
-        contracts = str(getattr(s, "CONTRACT_PLAN", "prestige"))
+        contracts = str(_legacy_value(raw, "CONTRACT_PLAN", "prestige"))
     except Exception:
         contracts = "prestige"
     if not _workflow_enabled(workflows, "contracts_buy"):
         contracts = "off"
-    return Buy(upgrades=_bool_setting("CRAFT_BUY_UPGRADES", True),
+    try:
+        passes = max(0, int(_legacy_value(raw, "BUY_ALL_PASSES", 0) or 0))
+    except (TypeError, ValueError):
+        passes = 0
+    return Buy(upgrades=bool(_legacy_value(raw, "CRAFT_BUY_UPGRADES", True)),
                buy_all_unlimited=pets,
                craft_buy_before_prestige=pets,
-               buy_all_passes=_int_setting("BUY_ALL_PASSES", 0),
+               buy_all_passes=passes,
                contracts=contracts,
-               sell_surplus=_bool_setting("SELL_SURPLUS", False),
-               before_prestige=("transmuter",) if _bool_setting("PRESTIGE_TRANSMUTER", False) else ())
+               sell_surplus=bool(_legacy_value(raw, "SELL_SURPLUS", False)),
+               before_prestige=("transmuter",)
+               if bool(_legacy_value(raw, "PRESTIGE_TRANSMUTER", False)) else ())
 
 
 def _name(mode, prestige_rule, workflows):
@@ -324,7 +342,19 @@ def _name(mode, prestige_rule, workflows):
 
 
 def _raw_floors(raw):
-    return raw.get("floors") if isinstance(raw, dict) and isinstance(raw.get("floors"), dict) else {}
+    """The legacy `floors` view of a saved document, also when it is already
+    in the phase 6 sections. `_build` and the 4c seeding kept reading the old
+    key names; the migration moves the values, not their meaning."""
+    if not isinstance(raw, dict):
+        return {}
+    floors = raw.get("floors") if isinstance(raw.get("floors"), dict) else {}
+    out = dict(floors)
+    from config.settings_migration import MOVED
+    for (old_section, old_key), (new_section, new_key) in MOVED.items():
+        values = raw.get(new_section)
+        if old_section == "floors" and isinstance(values, dict) and new_key in values:
+            out.setdefault(old_key, values[new_key])
+    return out
 
 
 def _chain_fields(floors):
@@ -333,7 +363,8 @@ def _chain_fields(floors):
     the new running default for a configuration that never chose a floor)."""
     # The old challenge coupling: the settings module, as the parity grid
     # patches it (the saved key is the migration's own seed).
-    always = not _bool_setting("CRAFT_BUY_UPGRADES", True)
+    always = not bool(floors.get("CRAFT_BUY_UPGRADES",
+                                 _legacy_value(None, "CRAFT_BUY_UPGRADES", True)))
     if "CHAIN_RUN_FLOOR" in floors:
         try:
             value = int(floors["CHAIN_RUN_FLOOR"])
@@ -379,8 +410,8 @@ def _build(workflows=None, raw=None):
         import config.app_state as state
         workflows = getattr(state, "workflows", None) or {}
     floors = _raw_floors(_raw_settings() if raw is None else raw)
-    mode = floor_mode()
-    rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode)
+    mode = floor_mode(raw)
+    rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode, raw)
     activities = set()
     if _workflow_enabled(workflows, "target_upgrade"):
         activities.add(ACTIVITY_TARGET_FARM)
@@ -413,7 +444,7 @@ def _build(workflows=None, raw=None):
                             min_floor=_safe_int(exp_flat.get("min_floor"), 0))),
         chain=_chain_fields(floors),
         drones=_drones_fields(floors),
-        buy=_buy_fields(workflows, mode),
+        buy=_buy_fields(workflows, mode, raw),
     )
 
 
@@ -772,10 +803,10 @@ def current():
 
 # ============ migration ============
 
-def _contract_plan():
+def _contract_plan(raw=None):
     """The saved CONTRACT_PLAN as a stored plan (unknown values behave like
     the prestige else branch, which is what the old condition did)."""
-    raw = getattr(s, "CONTRACT_PLAN", "prestige")
+    raw = _legacy_value(raw, "CONTRACT_PLAN", "prestige")
     raw = raw if isinstance(raw, str) else str(raw)
     return raw if raw in strategies.CONTRACT_PLANS else "prestige"
 
@@ -872,7 +903,7 @@ def _seed_chain_drones(raw):
     f and j, design 7.3/7.4). Only keys the owner actually saved are read:
     a settings default is not an intent. Returns (seeds, notes); old keys stay
     in the file until phase 6."""
-    floors = raw.get("floors") if isinstance(raw.get("floors"), dict) else {}
+    floors = _raw_floors(raw)
     seeds, notes = {}, []
     if "CHAIN_RUN_FLOOR" in floors:
         value = floors["CHAIN_RUN_FLOOR"]
@@ -990,7 +1021,7 @@ def migration_section(workflows, raw=None):
         "buy.upgrades": legacy.buy.upgrades,
         "buy.buy_all_passes": legacy.buy.buy_all_passes,
         "buy.contracts": legacy.buy.contracts if legacy.buy.contracts in strategies.CONTRACT_PLANS
-        else _contract_plan(),
+        else _contract_plan(raw),
         "buy.contracts_on": legacy.buy.contracts != "off",
         "buy.sell_surplus": legacy.buy.sell_surplus,
         "buy.prestige_transmuter": "transmuter" in legacy.buy.before_prestige,
@@ -1230,6 +1261,18 @@ def ensure_store(base_dir=None):
         sync_policy_switches(_record(section), persist=not in_fallback)
     except Exception as exc:
         _warn(f"[STRATEGY] could not mirror the policy switches: {type(exc).__name__}: {exc}")
+    # Phase 6: the strategy store above has now read every old Chain / suit /
+    # floor-priority key, so the settings file can lose them. One backup, one
+    # rewrite; a document without old keys is left untouched (idempotent).
+    try:
+        from config import settings_migration
+        backup = settings_migration.migrate_file(store_dir())
+        if backup is not None:
+            _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
+                  f"(backup: config/{backup.name})")
+    except Exception as exc:
+        _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
+              f"the old keys stay in config/user_settings.json")
     return section
 
 

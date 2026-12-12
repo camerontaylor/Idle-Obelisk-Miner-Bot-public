@@ -717,6 +717,92 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
    removal of the old keys kept since phase 2. Tests on a copy of the
    fixture and on an empty file.
 
+**Built (branch `arch/p6-settings-tiers`, PR #16, not merged).** Every
+registered section now carries a `tier` (`Account`, `Strategy`, `Tuning`,
+`System`) and the dashboard groups the page by it. The new sections are
+`account`, `stocks`, `mine_holds`, `transmute_hold`, `stars`, `prestige`,
+`contracts`, `operation`; `bombs`, `tuning`, `star_stream`, `buff_zone` and
+`resource_panel` stay. `config/settings.py` keeps the old attribute names
+for one release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
+`BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`), so every reader is unchanged.
+The in-memory loader migration is in `config/user_overrides.
+normalize_user_settings`; the one-time file rewrite with a timestamped
+backup is `config/settings_migration.migrate_file`, called by
+`strategy.ensure_store` *after* the strategy store has read the retired
+values. `features/beliefs.floor_beliefs` publishes one floor belief with
+`exact`, `estimate` and `deepest`.
+
+**Migration table (old JSON -> new JSON; values unchanged).**
+
+| Old | New |
+|---|---|
+| `floors.AUTO_RESUME_PAUSE_MIN` | `operation.AUTO_RESUME_PAUSE_MIN` |
+| `floors.HAPPYBOT_EXP_FLOOR` | `prestige.HAPPYBOT_EXP_FLOOR` |
+| `floors.HAPPYBOT_EXP_EXCESS_FLOOR` | `prestige.HAPPYBOT_EXP_EXCESS_FLOOR` |
+| `floors.PRESTIGE_HOLD_MAX_MIN` | `prestige.PRESTIGE_HOLD_MAX_MIN` |
+| `floors.PRESTIGE_HOLD_XP_FRACTION` | `prestige.PRESTIGE_HOLD_XP_FRACTION` |
+| `floors.EXP_BUFF_AUTOFIRE` | `prestige.EXP_BUFF_AUTOFIRE` |
+| `floors.EXP_GAIN_TARGET` | `prestige.EXP_GAIN_TARGET` |
+| `floors.CONTRACT_FLOOR_FOLLOW` | `contracts.CONTRACT_FLOOR_FOLLOW` |
+| `floors.FLOOR_PANEL_READ` | `operation.FLOOR_PANEL_READ` |
+| `floors.STAR_CHASE_FROM_FLOOR` | `stars.STAR_CHASE_FROM_FLOOR` |
+| `floors.STAR_MAX_FLOOR` | `account.veins_unlocked_to` |
+| `floors.VEINMORPH_MIN_FLOOR` | `stars.VEINMORPH_MIN_FLOOR` |
+| `floors.STAR_EXP_MIN_FLOOR` | `stars.STAR_EXP_MIN_FLOOR` |
+| `floors.SUIT_SWITCH` | `tuning.SUIT_SWITCH` |
+| `floors.DEEP_RESOURCE_BOMBS` | `bombs.DEEP_RESOURCE_BOMBS` |
+| `floors.EXP_MIN_FLOOR` | `bombs.EXP_MIN_FLOOR` |
+| `floors.STAR_PREFER_ZONE` | `stars.STAR_PREFER_ZONE` |
+| `floors.STAR_SIGN` | `stars.STAR_SIGN` |
+| `floors.MINE_HOLDS` | `mine_holds.MINE_HOLDS` |
+| `floors.DEEP_HOLD_FLOOR` | `mine_holds.DEEP_HOLD_FLOOR` |
+| `floors.MINE_HOLDS_MIN_FLOOR` | `mine_holds.MINE_HOLDS_MIN_FLOOR` |
+| `floors.MINE_HOLDS_MS` | `mine_holds.MINE_HOLDS_MS` |
+| `floors.MINE_HOLDS_BOMB_MIN` | `mine_holds.MINE_HOLDS_BOMB_MIN` |
+| `floors.TRANSMUTE_HOLD` | `transmute_hold.TRANSMUTE_HOLD` |
+| `floors.TRANSMUTE_HOLD_BANDS` | `transmute_hold.TRANSMUTE_HOLD_BANDS` |
+| `floors.TRANSMUTE_HOLD_HAND_BOMB` | `transmute_hold.TRANSMUTE_HOLD_HAND_BOMB` |
+| `floors.TRANSMUTE_HOLD_HAND_TIMING` | `transmute_hold.TRANSMUTE_HOLD_HAND_TIMING` |
+| `floors.TRANSMUTE_HOLD_HAND_EVERY_MS` | `transmute_hold.TRANSMUTE_HOLD_HAND_EVERY_MS` |
+| `floors.TRANSMUTE_HOLD_HAND_PRESS_MS` | `transmute_hold.TRANSMUTE_HOLD_HAND_PRESS_MS` |
+| `floors.TRANSMUTE_HOLD_PHASE_OFFSET_MS` | `transmute_hold.TRANSMUTE_HOLD_PHASE_OFFSET_MS` |
+| `floors.TRANSMUTE_HOLD_PHASE_LATENCY_MS` | `transmute_hold.TRANSMUTE_HOLD_PHASE_LATENCY_MS` |
+| `floors.OVERLAY_GUARD` | `tuning.OVERLAY_GUARD` |
+| `floors.TRANSMUTE_HOLD_FORCE` | `transmute_hold.TRANSMUTE_HOLD_FORCE` |
+| `floors.TRANSMUTE_HOLD_MIN_FLOOR` | `transmute_hold.TRANSMUTE_HOLD_MIN_FLOOR` |
+| `floors.TRANSMUTE_HOLD_MAX_S` | `transmute_hold.TRANSMUTE_HOLD_MAX_S` |
+| `floors.TRANSMUTE_HOLD_TAP_EVERY_MS` | `transmute_hold.TRANSMUTE_HOLD_TAP_EVERY_MS` |
+| `floors.TRANSMUTE_HOLD_CYCLE_MS` | `transmute_hold.TRANSMUTE_HOLD_CYCLE_MS` |
+| `floors.TRANSMUTE_HOLD_MINE_MS` | `transmute_hold.TRANSMUTE_HOLD_MINE_MS` |
+| `bombs.BOMB_EXCESS` | `stocks.excess` |
+| `bombs.BOMB_EXCESS_RANGE` | `stocks.band` |
+
+Retired (dropped after the strategy store has read them): `floors.
+FLOOR_PRIORITY`, `PETS_PRESTIGE_LEVEL`, `HAPPYBOT_PRESTIGE_LEVEL`,
+`PRESTIGE_TARGET_LEVEL`, `PRESTIGE_MAX_LEVEL`, `CRAFT_BUY_UPGRADES`,
+`BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`, `PRESTIGE_TRANSMUTER`,
+`GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`, `CHAIN_RUN_FLOOR`,
+`DRONE_PAUSE_BELOW_FLOOR`, and `tuning.SUIT_SWAP_MIN_INTERVAL_S`.
+`bombs.BOMB_EXCESS_RANGE` also becomes `stocks.start` when that key is
+absent, because the old model started a bomb at the band; a fresh file
+takes the 100 default. A present new key wins over its old name. A second
+start is a no-op (no backup, no rewrite). The old keys stay readable through the settings
+module for one release; reverting to the previous commit therefore does not
+crash, but that commit cannot see the new sections (it reads the old keys,
+which phase 6 removes after the first start).
+
+**Checks.** `tests/test_settings_migration` (realistic fixture, empty and
+odd documents, idempotence, backup bytes, cold-start equality over every
+moved key, retired keys seeding the store from the raw document),
+`tests/test_stocks_settings`, `test_registry`, `test_config_safety`,
+`test_strategy_store`, `test_settings_patch_api`, `test_floor_priority_api`
+the policy/arbiter/floor and drone suites, `test_game`, `test_autoplay`,
+`test_workflow_engine`, `test_star_parity`, `test_targets` and
+`test_veinmorph` (948 tests OK, 1 skipped); dashboard
+`test_dashboard_editors.cjs` (tier order, legacy sections as System; 76
+JavaScript tests) and a 390x844 screenshot through
+`tools/dashboard_preview.py`.
+
 ---
 
 ## 10. What the owner sees, and when
@@ -895,6 +981,7 @@ detailed status table is kept below in a collapsed block.
 | platinize | [`#10`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/10) `arch/preset-platinize` | 2026-12-12 into 4b; landed via #8/#14 | live, off until selected | Lowest Stone floor, no Exp, never prestiges. |
 | inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials pending. |
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
+| 6 | [`#16`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/16) `arch/p6-settings-tiers` | open | not deployed | Settings tiers, floor belief and the migration above; behaviour unchanged. |
 
 <details>
 <summary>Earlier detailed status table (superseded)</summary>

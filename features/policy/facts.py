@@ -114,11 +114,21 @@ def entry(entry):
 
 @dataclass(frozen=True)
 class Stocks:
-    """The stock thresholds (design section 4). Phase 3a reads them from
-    BOMB_EXCESS and BOMB_EXCESS_RANGE; phase 6 splits `stocks.start`."""
+    """The stock thresholds (design section 4). `stocks.excess` and
+    `stocks.band` are the general counts; `stocks.start` is the available
+    threshold; `overrides` optionally gives one bomb its own excess count."""
     start: int = 100
     excess: int = 1050
     band: int = 100
+    overrides: dict = field(default_factory=dict)
+
+    def excess_for(self, bomb):
+        """The excess count for one bomb (the general count when it has no
+        override)."""
+        try:
+            return int(self.overrides.get(bomb, self.excess))
+        except (TypeError, ValueError):
+            return self.excess
 
     @classmethod
     def from_cfg(cls, cfg):
@@ -129,16 +139,33 @@ class Stocks:
                 return default
         excess = number("excess", 1050)
         band = number("excess_range", 100)
-        return cls(start=band, excess=excess, band=band)
+        start = number("stocks_start", band)
+        overrides = {}
+        raw = cfg.get("stocks_overrides") or {}
+        if isinstance(raw, str):
+            for part in raw.split(","):
+                name, sep, value = part.partition("=")
+                try:
+                    overrides[name.strip().lower()] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue
+        elif isinstance(raw, dict):
+            for name, value in raw.items():
+                try:
+                    overrides[str(name).strip().lower()] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue
+        return cls(start=start, excess=excess, band=band, overrides=overrides)
 
 
-def stock_level(count, firing, stocks):
-    """`unknown` (no fresh count), `excess` (from `excess`, kept down to
-    `excess - band` once firing), `available` (from `start`, kept down to 0
-    once firing) or `empty`."""
+def stock_level(count, firing, stocks, bomb=None):
+    """`unknown` (no fresh count), `excess` (from the bomb's excess count,
+    kept down to `excess - band` once firing), `available` (from `start`, kept
+    down to 0 once firing) or `empty`."""
     if count is None:
         return UNKNOWN
-    if count >= (stocks.excess - stocks.band if firing else stocks.excess):
+    excess = stocks.excess_for(bomb)
+    if count >= (excess - stocks.band if firing else excess):
         return EXCESS
     if count > 0 and (firing or count >= stocks.start):
         return AVAILABLE
@@ -291,13 +318,9 @@ def hunting(beliefs, strategy, cfg, now):
 
 
 def crit_floor(floor):
-    """A floor with a crit requirement (Game fact; ore_map's floor modifiers)."""
-    try:
-        from features import ore_map
-        return floor is not None and any("crit" in str(mod).lower()
-                                         for mod in ore_map.floor_mods(int(floor)))
-    except Exception:
-        return False
+    """A floor with a crit requirement (Game fact, game/crit.py)."""
+    from game.crit import crit_floor as fact
+    return fact(floor)
 
 
 def _floor(beliefs):
@@ -376,7 +399,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     applied, applied_exact = _applied(beliefs)
     stocks = Stocks.from_cfg(cfg)
     counts = _counts(beliefs)
-    levels = {name: stock_level(counts.get(name), applied == name, stocks) for name in BOMBS}
+    levels = {name: stock_level(counts.get(name), applied == name, stocks, name) for name in BOMBS}
     hunted = hunting(beliefs, strategy, cfg, now)
     claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
     bombs = _mapping(strategy.get("bombs"))

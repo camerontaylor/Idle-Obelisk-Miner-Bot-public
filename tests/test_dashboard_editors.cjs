@@ -213,3 +213,27 @@ test('live registry fields carry a live badge; sections with live fields come fi
   assert.doesNotMatch(html,/STAR_STREAM_MODE<\/span><span class="cfg-badge live"/);
   assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
+
+test('phase 6 settings group under Account, Strategy, Tuning and System; legacy sections read as System', () => {
+  const container = {innerHTML:''};
+  const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  context.schema={
+    account:{label:'Account',tier:'Account',note:'',fields:[{key:'veins_unlocked_to',kind:'int',hint:'',restart_required:false}]},
+    stars:{label:'Star chasing',tier:'Strategy',note:'',fields:[{key:'STAR_MAX',kind:'int',hint:'',restart_required:false}]},
+    stocks:{label:'Stock levels',tier:'Tuning',note:'',fields:[{key:'stocks.excess',kind:'int',hint:'',restart_required:false}]},
+    operation:{label:'Operation',tier:'System',note:'',fields:[{key:'FLOOR_PANEL_READ',kind:'bool',hint:'',restart_required:false}]}};
+  vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},account:{veins_unlocked_to:60},
+    stars:{STAR_MAX:60},stocks:{'stocks.excess':1050},operation:{FLOOR_PANEL_READ:true}})`,context);
+  const html=container.innerHTML;
+  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Account<\/div>/);
+  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Strategy<\/div>/);
+  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Tuning<\/div>/);
+  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">System<\/div>/);
+  assert.ok(html.indexOf('cfg-tier-title">Account')<html.indexOf('cfg-tier-title">Strategy'));
+  assert.ok(html.indexOf('cfg-tier-title">Strategy')<html.indexOf('cfg-tier-title">Tuning'));
+  assert.ok(html.indexOf('cfg-tier-title">Tuning')<html.indexOf('cfg-tier-title">System'));
+  // A legacy hand-written section has no schema tier and lands under System.
+  assert.ok(html.indexOf('>adb<')>html.indexOf('cfg-tier-title">System'));
+});

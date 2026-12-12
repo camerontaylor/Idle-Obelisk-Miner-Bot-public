@@ -328,8 +328,12 @@ function schemaRow(section,field,val){
 
 function renderSettings(data){
   const c=document.getElementById('cfg-container');
-  let h='';
-  /* Sections with live fields (targets, modes, priorities) first; the rest keep their order. */
+  /* Phase 6: the registry sorts every section into one of five tiers (Account,
+     Strategy, Tuning, System; legacy hand-written sections read as System), so
+     the page reads top-down as "what the account has" -> "what the plan is" ->
+     "how it is carried out". */
+  const TIERS=['Account','Strategy','Tuning','System'];
+  const groups={};TIERS.forEach(t=>groups[t]=[]);
   const hasLive=section=>!!(settingsSchema[section]&&(settingsSchema[section].fields||[]).some(f=>f.restart_required===false));
   const sections=Object.entries(data).sort((a,b)=>Number(hasLive(b[0]))-Number(hasLive(a[0])));
   for(const[section,vals]of sections){
@@ -337,7 +341,7 @@ function renderSettings(data){
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
     const label=sch?esc(sch.label):sectionLabel;
-    h+=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;
+    let h=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;
     const note=sch?sch.note:SECTION_NOTES[section];
     if(note){
       h+=`<div class="cfg-note">${note}</div>`;
@@ -364,8 +368,15 @@ function renderSettings(data){
       }
     }
     h+='</div></div>';
+    const tier=sch&&sch.tier?sch.tier:'System';
+    (groups[tier]||groups.System).push(h);
   }
-  c.innerHTML=h;
+  let html='';
+  for(const tier of TIERS){
+    if(!groups[tier]||!groups[tier].length)continue;
+    html+=`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>';
+  }
+  c.innerHTML=html;
   const search=document.getElementById('cfg-search');
   if(search&&search.value&&typeof filterSettings==='function')filterSettings(search.value);
 }
