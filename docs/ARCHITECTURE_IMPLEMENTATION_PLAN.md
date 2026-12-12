@@ -522,9 +522,11 @@ the hold claim); they wait for real data, and a prestige is never induced.
 **Behaviour.** The agreed differences only, including decisions a and b.
 
 1. `manage_autofire` keeps its first part (read the panel) and last part
-   (switch and confirm), and actuates `decision.bomb`. Delete the legacy
-   chain, the post-arbiter overrides (inv. 1.2 rows 12 to 19) and
-   `ARBITER_AUTOFIRE` (setting, registry row, validation, dashboard).
+   (switch and confirm), and actuates `decision.bomb`. Delete the
+   post-arbiter overrides (inv. 1.2 rows 12 to 19) and `ARBITER_AUTOFIRE`
+   (setting, registry row, validation, dashboard). The legacy chain is kept
+   as a pure reverse shadow and deleted only after one prestige run's
+   journal (coordinator 2026-12-12; see Status below).
 2. One caller of the slot: `floor_manager`, `contracts_delve` and the
    `exp_autofire` step stop setting it; they ask for a tick. The
    `prestige` workflow's Transmuter step becomes an input ("prestige
@@ -539,10 +541,21 @@ deep-run hour and one star park before calling it done. Rollback is a
 revert of 3c alone.
 
 **Status 2026-12-12.** Built on `arch/p3c-bomb-cutover` (PR open against
-`arch/p3a-bomb-table-shadow`, base merged at `f9a7240`). Item 1 done: the
-table actuates, `ARBITER_AUTOFIRE` and the legacy chain are deleted, the
-observation trace stays journaled as the "what was actuated" column (the
-legacy decision itself is gone, so there is no reverse shadow to record).
+`arch/p3a-bomb-table-shadow`, base merged at `f9a7240`). The table actuates
+and the legacy chain is **not** deleted: the coordinator rejected the first
+cutover and asked for a pure reverse shadow until one prestige run's journal
+shows the two agreeing. `features/policy/legacy_autofire.py` holds the chain
+as a pure function (frozen `Obs` + `decide()`, no taps, no logging, no
+state), `manage_autofire` journals its answer as `legacy_bomb` /
+`legacy_because` beside the actuated bomb, and the observation trace stays
+the "what was actuated" column. Deleting it is INCOMPLETE and waits for that
+journal. The 3b open decisions a, b and the ownership of the hand are live;
+3b group C1 is decided (owner 2026-12-12): during a contract hold the table
+switches to the most valuable resource bomb in excess (the legacy deep pick),
+built as the table's own rule (`autofire._contract_row`, owner rule i), so
+the reverse shadow agrees with the table on the five 3b journal checks. The
+owner's follow-up - an excess Veinmorpher should pre-empt contracts from
+taking the hold at all - is the phase 4a activity order, not 3c.
 Item 2 is already the fork's shape: `_step_exp_autofire` is the one caller
 and the prestige's Transmuter arrives as `force` (row 1). Item 3: `[DECIDE]`.
 Item 4: the legacy-only tests are deleted and listed in the PR and in
@@ -573,7 +586,10 @@ behaviour stays INCOMPLETE (missing data): no prestige is induced.
    `(beliefs, params) -> Claim | None`. `prestige` claims only while the
    prestige workflow runs (read from state; this phase does not start
    it). `vein_spend` and the `delve` gate on the Veinmorpher (owner c, i)
-   are built here.
+   are built here. Owner note 2026-12-12 (C1 follow-up): a Veinmorpher in
+   excess is supposed to pre-empt contracts from taking the hold at all,
+   i.e. `vein_spend` must claim the tick before `delve`; today owner
+   decision c only changes the bomb inside the hold.
 2. Claim memory with expiry (contract hold seconds, stock hysteresis) in
    the run state, updated once per tick.
 3. Presets gain `activities` (design table); the transitional
@@ -701,5 +717,5 @@ first.
 | 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | 2026-12-11, `04215d6` | 2026-12-11 ~22:56 (`[STRATEGY] deep: prestige never`, journal `strategy` confirmed; one-day shadow comparison running) | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
 | 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | | | `config/strategies.py` presets and schema, the `strategy` store section (merged under `document_lock`), the one-time migration (old keys kept), `current()` reads the store, the six policy switches as views with a `workflow_auto.json` rollback mirror, the Home Strategy card, retired settings hidden from the form, safety cases 10-12 and `test_strategy_store`; fixture migration parity with the phase 1 record. Full suite 1310 tests, all pass on triton; CI `tests` passed on 3.10, 3.13 and 3.14 at `8eed20c` (two runs hit the known `test_secret_key` concurrent-starts flake, on 3.10 once and 3.13 once; both reruns passed; later commits are docs-only). Review follow-ups 2-4 (same branch): one `_commit()` choke point; the store cannot arm through a raw non-never `prestige.rule` (the `prestige.armed_by_owner` marker can, and a hand-edited file can therefore arm, as the docs now say); fail-closed load for malformed overrides and an unknown preset; the conservative no-store fallback shown on the card with a note and a switch mirror that does not write `temp/workflow_auto.json`; the confirmation bound to the candidate the owner saw (`expect`); a mirror failure no longer reports the committed change as failed; `prestige.mode_level` keeps a generic target out of the pets/Happy-Bot watcher; the card keeps a focused control and discards stale GETs. |
 | 3a | [`#4`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/4) `arch/p3a-bomb-table-shadow` | | | Phase 3a, shadow only. `features/policy/facts.py` (named facts, stock levels with hysteresis from the firing bomb), `autofire.py` (eligibility, rows 1-6, value rows, `off`, the adopted `TRANSMUTE_HOLD=long` input), `guards.py` (guards 1-4 and 6); preset internal data `bombs.order`/`bombs.park`/`bombs.exp` (`config.strategies.bomb_data`, not stored fields, no dashboard editor before phase 6); `arbiter.decide` journals `table`/`table_because` next to `actuated`; `_journal_state` records `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE`; `tools/strategy_replay.py` recomputes and groups differences and skips trial records; `tools/arbiter_journal.py --ready` explains the deep-run, buff and contract-hold reasons. Tests `test_policy_facts`, `test_policy_autofire` (one per row, guard and owner decision a/b/c/g/h), `test_policy_journal`, `test_strategy_replay`; existing tests unchanged; full suite 1457 tests OK on triton. Nothing actuates from the table. |
-| 3b | same branch (`arch/p3a-bomb-table-shadow`) | | | Difference review on the 2026-12-12 journal: `docs/ARCH_PHASE3B_DIFFERENCES.md`; three table bugs fixed (`_resource_eligible` excess rows above the destruct floor, guard 1 and the 3x buff row, the hold on a farm row) and four replay fixes for the pre-3a journal shape; owner question C1 open (contract-hold bomb choice); coverage gaps recorded as INCOMPLETE. Nothing actuates. |
-| 3c | `arch/p3c-bomb-cutover` (PR pending, base `arch/p3a-bomb-table-shadow`) | | | The bomb table actuates. `manage_autofire` keeps its panel read, slot read and taps, asks `arbiter.decide` (table `judge`, guards last) and switches to `decision.bomb`; one `[DECIDE]` line per changed decision (strategy, activity, floor, bomb and reason). `ARBITER_AUTOFIRE` (setting, registry, validation) and the legacy chain (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`, `transmute_force_here`, `_arbiter_want`, the post-arbiter overrides) deleted; the floor/drone shadow stays for phase 4. `config_belief()` now carries `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE` (without them the adopted hold would have fired nothing); the farm row fires the Veinmorpher from its buffer again (owner rule 2026-12-07, it had used the star-park eligibility); and the forced hold no longer requires the top activity to be `hold`, so a contract claim no longer makes `TRANSMUTE_HOLD_FORCE=hold_floor` inert (legacy `transmute_force_here` semantics, decision c still wins). `Decision.hand` (`{"bomb", "style"}`) is journaled and `features/transmute_hold.py` fires what it names instead of re-deciding the bomb. Test moves listed in `docs/DEVELOPMENT_NOTES.md`; legacy-only tests deleted, owner rules stay in `test_policy_autofire`/`test_policy_facts`; `test_arbiter_cutover.CutoverTest` pins the cutover. Behaviour differences: decision a and b live, decision c keeps an excess Veinmorpher ahead of a forced hold. Not deployed. |
+| 3b | same branch (`arch/p3a-bomb-table-shadow`) | | | Difference review on the 2026-12-12 journal: `docs/ARCH_PHASE3B_DIFFERENCES.md`; three table bugs fixed (`_resource_eligible` excess rows above the destruct floor, guard 1 and the 3x buff row, the hold on a farm row) and four replay fixes for the pre-3a journal shape; owner question C1 (contract-hold bomb choice) was open here and is decided 2026-12-12 (section 5 of the differences doc; built in 3c); coverage gaps recorded as INCOMPLETE. Nothing actuates. |
+| 3c | `arch/p3c-bomb-cutover` (PR pending, base `arch/p3a-bomb-table-shadow`) | | | The bomb table actuates; the legacy chain stays as a **reverse shadow** (`features/policy/legacy_autofire.py`, journaled as `legacy_bomb`/`legacy_because` every check), deleted only after one prestige run's journal (coordinator 2026-12-12). `manage_autofire` keeps its panel read, slot read and taps, asks `arbiter.decide` (table `judge`, guards last) and switches to `decision.bomb`; one `[DECIDE]` line per changed decision (strategy, activity, floor, bomb and reason). `ARBITER_AUTOFIRE` (setting, registry, validation) deleted as a switch, the module-level legacy helpers (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`, `transmute_force_here`, `_arbiter_want`) deleted, their rules kept in the shadow module; the post-arbiter overrides are gone (the 3b C1 contract-hold choice is the table's own rule now, owner 2026-12-12); the floor/drone shadow stays for phase 4. `config_belief()` now carries `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE` (without them the adopted hold would have fired nothing); the farm row fires the Veinmorpher from its buffer again (owner rule 2026-12-07, it had used the star-park eligibility); and the forced hold no longer requires the top activity to be `hold`, so a contract claim no longer makes `TRANSMUTE_HOLD_FORCE=hold_floor` inert (legacy `transmute_force_here` semantics, decision c still wins). `Decision.hand` (`{"bomb", "style"}`) is journaled and `features/transmute_hold.py` fires what it names instead of re-deciding the bomb. Test moves listed in `docs/DEVELOPMENT_NOTES.md`; legacy-only tests deleted, owner rules stay in `test_policy_autofire`/`test_policy_facts`; `test_arbiter_cutover.CutoverTest` pins the cutover. Behaviour differences: decision a and b live, decision c keeps an excess Veinmorpher ahead of a forced hold. Not deployed. |

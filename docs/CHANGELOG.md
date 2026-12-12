@@ -12,12 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
-### Phase 3c: the bomb table actuates (legacy chain deleted)
+### Phase 3c: the bomb table actuates, the legacy chain runs as a reverse shadow
 
-Branch `arch/p3c-bomb-cutover`, commit `46f93fe` (this record follows in
-the next commit), PR #7 against `arch/p3a-bomb-table-shadow`.
-Verified: full Python suite 1488 tests OK, `node --test tests/*.cjs` 74 pass.
+Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980` plus the
+reverse-shadow commits, PR #7 against `arch/p3a-bomb-table-shadow`.
+Verified: full Python suite 1488 tests OK and `node --test tests/*.cjs` 74 pass
+on `1206980`; the reverse shadow's own numbers are in the later commit record.
 Not deployed.
+
+The coordinator rejected the first cutover (2026-12-12): the legacy chain
+must not be deleted until one prestige run's journal shows the table and the
+legacy chain agreeing. So it stays, computing as a pure reverse shadow
+(`features/policy/legacy_autofire.py`: frozen `Obs` + `decide()`, no taps, no
+logging, no state), `manage_autofire` journals its answer as
+`last_trace["legacy_bomb"]` / `legacy_because` on every check, and only the
+actuation is the table's. Deleting it is an open item of the plan.
 
 - Owner decision a (holds are not star parks) and b (Exp starts at its own
   floor) go live with the whole table: `floors.manage_autofire` reads the
@@ -25,11 +34,27 @@ Not deployed.
   `autofire.judge`, guards last) and switches to `decision.bomb`. One
   `[DECIDE] strategy | activity floor N | bomb (why)` line per changed
   decision.
-- Deleted: `ARBITER_AUTOFIRE` (setting, registry row, validation rule), the
-  legacy decision chain (`wanted_bomb`, `star_park_bomb`, `early_swap`,
-  `econ_override`, `transmute_force_here`, `_arbiter_want`, the post-arbiter
-  overrides) and the old dashboard labels. Rollback is a revert of this
-  phase.
+- Deleted as switches: `ARBITER_AUTOFIRE` (setting, registry row, validation
+  rule, dashboard section) and the module-level copies of the legacy helpers
+  (`floors.wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`,
+  `transmute_force_here`, `_arbiter_want`). Their rules live on in
+  `legacy_autofire.decide`, which nothing but the reverse shadow calls, so
+  rollback of the actuation is `git revert` until the shadow is removed too.
+- 3b group C1 decided by the owner 2026-12-12: during a contract hold the
+  table switches to the most valuable resource bomb in excess (the legacy
+  deep pick), not the applied one. It is the table's own rule, not an
+  override: `autofire._contract_row` walks the strategy order and takes the
+  first resource entry in excess, else the available pick (owner rule i, the
+  deep order lists the Transmuter before Plenty). The reverse shadow now
+  agrees with the table on the five 3b journal checks that raised the
+  question. The adopted transmute hold still turns the pick into Plenty on
+  auto-fire with the Transmuter held. Tests:
+  `test_policy_autofire.test_row_5_contract_floor_takes_the_resource_bomb_in_excess`
+  and the cutover test in `test_arbiter_cutover`.
+- Owner note for phase 4a (not this PR): a Veinmorpher in excess should
+  pre-empt contracts from taking the hold at all, i.e. `vein_spend` must
+  claim the tick before `delve`. Recorded in
+  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 5 and the 4a plan section.
 - Fixed on the way, both found while porting the legacy tests:
   `features/beliefs.config_belief()` now carries `transmute_hold` and
   `transmute_hold_force` (without them the adopted `TRANSMUTE_HOLD=long`
@@ -72,8 +97,14 @@ Not deployed.
   showed "-").
 - Tests: the legacy-only unit tests are deleted and named in the PR and in
   the development notes, their owner rules live in `test_policy_autofire` /
-  `test_policy_facts`. `test_arbiter_cutover.CutoverTest` pins the cutover.
-  `tools/arbiter_journal.py --ready` still reads the shadow journals.
+  `test_policy_facts`. `test_arbiter_cutover.CutoverTest` pins the cutover,
+  the reverse-shadow journal fields and the contract-floor pick.
+  `tests/test_legacy_autofire.py` (10 tests) pins the restored chain as a pure
+  function: purity, the owner rules it encodes (guessed floor keeps what is
+  applied, the contract hold, the deep picks, the forced hold), and that
+  `actuated()` maps the category "early" to the stock the live code would
+  have taken. `tools/arbiter_journal.py --ready` still reads the shadow
+  journals and reports the reverse-shadow count.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
 

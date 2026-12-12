@@ -134,23 +134,34 @@ actuated bomb on 954 of 955 comparable checks.
 |------|-------|-------|-------|------|-----|
 | 2026-12-12 00:07:19 | 65 (guess) | arbiter off, slot off | plenty | off | The record predates the owner's 5e5218c rule ("a guessed floor keeps the applied bomb, off included"). The first record showing that rule in the because list is 02:58:04. |
 
-### C: nobody decided, 5 checks (owner sign-off, section 7)
+### C: decided (owner 2026-12-12), 5 checks
 
 Contract hold on a deep run, floor 59 (four checks) and floor 37 (one),
 Plenty applied and available, Transmuter in excess:
 
-| Time | Floor | Table | Arbiter | Slot |
-|------|-------|-------|---------|------|
-| 05:44:56, 05:54:29, 06:46:32, 06:55:16 | 59 | plenty (row 4: the resource bomb keeps the floor) | transmuter (deep pick: most valuable excess) | plenty |
+| Time | Floor | Table (until 3c) | Arbiter | Slot |
+|------|-------|------------------|---------|------|
+| 05:44:56, 05:54:29, 06:46:32, 06:55:16 | 59 | plenty (row 4: the resource bomb kept the floor) | transmuter (deep pick: most valuable excess) | plenty |
 | 06:55:25 | 37 | plenty | transmuter | plenty |
 
-The table keeps the applied resource bomb during the contract hold; the
-legacy deep pick switches to the most valuable excess resource bomb. Both
-are resource bombs, so both satisfy the owner's rule that the contract floor
-keeps a resource bomb; which one is not decided. The hold masked it in every
-tick (both answers ended as Plenty), so there is no live behaviour to match
-yet. Until the owner decides, 3c keeps the table's answer and the PR records
-this as open.
+The table kept the applied resource bomb during the contract hold; the
+legacy deep pick switched to the most valuable excess resource bomb. The
+hold masked the difference in every tick (both answers ended as Plenty).
+
+**Owner decision 2026-12-12 (group C1):** the contract floor switches to the
+most valuable resource bomb in excess - the legacy deep pick - not the
+applied one. Built as the table's own rule in 3c
+(`autofire._contract_row`: the strategy order's first resource entry in
+excess, else the available pick; owner rule i), with
+`test_policy_autofire.test_row_5_contract_floor_takes_the_resource_bomb_in_excess`
+and `test_arbiter_cutover`. The adopted transmute hold still turns the pick
+into Plenty on auto-fire with the Transmuter held, as before.
+
+**Owner note, phase 4a (not 3c):** a Veinmorpher in excess is supposed to
+pre-empt contracts from taking the hold in the first place, i.e. the activity
+order must resolve the `vein_spend` claim above the `delve` hold claim. Today
+owner decision c handles the bomb inside the hold, not the hold itself; see
+`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` phase 4a.
 
 ### D: comparison artifact, 1 check
 
@@ -195,10 +206,11 @@ prestige, happybot or rainbow presets.
 
 ## 7. Owner sign-off list
 
-1. **C1, contract hold bomb choice**: during a contract hold, keep the
-   applied resource bomb (table today) or switch to the most valuable excess
-   one (legacy deep pick). 5 checks, no live difference yet because the hold
-   masked it.
+1. **C1, contract hold bomb choice**: DECIDED 2026-12-12 - switch to the
+   most valuable excess resource bomb (the legacy deep pick). Built as the
+   table's rule in 3c (see section 5). The owner also noted that an excess
+   Veinmorpher should pre-empt contracts from taking the hold at all; that is
+   the phase 4a activity order, not this PR.
 2. **The three B fixes** (section 4): confirm they describe the intended
    rules, in particular B1 (an excess resource bomb fires above the destruct
    floor) and B3 (the hold applies to a farm pick).

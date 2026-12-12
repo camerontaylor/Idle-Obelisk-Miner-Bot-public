@@ -1565,15 +1565,47 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
-- Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commit `46f93fe`, PR #7,
-  2026-12-12): the bomb table actuates. `floors.manage_autofire` keeps its screen reads and its
+- Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commits `46f93fe`,
+  `1206980` and the reverse-shadow commit, PR #7, 2026-12-12): the bomb table
+  actuates. `floors.manage_autofire` keeps its screen reads and its
   taps, asks `arbiter.decide` (the table's `judge` plus the shadow floor
   owner) and switches to `decision.bomb`. `floors.last_decision` holds
   `(Decision, beliefs)` and `_log_decide` writes one `[DECIDE]` line per
-  changed decision. `ARBITER_AUTOFIRE` and the legacy chain are deleted
-  (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`,
-  `transmute_force_here`, `_arbiter_want`, the registry row, the validation
-  rule, the old dashboard labels). Rollback is a revert of the phase.
+  changed decision. `ARBITER_AUTOFIRE` is deleted as a switch (registry row,
+  validation rule, dashboard labels) and so are the module-level legacy
+  helpers (`wanted_bomb`, `star_park_bomb`, `early_swap`, `econ_override`,
+  `transmute_force_here`, `_arbiter_want`).
+- Phase 3c reverse shadow (coordinator 2026-12-12, after rejecting the first
+  cutover): the legacy chain is **not** deleted. `features/policy/legacy_autofire.py`
+  is a pure function of a frozen `Obs` (`decide(obs) -> (bomb, reasons)`) with
+  no taps, logging or state, and `floors.legacy_bomb(...)` journals its answer
+  every check as `last_trace["legacy_bomb"]/["legacy_because"]`
+  (top-level `legacy_bomb`/`legacy_because` in the arbiter record). The
+  journaled value is `legacy_autofire.actuated(obs, bomb)`: the chain answers
+  categories where the live code read the frame, so "early" (a resource bomb)
+  becomes the stock the panel chooser would have taken and "destruct" is
+  already resolved; "off"/"pulse" pass through. Deleting the shadow waits
+  for one prestige run's journal, where the tables have to agree (missing
+  data: no prestige is induced). `tools/strategy_replay.py` reports
+  `table == legacy` (`agree_legacy`/`legacy_records`) and
+  `tools/arbiter_journal.py --ready` adds a "reverse shadow" item.
+- Phase 3c 3b group C1 decided (owner 2026-12-12): during a contract hold the
+  table switches to the most valuable resource bomb in excess - the legacy
+  deep pick - not the applied one. It is the table's rule
+  (`features/policy/autofire._contract_row`: the first resource entry in the
+  strategy order that is in excess, else the available pick), not a
+  post-decision override, so `floors` has no contract-hold special case and
+  `arbiter_journal` needs no explanation class for it. Pin:
+  `test_policy_autofire.test_row_5_contract_floor_takes_the_resource_bomb_in_excess`
+  (both in excess -> Transmuter, only Plenty -> Plenty, none -> available)
+  and `test_arbiter_cutover` (the cutover actuates it and the reverse shadow
+  agrees). A preset whose order lists Plenty first keeps that order: the rule
+  reads the strategy, not a fixed list.
+- Owner note for phase 4a (C1 follow-up, not 3c): a Veinmorpher in excess is
+  supposed to pre-empt contracts from taking the hold at all - the activity
+  order must let `vein_spend` claim before `delve`. Today owner decision c
+  only changes the bomb inside the hold. Rollback of the whole phase is a
+  revert of its commits.
 - Phase 3c `Decision.hand`: the decision names the background input it
   adds beside the slot, `{"bomb": ..., "style": "hold" | "press"}` or None
   (`autofire.hand()`, journaled as `canonical decision.hand`; also in
