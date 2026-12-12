@@ -27,11 +27,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   `_apply_pair` already pass their `sleep`, so the interim and the protocol
   share the same settled read (parity kept, item 10 of the design's section
   8).
-- Merge (`3428179`): `arch/p4c-chain-drones` at `070907a` (4c's own live
-  merge, commit `070907a`). Its tree adds nothing 4d lacks (the two-actuator
-  note is 4d's own text); the plan and the changelog of this branch are kept
-  as they were (the `-X ours` merge had reverted 4d's plan amendments, so
-  they were restored from `1a76361`).
+- Merge (`3428179`, then `913f343`): `arch/p4c-chain-drones` at `070907a`
+  and at `7796528`. The first adds nothing 4d lacks (the two-actuator note is
+  4d's own text) and a `-X ours` merge had reverted 4d's plan amendments, so
+  they were restored from `1a76361`. The second brings 4c's changelog section
+  (kept here verbatim, so the two branches no longer differ there) and its
+  test pin, which conflicts by design: on 4d the same test asserts
+  `drones.protocol` and the retired `drones.suit`, so 4d's expectations are
+  kept and the same file will conflict on every later 4c merge until the
+  stack lands.
 - `tests/test_strategy_store.py`: live's
   `test_the_live_2026_12_12_settings_survive_the_migration` expected the
   phase 2 store and failed here (the 4c/4d migration claims
