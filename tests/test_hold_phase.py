@@ -266,17 +266,17 @@ class ResyncTest(unittest.TestCase):
     def test_latency_moves_into_the_seen_bracket(self):
         clk = hp.PhaseClock(latency_s=0.3)
         clk.observe_clear(10.0, 10.40, 10.55)             # landed between +0.40 and +0.55
-        self.assertAlmostEqual(clk.latency, 0.3 + 0.5 * (0.4375 - 0.3), places=6)
+        self.assertAlmostEqual(clk.latency, 0.3 + 0.5 * (0.405 - 0.3), places=6)   # toward just inside the edge
         for _ in range(8):
             clk.observe_clear(10.0, 10.40, 10.55)
         self.assertGreater(clk.latency, 0.40)
-        self.assertLessEqual(clk.latency, 0.55)
+        self.assertLessEqual(clk.latency, 0.41)                # at the edge the observations allow
         self.assertEqual(clk.clears, 9)
 
     def test_latency_comes_down_too(self):
         clk = hp.PhaseClock(latency_s=0.6)
         clk.observe_clear(10.0, 10.10, 10.25)
-        self.assertAlmostEqual(clk.latency, 0.6 + 0.5 * (0.2125 - 0.6), places=6)
+        self.assertAlmostEqual(clk.latency, 0.6 + 0.5 * (0.245 - 0.6), places=6)
 
     def test_inside_the_bracket_no_move(self):
         """Live trial 2026-12-12: a pull to the bracket's middle settled at

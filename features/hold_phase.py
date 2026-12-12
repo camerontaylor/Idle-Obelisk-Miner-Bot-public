@@ -151,6 +151,7 @@ class PhaseClock:
     RESID_MAX = 0.05           # s, rms residual above which a fit is not used
     PERIOD_RANGE = (0.25, 4.0)  # x PERIOD_S: a fit outside is not used
     LATENCY_GAIN = 0.5         # share of the distance into the bracket per seen clear
+    EDGE_S = 0.005             # ... toward this far inside the violated edge
     LATENCY_BOUNDS = (0.0, 2.0)
 
     def __init__(self, period_s=PERIOD_S, latency_s=0.3):
@@ -244,10 +245,14 @@ class PhaseClock:
         lo, hi = max(0.0, lo_ts - tap_ts), hi_ts - tap_ts
         if hi < lo:
             return self.latency
-        if self.latency < lo:       # aim a quarter into the bracket, so it gets inside
-            self.latency += self.LATENCY_GAIN * (lo + 0.25 * (hi - lo) - self.latency)
+        # toward just inside the violated edge: aiming further in (it was a
+        # quarter of the bracket) overshot the truth when it sat near that
+        # edge, and nothing pulled it back (clock-driven simulation
+        # 2026-12-13: 275 ms against 257)
+        if self.latency < lo:
+            self.latency += self.LATENCY_GAIN * (min(lo + self.EDGE_S, hi) - self.latency)
         elif self.latency > hi:
-            self.latency += self.LATENCY_GAIN * (hi - 0.25 * (hi - lo) - self.latency)
+            self.latency += self.LATENCY_GAIN * (max(hi - self.EDGE_S, lo) - self.latency)
         # inside the bracket: no move. (The pull to the middle it had was
         # biased: the brackets are wide - a capture each side - and lopsided,
         # and in the live trial 2026-12-12 it settled at 280 ms against

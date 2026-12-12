@@ -64,6 +64,33 @@ _journal_lock = threading.Lock()
 _off_mine_ts = 0.0     # capture time of the last stream frame off the mine (menu, popup)
 
 
+_frame_cond = threading.Condition()
+_latest = None          # (img, before, ts) of the newest stream frame (wall clock)
+
+
+def _publish(img, before, ts):
+    """Make the newest frame available to other workers
+    (features/transmute_hold.py phase sync, docs/INVERTED_HOLD.md 12)."""
+    global _latest
+    with _frame_cond:
+        _latest = (img, float(before), float(ts))
+        _frame_cond.notify_all()
+
+
+def wait_frame(after_ts, timeout):
+    """The newest stream frame arrived after `after_ts` (wall clock), waiting
+    up to `timeout` s for one: (img, before, ts) or None. Read only; the
+    image is shared, callers must not draw on it."""
+    end = time.time() + max(0.0, timeout)
+    with _frame_cond:
+        while _latest is None or _latest[2] <= after_ts:
+            left = end - time.time()
+            if left <= 0:
+                return None
+            _frame_cond.wait(left)
+        return _latest
+
+
 def off_mine_since(ts):
     """A stream frame captured after `ts` was off the mine (a menu or popup,
     also one opened by hand): features/transmute_hold.py drops its reused
@@ -462,6 +489,8 @@ def step(host, screen=None, tap=None):
         ts = time.time()
     else:
         img, before, ts = screen()
+    if img is not None:
+        _publish(img, before, ts)
     if img is None:
         _hold_end(host, "no screenshot")
         _end_tracks(stream.reset(), live)

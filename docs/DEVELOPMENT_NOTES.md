@@ -86,6 +86,17 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - The pickup (hold) radius now clears the whole field with one hold
   (owner, 2026-12-11): `mine_holds.HOLDS` is a single point.
 
+### Precaution shots and the phase-pressing exception (owner 2026-12-13)
+
+Read with "How to click" (saturn-autoplay): owner rule - every input goes
+out on a frame captured and checked for it ("precaution shots"), the normal
+process. A timing optimisation may relax that only as a documented
+exception that says what is relaxed, why it is mostly safe and why it is
+needed. The one exception so far: the inverted hold's phase timing presses
+on the clock, authorised by the last frame that passed every gate within
+0.6 s, with cheap non-frame checks before each press; see
+[INVERTED_HOLD.md](INVERTED_HOLD.md) 12 "Exception: phase pressing".
+
 ### Bomb marks and hand fire (owner observation 2026-12-12)
 
 - One quick click on Fire in slow mode fires exactly one charge (a normal UI

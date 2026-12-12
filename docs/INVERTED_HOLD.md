@@ -612,31 +612,10 @@ out. Only on the Stone zone (as the mark detector); elsewhere the latency
 stays at `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (the bar itself reads the same on
 every zone, so `effective_timing` is `phase` everywhere).
 
-**The worker** (`transmute_hold._phase_press`, after every existing gate of
-section 6 has passed on this step's own fresh frame: on the mine, no
-rainbow, hand bomb stocked, floor Auto off, the decision's slot on auto-fire,
-hand bomb selected, slow icon only, Chain confirmed paused, drone gate):
-
-- read the bar; unreadable -> press only on the `HAND_EVERY_MS` fallback
-  since the last press (counted as fallback; it sets the refill gate and
-  starts the clear observation like a timed press, CodeRabbit F4);
-- plan the tap from this frame's bar; if it is due within
-  `PHASE_TAP_TOL_S` (40 ms, early or late), press at once on this frame
-  (its `ts` is the passive tap's `since`: dropped if any input went out
-  since);
-- otherwise return a wait timed so the next step's capture and gates end at
-  the planned tap (`phase_step_s`, the measured step time). That step runs
-  the whole gate chain above on its own fresh frame and re-plans from its
-  own bar read. **No sleep sits between a frame and its tap** (review PR
-  #12): a floor move, a band or slot change, a rainbow, floor Auto, the fire
-  mode or selection, an expired hand, the owner's pause, drones or Chain
-  changing while a tap is scheduled are all caught by that step's gates
-  (tests: `PhaseTimingTest.test_a_change_during_the_wait_prevents_the_tap`).
-  The authorising frame is as old at tap time as in mark timing (one
-  capture plus the gates, ~0.2 s on saturn); a step that misses the
-  tolerance moves the press to the next usable tick;
-- the restore-on-stop, acquire hook, owner-pause and rainbow rules of
-  section 6 are unchanged (the phase press is one more press kind).
+**The worker** - superseded 2026-12-13 by the clock-driven design below
+("Clock-driven pressing" and "Exception: phase pressing"). Until then each
+press needed its own fresh frame, captured for it and gated, with the tap
+timed from that frame (live trials 1-3).
 
 **Expected landing error.** Against the target (auto landing + offset):
 the bar's fill -> phase fit residual sd 10 ms; the tick-to-tick period
@@ -823,48 +802,138 @@ frames, which lack the slow tail: slow captures missed and logged nothing.)
 Reproduced: capture times from the mark frames, 30 ms + U(0, 80 ms) between
 steps: 1.03 presses/s (live 1.04).
 
-**The wait window (coordinator 2026-12-12, trial 3).** `PHASE_WAIT_MAX_S`
-(W) = 100 ms, a constant: captures are timed to arrive W / 2 = 50 ms before
-the planned tap (`_aim_early`; the lateness integral measures against that
-aim). When a frame has passed the whole gate chain and its tap is due within
-W of its **arrival**, the step waits out the rest and presses on that frame:
-the authorising frame is at most its capture time + W old at the tap. The
-wait (`_phase_wait`) is interruptible: it ends at once on the worker's stop
-event or on `stop_pressing()` (the action-lock acquire hook), and the worker
-holds no lock while waiting, so the hook never waits behind it. After the
-wait, without a capture (`_phase_wait_and_recheck`): `blocked()` (the
-TRANSMUTE_HOLD master switch, emulator / game, the hand fresh and fitting
-the band, the read floor and its band, the owner's pause, the action lock,
-a waiting workflow, a rainbow), the same hand bomb, the same read floor, the
-readiness the acquire hook clears, the Chain confirmed paused and the drone
-gate; the passive tap still refuses if any input went out since the frame's
-pre-capture time. Any failure: no tap, re-plan. Not re-checked inside W
-(it needs a frame): what the screen shows (fire mode, selection, slot) -
-that is the bound above. W = 0 is the policy before (test).
+**The wait window (4d5fcbc, withdrawn).** A first answer to trial 3 kept
+"every tap authorised by its own fresh frame" and let a gated frame wait up
+to 100 ms for its tap (simulated 1.03 -> 1.42 presses/s). The owner stopped
+it the same night and chose the design below.
 
-Simulated with the trial-3 timings (3 x 150 s, offset 60):
+**Clock-driven pressing (owner 2026-12-12 / 13).** Owner: "Why is it
+waiting for screenshots before firing? It should be using a screenshot to
+be aware of where in the cycle it is and sending the press accordingly",
+then: "The precaution shots are a good guideline. Leave that as the normal
+process. Timing optimisations are allowed as an exception but require
+documentation of what makes a given exception mostly safe and timely ... the
+last frame is confirmed to have the correct button in place within an
+acceptable time frame." So phase timing is split in two:
 
-| Delay between steps | W = 0 (4f0dcae) | W = 100 ms |
-|---|---|---|
-| 30 ms + U(0, 80 ms) (reproduces live) | 1.03 presses/s | 1.42 (one-tick gaps 84 %, 98 % in 0-133 ms, 0 % early) |
-| 30 ms + U(0, 100 ms) | 0.94 | 1.30 |
-| 50 ms steady | 1.23 | 1.55 |
-| none (latency 235) | - | 1.57 |
+- **Sync** (the worker thread, `_step` -> `_phase_sync`): every frame runs
+  the whole gate chain of section 6 (on the mine, hand bomb and Transmuter
+  stocked, floor Auto off, the decision's slot on auto-fire with Stop, the
+  hand bomb selected, the slow icon only, Chain confirmed paused, the drone
+  gate, the read floor and its band, no menu / popup: `on_mine` and the
+  panel). A frame that passes updates the PhaseClock from the bar (and the
+  clear resync) and arms the press scheduler for `GATE_VALID_S` = 0.6 s from
+  its arrival, recording its pre-capture time as the passive tap's `since`.
+  A step that does not reach that point - any refusal, a yield, a setup, a
+  frame failing a gate - disarms at once (`step`), so a failed gate on any
+  frame stops pressing within one frame. It presses nothing.
+- **Press** (a scheduler thread, `_sched_tick`): plans each press at the
+  predicted auto landing + `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (60) -
+  `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (235), on the monotonic clock, every
+  tick the refill gate allows; a lateness integral calls earlier by the
+  measured wake-up delay. Right before each press only the cheap checks
+  that need no frame (`_sched_block`): the worker's stop event, the
+  TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
+  action lock and a waiting workflow, the decision's hand still the pressed
+  bomb on phase timing, the arming no older than `GATE_VALID_S`, the
+  readiness the acquire hook clears. The press is the tapper's minimum
+  effective press (a zero-distance swipe of `TRANSMUTE_HOLD_HAND_PRESS_MS`)
+  through `passive_tap` with the arming frame's `since`: dropped if any bot
+  input went out after that frame was captured. The scheduler sleeps
+  interruptibly (`_phase_wait`): `stop_pressing()` (the action-lock acquire
+  hook) disarms and wakes it at once, the stop event ends it, and it holds no
+  lock while sleeping, so the restore-on-interrupt never waits behind it.
+- **Rainbows** (owner: "Stop fussing about rainbows. Just note them as a
+  cause of more ore for that tick. Doesn't change operation."): no stop,
+  skip or refusal anywhere in the phase path (`busy` / `blocked` / the frame
+  gate ignore them there); each press records `rainbow` in the trace.
+  (The restore's own rainbow rule belongs to the PR #11 worker rules.)
 
-**Per-step debug trace.** With the environment variable
-`OBELISK_PHASE_TRACE=<file>` the worker appends one JSON line per decision:
-`refused` (reason, including the silent yields), `nap` (planned tap, wait,
-nap), `wait-dropped` (reason), `press`, `press-skipped`, `fallback`,
-`bar-unreadable`, with the frame's arrival, capture time, bar fill, planned
-tap, wait, the lateness control and the step time. Off (one environment
-lookup) without it.
+**Exception: phase pressing (documented per the owner's rule).** The normal
+process stays "precaution shots": every other input of this worker - mark
+and interval timing, the long / pulse / alternate holds, setup - goes out
+only on a frame captured and gated for it. Phase timing is the one exception.
 
-**Follow-up: a faster frame source.** The authorising frame is a 0.23 s
-screencap whose capture time varies; most remaining missed ticks come from
-that spread. If the star stream's frames (continuous, known capture time)
-could authorise a press - with the same gates and "no input since" rule -
-the tap could go out on a frame at most one stream frame old and the wait
-window would hardly be needed. Not built.
+- *What is relaxed:* a phase press is not preceded by a capture of its own.
+  It is authorised by the most recent frame that passed every gate, provided
+  that frame arrived at most `GATE_VALID_S` = 0.6 s before the press. Its age
+  at the press is therefore at most its capture time + 0.6 s (live capture
+  0.20-0.32 s: at most ~0.9 s, typically capture time + under one stream
+  period, ~0.45-0.7 s). Mark timing's frames are ~0.25 s old at their tap.
+- *Why it is mostly safe - what can change inside that window:*
+  - the fire mode or the selection (Fire All, another bomb): only the bot
+    changes them, through workflows and setup that take the action lock or
+    send active input; the lock check right before each press and the
+    passive tap's `since` rule (no input after the arming frame's capture)
+    catch both. A rotation that needs the lock cannot run between the check
+    and the tap without the tap being refused;
+  - the floor, the band, the hand, the master switch, the owner's pause:
+    state, re-read right before each press;
+  - a popup, banner or menu opened by the game (or by hand): the next frame
+    fails `on_mine` / the panel and disarms; at most the presses inside the
+    window go out, onto a screen that changed in the last ~0.6 s. A Fire tap
+    on such an overlay is the residual risk; the same kind of window exists
+    for mark timing (its ~0.25 s frame);
+  - the Transmuter running out or auto-fire stopping by itself: a press then
+    clears an unmarked set (lost bars, not unsafe); the next frame disarms;
+  - a rainbow: wanted (more ore that tick).
+  Prestige is untouched: no prestige path, and the presses use the passive
+  tapper on the Fire button only.
+- *Why it is needed for timing:* the auto tick is 0.60 s and the every-tick
+  window 0-133 ms after it; a capture takes 0.20-0.32 s (sd 26 ms) plus loop
+  jitter, so tying each press to its own capture missed 37 % of the ticks in
+  trial 3 (1.04 presses/s), and the 100 ms wait window still ~15 %. On the
+  clock the press time no longer depends on any capture.
+
+**Frame source.** The sync reuses the star stream's frames when it runs
+(`STAR_STREAM_MODE` on, Stars enabled, not paused - the live setup): the
+stream captures one frame per `star_stream.PERIOD_S` = 0.43 s and now
+publishes it (`star_stream.wait_frame`, with its pre-capture and arrival
+times); the worker waits up to `STREAM_WAIT_S` 0.6 s for the next one and
+takes no capture of its own. One frame per 0.43 s is ~0.72 of an auto
+cycle: the PhaseClock counts those gaps by rounding against its period, and
+one frame predicts the next landing to 18 ms (p95; clips at up to 0.6 s
+spacing). The gate validity of 0.6 s covers one stream period plus a late
+frame. When the stream gives nothing for 0.6 s (off, Stars disabled, the
+bot's pause, a stream error), the worker captures itself back to back
+(~0.29 s per frame live) and tries the stream again after
+`STREAM_RETRY_S` 5 s. The trace records the source per sync.
+
+**What timing is used (summary).** Frames: the star stream's, one per
+0.43 s (own captures back to back, ~0.29 s, when it is not running). Gate
+validity: 0.6 s from the arming frame's arrival. Press: at predicted auto
+landing + 60 ms - 235 ms latency (frame-arrival clock, measured 226 / 239 /
+257 ms in the trials; 250 when a harness adds checks before the swipe),
+every tick the refill allows (refill 0.773 periods + 30 ms after the
+predicted clear), on the monotonic clock, corrected by the lateness
+integral; a 100 ms zero-distance swipe on Fire.
+
+Simulated with trial 3's real timings (capture times from the mark frames,
+tap-call times from the phase presses, period 0.600, refill 0.468, loop
+jitter 0-100 ms, 3 x 150 s; no per-press latency jitter in the model, live
+~22 ms):
+
+| Frames | True latency (setting 235) | Presses/s | One-tick gaps | Landing median | In 0-133 ms | Early |
+|---|---|---|---|---|---|---|
+| star stream, 0.43 s | 235 ms | 1.67 (every tick) | 100 % | +60 ms | 100 % | 0 % |
+| star stream, 0.43 s | 257 ms | 1.67 | 100 % | +82 ms | 100 % | 0 % |
+| own captures (~0.29 s) | 235 ms | 1.67 | 100 % | +60 ms | 100 % | 0 % |
+| own captures | 257 ms | 1.67 | 100 % | +67 ms (resync) | 100 % | 0 % |
+
+Trial 3 for comparison: 1.04 presses/s (+64 ms, 88 % in the window). The
+clear resync needs a frame captured inside the ~0.13 s between a tap and
+its landing, so it acts only with fast own captures; with stream frames the
+latency setting rules. It now uses only frames whose capture started after
+the tap (an earlier one can still show the previous clear: simulated drift
+to 151 ms), and moves the estimate to just inside a violated bracket edge
+(aiming a quarter in overshot the truth).
+
+**Debug trace.** `OBELISK_PHASE_TRACE=<file>` appends one JSON line per
+event: `sync` (source, arrival, capture time, bar fill, rainbow, period,
+latency), `press` (kind, planned tap, lateness, lateness control, rainbow,
+landing), `press-skipped`, `sched-blocked` (reason, on change), `refused`
+(the frame gates' reasons, including the silent yields), `fallback`. Off
+(one environment lookup) without it.
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

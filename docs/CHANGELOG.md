@@ -114,6 +114,16 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   frame re-checked after the wait; frame age at the tap <= capture time +
   W). Simulated at the trial-3 timings: 1.03 -> 1.42 presses/s. Per-step
   debug trace behind `OBELISK_PHASE_TRACE`.
+- Clock-driven phase pressing (owner 2026-12-12 / 13; replaces the wait
+  window of 4d5fcbc): captures only sync the PhaseClock and arm the gates
+  for 0.6 s; a scheduler thread presses at auto landing + offset - latency
+  every tick on the monotonic clock, with only non-frame checks before each
+  press. Documented as the exception to the precaution-shot rule
+  (INVERTED_HOLD 12). Rainbows are no stop in the phase path (logged per
+  press). The sync reuses the star stream's frames (new
+  `star_stream.wait_frame`), else captures itself. Latency resync: only
+  frames captured after the tap, edge-targeted moves. Simulated with trial
+  3's timings: 1.67 presses/s (every tick), 100 % in the window.
 - Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
