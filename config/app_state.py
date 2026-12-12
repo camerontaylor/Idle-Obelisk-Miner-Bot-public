@@ -27,9 +27,15 @@ class ActionLock:
     def __init__(self):
         self._lock = threading.Lock()
         self._hook = None
+        self._release_hook = None
 
     def set_acquire_hook(self, fn):
         self._hook = fn
+
+    def set_release_hook(self, fn):
+        """Runs in the releasing thread right after the release (the lock is
+        free again; the hook must not tap). Same guards as the acquire hook."""
+        self._release_hook = fn
 
     def acquire(self, blocking=True, timeout=-1):
         ok = self._lock.acquire(blocking, timeout)
@@ -39,6 +45,7 @@ class ActionLock:
 
     def release(self):
         self._lock.release()
+        _run_acquire_hook(self._release_hook)
 
     def locked(self):
         return self._lock.locked()
