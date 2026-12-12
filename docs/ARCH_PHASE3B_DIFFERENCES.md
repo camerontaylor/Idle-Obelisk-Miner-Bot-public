@@ -386,3 +386,67 @@ Two live/look-alike notes for the next comparison:
   the current floor. The deep preset has no park order, so the difference
   cannot show today; a preset with a park order that lists Exp would show it
   below `EXP_MIN_FLOOR`.
+
+## 13. The phase 3c review sweep: two groups explained (2026-12-13)
+
+A review of PR #7 swept 8,640 observation combinations through both sides
+(`legacy_autofire.decide` and the table, `autofire.judge`) and found two
+groups of differences. Both are explained, neither is a defect; only the
+first is a behaviour change and it is now listed in the PR.
+
+### Group A (528): the destruct floor with the stock unread
+
+Shape: an exact floor at or past `BOMB_DESTRUCT_FLOOR` (60), the
+Mega/Infinity charges unread, so the legacy chain's
+`bomb_policy.pick_destruct` answers `mega` (its all-unknown fallback), while
+the table's destructive row names nothing and the floor falls to the next
+value row (Exp or a resource bomb if one is worth firing) or `off`.
+
+Reproduced through the real `manage_autofire` call
+(`tests/test_arbiter_cutover._Check`): floor 60, Exp 200 available,
+Plenty/Transmuter 0, Mega/Infinity unread -> table `exp` ("value order: exp
+available"), legacy `mega`; the same frame with the counts read -> `mega` on
+both sides. So the unread stock is the whole cause, not the row order.
+
+Which answer is right: the table's. Design guard 3 (section 7.8, item 3;
+accepted 2026-12-11): an unknown stock never starts a bomb and may only keep
+what is applied. Only Founders is exempt (`facts.UNTRACKED`), because its charges
+cannot be counted from the screen at all; Mega and Infinity are counted every
+check. The blind Mega is the failure mode the guard removes, and the phase
+safety rule ("missing means never") points the same way.
+
+How narrow it is live: the counts are read in the same call that decides
+(`floors._bomb_count` for both destruct bombs into `_last_destruct`), so the
+stock is unknown only while that memory is empty (a fresh process) and this
+check's panel read failed while a later frame of the same call shows the
+panel. In every other case the actuation stops at "bomb panel not visible"
+and nothing moves. Evidence from the three 2026-12-12 journal copies: 3,519
+auto-fire checks, 537 at floor 60, `bombs.mega` read in every one; the panel
+read itself was missing in 10 checks (4 at floor 60 or deeper), each with the
+remembered count present. The reverse-shadow differences of this group
+therefore have to be read against guard 3, not as regressions.
+
+### Group B (48): Exp in excess below its start floor, `EXP_MIN_FLOOR` 0
+
+Shape: a floor below the destruct floor with Exp charges in excess and
+`EXP_MIN_FLOOR` 0. The legacy deep pick ranks Exp in excess by stock alone
+(`bomb_policy.deep_category`), while the table's Exp rows also require the
+strategy's Exp gate open and the floor at or past the Exp start floor
+(`autofire._exp_eligible`; 38 in excess, 44 available in the deep preset), so
+an available Transmuter or Plenty row wins.
+
+It is not one of the four owner decisions in the PR; it is the accepted Exp
+eligibility (design 7.1) meeting the legacy stock-only ranking. It cannot
+occur with the live setting: `EXP_MIN_FLOOR` 1000 blocks Exp below the floor
+on both sides (`facts.value_order` / `_deep_exp` drop the Exp entries for the
+table, `bp.exp_floor_block` for the shadow). Verified at floor 12 with Exp
+2000 in excess and Plenty/Transmuter 300: limit 1000 -> `transmuter` on both
+sides; limit 0 -> table `transmuter`, legacy `exp`.
+
+A third, unrelated difference showed up in the same check while testing group
+B and is not new: with `EXP_MIN_FLOOR` set and both resource stocks at 0, the
+legacy resource rule answers "early" (no `resource_min` set -> `early`,
+resolved to Plenty) while the table's available rows do not fire and the
+answer is `off`. That is the stock-level rule of the table (0 is `empty`, an
+unknown stock never starts a bomb), already covered by the stock-level tests
+and not reachable in a run whose resource stocks are actually available.

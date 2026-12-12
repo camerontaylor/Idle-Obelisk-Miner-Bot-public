@@ -1069,6 +1069,15 @@ Pitfalls:
   (`test_the_live_2026_12_12_settings_survive_the_migration`, fixture
   `tests/data/strategy/live_2026-12-12.json`): do not retire them or add a
   half-used store field for them before their phase.
+- Retiring the last key of a section leaves the section unknown, and a saved
+  `config/user_settings.json` that still carries it no longer validates:
+  `normalize_user_settings` raises (`settings.arbiter: unknown section` for
+  `ARBITER_AUTOFIRE`, phase 3c `d642bab`). The bot starts because
+  `load_user_settings` salvages and logs `dropped 1: ...`; the dashboard's
+  settings API does not salvage, so `GET /api/config/settings` answers 500 and
+  `/api/config/settings/patch` 400 until the section is removed by hand. Remove
+  the section as part of the deploy, and restore the file on rollback: with the
+  key gone, the rolled-back build reads the setting's default (`off`).
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review

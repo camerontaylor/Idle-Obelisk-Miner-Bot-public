@@ -12,6 +12,43 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
+
+Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
+traced and for the PR body's head and rollback to be corrected. Docs and the
+PR body only; no code changed.
+
+- Group A (528 of 8640): floor 60 with the destruct stock unread - the legacy
+  chain fires Mega (`pick_destruct`'s all-unknown fallback), the table falls
+  to the next value row or `off`. Reproduced through `manage_autofire`: with
+  the counts read both sides say `mega`; unread is the whole cause. It is
+  design guard 3 (unknown stock never starts a bomb, accepted 2026-12-11),
+  and it is narrow live: the destruct counts are read in the same call that
+  decides, so only a fresh process whose panel read failed while a later
+  frame shows the panel can reach it (otherwise the switch stops at "bomb
+  panel not visible"). The three 2026-12-12 journal copies: 3,519 auto-fire
+  checks, 537 at floor 60, `bombs.mega` read in every one; the panel read was
+  missing in 10 checks (4 at floor 60 or deeper) with the remembered count
+  present.
+- Group B (48): floor below the destruct floor, Exp in excess,
+  `EXP_MIN_FLOOR` 0 - legacy fires Exp from the stock-only excess ranking,
+  the table's Exp rows need the Exp gate and start floor. Not one of the four
+  owner decisions; not reachable at the live 1000 (both sides block Exp
+  there; verified at floor 12: limit 1000 both `transmuter`, limit 0 table
+  `transmuter` vs legacy `exp`).
+- PR #7 body: the "Behaviours that change" table gained row 5 (guard 3 at the
+  destruct floor), a paragraph per sweep group, the stale head `649706b` was
+  replaced by a dated record line, and the rollback now says to restore the
+  saved `config/user_settings.json` (and `user_workflows.json`) with the
+  redeploy. The live file's `"arbiter": {"ARBITER_AUTOFIRE": "on"}` no longer
+  validates on this build (the section is gone, so `normalize_user_settings`
+  raises): the bot starts through the startup salvage, but
+  `GET /api/config/settings` answers 500 and the PATCH path 400 until the
+  section is removed, so the deploy removes it and the rollback restores the
+  file (with the key gone the rolled-back build reads the default `off`).
+- Written up in [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md)
+  section 13.
+
 ### Phase 3c: phase 3a merged on the phase 2 base; live's buff gate and fallback mirrored
 
 Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
