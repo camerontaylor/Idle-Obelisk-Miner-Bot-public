@@ -101,15 +101,53 @@ def normalize_user_settings(overrides: dict) -> dict:
     return validate_settings(result)
 
 
+# Keys dropped by the last load_user_settings (section.KEY: reason); the bot
+# logs them at startup. Coordinator 2026-12-12: one bad key (an unknown field
+# after a rollback, a value outside a tightened range) used to drop EVERY
+# saved override and start the bot on defaults.
+DROPPED = {}
+
+
+def _salvage(raw: dict) -> dict:
+    """Normalize `raw` keeping every override that validates on its own
+    next to the ones already kept; record the others in DROPPED."""
+    kept = {}
+    for section, values in raw.items():
+        if not isinstance(values, dict):
+            DROPPED[str(section)] = "expected object"
+            continue
+        for key, value in values.items():
+            trial = {s: dict(v) for s, v in kept.items()}
+            trial.setdefault(section, {})[key] = value
+            try:
+                normalize_user_settings(trial)
+            except (ValueError, TypeError) as exc:
+                DROPPED[f"{section}.{key}"] = str(exc)
+                continue
+            kept = trial
+    return normalize_user_settings(kept) if kept else {}
+
+
 def load_user_settings(base_dir: Path) -> dict:
+    DROPPED.clear()
     p = base_dir / "config" / "user_settings.json"
     if not p.exists():
         return {}
     try:
-        return normalize_user_settings(read_json(p))
+        raw = read_json(p)
     except (OSError, ValueError, TypeError) as exc:
         warnings.warn(f"Cannot load user settings; using defaults: {exc}", RuntimeWarning)
         return {}
+    try:
+        return normalize_user_settings(raw)
+    except (ValueError, TypeError) as exc:
+        if not isinstance(raw, dict):
+            warnings.warn(f"Cannot load user settings; using defaults: {exc}", RuntimeWarning)
+            return {}
+        result = _salvage(raw)
+        warnings.warn(f"User settings: kept the valid overrides, dropped {len(DROPPED)}: "
+                      + "; ".join(f"{k} ({v})" for k, v in DROPPED.items()), RuntimeWarning)
+        return result
 
 
 def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
