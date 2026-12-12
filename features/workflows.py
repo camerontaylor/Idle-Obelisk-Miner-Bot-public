@@ -1334,6 +1334,17 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
+    try:  # owner 2026-12-12: the drone suits follow the bomb in use (SUIT_SWITCH, interim)
+        from features import drone_suits
+        if drone_suits.switch_enabled():
+            blocked = ("paused" if getattr(state, "automation_paused", False)
+                       else "prestige" if force or floors.prestige_runs() else "")
+            suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, lambda m: _log_step(m, wf),
+                                            blocked=blocked)
+            if suits in ("switched", "failed"):
+                _log_step(f"[WF] suits: {suits}", wf)
+    except Exception as exc:
+        _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
         try:  # the step never fails because of the shadow check
             from features import arbiter

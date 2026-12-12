@@ -34,6 +34,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Interim drone suit switching by the bomb in use (owner)
+
+- Owner 2026-12-12 ~20:05: "When we are using BoP we should be using chain bomb and midas. When veinmorph we switch to void and starburst." Coordinator: build it interim on saturn-autoplay, aligned with PR #9 (head 5144693, docs/DRONE_SUIT_PROTOCOL.md) so phase 4d can replace it.
+- Collection run 20:06-20:07 (owner: "Go ahead now"; taps only main menu, Drones, Fuel tab, Suits tab, close, each after a fresh frame). Suits grid: row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped: Starburst (fuel 24:39) + Elixir (59:16). Void is owned. Fishing is unlocked (Obelisk 37).
+- Bug found: the first-row-only reader took the equipped row-2 tiles for Bomb Bear + Chain (it used the first bordered row as row 1). `equipped()` now reads the whole grid from the panel's top border (BGR 98,97,127 under a black band; rows 107 px apart, row 1 at +11). That also fixes the Grainbow Chain swap.
+- New: `read_grid` (equipped / padlock / "Capped!" per tile) and `grid_problem` (at most 2 equipped; slots full exactly when every owned unequipped tile shows Capped!). On a problem, no tap.
+- New: `manage_pair` (live setting `SUIT_SWITCH`, default off; on live). Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst, others leave the suits alone without restarting the clock. A pair must hold 75 s. One slot at a time: free one, equip one, so never two empty slots. A failed equip puts the freed suit back once. Every attempt starts 120 s; from the 3rd failure in a row it doubles up to 30 min (notice). An unowned target is skipped with a notice. A pair in place is rechecked after 30 min. Skipped during a pause, with a forced (prestige) bomb, or in prestige runs. Called by the floor manager's exp_autofire step after the auto-fire check.
+- Note: the first swap unequips Elixir, which stops its random buffs.
+- Tests: test_drone_suits GridTest (real frames: suits_row2_starburst_elixir, suits_row2_midas_elixir_void_locked, old fixtures), PairTest (swap order, never two empty slots, put-back, back-off, unowned, blocked, off).
+
 ### DEEP_RESOURCE_BOMBS: Veinmorpher or Plenty only (owner: super stars and gold)
 
 - Owner 2026-12-12 ~20:00: "Switch to star tracking, deepest. Confirm that Veinmorpher or BoP will be used. Currently we want to collect super stars and gold."

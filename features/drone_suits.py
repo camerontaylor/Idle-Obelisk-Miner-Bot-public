@@ -45,6 +45,108 @@ SLOTS_HEADER_TPL = "workflows/menu/permanent/drones/nav/suit_slots_header_tpl.pn
 SLOTS_HEADER_ROI = (200, 90, 700, 170)
 
 
+# Owner 2026-12-12 (interim suit switching, aligned with PR #9 docs/DRONE_SUIT_PROTOCOL.md):
+# the whole grid, anchored on the panel's top border (BGR 98,97,127 under a
+# black band; 387 / 385 / 185 measured), rows ROW_PITCH apart. Frames
+# 2026-12-12 20:07 (~/scratch/obs/suits, tests/data/drones/suits_row2_*).
+GRID = (SUITS,
+        ("starburst", "elixir", "void", "angler", "prism"),
+        ("minotaur",))
+PANEL_EDGE = (98, 97, 127)
+PANEL_XS = (30, 300, 450)          # the right edge can be covered by the drone points box
+ROW_DY, ROW_PITCH = 11, 107        # row 1 top = panel top + 11 (397/398/197 measured)
+LOCK_MIN_PX = 300                  # orange padlock px: ~680-760 locked, 0 owned
+CAPPED_MIN_PX = 200                # white "Capped!" px: 250-310 capped, <= 60 otherwise
+
+
+def panel_top(img):
+    """y of the suit panel's top border, or None (not the Suits tab)."""
+    if img is None or getattr(img, "ndim", 0) != 3 or img.shape[0] < 1000:
+        return None
+    ref = np.array(PANEL_EDGE)
+    for y in range(100, 1000):
+        if all(np.abs(img[y, x].astype(int) - ref).max() <= 12 for x in PANEL_XS) \
+                and all(img[y - 1, x].max() <= 12 for x in PANEL_XS):
+            return y
+    return None
+
+
+def _grid_pos(name):
+    for r, row in enumerate(GRID):
+        if name in row:
+            return r, row.index(name)
+    raise ValueError(name)
+
+
+def tile_at(name, pt):
+    """Tap point of suit `name` with the panel top at `pt`."""
+    r, c = _grid_pos(name)
+    return TILE_X0 + TILE_DX * c, pt + ROW_DY + ROW_PITCH * r + TILE_MID
+
+
+def _ring_at(img, cx, top):
+    best = 0
+    for dy in (-1, 0, 1):
+        x1, x2, y1, y2 = cx - TILE_HALF_W, cx + TILE_HALF_W, top + dy, top + dy + TILE_H
+        r = RING_PX
+        ring = np.concatenate([img[y1:y1 + r, x1:x2].reshape(-1, 3), img[y2 - r:y2, x1:x2].reshape(-1, 3),
+                               img[y1:y2, x1:x1 + r].reshape(-1, 3), img[y1:y2, x2 - r:x2].reshape(-1, 3)])
+        best = max(best, int((ring.min(axis=1) >= 170).sum()))
+    return best
+
+
+def _lock_px(img, cx, top):
+    t = img[top + 50:top + 100, cx - 28:cx + 28].astype(int)
+    b, g, r = t[..., 0], t[..., 1], t[..., 2]
+    return int(((r >= 70) & (r <= 170) & (g >= 30) & (g <= 110) & (b <= 45) & (r - g >= 25)).sum())
+
+
+def _capped_px(img, cx, top):
+    return int((img[top + 62:top + 90, cx - 55:cx + 55].min(axis=2) >= 225).sum())
+
+
+def read_grid(img):
+    """{name: {"equipped", "locked", "capped"}} for every tile, or None when
+    the frame is not the Suits tab (no slots header or no panel border)."""
+    if img is None or not _header(img):
+        return None
+    pt = panel_top(img)
+    if pt is None:
+        return None
+    out = {}
+    for r, row in enumerate(GRID):
+        top = pt + ROW_DY + ROW_PITCH * r
+        for c, name in enumerate(row):
+            cx = TILE_X0 + TILE_DX * c
+            out[name] = {"equipped": _ring_at(img, cx, top) >= EQUIPPED_MIN_PX,
+                         "locked": _lock_px(img, cx, top) >= LOCK_MIN_PX,
+                         "capped": _capped_px(img, cx, top) >= CAPPED_MIN_PX}
+    out["_pt"] = pt
+    return out
+
+
+def grid_equipped(grid):
+    return {n for n, v in grid.items() if n != "_pt" and v["equipped"]}
+
+
+def grid_problem(grid):
+    """"" when the grid reads consistently, else why not (then no tap):
+    at most 2 equipped; with both slots full every owned, unequipped tile
+    shows "Capped!", with a free slot none does."""
+    if grid is None:
+        return "Suits grid not read"
+    eq = grid_equipped(grid)
+    if len(eq) > 2:
+        return f"{len(eq)} suits read as equipped"
+    free_tiles = [n for n, v in grid.items() if n != "_pt" and not v["equipped"] and not v["locked"]]
+    capped = [n for n in free_tiles if grid[n]["capped"]]
+    if len(eq) == 2 and len(capped) < len(free_tiles):
+        return f"slots full but not capped: {sorted(set(free_tiles) - set(capped))}"
+    if len(eq) < 2 and capped:
+        return f"a slot is free but {sorted(capped)} show Capped!"
+    return ""
+
+
 def row_top(img):
     """y of the suit row's border top: an equipped tile shows two full-width
     white lines TILE_H apart (398/500 or 197/298 measured). None without an
@@ -97,7 +199,13 @@ def _header(img):
 
 def equipped(img, top=None):
     """Names of the bordered (equipped) suits on a Suits tab frame; `top`
-    is the row top when known (row_top finds it otherwise)."""
+    is the first row's top when known. Without it the whole grid is read
+    from the panel border (2026-12-12: Starburst + Elixir in row 2 read as
+    Bomb Bear + Chain by the first-row-only reader)."""
+    if top is None:
+        grid = read_grid(img)
+        if grid is not None:
+            return grid_equipped(grid)
     top = row_top(img) if top is None else top
     if top is None:
         return set()
@@ -231,3 +339,136 @@ def chain_off(screen, tap, sleep, log):
     ok = swap(screen, tap, sleep, log, back, "chain")
     state.chain_suit_on = not ok
     return ok
+
+
+# ---------------------------------------------------------------- suit pairs
+# Owner 2026-12-12 ~20:05 (interim, before the redesign's phase 4d; pairs as
+# PR #9 head 5144693): Plenty in use -> Chain Bomber + Midas, Veinmorpher in
+# use -> Void + Starburst, anything else -> leave the suits as they are.
+PAIRS = {"plenty": ("chain", "midas"), "veinmorph": ("void", "starburst")}
+PAIR_HOLD_S = 75.0           # a new pair must hold this long before a swap
+PAIR_INTERVAL_S = 120.0      # after every attempt
+PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
+PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
+_pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0, "done": None, "done_ts": 0.0}
+
+
+def switch_enabled():
+    """settings SUIT_SWITCH (live): "on" swaps the suits to the bomb's pair."""
+    return str(getattr(s, "SUIT_SWITCH", "off")).strip().lower() == "on"
+
+
+def pair_status():
+    return dict(_pair)
+
+
+def reset_pairs():
+    _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0)
+
+
+def _fresh_grid(screen):
+    img = screen()
+    grid = read_grid(img)
+    return grid, grid_problem(grid)
+
+
+def _toggle(screen, tap, sleep, log, name, want_on):
+    """One verified tap on suit `name`: a fresh frame must read the grid
+    consistently with `name` in the other state before the tap; then up to
+    1.2 s of frames for the change (a second tap only after that)."""
+    for attempt in range(2):
+        grid, problem = _fresh_grid(screen)
+        if problem:
+            log(f"[SUITS] no tap on {name}: {problem}")
+            return False
+        if grid[name]["equipped"] == want_on:
+            return True
+        if grid[name]["locked"]:
+            log(f"[SUITS] {name} is locked (not owned)")
+            return False
+        tap(*tile_at(name, grid["_pt"]))
+        _img, ok = _poll(screen, sleep, lambda i: (lambda g: g is not None and g[name]["equipped"] == want_on)(read_grid(i)), 1.2)
+        if ok:
+            return True
+    return False
+
+
+def _apply_pair(want, screen, tap, sleep, log):
+    """Open Suits, equip the pair one slot at a time (never two empty slots),
+    back to the mine. Returns (ok, note)."""
+    img = _open_suits(screen, tap, sleep, log)
+    ok, note = False, ""
+    if img is None:
+        note = "Suits tab not reached"
+    else:
+        grid, problem = _fresh_grid(screen)
+        if problem:
+            note = problem
+        else:
+            unowned = [n for n in want if grid[n]["locked"]]
+            if unowned:
+                log(f"[SUITS] notice: {', '.join(unowned)} not owned - skipped")
+            targets = [n for n in want if n not in unowned]
+            eq = grid_equipped(grid)
+            ok, note = True, ""
+            for name in targets:
+                if name in eq:
+                    continue
+                dropped = None
+                if len(eq) >= 2:
+                    dropped = next((e for e in sorted(eq) if e not in targets), None)
+                    if dropped is None:
+                        ok, note = False, f"no slot to free for {name} (equipped {sorted(eq)})"
+                        break
+                    if not _toggle(screen, tap, sleep, log, dropped, False):
+                        ok, note = False, f"{dropped} did not unequip"
+                        break
+                    eq.discard(dropped)
+                if _toggle(screen, tap, sleep, log, name, True):
+                    eq.add(name)
+                    continue
+                ok, note = False, f"{name} did not equip"
+                if dropped is not None and _toggle(screen, tap, sleep, log, dropped, True):
+                    note += f" ({dropped} put back)"
+                break
+            if ok:
+                grid, problem = _fresh_grid(screen)
+                if problem or not set(targets) <= grid_equipped(grid):
+                    ok, note = False, f"final check: {problem or sorted(grid_equipped(grid))}"
+    page = ui_nav.back_to_mine(screen, tap, sleep, log)
+    if page != "mine":
+        ok, note = False, (note + "; " if note else "") + f"not back on the mine ({page})"
+    return ok, note
+
+
+def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
+    """Suits for the bomb in use (`applied`: the auto-fire slot after the
+    floor manager's check). Returns a short status for the log."""
+    import time as _time
+    now = _time.time() if now is None else now
+    if not switch_enabled():
+        return "off"
+    want = PAIRS.get(applied)
+    if want is None:
+        return "leave"                  # does not restart the pair clock
+    if _pair["want"] != want:
+        _pair.update(want=want, since=now)
+    if now - _pair["since"] < PAIR_HOLD_S:
+        return f"holding ({now - _pair['since']:.0f}/{PAIR_HOLD_S:.0f} s)"
+    if _pair["done"] == want and now - _pair["done_ts"] < PAIR_RECHECK_S:
+        return "in place"
+    if now < _pair["next_ts"]:
+        return f"next try in {_pair['next_ts'] - now:.0f} s"
+    if blocked:
+        return f"blocked ({blocked})"
+    ok, note = _apply_pair(want, screen, tap, sleep, log)
+    if ok:
+        _pair.update(done=want, done_ts=now, fails=0, next_ts=now + PAIR_INTERVAL_S)
+        log(f"[SUITS] {'+'.join(want)} for {applied}" + (f" ({note})" if note else ""))
+        return "switched"
+    _pair["fails"] += 1
+    wait = PAIR_INTERVAL_S if _pair["fails"] < 3 else min(PAIR_BACKOFF_MAX_S, PAIR_INTERVAL_S * 2 ** (_pair["fails"] - 2))
+    _pair.update(next_ts=now + wait, done=None)
+    log(f"[SUITS] {'+'.join(want)} for {applied} failed ({note}); next try in {wait:.0f} s"
+        + (" - notice: backed off to 30 min" if wait >= PAIR_BACKOFF_MAX_S else ""))
+    return "failed"
