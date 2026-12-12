@@ -681,3 +681,13 @@ Differences from the design, all deliberate:
    the protocol's decision in its own `try`, so a surprise in the strategy or
    the facts costs the journal line (`protocol shadow error ...`) and never
    the live swap (Sonnet on PR #13).
+10. **Every grid read after a tap settles** (live `1364c36`, merged here):
+   the game redraws the Suits grid for a moment after a tap, and a read taken
+   in that window failed (`Suits grid not read`, `slots full but not capped`)
+   or saw a suit still on its old tile. `_fresh_grid(screen, sleep)` now
+   re-reads every 0.3 s for up to `SETTLE_S` (1.5 s) while the grid does not
+   read consistently, so no single frame after a tap decides anything. Both
+   actuators share the one reader (`_toggle` and `_apply_pair` pass their
+   `sleep` down), so the interim and the protocol see the same frames, and a
+   frame that never settles is kept under `temp/suits_fail/` (last 8) for the
+   next collection run.

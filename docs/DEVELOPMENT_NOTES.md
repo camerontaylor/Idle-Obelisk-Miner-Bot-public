@@ -2123,6 +2123,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Drone suit settled grid read (phase 4d branch, 2026-12-13): the grid is
+  re-read every 0.3 s for up to 1.5 s while it does not read consistently
+  (live `1364c36`, re-applied on `arch/p4d-suit-protocol`), and an unsettled
+  frame is kept under `temp/suits_fail/` (last 8). Not seen live on that
+  branch: the interim switcher on live is the one that has run it. When 4d is
+  deployed, check that a swap's journal line reports the pair after one visit
+  and that `[SUITS] no tap on ...: Suits grid not read` no longer appears right
+  after a tap; collect `temp/suits_fail/` frames if it does. Merging branches
+  of this stack: merge `fork/saturn-autoplay` directly, not
+  `arch/p4c-chain-drones` into 4d while 4c carries a merge commit of its own
+  (nested "Temporary merge branch" conflict markers), and re-apply live-only
+  code by hand after a `-X ours` merge.
 - Strategy store deploy (phase 2, coordinator): back up
   `config/user_settings.json` and `temp/workflow_auto.json` on saturn,
   restart, then read `[STRATEGY] migration: ...` and

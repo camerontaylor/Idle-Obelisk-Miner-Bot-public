@@ -12,6 +12,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 4d: the live settled grid read, and the live merge into 4c
+
+- Merge (`68bb3c8`, `1a76361`): `fork/saturn-autoplay` at `1364c36`
+  (`_fresh_grid` settles after a tap, failure frames in `temp/suits_fail/`,
+  `test_grid_settles_after_a_mid_redraw_frame`) and `d0c4e5c` (live carries
+  PR #3). The stores and the strategy section merged cleanly; live's settled
+  read was re-applied by hand, because the 4d side had the single-frame
+  reader (the transient `Suits grid not read` / `slots full but not capped`
+  right after a tap is what the settled read fixes).
+- `features/drone_suits.py`: `SETTLE_S` (1.5 s), `_fresh_grid(screen, sleep)`
+  re-reading every 0.3 s while the grid does not read consistently, and
+  `_save_fail` keeping the last 8 unsettled frames. `_toggle` and
+  `_apply_pair` already pass their `sleep`, so the interim and the protocol
+  share the same settled read (parity kept, item 10 of the design's section
+  8).
+- Merge (`3428179`): `arch/p4c-chain-drones` at `070907a` (4c's own live
+  merge, commit `070907a`). Its tree adds nothing 4d lacks (the two-actuator
+  note is 4d's own text); the plan and the changelog of this branch are kept
+  as they were (the `-X ours` merge had reverted 4d's plan amendments, so
+  they were restored from `1a76361`).
+- `tests/test_strategy_store.py`: live's
+  `test_the_live_2026_12_12_settings_survive_the_migration` expected the
+  phase 2 store and failed here (the 4c/4d migration claims
+  `chain.default`, `chain.run_floor`, `drones.pause_below_floor`). It now
+  keeps its intent (every setting the phase does not own stays as written)
+  and pins the owned rows: those three as overrides, `drones.protocol` a
+  field, `drones.suit` retired, and `DEEP_RESOURCE_BOMBS`, `SUIT_SWITCH`,
+  `EXP_MIN_FLOOR` still plain settings for later phases.
+- Verified after both merges: full Python suite 1620 tests OK (1 skipped),
+  node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap. Unverified live: the settled
+  read has not run a real swap on this branch; the interim on live is the
+  one that has.
+
 ### Phase 2: merged the live base `dbcab11` and ran the migration dry run
 
 - Merge (`10a7dfb`): `fork/saturn-autoplay` at `dbcab11` into
