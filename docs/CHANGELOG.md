@@ -383,7 +383,9 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   Grainbow pause.
 - Change: `_star_signs_due` reads the panel only for a `star_park`/
   `star_follow` claim, or when no activity claims the floor and the list is
-  empty; any other claim never refreshes. `refresh_sign_floors()` now runs the
+  empty; any other claim never refreshes. (`climb` was included by mistake;
+  follow-up 4 makes it the free-floor exception.) `refresh_sign_floors()` now
+  runs the
   live guards before `_open_panel`: it skips when `drone_pause._last_mode` is
   not `None`/`"off"` and `catcher.rainbow_lasting() > 0` (the Grainbow floor,
   not the general rainbow rule), and it skips when a fresh `screen()` is
@@ -398,6 +400,43 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   full Python suite file by file (72 files, 1810 tests, 0 failures) under the
   3 GB cap. Unverified: no game run; the guard's live effect on a real
   Grainbow pause.
+
+### Phase 4b review follow-up 4: cold-start star read (commit `c2aa918`)
+
+- Problem: #8 was deployed live as `8497580` and rolled back after 16 minutes
+  (`dc63c2a`). After a restart, `_sign_floors` was empty and `arbiter.decide`
+  returned the free-floor fallback `climb` (`{'activity':'climb',
+  'floor':'free','why':'no activity claims the floor'}`). Follow-up 3 treated
+  every non-star activity name as a floor owner, so `_star_signs_due` returned
+  false forever, no sign was read and no star claim was made. Floor Auto
+  stayed on and the game descended to floor 72 (`[WF] floor claim: climb ->
+  floor Auto on`).
+- Cause: `climb` is not an owner; it is `activities.climb()`, the free-floor
+  fallback for "no activity claims the miner". Live `manage_star_floor` reads
+  the signs on the first pass after a restart because its `following` branch
+  is due whenever `_sign_looked` is 0. The timestamp was already due in the
+  new path; the claim-name gate blocked it before the timestamp check.
+- Change: `_star_signs_due` reads the panel for a `star_park`/`star_follow`
+  claim, or for a free floor (`claim is None`, activity `climb`, or claim floor
+  `FREE`) with an empty remembered list. Floor-owning claims (rainbow/
+  Grainbow, target, delve, contract, prestige, hold) still never refresh. The
+  first cold pass now reads the signs and re-decides; in `stars` the
+  `star_follow` claim targets the deepest usable floor, as live does.
+- Floor Auto direction checked: `climb` has floor `FREE`; `actuator.plan`
+  turns that into `AUTO`, and `reconcile` calls `_auto(True)` ("floor Auto
+  on"). That enables the game's auto-descend, so floor 72 is deeper, not a
+  reversal. A test pins Auto ON for `climb`; no model change was needed.
+- Tests: `ColdStartStarTest` drives the real `_step_star_floor` from a fresh
+  state (empty signs, no claim memory, `stars` mode) and asserts one panel
+  read, signs recorded and a `star_follow` claim for floor 55.
+  `ColdStartParityTest` runs legacy `manage_star_floor` and the new step from
+  the same cold state: both read once on the first pass and not on an
+  immediate second pass. `StarSignsDueGateTest` pins `climb` as due and a
+  holding claim as not due; `test_floor_actuator` pins the Auto direction.
+- Verified: cold-start/parity tests 15, key affected modules 429, full Python
+  suite file by file under the 3 GB cap (74 files, 1951 tests, 0 failures).
+  Unverified: no game run; the automator restart check is the live
+  confirmation.
 
 ### Platinize preset: lowest Stone floor, no contract jumps, no Exp
 
