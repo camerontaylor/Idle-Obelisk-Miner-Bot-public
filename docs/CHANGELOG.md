@@ -158,7 +158,7 @@ actuation is the table's. Deleting it is an open item of the plan.
 - m6 (floors): the "auto-fire: off" line read `last_decision`, which the check
   clears at its start. It reads the journal trace through `floors.off_reason`
   (`test_the_off_line_reads_the_journals_reason`).
-- Verified: affected modules one run each (transmute_hold 47, arbiter_cutover
+- Verified: `0c77913`, affected modules one run each (transmute_hold 47, arbiter_cutover
   14, policy_autofire 55, arbiter 15, policy_journal 4, policy_facts 22,
   legacy_autofire 11, strategy_replay 14, drone_pause 36), full suite 1531
   OK, `node --test tests/*.cjs` 74 pass. Nothing in the real game: the slot
