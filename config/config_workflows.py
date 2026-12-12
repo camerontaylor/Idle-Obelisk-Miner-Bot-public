@@ -234,23 +234,25 @@ WORKFLOWS = {
              'template': 'menu/this_prestige/craft/craft_all_tpl', 'roi': [480, 1395, 780, 1470],
              'threshold': 0.85, 'clicks': 2, 'click_interval_s': 0.6, 'sleep_after': 0.8},
             {'type': 'if', 'on_missing_template': 'false',
-             'note': 'the Buy part (settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts). '
-                     'Owner 2026-12-12: no buying at all while a target collects its resources (armed, also while it gave its floor '
-                     'to a star buff); a target only waiting for gems/veins does not stop it',
-             'branches': [{'condition': {'kind': 'all', 'conditions': [
-                 {'kind': 'upgrades_buy_on'}, {'kind': 'not', 'condition': {'kind': 'target_collecting'}}]}, 'steps': [
+             'note': 'the Buy part is the table\'s answer (features/policy/buy.py, phase 5): nothing while buying is off '
+                     '(settings CRAFT_BUY_UPGRADES; owner 2026-12-08: off for a challenge run, then the workflow only crafts) or '
+                     'while a target collects its resources (armed, also while it gave its floor to a star buff or the Veinmorpher; '
+                     'a target only waiting for gems/veins does not stop it; owner 2026-12-12); pickaxe only on a World 2 target '
+                     'floor; pickaxe + Exp Gain while Exp Gain is below its target or the Buy All passes are used up; else Buy All',
+             'branches': [{'condition': {'kind': 'not', 'condition': {'kind': 'buy_action_none'}}, 'steps': [
                     _open_page('upgrades', 'back to the main menu', 'menu/this_prestige/upgrades_tpl', [10, 769, 890, 1400],
                                'Upgrades tile'),
                     {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'farming a World 2 floor for a targeted upgrade saves its bars: pickaxe only; World 1 farming and the climb keep Buy All (owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
-                     'branches': [{'condition': {'kind': 'target_farming_w2'}, 'steps': [
+                     'note': 'the buy table rows (features/policy/buy.py): pickaxe only, pickaxe + Exp Gain, or Buy All. Farming a '
+                             'World 2 floor for a targeted upgrade saves its bars; World 1 farming and the climb keep Buy All '
+                             '(owner 2026-12-03 21:30: negligible cost next to the target, and it buys the resource upgrades)',
+                     'branches': [{'condition': {'kind': 'buy_action_pickaxe'}, 'steps': [
                          {'type': 'swipe', 'note': 'list to the top (right margin, no Buy button under the drag)',
                           'direction': 'down', 'speed': 'fast', 'area': [850, 250, 900, 1350], 'duration_ms': 300,
                           'distance_px': 1000, 'count': 4, 'count_interval_s': 0.3, 'sleep_after': 1.0},
                          {'type': 'tap_while_lit', 'note': 'Upgrade Pickaxe Buy (first row at the top of the list), only while lit (owner 2026-12-12)',
                           'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.3, 'sleep_after': 0.5},
-                     ]}, {'condition': {'kind': 'any', 'conditions': [{'kind': 'exp_gain_pending'},
-                                                                         {'kind': 'buy_all_spent'}]}, 'steps': [
+                     ]}, {'condition': {'kind': 'buy_action_exp_gain'}, 'steps': [
                          # owner 2026-12-09: in World 2 only the pickaxe and Exp Gain until EXP_GAIN_TARGET,
                          # and again once BUY_ALL_PASSES Buy All passes ran
                          {'type': 'read_metrics', 'note': 'HUD gold before the pickaxe and Exp Gain (metrics)',
@@ -265,8 +267,7 @@ WORKFLOWS = {
                          {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
                          {'type': 'read_metrics', 'note': 'HUD gold after (metrics gold_spent_exp_gain)',
                           'kind': 'gold', 'label': 'after_exp_gain'},
-                     ]}],
-                     'else_steps': [
+                     ]}, {'condition': {'kind': 'buy_action_buy_all'}, 'steps': [
                          {'type': 'read_metrics', 'note': 'HUD gold before Buy All (metrics)', 'kind': 'gold',
                           'label': 'before_buy_all'},
                          {'type': 'click_template', 'note': 'Buy All: first tap arms (orange), second buys',
@@ -275,7 +276,7 @@ WORKFLOWS = {
                          {'type': 'wait', 'note': 'the HUD gold lags a purchase', 'seconds': 1.5},
                          {'type': 'read_metrics', 'note': 'HUD gold after Buy All (metrics gold_spent_buy_all; counts the pass for BUY_ALL_PASSES)',
                           'kind': 'gold', 'label': 'after_buy_all'},
-                     ]},
+                     ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
              ]}]},
             {'type': 'click_template', 'note': 'close the page', 'template': 'menu/close_menu_tpl',

@@ -1106,6 +1106,7 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     held = getattr(state, "target_hold", "") or _saved_target_enabled()
     if held:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
+        _prestige_shadow(False, f"held - targeted upgrade {held}", step, wf, held=held)
         _last_click_template_missed = True
         return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
@@ -1124,6 +1125,7 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         max_stall_s=_opt("max_stall_s", 1800.0))
     due, why = _prestige_hold(due, f"{phase}{why}", wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+    _prestige_shadow(due, why, step, wf)
     try:  # shadow only (2026-12-07): logged and kept for the run summary, never acts
         _pdue, pwhy = run_tracker.predict_due(ratio=ratio, min_level=int(_opt("min_level", 50)),
                                               min_run_s=_opt("min_run_s", 600.0))
@@ -1154,6 +1156,71 @@ def _prestige_hold(due, why, wf, hard=False):
     if text:
         why = f"{why}; {text}"
     return (False, why) if hold else (due, why)
+
+
+SHADOW_HEARTBEAT_S = 1800.0
+_shadow_state = {"key": None, "journaled": 0.0}
+
+
+def reset_prestige_shadow_for_tests():
+    """Forget the shadow cadence (tests)."""
+    _shadow_state.update(key=None, journaled=0.0)
+
+
+def _prestige_shadow(check_due, check_why, step, wf, held=""):
+    """Phase 5: the prestige table (features/policy/prestige.py) decides the
+    same check in shadow, logs `[PRESTIGE] shadow: <result> (<why>); check:
+    <result>` and journals stage `prestige`. It never changes the step's
+    answer and never raises; phase 5b (after the coordinator compares both
+    over a prestige and a never run) makes the step return this answer.
+
+    Cadence (review P3): auto_prestige runs every 60 s, so a record per check
+    would fill the shared decisions journal and rotate out arbiter records.
+    A record and a log line are written only when the answer changes (shadow
+    result, reason kind or live result), plus one heartbeat per 30 min. A new
+    disagreement changes the answer, so it is logged at once; while it
+    persists every check logs a line (the journal stays on the change and
+    heartbeat cadence)."""
+    try:
+        from features import arbiter
+        from features import prestige_hold
+        from features.policy import prestige as prestige_policy
+        from features.policy import strategy
+
+        record = strategy.current()
+        # Review P3: the live check in this same step has just read the
+        # hold reasons (it captures when it has to). Reuse them instead of
+        # answering "unknown" without a screen, or an XP-bar hold would read
+        # as a disagreement in the 5b comparison.
+        live = prestige_hold.last_reasons()
+        beliefs = prestige_policy.gather(
+            step, target_hold=held, exp_stock_value=_exp_stock(),
+            live_reasons=None if live is None else live[0],
+            live_source="" if live is None else live[1])
+        result, why = prestige_policy.decide(beliefs, record)
+        key = (result, prestige_policy.why_kind(why), bool(check_due))
+        changed = key != _shadow_state["key"]
+        heartbeat = beliefs.now - _shadow_state["journaled"] >= SHADOW_HEARTBEAT_S
+        disagree = (result == prestige_policy.DUE) != bool(check_due)
+        if not (changed or heartbeat or disagree):
+            return
+        try:
+            bot_log(f"[PRESTIGE] shadow: {result} ({why}); "
+                    f"check: {'due' if check_due else 'not due'}", "TXT")
+        except Exception:
+            pass
+        if changed or heartbeat:
+            try:
+                entry = prestige_policy.shadow_record(
+                    check_due, check_why, result, why, beliefs, record, beliefs.now)
+                entry["why_kind"] = key[1]
+                entry["heartbeat"] = bool(heartbeat and not changed)
+                arbiter.write_journal(entry)
+            except Exception:
+                pass
+            _shadow_state.update(key=key, journaled=beliefs.now)
+    except Exception as exc:
+        _log_step(f"[WF] prestige_check (shadow) failed: {type(exc).__name__}: {exc}", wf)
 
 
 PRESTIGE_EXP_OUT = 60        # Exp charges below this count as out (~45 s of auto-fire)
@@ -1205,6 +1272,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
         due, why = _prestige_hold(due, why, wf, hard=bool(top > target and best >= top))
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+        _prestige_shadow(due, why, step, wf)
         if not due:
             _last_click_template_missed = True
         else:
@@ -1221,6 +1289,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
     due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
+    _prestige_shadow(due, why, step, wf)
     if not due:
         _last_click_template_missed = True
     else:
@@ -2501,6 +2570,18 @@ def _cond_buy_all_spent(cond, kind, ctx):
     # settings BUY_ALL_PASSES (owner 2026-12-09 21:15): World 2 Buy All passes used up.
     from features import econ
     return econ.buy_all_spent(), False
+
+
+@condition("buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all")
+def _cond_buy_action(cond, kind, ctx):
+    """Phase 5: the Upgrades branch of Craft + Buy is the table's answer
+    (features/policy/buy.py). A branch names the answer it handles; the
+    same pass asks the table at the `none` gate and then at the chosen
+    branch, on the same inputs (one journal record per change). A table
+    error falls back to the legacy expression, so this can only keep
+    today's buying."""
+    from features.policy import buy
+    return buy.decide().action == kind[len("buy_action_"):], False
 
 
 @condition("sell_surplus_on")
