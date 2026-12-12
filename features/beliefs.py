@@ -242,6 +242,9 @@ def config_belief(step=None):
         "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
         "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
+        # owner 2026-12-12: the deep run's resource bombs and their rank
+        "deep_resource_bombs": str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
+        "exp_min_floor": int(getattr(s, "EXP_MIN_FLOOR", 0) or 0),
     }
     try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
         from features import floors

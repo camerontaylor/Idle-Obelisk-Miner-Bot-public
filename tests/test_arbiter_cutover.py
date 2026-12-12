@@ -385,7 +385,11 @@ class ExpMinFloorGuessTest(_Run, unittest.TestCase):
         sc = scenario(frame("autofire_on_exp_spark"), guess=guess, applied="exp", last_exp=2500,
                       counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
         with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
-            return self.check(sc, "on")
+            # The post-filter below every rule lives in the legacy path. The
+            # arbiter's deep order now drops Exp below the floor itself
+            # (DEEP_RESOURCE_BOMBS, saturn 5bd9c50), so "off" exercises the
+            # guessed-floor guard this test pins.
+            return self.check(sc, "off")
 
     def test_guessed_30_replaces_exp(self):
         taps, result, logs, _ = self.run_guess(30)
@@ -397,3 +401,23 @@ class ExpMinFloorGuessTest(_Run, unittest.TestCase):
         taps, result, _, _ = self.run_guess(64)
         self.assertNotIn("exp_floor", floors.last_trace)
         self.assertEqual((taps, result), ([], "unchanged"))
+
+
+class StarReverseShadowTest(unittest.TestCase):
+    """The follower's parked shortcuts are holds the reverse shadow can see.
+
+    Live 01995ed guards them with floors._off_park(); without these strings a
+    legacy hold would journal no difference at all."""
+
+    def test_the_parked_shortcuts_are_held_results(self):
+        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
+        for result in ("following star floors: on a star floor",
+                       "still the deepest star floor (46)"):
+            with self.subTest(result):
+                self.assertEqual(
+                    arbiter.compare_star(decision, result),
+                    [f"star move legacy held ('{result}') arbiter=allowed"])
+
+    def test_a_move_after_the_read_floor_changed_agrees(self):
+        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
+        self.assertEqual(arbiter.compare_star(decision, "moved to floor 46"), [])

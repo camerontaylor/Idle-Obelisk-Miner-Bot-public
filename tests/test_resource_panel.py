@@ -365,3 +365,26 @@ class ToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TotalOnlyRowsTest(unittest.TestCase):
+    """2026-12-12: the panel showed bare totals from 13:27; the log must keep them."""
+
+    def test_total_only_rows_are_logged_and_counted(self):
+        import tempfile, os
+        from features.resource_panel import Row, csv_rows, append_csv
+        from tools import resource_rates
+        rows = [Row(index=0, y=113, x=740, gain=None, per_min=False, total=float(t), raw=str(t), icon="ore_x", kind="ore")
+                for t in (32034,)]
+        recs = csv_rows(rows, 1000.0, 2, "pulse:tapping", "plenty")
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0][6], "")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "p.csv")
+            append_csv(recs, path)
+            later = [Row(index=0, y=113, x=740, gain=None, per_min=False, total=32534.0, raw="32534", icon="ore_x", kind="ore")]
+            append_csv(csv_rows(later, 1006.0, 2, "pulse:tapping", "plenty"), path)
+            loaded = resource_rates.load([path])
+            self.assertEqual([r["gain"] for r in loaded], [None, None])
+            st = resource_rates.stats(loaded)
+            self.assertEqual(st["rise_per_min"] if isinstance(st, dict) else st.rise_per_min, 5000.0)

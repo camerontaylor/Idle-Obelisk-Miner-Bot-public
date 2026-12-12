@@ -638,6 +638,34 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
             self.assertIn("waits for its floor", floors.floor_waiter())
 
 
+class DeepResourceBombsTest(unittest.TestCase):
+    """Owner 2026-12-12: "Veinmorpher or BoP" - DEEP_RESOURCE_BOMBS plenty."""
+
+    def pick(self, choice, counts, applied=None, deep=False):
+        return bp.deep_pick("early", counts=counts, applied=applied, vein_ok=True, vein_avail_ok=True,
+                            deep=deep, ex=2000, ex_range=100, order=bp.deep_value(choice))[0]
+
+    def test_default_keeps_the_transmuter_first(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("transmuter+plenty", full), "transmuter")
+        self.assertEqual(self.pick(None, full), "transmuter")
+        self.assertEqual(bp.deep_value("nonsense"), bp.DEEP_VALUE)
+
+    def test_plenty_only_never_picks_the_transmuter(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", full), "plenty")
+        low = {"veinmorph": 50, "transmuter": 2900, "plenty": 800, "exp": 2900}
+        self.assertEqual(self.pick("plenty", low), "exp")                      # Exp in excess, allowed here
+        noexp = bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True, deep=False,
+                             ex=2000, ex_range=100, order=bp.deep_value("plenty", exp=False))[0]
+        self.assertEqual(noexp, "plenty")                                      # below EXP_MIN_FLOOR: Plenty
+        self.assertEqual(bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True,
+                                      deep=False, ex=2000, ex_range=100,
+                                      order=bp.deep_value("plenty+transmuter", exp=False))[0], "transmuter")
+        vein = {"veinmorph": 2100, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", vein), "veinmorph")
+
+
 class ExpMinFloorTest(unittest.TestCase):
     """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
 
@@ -646,6 +674,8 @@ class ExpMinFloorTest(unittest.TestCase):
         self.assertEqual(block("exp", 59, 60, vein=True, early_ok=True)[0], "veinmorph")
         self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True)[0], "early")
         self.assertEqual(block("exp", 2, 60, vein=False, early_ok=False)[0], "off")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True,
+                               resource=bp.resource_fallback("plenty"))[0], "plenty")
 
     def test_no_change_at_or_above_the_floor_unknown_floor_or_no_limit(self):
         block = bp.exp_floor_block
@@ -762,3 +792,20 @@ class ExpBuffTest(unittest.TestCase):
                  cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
         self.assertNotEqual(run(b).autofire, "exp")                      # Grainbow hunting (floor <= 30)
+
+
+class OffParkTest(unittest.TestCase):
+    """2026-12-12 20:21: parked on 46 in memory, the floor reads 2 -> not parked."""
+
+    def test_off_park(self):
+        kept = floors._parked_floor
+        try:
+            floors._parked_floor = 46
+            with mock.patch("features.detect_floor.known_floor", return_value=2):
+                self.assertTrue(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=46):
+                self.assertFalse(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=None):
+                self.assertFalse(floors._off_park())
+        finally:
+            floors._parked_floor = kept

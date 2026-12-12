@@ -178,6 +178,39 @@ class ReconcileTest(unittest.TestCase):
             state.delve_claim_run = None
             self.assertFalse(workflows._cond_delve_active({}, "delve", None)[0])
 
+    def test_a_star_park_on_another_floor_moves_back(self):
+        # Live 01995ed: the remembered park is 46, the floor reads 2. The
+        # activity must claim the move, not keep Auto off on floor 2.
+        from tests.test_policy_activities import NOW, belief, make
+        from features.policy import activities
+        b = make(floor=2, star_floors=(46,))
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        claim = activities.decide(b, activities.params_from(b["strategy"].value, b, now=NOW))
+        self.assertEqual((claim.activity, claim.floor), ("star_follow", 46))
+        with mock.patch.object(targets, "move_to", return_value="moved to floor 46") as move:
+            result, auto = self._reconcile(claim, b)
+        self.assertEqual(result, "moved to floor 46")
+        self.assertEqual(move.call_args[0][3], 46)
+        self.assertFalse(auto.call_args[0][0])                    # Auto off after the move
+        self.assertEqual(floors._parked_floor, 46)
+        self.assertTrue(state.star_floor_active)
+
+    def test_the_same_star_park_holds_on_the_read_floor(self):
+        from tests.test_policy_activities import NOW, belief, make
+        from features.policy import activities
+        b = make(floor=46, star_floors=(46,))
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        claim = activities.decide(b, activities.params_from(b["strategy"].value, b, now=NOW))
+        self.assertEqual((claim.activity, claim.floor), ("star_follow", HOLD))
+        with mock.patch.object(targets, "move_to") as move:
+            result, auto = self._reconcile(claim, b)
+        move.assert_not_called()
+        self.assertEqual(result, "auto")
+        self.assertFalse(auto.call_args[0][0])
+        self.assertTrue(state.floor_claim_hold)
+
     def test_a_refused_delve_queue_leaves_auto_alone(self):
         # Review follow-up 2 (M5): do not turn Auto off for a jump that never
         # got queued, and do not publish a hold that cannot be acted on.

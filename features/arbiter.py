@@ -354,7 +354,9 @@ def decide(beliefs, intents, now, claim_memory=None):
                                     {"exp": exp_count, "veinmorph": vein_count, **early},
                                     applied=applied, vein_ok=vein_ok,
                                     vein_avail_ok=vein_ok and f >= cfg.get("veinmorph_min_floor", 0),
-                                    deep=f >= df, ex=ex, ex_range=ex_range)
+                                    deep=f >= df, ex=ex, ex_range=ex_range,
+                                    order=bp.deep_value(cfg.get("deep_resource_bombs"),
+                                                        exp=f >= cfg.get("exp_min_floor", 0)))
         if reason:
             want = pick
             why.append(f"deep run: {reason}")
@@ -399,7 +401,9 @@ def decide(beliefs, intents, now, claim_memory=None):
     if preset_min:
         want, reason = bp.exp_floor_block(want, floor, preset_min, vein=bool(vein),
                                           early_ok=bool(cfg.get("resource_bombs", True)),
-                                          unknown_blocks=True)
+                                          unknown_blocks=True,
+                                          resource=bp.resource_fallback(
+                                              cfg.get("deep_resource_bombs", "")))
         if reason:
             why.append(reason)
     d.autofire = want
@@ -504,7 +508,10 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
 # `floor Auto off` is a hold, `floor Auto on` hands the floor to Auto, the
 # contract strings are the delve claim's hold/jump, and paused is a pause.
 STAR_HELD = ("floor Auto off", "contract floor hold", "Deep Delve jump requested",
-             "paused after current")
+             "paused after current",
+             # The follower's two parked shortcuts (floors._off_park guards
+             # them now): the reverse shadow must see a hold, not silence.
+             "following star floors", "still the deepest star floor")
 STAR_AUTO = ("floor Auto on",)
 
 

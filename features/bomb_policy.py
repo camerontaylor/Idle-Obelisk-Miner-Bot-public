@@ -199,6 +199,26 @@ def contract_hold(want, *, hold, delve, farming, parked):
 # order of value" (waste the ones on the right), BOMB_EXCESS is the avoid-waste
 # threshold, and no destructive bombs while any of the four is in excess.
 DEEP_VALUE = ("veinmorph", "transmuter", "plenty", "exp")
+# Owner 2026-12-12 ("we want to collect super stars and gold ... confirm that
+# Veinmorpher or BoP will be used"): settings DEEP_RESOURCE_BOMBS picks the
+# resource bombs of the deep order and their rank.
+DEEP_RESOURCE_CHOICES = {"transmuter+plenty": ("transmuter", "plenty"),
+                         "plenty+transmuter": ("plenty", "transmuter"),
+                         "plenty": ("plenty",)}
+
+
+def deep_value(choice=None, exp=True):
+    """The deep order for a DEEP_RESOURCE_BOMBS choice (unknown = the default);
+    `exp` False (below EXP_MIN_FLOOR) leaves the Exp Bomb out, so an Exp stock
+    in excess cannot outrank an available resource bomb there."""
+    res = DEEP_RESOURCE_CHOICES.get(str(choice or "").strip().lower(), DEEP_RESOURCE_CHOICES["transmuter+plenty"])
+    return ("veinmorph",) + res + (("exp",) if exp else ())
+
+
+def resource_fallback(choice=None):
+    """The resource pick that replaces a blocked Exp Bomb: "plenty" when
+    DEEP_RESOURCE_BOMBS allows only Plenty, else "early" (the larger stock)."""
+    return "plenty" if str(choice or "").strip().lower() == "plenty" else "early"
 
 
 def deep_category(count, on, ex, ex_range):
@@ -212,7 +232,7 @@ def deep_category(count, on, ex, ex_range):
     return "available" if buffered(count, on, ex_range) else "empty"
 
 
-def deep_pick(want, *, counts, applied, vein_ok, vein_avail_ok, deep, ex, ex_range):
+def deep_pick(want, *, counts, applied, vein_ok, vein_avail_ok, deep, ex, ex_range, order=DEEP_VALUE):
     """The auto-fire bomb of a deep run (auto_prestige off): the most
     valuable stock in excess; with none in excess, `want` from the
     destruct floor (`deep`: Mega / Infinity or the mine-holds resource
@@ -220,14 +240,14 @@ def deep_pick(want, *, counts, applied, vein_ok, vein_avail_ok, deep, ex, ex_ran
     where `vein_ok` (up to STAR_MAX_FLOOR), when merely available also
     `vein_avail_ok` (from VEINMORPH_MIN_FLOOR). Returns (bomb, reason);
     reason "" = `want` unchanged."""
-    cats = {n: deep_category(counts.get(n), applied == n, ex, ex_range) for n in DEEP_VALUE}
-    ok = {n: n != "veinmorph" or vein_ok for n in DEEP_VALUE}
-    rich = [n for n in DEEP_VALUE if ok[n] and cats[n] == "excess"]
+    cats = {n: deep_category(counts.get(n), applied == n, ex, ex_range) for n in order}
+    ok = {n: n != "veinmorph" or vein_ok for n in order}
+    rich = [n for n in order if ok[n] and cats[n] == "excess"]
     if rich:
         return rich[0], f"{rich[0]} {counts[rich[0]]} in excess (>= {ex}), most valuable"
     if deep:
         return want, ""
-    avail = [n for n in DEEP_VALUE if ok[n] and cats[n] == "available"
+    avail = [n for n in order if ok[n] and cats[n] == "available"
              and (n != "veinmorph" or vein_avail_ok)]
     if avail:
         return avail[0], f"{avail[0]} {counts[avail[0]]} available, most valuable (none in excess)"
@@ -276,19 +296,21 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     return "plenty", f"transmute hold: Plenty on auto-fire, the Transmuter held ({plenty} / {trans} charges)"
 
 
-def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=False):
+def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=False,
+                    resource="early"):
     """Owner 2026-12-12: no Exp Bomb below `min_floor` (EXP_MIN_FLOOR, 0 = no
     limit). Returns (want, reason): an "exp" pick below the floor becomes the
-    Veinmorpher when it qualifies, else the resource bomb ("early") when
-    resource bombs are on, else "off". An unknown floor blocks nothing unless
-    `unknown_blocks` (a preset minimum) says it does."""
+    Veinmorpher when it qualifies, else `resource` (DEEP_RESOURCE_BOMBS: the
+    larger stock, or Plenty) when resource bombs are on, else "off". An
+    unknown floor blocks nothing unless `unknown_blocks` (a preset minimum)
+    says it does."""
     if want != "exp" or not min_floor:
         return want, ""
     if floor is None and not unknown_blocks:
         return want, ""
     if floor is not None and int(floor) >= int(min_floor):
         return want, ""
-    pick = "veinmorph" if vein else "early" if early_ok else "off"
+    pick = "veinmorph" if vein else resource if early_ok else "off"
     where = "floor unknown" if floor is None else f"floor {int(floor)}"
     return pick, f"Exp Bomb held below floor {int(min_floor)} ({where}): {pick}"
 

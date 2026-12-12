@@ -238,6 +238,63 @@ class StarFollowTest(unittest.TestCase):
         self.assertEqual(claim(b).activity, "star_follow")
 
 
+class OffParkTest(unittest.TestCase):
+    """A star park/follow holds only while the read floor is the parked floor.
+
+    Live `floors._off_park()` (saturn 01995ed): an external move (a test
+    session left the miner on floor 2 while the flag still said 46) must not
+    keep the follower on the wrong floor."""
+
+    @staticmethod
+    def _parked(floor=2, exact=True, buff=False, star_floors=(46,)):
+        b = make(floor=floor, exact=exact, star_floors=star_floors)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        if buff:
+            b["star_buff"] = belief(True)
+        return b
+
+    def test_a_star_park_moves_back_when_another_floor_is_read(self):
+        b = self._parked(buff=True)
+        c = claim(b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 46))
+        # The read floor is the parked floor: the same claim holds it.
+        self.assertEqual(called("star_park", self._parked(floor=46, buff=True)).floor,
+                         activities.HOLD)
+
+    def test_a_star_follow_moves_back_when_another_floor_is_read(self):
+        self.assertEqual(claim(self._parked()).floor, 46)
+        self.assertEqual(called("star_follow", self._parked(floor=46)).floor,
+                         activities.HOLD)
+
+    def test_a_guessed_floor_does_not_disprove_the_park(self):
+        b = self._parked(floor=2, exact=False)
+        c = called("star_follow", b)
+        self.assertEqual((c.activity, c.floor), ("star_follow", activities.HOLD))
+
+    def test_off_park_without_a_known_star_floor_does_not_hold(self):
+        b = self._parked(buff=True, star_floors=())
+        # Phase 4b's B3 fix: no HOLD with no star floor known; move to the
+        # remembered park (which the off-park read says is elsewhere).
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 46))
+        self.assertIsNone(called("star_follow", self._parked(star_floors=())))
+
+    def test_the_rule_matches_the_live_off_park_guard(self):
+        from features import floors
+        saved = floors._parked_floor
+        try:
+            floors._parked_floor = 46
+            for here, exact in ((2, True), (46, True), (None, False)):
+                b = self._parked(floor=here if exact else 2, exact=exact)
+                with mock.patch("features.detect_floor.known_floor",
+                                return_value=here if exact else None):
+                    self.assertEqual(floors._off_park(),
+                                     not activities._on_park(b), (here, exact))
+        finally:
+            floors._parked_floor = saved
+
+
 class DelveAndHoldTest(unittest.TestCase):
     def test_deep_delve_claims_and_keeps_a_45_second_hold(self):
         b = make(floor=35, exact=True)
