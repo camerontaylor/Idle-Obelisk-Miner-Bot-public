@@ -1158,12 +1158,29 @@ def _prestige_hold(due, why, wf, hard=False):
     return (False, why) if hold else (due, why)
 
 
+SHADOW_HEARTBEAT_S = 1800.0
+_shadow_state = {"key": None, "journaled": 0.0}
+
+
+def reset_prestige_shadow_for_tests():
+    """Forget the shadow cadence (tests)."""
+    _shadow_state.update(key=None, journaled=0.0)
+
+
 def _prestige_shadow(check_due, check_why, step, wf, held=""):
     """Phase 5: the prestige table (features/policy/prestige.py) decides the
     same check in shadow, logs `[PRESTIGE] shadow: <result> (<why>); check:
     <result>` and journals stage `prestige`. It never changes the step's
     answer and never raises; phase 5b (after the coordinator compares both
-    over a prestige and a never run) makes the step return this answer."""
+    over a prestige and a never run) makes the step return this answer.
+
+    Cadence (review P3): auto_prestige runs every 60 s, so a record per check
+    would fill the shared decisions journal and rotate out arbiter records.
+    A record and a log line are written only when the answer changes (shadow
+    result, reason kind or live result), plus one heartbeat per 30 min. A new
+    disagreement changes the answer, so it is logged at once; while it
+    persists every check logs a line (the journal stays on the change and
+    heartbeat cadence)."""
     try:
         from features import arbiter
         from features.policy import prestige as prestige_policy
@@ -1173,16 +1190,27 @@ def _prestige_shadow(check_due, check_why, step, wf, held=""):
         beliefs = prestige_policy.gather(step, target_hold=held,
                                          exp_stock_value=_exp_stock())
         result, why = prestige_policy.decide(beliefs, record)
+        key = (result, prestige_policy.why_kind(why), bool(check_due))
+        changed = key != _shadow_state["key"]
+        heartbeat = beliefs.now - _shadow_state["journaled"] >= SHADOW_HEARTBEAT_S
+        disagree = (result == prestige_policy.DUE) != bool(check_due)
+        if not (changed or heartbeat or disagree):
+            return
         try:
             bot_log(f"[PRESTIGE] shadow: {result} ({why}); "
                     f"check: {'due' if check_due else 'not due'}", "TXT")
         except Exception:
             pass
-        try:
-            arbiter.write_journal(prestige_policy.shadow_record(
-                check_due, check_why, result, why, beliefs, record, beliefs.now))
-        except Exception:
-            pass
+        if changed or heartbeat:
+            try:
+                entry = prestige_policy.shadow_record(
+                    check_due, check_why, result, why, beliefs, record, beliefs.now)
+                entry["why_kind"] = key[1]
+                entry["heartbeat"] = bool(heartbeat and not changed)
+                arbiter.write_journal(entry)
+            except Exception:
+                pass
+            _shadow_state.update(key=key, journaled=beliefs.now)
     except Exception as exc:
         _log_step(f"[WF] prestige_check (shadow) failed: {type(exc).__name__}: {exc}", wf)
 

@@ -89,12 +89,19 @@ def xp_reason(now, reading=None, level=None, level_ts=0.0, threshold=None):
     return f"XP bar {frac:.0%} to level {int(lvl) + 1}"
 
 
-def buff_reasons(now, screen=None):
+NO_CAPTURE = "unknown (no capture in shadow)"
+
+
+def buff_reasons(now, screen=None, capture=True):
     """(reasons, source): the valuable buffs showing now. `screen` returns a
     fresh colour frame or None (tests inject it); by default one capture in
-    the workflow slot, taken only when no fresh star stream frame exists."""
+    the workflow slot, taken only when no fresh star stream frame exists.
+    `capture=False` (the phase 5 shadow) never reads the screen: without a
+    fresh star stream frame the buffs are unknown, not captured."""
     from features import floors
     if not floors.buff_frame_fresh(now):
+        if not capture and screen is None:
+            return [], NO_CAPTURE
         if screen is None:
             from core.screen_cache import get_screen
 
@@ -121,10 +128,10 @@ def buff_reasons(now, screen=None):
     return out, source
 
 
-def reasons_now(now, screen=None):
+def reasons_now(now, screen=None, capture=True):
     """(reasons, source): every hold reason that applies now, in the order the
     log names them. Read-only; `check` and `would_hold` share it."""
-    reasons, source = buff_reasons(now, screen)
+    reasons, source = buff_reasons(now, screen, capture=capture)
     xp = xp_reason(now, level=getattr(state, "current_level", None),
                    level_ts=getattr(state, "current_level_ts", 0.0))
     if xp:
@@ -147,16 +154,19 @@ def held_s_at(now):
     return held
 
 
-def would_hold(now=None, hard=False, screen=None):
+def would_hold(now=None, hard=False, screen=None, capture=True):
     """The answer `check` would give for this moment, without changing the
     hold clock or logging. Phase 5's prestige shadow reads this so the table
     can decide on the same hold rules as the live check while only the check
-    commits the clock."""
+    commits the clock. `capture=False` never reads the screen; without a
+    fresh star stream frame the answer is `NO_CAPTURE` (no hold)."""
     now = time.time() if now is None else now
     cap = cap_s()
     if hard or cap <= 0:
         return False, ("no hold at PRESTIGE_MAX_LEVEL" if hard else "")
-    reasons, source = reasons_now(now, screen)
+    reasons, source = reasons_now(now, screen, capture=capture)
+    if source == NO_CAPTURE:
+        return False, NO_CAPTURE
     if not reasons:
         return False, f"nothing to wait for ({source})"
     reason = ", ".join(reasons)

@@ -10,19 +10,22 @@ INCOMPLETE).
 import itertools
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import config.app_state as state
 import config.settings as s
 from config import strategies
-from features import prestige_gate, prestige_hold, run_tracker, workflows
+from features import floors, prestige_gate, prestige_hold, run_tracker, workflows
 from features.policy import prestige, strategy
 
 # A literal tuple on purpose (like safety case 12): a new prestiging preset
 # needs an explicit test change.
 PRESTIGING = ("prestige", "pets", "happybot")
 REAL_SHADOW = workflows._prestige_shadow
+REAL_WOULD_HOLD = prestige_hold.would_hold
+SHADOW_HEARTBEAT_S = workflows.SHADOW_HEARTBEAT_S
 
 _TMP = tempfile.TemporaryDirectory(prefix="policy-prestige-")
 
@@ -90,7 +93,8 @@ class _CheckPatches(unittest.TestCase):
                   mock.patch.object(workflows, "_prestige_shadow", lambda *a, **k: None),
                   mock.patch.object(workflows, "_prestige_hold",
                                     lambda due, why, wf, hard=False: (due, why)),
-                  mock.patch.object(prestige_hold, "would_hold", lambda now, hard=False: (False, ""))):
+                  mock.patch.object(prestige_hold, "would_hold",
+                                    lambda now, hard=False, capture=True: (False, ""))):
             p.start()
             self.addCleanup(p.stop)
         strategy._invalidate_store()
@@ -208,6 +212,8 @@ class GateNotDelegatedTest(unittest.TestCase):
 class ShadowStepTest(_CheckPatches):
     def setUp(self):
         super().setUp()
+        workflows.reset_prestige_shadow_for_tests()
+        self.addCleanup(workflows.reset_prestige_shadow_for_tests)
         self.logs, self.records = [], []
         for p in (mock.patch.object(workflows, "_prestige_shadow", REAL_SHADOW),
                   mock.patch.object(workflows, "bot_log", lambda msg, *a, **k: self.logs.append(msg)),
@@ -241,6 +247,96 @@ class ShadowStepTest(_CheckPatches):
                 {"type": "prestige_check", "rule": "xp"}, {}))
         self.assertTrue(workflows._last_click_template_missed)
         self.assertTrue(any("shadow) failed" in m for m in self.logs), self.logs)
+
+    def test_the_shadow_never_captures_for_the_hold(self):
+        """Review P3: no screen read from the shadow. Without a fresh star
+        stream frame the hold answer is unknown, and the live default still
+        captures (only the shadow passes capture=False)."""
+        record = strategy.Strategy(prestige=strategy.Prestige(
+            rule="level", at_level=160, latest_level=185, source="test"))
+        beliefs = prestige.Beliefs(best_level=160, run_s=600.0, stall_s=10.0,
+                                   exp_stock=10, now=1000.0)
+        with mock.patch.object(floors, "buff_frame_fresh", return_value=False), \
+                mock.patch.object(run_tracker, "latest_xp", return_value=None), \
+                mock.patch.object(prestige_hold, "would_hold", REAL_WOULD_HOLD), \
+                mock.patch("core.screen_cache.get_screen") as screen:
+            result, why = prestige.decide(beliefs, record)
+        screen.assert_not_called()
+        self.assertEqual(result, prestige.DUE)
+        self.assertIn(prestige_hold.NO_CAPTURE, why)
+        with mock.patch.object(floors, "buff_frame_fresh", return_value=False), \
+                mock.patch.object(run_tracker, "latest_xp", return_value=None), \
+                mock.patch.object(prestige_hold, "would_hold", REAL_WOULD_HOLD), \
+                mock.patch("core.screen_cache.get_screen",
+                           return_value=(None, 0, 0)) as live_screen:
+            hold, text = prestige_hold.would_hold(1000.0)
+        live_screen.assert_called_once()
+        self.assertFalse(hold)
+        self.assertIn("capture failed", text)
+
+
+class ShadowCadenceTest(_CheckPatches):
+    """Review P3: one record when the answer changes, not one per 60 s check,
+    plus a 30 min heartbeat; a disagreement is a change and logs at once."""
+
+    def setUp(self):
+        super().setUp()
+        workflows.reset_prestige_shadow_for_tests()
+        self.addCleanup(workflows.reset_prestige_shadow_for_tests)
+        self.logs, self.records, self.now = [], [], 1000.0
+        self.answer = (prestige.WAIT, "target level 160 (test): level 0")
+        real_gather = prestige.gather
+        for p in (mock.patch.object(workflows, "_prestige_shadow", REAL_SHADOW),
+                  mock.patch.object(workflows, "bot_log", lambda msg, *a, **k: self.logs.append(msg)),
+                  mock.patch.object(workflows, "_log_step",
+                                    lambda msg, wf=None: self.logs.append(msg)),
+                  mock.patch.object(run_tracker, "snapshot",
+                                    return_value={"best_level": 0, "run_s": None, "stall_s": 0.0}),
+                  mock.patch.object(run_tracker, "predict_due",
+                                    return_value=(False, "XP predictor: not due")),
+                  mock.patch.object(run_tracker, "prestige_due",
+                                    return_value=(False, "stall: not due")),
+                  mock.patch.object(prestige, "gather",
+                                    lambda *a, **k: replace(real_gather(*a, **k), now=self.now)),
+                  mock.patch.object(prestige, "decide", lambda *a, **k: self.answer),
+                  mock.patch("features.arbiter.write_journal",
+                             lambda rec: self.records.append(rec))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def step(self):
+        self.assertTrue(workflows._step_prestige_check(
+            {"type": "prestige_check", "rule": "xp", "min_run_s": 600}, {}))
+
+    def shadow_logs(self):
+        return [m for m in self.logs if m.startswith("[PRESTIGE] shadow:")]
+
+    def test_one_record_per_change_and_a_30_min_heartbeat(self):
+        self.step()
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (1, 1))
+        self.assertFalse(self.records[0]["heartbeat"])
+        self.now += 1
+        self.step()                                   # same answer: nothing
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (1, 1))
+        self.answer = (prestige.WAIT, "target level 160 (test): level 1")
+        self.step()                                   # changing numbers, same kind
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (1, 1))
+        self.answer = (prestige.DUE, "target level 160 (test): level 0")
+        self.step()                                   # a new disagreement: at once
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (2, 2))
+        self.assertEqual(self.records[-1]["agrees"], False)
+        self.now += 1
+        self.step()                                   # still disagreeing: log, no record
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (2, 3))
+        self.answer = (prestige.WAIT, "a target holds the prestige (Jungle)")
+        self.step()                                   # a new reason kind
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (3, 4))
+        self.assertEqual(self.records[-1]["why_kind"], "target")
+        self.now += SHADOW_HEARTBEAT_S
+        self.step()                                   # heartbeat, same answer
+        self.assertEqual((len(self.records), len(self.shadow_logs())), (4, 5))
+        self.assertTrue(self.records[-1]["heartbeat"])
+        self.assertEqual(self.records[-1]["why_kind"], "target")
 
 
 if __name__ == "__main__":

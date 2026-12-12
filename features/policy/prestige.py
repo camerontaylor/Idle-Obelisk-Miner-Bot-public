@@ -151,17 +151,46 @@ def gather(step=None, target_hold=None, exp_stock_value=_UNSET, now=None):
 
 def _hold(beliefs, due, why, hard=False):
     """Apply features/prestige_hold's read-only answer. A hold failure never
-    blocks a due prestige (the live check behaves the same)."""
+    blocks a due prestige (the live check behaves the same). The shadow never
+    captures: without a fresh star stream frame the hold answer is `unknown
+    (no capture in shadow)` and does not postpone the prestige."""
     if not due:
         return False, why
     try:
         from features import prestige_hold
-        hold, text = prestige_hold.would_hold(beliefs.now, hard=hard)
+        hold, text = prestige_hold.would_hold(beliefs.now, hard=hard, capture=False)
     except Exception as exc:
         return due, f"{why}; hold check failed ({type(exc).__name__}: {exc})"
     if text:
         why = f"{why}; {text}"
     return (not hold), why
+
+
+def why_kind(why):
+    """A stable category for a `decide` reason, so the shadow's journal and
+    log cadence can ignore changing numbers ("level 160" -> "level 161") and
+    only record a real change of reason. The order puts the operative row
+    first: a level reason with an appended hold is a hold answer."""
+    text = str(why or "")
+    if "table error" in text:
+        return "error"
+    if text.startswith("strategy prestige rule"):
+        return "never"
+    if "a target holds" in text:
+        return "target"
+    if "no capture in shadow" in text:
+        return "hold_unknown"
+    if "held:" in text:
+        return "hold"
+    if "buffer to" in text:
+        return "buffer"
+    if "stalled longer" in text:
+        return "stall"
+    if text.startswith("target level"):
+        return "level"
+    if "XP predictor" in text or "stall rule" in text:
+        return "xp"
+    return "other"
 
 
 def _level(beliefs, strategy):

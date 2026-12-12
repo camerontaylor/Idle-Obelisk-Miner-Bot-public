@@ -45,6 +45,17 @@ Local, unversioned changes (`config/user_workflows.json`,
   18 (never presets over the full grid); `test_autoplay`/`test_targets`
   structural assertions updated. Listed modules pass; no device, no bot
   started. Not deployed; the live shadow comparison is unverified.
+- Review follow-up (PR #16, two P3 findings): the shadow now journals and logs
+  only when its answer changes (shadow result, reason kind or live result),
+  plus one heartbeat record per 30 min, so auto_prestige's 60 s checks no
+  longer fill the shared decisions journal; a disagreement is logged at once
+  and on every check while it lasts (the journal stays on the change and
+  heartbeat cadence). The shadow also never captures a screen for the
+  hold rules: `prestige_hold.would_hold(capture=False)` and
+  `buff_reasons(capture=False)` use only a fresh star stream frame, else the
+  hold answer is `unknown (no capture in shadow)` and the prestige is not
+  postponed. Tests: `test_policy_prestige.ShadowCadenceTest` and
+  `ShadowStepTest.test_the_shadow_never_captures_for_the_hold`.
 
 ### Bomb facts: the `vein_spend` claim follows its switch
 
