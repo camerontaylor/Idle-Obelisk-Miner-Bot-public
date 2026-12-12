@@ -12,6 +12,40 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 5 (5a): prestige table in shadow, buying table live
+
+- Problem: the prestige check and the five `craft_and_buy` buy conditions were
+  scattered expressions; stage 5 moves them behind one strategy-driven table
+  each, with precedence kept.
+- Change: `features/policy/prestige.py` (`decide(beliefs, strategy)` in the
+  design's order: never, target hold, level rule with the Exp stock buffer and
+  the 30 min stall net, the `prestige_hold` holds, XP rule) plus
+  `gather`/`shadow_record`; `features/prestige_hold.py` gains read-only
+  `reasons_now()`, `held_s_at()`, `would_hold()` and `check()` shares them;
+  `_step_prestige_check` calls the table in **shadow only**
+  (`[PRESTIGE] shadow: <result> (<why>); check: <result>`, journal stage
+  `prestige`) and keeps returning the live check. `features/policy/buy.py`
+  replaces the five Upgrades-branch conditions with `upgrades_action`
+  (`none` while buying is off or a target collects, also yielded; `pickaxe`
+  on a World 2 target floor; `exp_gain` while Exp Gain pends or the passes are
+  spent; else `buy_all`), keeps today's expression as
+  `legacy_upgrades_action` (journal stage `buy`, `legacy_buy`), and
+  `econ.buy_all_spent` delegates to it. `craft_and_buy` now asks the four
+  `buy_action_*` condition kinds (registered in `features/workflows.py`,
+  `config/validation.py` and the dashboard editor), both pickaxe Buy taps stay
+  `tap_while_lit` at most 20. 5b is **not** built: the step, `prestige_allowed`
+  and the watcher path are unchanged; it waits for one prestige run's journal.
+- Checks: new `tests/test_policy_prestige.py` (level/XP parity with the live
+  check on the same patches, rows, gate not delegated, shadow log/journal,
+  failure never changes the step) and `tests/test_policy_buy.py` (every preset
+  x floor mode x target state x econ-economy grid against the legacy
+  expression, the four rows, lit-only pickaxe structure, condition kinds,
+  table-error fallback, cutover journal, cold start mid-pass and stale econ
+  file). `test_prestige_safety` cases 17 (watcher queues only the check) and
+  18 (never presets over the full grid); `test_autoplay`/`test_targets`
+  structural assertions updated. Listed modules pass; no device, no bot
+  started. Not deployed; the live shadow comparison is unverified.
+
 ### Bomb facts: the `vein_spend` claim follows its switch
 
 - Problem: trial prep 08:52 had `activities.vein_spend` off, yet the bomb table's decision named

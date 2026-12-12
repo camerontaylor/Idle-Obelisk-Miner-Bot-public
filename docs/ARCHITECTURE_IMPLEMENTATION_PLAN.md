@@ -129,7 +129,7 @@ workflow's `enabled_default: True` read it as on.
    `OBELISK_NO_DEVICE=1` is set, and `tools/run_tests.sh` exports it. A
    test that reaches a real ADB call fails instead of tapping.
 2. **One interlock in code: `prestige_allowed()`.** A single pure function
-   (phase 0: `features/prestige_gate.py`; from phase 5 it delegates to
+   (phase 0: `features/prestige_gate.py`; from phase 5b it delegates to
    `features/policy/prestige.py`) returns `(allowed: bool, why: str)`.
    - Phase 0 to 1: allowed only if the `auto_prestige` runtime entry exists
      **and** its `enabled` is `True`.
@@ -153,10 +153,11 @@ workflow's `enabled_default: True` read it as on.
    owner decided both on 2026-12-12 (phase 2, item 5).
 4. **Missing means never.** Every place that derives "this run prestiges"
    treats a missing, unreadable or unknown value as *never*. This holds for
-   the phase 1 adapter, the phase 2 migration and the phase 5 policy.
+   the phase 1 adapter, the phase 2 migration and the phase 5/5b policy.
 5. **Shadow before control.** No new code decides a prestige until it has
    run in shadow (logged, not acting) for at least one full run and the
-   coordinator has compared it with the old check (phase 5).
+   coordinator has compared it with the old check (phase 5 shadow, phase
+   5b control).
 6. **Operations (coordinator).** Deploy only when the live run's strategy
    is a never-prestige one, or when the owner explicitly accepts the
    risk for that deploy. After each restart check, read-only:
@@ -188,7 +189,12 @@ function mocked, then asserts the prestige taps were **not** sent.
 | 10 | 2 | migration of the live-config fixture | active preset `deep`, rule never, old keys left in place |
 | 11 | 2 | migration of an empty, a missing and a corrupt `user_settings.json` | a never-prestige preset, logged |
 | 12 | 2 | every preset in `config/strategies.py` | rule never unless the name is in `PRESTIGING_PRESETS` (a literal tuple in the test file, so a new preset prestiges only by an explicit test change) |
-| 13 | 5 | `prestige.decide` for every never preset, over a grid of level, run time and XP stall | `never`, never `due` |
+| 13 | 2 review | switching to a preset whose effective rule prestiges | asks first; nothing changes without confirm |
+| 14 | 2 review | a store file setting `prestige.rule` or an unknown rule | rule never, logged |
+| 15 | 2 review | `reset_all` that would arm prestige | asks first; nothing changes without confirm |
+| 16 | 2 review | a store removed after `ensure_store` | deep, never (not the legacy adapter) |
+| 17 | 5 | `prestige_level` watcher detect and fire | detect queues nothing; fire queues `auto_prestige` only, never `prestige` |
+| 18 | 5 | `prestige.decide` for every never preset, over a grid of level, run time, XP stall, Exp stock and target hold | `never`, never `due` |
 
 **Live-config fixture** `tests/data/strategy/live_2026-12-11.json`: only
 these values, copied by the coordinator from saturn into the phase 1
@@ -689,7 +695,17 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
    `econ.buy_all_spent` (design 7.7). The gem policy is written in
    `docs/DEVELOPMENT_NOTES.md` (what is automated, what never is; lootbug
    bank not blocked, owner e).
-5. Prestige safety case 13.
+5. Prestige safety cases 17 and 18.
+
+**Status (2026-12-13).** 5a built in `arch/p5-prestige-buy`: the prestige
+table runs in shadow (`[PRESTIGE] shadow: ...`, journal stage `prestige`),
+the buy table actuates the four `craft_and_buy` condition kinds with the
+legacy expression as a reverse shadow (journal stage `buy`, `legacy_buy`),
+and `econ.buy_all_spent` delegates. 5b is **INCOMPLETE**: the step still
+returns the live check's answer, `prestige_allowed()` still reads the
+strategy rule, and the coordinator has no journal comparison yet because
+the owner has not run a prestige strategy (never induce one). Case 17 is
+the `prestige_level` watcher path, case 18 the never-preset grid.
 
 **Tests.** `test_prestige_safety`, `test_prestige_hold`, `test_econ`,
 `test_smart_craft`, `test_lootbug`, `test_targets`, `test_workflow_engine`.
@@ -892,6 +908,7 @@ detailed status table is kept below in a collapsed block.
 | 4b | [`#8`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/8) `arch/p4b-floor-cutover`, then [`#14`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/14) `arch/p4b-floor-cutover-v2` | #8 05:22 `8497580`, rolled back 05:39 `dc63c2a`; #14 06:57 `e522162` | #14 2026-12-13 06:57; #8 rolled back | Floor cutover; cold-start star read fixed in #14; #10 landed here; resume hold and #15 warning. |
 | 4c | [`#6`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/6) `arch/p4c-chain-drones` | 2026-12-13 04:19 `8e8e904` | live | Chain/drone tables; Chain on crit floors 43-44/49-52 (f); suit actuation off. |
 | 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) design, [`#13`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/13) build | 2026-12-13 04:50 `de3c2d9` | live (shadow) | Protocol shadow; `SUIT_PROTOCOL_ACTUATE` off; #9 closed, doc in #13. |
+| 5 | `arch/p5-prestige-buy` (PR open) | | | 5a: prestige table shadow (`[PRESTIGE] shadow`, journal `prestige`), buy table actuates with the legacy reverse shadow (journal `buy`, `legacy_buy`), `econ.buy_all_spent` delegates; parity grid and cold start. **5b INCOMPLETE**: needs one prestige run's journal (owner-gated; never induce a prestige). |
 | platinize | [`#10`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/10) `arch/preset-platinize` | 2026-12-12 into 4b; landed via #8/#14 | live, off until selected | Lowest Stone floor, no Exp, never prestiges. |
 | inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials pending. |
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |

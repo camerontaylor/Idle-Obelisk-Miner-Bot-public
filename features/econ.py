@@ -228,27 +228,22 @@ def buy_all_passes():
 
 
 def buy_all_spent():
-    """Craft + Buy should buy only the pickaxe and Exp Gain: BUY_ALL_PASSES
-    World 2 Buy All passes already ran this run, or all but the last and the
-    climb (hold) floor is not reached yet. Owner 2026-12-10 ("I think we skip
-    the later ones"): both passes ran on floors 49-53, so the rows of the
-    later ores (54-60) never got bought; the last pass now waits for the hold
-    floor (floors.climb_floor(), STAR_CHASE_FROM_FLOOR), where every World 2
-    row up to it has its bars."""
-    from features import floors
-    from features.policy import strategy
-    try:
-        record = strategy.current()      # one record for the limit and the flag (CR F9)
-        limit = buy_all_limit(record)
-        unlimited = record.buy.buy_all_unlimited
-    except (TypeError, ValueError):
-        limit, unlimited = 0, False
-    if limit <= 0 or not in_world2() or unlimited:
-        return False    # floor mode pets (owner 2026-12-10): every World 2 row bought feeds the Dwarf quest
-    done = buy_all_passes()
-    if done >= limit:
-        return True
-    return done >= limit - 1 and deepest_floor() < _hold_floor()
+    """Craft + Buy should buy only the pickaxe and Exp Gain: the strategy's
+    buy.buy_all_passes World 2 Buy All passes already ran this run, or all but
+    the last and the climb (hold) floor is not reached yet. Owner 2026-12-10
+    ("I think we skip the later ones"): both passes ran on floors 49-53, so
+    the rows of the later ores (54-60) never got bought; the last pass now
+    waits for the hold floor (floors.climb_floor(), STAR_CHASE_FROM_FLOOR),
+    where every World 2 row up to it has its bars.
+
+    Phase 5: the rule lives in features/policy/buy.py (`buy_all_spent`), with
+    the floor mode as the strategy's `buy.buy_all_unlimited` (pets/Happy-Bot:
+    every World 2 row bought feeds the Dwarf quest). This stays for the public
+    `buy_all_spent` workflow condition; the table's reverse shadow keeps the
+    old expression."""
+    from features.policy import buy, strategy
+    record = strategy.current()      # one record for the limit and the flag (CR F9)
+    return buy.buy_all_spent(buy.gather(), record.buy)[0]
 
 
 def _hold_floor():

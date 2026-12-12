@@ -121,6 +121,51 @@ def buff_reasons(now, screen=None):
     return out, source
 
 
+def reasons_now(now, screen=None):
+    """(reasons, source): every hold reason that applies now, in the order the
+    log names them. Read-only; `check` and `would_hold` share it."""
+    reasons, source = buff_reasons(now, screen)
+    xp = xp_reason(now, level=getattr(state, "current_level", None),
+                   level_ts=getattr(state, "current_level_ts", 0.0))
+    if xp:
+        reasons.append(xp)
+    return reasons, source
+
+
+def held_s_at(now):
+    """The hold time this moment would count, without changing the clock. A
+    clock from an earlier run reads as 0 (what `check` resets to)."""
+    try:
+        from features import run_tracker
+        if _hold["run"] != run_tracker.run_start_ts():
+            return 0.0
+    except Exception:
+        pass
+    held = _hold["held_s"]
+    if _hold["holding"] and now - _hold["last_ts"] <= GAP_S:
+        held += now - _hold["last_ts"]
+    return held
+
+
+def would_hold(now=None, hard=False, screen=None):
+    """The answer `check` would give for this moment, without changing the
+    hold clock or logging. Phase 5's prestige shadow reads this so the table
+    can decide on the same hold rules as the live check while only the check
+    commits the clock."""
+    now = time.time() if now is None else now
+    cap = cap_s()
+    if hard or cap <= 0:
+        return False, ("no hold at PRESTIGE_MAX_LEVEL" if hard else "")
+    reasons, source = reasons_now(now, screen)
+    if not reasons:
+        return False, f"nothing to wait for ({source})"
+    reason = ", ".join(reasons)
+    held = held_s_at(now)
+    if held >= cap:
+        return False, f"hold cap {cap / 60:.0f} min used ({reason})"
+    return True, f"held: {reason} ({held / 60:.1f}/{cap / 60:.0f} min this run)"
+
+
 def check(now=None, hard=False, screen=None, log=_log):
     """Called with a due prestige. Returns (hold, text): hold True postpones
     it; text explains either way ("" when nothing applied)."""
@@ -133,15 +178,10 @@ def check(now=None, hard=False, screen=None, log=_log):
     cap = cap_s()
     if hard or cap <= 0:
         return release(now, log, "" if cap <= 0 else "max level", hard)
-    reasons, source = buff_reasons(now, screen)
-    xp = xp_reason(now, level=getattr(state, "current_level", None),
-                   level_ts=getattr(state, "current_level_ts", 0.0))
-    if xp:
-        reasons.append(xp)
+    reasons, source = reasons_now(now, screen)
     if not reasons:
         return release(now, log, f"nothing to wait for ({source})")
-    if _hold["holding"] and now - _hold["last_ts"] <= GAP_S:
-        _hold["held_s"] += now - _hold["last_ts"]
+    _hold["held_s"] = held_s_at(now)
     _hold["last_ts"] = now
     reason = ", ".join(reasons)
     if _hold["held_s"] >= cap:
