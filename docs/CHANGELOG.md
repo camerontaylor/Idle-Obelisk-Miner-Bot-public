@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
-### Drone suits: actuation off by default (SUIT_ACTUATE, commit `ee9de5b`)
+### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
 
 - Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
   #9): `drone_suits.equipped` only reads the first Suits grid row. Elixir sits
