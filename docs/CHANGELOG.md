@@ -28,6 +28,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Tests: `test_policy_activities.OffParkTest` (park and follow move back,
   guessed floor holds, no known star floor does not hold, parity with
   `floors._off_park()`), `test_arbiter_cutover.StarReverseShadowTest`.
+- Full suite after the merge, file-by-file (one process per test file):
+  68 files, `Ran 1591 tests`, `OK`; JS `74 pass`.
 
 ### Live settings: targeted mining on floor 61
 
