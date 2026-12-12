@@ -1404,7 +1404,8 @@ def _step_floor_confirm(step: dict, wf: dict) -> bool:
     from features import detect_floor, floors
     wait = float(step.get("min_stale_s") or 60.0)
     stale = detect_floor.stale_for()
-    if stale < wait:
+    forced = bool(getattr(state, "floor_recheck_now", False))   # resumed after a pause
+    if stale < wait and not forced:
         _log_step(f"[WF] floor_confirm: floor known ({getattr(state, 'current_floor', None)})", wf)
         return True
     try:
@@ -1429,7 +1430,9 @@ def _step_floor_confirm(step: dict, wf: dict) -> bool:
     floor = detect_floor.note_panel(opened)
     tap_(*floors.PANEL_CLOSE)
     sleep(0.5)
-    _log_step(f"[WF] floor_confirm: panel shows floor {floor} (was unknown/stale {stale:.0f}s)", wf)
+    state.floor_recheck_now = False
+    _log_step(f"[WF] floor_confirm: panel shows floor {floor} (was unknown/stale {stale:.0f}s"
+              + (", re-read after a pause)" if forced else ")"), wf)
     return True
 
 

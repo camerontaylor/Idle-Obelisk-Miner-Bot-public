@@ -672,6 +672,23 @@ class FloorConfirmStepTests(Base):
             workflows._step_floor_confirm({"min_stale_s": 60}, {})
         self.assertEqual(state.current_floor, 9)     # pause off: the read goes ahead
 
+    def test_resume_after_a_pause_reads_the_panel_at_once(self):
+        """Live 2026-12-13 06:05: moved 60 -> 2 by hand while paused; on resume
+        the bot still believed 60 (source move) and floor_confirm said known."""
+        from features import floors
+        with patch("features.metrics.record"):
+            df.note(60, "move")
+        self.assertEqual(df.known_floor(), 60)
+        df.recheck_after_pause()
+        self.assertIsNone(df.known_floor())                 # nothing acts on the old belief
+        self.assertTrue(workflows._step_floor_confirm({"min_stale_s": 60}, {}))
+        self.assertEqual((state.current_floor, state.current_floor_stale), (9, False))
+        self.assertEqual(self.taps, [floors.PANEL_CLOSE])
+        self.assertFalse(state.floor_recheck_now)
+        self.taps.clear()
+        workflows._step_floor_confirm({"min_stale_s": 60}, {})
+        self.assertEqual(self.taps, [])                     # once only
+
     def test_recently_stale_floor_waits(self):
         state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 10
         workflows._step_floor_confirm({"min_stale_s": 60}, {})

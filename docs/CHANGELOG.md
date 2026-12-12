@@ -12,6 +12,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Floor: a resume after a pause re-reads the floor
+
+- Problem (live 2026-12-13 06:05, inverted-hold trial): the miner was moved 60 -> 2 by hand while paused. On resume the bot still believed 60 (source "move"): the long hold fired the Transmuter on floor 2, star follow saw "on a star floor", and floor_confirm said "floor known (60)". It recovered 54 s later through a look read and the panel check.
+- Change: resuming (dashboard/command) calls `detect_floor.recheck_after_pause()`. That marks the floor stale, so nothing acts on the old belief (`known_floor()` is None), and sets `state.floor_recheck_now`, so the next `floor_confirm` reads the panel at once instead of after 60 s stale.
+- Verified: `tests/test_detect_floor.py` (new test_resume_after_a_pause_reads_the_panel_at_once), test_workflow_engine, test_settings_patch_api OK.
+
 ### Phase 4c merged to live `8e8e904`; the 4c entry states the crit-floor Chain row
 
 - Problem: the phase 4c entry here, and PR #6's body, said the seeded rows

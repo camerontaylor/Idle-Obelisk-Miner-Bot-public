@@ -318,6 +318,15 @@ def _mark_stale():
     state.current_floor_stale = True
 
 
+def recheck_after_pause():
+    """A pause can hide a floor change made by hand (live 2026-12-13 06:05:
+    a move 60 -> 2 while paused; on resume the bot still believed 60 and the
+    long hold fired the Transmuter on floor 2). Mark the floor stale and ask
+    the next floor_confirm to read the panel at once."""
+    _mark_stale()
+    state.floor_recheck_now = True
+
+
 def stale_for():
     """Seconds the floor has been unknown or stale (0 while it is exact)."""
     if getattr(state, "current_floor", None) is not None and not getattr(state, "current_floor_stale", False):

@@ -157,6 +157,8 @@ def run():
                 # Owner pause -> running: the protocol forgets the pair it wore and
                 # restarts its hold (a manual suit change during the pause is re-read).
                 drone_suits.resume_protocol()
+                from features import detect_floor
+                detect_floor.recheck_after_pause()   # the floor may have changed by hand
                 workflows_feature.wake()
         elif c == "reload_cfg":
             workflows_feature.reload_workflows()
