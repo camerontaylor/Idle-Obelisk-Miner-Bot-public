@@ -127,6 +127,16 @@ class StarParkOutranksTargetTest(unittest.TestCase):
         # The floor claim is star park; the target is still armed (prestige hold).
         self.assertEqual(b["target_armed"].value, "Jungle")
 
+    def test_a_buff_without_a_known_star_floor_moves_to_the_remembered_park(self):
+        # Review follow-up 1 (Muse B3): a HOLD here left Auto off on whatever
+        # floor the miner was on, with no target and no stale-flag release.
+        b = make(floor=12, star_floors=())
+        b["star_buff"] = belief(True)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(20)
+        c = claim(b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 20))
+
     def test_the_target_keeps_its_claim_without_the_buff(self):
         b = make(floor=18, star_floors=(20, 24, 30))
         b["target_hold"] = belief("Jungle")
@@ -262,10 +272,20 @@ class OffParkTest(unittest.TestCase):
         c = called("star_follow", b)
         self.assertEqual((c.activity, c.floor), ("star_follow", activities.HOLD))
 
-    def test_off_park_without_a_known_star_floor_does_not_hold(self):
+    def test_without_a_known_star_floor_only_the_exact_park_holds(self):
+        # Off the remembered park: the buff returns to it (B3), while the
+        # follower releases to Auto (there is no target to keep Auto off for).
         b = self._parked(buff=True, star_floors=())
-        self.assertIsNone(called("star_park", b))
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 46))
         self.assertIsNone(called("star_follow", self._parked(star_floors=())))
+        # On the exact read floor both hold it, with the same claim vocabulary.
+        self.assertEqual(called("star_park", self._parked(floor=46, buff=True,
+                                                          star_floors=())).floor,
+                         activities.HOLD)
+        self.assertEqual(called("star_follow", self._parked(floor=46,
+                                                            star_floors=())).floor,
+                         activities.HOLD)
 
     def test_the_rule_matches_the_live_off_park_guard(self):
         from features import floors
@@ -474,6 +494,91 @@ class OrderAndPurityTest(unittest.TestCase):
             activities.remember({"activity": "delve", "floor": 35,
                                  "expires": NOW + 60, "why": "hold"}, NOW + 50)
             self.assertEqual(state.policy_claims["delve"]["floor"], 35)
+
+
+class PlatinizePresetTest(unittest.TestCase):
+    """Owner 2026-12-12: the platinize preset collects Stone resources after
+    contracts: permanent lowest-Stone star tracking, Veinmorpher before the
+    resource bombs, no Exp and no prestige."""
+
+    def test_the_preset_activity_data(self):
+        flat = strategies.preset("platinize")
+        self.assertEqual(flat["prestige.rule"], "never")
+        self.assertEqual(flat["floor_mode"], "platinize")
+        self.assertTrue(flat["activities.star_follow"])
+        self.assertTrue(flat["activities.star_park"])
+        self.assertTrue(flat["activities.vein_spend"])
+        self.assertTrue(flat["activities.target_farm"])
+        self.assertFalse(flat["activities.hold"])
+        self.assertFalse(flat["activities.delve"])
+        self.assertFalse(flat["activities.rainbow"])
+
+    def test_the_bomb_order_is_veinmorpher_then_resources_without_exp(self):
+        order = strategies.bomb_entries(strategies.preset("platinize")["bombs.order"])
+        self.assertEqual(order[0], ("veinmorph", None))
+        self.assertTrue(all(bomb == "resource" for bomb, _ in order[1:]))
+        self.assertNotIn("exp", [bomb for bomb, _ in order])
+        self.assertFalse(strategies.preset("platinize")["buy.exp_gain_rush"])
+
+    def test_the_record_never_prestiges_and_keeps_the_hold_mode_free(self):
+        from features.policy import strategy
+        record = strategy._record({"active": "platinize", "overrides": {}})
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.floor_mode, "platinize")
+        self.assertIn("star_follow", record.activities)
+        self.assertNotIn("delve", record.activities)
+        self.assertEqual(record.bombs.order[0], ("veinmorph", None))
+        # TRANSMUTE_HOLD and the floor bands stay live inputs: the preset
+        # stores no hold mode.
+        self.assertNotIn("transmute_hold", strategies.preset("platinize"))
+
+    def test_nothing_migrates_into_platinize(self):
+        from features.policy import strategy
+        self.assertNotEqual(strategy._build({}).name, "platinize")
+
+
+class StonePickerTest(unittest.TestCase):
+    def test_platinize_takes_the_lowest_stone_floor(self):
+        from types import SimpleNamespace
+        from features import floors
+        with mock.patch.object(floors.policy, "current",
+                               return_value=SimpleNamespace(floor_mode="platinize")):
+            prefer, note = floors.star_prefer()
+            vein = floors.vein_prefer()
+        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
+        self.assertIn("lowest Stone", note)
+        # The Veinmorpher's picker is the same preference.
+        self.assertEqual(floors.pick_sign([2, 5, 7], vein), 2)
+
+    def test_setting_stone_lowest_is_a_sibling_of_stone(self):
+        from types import SimpleNamespace
+        from features import floors
+        with mock.patch.object(floors.policy, "current",
+                               return_value=SimpleNamespace(floor_mode="stars")), \
+                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_lowest", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, _ = floors.star_prefer()
+        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
+        with mock.patch.object(floors.policy, "current",
+                               return_value=SimpleNamespace(floor_mode="stars")), \
+                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, _ = floors.star_prefer()
+        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 7)
+
+
+class PlatinizeStarParkTest(unittest.TestCase):
+    def test_the_mode_preference_survives_into_the_star_park_claim(self):
+        from features import floors
+        with mock.patch.object(floors.policy, "current",
+                               return_value=mock.Mock(floor_mode="platinize")):
+            zone = floors.star_prefer()[0]
+        b = make(floor=7, star_floors=(2, 5, 7),
+                 cfg={"star_zone": zone, "star_max_floor": 66},
+                 strategy=deep(floor_mode="platinize"))
+        b["star_buff"] = belief(True)
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 2))
 
 
 class PresetActivityDataTest(unittest.TestCase):

@@ -41,6 +41,11 @@ Owner decisions encoded here:
   hold is *not* the claim: it depends on "armed and unfinished" (recorded in
   the journal as `target_prestige_hold`), so a yielded target still blocks a
   prestige.
+- 2026-12-12 (review #8): with no star floor in the last panel list but a
+  remembered park, `star_park` holds on the exact park and returns to it
+  otherwise; `star_follow` holds on the exact park and releases to Auto
+  otherwise. A running buff is worth returning for, while a follower with no
+  known target must not keep Auto off for a stale park.
 - 2026-12-12 (owner, C1): contract holds are short (45 s), so an active
   `delve` hold runs out before a waiting higher claim; it is not cut. While a
   `target_farm`, `star_park` or `vein_spend` claim waits, `delve` does not
@@ -293,9 +298,17 @@ def star_park(beliefs, p):
         return None
     target = _pick_star(p, min_floor)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
-            return Claim("star_park", HOLD, None,
-                         f"star buff: parked on floor {_parked_floor(beliefs)}")
+        parked = _parked_floor(beliefs)
+        if _star_active(beliefs) and parked:
+            if _on_park(beliefs):
+                return Claim("star_park", HOLD, None,
+                             f"star buff: still on the parked floor {parked}")
+            # Review follow-up 1 (Muse B3): a HOLD here kept floor Auto off on
+            # whatever floor the miner happened to be on, with no target to
+            # reach and no stale-flag release left. Move to the remembered
+            # park instead; `move_to` reports "on floor" when already there.
+            return Claim("star_park", parked, None,
+                         f"star buff: no star floor known, returning to the parked floor {parked}")
         return None
     if _star_active(beliefs) and _parked_floor(beliefs) == target and _on_park(beliefs):
         return Claim("star_park", HOLD, None, f"star buff: on star floor {target}")

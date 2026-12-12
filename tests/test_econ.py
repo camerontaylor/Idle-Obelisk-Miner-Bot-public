@@ -522,14 +522,17 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertLess(kinds.index("sell_surplus"), kinds.index("click_template", kinds.index("sell_surplus")))
         self.assertIn("exp_gain", kinds)
 
-    def test_contracts_floor_jump_needs_the_setting(self):
-        steps = cw._DEFAULT_WORKFLOWS["contracts_buy"]["steps"]
-        jump = [st for st in steps if st.get("type") == "if"
-                and any("contract_floor_btn" in (x.get("template") or "") for br in st["branches"] for x in br["steps"])]
-        self.assertEqual(len(jump), 1)
-        cond = jump[0]["branches"][0]["condition"]
-        self.assertEqual(cond["kind"], "all")
-        self.assertIn({"kind": "contract_follow_on"}, cond["conditions"])
+    def test_the_floor_actuator_alone_moves_the_miner(self):
+        # Phase 4b (owner decision d): contracts_buy buys and completes, it
+        # must not pull the miner off the claimed floor. contracts_delve keeps
+        # its jump; the floor manager only queues it through the claim.
+        buy = cw._DEFAULT_WORKFLOWS["contracts_buy"]["steps"]
+        self.assertFalse([st for st in self.walk(buy)
+                          if "contract_floor_btn" in (st.get("template") or "")])
+        delve = cw._DEFAULT_WORKFLOWS["contracts_delve"]["steps"]
+        self.assertTrue([st for st in self.walk(delve)
+                         if "contract_floor_btn" in (st.get("template") or "")])
+        steps = buy
         plan = [st for st in steps if st.get("type") == "if"
                 and st["branches"][0]["condition"] == {"kind": "contract_plan_deep"}]
         rows = [st for st in self.walk(plan[0]["else_steps"]) if st.get("type") == "buy_rows"][0]["templates"]

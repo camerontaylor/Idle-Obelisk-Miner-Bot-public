@@ -50,17 +50,23 @@ class WatchDisplayTests(unittest.TestCase):
         self.assertNotIn("last_hit_ts", rt)
 
     def test_check_steps_report_hits(self):
-        floors = types.SimpleNamespace(manage_star_floor=Mock(return_value="moved to floor 19"),
-                                       manage_autofire=Mock(return_value="switched to exp"),
-                                       MIN_SIGN_FLOOR=1, EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
+        from features import arbiter, beliefs
+        from features.actuators import floor as floor_actuator
+        floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
+                                       EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
                                        parse_range=Mock(return_value=None),
                                        star_prefer=Mock(return_value=(None, "")),
                                        happybot_mode=Mock(return_value=False))
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
-        with patch.object(features, "floors", floors, create=True):
+        claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
+        with patch.object(features, "floors", floors, create=True), \
+                patch.object(beliefs, "snapshot", return_value={}), \
+                patch.object(arbiter, "intents_from", return_value=[]), \
+                patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
+                patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):
             rt = self.run_due("floor_manager", {"display": "watch", "steps": [{"type": "star_floor"}]})
-            self.assertEqual(rt["last_hit"], "star floor: moved to floor 19")
-            floors.manage_star_floor.return_value = "on a star floor"
+            self.assertEqual(rt["last_hit"], "floor claim: moved to floor 19")
+            floor_actuator.reconcile.return_value = "on a star floor"
             rt = self.run_due("floor_manager", {"display": "watch",
                                                 "steps": [{"type": "star_floor"}, {"type": "exp_autofire"}]})
             self.assertEqual((rt["hits_today"], rt["last_hit"]), (2, "auto-fire switched to exp"))

@@ -385,7 +385,11 @@ class ExpMinFloorGuessTest(_Run, unittest.TestCase):
         sc = scenario(frame("autofire_on_exp_spark"), guess=guess, applied="exp", last_exp=2500,
                       counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
         with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
-            return self.check(sc, "on")
+            # The post-filter below every rule lives in the legacy path. The
+            # arbiter's deep order now drops Exp below the floor itself
+            # (DEEP_RESOURCE_BOMBS, saturn 5bd9c50), so "off" exercises the
+            # guessed-floor guard this test pins.
+            return self.check(sc, "off")
 
     def test_guessed_30_replaces_exp(self):
         taps, result, logs, _ = self.run_guess(30)

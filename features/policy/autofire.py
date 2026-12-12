@@ -299,7 +299,8 @@ def _buff_row(f, pick, reason):
                                  farming=(f.activity == "target_farm"), hunting=f.hunting,
                                  floor=f.floor if f.floor_exact else None,
                                  destruct_floor=f.destruct_floor, prestige=f.prestige,
-                                 vein_count=f.count("veinmorph"))
+                                 vein_count=f.count("veinmorph"),
+                                 min_floor=int(f.exp.get("min_floor") or 0))
     return (bomb, why) if why else (pick, reason)
 
 

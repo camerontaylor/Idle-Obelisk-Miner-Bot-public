@@ -419,11 +419,15 @@ class ShadowTest(unittest.TestCase):
         with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
             d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
         self.assertEqual(len(arbiter.compare_star(d, "moved to floor 22")), 1)    # off the contract floor
-        d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
-        self.assertEqual(arbiter.compare_star(d, "skip (drone-paused rainbow floor)"), [])
         d = run(make(floor=22, star=True, parked=22))
         self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])
-        self.assertEqual(len(arbiter.compare_star(d, "paused for a targeted upgrade")), 1)
+        self.assertEqual(arbiter.compare_star(d, "on floor 22"), [])
+        self.assertEqual(len(arbiter.compare_star(d, "floor Auto off")), 1)   # allowed: held anyway
+        self.assertEqual(len(arbiter.compare_star(d, "paused after current")), 1)
+        self.assertEqual(len(arbiter.compare_star(d, "contract floor hold, 30s left")), 1)
+        d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
+        self.assertEqual(arbiter.compare_star(d, "floor Auto off"), [])       # blocked: held is right
+        self.assertEqual(len(arbiter.compare_star(d, "floor Auto on")), 1)    # blocked but Auto on
 
     def test_shadow_logs_only_changes(self):
         from features import floors
@@ -526,3 +530,31 @@ class ContractBombTest(unittest.TestCase):
         self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, **kw), "early")
         self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, exp_first=True, **kw), "exp")
         self.assertEqual(bp.wanted(61, 0, "exp", early, deep_resource=True, exp_first=True, **kw), "early")
+
+
+class PresetExpMinimumTest(unittest.TestCase):
+    """CodeRabbit F1 (PR #10): the arbiter's buff row gets the preset's own
+    Exp floor, so platinize cannot pick Exp on a Stone floor or a guess."""
+
+    def strategy(self, min_floor):
+        return Belief({"prestige": {"rule": "never", "first": False}, "activities": [],
+                       "bombs": {"exp": {"min_floor": min_floor, "first": False}}, "chain": {}},
+                      "test", NOW)
+
+    def test_the_buff_stays_off_exp_below_the_preset_floor(self):
+        b = make(floor=2, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(60)
+        self.assertNotEqual(run(b).autofire, "exp")
+
+    def test_an_unknown_floor_also_stays_off_exp(self):
+        b = make(floor=None, exact=False, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(60)
+        self.assertNotEqual(run(b).autofire, "exp")
+
+    def test_a_zero_minimum_keeps_the_buff_exp(self):
+        b = make(floor=30, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(0)
+        self.assertEqual(run(b).autofire, "exp")

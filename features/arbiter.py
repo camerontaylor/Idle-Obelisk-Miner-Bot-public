@@ -164,12 +164,14 @@ def _strategy_modes(beliefs):
         chain = record.get("chain") or {}
         return {"prestige": rule, "prestige_on": rule in ("level", "xp"),
                 "rainbow": "rainbow" in activities, "delve": "delve" in activities,
-                "exp_first": bool(exp.get("first")), "chain_always": bool(chain.get("always_running"))}
+                "exp_first": bool(exp.get("first")), "exp_min_floor": int(exp.get("min_floor") or 0),
+                "chain_always": bool(chain.get("always_running"))}
     auto = bool(_v(beliefs, "wf.auto_prestige", False))
     return {"prestige": "level" if auto else "never", "prestige_on": auto,
             "rainbow": bool(_v(beliefs, "wf.grainbow_fire", False)),
             "delve": bool(_v(beliefs, "wf.contracts_delve", False)),
             "exp_first": auto,
+            "exp_min_floor": 0,
             "chain_always": bool((_v(beliefs, "cfg") or {}).get("chain_kept_running"))}
 
 
@@ -383,7 +385,7 @@ def decide(beliefs, intents, now, claim_memory=None):
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
                                         ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
                                         destruct_floor=df, prestige=st["prestige_on"],
-                                        vein_count=vein_count)
+                                        vein_count=vein_count, min_floor=st.get("exp_min_floor", 0))
         if reason:
             want = pick
             why.append(reason)
@@ -392,6 +394,18 @@ def decide(beliefs, intents, now, claim_memory=None):
                        + (" (target farms its floor)" if farming else " (Grainbow hunting)" if hunt is not False
                           else " (Exp Bomb already)" if want == "exp"
                           else " (Veinmorpher in excess)" if want == "veinmorph" else ""))
+    # A preset floor minimum (platinize) is the owner's rule, not the user's
+    # EXP_MIN_FLOOR: it replaces an Exp pick below the floor, and on an unknown
+    # floor too (the preset never wants Exp there).
+    preset_min = max(int(st.get("exp_min_floor", 0) or 0), int(cfg.get("exp_min_floor", 0) or 0))
+    if preset_min:
+        want, reason = bp.exp_floor_block(want, floor, preset_min, vein=bool(vein),
+                                          early_ok=bool(cfg.get("resource_bombs", True)),
+                                          unknown_blocks=True,
+                                          resource=bp.resource_fallback(
+                                              cfg.get("deep_resource_bombs", "")))
+        if reason:
+            why.append(reason)
     d.autofire = want
     # Phase 3a: the bomb table runs in shadow on the same beliefs. An error
     # is journaled, never raised, and never changes `autofire`.
@@ -428,8 +442,22 @@ _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
 
+_CLAIM_OWNER = {
+    "star_park": "star", "star_follow": "star", "hold": "floor_auto",
+    "vein_spend": "star", "target_farm": "target", "delve": "contract",
+    "rainbow": "grainbow",
+}
+
+
 def legacy_owner(blocked):
-    """floor_auto._blocked() text -> owner name."""
+    """floor_auto._blocked() text -> owner name.
+
+    Review follow-up 1 (Muse B2): phase 4b's guard names the activity
+    (`holding the floor for <activity>`); without this mapping every held tick
+    read `floor_auto` and the reverse shadow was blind to the claim."""
+    blocked = str(blocked or "")
+    if blocked.startswith("holding the floor for "):
+        return _CLAIM_OWNER.get(blocked[len("holding the floor for "):].strip(), "floor_auto")
     for prefix, owner in (("floor trip", "smart_craft"), ("automation paused", "paused"),
                           ("staying on a star", "star"), ("holding the contract", "contract"),
                           ("farming floor", "target")):
@@ -476,10 +504,15 @@ def compare(decision, trace, blocked, applied, observed_drone=None, now=None):
     return diffs, notes
 
 
-STAR_HELD = ("paused for a targeted upgrade", "skip (drone-paused rainbow floor)",
+# Review follow-up 1 (Muse M3): the actuator's vocabulary after 86e7e14.
+# `floor Auto off` is a hold, `floor Auto on` hands the floor to Auto, the
+# contract strings are the delve claim's hold/jump, and paused is a pause.
+STAR_HELD = ("floor Auto off", "contract floor hold", "Deep Delve jump requested",
+             "paused after current",
              # The follower's two parked shortcuts (floors._off_park guards
              # them now): the reverse shadow must see a hold, not silence.
              "following star floors", "still the deepest star floor")
+STAR_AUTO = ("floor Auto on",)
 
 
 def compare_star(decision, result):
@@ -487,8 +520,10 @@ def compare_star(decision, result):
     result = str(result)
     if result.startswith("moved to floor") and decision.star_move == "blocked":
         return [f"star move legacy='{result}' arbiter=blocked ({decision.floor_owner} owns the floor)"]
-    if result.startswith(STAR_HELD) and decision.star_move == "allowed":
+    if decision.star_move == "allowed" and result.startswith(STAR_HELD):
         return [f"star move legacy held ('{result}') arbiter=allowed"]
+    if decision.star_move == "blocked" and result.startswith(STAR_AUTO):
+        return [f"star move legacy='{result}' arbiter=blocked ({decision.floor_owner} owns the floor)"]
     return []
 
 

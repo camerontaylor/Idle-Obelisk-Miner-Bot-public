@@ -1651,6 +1651,55 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   priorities, the order, live-picker parity, purity, memory),
   `test_policy_facts` (22; including the latch), the journal and replay
   tests. Full suite 1517 tests OK; JS 74 pass.
+- Phase 4b: the floor cutover (2026-12-12, branch
+  `arch/p4b-floor-cutover`, stacked on 4a). `features/actuators/floor.py`
+  turns the winning claim into one action (`auto`, `hold`, `move`, `delve`);
+  the `star_floor` step calls `arbiter.decide()` and then the actuator.
+  Things learned while wiring it:
+  - `arbiter.Decision.claim` is the claim **dict** (`Claim.to_json()`), not a
+    `Claim` object. The actuator's `_read(claim, key)` accepts both; any new
+    claim reader must too. The replay tool recomputes claims in process, so
+    it sees `Claim` objects and works with the same helper.
+  - `targets.tick` and `targets.challenge_tick` must not call `move_to()`:
+    they set `state.target_floor` (the wanted floor, read by the claim) and a
+    provisional claim. `targets.note_farmed()` is the only writer of the
+    saved `_farm_floor` reached mark, so the "reach the floors again after a
+    prestige" rule cannot be bypassed by a failed move. `_farm_floor` is not
+    the wanted floor; do not set it before the move succeeds.
+  - The contract hold is the `delve` claim's expiry, not a template side
+    effect. `click_template` no longer writes `floor_hold_until`; the
+    actuator queues `contracts_delve` once per hold. `delve_active` allows
+    the queued run only while the claim says `delve` and the hold has
+    elapsed. The gate token is bound to the trigger entry (`claim_token`) and
+    exposed as `state.delve_claim_run` for that run only; never reintroduce a
+    time-based one-shot token, because a scheduler run or the run's own inner
+    check would consume it. When a live hold has no landing
+    (`delve_claim_landed`) and no claim-owned trigger, `_queue_delve` requeues.
+  - `contracts_buy` must not tap the contract floor button (owner decision
+    d). The jump stays in `contracts_delve`; removing the branch from
+    `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,
+    because a saved user workflow may still use it.
+  - The old flags stay as views: the actuator's `_sync_legacy()` sets
+    `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
+    `floor_hold_until` and clears `target_floor` while another activity owns
+    the floor. The auto-fire chain and `detect_level` still read them, so
+    dropping the writes would change bombs without touching the bomb code.
+  - `floor_auto._blocked()` calls `targets.restore_after_restart()` before
+    reading `floor_claim_hold`; that keeps the floor-17 restart protection
+    (2026-12-03 21:25) now that the guard no longer reads `target_floor`.
+  - The branch merges saturn `8779d1b`. A yielded challenge (star buff or
+    excess Veinmorpher) keeps its arm but has no floor claim; read the
+    prestige hold from `targets.holding_prestige()` (armed and unfinished),
+    not from `target_hold` or a claim. Only `targets.note_farmed()` saves the
+    reached `_farm_floor` and `_challenge_started`, so a challenge test that
+    expects the yellow dot must call it (the actuator does this live).
+  Tests: `tests/test_floor_actuator.py` (16), plus updated `test_targets`,
+  `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`,
+  `test_challenges` and `test_watch_display`; full suite 1567 tests OK, JS 74
+  pass. Missing data: no prestige
+  run, so the prestige claim, climb-floor hold and forced Transmuter are
+  INCOMPLETE; Deep Delve and the `contracts_buy` change are simulated only,
+  and the owner's live workflow file needs a post-deploy check.
   Missing data: no prestige run yet (the owner's upgrade tasks come first),
   so the `prestige` claim and the climb-floor hold in a real prestiging run
   are unverified. Never induce a prestige to test them.
@@ -2314,4 +2363,4 @@ grouped into tracks: tap on the first detection, retap a track still seen
 - Bomb rotation: one round every 30 s; Basic's and Infinity's "0" are checked (drain), other bombs still get one tap even when empty (no-op). Infinity Bomb added 2026-11-25 (slot 5, `infinity_bomb_tpl` 0.998 live); live 09:49 it fired 5 times from a full 5, and at 09:51 the slot read "0" so the drain steps skipped (shots 2.7 s apart all register). Whether the damage multiplier is visible anywhere, and whether it lasts until prestige, is unverified. Recharge upgrades change the ideal interval.
 - Bar types beyond World 1 floor 20 (VR-Demonite has an ore icon but no bar template yet) need templates as they unlock.
 - The default workflows in `config/config_workflows.py` still contain the original `auto_prestige` (level 127 plus an unconditional floor-Auto tap) and `close_pin_tpl`.
-- Star follower after an external move (2026-12-12 20:21, fixed live `01995ed`): a test driver moved the miner to floor 2 while the follower still remembered floor 46, and both parked shortcuts trusted the memory. Reads from `detect_floor.known_floor()` are exact (banners, panel events); a guessed or stale floor cannot disprove the park. Phase 4a's `activities._on_park()` mirrors the live `floors._off_park()` guard; `test_policy_activities.OffParkTest` pins the rule and its parity.
+- Star follower after an external move (2026-12-12 20:21, fixed live `01995ed`): a test driver moved the miner to floor 2 while the follower still remembered floor 46, and both parked shortcuts trusted the memory. Floor reads from `detect_floor.known_floor()` are exact (banners and panel events); a guessed or stale floor cannot disprove the park. PR #5's `activities._on_park()` and PR #8's actuator use the same rule; `test_policy_activities.OffParkTest`, `test_floor_actuator` and `test_arbiter_cutover.StarReverseShadowTest` pin it.

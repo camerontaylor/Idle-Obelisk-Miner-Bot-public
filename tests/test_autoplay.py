@@ -1155,6 +1155,100 @@ class QueueRunTest(unittest.TestCase):
             workflows._trigger_result("craft_and_buy", "busy")           # dashboard click: untouched
             self.assertEqual((queue, pending), ([], {}))
 
+    def test_claim_token_binds_to_the_run_and_does_not_leak(self):
+        # Review follow-up 2 (B1-cycle): a duplicate-dropped queue must hand
+        # the token to the existing entry; scheduler runs never inherit it.
+        from features import floors
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "floor_claim_activity", "delve", create=True), \
+                patch.object(workflows, "_manual_queue", []) as queue, \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(floors, "delve_on", return_value=True):
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="a"))
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "a")
+            self.assertEqual(queue, [])
+            self.assertTrue(workflows.claim_token_pending("contracts_delve", "a"))
+            # A second claim while the first is queued is dropped as duplicate
+            # but takes ownership of the same carrier.
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="b"))
+            self.assertEqual(list(pending), ["contracts_delve"])
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "b")
+            self.assertFalse(workflows.claim_token_pending("contracts_delve", "a"))
+            self.assertFalse(workflows._cond_delve_active({}, "delve", None)[0])  # scheduler
+            state.delve_claim_run = "b"
+            self.assertTrue(workflows._cond_delve_active({}, "delve", None)[0])
+            self.assertTrue(workflows._cond_delve_active({}, "delve", None)[0])   # inner re-check
+        state.delve_claim_run = None
+
+    def test_claim_token_for_a_running_workflow_queues_the_next_run(self):
+        from features import floors
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "floor_claim_activity", "delve", create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(floors, "delve_on", return_value=True):
+            workflows.queue_run("contracts_delve", claim_token="a")
+            pending["contracts_delve"]["state"] = "running"
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="b"))
+            self.assertEqual(pending["contracts_delve"]["again"]["claim_token"], "b")
+            self.assertTrue(workflows.claim_token_pending("contracts_delve", "b"))
+
+    def test_busy_retry_keeps_the_newer_claim_token(self):
+        # Review follow-up 2 (B1-cycle): coalescing a run that arrived while
+        # the busy run executed must not drop its claim token.
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
+                patch.object(workflows, "_note_trigger", lambda *a, **k: None):
+            workflows.queue_run("contracts_delve", claim_token="a")
+            pending["contracts_delve"]["state"] = "running"
+            workflows.queue_run("contracts_delve", claim_token="b")
+            workflows._trigger_result("contracts_delve", "busy")
+            self.assertEqual(pending["contracts_delve"]["state"], "queued")
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "b")
+            self.assertIsNone(pending["contracts_delve"]["again"])
+
+    def test_run_queue_sets_the_claim_token_for_that_run_only(self):
+        # Review follow-up 2 (B1-cycle): normal claim -> queue -> run cycle.
+        # The run sees the token, the token is cleared once it lands, and the
+        # scheduler does not inherit it afterwards.
+        from contextlib import nullcontext
+        seen = []
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "workflows", {"contracts_delve": {}}), \
+                patch.object(state, "workflows_lock", nullcontext(), create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "delve_claim_token", None, create=True), \
+                patch.object(state, "delve_claim_landed", 0.0, create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
+                patch.object(workflows, "_note_trigger", lambda *a, **k: None), \
+                patch.object(workflows, "_ensure_runtime_entry"), \
+                patch.object(workflows, "_record_hits", return_value={}), \
+                patch.object(workflows, "_save_hits"), \
+                patch.object(workflows, "_apply_defer"), \
+                patch.object(workflows, "_automation_paused", return_value=False):
+            workflows.queue_run("contracts_delve", claim_token="tok")
+            def _run(slug, wf, manual=True):
+                seen.append(getattr(state, "delve_claim_run", None))
+                return "ok"
+            with patch.object(workflows, "_run_workflow", side_effect=_run):
+                self.assertFalse(workflows._run_queue())
+            self.assertEqual(seen, ["tok"])
+            self.assertIsNone(state.delve_claim_token)
+            self.assertGreater(state.delve_claim_landed, 0.0)
+            self.assertEqual(pending, {})
+
 
 class FoundersColourTest(unittest.TestCase):
     ROI = (110, 201, 753, 1021)
@@ -1665,29 +1759,38 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(target, 22)
         floors.reset_after_prestige()
 
-    def test_star_prefer_zone_setting_overrides_the_step_and_a_vein_zone(self):
-        """Owner 2026-12-05: STAR_PREFER_ZONE names the zone outright (Cloud 31-36)."""
-        from features import floors, targets
+    def test_star_step_applies_the_activity_claim(self):
+        """Phase 4b: the claim (not the step mode or STAR_PREFER_ZONE) owns
+        the floor; the actuator applies it."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy.activities import Claim
+        claim = Claim("target_farm", 40, why="farming")
         seen = []
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "intents_from", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(actuator, "reconcile",
+                                  side_effect=lambda c, *a, **k: seen.append(c) or "moved to floor 40"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            workflows._step_star_floor({"type": "star_floor", "mode": "always",
+                                        "prefer_floors": "19-24"}, {})
+        self.assertEqual(seen, [claim])
 
-        def manage(*a, **kw):
-            seen.append(kw["prefer"])
-            return "on a star floor"
-        step = {"type": "star_floor", "mode": "always", "prefer_floors": "19-24"}
-        with mock.patch.object(floors, "manage_star_floor", manage), \
-                mock.patch.object(targets, "vein_prefer", return_value=(25, 30)), \
-                mock.patch.object(targets, "vein_short_zone", return_value="Space"), \
-                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
-                mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
-            for zone, want in (("cloud", (31, 36)), ("auto", (25, 30))):
-                with mock.patch.object(workflows.s, "STAR_PREFER_ZONE", zone, create=True):
-                    workflows._step_star_floor(step, {})
-                self.assertEqual(seen[-1], want, zone)
-            # Owner 2026-12-12: auto with no target short of veins -> the deepest (was 19-24).
-            with mock.patch.object(targets, "vein_prefer", return_value=None), \
-                    mock.patch.object(workflows.s, "STAR_PREFER_ZONE", "auto", create=True):
-                workflows._step_star_floor(step, {})
-            self.assertIsNone(seen[-1])
+    def test_star_step_leaves_the_floor_when_beliefs_are_unavailable(self):
+        # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
+        # unbound, and the step leaves the floor untouched.
+        from features import beliefs, workflows
+        from features.actuators import floor as actuator
+        logs = []
+        with mock.patch.object(beliefs, "snapshot", side_effect=RuntimeError("no beliefs")), \
+                mock.patch.object(actuator, "reconcile") as reconcile, \
+                mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: logs.append(m)), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor", "mode": "always"}, {}))
+        reconcile.assert_not_called()
+        self.assertTrue(any("beliefs unavailable" in m for m in logs))
 
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
@@ -1986,18 +2089,22 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertFalse(state.star_floor_active)
         self.assertEqual(self.taps, [])
 
-    def test_floor_priority_setting_maps_to_modes(self):
-        from features import floors, workflows
+    def test_floor_priority_is_no_longer_read_by_the_step(self):
+        """Phase 4b: FLOOR_PRIORITY reaches the claim through the strategy
+        (features/policy/strategy.py), not through the step's old mode."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy.activities import Claim
         seen = []
-        for value, mode in (("contracts", "buff_only"), ("stars", "always"), ("leveling", "off"),
-                            ("progression", "after_world1"), ("pets", "after_world1"),
-                            ("happybot", "after_world1"), ("bogus", "buff_only")):
-            with mock.patch.object(floors.s, "FLOOR_PRIORITY", value, create=True), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-            self.assertEqual(seen[-1], mode, value)
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "intents_from", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=Claim("star_park", 22))), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(actuator, "reconcile",
+                                  side_effect=lambda c, *a, **k: seen.append(c.activity) or "ok"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
+        self.assertEqual(seen, ["star_park"])
 
     def test_buff_only_parks_after_world1_only_with_the_buff(self):
         from features import floors
@@ -2096,15 +2203,21 @@ class WorldPanelTest(unittest.TestCase):
         self.assertTrue(floors.world_has_floors(w1))
         self.assertEqual(floors.sign_floors(w1), [3, 9])  # only floors reached this run are listed
 
-    def test_floor_auto_drops_a_stale_star_hold(self):
+    def test_floor_auto_follows_the_claim_not_the_old_star_flag(self):
+        """Phase 4b: a stale star flag no longer blocks or unblocks the guard;
+        the actuator's claim hold does."""
         from features import floor_auto
-        img = cv2.imread(str(DATA / "floors/mine_floor6_no_sign.png"))
         state.star_floor_active = True
+        state.floor_claim_hold = False
         try:
-            self.assertFalse(floor_auto._star_flag_stale(img))  # one miss may be a banner
-            self.assertTrue(floor_auto._star_flag_stale(img))
+            self.assertEqual(floor_auto._blocked(), "")
+            state.floor_claim_activity = "star_park"
+            state.floor_claim_hold = True
+            self.assertEqual(floor_auto._blocked(), "holding the floor for star_park")
         finally:
             state.star_floor_active = False
+            state.floor_claim_hold = False
+            state.floor_claim_activity = ""
 
 
 class LootbugMenuTest(unittest.TestCase):

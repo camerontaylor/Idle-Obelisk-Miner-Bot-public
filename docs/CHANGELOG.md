@@ -12,6 +12,132 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Platinize preset: lowest Stone floor, no contract jumps, no Exp
+
+- Owner 2026-12-12, branch `arch/preset-platinize` off PR #8 head `2de6c9a`: a
+  new `platinize` preset for platinized statue resources. It extends `deep`
+  and never prestiges: permanent star tracking on the lowest Stone floor
+  (1-8; owner: "more time on 2 and less on 5"), Star Park and star follow,
+  Stone veins after the Veinmorpher (which goes first), no station rainbow,
+  no contract jump (`hold`/`delve` off) and no Exp row. The preset is shown on
+  the Strategy card; nothing migrates into it.
+- `config/strategies.py`: `platinize` in `FLOOR_MODE_CHOICES`,
+  `FLOOR_MODE_ACTIVITIES` (`_STAR`) and `PRESET_NAMES`; preset data with
+  `floor_mode: platinize`, the activity flags, `buy.contracts_on` /
+  `buy.exp_gain_rush` false, `bombs.order` veinmorph then resource excess then
+  resource available, an empty park and `bombs.exp.min_floor: 60` (no Exp row;
+  the minimum also blocks the 3x-buff Exp pick without the user's
+  `EXP_MIN_FLOOR`). `features/floors.py` maps the mode to `always` and adds
+  `StarPrefer`, so platinize (and the sibling setting `stone_lowest`) picks
+  `inside[0]` instead of the deepest floor. `config/registry.py` gains the
+  `stone_lowest` choice and the retired `FLOOR_PRIORITY` choice/hint.
+- Exp path: the preset has no Exp row, so only the 3x Experience buff can pick
+  Exp. The preset's own `bombs.exp.min_floor` (60) blocks the buff below the
+  floor and on an unknown floor, independent of the user's `EXP_MIN_FLOOR`;
+  `floors.exp_floor_min()` uses the higher of the two in the live post-filter,
+  the policy buff row receives the same minimum, and the arbiter's final Exp
+  floor block replaces an Exp pick from any row (including an unknown floor).
+  Stone floors 1-8 are blocked. Other presets keep the buff-driven Exp (their
+  minimum is 0).
+- Tests: `test_policy_activities.PlatinizePresetTest` (activity data, bomb
+  order without Exp, floor minimum, record, no migration), `StonePickerTest`
+  (lowest Stone in the mode and the setting, plain `stone` unchanged),
+  `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
+- Full suite after the review fix: `Ran 1619 tests in 164.464s`, `OK`.
+- Not verified: no live game run; the preset is not switched on.
+
+### Contract hold precedence (owner C1)
+
+- Owner 2026-12-12: a 45 s contract hold is short, so a `target_farm` (or
+  `star_park` / `vein_spend`) claim does not cut it. The active `delve` claim
+  stays just below `prestige` until its expiry; only then does normal order
+  return. While a higher claim waits, `delve` starts no NEXT hold, so the
+  waiting claim takes the floor when the current one expires.
+- Phase 4b's `delve_active` uses the same three waiters as live
+  `floors.floor_waiter()` (armed target incl. climbing, star buff, Veinmorpher
+  excess) and leaves `floor_hold_until` untouched, so a running hold finishes.
+- Tests: `test_policy_activities.ContractHoldPrecedenceTest` (active hold
+  before an armed target, target after expiry and no new delve, next hold when
+  no waiter, star park and vein excess wait) and
+  `test_veinmorph.ContractHoldPrecedenceTest` (workflow gate); the parity test
+  compares the three waiters with `floors.floor_waiter()`.
+
+### Phase 4b review follow-up 2 (Muse)
+
+- **Muse B1-cycle, unowned delve gate token.** The one-shot
+  `state.delve_claim_queued` token had no run identity: any `delve_active`
+  gate check within 60 s consumed it, including a scheduler-started
+  `contracts_delve` or the claim run's own inner re-check, and a
+  duplicate-dropped queue could expire with the hold live and no retry.
+  `queue_run` now takes a `claim_token` bound to the trigger entry (a
+  duplicate hands it to the existing queued/next run), and `_run_queue` sets
+  `state.delve_claim_run` for that run only. `_cond_delve_active` checks the
+  run flag (not a time token), so inner checks pass and scheduler runs wait
+  for the hold. `_queue_delve` requeues when the hold is live but no jump
+  landed and no claim-owned run is pending; a busy retry carries the newer
+  token forward. Tests: duplicate-dropped queue, scheduler run in the window,
+  inner re-check, running-workflow next run, and the normal claim -> queue ->
+  run cycle in `test_autoplay.QueueRunTest`; the full cycle in
+  `test_floor_actuator`.
+- **Muse M5, refused Deep Delve queue.** `reconcile` queued the jump after
+  turning floor Auto off, so a refused queue left Auto off. It now queues
+  first and, on refusal/failure, returns without touching Auto or publishing
+  a hold; only an accepted queue publishes the claim and turns Auto off.
+  Test: `test_a_refused_delve_queue_leaves_auto_alone`.
+- **Muse B2-residual, owner maps.** `arbiter._CLAIM_OWNER` maps `hold` to
+  `floor_auto` (was `star`) and gains `vein_spend -> star`; it now agrees with
+  `tools/strategy_replay.CLAIM_LEGACY_OWNER`. Test:
+  `test_claim_owner_maps_agree_with_the_replay`.
+
+### Phase 4b review follow-up 1 (Muse and CodeRabbit)
+
+- **Muse B1, Deep Delve deadlock.** `_queue_delve` now queues the run first and
+  sets `floor_hold_until` only after `queue_run` accepts. The run it queued
+  gets one pass through the `delve_active` gate (`state.delve_claim_queued`,
+  a 60 s one-shot token; superseded by review follow-up 2's run-bound
+  `delve_claim_run`), because the run is asynchronous and the hold is already
+  in the future when the gate runs; later checks wait for the hold.
+  `_sync_legacy` no longer writes the hold before the queue. Test: the full
+  claim -> queue -> gate -> blocked cycle in `test_floor_actuator`.
+- **Muse B2, reverse shadow.** `arbiter.legacy_owner` maps
+  `holding the floor for <activity>` (star -> `star`, target -> `target`,
+  delve -> `contract`, rainbow -> `grainbow`, climb -> `floor_auto`). The
+  guard checks trip/pause before the claim hold. Tests: every activity's
+  owner and the trip/pause precedence in `test_floor_actuator`.
+- **Muse B3, stuck park.** A `star_park` with a buff but no known star floor
+  now moves to the remembered parked floor instead of holding Auto off on
+  whatever floor the miner is on; `move_to` reports "on floor" when already
+  there. Test: `test_policy_activities`.
+- **Muse B4, tap safety.** A MOVE is refused (held, Auto off) when the current
+  floor is not exact (guard 1) or while `smart_craft_trip` is set. Tests: the
+  guessed-floor and trip cases in `test_floor_actuator`.
+- **Muse M1.** `reconcile` returns on "paused after current" before publishing
+  a claim; a paused tick changes nothing. Test:
+  `test_paused_does_nothing` now asserts no publication.
+- **Muse M2.** `targets.publish_claim` does not overwrite a higher held claim
+  (star park, delve, rainbow); the floor manager recomputes on its next run.
+  Tests: `test_targets.PublishClaimGuardTest`.
+- **Muse M3.** `arbiter.compare_star` uses the actuator's vocabulary
+  (`floor Auto off/on`, `contract floor hold`, `Deep Delve jump requested`,
+  `paused after current`), so the star reverse shadow can report differences
+  again. Test: `test_arbiter.test_star_moves`.
+- **Muse M4.** Trip and pause outrank the claim hold in
+  `floor_auto._blocked`, before `restore_after_restart`; the reverse shadow
+  sees the real reason. Test: `test_trip_and_pause_outrank_the_claim_hold`.
+- **Muse m1.** The failed-MOVE retry is documented in `reconcile`: the
+  target's reached mark and the legacy views update only after success, so the
+  next tick retries. (m2 is subsumed by B1.)
+- **CodeRabbit F2** is the same deadlock as B1 (fixed above).
+- **CodeRabbit F4.** `_step_star_floor` calls `_note_hit` only for a result
+  starting "moved"; an "on floor" confirmation is not a watch hit.
+- **CodeRabbit F7.** A failed `beliefs.snapshot()` logs "floor claim skipped:
+  beliefs unavailable" and returns without touching the floor; `pre` cannot be
+  unbound. Test: `test_star_step_leaves_the_floor_when_beliefs_are_unavailable`.
+- **CodeRabbit F1, F3, F5, F6 (base code).** `floors.resume_drones_for_leaving`,
+  the `tap_while_lit` test and its `_wf_screen` color path, and
+  `core/tapper._before_tap` logging are saturn's (`1a492fc`, `d266701`);
+  no branch edit. Listed for the automator.
+
 ### Star park: hold only while the read floor is the parked floor (4a mirror)
 
 - Live 01995ed (owner, 2026-12-12 20:21): after a test session moved the
@@ -22,17 +148,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Phase 4a mirrors the rule in `activities._on_park()`: `star_park` and
   `star_follow` count as parked only while the exact read floor equals
   `parked_floor`. A mismatch claims the parked/target floor again (a move); a
-  guessed floor still holds. The reverse shadow now recognises the two
+  guessed floor still holds. Phase 4b's actuator applies that move (or holds
+  when the read floor matches). The reverse shadow now recognises the two
   follower hold strings (`following star floors`, `still the deepest star
   floor`), so a disagreement is journaled instead of silence.
 - Tests: `test_policy_activities.OffParkTest` (park and follow move back,
   guessed floor holds, no known star floor does not hold, parity with
-  `floors._off_park()`), `test_arbiter_cutover.StarReverseShadowTest`.
-- Full suite after the merge, file-by-file (one process per test file):
-  68 files, `Ran 1595 tests`, `OK`; JS `74 pass`. Merges live `4604169`
+  `floors._off_park()`), `test_floor_actuator` (off-park move and on-park
+  hold), `test_arbiter_cutover.StarReverseShadowTest`.
+- Full suite after both merges, file-by-file (one process per test file):
+  69 files, `Ran 1644 tests`, `OK`; JS `74 pass`. Merges live `4604169`
   (settings salvage: one invalid saved key drops only itself) and `6899b13`
   (every press is at least a 100 ms swipe); the live merges and
   `test_config_safety`/`test_tapper` pass.
+- Review follow-up 3 (Sonnet PASS note, non-blocking): with no star floor
+  known but a remembered park, `star_park` and `star_follow` now both hold on
+  the exact park; off it the buff returns and the follower releases to Auto.
+  `PROJECT_CONTEXT.md` states the intentional difference, and
+  `test_policy_activities.OffParkTest` pins both cases.
 
 ### Live settings: targeted mining on floor 61
 
@@ -95,21 +228,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Test: test_resource_panel TotalOnlyRowsTest (logged, loaded, rise 5000/min from two reads).
 - Live settings, same session (owner: "Try pulse 0.6 (total)"): TRANSMUTE_HOLD long -> pulse, TRANSMUTE_HOLD_TAP_EVERY_MS 1250 -> 600.
 - Unverified: why the panel stopped showing gains at 13:27, possibly an in-game display change.
-
-### Contract hold precedence (owner C1)
-
-- Owner 2026-12-12: a 45 s contract hold is short, so a `target_farm` (or
-  `star_park` / `vein_spend`) claim does not cut it. The active `delve` claim
-  stays just below `prestige` until its expiry; only then does normal order
-  return. While a higher claim waits, `delve` starts no NEXT hold, so the
-  waiting claim takes the floor when the current one expires.
-- The next-hold gate matches live `floors.floor_waiter()` exactly: an armed
-  target (including while climbing), the star buff, or Veinmorpher excess.
-  `floor_hold_until` is untouched, so a running hold finishes.
-- Tests: `test_policy_activities.ContractHoldPrecedenceTest`,
-  `test_the_three_waiters_match_the_live_floor_waiter` and
-  `test_veinmorph.ContractHoldPrecedenceTest`; full suite `Ran 1572 tests`,
-  `OK`.
 
 ### Target: Jungle Vein Spawn Rate 2x (owner, enabled)
 

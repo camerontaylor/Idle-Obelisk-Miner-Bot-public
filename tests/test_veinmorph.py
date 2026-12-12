@@ -228,32 +228,31 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(1050, "contracts"), "stars")
         self.assertEqual(self.mode(960, "contracts"), "stars")     # kept down to excess - range
         self.assertEqual(self.mode(949, "contracts"), "contracts")
-        from features import workflows
-        for count, delve in ((1740, False), (500, True)):
-            floors._vein_stars = False
-            floors._last_vein = count
-            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True), \
-                    mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
-                    mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
-                    mock.patch.object(floors, "delve_on", return_value=True), \
-                    mock.patch.object(workflows, "_floor_held", return_value=False):
-                self.assertEqual(workflows._cond_delve_active({}, "delve_active", {})[0], delve)
+        # Phase 4b: delve_active reads the applied claim, not active_priority;
+        # test_the_claim_follows_the_setting below covers the contract hold.
 
-    def test_star_step_and_deep_delve_follow_it(self):
-        from features import workflows
-        seen = []
-        for count, want in ((1740, "always"), (500, "buff_only")):
+    def test_the_claim_follows_the_setting(self):
+        """Phase 4b: the step applies the activity claim; FLOOR_PRIORITY
+        reaches it through the strategy, so "veinmorph" claims delve while
+        the Veinmorpher is not in excess."""
+        import time
+        import config.app_state as state
+        from features import arbiter, beliefs
+        for count, mode in ((1740, "stars"), (500, "contracts")):
             floors._last_vein = count
+            floors._vein_stars = False
+            floors._vein_excess(lambda m: None)
             with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
                     mock.patch.object(floors, "delve_on", return_value=True), \
-                    mock.patch.object(workflows, "_floor_held", return_value=False), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
-            self.assertEqual(seen[-1], want)
-            self.assertEqual(delve, want == "buff_only")
+                    mock.patch.object(floors, "_delve_live", True), \
+                    mock.patch.object(state, "workflows", {"contracts_delve": {"enabled": True}},
+                                      create=True):
+                now = time.time()
+                snap = beliefs.snapshot(now, remember=False)
+                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                                       claim_memory={}).claim
+                self.assertEqual(floors.active_priority(log=lambda m: None), mode)
+            self.assertEqual((claim or {}).get("activity") == "delve", mode == "contracts")
 
 
 class DelveStarsPriorityTest(unittest.TestCase):
@@ -366,20 +365,24 @@ class DelveStarsPriorityTest(unittest.TestCase):
             state.target_hold, state.target_floor = "", None
 
     def test_follows_delve_on(self):
-        from features import workflows
-        for live, prio, mode in ((True, "contracts", "buff_only"), (False, "stars", "always")):
-            seen = []
+        """Phase 4b: "delve_stars" claims delve while Deep Delve is live and
+        a star follow otherwise."""
+        import time
+        import config.app_state as state
+        from features import arbiter, beliefs
+        for live, prio in ((True, "contracts"), (False, "stars")):
             with mock.patch.object(s, "FLOOR_PRIORITY", "delve_stars", create=True), \
                     mock.patch.object(floors, "delve_on", return_value=live), \
-                    mock.patch.object(floors, "manage_star_floor",
-                                      side_effect=lambda *a, **k: seen.append(k["mode"]) or "ok"), \
-                    mock.patch.object(workflows, "_floor_held", return_value=False), \
-                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+                    mock.patch.object(floors, "_delve_live", live), \
+                    mock.patch.object(state, "workflows", {"contracts_delve": {"enabled": True}},
+                                      create=True):
                 self.assertEqual(floors.active_priority(log=lambda m: None), prio)
-                workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
-                delve = workflows._cond_delve_active({}, "delve_active", {})[0]
-            self.assertEqual(seen[-1], mode)
-            self.assertEqual(delve, live)
+                now = time.time()
+                snap = beliefs.snapshot(now, remember=False)
+                snap["floor"] = snap["floor"].__class__(30, "test", now, True)
+                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                                       claim_memory={}).claim
+            self.assertEqual((claim or {}).get("activity") == "delve", live)
 
 
 if __name__ == "__main__":
@@ -602,7 +605,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
     cut, but no NEXT contract jump while a target, a star park or a
     Veinmorpher spend waits for the floor."""
 
-    def active(self, **kw):
+    def active(self, until=0.0, **kw):
         from features import targets, workflows
         with mock.patch.object(floors, "active_priority", return_value="contracts"), \
                 mock.patch.object(floors, "delve_on", return_value=True), \
@@ -610,7 +613,10 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                 mock.patch.object(targets, "_armed", kw.get("armed", False)), \
                 mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
                 mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
-                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)), \
+                mock.patch.object(floors.state, "floor_claim_activity", "delve", create=True), \
+                mock.patch.object(floors.state, "floor_hold_until", until, create=True), \
+                mock.patch.object(floors.state, "delve_claim_run", None, create=True):
             return workflows._cond_delve_active({}, "delve_active", {})[0]
 
     def test_no_new_jump_while_something_waits(self):
@@ -625,7 +631,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         from features import targets
         until = time.time() + 30
         with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
-            self.assertFalse(self.active(armed=True))
+            self.assertFalse(self.active(until=until, armed=True))
             self.assertEqual(floors.state.floor_hold_until, until)
         with mock.patch.object(targets, "_armed", True), \
                 mock.patch.object(floors.state, "target_hold", "X", create=True):
@@ -675,8 +681,17 @@ class ExpMinFloorTest(unittest.TestCase):
         block = bp.exp_floor_block
         self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=False, early_ok=True, unknown_blocks=True)[0], "early")
         self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_a_preset_minimum_applies_without_the_user_setting(self):
+        from features import floors
+        record = mock.Mock()
+        record.bombs.exp.min_floor = 60
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=record):
+            self.assertEqual(floors.exp_floor_min(), 60)
 
     def test_star_floor_exp_respects_the_floor(self):
         from features import floors
@@ -695,10 +710,13 @@ class ExpBuffTest(unittest.TestCase):
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
 
     def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
-             prestige=True, active=True, vein=None):
+             prestige=True, active=True, vein=None, min_floor=0):
         return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
                                 farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
-                                prestige=prestige, vein_count=vein)
+                                prestige=prestige, vein_count=vein, min_floor=min_floor)
+
+    def test_a_preset_minimum_blocks_the_buff_on_an_unknown_floor(self):
+        self.assertEqual(self.fire(floor=None, min_floor=60)[0], "veinmorph")
 
     def test_overrides_any_choice_while_exp_has_charges(self):
         for want in ("veinmorph", "early", "plenty", "transmuter", "off", "destruct", "mega", None):
