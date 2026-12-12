@@ -35,13 +35,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   Exp. The preset's own `bombs.exp.min_floor` (60) blocks the buff below the
   floor and on an unknown floor, independent of the user's `EXP_MIN_FLOOR`;
   `floors.exp_floor_min()` uses the higher of the two in the live post-filter,
-  and the policy buff row receives the same minimum. Stone floors 1-8 are
-  blocked. Other presets keep the buff-driven Exp (their minimum is 0).
+  the policy buff row receives the same minimum, and the arbiter's final Exp
+  floor block replaces an Exp pick from any row (including an unknown floor).
+  Stone floors 1-8 are blocked. Other presets keep the buff-driven Exp (their
+  minimum is 0).
 - Tests: `test_policy_activities.PlatinizePresetTest` (activity data, bomb
   order without Exp, floor minimum, record, no migration), `StonePickerTest`
   (lowest Stone in the mode and the setting, plain `stone` unchanged),
   `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
-- Full suite after the review fix: `Ran 1616 tests in 154.329s`, `OK`.
+- Full suite after the review fix: `Ran 1619 tests in 164.464s`, `OK`.
 - Not verified: no live game run; the preset is not switched on.
 
 ### Contract hold precedence (owner C1)

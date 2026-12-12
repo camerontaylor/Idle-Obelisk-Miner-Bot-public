@@ -276,15 +276,21 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     return "plenty", f"transmute hold: Plenty on auto-fire, the Transmuter held ({plenty} / {trans} charges)"
 
 
-def exp_floor_block(want, floor, min_floor, *, vein, early_ok):
+def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=False):
     """Owner 2026-12-12: no Exp Bomb below `min_floor` (EXP_MIN_FLOOR, 0 = no
     limit). Returns (want, reason): an "exp" pick below the floor becomes the
     Veinmorpher when it qualifies, else the resource bomb ("early") when
-    resource bombs are on, else "off". An unknown floor blocks nothing."""
-    if want != "exp" or not min_floor or floor is None or int(floor) >= int(min_floor):
+    resource bombs are on, else "off". An unknown floor blocks nothing unless
+    `unknown_blocks` (a preset minimum) says it does."""
+    if want != "exp" or not min_floor:
+        return want, ""
+    if floor is None and not unknown_blocks:
+        return want, ""
+    if floor is not None and int(floor) >= int(min_floor):
         return want, ""
     pick = "veinmorph" if vein else "early" if early_ok else "off"
-    return pick, f"Exp Bomb held below floor {int(min_floor)} (floor {int(floor)}): {pick}"
+    where = "floor unknown" if floor is None else f"floor {int(floor)}"
+    return pick, f"Exp Bomb held below floor {int(min_floor)} ({where}): {pick}"
 
 
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):

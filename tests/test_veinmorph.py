@@ -651,6 +651,7 @@ class ExpMinFloorTest(unittest.TestCase):
         block = bp.exp_floor_block
         self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=False, early_ok=True, unknown_blocks=True)[0], "early")
         self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
 

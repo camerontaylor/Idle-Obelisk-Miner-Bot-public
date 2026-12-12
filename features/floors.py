@@ -1658,8 +1658,10 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             want = pick
     # Owner 2026-12-12: no Exp Bomb below EXP_MIN_FLOOR, after every rule that
     # can pick it; the prestige's forced bomb below stays exempt.
+    preset_min = int(getattr(policy.current().bombs.exp, "min_floor", 0) or 0)
     want, reason = bp.exp_floor_block(want, exact or guess, exp_floor_min(),
-                                      vein=bool(vein), early_ok=bool(resource_bombs))
+                                      vein=bool(vein), early_ok=bool(resource_bombs),
+                                      unknown_blocks=bool(preset_min))
     if reason:
         last_trace["exp_floor"] = reason
     if force:
