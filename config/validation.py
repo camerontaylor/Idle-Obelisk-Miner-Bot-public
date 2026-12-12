@@ -339,6 +339,7 @@ def _resource_min(value, path):
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
+    "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},
     "swipe": {"direction": choice("up", "down"), "speed": choice("slow", "mid", "fast"),
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
               "distance_px": optional(number(1, integer=True)), **REPEAT},
@@ -512,7 +513,7 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         fields(step, {**COMMON, **STEPS[kind]}, sp)
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
-            for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"),
+            for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),
                         "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
                         "call_workflow": ("target",), "trigger_workflow": ("target",),
                         "use_items": ("items",),

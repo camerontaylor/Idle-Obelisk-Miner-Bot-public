@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Upgrade Pickaxe Buy only while lit (craft_and_buy)
+
+- Owner ~11:20: "The manual click on buy pickaxe upgrade that happens as an
+  alternative to buy all only needs to click if the button is active (and
+  only until unavailable)."
+- New step `tap_while_lit` (x, y, count, count_interval_s): taps a Buy button
+  only while a fresh frame shows it lit (`targets.buy_lit`, bright red), at
+  most `count` taps, stopping at the first dark look; logs the number of taps.
+  Both pickaxe-only branches of craft_and_buy use it (was 20 blind taps at
+  (752,400)). Validation and workflow editor support added.
+- Tests: test_autoplay TapWhileLitTest (stops when dark, limit, real dark
+  pickaxe frame, both branches use it); test_workflow_engine,
+  test_config_safety, test_targets; node 59/59; definitions load.
+
 ### Drones back on before leaving the mine; item quantity check on real frames
 
 - Owner (via the coordinator): "We must turn on drones when any workflow needs
