@@ -605,6 +605,10 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 
 ---
 
+**Added after the plan was written (coordinator, 2026-12-12).** Live buying rules the phase 5 buy table must keep: upgrade buying is skipped while a target collects its resources, including while it has yielded its floor to a star buff or an excess Veinmorpher (`c6b654e`, `878cf90`); the pickaxe-only Buy in Craft + Buy taps only while the Buy button is lit, at most 20 taps (`d266701`, step type `tap_while_lit`). Live floor rules phase 4 mirrors: a star buff outranks target farming in every floor mode (`2d21469`); a yielded target stays armed and keeps holding the prestige (`878cf90`, `8779d1b`); a Veinmorpher in excess pre-empts Deep Delve in `delve_stars`, `veinmorph` and `contracts` (`305fa2a`, owner 2026-12-12); drones run before any tap that leaves the mine and while the Transmuter is on auto-fire (`1a492fc`, `da87107`). The Cherry toggle is always paused, a constant, never a setting (owner 2026-12-12).
+
+---
+
 ## 9. Phase 6: settings tiers (design stage 6)
 
 **Behaviour.** None.
