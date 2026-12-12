@@ -1729,6 +1729,14 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   takes `star=` for the star-floor case, and `tests/test_arbiter_cutover.py`
   keeps one copy of the ported live tests (the merge had duplicated them
   around the module trailer).
+- Phase 3c on the live branch (merge of `fork/saturn-autoplay` at `20da259`
+  into `f2c81ea`, 2026-12-13): `20da259` is the PR #4 merge, i.e. this branch's
+  own phase 3a content plus live `1364c36` (drone suit grid re-read up to 1.5 s
+  after a tap, failure frames in `temp/suits_fail`). The merge was clean
+  because the suit code is phase 4 code the cutover never touched, and no
+  bomb-path rule moved, so the table and the reverse shadow are unchanged.
+  PR #7's base is `saturn-autoplay` now; deploy still waits for the
+  automator's shadow window on #4.
 - Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commits `46f93fe`,
   `1206980` and the reverse-shadow commit, PR #7, 2026-12-12): the bomb table
   actuates. `floors.manage_autofire` keeps its screen reads and its

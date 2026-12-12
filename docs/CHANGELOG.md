@@ -41,6 +41,14 @@ deployed, not verified in game.
   `test_legacy_autofire.test_the_exp_floor_blocks_exp_below_it_like_the_live_chain`
   pins the new gate on hand-built observations.
 
+- Merged again after the coordinator put phase 3a on the live branch:
+  `fork/saturn-autoplay` at `20da259` (the PR #4 merge, which also carries
+  live `1364c36`, the drone suit grid re-read after a tap). Clean merge, no
+  conflicts: the suit change is phase 4 code this branch never touched, so
+  `features/drone_suits.py` is live's file. Nothing new reaches the bomb path,
+  so the reverse shadow needs no further mirror; PR #7 now targets
+  `saturn-autoplay`.
+
 ### Phase 3a: merged the phase 2 base `d0c4e5c` and mirrored the two new settings
 
 - Merge: `fork/saturn-autoplay` at `d0c4e5c` (the phase 2 merge) into
@@ -512,6 +520,12 @@ rule itself in `100e1ca`.
   as a reverse shadow until a prestige run is compared; `Decision.hand`;
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
+
+### Drone suits: re-read a mid-redraw grid; keep failure frames
+
+- Problem (live 2026-12-12 21:56-22:04 and 2026-12-13 00:38-00:40): pair swaps failed with "Suits grid not read" or "slots full but not capped" on the frame read right after a tap, and the next try 2 min later worked.
+- Change: `drone_suits._fresh_grid` re-reads every 0.3 s for up to 1.5 s (`SETTLE_S`) until the grid reads consistently. If it still doesn't, the frame goes to `temp/suits_fail/` (last 8 kept) for diagnosis.
+- Verified: `tests/test_drone_suits.py` (21 OK, new test_grid_settles_after_a_mid_redraw_frame). Live effect unverified at commit time.
 
 ### Exp floor limit: no "off" on star floors under the 3x Experience buff
 
