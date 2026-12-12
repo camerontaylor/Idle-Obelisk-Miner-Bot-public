@@ -679,10 +679,13 @@ class ExpBuffTest(unittest.TestCase):
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
 
     def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
-             prestige=True, active=True, vein=None):
+             prestige=True, active=True, vein=None, min_floor=0):
         return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
                                 farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
-                                prestige=prestige, vein_count=vein)
+                                prestige=prestige, vein_count=vein, min_floor=min_floor)
+
+    def test_a_preset_minimum_blocks_the_buff_on_an_unknown_floor(self):
+        self.assertEqual(self.fire(floor=None, min_floor=60)[0], "veinmorph")
 
     def test_overrides_any_choice_while_exp_has_charges(self):
         for want in ("veinmorph", "early", "plenty", "transmuter", "off", "destruct", "mega", None):

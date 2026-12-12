@@ -1651,7 +1651,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=_last_exp_count, applied=_applied,
                                         ex=ex, ex_range=ex_range, farming=farming, hunting=hunting,
                                         floor=int(exact) if exact else None, destruct_floor=destruct_floor(),
-                                        prestige=policy.current().bombs.exp.first, vein_count=_last_vein)
+                                        prestige=policy.current().bombs.exp.first, vein_count=_last_vein,
+                                        min_floor=exp_floor_min())
         if reason:
             last_trace["exp_buff"] = reason
             want = pick
