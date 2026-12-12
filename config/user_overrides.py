@@ -185,8 +185,6 @@ def salvage_user_settings(raw: dict) -> dict:
                 continue
             kept = trial
     return normalize_user_settings(kept) if kept else {}
-
-
 def dropped_settings() -> dict:
     """What the last `salvage_user_settings` (or `load_user_settings`) dropped."""
     return dict(DROPPED)

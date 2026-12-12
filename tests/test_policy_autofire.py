@@ -221,6 +221,14 @@ class RowTest(unittest.TestCase):
         b["parked_floor"] = belief(20)
         self.assertEqual(run(b, prestige())[0], "veinmorph")
 
+    def test_the_veinmorpher_latch_fires_below_the_excess_count(self):
+        # Review follow-up 1 (CR F5): the live latch is the authority; a count
+        # already below BOMB_EXCESS (hysteresis) still fires the Veinmorpher.
+        b = make(floor=30, applied="off", veinmorph=1000,
+                 cfg={"vein_excess": True})
+        self.assertEqual(run(b)[0], "veinmorph")
+        b["cfg"] = belief({**CFG, "vein_excess": False})
+        self.assertNotEqual(run(b)[0], "veinmorph")
     def test_row_6_the_veinmorpher_below_excess_on_a_preferred_star_floor(self):
         """Owner 2026-12-06 / live f302dcb (STAR_PREFER_ZONE): inside the star
         preference the Veinmorpher fires with buffered charges, also below its
