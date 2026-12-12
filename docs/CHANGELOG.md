@@ -17,6 +17,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
 - New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
 - `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- Fix (coordinator): 68ce27a passed `exact or floor`, but `floor` is already None on a guess, so a guessed floor never blocked. Now `exact or guess`; test_arbiter_cutover ExpMinFloorGuessTest (guess 30 replaced, 64 kept; fails on the old line).
 - `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
 - Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
 

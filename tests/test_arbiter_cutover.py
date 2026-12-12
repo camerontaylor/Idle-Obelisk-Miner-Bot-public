@@ -358,3 +358,25 @@ class ReadyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExpMinFloorGuessTest(_Run, unittest.TestCase):
+    """Owner 2026-12-12 (EXP_MIN_FLOOR 60): a guessed floor counts too
+    (coordinator: 68ce27a passed the cleared `floor`, so a guess never blocked)."""
+
+    def run_guess(self, guess):
+        sc = scenario(frame("autofire_on_exp_spark"), guess=guess, applied="exp", last_exp=2500,
+                      counts={"exp": 2500, "plenty": 2900, "transmuter": 2000})
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            return self.check(sc, "on")
+
+    def test_guessed_30_replaces_exp(self):
+        taps, result, logs, _ = self.run_guess(30)
+        self.assertIn("held below floor 60 (floor 30)", floors.last_trace.get("exp_floor", ""))
+        self.assertNotEqual(floors.last_trace.get("autofire"), "exp")
+        self.assertTrue(taps, (result, logs))
+
+    def test_guessed_64_keeps_exp(self):
+        taps, result, _, _ = self.run_guess(64)
+        self.assertNotIn("exp_floor", floors.last_trace)
+        self.assertEqual((taps, result), ([], "unchanged"))
