@@ -326,6 +326,241 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 
 ## 2026-12-12
 
+### Phase 4b: merged the latest live base `8e8e904`
+
+- Merge (`4a2d7c3`): `fork/saturn-autoplay` `8e8e904` (PR #5 bomb cutover and activities shadow, PR #6 chain-drone tables) into `arch/p4b-floor-cutover`, after the parity fix `9e70210`.
+- Conflicts: `features/policy/strategy.py` kept the platinize `min_floor` and the 4c `_chain_fields`/`_drones_fields` (one duplicated `min_floor` line removed); `docs/PROJECT_CONTEXT.md` kept the combined feature line and the 4a/4b heading; `docs/CHANGELOG.md` kept both sides; `.cq/queue-evidence/.../report.md` stays deleted (absent from `MERGE_HEAD`, deleted on live).
+- `.cq/queue-evidence/`: the merge only takes the live deletion; no queue evidence is restored on this branch.
+- Tests after the merge: parity, policy, actuator, autoplay, arbiter/cutover, strategy store, chain/drone tables, suit protocol, mine holds and replay modules, then the full Python suite file by file (72 files, 1804 tests, 0 failures) and 74 JS tests.
+
+### Phase 4b parity: star sign re-read and mode-aware buff parks
+
+- Problem: 4b replaced `floors.manage_star_floor()`, the only writer of the
+  remembered star sign list. A `star_park`/`star_follow` claim therefore kept
+  the last panel reading forever: a deeper star floor that appeared after the
+  last look was never learned, unlike live `stars` (which re-reads every
+  `SIGN_RECHECK_S`, 600 s). The claim also called `star_park` a buff park in
+  every mode, so `stars` published `floors._buff_parked` for what live treats
+  as a normal follow, while `happybot`-style modes could move a buff park to
+  a deeper known sign.
+- Change (branch `arch/p4b-floor-cutover`, commit `9e70210`):
+  `floors.refresh_sign_floors()`
+  makes one verified panel visit through the same `_open_panel` seam (World 1,
+  then World 2 when reached; a failed frame leaves the remembered list
+  unchanged) and closes the panel, without moving. `_step_star_floor` calls it
+  when a star claim is active or no list has been read and the list is older
+  than `SIGN_RECHECK_S`, then takes a fresh snapshot and decides again.
+  `star_park` keeps `Claim.buff_park` true only in the `_buff_only` parking
+  modes; there an existing park holds even when a deeper sign is known, while
+  `stars`/`platinize` follow the deepest usable floor on the re-read.
+  `floor_actuator._sync_legacy()` uses that flag, so a `stars` `star_park` is
+  a final follow view, not a buff park; old journal claims without the field
+  keep the old park reading. The reverse-shadow owner map already maps both
+  star activities to `star`; the replay claim comparison ignores the new
+  optional field when absent from an old record.
+- Tests: `tests/test_star_parity.py` (deeper sign after the last read moves at
+  the next re-check under `stars`; a fresh list is not re-read; a failed frame
+  leaves the list; the legacy owner maps both star activities; a `stars`
+  priority claim is not a buff park), plus mode cases in
+  `test_policy_activities.StarParkModeParityTest` (happybot keeps a park with
+  a deeper sign, `stars` follows, buff end releases) and
+  `test_floor_actuator` (the `buff_park` legacy view).
+- Verified: named modules and the full Python suite file by file under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` (counts in
+  the PR body); JS is unchanged. Unverified: no game run; the first live
+  `star_floor` check should show one `[FLOORS] star floor panel refreshed`
+  line and the claim should move to the deeper floor on the next step.
+
+### Phase 4b review follow-up 3: sign refresh guards (commit `03bb74c`)
+
+- Problem (Sonnet ITERATE on `45751cf`): the parity refresh opened the floor
+  panel without the live star step's guards. `_star_signs_due` fired for any
+  claim when `_sign_floors` was empty and old enough (after a restart,
+  `reset_after_prestige`, or a verified read that found no star floor), and
+  `_open_panel` taps PANEL_BUTTON before it can validate the title. A
+  rainbow/Grainbow, target, delve or prestige claim on a non-mine screen or a
+  drone-paused rainbow floor could therefore tap the panel button and end the
+  Grainbow pause.
+- Change: `_star_signs_due` reads the panel only for a `star_park`/
+  `star_follow` claim, or when no activity claims the floor and the list is
+  empty; any other claim never refreshes. `refresh_sign_floors()` now runs the
+  live guards before `_open_panel`: it skips when `drone_pause._last_mode` is
+  not `None`/`"off"` and `catcher.rainbow_lasting() > 0` (the Grainbow floor,
+  not the general rainbow rule), and it skips when a fresh `screen()` is
+  missing or `floors.on_mine(gray)` is false. A skipped attempt leaves
+  `_sign_floors` and `_sign_floors_ts` untouched and taps nothing.
+- Tests: `tests/test_star_parity.py` adds `StarSignsDueGateTest` (every
+  non-star claim false; no claim plus an empty list due; a fresh list not
+  due), an off-mine frame test, a paused-rainbow test that asserts the screen
+  is not even captured, and a `_step_star_floor` sweep over grainbow, target,
+  delve, contract and prestige claims with an empty list that asserts no taps.
+- Verified: `test_star_parity` 12, the key affected modules 359/77, and the
+  full Python suite file by file (72 files, 1810 tests, 0 failures) under the
+  3 GB cap. Unverified: no game run; the guard's live effect on a real
+  Grainbow pause.
+
+### Platinize preset: lowest Stone floor, no contract jumps, no Exp
+
+- Owner 2026-12-12, branch `arch/preset-platinize` off PR #8 head `2de6c9a`: a
+  new `platinize` preset for platinized statue resources. It extends `deep`
+  and never prestiges: permanent star tracking on the lowest Stone floor
+  (1-8; owner: "more time on 2 and less on 5"), Star Park and star follow,
+  Stone veins after the Veinmorpher (which goes first), no station rainbow,
+  no contract jump (`hold`/`delve` off) and no Exp row. The preset is shown on
+  the Strategy card; nothing migrates into it.
+- `config/strategies.py`: `platinize` in `FLOOR_MODE_CHOICES`,
+  `FLOOR_MODE_ACTIVITIES` (`_STAR`) and `PRESET_NAMES`; preset data with
+  `floor_mode: platinize`, the activity flags, `buy.contracts_on` /
+  `buy.exp_gain_rush` false, `bombs.order` veinmorph then resource excess then
+  resource available, an empty park and `bombs.exp.min_floor: 60` (no Exp row;
+  the minimum also blocks the 3x-buff Exp pick without the user's
+  `EXP_MIN_FLOOR`). `features/floors.py` maps the mode to `always` and adds
+  `StarPrefer`, so platinize (and the sibling setting `stone_lowest`) picks
+  `inside[0]` instead of the deepest floor. `config/registry.py` gains the
+  `stone_lowest` choice and the retired `FLOOR_PRIORITY` choice/hint.
+- Exp path: the preset has no Exp row, so only the 3x Experience buff can pick
+  Exp. The preset's own `bombs.exp.min_floor` (60) blocks the buff below the
+  floor and on an unknown floor, independent of the user's `EXP_MIN_FLOOR`;
+  `floors.exp_floor_min()` uses the higher of the two in the live post-filter,
+  the policy buff row receives the same minimum, and the arbiter's final Exp
+  floor block replaces an Exp pick from any row (including an unknown floor).
+  Stone floors 1-8 are blocked. Other presets keep the buff-driven Exp (their
+  minimum is 0).
+- Tests: `test_policy_activities.PlatinizePresetTest` (activity data, bomb
+  order without Exp, floor minimum, record, no migration), `StonePickerTest`
+  (lowest Stone in the mode and the setting, plain `stone` unchanged),
+  `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
+- Not verified: no live game run; the preset is not switched on.
+
+### Contract hold precedence (owner C1)
+
+- Owner 2026-12-12: a 45 s contract hold is short, so a `target_farm` (or
+  `star_park` / `vein_spend`) claim does not cut it. The active `delve` claim
+  stays just below `prestige` until its expiry; only then does normal order
+  return. While a higher claim waits, `delve` starts no NEXT hold, so the
+  waiting claim takes the floor when the current one expires.
+- Phase 4b's `delve_active` uses the same three waiters as live
+  `floors.floor_waiter()` (armed target incl. climbing, star buff, Veinmorpher
+  excess) and leaves `floor_hold_until` untouched, so a running hold finishes.
+- Tests: `test_policy_activities.ContractHoldPrecedenceTest` (active hold
+  before an armed target, target after expiry and no new delve, next hold when
+  no waiter, star park and vein excess wait) and
+  `test_veinmorph.ContractHoldPrecedenceTest` (workflow gate); the parity test
+  compares the three waiters with `floors.floor_waiter()`.
+
+### Phase 4b review follow-up 2 (Muse)
+
+- **Muse B1-cycle, unowned delve gate token.** The one-shot
+  `state.delve_claim_queued` token had no run identity: any `delve_active`
+  gate check within 60 s consumed it, including a scheduler-started
+  `contracts_delve` or the claim run's own inner re-check, and a
+  duplicate-dropped queue could expire with the hold live and no retry.
+  `queue_run` now takes a `claim_token` bound to the trigger entry (a
+  duplicate hands it to the existing queued/next run), and `_run_queue` sets
+  `state.delve_claim_run` for that run only. `_cond_delve_active` checks the
+  run flag (not a time token), so inner checks pass and scheduler runs wait
+  for the hold. `_queue_delve` requeues when the hold is live but no jump
+  landed and no claim-owned run is pending; a busy retry carries the newer
+  token forward. Tests: duplicate-dropped queue, scheduler run in the window,
+  inner re-check, running-workflow next run, and the normal claim -> queue ->
+  run cycle in `test_autoplay.QueueRunTest`; the full cycle in
+  `test_floor_actuator`.
+- **Muse M5, refused Deep Delve queue.** `reconcile` queued the jump after
+  turning floor Auto off, so a refused queue left Auto off. It now queues
+  first and, on refusal/failure, returns without touching Auto or publishing
+  a hold; only an accepted queue publishes the claim and turns Auto off.
+  Test: `test_a_refused_delve_queue_leaves_auto_alone`.
+- **Muse B2-residual, owner maps.** `arbiter._CLAIM_OWNER` maps `hold` to
+  `floor_auto` (was `star`) and gains `vein_spend -> star`; it now agrees with
+  `tools/strategy_replay.CLAIM_LEGACY_OWNER`. Test:
+  `test_claim_owner_maps_agree_with_the_replay`.
+
+### Phase 4b review follow-up 1 (Muse and CodeRabbit)
+
+- **Muse B1, Deep Delve deadlock.** `_queue_delve` now queues the run first and
+  sets `floor_hold_until` only after `queue_run` accepts. The run it queued
+  gets one pass through the `delve_active` gate (`state.delve_claim_queued`,
+  a 60 s one-shot token; superseded by review follow-up 2's run-bound
+  `delve_claim_run`), because the run is asynchronous and the hold is already
+  in the future when the gate runs; later checks wait for the hold.
+  `_sync_legacy` no longer writes the hold before the queue. Test: the full
+  claim -> queue -> gate -> blocked cycle in `test_floor_actuator`.
+- **Muse B2, reverse shadow.** `arbiter.legacy_owner` maps
+  `holding the floor for <activity>` (star -> `star`, target -> `target`,
+  delve -> `contract`, rainbow -> `grainbow`, climb -> `floor_auto`). The
+  guard checks trip/pause before the claim hold. Tests: every activity's
+  owner and the trip/pause precedence in `test_floor_actuator`.
+- **Muse B3, stuck park.** A `star_park` with a buff but no known star floor
+  now moves to the remembered parked floor instead of holding Auto off on
+  whatever floor the miner is on; `move_to` reports "on floor" when already
+  there. Test: `test_policy_activities`.
+- **Muse B4, tap safety.** A MOVE is refused (held, Auto off) when the current
+  floor is not exact (guard 1) or while `smart_craft_trip` is set. Tests: the
+  guessed-floor and trip cases in `test_floor_actuator`.
+- **Muse M1.** `reconcile` returns on "paused after current" before publishing
+  a claim; a paused tick changes nothing. Test:
+  `test_paused_does_nothing` now asserts no publication.
+- **Muse M2.** `targets.publish_claim` does not overwrite a higher held claim
+  (star park, delve, rainbow); the floor manager recomputes on its next run.
+  Tests: `test_targets.PublishClaimGuardTest`.
+- **Muse M3.** `arbiter.compare_star` uses the actuator's vocabulary
+  (`floor Auto off/on`, `contract floor hold`, `Deep Delve jump requested`,
+  `paused after current`), so the star reverse shadow can report differences
+  again. Test: `test_arbiter.test_star_moves`.
+- **Muse M4.** Trip and pause outrank the claim hold in
+  `floor_auto._blocked`, before `restore_after_restart`; the reverse shadow
+  sees the real reason. Test: `test_trip_and_pause_outrank_the_claim_hold`.
+- **Muse m1.** The failed-MOVE retry is documented in `reconcile`: the
+  target's reached mark and the legacy views update only after success, so the
+  next tick retries. (m2 is subsumed by B1.)
+- **CodeRabbit F2** is the same deadlock as B1 (fixed above).
+- **CodeRabbit F4.** `_step_star_floor` calls `_note_hit` only for a result
+  starting "moved"; an "on floor" confirmation is not a watch hit.
+- **CodeRabbit F7.** A failed `beliefs.snapshot()` logs "floor claim skipped:
+  beliefs unavailable" and returns without touching the floor; `pre` cannot be
+  unbound. Test: `test_star_step_leaves_the_floor_when_beliefs_are_unavailable`.
+- **CodeRabbit F1, F3, F5, F6 (base code).** `floors.resume_drones_for_leaving`,
+  the `tap_while_lit` test and its `_wf_screen` color path, and
+  `core/tapper._before_tap` logging are saturn's (`1a492fc`, `d266701`);
+  no branch edit. Listed for the automator.
+
+### Star park: hold only while the read floor is the parked floor (4a mirror)
+
+- Live 01995ed (owner, 2026-12-12 20:21): after a test session moved the
+  miner to floor 2 while the follower still remembered 46, both shortcuts
+  trusted the remembered floor. `floors._off_park()` now blocks them when the
+  exact `detect_floor.known_floor()` differs; a guessed or unknown floor
+  changes nothing.
+- Phase 4a mirrors the rule in `activities._on_park()`: `star_park` and
+  `star_follow` count as parked only while the exact read floor equals
+  `parked_floor`. A mismatch claims the parked/target floor again (a move); a
+  guessed floor still holds. Phase 4b's actuator applies that move (or holds
+  when the read floor matches). The reverse shadow now recognises the two
+  follower hold strings (`following star floors`, `still the deepest star
+  floor`), so a disagreement is journaled instead of silence.
+- Tests: `test_policy_activities.OffParkTest` (park and follow move back,
+  guessed floor holds, no known star floor does not hold, parity with
+  `floors._off_park()`), `test_floor_actuator` (off-park move and on-park
+  hold), `test_arbiter_cutover.StarReverseShadowTest`.
+- Review follow-up 3 (Sonnet PASS note, non-blocking): with no star floor
+  known but a remembered park, `star_park` and `star_follow` now both hold on
+  the exact park; off it the buff returns and the follower releases to Auto.
+  `PROJECT_CONTEXT.md` states the intentional difference, and
+  `test_policy_activities.OffParkTest` pins both cases.
+
+### Phase 4b: rebased on the live cutover base
+
+- Merged `fork/saturn-autoplay` at `39fd7b2` (through PR #5's `a740e7f`) into
+  PR #8. Conflicts kept both sides: the arbiter keeps live's cutover bomb
+  decision plus the 4b preset Exp floor block and claim owner map; `floors.py`
+  keeps live's `_off_park`/`floor_waiter` and restores the platinize
+  `FLOOR_PRIORITY_MODES`, `StarPrefer`, `stone_lowest` picker and preset Exp
+  minimum; the arbiter tests read the cutover `bomb` field.
+- The floor actuator remains the live change. Full suite and JS counts are in
+  the PR body. Verified on 2026-12-12: key modules `Ran 786 tests`, `OK
+  (skipped=1)`; full suite file-by-file under the 3 GB cap, 70 files, `Ran
+  1731 tests`, 0 failures; JS `74 pass`. Nothing is verified in game.
+
 ### Live merged into phase 4c: settled grid read, the live interim pair switcher, PR #3
 
 - Merged `fork/saturn-autoplay` (`1364c36`, `d0c4e5c` and the earlier live work).
