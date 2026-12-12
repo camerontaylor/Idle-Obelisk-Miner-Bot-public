@@ -84,6 +84,12 @@ section 11.
 - floor_manager's floor moves restore first: `floors._open_panel` (the door
   to every bot floor move) runs `restore_for_hold` before tapping
   PANEL_BUTTON. A press now also needs floor Auto off on its frame.
+- Merged `arch/p3c-bomb-cutover` (52de6b6, owner C2: an excess resource bomb
+  wins over a below-excess Veinmorpher on a preferred star floor). CI ran the
+  PR merge with that base and two inverted-hold table tests built on the old
+  row-6 fixture (Plenty in excess) failed; their Veinmorpher fixtures now keep
+  both resource stocks below excess, and a new test pins C2 under an inverted
+  band (the excess Plenty pick becomes Transmuter + pressed hand bomb).
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

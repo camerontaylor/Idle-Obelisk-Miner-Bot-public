@@ -138,9 +138,15 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(run(b), run(legacy_b))
         self.assertEqual(hand(legacy_b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
 
+    # Row 6 (the Veinmorpher's own answer on a preferred star floor) with no
+    # resource bomb in excess: owner 2026-12-12 C2 (52de6b6) lets an excess
+    # Plenty / Transmuter win over a below-excess Veinmorpher, so these
+    # fixtures keep both stocks below the excess count (2000 - 100).
+    VEIN_PICK = dict(floor=46, applied="plenty", veinmorph=1867, plenty=1500, transmuter=1400)
+
     def test_a_veinmorpher_pick_stays_with_hand_bomb_plenty(self):
         c = {**INV, "star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100}
-        b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885, cfg=c)
+        b = make(**self.VEIN_PICK, cfg=c)
         bomb, _why = run(b, no_delve())
         self.assertEqual(bomb, "veinmorph")
         self.assertIsNone(autofire.hand(facts.build(b, no_delve(), now=NOW), bomb))
@@ -152,15 +158,30 @@ class TableInvertedTest(unittest.TestCase):
         for choice in ("veinmorph", "auto"):
             c = {**INV, "transmute_hold_hand_bomb": choice,
                  "star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100}
-            b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885, cfg=c)
+            b = make(**self.VEIN_PICK, cfg=c)
             bomb, why = run(b, no_delve())
             self.assertEqual(bomb, "transmuter", choice)
             self.assertIn("veinmorph pressed", why)
             self.assertEqual(autofire.hand(facts.build(b, no_delve(), now=NOW), bomb),
                              {"bomb": "veinmorph", "style": "press"})
             # no Veinmorpher charges: the hold leaves the pick alone
-            b = make(floor=46, applied="plenty", veinmorph=0, plenty=2900, transmuter=1885, cfg=c)
+            b = make(**dict(self.VEIN_PICK, veinmorph=0), cfg=c)
             self.assertNotEqual(hand(b, no_delve())[1], {"bomb": "veinmorph", "style": "press"})
+
+    def test_c2_an_excess_resource_bomb_wins_over_the_veinmorpher_then_inverts(self):
+        """Owner 2026-12-12 C2 (52de6b6): with Plenty in excess the rows pick
+        Plenty, not the below-excess Veinmorpher; the inverted band then
+        reshapes that resource pick: the Transmuter in the slot and Plenty
+        pressed (auto), the Veinmorpher pressed only with HAND_BOMB veinmorph."""
+        for choice, pressed in (("plenty", "plenty"), ("auto", "plenty"), ("veinmorph", "veinmorph")):
+            c = {**INV, "transmute_hold_hand_bomb": choice,
+                 "star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100}
+            b = make(**dict(self.VEIN_PICK, plenty=2900), cfg=c)
+            bomb, why = run(b, no_delve())
+            self.assertEqual(bomb, "transmuter", choice)
+            self.assertIn("picked plenty", why)
+            self.assertEqual(autofire.hand(facts.build(b, no_delve(), now=NOW), bomb),
+                             {"bomb": pressed, "style": "press"}, choice)
 
     def test_resource_picks_with_hand_bomb_veinmorph_and_auto(self):
         b = make(floor=30, plenty=300, transmuter=400, veinmorph=500,
