@@ -291,14 +291,7 @@ def replay_one(record, memory=None):
         # A prestige claim has no floor-manager owner (`None`): it is not
         # comparable, not a disagreement (review follow-up 1 M1).
         owner_agree = mapped_owner == legacy_owner
-    # `buff_park` was added in the 4b parity fix; old journal records do not
-    # have it, so compare it only when the recorded claim carries it.
-    claim_keys = {"activity", "floor", "expires", "why"}
-    if isinstance(recorded_claim, dict) and "buff_park" in recorded_claim:
-        claim_keys.add("buff_park")
-    recompute_agree = (all(recomputed.get(k) == recorded_claim.get(k) for k in claim_keys)
-                       if recorded_claim is not None and isinstance(recomputed, dict)
-                       else None)
+    recompute_agree = (recomputed == recorded_claim) if recorded_claim is not None else None
     return {"table": table, "why": why, "actuated": actuated, "arbiter": arbiter,
             "legacy": legacy,
             "agree_actuated": table == actuated, "agree_arbiter": table == arbiter,

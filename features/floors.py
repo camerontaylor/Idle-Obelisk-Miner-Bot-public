@@ -163,7 +163,7 @@ WORLD1_LAST = 42
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
                         "leveling": "off", "veinmorph": None, "pets": "after_world1",
-                        "happybot": "after_world1", "delve_stars": None, "platinize": "always"}
+                        "happybot": "after_world1", "delve_stars": None}
 _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
@@ -432,11 +432,6 @@ def reset_after_prestige():
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
     state.star_floor_active = False
-    # Phase 4b: the floor actuator's hold belongs to the old run too; the
-    # next floor-manager tick publishes the new claim.
-    state.floor_claim = None
-    state.floor_claim_activity = ""
-    state.floor_claim_hold = False
 
 
 def final_stretch():
@@ -993,14 +988,8 @@ def hunt_bomb():
 
 
 def exp_floor_min():
-    """The live Exp floor: settings.EXP_MIN_FLOOR (0 = no limit) or the active
-    preset's own minimum (platinize sets 60), whichever is higher."""
-    setting = int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
-    try:
-        preset = int(getattr(policy.current().bombs.exp, "min_floor", 0) or 0)
-    except Exception:
-        preset = 0
-    return max(setting, preset)
+    """settings.EXP_MIN_FLOOR (live; 0 = no limit): no Exp Bomb below it."""
+    return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
 
 
 def exp_floor_blocked(floor):
@@ -1970,26 +1959,15 @@ def parse_range(text):
         return None
 
 
-class StarPrefer(tuple):
-    """A star preference that keeps its direction through the tuple-based
-    helpers (`bomb_policy.prefer_ranges`): lowest means the first floor inside
-    the ranges instead of the deepest. Plain tuples and lists stay deepest."""
-    def __new__(cls, ranges, lowest=False):
-        obj = super().__new__(cls, ranges)
-        obj.lowest = bool(lowest)
-        return obj
-
-
 def pick_sign(usable, prefer=None):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
     deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
-    inside any of them. A `StarPrefer(lowest=True)` (Stone-lowest, platinize)
-    takes the first inside instead."""
+    inside any of them."""
     if prefer:
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
-            return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
+            return inside[-1]
     return usable[-1]
 
 
@@ -1999,17 +1977,10 @@ def star_prefer(default=None):
     with "auto", the zone a waiting target is short of (owner 2026-12-04
     23:10), else the deepest star floor (owner 2026-12-12; was `default`,
     the floor manager's prefer_floors, "19-24").
-    The platinize mode always asks for the LOWEST Stone floor (owner
-    2026-12-12: "more time on 2 and less on 5").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
     vein = None
-    mode = policy.current().floor_mode
-    if mode == "platinize":
-        from features import ore_map
-        rng = ore_map.zone_floors("stone") or (1, 8)
-        return StarPrefer(rng, lowest=True), " (lowest Stone floor: platinize)"
     try:
         from features import targets
         vein = targets.vein_prefer()
@@ -2025,11 +1996,6 @@ def star_prefer(default=None):
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
         return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
-    if zone == "stone_lowest":
-        # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
-        from features import ore_map
-        rng = ore_map.zone_floors("stone") or (1, 8)
-        return StarPrefer(rng, lowest=True), " (lowest Stone floor: STAR_PREFER_ZONE stone_lowest)"
     if zone != "auto":
         from features import ore_map
         rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
@@ -2107,94 +2073,30 @@ def _off_park():
     return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
 
 
-def _read_sign_panel(screen, tap, sleep):
-    """Open the floor panel once and record the star sign floors.
-
-    Returns `(floors, tab)` with the panel still open (the caller closes it),
-    or `(None, 1)` when the panel did not open. `_open_panel` validates the
-    panel title and `sign_floors`/`_world2_signs` validate their frames, so a
-    failed capture never clears or replaces the remembered list.
-    """
-    global _sign_floors, _sign_floors_ts
+def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
+    """Open the floor panel, read the sign floors on the World 1 tab (and the
+    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
+    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
+    global _parked_floor, _sign_looked, _sign_floors, _sign_floors_ts
+    _sign_looked = time.time()
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
-        return None, 1
+        return "floor panel did not open", None
     _note_panel(opened)
     tap(*WORLD1_TAB)
     sleep(0.8)
     img = screen()
-    if img is None:
-        # A failed capture must not wipe the remembered star floors.
-        tap(*PANEL_CLOSE)
-        sleep(0.5)
-        return None, 1
-    floors = sign_floors(img)
+    floors = sign_floors(img) if img is not None else []
     # World 2 too, unless it is known not to be reached (a locked tab reads as
     # no floors; _max_floor is unknown after a restart).
     tab = 1
     if _max_floor is None or _max_floor > WORLD1_LAST:
         floors = floors + _world2_signs(screen, tap, sleep)
         tab = 2
-    # The activities read the star floors from the beliefs; this is a record
-    # of the panel look. A verified read replaces the remembered list, even
-    # when it found no star floor.
+    # The shadow activities read the star floors from the beliefs; this is a
+    # record of the panel look, not a decision input for the live code.
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
-    return floors, tab
-
-
-def refresh_sign_floors(screen, tap, sleep, log=None):
-    """One panel visit that refreshes `_sign_floors` without moving (4b).
-
-    Phase 4b replaced the live `manage_star_floor` call, so without this the
-    activity claims would never learn a deeper star floor after the last
-    look. Returns the floors read, or None when the panel did not open; the
-    remembered list is left untouched on a failed read.
-
-    The live star step checked the mine HUD and skipped a possibly
-    drone-paused rainbow (Grainbow) floor before it opened the panel. Keep
-    both guards here because `_open_panel` taps PANEL_BUTTON before it can
-    validate the title: off the mine, or on a Grainbow floor, any tap could
-    open the wrong screen or end the pause before the Grainbow marks.
-    """
-    global _sign_looked
-    try:
-        from features import catcher, drone_pause
-        if drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0:
-            if log:
-                log("[FLOORS] star floor panel skip (paused rainbow floor)")
-            return None
-    except Exception:
-        pass
-    img = screen()
-    if img is None:
-        if log:
-            log("[FLOORS] star floor panel skip (no screenshot)")
-        return None
-    if not on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
-        if log:
-            log("[FLOORS] star floor panel skip (mine HUD not visible)")
-        return None
-    _sign_looked = time.time()
-    floors, _tab = _read_sign_panel(screen, tap, sleep)
-    if floors is None:
-        return None
-    tap(*PANEL_CLOSE)
-    sleep(0.5)
-    if log:
-        log(f"[FLOORS] star floor panel refreshed: signs on {floors}")
-    return tuple(floors)
-
-
-def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
-    """Open the floor panel, read the sign floors on the World 1 tab (and the
-    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
-    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
-    global _parked_floor, _sign_looked
-    _sign_looked = time.time()
-    floors, tab = _read_sign_panel(screen, tap, sleep)
-    if floors is None:
-        return "floor panel did not open", None
     cap = star_max_floor()
     usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
     if not usable:
