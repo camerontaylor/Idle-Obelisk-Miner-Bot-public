@@ -40,7 +40,7 @@ import math
 # checks it against the floors map and the registry choices, so a mode added
 # to the game cannot be silently mapped to "contracts" here.
 FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
-                      "veinmorph", "pets", "happybot", "delve_stars")
+                      "veinmorph", "pets", "happybot", "delve_stars", "platinize")
 # The transitional floor modes as the activities they stand for (phase 4a,
 # plan section 7). While `floor_mode` exists it is still what the live floor
 # code reads; the record derives these four activity fields from it, and a
@@ -58,6 +58,8 @@ FLOOR_MODE_ACTIVITIES = {
     "delve_stars": _STAR,
     "contracts": {"star_park": True, "star_follow": False, "vein_spend": True, "hold": False},
     "leveling": {"star_park": False, "star_follow": False, "vein_spend": False, "hold": False},
+    # Platinize: permanent Stone star tracking, no climb hold.
+    "platinize": _STAR,
 }
 ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
                    ("activities.star_follow", "star_follow"),
@@ -79,7 +81,7 @@ THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.mode_level"})
 ARMED_KEY = "prestige.armed_by_owner"
 
 # Dashboard order (the selector). PRESETS also holds the extends links.
-PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
+PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot", "platinize")
 
 # The auto-fire bomb table's strategy data (design 7.1). An order entry is
 # `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
@@ -224,6 +226,12 @@ FIELD_BY_KEY = {field.key: field for field in FIELDS}
 #   contract plan. The live configuration of 2026-12-11 migrates here.
 # - farm: Grainbow resource farming (12-04 evening to 12-07): star floors,
 #   Grainbow hunting and Deep Delve on cheap floors.
+# - platinize: the Platinize Statues resource run (owner 2026-12-12, after
+#   contracts hunting): permanent star tracking on Stone floors 1-8 with the
+#   LOWEST inside Stone (owner: "more time on 2 and less on 5; far more of
+#   those resources are required"), the Veinmorpher before the resource
+#   bombs, no Exp and no prestige. It reads TRANSMUTE_HOLD and the floor
+#   bands; it sets no hold mode.
 # - leveling: climb with floor Auto and destructive bombs (12-05 15:58), no
 #   star floors, no contract jumps, no target farming.
 #
@@ -342,6 +350,30 @@ PRESETS = {
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
+            "bombs.park": (),
+            "bombs.exp": dict(EXP_ORDER_DEFAULT),
+        },
+    },
+    "platinize": {
+        "label": "Platinize",
+        "note": "Platinized statue resource collection after contracts: permanent Stone star tracking on the "
+                "lowest floor, Veinmorpher then the resource bombs, no Exp, no prestige.",
+        "extends": "deep",
+        "fields": {
+            "floor_mode": "platinize",
+            "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": False,
+            "activities.rainbow": False,
+            "activities.delve": False,
+            "buy.contracts_on": False,
+            "buy.exp_gain_rush": False,
+            # Owner 2026-12-12: Veinmorpher first, then the resource bombs.
+            # No Exp row; guard 7 blocks the Exp-buff row below floor 60.
+            "bombs.order": (("veinmorph", None), ("resource", "excess"),
+                            ("resource", "available")),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },

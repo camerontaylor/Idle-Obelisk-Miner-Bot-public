@@ -202,8 +202,10 @@ SETTINGS = (
                  'Bomb from HAPPYBOT_EXP_FLOOR (HAPPYBOT_EXP_EXCESS_FLOOR while in excess) instead of after Exp Gain; '
                  'delve_stars: Deep Delve contract jumps while Plenty / the Transmuter is in excess (workflow '
                  'Contracts: Deep Delve on), else follow star floors (STAR_PREFER_ZONE auto: the zone a waiting '
-                 'target is short of)',
-            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot", "delve_stars"),
+                 'target is short of); platinize: permanent star tracking on the lowest Stone floor (1-8), no '
+                 'contract jumps, no Exp',
+            choices=("contracts", "stars", "leveling", "progression", "veinmorph", "pets", "happybot", "delve_stars",
+                     "platinize"),
             retired=True),
     # Owner 2026-12-10: the pets mode's faster cycle. Level-ups at 100+ per minute peak at a
     # prestige around 120-130, but World 2 upgrade rows (the Dwarf quest) only come from ~30 min
@@ -332,9 +334,9 @@ SETTINGS = (
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
                  'zone a waiting target is short of, else the deepest; deepest: no zone, the '
-                 'deepest star floor up to STAR_MAX_FLOOR',
-            choices=("auto", "deepest", "stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea",
-                     "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
+                 'deepest star floor up to STAR_MAX_FLOOR; stone_lowest: the LOWEST Stone floor (1-8)',
+            choices=("auto", "deepest", "stone", "stone_lowest", "magma", "virtual", "space", "cloud", "atomic",
+                     "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",

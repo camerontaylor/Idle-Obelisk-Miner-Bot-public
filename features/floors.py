@@ -163,7 +163,7 @@ WORLD1_LAST = 42
 _climb_logged = False  # climb_floor() reached was logged this run
 FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
                         "leveling": "off", "veinmorph": None, "pets": "after_world1",
-                        "happybot": "after_world1", "delve_stars": None}
+                        "happybot": "after_world1", "delve_stars": None, "platinize": "always"}
 _vein_stars = False     # "veinmorph" priority: star tracking now (Veinmorpher in excess)
 
 
@@ -1889,15 +1889,26 @@ def parse_range(text):
         return None
 
 
+class StarPrefer(tuple):
+    """A star preference that keeps its direction through the tuple-based
+    helpers (`bomb_policy.prefer_ranges`): lowest means the first floor inside
+    the ranges instead of the deepest. Plain tuples and lists stay deepest."""
+    def __new__(cls, ranges, lowest=False):
+        obj = super().__new__(cls, ranges)
+        obj.lowest = bool(lowest)
+        return obj
+
+
 def pick_sign(usable, prefer=None):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
     deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
-    inside any of them."""
+    inside any of them. A `StarPrefer(lowest=True)` (Stone-lowest, platinize)
+    takes the first inside instead."""
     if prefer:
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
-            return inside[-1]
+            return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
     return usable[-1]
 
 
@@ -1907,10 +1918,17 @@ def star_prefer(default=None):
     with "auto", the zone a waiting target is short of (owner 2026-12-04
     23:10), else the deepest star floor (owner 2026-12-12; was `default`,
     the floor manager's prefer_floors, "19-24").
+    The platinize mode always asks for the LOWEST Stone floor (owner
+    2026-12-12: "more time on 2 and less on 5").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
     vein = None
+    mode = policy.current().floor_mode
+    if mode == "platinize":
+        from features import ore_map
+        rng = ore_map.zone_floors("stone") or (1, 8)
+        return StarPrefer(rng, lowest=True), " (lowest Stone floor: platinize)"
     try:
         from features import targets
         vein = targets.vein_prefer()
@@ -1926,6 +1944,11 @@ def star_prefer(default=None):
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
         # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
         return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
+    if zone == "stone_lowest":
+        # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
+        from features import ore_map
+        rng = ore_map.zone_floors("stone") or (1, 8)
+        return StarPrefer(rng, lowest=True), " (lowest Stone floor: STAR_PREFER_ZONE stone_lowest)"
     if zone != "auto":
         from features import ore_map
         rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
