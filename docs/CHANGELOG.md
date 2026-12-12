@@ -419,9 +419,14 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 - Change: `_star_signs_due` reads the panel for a `star_park`/`star_follow`
   claim, or for a free floor (`claim is None`, activity `climb`, or claim floor
   `FREE`) with an empty remembered list. Floor-owning claims (rainbow/
-  Grainbow, target, delve, contract, prestige, hold) still never refresh. The
-  first cold pass now reads the signs and re-decides; in `stars` the
-  `star_follow` claim targets the deepest usable floor, as live does.
+  Grainbow, target, delve, contract, prestige, hold) still never refresh. A
+  free floor is read only when the resolved strategy mode follows stars now
+  (`floors.active_priority()`: stars/platinize always, progression/pets/
+  happybot after the climb floor, the veinmorph/delve_stars resolution), the
+  same `following` test legacy uses before it opens the panel. Leveling and
+  contracts without an excess Veinmorpher never visit. The first cold pass now
+  reads the signs and re-decides; in `stars` the `star_follow` claim targets
+  the deepest usable floor, as live does.
 - Floor Auto direction checked: `climb` has floor `FREE`; `actuator.plan`
   turns that into `AUTO`, and `reconcile` calls `_auto(True)` ("floor Auto
   on"). That enables the game's auto-descend, so floor 72 is deeper, not a
@@ -431,10 +436,12 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   read, signs recorded and a `star_follow` claim for floor 55.
   `ColdStartParityTest` runs legacy `manage_star_floor` and the new step from
   the same cold state: both read once on the first pass and not on an
-  immediate second pass. `StarSignsDueGateTest` pins `climb` as due and a
-  holding claim as not due; `test_floor_actuator` pins the Auto direction.
-- Verified: cold-start/parity tests 15, key affected modules 429, full Python
-  suite file by file under the 3 GB cap (74 files, 1951 tests, 0 failures).
+  immediate second pass. `StarSignsDueGateTest` pins `climb` as due in a star
+  mode and not due in leveling/progression before the climb; a
+  `_step_star_floor` test asserts those modes make no panel tap on a free
+  floor. `test_floor_actuator` pins the Auto direction.
+- Verified: cold-start/parity tests 17, key affected modules 431, full Python
+  suite file by file under the 3 GB cap (74 files, 1953 tests, 0 failures).
   Unverified: no game run; the automator restart check is the live
   confirmation.
 

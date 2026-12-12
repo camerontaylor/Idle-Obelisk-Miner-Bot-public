@@ -1275,9 +1275,12 @@ journal as the legacy reverse-shadow value.
   opening the panel. A floor-owning claim (rainbow/grainbow, target, delve,
   contract, prestige, hold) never refreshes; `climb` is the free-floor
   fallback, not an owner, so a cold start with no signs reads on the first
-  pass and claims `star_follow` in `stars` mode. This restores live `stars`
-  following to the deepest usable star floor on each re-check, buff or not,
-  without tapping over another activity.
+  pass and claims `star_follow` in `stars` mode, but only while the resolved
+  mode follows stars (`floors.active_priority()` stars/platinize, or
+  progression/pets/happybot after the climb floor; leveling and plain
+  contracts never visit). This restores live `stars` following to the deepest
+  usable star floor on each re-check, buff or not, without tapping over
+  another activity.
 - **`star_park` is also a label**: in `stars`/`platinize` the claim carries
   `buff_park=False`; it is the priority label that lets a star buff outrank
   target farming, not a park. In the `_buff_only` modes

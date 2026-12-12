@@ -1935,8 +1935,11 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     `star_park`/`star_follow` claim, or a free floor (`climb` or no claim)
     with an empty list, may refresh. `climb` is the free-floor fallback, not
     a floor owner: a cold start must read on the first pass or no star claim
-    is ever made (the #8 rollback, follow-up 4). `refresh_sign_floors()`
-    skips before any tap when the drone pause
+    is ever made (the #8 rollback, follow-up 4). A free floor is read only
+    when `floors.active_priority()` says stars now (stars/platinize, or
+    progression/pets/happybot after `climb_done()`), the legacy `following`
+    test; leveling and plain contracts never open the panel.
+    `refresh_sign_floors()` skips before any tap when the drone pause
     mode is not `None`/`"off"` and `catcher.rainbow_lasting() > 0` (the
     Grainbow floor), or when a fresh frame is missing/off-mine. Do not move
     these checks into `_open_panel`: other callers must still open the panel
