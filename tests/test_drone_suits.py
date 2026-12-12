@@ -241,3 +241,152 @@ class ActuationSwitchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GridTest(unittest.TestCase):
+    """2026-12-12: the whole Suits grid from the panel border (rows 1-3)."""
+
+    def test_row2_equipped_and_padlocks(self):
+        g = ds.read_grid(frame("suits_row2_starburst_elixir"))
+        self.assertEqual(g["_pt"], 387)
+        self.assertEqual(ds.grid_equipped(g), {"starburst", "elixir"})
+        self.assertFalse(g["void"]["locked"])
+        self.assertTrue(g["angler"]["locked"] and g["prism"]["locked"] and g["minotaur"]["locked"])
+        self.assertEqual(ds.grid_problem(g), "")
+        self.assertEqual(ds.equipped(frame("suits_row2_starburst_elixir")), {"starburst", "elixir"})
+        g = ds.read_grid(frame("suits_row2_midas_elixir_void_locked"))     # 2026-12-10
+        self.assertEqual(ds.grid_equipped(g), {"midas", "elixir"})
+        self.assertTrue(g["starburst"]["locked"] and g["void"]["locked"])
+        self.assertEqual(ds.grid_problem(g), "")
+
+    def test_old_frames_read_the_same(self):
+        self.assertEqual(ds.grid_equipped(ds.read_grid(frame("suits_panel_high_midas_only"))), {"midas"})
+        self.assertEqual(ds.grid_equipped(ds.read_grid(frame("suits_chain_midas_equipped"))), {"chain", "midas"})
+        for name in ("suits_panel_high_midas_only", "suits_chain_midas_equipped", "suits_midas_only_one_slot_free"):
+            self.assertEqual(ds.grid_problem(ds.read_grid(frame(name))), "", name)
+        for name in ("main_menu", "mine_after_drones_page_closed", "fuel_tab_chain_6m56"):
+            self.assertIsNone(ds.read_grid(frame(name)), name)
+
+    def test_tile_positions(self):
+        self.assertEqual(ds.tile_at("chain", 387), (282, 448))
+        self.assertEqual(ds.tile_at("void", 387), (450, 555))
+        self.assertEqual(ds.tile_at("starburst", 185), (114, 353))
+
+    def test_inconsistent_grid_is_a_problem(self):
+        g = ds.read_grid(frame("suits_row2_starburst_elixir"))
+        g["void"]["capped"] = False
+        self.assertIn("not capped", ds.grid_problem(g))
+        g = ds.read_grid(frame("suits_panel_high_midas_only"))
+        g["chain"]["capped"] = True
+        self.assertIn("Capped", ds.grid_problem(g))
+
+
+class _Grid:
+    """A Suits grid that follows taps (tile_at with the panel at 387)."""
+
+    def __init__(self, eq, locked=("angler", "prism", "minotaur"), fail=()):
+        self.eq, self.locked, self.fail, self.taps, self.log = set(eq), set(locked), set(fail), [], []
+        self.max_free = 0
+
+    def grid(self):
+        names = [n for row in ds.GRID for n in row]
+        full = len(self.eq) >= 2
+        g = {n: {"equipped": n in self.eq, "locked": n in self.locked,
+                 "capped": full and n not in self.eq and n not in self.locked} for n in names}
+        g["_pt"] = 387
+        return g
+
+    def tap(self, x, y):
+        name = next(n for row in ds.GRID for n in row if ds.tile_at(n, 387) == (x, y))
+        self.taps.append(name)
+        if name in self.fail or name in self.locked:
+            return
+        if name in self.eq:
+            self.eq.discard(name)
+        elif len(self.eq) < 2:
+            self.eq.add(name)
+        self.max_free = max(self.max_free, 2 - len(self.eq))
+
+
+class PairTest(unittest.TestCase):
+    def setUp(self):
+        ds.reset_pairs()
+        self.addCleanup(ds.reset_pairs)
+        for p in (mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True),
+                  mock.patch.object(ds, "_open_suits", return_value="img"),
+                  mock.patch.object(ds.ui_nav, "back_to_mine", return_value="mine")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_pair(self, game, applied, now):
+        with mock.patch.object(ds, "read_grid", side_effect=lambda img: game.grid()):
+            return ds.manage_pair(applied, lambda: "img", game.tap, lambda s: None, game.log.append, now=now)
+
+    def test_hold_then_swap_one_slot_at_a_time(self):
+        game = _Grid({"starburst", "elixir"})
+        self.assertTrue(self.run_pair(game, "plenty", 1000).startswith("holding"))
+        self.assertEqual(self.run_pair(game, "exp", 1050), "leave")          # does not restart the clock
+        self.assertEqual(self.run_pair(game, "plenty", 1076), "switched")
+        self.assertEqual(game.eq, {"chain", "midas"})
+        self.assertEqual(game.taps, ["elixir", "chain", "starburst", "midas"])
+        self.assertLessEqual(game.max_free, 1)                               # never two empty slots
+        self.assertEqual(self.run_pair(game, "plenty", 1300), "in place")
+        self.assertEqual(self.run_pair(game, "veinmorph", 1301)[:7], "holding")
+        self.assertEqual(self.run_pair(game, "veinmorph", 1377), "switched")
+        self.assertEqual(game.eq, {"void", "starburst"})
+
+    def test_failed_equip_puts_back_and_backs_off(self):
+        game = _Grid({"starburst", "elixir"}, fail=("chain",))
+        self.run_pair(game, "plenty", 0)
+        self.assertEqual(self.run_pair(game, "plenty", 80), "failed")
+        self.assertEqual(game.eq, {"starburst", "elixir"})                   # elixir put back
+        self.assertTrue(self.run_pair(game, "plenty", 150).startswith("next try"))
+        self.assertEqual(self.run_pair(game, "plenty", 201), "failed")
+        self.assertEqual(self.run_pair(game, "plenty", 322), "failed")       # 3rd: backs off
+        self.assertGreaterEqual(ds.pair_status()["next_ts"] - 322, 240)
+        for i in range(4, 9):
+            self.run_pair(game, "plenty", ds.pair_status()["next_ts"] + 1)
+        self.assertEqual(ds.pair_status()["next_ts"] - ds.pair_status()["since"] > 0, True)
+        self.assertTrue(any("backed off to 30 min" in m for m in game.log), game.log)
+
+    def test_unowned_is_skipped_with_a_notice_and_blocked_waits(self):
+        game = _Grid({"chain", "midas"}, locked=("void", "angler", "prism", "minotaur"))
+        self.run_pair(game, "veinmorph", 0)
+        self.assertTrue(self.run_pair(game, "veinmorph", 80, ).startswith("switched"))
+        self.assertIn("starburst", game.eq)
+        self.assertEqual(len(game.eq), 2)
+        self.assertTrue(any("void not owned" in m for m in game.log), game.log)
+        ds.reset_pairs()
+        with mock.patch.object(ds, "read_grid", side_effect=lambda img: game.grid()):
+            ds.manage_pair("plenty", lambda: "img", game.tap, lambda s: None, game.log.append, now=0)
+            self.assertEqual(ds.manage_pair("plenty", lambda: "img", game.tap, lambda s: None, game.log.append,
+                                            now=80, blocked="paused"), "blocked (paused)")
+
+    def test_off_does_nothing(self):
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
+            self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")
+
+
+class QueueTest(unittest.TestCase):
+    """Owner 2026-12-12: a bomb change queues the swap when the hold ends."""
+
+    def setUp(self):
+        ds.reset_pairs()
+        self.addCleanup(ds.reset_pairs)
+
+    def test_one_timer_per_due_time(self):
+        made = []
+
+        class T:
+            def __init__(self, delay, fn):
+                made.append((delay, fn))
+
+            def start(self):
+                pass
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True):
+            self.assertTrue(ds.manage_pair("plenty", None, None, None, None, now=1000).startswith("holding"))
+        self.assertEqual(ds.queue_when_due(lambda: None, now=1010, timer=T), 66.0)
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1020, timer=T))   # already queued
+        self.assertEqual(len(made), 1)
+        ds._pair["done"] = ds._pair["want"]
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1030, timer=T))   # in place: nothing

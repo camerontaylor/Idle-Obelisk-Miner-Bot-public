@@ -218,8 +218,26 @@ class VeinmorphPriorityTest(unittest.TestCase):
         self.assertEqual(self.mode(None), "contracts")    # unread: last choice
 
     def test_other_settings_unchanged(self):
-        self.assertEqual(self.mode(1740, "contracts"), "contracts")
         self.assertEqual(self.mode(10, "stars"), "stars")
+        self.assertEqual(self.mode(1740, "stars"), "stars")
+
+    def test_contracts_mode_yields_to_veinmorpher_excess(self):
+        """Owner 2026-12-12: in "contracts" a Veinmorpher in excess pre-empts
+        Deep Delve (same latch and hysteresis as veinmorph)."""
+        self.assertEqual(self.mode(947, "contracts"), "contracts")
+        self.assertEqual(self.mode(1050, "contracts"), "stars")
+        self.assertEqual(self.mode(960, "contracts"), "stars")     # kept down to excess - range
+        self.assertEqual(self.mode(949, "contracts"), "contracts")
+        from features import workflows
+        for count, delve in ((1740, False), (500, True)):
+            floors._vein_stars = False
+            floors._last_vein = count
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS", 1050, create=True), \
+                    mock.patch.object(s, "BOMB_EXCESS_RANGE", 100, create=True), \
+                    mock.patch.object(floors, "delve_on", return_value=True), \
+                    mock.patch.object(workflows, "_floor_held", return_value=False):
+                self.assertEqual(workflows._cond_delve_active({}, "delve_active", {})[0], delve)
 
     def test_star_step_and_deep_delve_follow_it(self):
         from features import workflows
@@ -577,6 +595,99 @@ class DeepPickTest(unittest.TestCase):
         self.assertEqual(d.autofire, "transmuter", d.because)
         self.assertNotEqual(run(vein(make(wf={"auto_prestige": True}, **kw), 1343, cap=60, prefer=None)).autofire,
                             "transmuter")
+
+
+class ContractHoldPrecedenceTest(unittest.TestCase):
+    """Owner 2026-12-12 (via the coordinator): a running contract hold is not
+    cut, but no NEXT contract jump while a target, a star park or a
+    Veinmorpher spend waits for the floor."""
+
+    def active(self, **kw):
+        from features import targets, workflows
+        with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+                mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch.object(workflows, "_floor_held", return_value=False), \
+                mock.patch.object(targets, "_armed", kw.get("armed", False)), \
+                mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
+                mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+            return workflows._cond_delve_active({}, "delve_active", {})[0]
+
+    def test_no_new_jump_while_something_waits(self):
+        self.assertTrue(self.active())
+        self.assertFalse(self.active(armed=True))                    # armed, still climbing
+        self.assertFalse(self.active(hold="Platinize Statue 1"))     # armed, not on its floor
+        self.assertFalse(self.active(buff=True))
+        self.assertFalse(self.active(vein=True))
+
+    def test_running_hold_finishes(self):
+        """The waiter only gates the next jump: floor_hold_until is left alone."""
+        from features import targets
+        until = time.time() + 30
+        with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
+            self.assertFalse(self.active(armed=True))
+            self.assertEqual(floors.state.floor_hold_until, until)
+        with mock.patch.object(targets, "_armed", True), \
+                mock.patch.object(floors.state, "target_hold", "X", create=True):
+            self.assertIn("waits for its floor", floors.floor_waiter())
+
+
+class DeepResourceBombsTest(unittest.TestCase):
+    """Owner 2026-12-12: "Veinmorpher or BoP" - DEEP_RESOURCE_BOMBS plenty."""
+
+    def pick(self, choice, counts, applied=None, deep=False):
+        return bp.deep_pick("early", counts=counts, applied=applied, vein_ok=True, vein_avail_ok=True,
+                            deep=deep, ex=2000, ex_range=100, order=bp.deep_value(choice))[0]
+
+    def test_default_keeps_the_transmuter_first(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("transmuter+plenty", full), "transmuter")
+        self.assertEqual(self.pick(None, full), "transmuter")
+        self.assertEqual(bp.deep_value("nonsense"), bp.DEEP_VALUE)
+
+    def test_plenty_only_never_picks_the_transmuter(self):
+        full = {"veinmorph": 500, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", full), "plenty")
+        low = {"veinmorph": 50, "transmuter": 2900, "plenty": 800, "exp": 2900}
+        self.assertEqual(self.pick("plenty", low), "exp")                      # Exp in excess, allowed here
+        noexp = bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True, deep=False,
+                             ex=2000, ex_range=100, order=bp.deep_value("plenty", exp=False))[0]
+        self.assertEqual(noexp, "plenty")                                      # below EXP_MIN_FLOOR: Plenty
+        self.assertEqual(bp.deep_pick("early", counts=low, applied=None, vein_ok=True, vein_avail_ok=True,
+                                      deep=False, ex=2000, ex_range=100,
+                                      order=bp.deep_value("plenty+transmuter", exp=False))[0], "transmuter")
+        vein = {"veinmorph": 2100, "transmuter": 2900, "plenty": 2900, "exp": 2900}
+        self.assertEqual(self.pick("plenty", vein), "veinmorph")
+
+
+class ExpMinFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: "For now, disable exp bomb use below floor 60." """
+
+    def test_exp_below_the_floor_takes_the_next_choice(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 59, 60, vein=True, early_ok=True)[0], "veinmorph")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True)[0], "early")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=False)[0], "off")
+        self.assertEqual(block("exp", 2, 60, vein=False, early_ok=True,
+                               resource=bp.resource_fallback("plenty"))[0], "plenty")
+
+    def test_no_change_at_or_above_the_floor_unknown_floor_or_no_limit(self):
+        block = bp.exp_floor_block
+        self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_star_floor_exp_respects_the_floor(self):
+        from features import floors
+        with mock.patch.object(floors.state, "star_floor_active", True, create=True), \
+                mock.patch.object(floors.s, "STAR_EXP_MIN_FLOOR", 1, create=True), \
+                mock.patch.object(floors.s, "BOMB_EXCESS", 1000), \
+                mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+                self.assertFalse(floors.star_exp(27, 5000))
+            with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+                self.assertTrue(floors.star_exp(27, 5000))
 
 
 class ExpBuffTest(unittest.TestCase):
