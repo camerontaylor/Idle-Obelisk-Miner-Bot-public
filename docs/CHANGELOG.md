@@ -12,6 +12,56 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 5 (5a): prestige table in shadow, buying table live
+
+- Problem: the prestige check and the five `craft_and_buy` buy conditions were
+  scattered expressions; stage 5 moves them behind one strategy-driven table
+  each, with precedence kept.
+- Change: `features/policy/prestige.py` (`decide(beliefs, strategy)` in the
+  design's order: never, target hold, level rule with the Exp stock buffer and
+  the 30 min stall net, the `prestige_hold` holds, XP rule) plus
+  `gather`/`shadow_record`; `features/prestige_hold.py` gains read-only
+  `reasons_now()`, `held_s_at()`, `would_hold()` and `check()` shares them;
+  `_step_prestige_check` calls the table in **shadow only**
+  (`[PRESTIGE] shadow: <result> (<why>); check: <result>`, journal stage
+  `prestige`) and keeps returning the live check. `features/policy/buy.py`
+  replaces the five Upgrades-branch conditions with `upgrades_action`
+  (`none` while buying is off or a target collects, also yielded; `pickaxe`
+  on a World 2 target floor; `exp_gain` while Exp Gain pends or the passes are
+  spent; else `buy_all`), keeps today's expression as
+  `legacy_upgrades_action` (journal stage `buy`, `legacy_buy`), and
+  `econ.buy_all_spent` delegates to it. `craft_and_buy` now asks the four
+  `buy_action_*` condition kinds (registered in `features/workflows.py`,
+  `config/validation.py` and the dashboard editor), both pickaxe Buy taps stay
+  `tap_while_lit` at most 20. 5b is **not** built: the step, `prestige_allowed`
+  and the watcher path are unchanged; it waits for one prestige run's journal.
+- Checks: new `tests/test_policy_prestige.py` (level/XP parity with the live
+  check on the same patches, rows, gate not delegated, shadow log/journal,
+  failure never changes the step) and `tests/test_policy_buy.py` (every preset
+  x floor mode x target state x econ-economy grid against the legacy
+  expression, the four rows, lit-only pickaxe structure, condition kinds,
+  table-error fallback, cutover journal, cold start mid-pass and stale econ
+  file). `test_prestige_safety` cases 17 (watcher queues only the check) and
+  18 (never presets over the full grid); `test_autoplay`/`test_targets`
+  structural assertions updated. Listed modules pass; no device, no bot
+  started. Not deployed; the live shadow comparison is unverified.
+- Review follow-up (PR #16, two P3 findings): the shadow now journals and logs
+  only when its answer changes (shadow result, reason kind or live result),
+  plus one heartbeat record per 30 min, so auto_prestige's 60 s checks no
+  longer fill the shared decisions journal; a disagreement is logged at once
+  and on every check while it lasts (the journal stays on the change and
+  heartbeat cadence). The shadow also never captures a screen for the
+  hold rules: `prestige_hold.would_hold(capture=False)` and
+  `buff_reasons(capture=False)` use only a fresh star stream frame, else the
+  hold answer is `unknown (no capture in shadow)` and the prestige is not
+  postponed. The step also hands the shadow the reasons its own live check
+  just used (`prestige_hold.last_reasons`, same step only): an XP-bar or buff
+  hold the live check found is then agreement for the 5b comparison instead
+  of a false disagreement, and only when there are no such reasons does the
+  answer stay unknown. Tests: `test_policy_prestige.ShadowCadenceTest`,
+  `ShadowStepTest.test_the_shadow_never_captures_for_the_hold` and
+  `ShadowStepTest.test_the_shadow_reuses_the_live_xp_hold`.
+
 ### Inverted hold: a resume transition re-pauses the drones in the worker itself
 
 - Owner 2026-12-13: "If possible it should immediately handle the pause once the interrupting

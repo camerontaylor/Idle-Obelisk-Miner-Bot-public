@@ -759,7 +759,10 @@ class TargetCollectingTest(unittest.TestCase):
     def test_craft_and_buy_skips_the_buy_part(self):
         from config import config_workflows as cfg_wf
         text = repr(cfg_wf.WORKFLOWS["craft_and_buy"])
-        self.assertIn("'kind': 'not', 'condition': {'kind': 'target_collecting'}", text)
+        # phase 5: the buy table's `none` row covers a collecting target
+        # (features/policy/buy.py; the same rule as `target_collecting`)
+        self.assertIn("'kind': 'not', 'condition': {'kind': 'buy_action_none'}", text)
+        self.assertIn("'kind': 'buy_action_pickaxe'", text)
 
 
 class PublishClaimGuardTest(unittest.TestCase):

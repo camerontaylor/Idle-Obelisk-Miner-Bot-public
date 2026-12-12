@@ -9,6 +9,7 @@ Nothing here touches a device: the suite runs with OBELISK_NO_DEVICE=1 (case
 """
 import copy
 import contextlib
+import itertools
 import json
 import os
 import tempfile
@@ -25,7 +26,7 @@ import config.settings as s
 from config import strategies
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
-from features.policy import strategy
+from features.policy import prestige, strategy
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
 
@@ -220,6 +221,60 @@ class WatcherInterlockTests(_Engine):
             self.assertIsNone(detect_level.prestige_level_detect(img))
             with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}):
                 self.assertIsNotNone(detect_level.prestige_level_detect(img))
+
+    def test_17_the_level_watcher_only_queues_the_check(self):
+        """Phase 5: the earlier check is the only thing that watcher may add.
+        Its detect queues nothing itself, and its fire asks for auto_prestige
+        (the check), never the prestige workflow; no watcher triggers
+        `prestige` at all, so the old path is unchanged and can only be
+        shortened, not extended."""
+        from features import watchers
+        detect_level.register_watcher()
+        self.addCleanup(watchers.unregister, "prestige_level")
+        w = watchers.get("prestige_level")
+        self.assertEqual(w.trigger, "auto_prestige")
+        self.assertNotIn("prestige", {ww.trigger for ww in watchers.registered() if ww.trigger})
+        img = np.zeros((1600, 900), dtype=np.uint8)
+        with mock.patch.object(s, "FLOOR_PRIORITY", "happybot"), \
+                mock.patch.object(s, "HAPPYBOT_PRESTIGE_LEVEL", 137), \
+                mock.patch.object(detect_level, "parse_level", return_value=(200, "")), \
+                mock.patch.object(run_tracker, "note_level"), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 200, "run_s": 900.0}), \
+                mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}), \
+                mock.patch.object(workflows, "queue_run") as queued:
+            hint = detect_level.prestige_level_detect(img)
+        self.assertIsNotNone(hint)
+        queued.assert_not_called()
+        with mock.patch.object(workflows, "queue_run", return_value=True) as queued, \
+                mock.patch.object(watchers, "bot_log", lambda *a, **k: None):
+            watchers._fire(w, hint, 10_000.0)
+        queued.assert_called_once()
+        self.assertEqual(queued.call_args.args[0], "auto_prestige")
+        self.assertEqual(queued.call_args.kwargs["source"], "watcher prestige_level")
+
+    def test_18_the_table_is_never_for_every_never_preset(self):
+        """Phase 5, plan section 2.3 case 13 (now 18: the store-arming review
+        took 13-16): every never preset must answer never over a grid of
+        level, run time, XP stall, Exp stock and target hold. A literal
+        prestiging tuple keeps a new preset from passing silently."""
+        prestiging = ("prestige", "pets", "happybot")
+        checked = 0
+        for name in strategies.PRESET_NAMES:
+            record = strategy._record({"active": name, "overrides": {}})
+            if record.prestige.rule != "never":
+                self.assertIn(name, prestiging)
+                continue
+            for best, run, stall, exp, held in itertools.product(
+                    (0, 159, 160, 185, 200), (None, 599.0, 600.0),
+                    (None, 119.0, 1799.0, 1800.0), (None, 59, 60, 900), ("", "Jungle")):
+                b = prestige.Beliefs(target_hold=held, best_level=best, run_s=run, stall_s=stall,
+                                     exp_stock=exp, now=1_000_000.0)
+                result, why = prestige.decide(b, record)
+                self.assertEqual(result, prestige.NEVER, (name, b))
+                self.assertIn("never", why)
+                checked += 1
+        self.assertGreater(checked, 0)
 
 
 class FailClosedTests(_Engine):

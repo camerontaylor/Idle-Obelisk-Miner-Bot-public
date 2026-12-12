@@ -2619,6 +2619,23 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Gem policy (phase 5, owner decisions). Written once here instead of in the
+  buy table (proposal 7.7):
+  - **Automated:** the Lootbug worker's "Buy Checked" gem speed-up (with
+    the owner's popup ticks) and the bank "All" tap; a statue gild target's
+    Buy is tapped only after every non-bar cost is met, and its gem cost is
+    read for the cost check (the gems are spent by the game's Buy, not by a
+    bot purchase of gems); gem balances are only read for metrics and cost
+    checks.
+  - **Never automated:** Relic Reroll (200 gems), Gem Bars (Refinery),
+    Store/value packs, paid Lootbug offers beyond Buy Checked, and anything
+    in a Play billing sheet. A billing window is a foreign window: the bot
+    treats it as "game not running" and does not tap it.
+  - **Lootbug bank:** not blocked by an armed gem-cost target (owner
+    decision e, 2026-12-12, overriding the 2026-12-03 rule). The policy is
+    decided; `features/lootbug.py` still skips the bank while such a target
+    is armed, a known mismatch outside the buy table's scope.
+
 - Drone suit settled grid read (phase 4d branch, 2026-12-13): the grid is
   re-read every 0.3 s for up to 1.5 s while it does not read consistently
   (live `1364c36`, re-applied on `arch/p4d-suit-protocol`), and an unsettled
