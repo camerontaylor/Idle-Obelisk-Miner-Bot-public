@@ -86,6 +86,21 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   charge count: charges recharge about 1 per second, and free bombs spend none.
 - Longer holds and drags (motionevent) are separate.
 
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
