@@ -450,6 +450,23 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
   suit changes; the golden clear and its restore are urgent. The Grainbow
   run's suit swap is now `drone_suits.ensure`/`unequip` with the remembered
   suit instead of the old `chain_on`/`chain_off`.
+- Live difference (owner decision f): Chain now runs on every
+  crit-requirement floor ahead of `chain.run_floor` and `chain.default`
+  (`features/policy/chain.py`, row 1). The crit floors are a Game fact from
+  `ore_map.floor_mods` (43-44, 49-52, 55-58, 61-64), not a setting. With the
+  live settings (`CHAIN_RUN_FLOOR` 55, `DRONE_PAUSE_BELOW_FLOOR` 62) live
+  paused Chain on the "Super crit+ only" floors 43-44 and 49-52, and this
+  branch runs it there; 55-58 and 61-64 already ran. The seeded rows reproduce
+  the floor and default answers, so this one row is the intended change, not a
+  drift. Owner 2026-12-11: Chain "can be flexible ... it must run where a floor
+  has a crit requirement, to reduce missed ticks"
+  (`docs/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10, table
+  "Behaviour", row f: "flexible, running by default, always on
+  crit-requirement floors").
+- In production since 2026-12-13 ~04:19 (saturn): PR #6 merged as `8e8e904`,
+  so the Chain, pause-mode, toggle and mine-hold tables actuate from the
+  strategy rows while the suits stay shadow (`SUIT_ACTUATE` off) with the live
+  interim (`SUIT_SWITCH`) as the only suit actor.
 - Verified: new `tests/test_policy_chain_drones.py` (one per row and guard,
   the actuator interval), updated `test_mine_holds`, `test_drone_suits`,
   `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
@@ -1094,155 +1111,6 @@ rule itself in `100e1ca`.
   test_strategy_adapter, test_targets, test_arbiter, test_prestige_safety,
   test_econ.
 
-### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
-
-- Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
-  #9): `drone_suits.equipped` only reads the first Suits grid row. Elixir sits
-  in the second row, so with Elixir plus another suit worn `swap` believed a
-  slot was free, tapped a suit the game rejects ("Capped!"), and the failed
-  attempt did not start `SUIT_SWAP_MIN_INTERVAL_S` - the floor check reopened
-  the Drones menu on every tick.
-- Change: a failed swap attempt now starts the minimum interval (the memory
-  of the last change is set on failure too, in `ensure` and `unequip`). Suit
-  actuation is off by default through the new Tuning setting `SUIT_ACTUATE`
-  (live): with it off the suit table still runs and its answer is journaled
-  (`suit_table`, plus `suit_actuate`), but nothing opens the Drones menu -
-  the floor check, the golden-clear Chain Bomber swap and its restore all
-  skip the actuator (`swap` itself refuses as the deepest gate). Existing
-  configs need no rewrite: the key is new and absent means off. The full
-  protocol (whole-grid read, slot header check, protocols as strategy rows)
-  stays phase 4d.
-- Verified: new `tests.test_drone_suits.ActuationSwitchTest` (default off,
-  no menu while off through `chain_on`/`ensure`/`unequip`/`chain_off`) and
-  `test_policy_chain_drones` actuator tests (a failed `ensure` and a failed
-  `unequip` hold the next attempt; `test_autoplay` proves the floor check
-  journals `suit_table`/`suit_actuate` and calls the actuator only with the
-  setting on; `test_drone_pause` runs the golden clear with and without
-  actuation; `test_replay` replays both the menu and the no-menu path on the
-  golden fixtures). Full suite 1572 tests OK on triton, node 74/74; CI is
-  recorded in PR #6.
-- Still unverified: no live suit change was made or intended (actuation stays
-  off until phase 4d); the second-row Elixir layout comes from the owner's
-  report and the design review, not from a fixture in this repo.
-
-### Phase 4c: Chain and drone tables (owner decisions f and j)
-
-- Problem: the Chain bomb, the drone pause mode, the drone suits and the
-  mine-hold floor rule each read a different old setting or workflow flag
-  inline (`CHAIN_RUN_FLOOR`, `CRAFT_BUY_UPGRADES`, `GRAINBOW_CHAIN_SUIT`,
-  `MINE_HOLDS_*`), so a mode change meant touching `features/floors.py`.
-- Change: `features/policy/chain.py`, `drones.py` and `mine_holds.py` are the
-  pure tables; `features/floors.manage_autofire` actuates their answers and
-  keeps the old path as `legacy_chain` / `legacy_drone` in `last_trace` and
-  the journal. Chain runs by default (always on crit floors and while
-  Grainbow hunts), suits are Chain Bomber on a golden clear, Midas while
-  Plenty is in use, Veinseeker otherwise, the right "Drones Paused" toggle
-  follows `drones.pause_below_floor` (all drones paused on a read floor
-  below it while Grainbow is off, running from it or with Grainbow on, left
-  alone on a guessed floor), and the mine-hold worker reads one
-  `state.mine_holds_allowed` field. The five old keys become strategy rows in
-  store version 3 (migrated as per-preset overrides; the keys stay in the
-  file until phase 6 and are hidden in the form). A new Tuning setting,
-  `SUIT_SWAP_MIN_INTERVAL_S` (default 120 s), is the minimum between normal
-  suit changes; the golden clear and its restore are urgent. The Grainbow
-  run's suit swap is now `drone_suits.ensure`/`unequip` with the remembered
-  suit instead of the old `chain_on`/`chain_off`.
-- Verified: new `tests/test_policy_chain_drones.py` (one per row and guard,
-  the actuator interval), updated `test_mine_holds`, `test_drone_suits`,
-  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
-  `test_strategy_store` (migration and version-3 upgrade), plus the existing
-  strategy, settings, floor-auto and star-catcher suites. Full-suite result
-  and CI are recorded in the PR.
-- Still unverified: the suit rows' income effect is not measured; rows that
-  only apply in a prestige run are unverified until the owner's upgrade tasks
-  are done and a prestige run happens (none was induced). Live Chain pause
-  and suit changes need the coordinator's comparison of the journal's
-  `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone`,
-  `suit_table`/`legacy_suit` and `right_table`/`legacy_right` fields.
-
-### Phase 4c review follow-up 1 (commit `3399885`)
-
-- Problem: the coordinator's review round 1 (Muse M1-M5, CodeRabbit F1-F8)
-  found gaps at the cutover edges: a table "leave it" was indistinguishable
-  from no answer and tapped the pause-mode button, a malformed table could
-  raise inside the floor check, a version-2 store could have its Chain and
-  suit rows overwritten by a reseed, migration seeds outside a row's range
-  failed the whole commit closed, `plenty_firing` claimed Plenty on a vein
-  target, the arbiter published the mine-hold permission from stale beliefs,
-  the hold permission outlived a floor change, and the suit actuator neither
-  freed a remembered suit when the configured replacement moved out nor
-  forgot its memory after a failed swap.
-- Change: the actuator treats a `None` table answer as "leave it" (a
-  sentinel marks no answer), guards the table calls with a legacy fallback
-  and `last_trace["table_error"]`, passes the real pause flag from
-  `grainbow_mark`, and makes `suit=off` disable the golden clear too. The
-  Cherry toggle is the constant `drones.FIXED_TOGGLES` (owner 2026-12-12: it
-  should always be paused; not a strategy field, setting, dashboard control
-  or row with alternatives); while paused no toggle is tapped and the next
-  active tick re-enforces it. A version-2 store seeds only
-  `drones.pause_below_floor`; out-of-range seeds are dropped with a note.
-  Only the floor check publishes `state.mine_holds_allowed`, now with
-  `state.mine_holds_floor`; `arbiter._finish` journals but never publishes,
-  and the worker denies a hold when `state.current_floor` differs.
-  `drone_suits` frees the remembered suit instead of giving up when the
-  replacement moved out, and clears the memory after a failed attempt.
-- Verified: one new test per fix in `test_arbiter`, `test_mine_holds`,
-  `test_policy_facts`, `test_strategy_store`, `test_drone_suits` and
-  `test_policy_chain_drones`; full suite 1527 tests OK, node 74/74; CI on
-  3.10/3.13/3.14 is recorded in PR #6.
-- Still unverified: as for the phase 4c entry above (live Chain pause, suit
-  and right-toggle comparison, prestige-run rows). `features/targets.py`
-  findings F9/F10 are base code from the merged `saturn-autoplay` commits and
-  are routed to the automator, not changed here.
-- Delta review of `59063d0` (PASS, one minor): the suit row's `facts.live`
-  passed neither `away` nor `hold_mode`, so the suit facts always read
-  False/"off"; both call sites now pass them (commit `d3c5c84`), with
-  `test_transmute_hold.ManageAutofireCallSiteTest.test_every_facts_call_carries_the_leave_and_hold_inputs`.
-  Full suite 1564 tests OK, node 74/74.
-
-### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wired in merge `8fd4f9c`)
-
-- Owner 2026-12-12: drones must be running whenever any workflow takes the
-  game away from the mine screen (menus, shop, bag, contracts); the
-  auto-fired Transmuter has its damage turned off by a game setting, so with
-  the drones paused it only wastes charges.
-- Change: the top row of `drones.right_toggle` is now "leaving mine ->
-  running", above the setting, Grainbow, guessed-floor and pause-floor rows;
-  guard 6 (paused) stays first, so the owner's "Pause after current" taps
-  nothing. `facts.live` takes `away` and `Facts` carries it. The wiring is
-  the automator's hook (merged from `fork/saturn-autoplay` at `8fd4f9c`):
-  `core.tapper.tap` runs `floors.resume_drones_for_leaving` before a tap that
-  leaves the mine, and that function now asks the table with `away=True` and
-  acts only on a "running" answer (its `last_trace` records `right_leave` and
-  `right_leave_because`). `floors.manage_autofire` passes `away=False`: a
-  floor check is not a leave.
-- Verified: two row tests in `RightToggleTest` (pause floor and guessed floor
-  run; paused wins), the hook's existing tests plus a `right_leave` assertion
-  in `test_drone_pause`, and the merged focused suites (313 tests OK).
-- Still unverified: live behavior needs the coordinator's run; the automator's
-  own `_drones_paused` memory and re-pause on return are unchanged.
-
-### Drone right toggle: the Transmuter on auto keeps the drones running (merge `ef40fc7`)
-
-- Owner 2026-12-12 (live rule in `saturn-autoplay` `da87107`): the Transmuter
-  does no damage (a game setting), so with it in the auto-fire slot and the
-  drones paused nothing would clear. The table's right-toggle row order gains
-  "Transmuter on auto -> running", above the setting, Grainbow, guessed-floor
-  and pause-floor rows; directly above it is the planned inverted hold's row
-  ("inverted" hold mode -> paused, because hand-fired Plenty clears while the
-  hold runs; design only, `docs/INVERTED_HOLD.md` section 6). Its input is
-  `facts.hold_mode`, fed by `floors.transmute_hold_mode(floor)`; today that is
-  only "off" or the configured kind, so the row never fires.
-  `floors.drones_wanted(floor, exact, applied)` mirrors the rule for the
-  reverse shadow and `manage_autofire` passes `_applied`.
-- Verified: `RightToggleTest.test_the_transmuter_on_auto_runs_above_the_pause`
-  (below the pause floor and on a guessed floor; another bomb still pauses)
-  and `test_the_inverted_hold_would_keep_the_drones_paused` (floor 2 with the
-  Transmuter: "inverted" -> paused, "off"/"long" -> running), plus the merged
-  automator tests; full-suite result in the PR.
-- Still unverified: live behavior; the inverted-hold exception remains design
-  only.
-
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
 - Owner ~11:25: "The drone pausing on lower floors probably can't happen when
@@ -1475,29 +1343,6 @@ rule itself in `100e1ca`.
 - Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
   test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
   test_settings_patch_api, test_buff_zone, test_challenges.
-
-### Phase 3b: the bomb table against the journal, three table bugs fixed
-
-- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
-  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
-  the table matches the actuated bomb on 954. Review in
-  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
-- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
-  blocked (`_resource_eligible` applies the destruct-floor gate to the
-  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
-  floor; the transmute hold was missing on a target-farm row.
-- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
-  the recorded Exp gate and climb floor, the live hold trace), skips the
-  forced hold-floor trial by its trace, sorts records by time, and groups
-  differences with the arbiter's answer.
-- One owner question open (contract-hold bomb choice); prestige, hunting,
-  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
-  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
-  the journal; a row test pins the yielded-but-armed target.
-- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
-  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
-  test_prestige_safety 21; full suite before the PR. No behaviour change: the
-  table still does not actuate.
 
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
 
