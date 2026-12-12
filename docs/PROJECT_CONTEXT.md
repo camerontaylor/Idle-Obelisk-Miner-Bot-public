@@ -1201,7 +1201,8 @@ journal as the legacy reverse-shadow value.
 - **Conditions**: `floor_free` and `delve_active` remain leaf kinds so saved
   user workflows keep validating, but they read the claim now. `floor_free`
   is `not state.floor_claim_hold`; `delve_active` is the `delve` claim while
-  Deep Delve is live and the contract hold has elapsed.
+  Deep Delve is live and either the claim-owned run (`state.delve_claim_run`)
+  or the elapsed contract hold allows it.
 - **Presets**: `config/strategies.py` gains `activities` per preset, derived
   from the transitional `floor_mode`; a saved `floor_mode` override becomes
   matching activity overrides in the store migration.

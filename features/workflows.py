@@ -2375,12 +2375,11 @@ def _cond_delve_active(cond, kind, ctx):
     activity = getattr(state, "floor_claim_activity", "") or ""
     if activity != "delve" or not floors.delve_on():
         return False, False
-    # The floor actuator queues the jump and then sets the hold. The run it
-    # queued gets one pass even though the hold is now in the future; the
-    # token is consumed here so later runs wait for the hold (Muse B1).
-    token = float(getattr(state, "delve_claim_queued", 0.0) or 0.0)
-    if token and token > time.time():
-        state.delve_claim_queued = 0.0
+    # The floor actuator binds the claim to the trigger entry it queued.
+    # `_run_queue` sets `delve_claim_run` for that run only; scheduler or
+    # unrelated runs see no token and wait for the hold. The flag stays set
+    # for the whole run, so an inner re-check passes too (review follow-up 2).
+    if getattr(state, "delve_claim_run", None):
         return True, False
     until = float(getattr(state, "floor_hold_until", 0.0) or 0.0)
     return until <= time.time(), False
@@ -3187,6 +3186,8 @@ def _trigger_result(slug, result, started_ts=None):
             if again is not None:        # coalesce: still one pending run
                 if again["priority"] == "urgent":
                     entry["priority"] = "urgent"
+                if again.get("claim_token"):
+                    entry["claim_token"] = again["claim_token"]
                 entry["again"] = None
             entry["state"] = "queued"
             delay = float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0)) if result == "busy" \
@@ -3249,7 +3250,22 @@ def _run_queue() -> bool:
             rt = state.workflows[slug]
         _reset_defer()
         started = time.time()
-        result = _run_workflow(slug, wf, manual=True)
+        with _manual_lock:
+            entry = _triggers.get(slug)
+            claim_token = entry.get("claim_token") if entry and entry.get("state") == "running" else None
+        state.delve_claim_run = claim_token
+        if claim_token:
+            # Keep the actuator's state token on the claim this run owns, so
+            # a retried claim cannot leave a stale token behind.
+            state.delve_claim_token = claim_token
+        try:
+            result = _run_workflow(slug, wf, manual=True)
+        finally:
+            state.delve_claim_run = None
+        if claim_token and result == "ok":
+            state.delve_claim_landed = time.time()
+            if getattr(state, "delve_claim_token", None) == claim_token:
+                state.delve_claim_token = None
         _trigger_result(slug, result, started)
         with state.workflows_lock:
             rt["last_status"] = result
@@ -3526,7 +3542,22 @@ def manual_trigger(slug: str):
     _log(f"[WORKFLOWS] manual '{slug}' queued")
 
 
-def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature") -> bool:
+def claim_token_pending(slug: str, token) -> bool:
+    """True while a trigger entry still owns `token` (queued or running)."""
+    if not token:
+        return False
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        if entry is None:
+            return False
+        if entry.get("claim_token") == token:
+            return True
+        again = entry.get("again") or {}
+        return again.get("claim_token") == token
+
+
+def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str = "a feature",
+              claim_token=None) -> bool:
     """Trigger a run (Founders after a claim, a trigger_workflow step). Unlike
     manual_trigger it also queues while a workflow is running (the run waits
     its turn) and survives a busy lock or a missing game until `expires_s`
@@ -3551,14 +3582,21 @@ def queue_run(slug: str, priority: str = "normal", expires_s=None, source: str =
         entry = _triggers.get(slug)
         if entry is None:
             _triggers[slug] = _new_trigger(source, priority, expires_s, now)
+            _triggers[slug]["claim_token"] = claim_token
             outcome = "queued"
         elif entry["state"] == "running" and entry["again"] is None:
             entry["again"] = _new_trigger(source, priority, expires_s, now)
+            entry["again"]["claim_token"] = claim_token
             outcome = "queued once more (target running)"
         else:
             pending = entry["again"] or entry
             if priority == "urgent":
                 pending["priority"] = "urgent"
+            if claim_token:
+                # Review follow-up 2 (B1-cycle): a duplicate is not a lost
+                # claim when it has a carrier. Bind the token to the queued or
+                # next run instead of leaving it unowned.
+                pending["claim_token"] = claim_token
             outcome = "dropped as duplicate"
         per_hour = _count_trigger(slug, now)
     if outcome == "dropped as duplicate":

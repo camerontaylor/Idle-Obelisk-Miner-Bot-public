@@ -170,29 +170,35 @@ def _exact_floor(beliefs):
 
 
 def _queue_delve(now, log, prior_hold=0.0):
-    """The claim is delve: hold Auto off and ask for the jump once per claim.
-    `prior_hold` is the hold before this tick (the claim itself carries the
-    expiry the hold will have after the jump)."""
+    """The claim is delve: ask for the jump and hold Auto off after it.
+
+    `prior_hold` is the hold before this tick. A live hold returns early
+    unless no jump landed for it and no claim-owned run is still pending: a
+    duplicate-dropped queue must not leave the hold with nothing to retry.
+    The queue token is bound to the trigger entry (workflows.queue_run), so
+    only the run this claim owns passes the `delve_active` gate."""
     from features import workflows
     until = float(prior_hold or 0.0)
     if until > now:
-        return f"contract floor hold, {until - now:.0f}s left"
-    # Review follow-up 1 (Muse B1 / CR F2): queue first, and give the run this
-    # claim queued a one-shot pass through the `delve_active` gate. The gate
-    # refuses runs while floor_hold_until is in the future, so a plain hold
-    # set before or after queue_run would deadlock the (asynchronous) run.
-    # The token is consumed by the first gate check; later checks see the hold.
-    state.delve_claim_queued = now + 60.0
+        token = getattr(state, "delve_claim_token", None)
+        if token and workflows.claim_token_pending("contracts_delve", token):
+            return f"contract floor hold, {until - now:.0f}s left"
+        landed = float(getattr(state, "delve_claim_landed", 0.0) or 0.0)
+        if landed >= until - 45.0:
+            return f"contract floor hold, {until - now:.0f}s left"
+        # The hold is live but this claim never landed a jump (queue dropped,
+        # expired, or reloaded). Queue again instead of waiting out the hold.
+    import uuid
+    token = uuid.uuid4().hex
     try:
         queued = workflows.queue_run("contracts_delve", priority="urgent",
-                                     source="floor claim (delve)")
+                                     source="floor claim (delve)", claim_token=token)
     except Exception as exc:
-        state.delve_claim_queued = 0.0
         log(f"[FLOOR] Deep Delve queue failed: {type(exc).__name__}: {exc}")
         return "Deep Delve queue failed"
     if not queued:
-        state.delve_claim_queued = 0.0
         return "Deep Delve trigger refused"
+    state.delve_claim_token = token
     state.floor_hold_until = now + 45.0
     log("[FLOOR] Deep Delve jump requested by the delve claim")
     return "Deep Delve jump requested"
@@ -220,14 +226,20 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
             # have been chosen from a guessed floor, so hold until it is read.
             action = Action(HOLD_KIND, HOLD,
                             f"guessed floor: holding instead of moving to {action.floor}")
+    if action.kind == DELVE:
+        # Review follow-up 2 (M5): queue first and leave the floor Auto as it
+        # was when the queue is refused; do not publish a hold that cannot be
+        # acted on. Only an accepted queue owns the claim and turns Auto off.
+        result = _queue_delve(now, log, prior_hold)
+        if result in ("Deep Delve trigger refused", "Deep Delve queue failed"):
+            return result
+        _remember(claim, action)
+        _auto(False, screen, tap, sleep, log)
+        _sync_legacy(claim, action, beliefs)
+        return result
     _remember(claim, action)
     if action.kind == AUTO:
         result = _auto(True, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
-        return result
-    if action.kind == DELVE:
-        _auto(False, screen, tap, sleep, log)
-        result = _queue_delve(now, log, prior_hold)
         _sync_legacy(claim, action, beliefs)
         return result
     if action.kind == HOLD_KIND:

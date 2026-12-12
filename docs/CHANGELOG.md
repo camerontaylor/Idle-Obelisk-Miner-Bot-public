@@ -12,13 +12,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4b review follow-up 2 (Muse)
+
+- **Muse B1-cycle, unowned delve gate token.** The one-shot
+  `state.delve_claim_queued` token had no run identity: any `delve_active`
+  gate check within 60 s consumed it, including a scheduler-started
+  `contracts_delve` or the claim run's own inner re-check, and a
+  duplicate-dropped queue could expire with the hold live and no retry.
+  `queue_run` now takes a `claim_token` bound to the trigger entry (a
+  duplicate hands it to the existing queued/next run), and `_run_queue` sets
+  `state.delve_claim_run` for that run only. `_cond_delve_active` checks the
+  run flag (not a time token), so inner checks pass and scheduler runs wait
+  for the hold. `_queue_delve` requeues when the hold is live but no jump
+  landed and no claim-owned run is pending; a busy retry carries the newer
+  token forward. Tests: duplicate-dropped queue, scheduler run in the window,
+  inner re-check, running-workflow next run, and the normal claim -> queue ->
+  run cycle in `test_autoplay.QueueRunTest`; the full cycle in
+  `test_floor_actuator`.
+- **Muse M5, refused Deep Delve queue.** `reconcile` queued the jump after
+  turning floor Auto off, so a refused queue left Auto off. It now queues
+  first and, on refusal/failure, returns without touching Auto or publishing
+  a hold; only an accepted queue publishes the claim and turns Auto off.
+  Test: `test_a_refused_delve_queue_leaves_auto_alone`.
+- **Muse B2-residual, owner maps.** `arbiter._CLAIM_OWNER` maps `hold` to
+  `floor_auto` (was `star`) and gains `vein_spend -> star`; it now agrees with
+  `tools/strategy_replay.CLAIM_LEGACY_OWNER`. Test:
+  `test_claim_owner_maps_agree_with_the_replay`.
+
 ### Phase 4b review follow-up 1 (Muse and CodeRabbit)
 
 - **Muse B1, Deep Delve deadlock.** `_queue_delve` now queues the run first and
   sets `floor_hold_until` only after `queue_run` accepts. The run it queued
   gets one pass through the `delve_active` gate (`state.delve_claim_queued`,
-  a 60 s one-shot token), because the run is asynchronous and the hold is
-  already in the future when the gate runs; later checks wait for the hold.
+  a 60 s one-shot token; superseded by review follow-up 2's run-bound
+  `delve_claim_run`), because the run is asynchronous and the hold is already
+  in the future when the gate runs; later checks wait for the hold.
   `_sync_legacy` no longer writes the hold before the queue. Test: the full
   claim -> queue -> gate -> blocked cycle in `test_floor_actuator`.
 - **Muse B2, reverse shadow.** `arbiter.legacy_owner` maps

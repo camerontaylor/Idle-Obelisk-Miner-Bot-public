@@ -427,8 +427,9 @@ _last_diffs = {}     # stage -> (differences, consecutive checks with exactly th
 
 
 _CLAIM_OWNER = {
-    "star_park": "star", "star_follow": "star", "hold": "star",
-    "target_farm": "target", "delve": "contract", "rainbow": "grainbow",
+    "star_park": "star", "star_follow": "star", "hold": "floor_auto",
+    "vein_spend": "star", "target_farm": "target", "delve": "contract",
+    "rainbow": "grainbow",
 }
 
 

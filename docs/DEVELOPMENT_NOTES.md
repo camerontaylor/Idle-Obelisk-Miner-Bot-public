@@ -1659,7 +1659,11 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     effect. `click_template` no longer writes `floor_hold_until`; the
     actuator queues `contracts_delve` once per hold. `delve_active` allows
     the queued run only while the claim says `delve` and the hold has
-    elapsed.
+    elapsed. The gate token is bound to the trigger entry (`claim_token`) and
+    exposed as `state.delve_claim_run` for that run only; never reintroduce a
+    time-based one-shot token, because a scheduler run or the run's own inner
+    check would consume it. When a live hold has no landing
+    (`delve_claim_landed`) and no claim-owned trigger, `_queue_delve` requeues.
   - `contracts_buy` must not tap the contract floor button (owner decision
     d). The jump stays in `contracts_delve`; removing the branch from
     `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,

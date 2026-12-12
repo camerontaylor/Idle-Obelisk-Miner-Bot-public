@@ -1155,6 +1155,100 @@ class QueueRunTest(unittest.TestCase):
             workflows._trigger_result("craft_and_buy", "busy")           # dashboard click: untouched
             self.assertEqual((queue, pending), ([], {}))
 
+    def test_claim_token_binds_to_the_run_and_does_not_leak(self):
+        # Review follow-up 2 (B1-cycle): a duplicate-dropped queue must hand
+        # the token to the existing entry; scheduler runs never inherit it.
+        from features import floors
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "floor_claim_activity", "delve", create=True), \
+                patch.object(workflows, "_manual_queue", []) as queue, \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(floors, "delve_on", return_value=True):
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="a"))
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "a")
+            self.assertEqual(queue, [])
+            self.assertTrue(workflows.claim_token_pending("contracts_delve", "a"))
+            # A second claim while the first is queued is dropped as duplicate
+            # but takes ownership of the same carrier.
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="b"))
+            self.assertEqual(list(pending), ["contracts_delve"])
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "b")
+            self.assertFalse(workflows.claim_token_pending("contracts_delve", "a"))
+            self.assertFalse(workflows._cond_delve_active({}, "delve", None)[0])  # scheduler
+            state.delve_claim_run = "b"
+            self.assertTrue(workflows._cond_delve_active({}, "delve", None)[0])
+            self.assertTrue(workflows._cond_delve_active({}, "delve", None)[0])   # inner re-check
+        state.delve_claim_run = None
+
+    def test_claim_token_for_a_running_workflow_queues_the_next_run(self):
+        from features import floors
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "floor_hold_until", time.time() + 60, create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "floor_claim_activity", "delve", create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(floors, "delve_on", return_value=True):
+            workflows.queue_run("contracts_delve", claim_token="a")
+            pending["contracts_delve"]["state"] = "running"
+            self.assertTrue(workflows.queue_run("contracts_delve", claim_token="b"))
+            self.assertEqual(pending["contracts_delve"]["again"]["claim_token"], "b")
+            self.assertTrue(workflows.claim_token_pending("contracts_delve", "b"))
+
+    def test_busy_retry_keeps_the_newer_claim_token(self):
+        # Review follow-up 2 (B1-cycle): coalescing a run that arrived while
+        # the busy run executed must not drop its claim token.
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
+                patch.object(workflows, "_note_trigger", lambda *a, **k: None):
+            workflows.queue_run("contracts_delve", claim_token="a")
+            pending["contracts_delve"]["state"] = "running"
+            workflows.queue_run("contracts_delve", claim_token="b")
+            workflows._trigger_result("contracts_delve", "busy")
+            self.assertEqual(pending["contracts_delve"]["state"], "queued")
+            self.assertEqual(pending["contracts_delve"]["claim_token"], "b")
+            self.assertIsNone(pending["contracts_delve"]["again"])
+
+    def test_run_queue_sets_the_claim_token_for_that_run_only(self):
+        # Review follow-up 2 (B1-cycle): normal claim -> queue -> run cycle.
+        # The run sees the token, the token is cleared once it lands, and the
+        # scheduler does not inherit it afterwards.
+        from contextlib import nullcontext
+        seen = []
+        with patch.object(state, "workflows_master_enabled", True, create=True), \
+                patch.object(state, "workflows", {"contracts_delve": {}}), \
+                patch.object(state, "workflows_lock", nullcontext(), create=True), \
+                patch.object(state, "delve_claim_run", None, create=True), \
+                patch.object(state, "delve_claim_token", None, create=True), \
+                patch.object(state, "delve_claim_landed", 0.0, create=True), \
+                patch.object(workflows, "_manual_queue", []), \
+                patch.object(workflows, "_triggers", {}) as pending, \
+                patch.object(workflows, "_log", lambda *a, **k: None), \
+                patch.object(workflows, "_sync_waiting", lambda *a, **k: None), \
+                patch.object(workflows, "_note_trigger", lambda *a, **k: None), \
+                patch.object(workflows, "_ensure_runtime_entry"), \
+                patch.object(workflows, "_record_hits", return_value={}), \
+                patch.object(workflows, "_save_hits"), \
+                patch.object(workflows, "_apply_defer"), \
+                patch.object(workflows, "_automation_paused", return_value=False):
+            workflows.queue_run("contracts_delve", claim_token="tok")
+            def _run(slug, wf, manual=True):
+                seen.append(getattr(state, "delve_claim_run", None))
+                return "ok"
+            with patch.object(workflows, "_run_workflow", side_effect=_run):
+                self.assertFalse(workflows._run_queue())
+            self.assertEqual(seen, ["tok"])
+            self.assertIsNone(state.delve_claim_token)
+            self.assertGreater(state.delve_claim_landed, 0.0)
+            self.assertEqual(pending, {})
+
 
 class FoundersColourTest(unittest.TestCase):
     ROI = (110, 201, 753, 1021)
