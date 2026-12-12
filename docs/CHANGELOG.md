@@ -15,8 +15,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Phase 3c: phase 3a merged on the phase 2 base; live's buff gate and fallback mirrored
 
 Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
-`4c9ee98` (itself the phase 2 base `d0c4e5c` merged). Not pushed, not
-deployed, not verified in game.
+`4c9ee98` (itself the phase 2 base `d0c4e5c` merged). Pushed as `d642bab`
+(PR #7, base `saturn-autoplay`). Not deployed, not verified in game.
 
 - Conflicts: nine files, resolved keeping both sides' meaning - the table
   helpers and `facts` from the cutover branch (`deep_order`, `value_order`,
@@ -48,6 +48,13 @@ deployed, not verified in game.
   `features/drone_suits.py` is live's file. Nothing new reaches the bomb path,
   so the reverse shadow needs no further mirror; PR #7 now targets
   `saturn-autoplay`.
+- Verified at `d642bab`: full Python suite file by file (memory-capped)
+  68 files / 1617 tests OK, `node --test tests/*.cjs` 74 pass, named modules
+  policy_autofire 95, legacy_autofire 19, arbiter_cutover 24, drone_suits 21;
+  CI green on 3.10/3.13/3.14. Replay on the read-only 2026-12-12 journal copy
+  unchanged (954 agree actuated / 450 arbiter; no `legacy_bomb` records, the
+  copy predates the shadow). PR #7's body now states what changes live, what
+  stays the same and the rollback.
 
 ### Phase 3a: merged the phase 2 base `d0c4e5c` and mirrored the two new settings
 
