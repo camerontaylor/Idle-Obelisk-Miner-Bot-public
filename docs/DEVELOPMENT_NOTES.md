@@ -75,6 +75,17 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)

@@ -1,4 +1,5 @@
 """Tap duration, compatibility and settings round trips without real ADB."""
+import json
 import random
 import sys
 import tempfile
@@ -34,38 +35,53 @@ class TapperTests(unittest.TestCase):
             x, y, end_x, end_y, hold = map(int, args[3:])
             self.assertTrue(96 <= x <= 104 and 196 <= y <= 204)
             self.assertEqual((x, y), (end_x, end_y))
-            self.assertTrue(70 <= hold <= 130)
+            self.assertTrue(100 <= hold <= 130)        # never below the minimum effective press
             durations.add(hold)
         self.assertGreater(len(durations), 20)
 
-    def test_explicit_hold_and_zero_remain_exact(self):
-        for hold in (0, 1, 100, 1500):
+    def test_short_or_missing_presses_send_the_minimum_effective_press(self):
+        # docs/DEVELOPMENT_NOTES.md "How to click": `input tap` is ignored by the game.
+        for hold in (None, 0, 1, 49, 99, 100):
+            with self.subTest(hold=hold):
+                self.adb.reset_mock()
+                self.tapper.s.TAP_HUMANIZE_ENABLED = False
+                self.assertTrue(self.tapper.tap(100, 200, jitter=0, hold_ms=hold))
+                self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200",
+                                                 str(self.tapper.MIN_EFFECTIVE_PRESS_MS))
+
+    def test_longer_holds_stay_exact(self):
+        for hold in (101, 250, 1500):
             with self.subTest(hold=hold):
                 self.adb.reset_mock()
                 self.assertTrue(self.tapper.tap(100, 200, jitter=0, hold_ms=hold))
-                expected = ("shell", "input", "tap", "100", "200") if hold == 0 else (
-                    "shell", "input", "swipe", "100", "200", "100", "200", str(hold))
-                self.adb.assert_called_once_with(*expected)
+                self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200",
+                                                 str(hold))
 
-    def test_disabled_variation_zero_variance_and_plain_tap(self):
-        for enabled, variance, base in ((False, 30, 100), (True, 0, 100), (True, 100, 0)):
+    def test_a_setting_of_zero_or_any_variance_never_sends_a_plain_tap(self):
+        for enabled, variance, base in ((False, 30, 100), (True, 0, 100), (True, 100, 0),
+                                        (True, 100, 1), (True, 30, 250)):
             with self.subTest(enabled=enabled, variance=variance, base=base):
                 self.tapper.s.TAP_HUMANIZE_ENABLED = enabled
                 self.tapper.s.TAP_HOLD_VARIANCE_PCT = variance
                 self.tapper.s.TAP_HOLD_MS = base
-                self.adb.reset_mock()
-                self.assertTrue(self.tapper.tap(10, 20, jitter=0))
-                args = self.adb.call_args.args
-                self.assertEqual(args[2], "tap" if base == 0 else "swipe")
-                if base:
-                    self.assertEqual(args[-1], str(base))
+                for _ in range(30):
+                    self.adb.reset_mock()
+                    self.assertTrue(self.tapper.tap(10, 20, jitter=0))
+                    args = self.adb.call_args.args
+                    self.assertEqual(args[2], "swipe")
+                    self.assertGreaterEqual(int(args[-1]), self.tapper.MIN_EFFECTIVE_PRESS_MS)
+                if not enabled or not variance:
+                    self.assertEqual(int(args[-1]), max(base, self.tapper.MIN_EFFECTIVE_PRESS_MS))
 
-    def test_max_variance_never_turns_positive_hold_into_plain_tap(self):
-        self.tapper.s.TAP_HOLD_MS = 1
-        self.tapper.s.TAP_HOLD_VARIANCE_PCT = 100
-        for _ in range(50):
-            self.assertTrue(self.tapper.tap(10, 20))
-            self.assertGreaterEqual(int(self.adb.call_args.args[-1]), 1)
+    def test_passive_taps_follow_the_same_rule(self):
+        for hold in (None, 0, 250):
+            with self.subTest(hold=hold):
+                self.adb.reset_mock()
+                self.tapper.s.TAP_HUMANIZE_ENABLED = False
+                self.assertEqual(self.tapper.passive_tap(5, 6, 1e12, jitter=0, hold_ms=hold), "tapped")
+                args = self.adb.call_args.args
+                self.assertEqual(args[:3], ("shell", "input", "swipe"))
+                self.assertEqual(args[-1], str(250 if hold == 250 else 100))
 
     def test_adb_failure_is_reported(self):
         self.adb.side_effect = RuntimeError("simulated input failure")
@@ -81,6 +97,14 @@ class TapSettingsTests(unittest.TestCase):
                            ("TAP_JITTER_PX", -1), ("TAP_JITTER_PX", 101)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 normalize_user_settings({"tapping": {key: value}})
+
+    def test_a_saved_zero_press_loads_and_keeps_every_other_override(self):
+        from config.user_overrides import load_user_settings
+        saved = {"tapping": {"TAP_HOLD_MS": 0, "TAP_JITTER_PX": 7}}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "config").mkdir()
+            (Path(d) / "config" / "user_settings.json").write_text(json.dumps(saved))
+            self.assertEqual(load_user_settings(Path(d)), saved)
 
     def test_old_configs_need_no_migration(self):
         self.assertEqual(normalize_user_settings({"freebies": {"FREEBIES_TAP_JITTER_PX": 7}}),
