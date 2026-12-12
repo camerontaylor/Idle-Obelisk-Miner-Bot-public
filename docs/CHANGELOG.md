@@ -61,6 +61,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   previous commit does not crash on a migrated file (old attrs remain), but
   it cannot see the new sections and needs the backup to roll back.
 
+### Bomb facts: the `vein_spend` claim follows its switch
+
+- Problem: trial prep 08:52 had `activities.vein_spend` off, yet the bomb table's decision named
+  "vein spend" for 2.5 min (`features/policy/facts._claims` derived it from the Veinmorpher
+  excess alone).
+- Change: `_switch_on(strategy, "vein_spend")` gates that claim; a strategy view without
+  activities (legacy adapter) keeps the old behaviour. Live is unchanged: every floor mode but
+  leveling has the switch on. Test fixtures that built strategies without `vein_spend` now carry
+  it (test_policy_facts, test_policy_autofire, test_arbiter).
+- Checks: test_policy_facts (new test), test_policy_autofire, test_arbiter, test_veinmorph,
+  test_autoplay, test_targets, test_star_parity, test_legacy_autofire, test_inverted_hold,
+  test_arbiter_cutover, test_strategy_replay, test_transmute_hold.
+
+### Activities: an explicit `activities.hold` switch holds in stars mode too
+
+- Problem: trial prep 08:48 set DEEP_HOLD_FLOOR 2 with the star activities off; the miner still
+  climbed ("floor claim: climb -> floor Auto on", 2 -> 10). `activities.hold` is off by default
+  in stars mode, and `policy.activities.hold` also vetoed never runs in the stars and leveling
+  modes, so even an explicit switch could not hold (the floor-mode veto #14 removed for
+  star_follow).
+- Change: the veto is gone; in never runs the `activities.hold` switch decides (its per-mode
+  default is unchanged, so live behaviour is the same until the switch is turned on).
+- Checks: test_policy_activities (new test), test_strategy_replay, test_arbiter_cutover,
+  test_floor_actuator, test_star_parity.
+
 ### Floor Auto guard: wait for the first floor claim after a start
 
 - Problem: 5 s after the 07:03 and 07:13 restarts the floor Auto guard found Auto off (the star

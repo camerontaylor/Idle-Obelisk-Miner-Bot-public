@@ -23,7 +23,7 @@ EXP_DEEP = ps.Exp(after_exp_gain=24, from_floor=44, excess_from_floor=38)
 
 
 def deep():
-    return ps.Strategy(activities=frozenset({"delve"}),
+    return ps.Strategy(activities=frozenset({"delve", "vein_spend"}),
                        bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(), exp=EXP_DEEP))
 
 

@@ -52,7 +52,7 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
     # and activities), as features.beliefs.snapshot() does in production.
     from config import strategies as ps_config
     from features.policy import strategy as ps
-    acts = set()
+    acts = {"vein_spend"}   # on in every floor mode but leveling (FLOOR_MODE_ACTIVITIES)
     if wf.get("contracts_delve", False):
         acts.add("delve")
     if wf.get("grainbow_fire"):

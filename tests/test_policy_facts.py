@@ -18,7 +18,7 @@ CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min"
 
 
 def deep():
-    return ps.Strategy(activities=frozenset({"delve"}),
+    return ps.Strategy(activities=frozenset({"delve", "vein_spend"}),
                        bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(),
                                       exp=ps.Exp(after_exp_gain=24, from_floor=44,
                                                  excess_from_floor=38)))
@@ -159,6 +159,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.levels["veinmorph"], facts.EXCESS)
         self.assertEqual(f.activity, "vein_spend")
         self.assertNotIn("delve", f.claims)
+
+    def test_the_vein_spend_switch_off_drops_the_claim(self):
+        """2026-12-13 08:52 (trial on floor 2): activities.vein_spend off, yet
+        the decision named "vein spend"; the switch now decides."""
+        off = ps.Strategy(activities=frozenset({"delve"}),
+                          bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=()))
+        b = make(floor=2, applied="off", plenty=1200, transmuter=1200, veinmorph=1200)
+        f = facts.build(b, off, now=NOW)
+        self.assertNotIn("vein_spend", f.claims)
+        self.assertEqual(facts.build(b, deep(), now=NOW).activity, "vein_spend")
 
     def test_the_veinmorpher_latch_preempts_delve_below_the_excess_count(self):
         """Owner 2026-12-12: latched until below the hysteresis floor."""
