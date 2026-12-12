@@ -383,17 +383,19 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current(), expected)
 
     def test_the_live_2026_12_12_settings_survive_the_migration(self):
-        """The settings the live base gained on 2026-12-12 are plain settings in
-        phase 2: the migration keeps every one of them as written and reads only
-        the fields the strategy owns (the floor mode here).
+        """The settings the live base gained on 2026-12-12 survive the migration:
+        every setting the phase does not own stays exactly as written, and the
+        rows phase 4c owns become overrides (never half-written plain settings).
 
         Per the plan's "Where new things go", `DEEP_RESOURCE_BOMBS` becomes the
         deep order in phase 3 (presets gain bombs.order) and `SUIT_SWITCH` with
-        the suit pairs a row in the suit table in phase 4. Until then neither the
-        store nor the record may claim them, so this pins that the strategy
-        section is the only addition and that the record equals the phase 1
-        answer for the same file (the dry run of the live saturn copies prints
-        the same section: active deep, floor_mode stars, prestige never)."""
+        the suit pairs a row in the suit table in phase 4d. Phase 4c owns the
+        Chain and drone rows (`chain.default`, `chain.run_floor`,
+        `drones.pause_below_floor`, `drones.suit`), so they are overrides here;
+        the settings phase 4c does not own must not become fields yet. The
+        record still equals the phase 1 answer for the same file (the dry run of
+        the live saturn copies prints the same section: active deep, floor_mode
+        stars, prestige never)."""
         data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
         floors = dict(data["floors"])
         self.write({"floors": dict(floors)})
@@ -413,11 +415,17 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(saved["floors"], floors)
         self.assertEqual(saved["strategy"]["overrides"]["deep"], {
             "activities.delve": False, "buy.contracts_on": False,
-            "buy.prestige_transmuter": True, "floor_mode": "stars",
+            "buy.prestige_transmuter": True, "chain.default": "paused",
+            "chain.run_floor": 55, "drones.pause_below_floor": 62,
+            "drones.suit": "midas", "floor_mode": "stars",
             "prestige.at_level": 160, "prestige.latest_level": 185})
-        # None of the new settings is a strategy field yet: phase 3 (bombs) and
-        # phase 4 (suits) take them, so the store must not half-claim them.
         fields = set(strategies.field_names())
+        # Phase 4c claims the Chain and drone rows the live base carried.
+        self.assertTrue({"chain.default", "chain.run_floor",
+                         "drones.pause_below_floor", "drones.suit"} <= fields)
+        # The settings phase 4c does not own stay plain settings: phase 3 (bombs)
+        # and phase 4d (the suit switch and its pairs) take them, so the store
+        # must not half-claim them here.
         self.assertFalse({"DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "EXP_MIN_FLOOR"} & fields)
         self.assertFalse({key for key in fields if key.startswith("bombs.")})
         # The record is exactly the phase 1 answer for the same configuration.
