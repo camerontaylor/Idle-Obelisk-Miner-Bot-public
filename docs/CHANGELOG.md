@@ -97,8 +97,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The live suit fix `0a29c50` arrives with the interim `_toggle`: a worn suit
   that reads as locked is tapped anyway (the padlock read is wrong) and the
   frame is kept; a locked suit is only refused when it is not worn, which is
-  the equip case. `_apply_pair`'s own locked check is the equip check
-  (`want` is what to wear), so a suit to drop still goes through `_toggle`.
+  the equip case. The same rule now holds on the pair visit (`_apply_pair`):
+  a wanted suit that is worn and reads locked counts as owned and stays in
+  the target list, so the slot search does not free it; an unworn locked suit
+  is still skipped as not owned. Two `test_drone_suits.PairTest` cases pin
+  both halves, and the cutover journal tests now expect the Chain reverse
+  shadow's difference beside the bomb's (`test_arbiter_cutover`).
 - Verified after the merge: named suites `test_arbiter`, `test_autoplay`,
   `test_drone_suits`, `test_policy_chain_drones`, `test_policy_facts`,
   `test_strategy_store`, `test_strategy_adapter` 329 tests OK; full suite and
