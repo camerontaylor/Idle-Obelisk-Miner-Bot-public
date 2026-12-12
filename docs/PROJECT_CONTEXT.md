@@ -392,9 +392,13 @@ conditions read these values.
   from their banners. A tap on the contract floor button (`click_template`
   with `contract_floor_btn`) reads the button's floor number and notes it.
   Workflow step `floor_confirm` (`min_stale_s`) opens Floor Select only
-  when the floor has been unknown or stale that long. Dashboard tile "Floor"; settings
-  section `detect_floor`; startup switch `detect_floor_enabled`. The older
-  floor helpers (`floors._max_floor`, `floors.current_floor()`,
+  when the floor has been unknown or stale that long; a resume forces one
+  read at once, and five consecutive failed post-resume reads log one
+  `[FLOOR] WARNING` and set `state.floor_recheck_warning` for the floor
+  tile's tooltip (cleared by a successful read; an unreadable panel counts
+  as a failure). Dashboard tile "Floor";
+  settings section `detect_floor`; startup switch `detect_floor_enabled`.
+  The older floor helpers (`floors._max_floor`, `floors.current_floor()`,
   `targets._farm_floor`) are unchanged and do not read it yet.
 - **Workflows:** individual intervals and random variance, automatic/manual
   execution, master switch, per-workflow activation, status and counters.

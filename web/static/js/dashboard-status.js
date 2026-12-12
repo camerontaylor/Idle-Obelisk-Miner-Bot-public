@@ -176,16 +176,18 @@ function updateStatus(d) {
     const ck = df.checks||{};
     const exact = (ck.agree||0)+(ck.wrong||0);
     const profiles = `${df.profiles||0} floor profile(s)`+(exact?`; panel checks ${ck.agree||0}/${exact} right`:'');
+    const recheck = df.recheck_warning ? 'Warning: '+df.recheck_warning : '';
     if(!df.enabled){
       setStatusMarkup(flVal, `<span style="color:var(--text-dim)">disabled</span>`);
       updateScanCountdown('s-floor-next',df);
     } else if(df.current==null){
       setStatusMarkup(flVal, `<span style="color:var(--text-dim)">&#x2014;</span>`);
-      updateScanCountdown('s-floor-next',df,{detail:df.last_error||('Floor not known yet; '+profiles)});
+      const detail = [df.last_error, recheck].filter(Boolean).join('; ') || ('Floor not known yet; '+profiles);
+      updateScanCountdown('s-floor-next',df,{detail});
     } else {
       const color = df.stale ? 'var(--yellow)' : 'var(--green)';
       setStatusMarkup(flVal, `<span style="color:${color}">${df.current}${df.stale?'?':''}</span>`);
-      updateScanCountdown('s-floor-next',df,{detail:(df.stale?'Stale: the mine no longer matches this floor. ':'')+how+'; '+profiles+(df.last_match?'; '+df.last_match:'')});
+      updateScanCountdown('s-floor-next',df,{detail:(df.stale?'Stale: the mine no longer matches this floor. ':'')+how+'; '+profiles+(df.last_match?'; '+df.last_match:'')+(recheck?'; '+recheck:'')});
     }
     flVal.className = 'stat-value';
   }

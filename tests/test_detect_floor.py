@@ -43,8 +43,12 @@ class Base(unittest.TestCase):
         self.saved = {k: getattr(state, k) for k in (
             "current_floor", "current_floor_ts", "current_floor_source", "current_floor_stale",
             "detect_floor_profiles", "detect_floor_last_match", "detect_floor_checks",
-            "current_floor_stale_since")}
+            "current_floor_stale_since", "floor_recheck_now",
+            "floor_recheck_failures", "floor_recheck_warning")}
         state.detect_floor_checks = {}
+        state.floor_recheck_now = False
+        state.floor_recheck_failures = 0
+        state.floor_recheck_warning = ""
         df._last_mine_frame = None
         state.current_floor = None
         state.current_floor_stale = False
@@ -634,10 +638,10 @@ class FloorConfirmStepTests(Base):
             p.start()
         self.taps = []
         mine = _img(FLOOR18)
-        panel = _img(DATA / "targets" / "floor_panel_on_9.png")
+        self.panel = _img(DATA / "targets" / "floor_panel_on_9.png")
         io = (lambda: mine, lambda x, y: self.taps.append((x, y)), lambda t: None)
         self.p2 = [patch.object(workflows, "_game_io", return_value=io),
-                   patch("features.floors._open_panel", return_value=panel)]
+                   patch("features.floors._open_panel", return_value=self.panel)]
         for p in self.p2:
             p.start()
 
@@ -688,6 +692,44 @@ class FloorConfirmStepTests(Base):
         self.taps.clear()
         workflows._step_floor_confirm({"min_stale_s": 60}, {})
         self.assertEqual(self.taps, [])                     # once only
+
+    def test_a_stuck_resume_read_warns_once_and_clears_on_success(self):
+        from features import catcher, drone_pause, floors
+        df.note(60, "move")
+        df.recheck_after_pause()
+        with patch.object(workflows, "bot_log") as logged, \
+                patch.object(floors, "_open_panel", return_value=None), \
+                patch.object(drone_pause, "_last_mode", None), \
+                patch.object(catcher, "rainbow_lasting", return_value=0.0):
+            for _ in range(workflows.FLOOR_RECHECK_WARN_AFTER - 1):
+                workflows._step_floor_confirm({"min_stale_s": 60}, {})
+            self.assertEqual(state.floor_recheck_failures, 4)
+            self.assertEqual(state.floor_recheck_warning, "")
+            self.assertEqual(logged.call_count, 0)
+
+            workflows._step_floor_confirm({"min_stale_s": 60}, {})
+            self.assertEqual(state.floor_recheck_failures, 5)
+            self.assertIn("failed 5 times", state.floor_recheck_warning)
+            self.assertIn("floor panel did not open", state.floor_recheck_warning)
+            logged.assert_called_once()
+            workflows._step_floor_confirm({"min_stale_s": 60}, {})
+            self.assertEqual(state.floor_recheck_failures, 6)
+            logged.assert_called_once()                     # one-shot only
+            self.assertTrue(state.floor_recheck_now)        # no timeout
+
+            with patch.object(floors, "_open_panel", return_value=self.panel), \
+                    patch.object(df, "note_panel", return_value=None):
+                workflows._step_floor_confirm({"min_stale_s": 60}, {})
+            self.assertEqual(state.floor_recheck_failures, 7)   # unreadable counts
+            self.assertTrue(state.floor_recheck_now)
+            self.assertEqual(self.taps[-1], floors.PANEL_CLOSE)
+            workflows._log_step.assert_any_call("[WF] floor_confirm: panel floor unreadable", {})
+
+        self.assertTrue(workflows._step_floor_confirm({"min_stale_s": 60}, {}))
+        self.assertFalse(state.floor_recheck_now)
+        self.assertEqual(state.floor_recheck_failures, 0)
+        self.assertEqual(state.floor_recheck_warning, "")
+        self.assertEqual(state.current_floor, 9)
 
     def test_recently_stale_floor_waits(self):
         state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 10

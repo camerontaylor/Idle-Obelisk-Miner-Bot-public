@@ -47,6 +47,27 @@ Local, unversioned changes (`config/user_workflows.json`,
   test_strategy_adapter, test_strategy_replay, test_settings_patch_api, test_inverted_hold,
   test_arbiter_cutover, test_drone_pause; node tests/test_dashboard_strategy.cjs.
 
+### Floor: a one-shot warning when the post-resume read keeps failing
+
+- Problem: after a resume, floor claims wait for `floor_confirm`; a panel
+  that never opens (or a mine HUD that stays hidden) froze the floor silently
+  apart from the per-tick workflow logs.
+- Change: `state.floor_recheck_failures` counts consecutive failed reads
+  while `floor_recheck_now` is set. At `FLOOR_RECHECK_WARN_AFTER` (5) the
+  bot logs one `[FLOOR] WARNING: floor re-read after a pause failed N
+  times (...)` and sets `state.floor_recheck_warning`; the floor tile's
+  tooltip shows it (`detect_floor.recheck_warning` in `/api/state`). A
+  successful panel read, or a new resume, clears the count and the warning;
+  an open but unreadable panel counts as a failure. No timeout: the flag
+  stays set until a read succeeds.
+- Tests: `test_detect_floor.FloorConfirmStepTests` drives four failures
+  (no warning), the fifth (one warning), a sixth (still one) and a success
+  (flag, count and warning cleared); `test_dashboard_status.cjs` checks the
+  warning in the floor tile tooltip. Full suite 76 files / 2044 tests OK;
+  JS 75 tests OK.
+- Unverified: no game run; the warning is observed through the log and the
+  floor tile tooltip.
+
 ### Floor: a resume after a pause re-reads the floor
 
 - Problem (live 2026-12-13 06:05, inverted-hold trial): the miner was moved 60 -> 2 by hand while paused. On resume the bot still believed 60 (source "move"): the long hold fired the Transmuter on floor 2, star follow saw "on a star floor", and floor_confirm said "floor known (60)". It recovered 54 s later through a look read and the panel check.

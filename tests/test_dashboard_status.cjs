@@ -67,6 +67,17 @@ test('status updates retain unchanged value markup and countdown nodes across al
   assert.equal(h.elements.get('s-level-next').querySelector('.scan-time').textContent,'Setup');
 });
 
+test('a stuck post-resume floor read appears in the floor tile tooltip',()=>{
+  const h=harness(),warning='floor re-read after a pause failed 5 times (floor panel did not open); floor moves and holds wait for the panel';
+  h.status({detect_floor:{enabled:true,current:60,stale:true,source:'move',last_age:3,profiles:2,
+    recheck_failures:5,recheck_warning:warning}});
+  assert.ok(h.elements.get('s-floor-next').title.includes('Warning: '+warning));
+  h.status({detect_floor:{enabled:true,current:null,last_error:'panel did not open',recheck_warning:warning}});
+  const title=h.elements.get('s-floor-next').title;
+  assert.match(title,/panel did not open/);
+  assert.match(title,/Warning: floor re-read after a pause failed 5 times/);
+});
+
 function pauseHarness(){
   const elements=new Map(),sent=[],toasts=[];
   function element(){const classes=new Set(),parts={'.pause-label':{textContent:''},'.pause-sub':{textContent:''}};
