@@ -580,12 +580,22 @@ Q2 of the first version (put Elixir back) is withdrawn: Elixir is not kept.
 
 ## 8. Implementation (phase 4d, `arch/p4d-suit-protocol`)
 
-Shadow by default: the live Tuning setting `SUIT_PROTOCOL_ACTUATE` (off)
+Shadow by default, and the live interim stays the only actuator: the Tuning
+setting `SUIT_PROTOCOL_ACTUATE` (off) keeps the Drones menu closed while the
+decision is journaled, and the interim pair switcher (`SUIT_SWITCH`, on
+saturn-autoplay since `6108d3e` / `79ae57f`) keeps switching. The two are
+mutually exclusive and never act on the same call:
 
-keeps the Drones menu closed while the decision is journaled, so the
-coordinator can compare it with the interim pair switcher that runs on
-saturn-autoplay. The interim `SUIT_SWITCH` and `SUIT_SWAP_MIN_INTERVAL_S` are
-retired (hidden from the form, kept in the file until phase 6), and
+| `SUIT_PROTOCOL_ACTUATE` | who acts | what the other does |
+|---|---|---|
+| off | the interim (`manage_pair` + `queue_when_due`, if `SUIT_SWITCH` is on) | `settle` returns `status="shadow"`, opens no menu, logs the decision once per change |
+| on | `settle` | every caller skips `manage_pair`; the interim's clock is left alone |
+
+Each actuator keeps its own clock (`_pair` for the interim, `_state` for the
+protocol), so a shadowed decision never resets the live hold and a cutover
+starts the protocol's own hold from scratch. `SUIT_SWITCH` stays a live
+Floors setting (default off). `SUIT_SWAP_MIN_INTERVAL_S`, the 4c `ensure()`
+interval, is retired (hidden, kept in the file until phase 6);
 `GRAINBOW_CHAIN_SUIT` / `GRAINBOW_CHAIN_SUIT_RESTORE` stay retired and only
 feed the migration.
 
@@ -596,9 +606,10 @@ Where it is, against section 5.1:
 | the protocol table | `config/strategies.py`: `SUIT_PROTOCOLS`, `suit_rows()`, the `drones.protocol` field, store version 4 |
 | the decision | `features/policy/drones.suit(f) -> (want, urgent, why)`, facts `veinmorph_in_use` / `transmuter_in_use` in `features/policy/facts.py` |
 | the actuator | `features/drone_suits.settle()` (75 s hold, 120 s between attempts, 30 min back-off, urgent for a golden clear), the whole-grid reader |
-| call sites | `features/floors.manage_autofire` (floor check) and `features/floors.grainbow_mark` (golden clear, urgent); `features/workflows._step_exp_autofire` (the immediate flow) |
+| the live interim | `features/drone_suits.manage_pair()` / `queue_when_due()` / `switch_enabled()` (restored from `79ae57f`); its `due_at()` is `pair_due_at()` here so both clocks have names of their own |
+| call sites | `features/floors.manage_autofire` (floor check) and `features/floors.grainbow_mark` (golden clear, urgent, `blocked="prestige"`); `features/workflows._step_exp_autofire` (the immediate flow, exclusive with the interim) |
 | the arbiter | `Decision.suit` is the pair, `suit_urgent` the golden-clear flag, `suit_replace` dropped |
-| journal | `suit_table` (pair or None), `suit_urgent`, `suit_because`, `suit_actuate`, `suit_status` (floor check) |
+| journal | `suit_table` (pair or None), `suit_urgent`, `suit_because`, `suit_actuate` (protocol allowed to act), `suit_status` (`shadow` while not), and the comparison pair `suit_interim` with `suit_switch` (the interim's pair for the bomb in the slot, and whether its switch is on) |
 | store v4 | `config.strategies.map_retired_suit_rows` on the read: `drones.suit` "off" -> protocol "off", any suit -> stars_gold; `plenty_suit` / `chain_restore` dropped with a warning |
 
 Differences from the design, all deliberate:
@@ -627,3 +638,17 @@ Differences from the design, all deliberate:
 6. **`chain_clear` is the urgency switch** (it no longer means "put a suit
    back"); `drones.protocol` "off" has no rows at all, the golden clear
    included.
+7. **`blocked` beats `urgent`**: a golden clear during a prestige run does
+   not open the Drones menu, and an exception inside a visit is stamped as a
+   failed attempt (the back-off is the fix), so neither can leave the
+   actuator without a clock.
+8. **An urgent call skips a pair that is on record** (`done == want` within
+   `RECHECK_S`): the golden clear normally finds the Plenty pair already
+   worn, and a needless menu visit before a time-critical clear is worse
+   than trusting the record. A pair that is not on record is still visited
+   urgently (no hold, no interval). `resume_protocol()` (owner pause ->
+   running, called from `bot_app`'s resume command and so also from the
+   auto-resume) clears `done`/`done_ts` and restarts `since`, so a manual
+   suit change during a pause is re-read; the interim's clock is left alone.
+   A caller stops its pass when a failed visit reports it did not get back
+   to the mine: the panel and auto-fire taps below would land on the menu.

@@ -543,6 +543,31 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertEqual(taps[:4], [floors.AF_BOMBS["transmuter"], floors.AF_BUTTON,
                                     floors.AF_BOMBS["plenty"], floors.AF_BUTTON])
 
+    def test_golden_clear_urgency_follows_the_chain_clear_row(self):
+        """CodeRabbit F7 on PR #13: the golden-clear swap passes the strategy's
+        own urgency (drones.chain_clear) instead of forcing it, so an owner who
+        turned the row off gets the normal hold."""
+        from features import drone_suits, floors
+        paused = self.frames("paused")[0]
+        for chain_clear, want_urgent in (("on", True), ("off", False)):
+            with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                    mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
+                    mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
+                    mock.patch("features.policy.drones.suit",
+                               return_value=(("chain", "midas"), want_urgent, "golden clear")), \
+                    mock.patch.object(drone_suits, "settle",
+                                      return_value={"status": "switched", "want": ("chain", "midas"),
+                                                    "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
+                    mock.patch("features.ui_nav.where", return_value="mine"), \
+                    mock.patch.object(floors, "_grainbow_shot"), \
+                    mock.patch.object(floors, "_keep_sample"), \
+                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                    mock.patch.object(floors, "_bomb_count", return_value=900), \
+                    mock.patch.object(floors, "current_floor", return_value=12), \
+                    mock.patch("features.metrics.record"):
+                floors.grainbow_mark(lambda: paused, lambda x, y: None, lambda s: None, lambda m: None)
+            self.assertEqual(settle.call_args.kwargs["urgent"], want_urgent, chain_clear)
+
     def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")
         reads, labels, kinds, _logs = self._probe_run([paused[0]], mode="rainbow")

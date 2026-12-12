@@ -1010,7 +1010,12 @@ def _upgrade_store(raw):
         name = section["active"]
         base = strategies.preset(name)
         seeds = _migration_seeds(raw, base)
-        if version >= 2:
+        if version >= 3:
+            # A version-3 store already has every 4c row, `drones.pause_below_floor`
+            # included: seeding it again would replace the preset's default with the
+            # old setting's value for an owner who removed the override on purpose.
+            seeds = {}
+        elif version >= 2:
             # A version-2 store already has the Chain and suit rows: only the
             # row added by version 3 may be seeded. (Version 4 converts the
             # stored suit rows below; it seeds nothing more.)

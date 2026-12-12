@@ -147,6 +147,10 @@ def run():
             bot_log("[PAUSE] " + ("automation paused after the current action"
                                   if state.automation_paused else "automation resumed"))
             if not state.automation_paused:
+                from features import drone_suits
+                # Owner pause -> running: the protocol forgets the pair it wore and
+                # restarts its hold (a manual suit change during the pause is re-read).
+                drone_suits.resume_protocol()
                 workflows_feature.wake()
         elif c == "reload_cfg":
             workflows_feature.reload_workflows()

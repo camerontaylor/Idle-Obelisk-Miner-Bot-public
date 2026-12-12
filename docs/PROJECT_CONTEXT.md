@@ -1194,7 +1194,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
   opens the Drones menu, the golden clear included. Off is deliberate
   (shadow before control): the live bot's interim pair switcher
-  (`SUIT_SWITCH`, retired by 4d) is the only path that has run on saturn.
+  (`SUIT_SWITCH`, `manage_pair`/`queue_when_due`) is then the only actuator,
+  and the two never act on the same pass; with the switch on, `settle` acts
+  and every caller skips the interim. Each keeps its own clock.
 - **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
   allowed only with the setting on, an exact floor at or under
   `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow

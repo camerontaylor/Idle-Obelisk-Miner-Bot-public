@@ -1622,10 +1622,39 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     every floor check (2026-12-12).
   - `SUIT_PROTOCOL_ACTUATE` (Tuning, default off, live) gates actuation: with
     it off `settle` returns `status="shadow"` and opens no menu, the golden
-    clear included, and the decision stays in the journal. The live bot's
-    interim pair switcher (`SUIT_SWITCH`, retired by 4d) is the only path
-    exercised on saturn so far, so the protocol stays shadowed until the
-    coordinator compares the journals.
+    clear included, and the decision stays in the journal. The live interim
+    pair switcher (`SUIT_SWITCH`, restored from `79ae57f`: `manage_pair`,
+    `queue_when_due`, the floor-manager queue) is then the only actuator, and
+    `_step_exp_autofire` runs both in one pass: the protocol's decision as a
+    shadow line beside the interim's actual action, so the comparison is in the
+    workflow log. With `SUIT_PROTOCOL_ACTUATE` on, `settle` acts and the interim
+    is skipped. Never both: a review finding (PR #13) removed the interim once
+    and that would have left nothing switching after a deploy. The two clocks
+    are separate (`_pair`, `_state`) so a shadowed decision never resets the
+    live hold.
+  - `blocked` beats `urgent`: a golden clear during a prestige run leaves the
+    suits alone (the clear passes `blocked="prestige"`), and an exception
+    inside a visit is stamped as a failed attempt so the back-off always runs
+    (`settle` never raises).
+  - `tuning.SUIT_ACTUATE` (4c's key) is dropped by
+    `config.user_overrides.normalize_user_settings` with a warning; it is not
+    migrated, because `SUIT_PROTOCOL_ACTUATE` gates a different actuator and
+    `floors.SUIT_SWITCH` is the live one. Without the drop, one old key made
+    validation reject the whole `user_settings.json` and the bot silently fell
+    back to defaults (CodeRabbit F2, PR #13).
+  - Store version 4 seeds nothing on a version-3 store: v3 already had every
+    4c row, so re-seeding `drones.pause_below_floor` would override the
+    preset for an owner who removed that override (CodeRabbit F1).
+  - An urgent `settle` skips a pair already on record (`done == want` within
+    `RECHECK_S`), and `drone_suits.resume_protocol()` runs on pause -> running
+    from `bot_app` (the auto-resume goes through the same command) to forget
+    that record and restart the hold. A failed visit that reports "not back on
+    the mine" stops the caller's pass before any panel read or auto-fire tap.
+  - Live bug carried in from `fork/saturn-autoplay` (identical code, NOT
+    changed here): `features/bomb_policy.py:299 exp_floor_block` falls back to
+    the resource bomb below `EXP_MIN_FLOOR` without honouring `resource_min`
+    or a target's `saving`; the fallback also ignores `resource_min`. Reported
+    to the coordinator for the live branch.
   - The reader is the whole grid anchored on the panel's top border
     (`read_grid`, 2026-12-12), not the first row: Elixir sits in row 2, so
     the old first-row reader saw a free slot, tapped a suit the game rejects

@@ -155,9 +155,18 @@ class ProtocolSwitchTest(unittest.TestCase):
         with mock.patch.object(ds.s, "SUIT_PROTOCOL_ACTUATE", True, create=True):
             self.assertTrue(ds.protocol_actuate_enabled())
 
-    def test_retired_switches_are_hidden(self):
-        for key in ("SUIT_SWITCH", "SUIT_SWAP_MIN_INTERVAL_S"):
-            self.assertTrue(registry.by_key(key).retired, key)
+    def test_the_interim_switch_stays_live(self):
+        """The live interim pair switcher is the only suit actuator while
+        SUIT_PROTOCOL_ACTUATE is off, so its switch must stay usable; the 4c
+        ensure() interval is what phase 4d retired."""
+        switch = registry.by_key("SUIT_SWITCH")
+        self.assertFalse(switch.retired)
+        self.assertEqual(switch.default, "off")
+        self.assertTrue(registry.by_key("SUIT_SWAP_MIN_INTERVAL_S").retired)
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True):
+            self.assertTrue(ds.switch_enabled())
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
+            self.assertFalse(ds.switch_enabled())
 
     def test_shadow_opens_no_menu(self):
         game, logs = _Grid({"starburst", "elixir"}), []
@@ -166,6 +175,88 @@ class ProtocolSwitchTest(unittest.TestCase):
         self.assertEqual(rec["status"], "shadow")
         self.assertEqual(game.taps, [])
         self.assertTrue(any("SUIT_PROTOCOL_ACTUATE off" in m for m in logs), logs)
+
+
+class InterimPairTest(unittest.TestCase):
+    """The live interim pair switcher (SUIT_SWITCH, saturn-autoplay 6108d3e /
+    79ae57f), kept as the only actuator while SUIT_PROTOCOL_ACTUATE is off."""
+
+    def setUp(self):
+        ds.reset_pairs()
+        self.addCleanup(ds.reset_pairs)
+        for p in (mock.patch.object(ds.s, "SUIT_SWITCH", "on", create=True),
+                  mock.patch.object(ds, "_open_suits", return_value="img"),
+                  mock.patch.object(ds.ui_nav, "back_to_mine", return_value="mine")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_pair(self, game, applied, now, **kw):
+        with mock.patch.object(ds, "read_grid", side_effect=lambda img: game.grid()):
+            return ds.manage_pair(applied, lambda: "img", game.tap, lambda s: None, game.log.append,
+                                  now=now, **kw)
+
+    def test_hold_then_swap_one_slot_at_a_time(self):
+        game = _Grid({"starburst", "elixir"})
+        self.assertTrue(self.run_pair(game, "plenty", 1000).startswith("holding"))
+        self.assertEqual(self.run_pair(game, "exp", 1050), "leave")          # does not restart the clock
+        self.assertEqual(self.run_pair(game, "plenty", 1076), "switched")
+        self.assertEqual(game.eq, {"chain", "midas"})
+        self.assertEqual(game.taps, ["elixir", "chain", "starburst", "midas"])
+        self.assertLessEqual(game.max_free, 1)                               # never two empty slots
+        self.assertEqual(self.run_pair(game, "plenty", 1300), "in place")
+        self.assertEqual(self.run_pair(game, "veinmorph", 1301)[:7], "holding")
+        self.assertEqual(self.run_pair(game, "veinmorph", 1377), "switched")
+        self.assertEqual(game.eq, {"void", "starburst"})
+
+    def test_failed_equip_puts_back_and_backs_off(self):
+        game = _Grid({"starburst", "elixir"}, fail=("chain",))
+        self.run_pair(game, "plenty", 0)
+        self.assertEqual(self.run_pair(game, "plenty", 80), "failed")
+        self.assertEqual(game.eq, {"starburst", "elixir"})                   # elixir put back
+        self.assertTrue(self.run_pair(game, "plenty", 150).startswith("next try"))
+        self.assertEqual(self.run_pair(game, "plenty", 201), "failed")
+        self.assertEqual(self.run_pair(game, "plenty", 322), "failed")       # 3rd: backs off
+        self.assertGreaterEqual(ds.pair_status()["next_ts"] - 322, 240)
+        for _ in range(5):
+            self.run_pair(game, "plenty", ds.pair_status()["next_ts"] + 1)
+        self.assertTrue(any("backed off to 30 min" in m for m in game.log), game.log)
+
+    def test_unowned_is_skipped_with_a_notice_and_blocked_waits(self):
+        game = _Grid({"chain", "midas"}, locked=("void", "angler", "prism", "minotaur"))
+        self.run_pair(game, "veinmorph", 0)
+        self.assertTrue(self.run_pair(game, "veinmorph", 80).startswith("switched"))
+        self.assertIn("starburst", game.eq)
+        self.assertEqual(len(game.eq), 2)
+        self.assertTrue(any("void not owned" in m for m in game.log), game.log)
+        ds.reset_pairs()
+        game = _Grid({"midas", "frogger"})
+        self.run_pair(game, "plenty", 0)
+        self.assertEqual(self.run_pair(game, "plenty", 80, blocked="paused"), "blocked (paused)")
+        self.assertEqual(game.taps, [])
+
+    def test_off_does_nothing(self):
+        with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
+            self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")
+
+    def test_queue_when_due_uses_the_interim_clock(self):
+        """Owner 2026-12-12: a bomb change queues the swap when the hold ends.
+        One timer per due time, and the protocol's own clock is untouched."""
+        made = []
+
+        class T:
+            def __init__(self, delay, fn):
+                made.append((delay, fn))
+
+            def start(self):
+                pass
+        self.assertTrue(self.run_pair(_Grid({"chain", "midas"}), "plenty", 1000).startswith("holding"))
+        protocol_since = ds._state["since"]                                    # untouched by the interim
+        self.assertEqual(ds.queue_when_due(lambda: None, now=1010, timer=T), 66.0)
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1020, timer=T))   # already queued
+        self.assertEqual(len(made), 1)
+        self.assertEqual(ds._state["since"], protocol_since)                   # the protocol's clock
+        ds._pair["done"] = ds._pair["want"]
+        self.assertIsNone(ds.queue_when_due(lambda: None, now=1030, timer=T))   # in place: nothing
 
 
 class ProtocolTest(unittest.TestCase):
@@ -243,6 +334,72 @@ class ProtocolTest(unittest.TestCase):
             rec = self.settle(_Grid(set()), want, 1000, urgent=True)
             self.assertEqual(rec["status"], "invalid", want)
         self.assertEqual(ds.status()["want"], None)
+
+    def test_urgent_is_blocked_too(self):
+        """A golden clear asks for the Plenty pair urgently; the prestige guard
+        still wins, so the clear does not open the Drones menu during a run."""
+        game = _Grid({"starburst", "elixir"})
+        rec = self.settle(game, ("chain", "midas"), 1000, urgent=True, blocked="prestige")
+        self.assertEqual(rec["status"], "blocked (prestige)")
+        self.assertEqual(game.taps, [])
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1001, urgent=True)["status"], "switched")
+
+    def test_a_visit_that_raises_is_a_failed_attempt(self):
+        """An exception inside the visit (a stalled screen, a broken tap) must
+        not escape: the back-off is stamped and the next pass waits it out."""
+        game = _Grid({"chain", "midas"})
+        with mock.patch.object(ds, "_apply_pair", side_effect=RuntimeError("screen stalled")) as visit:
+            rec = self.settle(game, ("void", "starburst"), 1000, urgent=True)
+        self.assertEqual(rec["status"], "failed")
+        self.assertIn("screen stalled", rec["why"])
+        self.assertEqual(ds.status()["fails"], 1)
+        self.assertEqual(visit.call_count, 1)
+        self.assertTrue(any("treated as a failed attempt" in m for m in game.log), game.log)
+        self.assertEqual(self.settle(game, ("void", "starburst"), 1080)["status"], "wait")
+
+    def test_urgent_skips_a_pair_already_on_record(self):
+        """CodeRabbit F3 on PR #13: the golden clear normally finds the pair
+        already worn, so an urgent call does not open the menu for it; a pair
+        that is not on record is still visited urgently."""
+        game = _Grid({"starburst", "elixir"})
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1000, urgent=True)["status"], "switched")
+        visits = len(game.taps)
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1001, urgent=True)["status"], "in place")
+        self.assertEqual(len(game.taps), visits)                  # no second visit
+        self.assertEqual(self.settle(game, ("void", "starburst"), 1002, urgent=True)["status"], "switched")
+        self.assertEqual(self.settle(game, ("void", "starburst"), 1003 + ds.RECHECK_S,
+                                     urgent=True)["status"], "switched")   # record expired
+
+    def test_resume_after_a_pause_rechecks_the_suits(self):
+        """CodeRabbit F5 on PR #13: pause -> running forgets the pair on record
+        and restarts the hold, so a manual suit change during the pause is
+        read again; the failure back-off survives the pause."""
+        game = _Grid({"chain", "midas"})
+        self.settle(game, ("chain", "midas"), 1000, urgent=True)
+        self.assertEqual(ds.status()["fails"], 0)
+        ds.resume_protocol(now=1010)
+        self.assertEqual((ds.status()["done"], ds.status()["since"]), (None, 1010))
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1011)["status"], "holding")
+        # the post-swap interval (120 s from 1000) survives the resume too
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1086)["status"], "wait")
+        self.assertEqual(self.settle(game, ("chain", "midas"), 1121)["status"], "switched")
+        # a failure back-off is kept: a pause is no reason to hammer a bad tap
+        ds.reset_protocol()
+        game2 = _Grid({"starburst", "elixir"}, fail=("chain",))
+        self.settle(game2, ("chain", "midas"), 0, urgent=True)
+        ds.resume_protocol(now=5)
+        self.assertEqual(ds.status()["fails"], 1)
+        self.assertEqual(self.settle(game2, ("chain", "midas"), 10)["status"], "holding")
+
+    def test_shadow_logs_once_per_decision(self):
+        game, logs = _Grid({"starburst", "elixir"}), []
+        with mock.patch.object(ds.s, "SUIT_PROTOCOL_ACTUATE", False, create=True):
+            for now in (1000, 1010, 1020):
+                ds.settle(None, game.tap, lambda s: None, logs.append, ("chain", "midas"), now=now)
+            ds.settle(None, game.tap, lambda s: None, logs.append, None, now=1030)
+            ds.settle(None, game.tap, lambda s: None, logs.append, None, now=1040)
+        self.assertEqual(len([m for m in logs if "SUIT_PROTOCOL_ACTUATE off" in m]), 2, logs)
+        self.assertTrue(any("would wear chain+midas" in m for m in logs), logs)
 
     def test_drones_pin_skips_the_main_menu(self):
         """Owner 2026-12-06: with Drones pinned, one tap opens the page (no

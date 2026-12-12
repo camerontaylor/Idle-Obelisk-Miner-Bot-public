@@ -619,6 +619,12 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["suit_table"] = getattr(decision, "suit", None)
     record["suit_urgent"] = getattr(decision, "suit_urgent", None)
     record["suit_because"] = getattr(decision, "suit_because", None)
+    # Phase 4d shadow: who was allowed to act and what the shadowed protocol
+    # decided, next to the live interim's pair for the bomb in the slot.
+    record["suit_actuate"] = (legacy or {}).get("suit_actuate")
+    record["suit_status"] = (legacy or {}).get("suit_status")
+    record["suit_switch"] = (legacy or {}).get("suit_switch")
+    record["suit_interim"] = (legacy or {}).get("suit_interim")
     record["toggles"] = getattr(decision, "toggles", None)
     record["right_table"] = getattr(decision, "right_toggle", None)
     record["right_because"] = getattr(decision, "right_because", None)

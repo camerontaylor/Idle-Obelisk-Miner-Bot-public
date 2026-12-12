@@ -567,6 +567,20 @@ class MigrationTest(StoreTestCase):
         self.assertTrue(any("drones.suit 'off' -> drones.protocol 'off'" in w
                             for w in self.warnings), self.warnings)
 
+    def test_a_version_3_store_seeds_nothing_from_the_old_settings(self):
+        """CodeRabbit F1 on PR #13: a version-3 store already has every 4c row,
+        so a v3 -> v4 upgrade must not re-seed drones.pause_below_floor from the
+        old key. An owner who removed that override on purpose keeps the
+        preset's value."""
+        self.write({"floors": {"DRONE_PAUSE_BELOW_FLOOR": 62, "CHAIN_RUN_FLOOR": 50}})
+        save_strategy_section(self.root, {"active": "deep", "version": 3,
+                                          "overrides": {"deep": {"chain.run_floor": 60}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        self.assertEqual(saved["overrides"]["deep"], {"chain.run_floor": 60})
+        self.assertFalse(any("pause_below_floor" in w for w in self.warnings), self.warnings)
+
     def test_an_out_of_range_seed_is_ignored_not_fatal(self):
         """Review follow-up 1, F1: a seed outside the row's range would make the
         commit reject the whole section, so it is dropped with a note."""

@@ -853,7 +853,14 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
         last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
                           suit_actuate=drone_suits.protocol_actuate_enabled())
         if suit_want and drone_suits.protocol_actuate_enabled():
-            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=True)
+            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=suit_urgent,
+                                     blocked=("prestige" if prestige_runs() else ""))
+            last_trace["suit_status"] = rec["status"]
+            if "not back on the mine" in str(rec.get("why") or ""):
+                # The failed visit left the Drones menu open: every read and tap
+                # below would land on a menu (CodeRabbit F4 on PR #13).
+                log(f"[GRAINBOW] floor {floor}: suit swap left the Drones menu open, run stopped")
+                return "suit swap left the mine"
             ok = rec["status"] == "switched"
             back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
             _grainbow_shot(stamp, "2b_suit_on", back_img)
@@ -866,7 +873,8 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
             tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus
             sleep(0.2)
         elif suit_want:
-            # SUIT_PROTOCOL_ACTUATE off: the answer is journaled, the menu stays closed.
+            # SUIT_PROTOCOL_ACTUATE off: the answer is journaled, the menu stays closed (the
+            # interim pair switcher never wears the golden-clear pair: it has no urgent row).
             suit = f", {'+'.join(suit_want)} suit shadowed (SUIT_PROTOCOL_ACTUATE off)"
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
@@ -1623,13 +1631,26 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                 hold_mode=transmute_hold_mode(exact))
         suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
         from features import drone_suits
+        # The comparison fields: `suit_interim` is the pair the live interim
+        # switcher acts on for the bomb in the slot (`suit_switch` says whether
+        # it is on), next to the protocol's pair and who is allowed to act.
         last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
-                          suit_actuate=drone_suits.protocol_actuate_enabled())
-        if suit_want and hunting is not True and not getattr(state, "automation_paused", False) \
-                and drone_suits.protocol_actuate_enabled():
+                          suit_actuate=drone_suits.protocol_actuate_enabled(),
+                          suit_switch=drone_suits.switch_enabled(),
+                          suit_interim=drone_suits.PAIRS.get(_applied))
+        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
+            # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
+            # is off, when the interim is the one acting) and opens no menu then.
+            # `force` is the prestige's forced bomb: a forced step never opens the
+            # Drones menu, whatever the strategy's prestige rule says.
             rec = drone_suits.settle(screen, tap, sleep, log, suit_want,
-                                     blocked=("prestige" if prestige_runs() else ""))
+                                     blocked=("prestige" if force or prestige_runs() else ""))
             last_trace["suit_status"] = rec["status"]
+            if "not back on the mine" in str(rec.get("why") or ""):
+                # A failed visit left the Drones menu open: the panel reads and the
+                # auto-fire taps below would land on it (CodeRabbit F4 on PR #13).
+                log("[FLOORS] suit swap left the Drones menu open -> floor check stops")
+                return "suit swap left the mine"
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)

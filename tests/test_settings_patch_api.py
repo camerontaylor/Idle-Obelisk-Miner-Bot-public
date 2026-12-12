@@ -287,6 +287,34 @@ class LiveKeysTest(unittest.TestCase):
         self.assertEqual(offenders, [])
 
 
+class RetiredTuningKeyTest(unittest.TestCase):
+    """CodeRabbit F2 on PR #13: `tuning.SUIT_ACTUATE` (phase 4c's key) is
+    dropped on load and on save, not migrated: `SUIT_PROTOCOL_ACTUATE` gates a
+    different actuator. Left unknown, one old key would fail validation and
+    silently drop every other owner override."""
+
+    def setUp(self):
+        from config.user_overrides import normalize_user_settings
+        self.normalize = normalize_user_settings
+
+    def test_loading_a_file_with_the_old_key_keeps_the_other_settings(self):
+        import warnings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            out = self.normalize({"tuning": {"SUIT_ACTUATE": True, "SUIT_PROTOCOL_ACTUATE": True},
+                                  "bombs": {"BOMB_EXCESS": 1050}})
+        self.assertEqual(out["tuning"], {"SUIT_PROTOCOL_ACTUATE": True})
+        self.assertEqual(out["bombs"], {"BOMB_EXCESS": 1050})
+        self.assertTrue(any("SUIT_ACTUATE: retired in phase 4d" in str(w.message) for w in caught),
+                        [str(w.message) for w in caught])
+
+    def test_the_live_interim_switch_is_preserved(self):
+        out = self.normalize({"floors": {"SUIT_SWITCH": "on"},
+                              "tuning": {"SUIT_ACTUATE": True}})
+        self.assertEqual(out["floors"]["SUIT_SWITCH"], "on")
+        self.assertEqual(out["tuning"], {})
+
+
 class PauseCommandTest(unittest.TestCase):
     def test_dispatch_handles_explicit_pause_and_resume(self):
         source = (ROOT / "bot_app.py").read_text(encoding="utf-8")

@@ -1334,21 +1334,41 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # phase 4d (owner 2026-12-12): the suits follow the bomb in use, in this step
+    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH) while
+        # SUIT_PROTOCOL_ACTUATE is off, else the protocol's settle. Never both: the
+        # protocol journals its decision either way, next to the interim's action.
+        # The step runs under the workflow's action lock (this module's header):
+        # no re-acquire here, threading.Lock is not reentrant, and the interim's
+        # queued floor_manager run waits its turn like any other run.
         from features import drone_suits
+        from features.policy import drones as drone_policy, facts as policy_facts
+        log = lambda m: _log_step(m, wf)
+        suit_facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
+                                       hunting=floors.grainbow_hunting(),
+                                       paused=bool(getattr(state, "automation_paused", False)),
+                                       cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+        want, urgent, why = drone_policy.suit(suit_facts)
+        blocked = ("paused" if getattr(state, "automation_paused", False)
+                   else "prestige" if force or floors.prestige_runs() else "")
+        pair = "+".join(want) if want else "none"
         if drone_suits.protocol_actuate_enabled():
-            from features.policy import drones as drone_policy, facts as policy_facts
-            suit_facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
-                                           paused=bool(getattr(state, "automation_paused", False)),
-                                           cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
-            want, urgent, why = drone_policy.suit(suit_facts)
-            blocked = ("paused" if getattr(state, "automation_paused", False)
-                       else "prestige" if force or floors.prestige_runs() else "")
-            rec = drone_suits.settle(screen, tap_, sleep, lambda m: _log_step(m, wf), want,
+            rec = drone_suits.settle(screen, tap_, sleep, log, want,
                                      urgent=urgent and not blocked, blocked=blocked)
-            if rec["status"] in ("switched", "failed"):
-                _log_step(f"[WF] suits: {rec['status']} ({why})"
-                          + (f" - {rec['why']}" if rec["why"] else ""), wf)
+            _log_step(f"[WF] suits: protocol {rec['status']} {pair} ({why})"
+                      + (f" - {rec['why']}" if rec["why"] else ""), wf)
+        else:
+            drone_suits.settle(screen, tap_, sleep, log, want)   # shadow: journals, no menu
+            suits = "off"
+            if drone_suits.switch_enabled():
+                suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
+                if suits in ("switched", "failed"):
+                    _log_step(f"[WF] suits: interim {suits}", wf)
+                if suits.startswith(("holding", "next try", "failed")):
+                    delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
+                                                                          source="suit pair due"))
+                    if delay is not None:
+                        _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
+            _log_step(f"[WF] suits: protocol shadow {pair} ({why}); interim {suits}", wf)
     except Exception as exc:
         _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:

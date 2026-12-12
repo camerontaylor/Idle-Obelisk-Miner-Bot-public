@@ -36,13 +36,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   skipped with a notice. The reader is the whole grid anchored on the panel's
   top border; a grid that does not read consistently gets no tap. The golden
   clear wears the Plenty pair urgently (no hold) and there is no put-back
-  row. The workflow's auto-fire step settles in the same step (owner: the
-  immediate flow; the interim's queued `floor_manager` run is gone).
-- Shadow: Tuning `SUIT_PROTOCOL_ACTUATE` (default off, live) keeps the Drones
-  menu closed while the decision is journaled (`suit_table`, `suit_urgent`,
-  `suit_because`, `suit_actuate`, `suit_status`); `SUIT_SWITCH` and
-  `SUIT_SWAP_MIN_INTERVAL_S` are retired (hidden, kept in the file until
-  phase 6).
+  row. Once `settle` is the actuator, the workflow's auto-fire step settles in
+  the same step (owner: the immediate flow); the interim keeps its queued
+  `floor_manager` run for as long as it is the one acting.
+- Shadow, with the live interim kept: Tuning `SUIT_PROTOCOL_ACTUATE` (default
+  off, live) keeps the Drones menu closed while the decision is journaled
+  (`suit_table`, `suit_urgent`, `suit_because`, `suit_actuate`, `suit_status`),
+  and the interim pair switcher stays the only actuator (`SUIT_SWITCH`,
+  restored from `79ae57f`: `manage_pair`, `queue_when_due`, the floor-manager
+  queue). The two are mutually exclusive and never act on one call, each with
+  its own clock: with `SUIT_PROTOCOL_ACTUATE` on, `settle` acts and every caller
+  skips the interim; `SUIT_SWAP_MIN_INTERVAL_S` (the 4c `ensure()` interval) is
+  retired, and `SUIT_SWITCH` stays a live Floors setting. The golden clear now
+  passes `blocked="prestige"`, `blocked` is honoured for an urgent call too,
+  and an exception inside a visit is stamped as a failed attempt. The floor
+  check now calls `settle` in shadow too and journals `suit_status` plus the
+  comparison pair `suit_interim` with `suit_switch`, so the shadowed protocol
+  decision and the live interim's pair sit in the same journal record.
 - Tests: `test_drone_suits` (grid, protocol actuator, shadow), `test_policy_chain_drones`
   (one per row, guard, hold, interval, back-off, shadow), updated
   `test_autoplay`, `test_drone_pause`, `test_replay`, `test_arbiter_cutover`,
@@ -51,6 +61,27 @@ Local, unversioned changes (`config/user_workflows.json`,
   `OBELISK_NO_DEVICE=1` on triton; no game action was taken.
 - Unverified: no swap has run under this actuator yet (shadow only); the
   pair's fuel burn and the golden clear's timing under urgency are unmeasured.
+- Review round 1 (Sonnet, ITERATE on #13): the live interim was deleted, which
+  would have left nothing switching after a deploy with `SUIT_PROTOCOL_ACTUATE`
+  off. It is restored (`manage_pair` / `queue_when_due` / `switch_enabled`,
+  `SUIT_SWITCH` live again) and the two actuators are mutually exclusive with
+  separate clocks; `blocked` now beats `urgent` (the golden clear passes
+  `blocked="prestige"`), a visit that raises is stamped as a failed attempt,
+  and the floor check journals `suit_status` plus `suit_interim` /
+  `suit_switch`, so the shadowed decision sits next to the live interim's pair.
+- Review round 2 (CodeRabbit): (F1) a version-3 store seeds nothing from the
+  old settings, so a removed `drones.pause_below_floor` override is not
+  re-seeded; (F2) `tuning.SUIT_ACTUATE` is dropped on load and save with a
+  warning (not migrated: `SUIT_PROTOCOL_ACTUATE` is a different switch and
+  `floors.SUIT_SWITCH` is the live one) - left unknown it failed validation and
+  silently dropped every other owner override; (F3) an urgent call skips a
+  pair already on record; (F4) a caller stops its pass when a failed visit
+  leaves the Drones menu open; (F5) `resume_protocol()` (pause -> running)
+  clears the pair on record and restarts the hold; (F6) a forced bomb blocks
+  settlement; (F7) the golden clear passes the strategy's own urgency
+  (`drones.chain_clear`); (F8) the workflow's suit facts carry the hunting
+  state. F9 is not a defect (the deep order already excludes the Transmuter in
+  Plenty mode) and F10 is a live-code finding, reported and left for live.
 
 ### Live settings: targeted mining on floor 61
 
