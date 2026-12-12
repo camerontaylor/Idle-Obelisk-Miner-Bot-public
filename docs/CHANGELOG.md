@@ -124,6 +124,12 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   `star_stream.wait_frame`), else captures itself. Latency resync: only
   frames captured after the tap, edge-targeted moves. Simulated with trial
   3's timings: 1.67 presses/s (every tick), 100 % in the window.
+- Review (Sonnet, ff1b49f): a stream frame older than GATE_VALID_S is
+  never a sync frame (`wait_frame(max_age)`); the stream wait ends when its
+  next frame is due, and after a miss the worker probes without waiting;
+  `step()` disarms in a `finally`; rate-limited scheduler error log; the
+  scheduler also refuses after a stream frame off the mine
+  (`star_stream.off_mine_since`); tests for `_publish` / `wait_frame`.
 - Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

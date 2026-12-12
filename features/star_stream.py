@@ -77,13 +77,21 @@ def _publish(img, before, ts):
         _frame_cond.notify_all()
 
 
-def wait_frame(after_ts, timeout):
-    """The newest stream frame arrived after `after_ts` (wall clock), waiting
-    up to `timeout` s for one: (img, before, ts) or None. Read only; the
-    image is shared, callers must not draw on it."""
+def wait_frame(after_ts, timeout, max_age=None):
+    """The newest stream frame that arrived after `after_ts` (wall clock)
+    and, with `max_age`, at most that many seconds ago, waiting up to
+    `timeout` s for one: (img, before, ts) or None. A frame older than
+    max_age (the stream stopped: the bot's pause, a restart, a long
+    workflow) is never returned (review PR #12). Read only; the image is
+    shared, callers must not draw on it."""
     end = time.time() + max(0.0, timeout)
+
+    def usable():
+        if _latest is None or _latest[2] <= after_ts:
+            return False
+        return max_age is None or time.time() - _latest[2] <= max_age
     with _frame_cond:
-        while _latest is None or _latest[2] <= after_ts:
+        while not usable():
             left = end - time.time()
             if left <= 0:
                 return None

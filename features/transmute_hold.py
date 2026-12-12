@@ -160,7 +160,7 @@ class _Host:
         self.frame_capture_s = None
         self.frame_source = None  # "stream" (star stream frame) | "own" (this worker's capture)
         self.stream_ts = 0.0      # the last stream frame used (wall clock)
-        self.stream_retry_at = 0.0    # after a stream miss, capture ourselves until then
+        self.stream_live = False  # the last stream wait got a frame (else: probe without waiting)
         self.sched_reason = None
         self.frame_arrival = None  # clock when this step's frame arrived (phase timing)
         self.in_pressing = False  # the last step marked the worker ready (inverted)
@@ -621,12 +621,14 @@ def step(host, io=None, log=None, now=None):
     log = log or (lambda m: bot_log(m, "TXT"))
     before = _ready_seq
     host.phase_synced = False
-    wait = _step(host, io, log, now)
-    if not host.phase_synced:
-        # owner 2026-12-12 (clock-driven presses): any step that did not pass
-        # the whole gate chain - a refusal, a yield, a setup, another mode -
-        # stops the press scheduler at once
-        _disarm(host)
+    try:
+        wait = _step(host, io, log, now)
+    finally:
+        if not host.phase_synced:
+            # owner 2026-12-12 (clock-driven presses): any step that did not
+            # pass the whole gate chain - a refusal, a yield, a setup, another
+            # mode, an exception - stops the press scheduler at once
+            _disarm(host)
     ready = _ready_seq != before
     if host.in_pressing and not ready and _held_by_hold_decider():
         # the auto-fire check (floor_manager) holds the lock to make the
@@ -1023,31 +1025,37 @@ def _phase_resync(host, clk, img, ts, floor, started=None):
         host.phase_pending = None
 
 
-STREAM_WAIT_S = 0.6       # phase: wait this long for the next star stream frame, else capture ourselves
-STREAM_RETRY_S = 5.0      # ... and after such a miss capture ourselves this long before trying it again
+STREAM_SLACK_S = 0.1      # phase: wait for the stream's next frame until its period plus this
 
 
 def _stream_frame(host, io):
     """The next star stream frame for the phase sync, newer than the last
-    one used: (img, before, arrived) on the wall clock, or None (the stream
-    is off, Stars is disabled or paused, or no frame came within
-    STREAM_WAIT_S: the worker captures itself). io "stream" (tests) or
+    one used and at most GATE_VALID_S old: (img, before, arrived) on the
+    wall clock, or None (the worker captures itself). While the stream
+    delivers, the wait ends when its next frame is due (the last one's
+    arrival + star_stream.PERIOD_S + STREAM_SLACK_S); once it missed, the
+    worker captures itself and only probes the stream, without waiting, on
+    every step until a fresh frame is there again (review PR #12: a fixed
+    0.6 s wait lapsed the gates on every retry). io "stream" (tests) or
     features/star_stream.wait_frame."""
+    from features import star_stream
     wait = io.get("stream")
     if wait is None:
         if io.get("screen") is not None and io.get("default") is not True:
             return None                    # a test io without a stream: its own screen
-        from features import star_stream
         wait = star_stream.wait_frame
     now = time.time()
-    if now < host.stream_retry_at:
-        return None
-    got = wait(host.stream_ts, STREAM_WAIT_S)
+    if host.stream_live:
+        timeout = max(0.0, host.stream_ts + star_stream.PERIOD_S + STREAM_SLACK_S - now)
+    else:
+        timeout = 0.0
+    got = wait(host.stream_ts, timeout, GATE_VALID_S)
     if got is None:
-        host.stream_retry_at = now + STREAM_RETRY_S   # the stream is not running: own captures a while
+        host.stream_live = False
         return None
     img, before, ts = got
     host.stream_ts = ts
+    host.stream_live = True
     return img, before, ts
 
 
@@ -1105,8 +1113,11 @@ def _sched_block(host, now):
     TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
     action lock and a waiting workflow (busy, rainbows ignored), the
     decision's hand still the pressed bomb on phase timing, the gates armed
-    by a frame no older than GATE_VALID_S, and the readiness the acquire hook
-    clears."""
+    by a frame no older than GATE_VALID_S, no star stream frame off the mine
+    since the arming frame (star_stream.off_mine_since, lock-free), and the
+    readiness the acquire hook clears. The hard guarantee behind all of
+    them is core/tapper.passive_tap's since rule: the press is dropped if any
+    bot input went out after the arming frame's capture."""
     if _stop_evt.is_set():
         return "worker stopping"
     if mode() == "off":
@@ -1123,6 +1134,14 @@ def _sched_block(host, now):
         return "not phase timing"
     if now > getattr(host, "phase_gate_until", 0.0):
         return "gates not armed (no frame passed them within GATE_VALID_S)"
+    try:
+        from features import star_stream
+        if star_stream.off_mine_since(host.phase_gate_since):
+            # a star stream frame captured after the arming frame was off the
+            # mine (a menu, a popup): no press until a frame passes the gates
+            return "a stream frame was off the mine after the arming frame"
+    except Exception:
+        pass
     if not pressing_recently():
         return "readiness cleared"
     return ""
@@ -1185,6 +1204,24 @@ def _sched_tick(host, io, log=None):
     return 0.0
 
 
+SCHED_ERROR_LOG_S = 60.0   # a repeating scheduler error is logged at most this often
+_sched_err = {"msg": None, "ts": 0.0, "repeats": 0}
+
+
+def _log_sched_error(exc):
+    """Log a scheduler error when it changes, else at most every
+    SCHED_ERROR_LOG_S with the repeat count (the loop runs every 0.05 s)."""
+    msg = f"{type(exc).__name__}: {exc}"
+    now = time.time()
+    if msg == _sched_err["msg"] and now - _sched_err["ts"] < SCHED_ERROR_LOG_S:
+        _sched_err["repeats"] += 1
+        return False
+    extra = f" (repeated {_sched_err['repeats']} more time(s))" if _sched_err["repeats"] else ""
+    bot_log(f"[TRANSMUTE_HOLD] scheduler error: {msg}{extra}", "FULL")
+    _sched_err.update(msg=msg, ts=now, repeats=0)
+    return True
+
+
 def _scheduler():
     """The press scheduler thread: idles until a sync armed it, presses on
     the clock, sleeps interruptibly (the stop event, stop_pressing)."""
@@ -1194,7 +1231,7 @@ def _scheduler():
         try:
             wait = _sched_tick(host, io) if host is not None else SCHED_IDLE_S
         except Exception as exc:
-            bot_log(f"[TRANSMUTE_HOLD] scheduler error: {type(exc).__name__}: {exc}", "FULL")
+            _log_sched_error(exc)
             wait = SCHED_IDLE_S
         _wait_wake.clear()
         if wait > 0:
@@ -1228,10 +1265,11 @@ def _phase_wait(seconds):
 def _trace(host, event, **fields):
     """Per-step debug trace (coordinator 2026-12-12): one JSON line per
     event to the file named by the environment variable
-    OBELISK_PHASE_TRACE, else nothing (one dict lookup). Events: refused
-    (reason), nap, wait-dropped, press, press-skipped, fallback,
-    bar-unreadable; fields: arrival, capture time, bar fill, planned tap,
-    wait, nap, lateness control, step time."""
+    OBELISK_PHASE_TRACE, else nothing (one dict lookup). Events: sync
+    (frame source, arrival, capture time, bar fill, rainbow, period,
+    latency), press (kind, planned tap, lateness, lateness control,
+    rainbow, landing), press-skipped, sched-blocked (reason, on change),
+    refused (the frame gates' reasons, including the silent yields)."""
     path = os.environ.get("OBELISK_PHASE_TRACE")
     if not path:
         return

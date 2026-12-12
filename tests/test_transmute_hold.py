@@ -1246,10 +1246,10 @@ class PhaseSim:
                 raise AssertionError("own capture while the stream delivers")
             return self.frame
 
-        def stream(after, timeout):
+        def stream(after, timeout, max_age=None):
             if self.stream_period is None:
                 return None
-            img, before = self.frame
+            img, before = self.frame                 # the frame arriving now (fresh by construction)
             return img, before, self.clock["t"]
 
         def ptap(x, y, since, ms):
@@ -1354,21 +1354,77 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
 
     def test_no_stream_frame_falls_back_to_own_captures(self):
+        """While the stream delivers, the wait lasts until its next frame is
+        due; after a miss the worker captures itself and only probes the
+        stream without waiting (review PR #12: a fixed wait lapsed the gates
+        on every retry)."""
+        from features import star_stream
         host = th._Host()
         calls = []
 
-        def stream(after, timeout):
-            calls.append(timeout)
+        def stream(after, timeout, max_age):
+            calls.append((timeout, max_age))
             return None
         io = {"stream": stream, "screen": lambda: None}
+        host.stream_live, host.stream_ts = True, time.time()
         self.assertIsNone(th._stream_frame(host, io))
-        self.assertEqual(calls, [th.STREAM_WAIT_S])
-        self.assertIsNone(th._stream_frame(host, io))           # within STREAM_RETRY_S: no wait at all
-        self.assertEqual(len(calls), 1)
-        host.stream_retry_at = 0.0
+        timeout, max_age = calls[0]
+        self.assertAlmostEqual(timeout, star_stream.PERIOD_S + th.STREAM_SLACK_S, delta=0.05)
+        self.assertEqual(max_age, th.GATE_VALID_S)
+        self.assertFalse(host.stream_live)
+        self.assertIsNone(th._stream_frame(host, io))           # probing: no wait at all
+        self.assertEqual(calls[1][0], 0.0)
         frame = (np.zeros((4, 4, 3), np.uint8), 10.0, 10.2)
-        self.assertEqual(th._stream_frame(host, {"stream": lambda a, t: frame})[1:], (10.0, 10.2))
-        self.assertEqual(host.stream_ts, 10.2)
+        self.assertEqual(th._stream_frame(host, {"stream": lambda a, t, m: frame})[1:], (10.0, 10.2))
+        self.assertEqual((host.stream_ts, host.stream_live), (10.2, True))
+
+    def test_a_stale_stream_frame_is_never_a_sync_frame(self):
+        """Review PR #12: after a pause or a long workflow the stream's last
+        frame can be minutes old; it must not run the gate chain, mark the
+        worker ready or re-anchor the clock. The real wait_frame with
+        max_age GATE_VALID_S drops it and the worker captures itself."""
+        from features import star_stream
+        now = time.time()
+        with mock.patch.object(star_stream, "_latest", (np.zeros((1600, 900, 3), np.uint8), now - 100.2, now - 100.0)):
+            host = th._Host()
+            io = {"stream": star_stream.wait_frame, "screen": lambda: None}
+            self.assertIsNone(th._stream_frame(host, io))
+            host.stream_live, host.stream_ts = True, 0.0
+            self.assertIsNone(th._stream_frame(host, io))
+
+    def test_an_exception_in_the_step_still_disarms(self):
+        host = th._Host()
+        host.phase_gate_until = 1e12
+        with self.env(), mock.patch.object(th, "_step", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                th.step(host, io=_IO().io, log=lambda m: None)
+        self.assertEqual(host.phase_gate_until, 0.0)
+
+    def test_a_stream_frame_off_the_mine_blocks_the_press(self):
+        """Reviewer's check: a star stream frame captured after the arming
+        frame and off the mine (a menu, a popup) blocks the press, lock-free."""
+        from features import star_stream
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            host = sim.run(4.0, env=env)
+            self.assertTrue(sim.taps)
+            with mock.patch.object(star_stream, "_off_mine_ts", host.phase_gate_since + 0.01):
+                n = len(sim.taps)
+                for _ in range(20):                          # 0.2 s: the arming is still valid
+                    sim.clock["t"] += 0.01
+                    th._sched_tick(host, sim.io.io)
+                self.assertEqual(len(sim.taps), n)
+                self.assertIn("off the mine", host.sched_reason)
+
+    def test_a_repeating_scheduler_error_is_logged_rarely(self):
+        logs = []
+        with mock.patch.object(th, "bot_log", lambda m, *a: logs.append(m)), \
+                mock.patch.dict(th._sched_err, {"msg": None, "ts": 0.0, "repeats": 0}):
+            for _ in range(100):
+                th._log_sched_error(RuntimeError("boom"))
+            self.assertEqual(len(logs), 1)
+            th._log_sched_error(ValueError("other"))
+            self.assertEqual(len(logs), 2)
 
     def test_presses_are_not_tied_to_capture_arrivals(self):
         """Owner: the screenshot says where the cycle is, the press goes out

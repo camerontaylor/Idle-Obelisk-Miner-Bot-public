@@ -835,8 +835,12 @@ acceptable time frame." So phase timing is split in two:
   that need no frame (`_sched_block`): the worker's stop event, the
   TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
   action lock and a waiting workflow, the decision's hand still the pressed
-  bomb on phase timing, the arming no older than `GATE_VALID_S`, the
-  readiness the acquire hook clears. The press is the tapper's minimum
+  bomb on phase timing, the arming no older than `GATE_VALID_S`, no star
+  stream frame off the mine since the arming frame, the readiness the
+  acquire hook clears. The hard guarantee behind them is
+  `core/tapper.passive_tap`'s since rule (`_last_active_input_ts` against the
+  arming frame's capture time): any bot input after that frame drops the
+  press. The press is the tapper's minimum
   effective press (a zero-distance swipe of `TRANSMUTE_HOLD_HAND_PRESS_MS`)
   through `passive_tap` with the arming frame's `since`: dropped if any bot
   input went out after that frame was captured. The scheduler sleeps
@@ -889,15 +893,23 @@ only on a frame captured and gated for it. Phase timing is the one exception.
 (`STAR_STREAM_MODE` on, Stars enabled, not paused - the live setup): the
 stream captures one frame per `star_stream.PERIOD_S` = 0.43 s and now
 publishes it (`star_stream.wait_frame`, with its pre-capture and arrival
-times); the worker waits up to `STREAM_WAIT_S` 0.6 s for the next one and
-takes no capture of its own. One frame per 0.43 s is ~0.72 of an auto
-cycle: the PhaseClock counts those gaps by rounding against its period, and
-one frame predicts the next landing to 18 ms (p95; clips at up to 0.6 s
-spacing). The gate validity of 0.6 s covers one stream period plus a late
-frame. When the stream gives nothing for 0.6 s (off, Stars disabled, the
-bot's pause, a stream error), the worker captures itself back to back
-(~0.29 s per frame live) and tries the stream again after
-`STREAM_RETRY_S` 5 s. The trace records the source per sync.
+times); while it delivers, the worker waits for its next frame until it
+is due (the last arrival + 0.43 s + `STREAM_SLACK_S` 0.1 s) and takes no
+capture of its own. A stream frame older than `GATE_VALID_S` is never
+used (`wait_frame(max_age=...)`; after the bot's pause, a restart or a long
+workflow the stream's last frame can be minutes old). One frame per 0.43 s
+is ~0.72 of an auto cycle: the PhaseClock counts those gaps by rounding
+against its period, and one frame predicts the next landing to 18 ms (p95;
+clips at up to 0.6 s spacing). The gate validity of 0.6 s covers one
+stream period plus a late frame. When the stream misses its slot (off,
+Stars disabled, the bot's pause, a stream error), the worker captures
+itself back to back (~0.29 s per frame live) and probes the stream on every
+step without waiting, so it switches back as soon as a fresh stream frame
+is there; the switch from stream to own captures costs one gate lapse of
+~0.2 s. Right before each press the scheduler also refuses when a stream
+frame captured after the arming frame was off the mine
+(`star_stream.off_mine_since`, lock-free). The trace records the source per
+sync.
 
 **What timing is used (summary).** Frames: the star stream's, one per
 0.43 s (own captures back to back, ~0.29 s, when it is not running). Gate
