@@ -388,7 +388,9 @@ def step(host, io=None, log=None, now=None):
         # own slot bomb on auto-fire. Holding Fire while the slot runs Exp, the
         # Veinmorpher or nothing would spend the held Transmuter for no reason.
         slot_want = _slot_bomb()
-        if slot_want and not (view["auto"] and view["slot"] == slot_want):
+        if slot_want is None:                  # fail closed: no slot, no Fire
+            why = "the decision names no auto-fire slot"
+        elif not (view["auto"] and view["slot"] == slot_want):
             why = (f"auto-fire shows {view['slot'] or 'nothing'}, the decision put {slot_want} in the slot"
                    if view["auto"] else f"auto-fire is off, the decision put {slot_want} in the slot")
     if why:

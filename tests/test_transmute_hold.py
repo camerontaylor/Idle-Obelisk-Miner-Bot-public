@@ -117,6 +117,14 @@ class GateTest(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertIn("auto-fire is off, the decision put plenty in the slot", logs[-1])
 
+    def test_a_decision_without_a_slot_fires_nothing(self):
+        """B1, fail closed: with a hand but no slot to cross-check, the panel
+        could be showing anything, so no Fire input goes out."""
+        with _Env(slot=None):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("names no auto-fire slot", logs[-1])
+
     def test_needs_a_hand_from_the_decision(self):
         # phase 3c: the bomb is decided in features/policy/autofire.py; the
         # worker fires the background input the decision carries and nothing

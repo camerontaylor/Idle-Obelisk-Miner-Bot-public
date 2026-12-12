@@ -133,7 +133,9 @@ actuation is the table's. Deleting it is an open item of the plan.
   unless the fresh frame shows the decision's own slot bomb on auto-fire
   (`read()` gained `auto` and `slot`). Tests:
   `test_no_decision_means_idle_not_a_default_hold`,
-  `test_the_slot_must_show_the_decisions_bomb_on_auto`.
+  `test_the_slot_must_show_the_decisions_bomb_on_auto`; a decision that names
+  a hand but no slot fails closed
+  (`test_a_decision_without_a_slot_fires_nothing`).
 - B2 (transmute_hold): `pulse` / `alternate` reused a verified frame for up to
   3 s (`REUSE_S`), but the bomb rotation (Fire All every 10 min) resets the
   fire mode and the selection with no tapper input, so a reused frame could
