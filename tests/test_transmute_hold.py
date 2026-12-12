@@ -1885,6 +1885,58 @@ class HoldFloorGateTest(unittest.TestCase):
             self.assertFalse(floors.transmute_hold_here(65))
 
 
+class ReleaseRepauseTest(unittest.TestCase):
+    """Coordinator 2026-12-13 (trial a2 lost about half its pressing time):
+    on an inverted floor, releasing the action lock while the leave-mine
+    resume left the drones on queues the floor check at once."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_repause_pending"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        self.queued = []
+        from features import workflows, detect_floor
+        p = mock.patch.object(workflows, "queue_run",
+                              side_effect=lambda slug, **kw: self.queued.append((slug, kw)) or True)
+        p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(detect_floor, "known_floor", return_value=2)
+        p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(state, "automation_paused", False, create=True)
+        p.start(); self.addCleanup(p.stop)
+
+    def release_with(self, mode):
+        lock = state.ActionLock()
+        lock.set_release_hook(self.floors._release_hook)
+        with mock.patch.object(self.floors, "transmute_hold_mode", return_value=mode):
+            lock.acquire()
+            lock.release()
+
+    def test_inverted_floor_queues_the_floor_check_once(self):
+        self.floors._drones_paused, self.floors._repause_pending = False, True
+        self.release_with("inverted")
+        self.assertEqual([q[0] for q in self.queued], ["floor_manager"])
+        self.assertEqual(self.queued[0][1]["priority"], "urgent")
+        self.release_with("inverted")                      # no second queue
+        self.assertEqual(len(self.queued), 1)
+
+    def test_other_floors_and_nothing_pending_do_nothing(self):
+        self.floors._drones_paused, self.floors._repause_pending = False, True
+        for mode in ("off", "long"):
+            self.release_with(mode)
+        self.assertEqual(self.queued, [])
+        self.assertTrue(self.floors._repause_pending)
+        self.floors._repause_pending = False
+        self.release_with("inverted")
+        self.assertEqual(self.queued, [])
+
+    def test_owner_pause_does_nothing(self):
+        self.floors._drones_paused, self.floors._repause_pending = False, True
+        with mock.patch.object(state, "automation_paused", True, create=True):
+            self.release_with("inverted")
+        self.assertEqual(self.queued, [])
+
+
 class ActionLockHookTest(unittest.TestCase):
     """Coordinator 2026-12-12 (PR #11, owner: "unpause prior to another
     workflow getting the lock"): config.app_state.ActionLock runs an

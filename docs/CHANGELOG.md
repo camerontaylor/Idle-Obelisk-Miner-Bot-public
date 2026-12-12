@@ -14,7 +14,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Phase 6: settings tiers, one floor belief, and the migration
 
-PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), commit `0da1717` (merged with `856e234`).
+PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), commit `0da1717` (merged with `eedf3a9`).
 
 - Problem: the settings were a flat list of sections whose names reflected the
   code's history (`floors`, `bombs`, `star_stream`), with strategy-owned keys
@@ -63,6 +63,21 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   only on test fixtures, never on a copy of a saturn settings file. The
   previous commit does not crash on a migrated file (old attrs remain), but
   it cannot see the new sections and needs the backup to roll back.
+
+### Inverted hold: the drones are paused again as soon as the action lock is released
+
+- Problem: trial a2 (floor 2, 09:18-09:28) lost about half its pressing time. Every lock taker
+  (event_collect and others) switched the drones on (the leave-mine rule) and the press waited
+  20-60 s for the next floor check to pause them again ("drones not paused yet (re-pause
+  pending)"), against docs/INVERTED_HOLD.md section 6.
+- Change: `ActionLock.set_release_hook` (runs in the releasing thread after the release, same
+  guards as the acquire hook). `floors._release_hook`: when the leave-mine resume switched the
+  drones on (`_repause_pending`), they are not seen paused yet, the bot is not paused and the read
+  floor's hold mode is `inverted`, it queues `floor_manager` (urgent, 60 s expiry) once; that
+  floor check pauses them through the drone table. Other floors: nothing, so normal play is
+  unchanged.
+- Checks: test_transmute_hold (3 new tests in ReleaseRepauseTest), test_inverted_hold,
+  test_floor_auto, test_autoplay, test_drone_pause.
 
 ### Bomb facts: the `vein_spend` claim follows its switch
 
