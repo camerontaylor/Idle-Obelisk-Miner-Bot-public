@@ -131,6 +131,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
 
+### Drone suits: a worn suit read as locked still comes off
+
+- Problem (live 2026-12-13 02:17): the grid read the worn Midas as "locked (not owned)", and `_toggle` refused to unequip it. The retry at 02:19 worked.
+- Change: the locked check applies only when equipping. A worn tile that reads locked is tapped anyway, and its frame is saved to `temp/suits_fail/`.
+- Verified: `tests/test_drone_suits.py` (22 OK, new test_worn_suit_read_as_locked_still_unequips).
+
 ### Drone suits: re-read a mid-redraw grid; keep failure frames
 
 - Problem (live 2026-12-12 21:56-22:04 and 2026-12-13 00:38-00:40): pair swaps failed with "Suits grid not read" or "slots full but not capped" on the frame read right after a tap, and the next try 2 min later worked.

@@ -314,6 +314,19 @@ class PairTest(unittest.TestCase):
         with mock.patch.object(ds, "read_grid", return_value=None):
             self.assertEqual(ds._fresh_grid(lambda: "img")[1], "Suits grid not read")   # no sleep: one frame
 
+    def test_worn_suit_read_as_locked_still_unequips(self):
+        """Live 2026-12-13 02:17: a worn Midas read as locked; _toggle refused."""
+        game = _Grid({"chain", "midas"})
+        def grid(img):
+            g = game.grid()
+            g["midas"] = dict(g["midas"], locked=True)
+            return g
+        with mock.patch.object(ds, "read_grid", side_effect=grid):
+            ok = ds._toggle(lambda: "img", game.tap, lambda s: None, game.log.append, "midas", False)
+        self.assertTrue(ok)
+        self.assertEqual(game.eq, {"chain"})
+        self.assertFalse(any("locked (not owned)" in m for m in game.log))
+
     def test_off_does_nothing(self):
         with mock.patch.object(ds.s, "SUIT_SWITCH", "off", create=True):
             self.assertEqual(ds.manage_pair("plenty", None, None, None, None, now=0), "off")
