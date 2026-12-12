@@ -157,7 +157,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `floors._off_park()`), `test_floor_actuator` (off-park move and on-park
   hold), `test_arbiter_cutover.StarReverseShadowTest`.
 - Full suite after both merges, file-by-file (one process per test file):
-  69 files, `Ran 1640 tests`, `OK`; JS `74 pass`.
+  69 files, `Ran 1642 tests`, `OK`; JS `74 pass`. Also merges live `4604169`
+  (settings salvage: one invalid saved key drops only itself); the live
+  settings merge and `test_config_safety` pass.
 
 ### Live settings: targeted mining on floor 61
 
