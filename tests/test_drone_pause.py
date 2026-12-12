@@ -483,21 +483,22 @@ class GrainbowHuntTest(unittest.TestCase):
         paused = self.frames("paused")[0]
         events, taps = [], []
 
-        def on(*_a):
+        def on(*_a, **_k):
             events.append(("on", len(taps)))
             floors.state.chain_suit_on = True
             return True
 
-        def off(*_a):
+        def off(*_a, **_k):
             events.append(("off", len(taps)))
             floors.state.chain_suit_on = False
             return True
         shots = []
         with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
                 mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
+                mock.patch.object(floors.s, "SUIT_ACTUATE", True, create=True), \
                 mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "chain_on", side_effect=on), \
-                mock.patch.object(drone_suits, "chain_off", side_effect=off), \
+                mock.patch.object(drone_suits, "ensure", side_effect=on), \
+                mock.patch.object(drone_suits, "unequip", side_effect=off), \
                 mock.patch("features.ui_nav.where", return_value="mine"), \
                 mock.patch.object(floors, "_grainbow_shot", side_effect=lambda st, stage, img: shots.append(
                     (stage, len(events)))), \
@@ -509,13 +510,48 @@ class GrainbowHuntTest(unittest.TestCase):
             floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
                                  lambda m: None)
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual([e[0] for e in events], ["on", "off"])
+        self.assertEqual([e[0] for e in events], ["on", "on"], "the golden clear, then the replaced suit back")
         # Transmuter shot (3 taps + off) done, then the suit, then Plenty selected and fired
         self.assertEqual(taps[:4], [B["transmuter"], AF, B["plenty"], AF])
         self.assertEqual(events[0][1], 4)
         self.assertEqual(taps[4:6], [B["plenty"], AF])
         self.assertEqual(dict(shots)["5_after"], 1, "the suit goes back after the after-shots")
         self.assertFalse(floors.state.chain_suit_on)
+
+    def test_golden_clear_suit_is_shadow_only_while_actuation_is_off(self):
+        """Owner 2026-12-12 (suit-protocol design review): SUIT_ACTUATE is off
+        by default. The golden-clear row still asks the table and journals the
+        answer, but neither the Chain Bomber swap nor its restore opens the
+        Drones menu."""
+        from features import drone_suits, floors
+        paused = self.frames("paused")[0]
+        taps, logs = [], []
+        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
+                mock.patch.object(floors.s, "SUIT_ACTUATE", False, create=True), \
+                mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
+                mock.patch.object(drone_suits, "ensure") as ensure, \
+                mock.patch.object(drone_suits, "unequip") as unequip, \
+                mock.patch("features.ui_nav.where", return_value="mine"), \
+                mock.patch.object(floors, "_grainbow_shot"), \
+                mock.patch.object(floors, "_keep_sample"), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch("features.metrics.record"):
+            floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                 logs.append)
+        ensure.assert_not_called()
+        unequip.assert_not_called()
+        self.assertFalse(getattr(floors.state, "chain_suit_on", False))
+        trace = floors.last_trace
+        self.assertFalse(trace["suit_actuate"])
+        self.assertEqual(trace["suit_table"], "chain", trace)
+        self.assertTrue(any("shadowed (SUIT_ACTUATE off)" in m for m in logs), logs)
+        # The clear still runs Transmuter, then Plenty exactly as with a swap
+        # (no menu visit, so no re-tap of the still-selected Plenty).
+        self.assertEqual(taps[:4], [floors.AF_BOMBS["transmuter"], floors.AF_BUTTON,
+                                    floors.AF_BOMBS["plenty"], floors.AF_BUTTON])
 
     def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")
@@ -574,3 +610,122 @@ class GrainbowHuntTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DronesBelowFloorTest(unittest.TestCase):
+    """Owner 2026-12-12: drones paused below DRONE_PAUSE_BELOW_FLOOR unless
+    Grainbow is on (drones interfere with the auto bomber)."""
+
+    def want(self, floor, exact=True, setting=55, rainbow=False):
+        from unittest import mock
+        from features import floors
+        from features.policy import strategy
+        acts = frozenset({"rainbow"} if rainbow else set())
+        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", setting, create=True), \
+                mock.patch.object(floors.policy, "current",
+                                  return_value=mock.Mock(activities=acts)):
+            return floors.drones_wanted(floor, exact)
+
+    def test_rule(self):
+        self.assertEqual(self.want(30), "paused")
+        self.assertEqual(self.want(54), "paused")
+        self.assertEqual(self.want(55), "running")
+        self.assertEqual(self.want(62), "running")
+        self.assertIsNone(self.want(30, exact=None))              # guessed floor: leave it
+        self.assertEqual(self.want(30, rainbow=True), "running")  # Grainbow on
+        self.assertEqual(self.want(30, setting=0), "running")     # off: the old rule
+
+    def test_transmuter_on_auto_keeps_drones(self):
+        """Owner 2026-12-12: the Transmuter does no damage; with it on auto-fire
+        paused drones would clear nothing."""
+        from unittest import mock
+        from features import floors
+        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=mock.Mock(activities=frozenset())):
+            self.assertEqual(floors.drones_wanted(30, True, "transmuter"), "running")
+            self.assertEqual(floors.drones_wanted(30, True, "plenty"), "paused")
+
+    def test_fix_toggles_pauses_the_right_toggle(self):
+        from unittest import mock
+        taps = []
+        looks = iter(["running", "paused"])
+        with mock.patch.object(dp, "toggle_state",
+                               side_effect=lambda name, img: next(looks) if name == "right" else None):
+            dp.fix_toggles(lambda: "img", lambda x, y: taps.append((x, y)), lambda s: None,
+                                    "img", lambda m: None, want={"chain": None, "right": "paused"})
+        self.assertEqual(taps, [dp.TOGGLES["right"]["button"]])
+
+
+class DronesOnBeforeLeavingTest(unittest.TestCase):
+    """Owner 2026-12-12: drones back on before any tap that leaves the mine
+    (core.tapper leave hook), never while the owner's pause is on."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        self.saved = floors._drones_paused
+
+    def tearDown(self):
+        self.floors._drones_paused = self.saved
+
+    def test_leave_boxes(self):
+        from core import tapper
+        for xy in ((450, 1508), (100, 1511), (765, 1512), (816, 1407), (843, 1027)):
+            self.assertTrue(tapper.leaves_mine(*xy), xy)
+        for xy in ((816, 1302), (681, 1073), (430, 810), (658, 1413), (843, 660)):
+            self.assertFalse(tapper.leaves_mine(*xy), xy)
+        self.assertIs(tapper._leave_hook, self.floors._leave_mine_hook)
+
+    def run_resume(self, panel_open=True, look="paused", paused_owner=False, on_mine=True):
+        import config.app_state as state
+        f = self.floors
+        f._drones_paused = True
+        img = np.zeros((1600, 900, 3), np.uint8)
+        taps = []
+        panel = {"open": panel_open}
+
+        def found(gray, tpl, roi, thr):
+            if tpl == f.EXP_BOMB:
+                return {"found": panel["open"]}
+            return {"found": True, "cx": 816, "cy": 1302}
+
+        def tap(x, y):
+            taps.append((x, y))
+            panel["open"] = not panel["open"] if (x, y) == (816, 1302) else panel["open"]
+        with mock.patch.object(f, "on_mine", return_value=on_mine), \
+                mock.patch.object(f, "_found", side_effect=found), \
+                mock.patch.object(dp, "right_state", return_value=look), \
+                mock.patch.object(dp, "fix_toggle", side_effect=lambda *a, **k: taps.append("toggle") or True), \
+                mock.patch.object(state, "automation_paused", paused_owner, create=True):
+            ok = f.resume_drones_for_leaving(lambda m: None, lambda: img, tap, lambda s: None)
+        return ok, taps
+
+    def test_panel_open_toggle_only(self):
+        ok, taps = self.run_resume()
+        self.assertTrue(ok)
+        self.assertEqual(taps, ["toggle"])
+        self.assertFalse(self.floors._drones_paused)
+        # Phase 4c: the drone table's "leaving the mine: running" row is the
+        # authority this hook acts on (owner 2026-12-12).
+        self.assertEqual(self.floors.last_trace.get("right_leave"), "running")
+        self.assertIn("leaving the mine", self.floors.last_trace.get("right_leave_because", ""))
+
+    def test_panel_closed_opens_toggles_and_closes(self):
+        ok, taps = self.run_resume(panel_open=False)
+        self.assertTrue(ok)
+        self.assertEqual(taps, [(816, 1302), "toggle", (816, 1302)])
+
+    def test_no_taps_when_paused_by_owner_or_off_the_mine_or_not_paused(self):
+        self.assertEqual(self.run_resume(paused_owner=True), (False, []))
+        self.assertEqual(self.run_resume(on_mine=False), (False, []))
+        self.floors._drones_paused = False
+        self.assertFalse(self.floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
+
+    def test_tap_runs_the_hook_once(self):
+        from core import tapper
+        calls = []
+        with mock.patch.object(tapper, "_leave_hook", lambda x, y: calls.append((x, y)) or tapper.tap(816, 1302)), \
+                mock.patch.object(tapper, "send_input"), mock.patch.object(tapper.stuck_guard, "note_tap"):
+            tapper.tap(450, 1508)
+            tapper.tap(430, 810)
+        self.assertEqual(calls, [(450, 1508)])

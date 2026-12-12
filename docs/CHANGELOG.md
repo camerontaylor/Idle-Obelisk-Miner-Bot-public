@@ -12,6 +12,388 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
+
+- Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
+  #9): `drone_suits.equipped` only reads the first Suits grid row. Elixir sits
+  in the second row, so with Elixir plus another suit worn `swap` believed a
+  slot was free, tapped a suit the game rejects ("Capped!"), and the failed
+  attempt did not start `SUIT_SWAP_MIN_INTERVAL_S` - the floor check reopened
+  the Drones menu on every tick.
+- Change: a failed swap attempt now starts the minimum interval (the memory
+  of the last change is set on failure too, in `ensure` and `unequip`). Suit
+  actuation is off by default through the new Tuning setting `SUIT_ACTUATE`
+  (live): with it off the suit table still runs and its answer is journaled
+  (`suit_table`, plus `suit_actuate`), but nothing opens the Drones menu -
+  the floor check, the golden-clear Chain Bomber swap and its restore all
+  skip the actuator (`swap` itself refuses as the deepest gate). Existing
+  configs need no rewrite: the key is new and absent means off. The full
+  protocol (whole-grid read, slot header check, protocols as strategy rows)
+  stays phase 4d.
+- Verified: new `tests.test_drone_suits.ActuationSwitchTest` (default off,
+  no menu while off through `chain_on`/`ensure`/`unequip`/`chain_off`) and
+  `test_policy_chain_drones` actuator tests (a failed `ensure` and a failed
+  `unequip` hold the next attempt; `test_autoplay` proves the floor check
+  journals `suit_table`/`suit_actuate` and calls the actuator only with the
+  setting on; `test_drone_pause` runs the golden clear with and without
+  actuation; `test_replay` replays both the menu and the no-menu path on the
+  golden fixtures). Full suite 1572 tests OK on triton, node 74/74; CI is
+  recorded in PR #6.
+- Still unverified: no live suit change was made or intended (actuation stays
+  off until phase 4d); the second-row Elixir layout comes from the owner's
+  report and the design review, not from a fixture in this repo.
+
+### Phase 4c: Chain and drone tables (owner decisions f and j)
+
+- Problem: the Chain bomb, the drone pause mode, the drone suits and the
+  mine-hold floor rule each read a different old setting or workflow flag
+  inline (`CHAIN_RUN_FLOOR`, `CRAFT_BUY_UPGRADES`, `GRAINBOW_CHAIN_SUIT`,
+  `MINE_HOLDS_*`), so a mode change meant touching `features/floors.py`.
+- Change: `features/policy/chain.py`, `drones.py` and `mine_holds.py` are the
+  pure tables; `features/floors.manage_autofire` actuates their answers and
+  keeps the old path as `legacy_chain` / `legacy_drone` in `last_trace` and
+  the journal. Chain runs by default (always on crit floors and while
+  Grainbow hunts), suits are Chain Bomber on a golden clear, Midas while
+  Plenty is in use, Veinseeker otherwise, the right "Drones Paused" toggle
+  follows `drones.pause_below_floor` (all drones paused on a read floor
+  below it while Grainbow is off, running from it or with Grainbow on, left
+  alone on a guessed floor), and the mine-hold worker reads one
+  `state.mine_holds_allowed` field. The five old keys become strategy rows in
+  store version 3 (migrated as per-preset overrides; the keys stay in the
+  file until phase 6 and are hidden in the form). A new Tuning setting,
+  `SUIT_SWAP_MIN_INTERVAL_S` (default 120 s), is the minimum between normal
+  suit changes; the golden clear and its restore are urgent. The Grainbow
+  run's suit swap is now `drone_suits.ensure`/`unequip` with the remembered
+  suit instead of the old `chain_on`/`chain_off`.
+- Verified: new `tests/test_policy_chain_drones.py` (one per row and guard,
+  the actuator interval), updated `test_mine_holds`, `test_drone_suits`,
+  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_strategy_store` (migration and version-3 upgrade), plus the existing
+  strategy, settings, floor-auto and star-catcher suites. Full-suite result
+  and CI are recorded in the PR.
+- Still unverified: the suit rows' income effect is not measured; rows that
+  only apply in a prestige run are unverified until the owner's upgrade tasks
+  are done and a prestige run happens (none was induced). Live Chain pause
+  and suit changes need the coordinator's comparison of the journal's
+  `chain_table`/`legacy_chain`, `drone_table`/`legacy_drone`,
+  `suit_table`/`legacy_suit` and `right_table`/`legacy_right` fields.
+
+### Phase 4c review follow-up 1 (commit `3399885`)
+
+- Problem: the coordinator's review round 1 (Muse M1-M5, CodeRabbit F1-F8)
+  found gaps at the cutover edges: a table "leave it" was indistinguishable
+  from no answer and tapped the pause-mode button, a malformed table could
+  raise inside the floor check, a version-2 store could have its Chain and
+  suit rows overwritten by a reseed, migration seeds outside a row's range
+  failed the whole commit closed, `plenty_firing` claimed Plenty on a vein
+  target, the arbiter published the mine-hold permission from stale beliefs,
+  the hold permission outlived a floor change, and the suit actuator neither
+  freed a remembered suit when the configured replacement moved out nor
+  forgot its memory after a failed swap.
+- Change: the actuator treats a `None` table answer as "leave it" (a
+  sentinel marks no answer), guards the table calls with a legacy fallback
+  and `last_trace["table_error"]`, passes the real pause flag from
+  `grainbow_mark`, and makes `suit=off` disable the golden clear too. The
+  Cherry toggle is the constant `drones.FIXED_TOGGLES` (owner 2026-12-12: it
+  should always be paused; not a strategy field, setting, dashboard control
+  or row with alternatives); while paused no toggle is tapped and the next
+  active tick re-enforces it. A version-2 store seeds only
+  `drones.pause_below_floor`; out-of-range seeds are dropped with a note.
+  Only the floor check publishes `state.mine_holds_allowed`, now with
+  `state.mine_holds_floor`; `arbiter._finish` journals but never publishes,
+  and the worker denies a hold when `state.current_floor` differs.
+  `drone_suits` frees the remembered suit instead of giving up when the
+  replacement moved out, and clears the memory after a failed attempt.
+- Verified: one new test per fix in `test_arbiter`, `test_mine_holds`,
+  `test_policy_facts`, `test_strategy_store`, `test_drone_suits` and
+  `test_policy_chain_drones`; full suite 1527 tests OK, node 74/74; CI on
+  3.10/3.13/3.14 is recorded in PR #6.
+- Still unverified: as for the phase 4c entry above (live Chain pause, suit
+  and right-toggle comparison, prestige-run rows). `features/targets.py`
+  findings F9/F10 are base code from the merged `saturn-autoplay` commits and
+  are routed to the automator, not changed here.
+- Delta review of `59063d0` (PASS, one minor): the suit row's `facts.live`
+  passed neither `away` nor `hold_mode`, so the suit facts always read
+  False/"off"; both call sites now pass them (commit `d3c5c84`), with
+  `test_transmute_hold.ManageAutofireCallSiteTest.test_every_facts_call_carries_the_leave_and_hold_inputs`.
+  Full suite 1564 tests OK, node 74/74.
+
+### Drone right toggle: run the drones while a workflow leaves the mine (commit `bef9991`, wired in merge `8fd4f9c`)
+
+- Owner 2026-12-12: drones must be running whenever any workflow takes the
+  game away from the mine screen (menus, shop, bag, contracts); the
+  auto-fired Transmuter has its damage turned off by a game setting, so with
+  the drones paused it only wastes charges.
+- Change: the top row of `drones.right_toggle` is now "leaving mine ->
+  running", above the setting, Grainbow, guessed-floor and pause-floor rows;
+  guard 6 (paused) stays first, so the owner's "Pause after current" taps
+  nothing. `facts.live` takes `away` and `Facts` carries it. The wiring is
+  the automator's hook (merged from `fork/saturn-autoplay` at `8fd4f9c`):
+  `core.tapper.tap` runs `floors.resume_drones_for_leaving` before a tap that
+  leaves the mine, and that function now asks the table with `away=True` and
+  acts only on a "running" answer (its `last_trace` records `right_leave` and
+  `right_leave_because`). `floors.manage_autofire` passes `away=False`: a
+  floor check is not a leave.
+- Verified: two row tests in `RightToggleTest` (pause floor and guessed floor
+  run; paused wins), the hook's existing tests plus a `right_leave` assertion
+  in `test_drone_pause`, and the merged focused suites (313 tests OK).
+- Still unverified: live behavior needs the coordinator's run; the automator's
+  own `_drones_paused` memory and re-pause on return are unchanged.
+
+### Drone right toggle: the Transmuter on auto keeps the drones running (merge `ef40fc7`)
+
+- Owner 2026-12-12 (live rule in `saturn-autoplay` `da87107`): the Transmuter
+  does no damage (a game setting), so with it in the auto-fire slot and the
+  drones paused nothing would clear. The table's right-toggle row order gains
+  "Transmuter on auto -> running", above the setting, Grainbow, guessed-floor
+  and pause-floor rows; directly above it is the planned inverted hold's row
+  ("inverted" hold mode -> paused, because hand-fired Plenty clears while the
+  hold runs; design only, `docs/INVERTED_HOLD.md` section 6). Its input is
+  `facts.hold_mode`, fed by `floors.transmute_hold_mode(floor)`; today that is
+  only "off" or the configured kind, so the row never fires.
+  `floors.drones_wanted(floor, exact, applied)` mirrors the rule for the
+  reverse shadow and `manage_autofire` passes `_applied`.
+- Verified: `RightToggleTest.test_the_transmuter_on_auto_runs_above_the_pause`
+  (below the pause floor and on a guessed floor; another bomb still pauses)
+  and `test_the_inverted_hold_would_keep_the_drones_paused` (floor 2 with the
+  Transmuter: "inverted" -> paused, "off"/"long" -> running), plus the merged
+  automator tests; full-suite result in the PR.
+- Still unverified: live behavior; the inverted-hold exception remains design
+  only.
+
+### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
+
+- Owner ~11:25: "The drone pausing on lower floors probably can't happen when
+  transmuter is on auto (without fancy auto click). Is transmuter currently
+  disabled? When the auto click strategy is not in play it should get
+  treated as it used to, not wasted."
+- Bug: the transmute hold's slot swap (`bomb_policy.transmute_hold_pick`:
+  any resource pick -> Plenty on auto, the Transmuter held) ran on every
+  floor, while the hold worker holds the Transmuter only from
+  TRANSMUTE_HOLD_MIN_FLOOR (60 since this morning). Below 60 the Transmuter
+  was never fired (stock near its cap, 2919). New `floors.transmute_hold_here
+  (exact)`: the swap only on a read floor >= the minimum; below it and on a
+  guessed floor the normal rule picks (larger stock), the Transmuter included.
+- `floors.drones_wanted(floor, exact, applied)`: "running" while the
+  Transmuter is the applied auto-fire bomb (it does no damage, game setting;
+  paused drones would clear nothing). The inverted hold will need its own
+  exception (hand-fired Plenty clears).
+- Tests: test_transmute_hold HoldFloorGateTest; test_drone_pause
+  test_transmuter_on_auto_keeps_drones; test_autoplay, test_arbiter,
+  test_arbiter_cutover, test_econ, test_veinmorph, test_prestige_safety.
+
+### Upgrade Pickaxe Buy only while lit (craft_and_buy)
+
+- Owner ~11:20: "The manual click on buy pickaxe upgrade that happens as an
+  alternative to buy all only needs to click if the button is active (and
+  only until unavailable)."
+- New step `tap_while_lit` (x, y, count, count_interval_s): taps a Buy button
+  only while a fresh frame shows it lit (`targets.buy_lit`, bright red), at
+  most `count` taps, stopping at the first dark look; logs the number of taps.
+  Both pickaxe-only branches of craft_and_buy use it (was 20 blind taps at
+  (752,400)). Validation and workflow editor support added.
+- Tests: test_autoplay TapWhileLitTest (stops when dark, limit, real dark
+  pickaxe frame, both branches use it); test_workflow_engine,
+  test_config_safety, test_targets; node 59/59; definitions load.
+
+### Drones back on before leaving the mine; item quantity check on real frames
+
+- Owner (via the coordinator): "We must turn on drones when any workflow needs
+  to move away from the mine screen. Otherwise it does nothing but waste
+  transmute while away." (The Transmuter's damage is off by a game setting.)
+  One hook at the common point: `core.tapper.tap` runs a leave hook before a
+  tap in LEAVE_MINE_BOXES (bottom bar: pins, main menu, Store; the item bag
+  button; the Event button). `floors.resume_drones_for_leaving`: only while
+  the drones were paused by DRONE_PAUSE_BELOW_FLOOR (`_drones_paused`, read
+  from the right toggle after each auto-fire check) and never during the
+  owner's pause; on a fresh mine frame it opens the bomb panel if needed,
+  switches the right toggle to running (verified), closes the panel again if
+  it opened it. Back on the mine the auto-fire check pauses them again on
+  floors below the setting. `floors.drones_paused()` exposes the state.
+- Items (coordinator's frames tests/data/items/bag_qty_{1x,10x,100x,
+  1x_after_cycle}.png): the quantity button cycles 1x -> 10x -> 100x -> 1x and
+  carries no state; the Use text is "Use", "Use/10x", "Use/100x". New
+  templates use_10x_tpl / use_100x_tpl (1.0 on their faces, <= 0.66
+  elsewhere); 1x = plain "Use" >= 0.95 and no 10x / 100x line; at most 2
+  quantity taps, re-read after each; no Use otherwise.
+- Tests: test_drone_pause DronesOnBeforeLeavingTest; test_items
+  UseQuantityTests on the four real frames; test_tapper, test_autoplay,
+  test_freebies, test_transmute_hold, test_overlay_guard.
+
+### Items: Use only when the big Use button reads one item (1x)
+
+- Owner ~10:40: "Allow the flow that runs when the bomb recharge buff is
+  detected and goes and consumes the chaos totem to switch from 10x or 100x
+  around to 1x before firing" and "I always just look at the text on the
+  great big red button".
+- `items._use_one` (every item use, the Chaos Totem flow included): before
+  Use, the Use button must match the plain "Use" template at 0.95 (one item;
+  0.998 on the live bag). Otherwise tap the small red quantity button left of
+  it (~(658,1328), only while a fresh frame shows its red face) and re-read,
+  at most 3 taps; if Use never reads plain "Use", nothing is used.
+  `_bag_open` also accepts the open bag when Use shows another quantity (the
+  quantity button), which before would have read as "item bag did not open".
+- Unverified in game: that the small button is the quantity switch and what
+  the Use text looks like at 10x / 100x (no frame yet); the rule only ever
+  taps Use on the plain "Use" text.
+- Tests: test_items UseQuantityTests (synthetic "not 1x" frame from the live
+  bag: bag counts as open; one tap back to 1x; never 1x = no Use; no tap
+  without the button).
+
+### Challenge targets and the star-buff yield (CodeRabbit F9, F10)
+
+- Found by CodeRabbit on the phase 4c PR, relayed by the coordinator. F10:
+  `yield_floor` clears `state.target_hold`, which `challenge_tick` also read
+  as "this challenge is active", so a yielded challenge looked like an arm
+  saved before a restart and was released below `min_charges`. F9: `tick`
+  ran `challenge_tick` before the yield check, so a challenge could take its
+  floor back during the star buff.
+- `targets.tick` decides the yield first and passes it to `challenge_tick`.
+  A challenge is active while it holds its floor or is armed in this process
+  (`_armed` + saved arm); only an arm saved before a restart takes the old
+  release path. During a yield an active challenge keeps its arm (prestige
+  held) without taking the floor; completion (yellow dot) and Plenty 0 still
+  end it; an inactive challenge does not start. `holding_prestige()` also
+  covers a yielded, armed target.
+- Tests: test_challenges test_star_buff_yield_keeps_an_active_challenge,
+  test_yield_then_complete_while_active; test_targets, test_veinmorph,
+  test_autoplay, test_prestige_safety, test_arbiter.
+
+### Item bag: one more tap when the first one is dropped (Chaos Totem flow)
+
+- buff_totem logged "item bag did not open" at 09:08, 10:03 and 10:19. At
+  10:19 the flow closed the bomb panel at 10:19:05 and tapped the bag at
+  10:19:06; no frame in the next 4 s showed the open bag. The open-bag check
+  itself matches the live three-row bag (tests/data/items/
+  bag_three_rows_chaos_totem.png), so the tap was dropped.
+- `items._open_bag`: if the bag is not open after the wait and a fresh frame
+  still shows the closed bag button, tap it once more; otherwise abort as
+  before (no blind tap).
+- Not done yet: the owner's request to switch the item use quantity from
+  10x / 100x to 1x before the totem is used (the selector was not found on
+  the bag screen; asked the owner where it is).
+- Automator note: on 2026-12-12 10:27 a manual tap meant for the bag hit the
+  main menu's speaker button (the menu was open). Rule since then (coordinator):
+  manual taps and new flows tap only after a fresh frame confirms the expected
+  screen at that spot; an unexpected open menu aborts the step.
+- Tests: test_items OpenBagRetryTests (retry opens; no retry without the bag
+  button; the three-row bag reads the Chaos Totem).
+
+### No upgrade buying while a target collects its resources
+
+- Owner ~10:20: "For some reason the bot went back to the jungle when it
+  already had those resources. Then it collected to the threshold where the
+  resources could be used to buy an upgrade. Now they are lacking. Disable
+  auto-buy during active target seeking. (Not when they are queued but
+  waiting on gems, when they are actually collecting resources.)"
+- Cause (bot.log): 10:02:47 the Jungle target read Macawrock ok, Cocore ok;
+  10:03 the star buff made it give up its floor (still armed); craft_and_buy
+  at 10:04, 10:08 and 10:14 then ran Buy All, because its pickaxe-only branch
+  used `target_farming_w2` (a held World 2 farm floor), which a yielded target
+  does not have; Buy All spent the Cocore (World 2 Bomb Damage row) and the
+  target went back to floor 63 (10:10:43 "Cocore=short").
+- New condition `target_collecting` (armed via `targets.armed_name()`, not
+  `waiting_nonbar`). craft_and_buy's Buy part now runs only under
+  all[upgrades_buy_on, not target_collecting]: no Upgrades visit at all while
+  a target collects (Craft All still runs: it turns ores into the bars). A
+  target waiting for gems / veins releases its arm, so buying runs then.
+  Workflow editor option added.
+- Tests: test_targets TargetCollectingTest + the farming test; test_autoplay
+  CraftBuySettingTest (new gate); test_workflow_engine, test_config_safety,
+  test_veinmorph; node 59/59; load_workflow_definitions OK.
+
+### DRONE_PAUSE_BELOW_FLOOR: drones paused on the one-shot floors; transmute hold from 60
+
+- Owner ~09:50: "Transmute holder to 60." Local TRANSMUTE_HOLD_MIN_FLOOR 0 ->
+  60 (resource panel: while holding, a bar row showed in 85% of reads on 65,
+  51% on 51, 24% on 46).
+- Owner: "what is the first level where a bomb doesn't one shot the ores?
+  Below that level drones are to be paused unless grainbow activity is on.
+  Note that drones do interfere with auto bomb." Last recorded answer: 55
+  (2026-12-08 survey and owner: 54 still insta-clears, the slowdown starts at
+  Valley 55, "Ultra crit+ only"); not re-measured in the current deep run.
+- New setting DRONE_PAUSE_BELOW_FLOOR (floors, int, live, 0 = off; local 55):
+  `floors.drones_wanted` -> the bomb panel's right "Drones Paused" toggle is
+  set paused on a read floor below it while Grainbow (activity "rainbow",
+  workflow grainbow_fire) is off, running from it or with Grainbow on, left
+  alone on a guessed floor; applied by the auto-fire step's `fix_toggles`
+  (the toggle's old rule, always running, is unchanged with 0). Toggle log
+  label now "all drones (right toggle)".
+- Tests: test_drone_pause DronesBelowFloorTest; test_autoplay, test_registry,
+  test_settings_patch_api, test_config_safety, test_arbiter, test_veinmorph,
+  test_econ, test_buff_zone, test_challenges, test_prestige_safety.
+
+### STAR_PREFER_ZONE "valley+stone"
+
+- Owner ~09:30: "Star buff target priority to valley -> stone." New choice
+  `valley+stone` (Valley 55-60 and Stone 1-8; the deepest star floor inside
+  either, so Valley first, then Stone, else the deepest). Local
+  STAR_PREFER_ZONE auto -> valley+stone. It applies to every star floor pick
+  (buff parks and star following) and, below its excess, to the floors where
+  the Veinmorpher fires.
+- Tests: test_veinmorph TwoZonePreferenceTest.test_valley_then_stone,
+  test_registry, test_settings_patch_api, test_config_safety.
+
+### A yielded target stays armed and keeps holding the prestige
+
+- Coordinator on 2d21469: close the named trade-off; the prestige hold must
+  follow "target armed and unfinished", not "target holds the floor".
+- New `targets.yield_floor()`: the star buff / excess-Veinmorpher yields clear
+  only the floor (target_hold, target_floor, target_veins, the farm floor)
+  and keep `_armed` and the saved `_armed`, so `prestige_check` stays held
+  through `_saved_target_enabled` ("[TARGET] floor given up (...); still
+  armed, prestige held"). The next tick without a yield takes the floor back.
+- `_saved_target_enabled` now skips a `_disabled` step, so disabling an armed
+  target's step frees the prestige (as turning its workflow off did).
+- Side effect: while yielded the target is still armed, so `targets.saving()`
+  keeps banking Plenty / the Transmuter as during its farm (the Veinmorpher is
+  not affected).
+- Tests: test_veinmorph test_yielded_target_still_blocks_prestige (held while
+  yielded; freed when disabled; freed when bought) and the yield tests check
+  the target stays armed; test_targets, test_autoplay, test_prestige_safety,
+  test_workflow_engine, test_arbiter, test_econ, test_challenges.
+
+### A target gives up its farm floor while the star buff runs (every mode)
+
+- Owner ~09:20: "Is target chasing taking priority over star tracking when buff
+  is on?" (yes: 09:09:55 buff start, the Jungle target held floor 62 until the
+  Veinmorpher's excess released it at 09:12:23) -> "Yes, apply fix as standard."
+- `floors.target_yield()`: "the star buff is on" (`star_buff_active`, any floor
+  mode) or "the Veinmorpher is in excess" (delve_stars). `targets.tick`
+  releases its hold for either; `manage_star_floor` also releases a held target
+  at once while the buff runs (the star_buff_start watcher queues the floor
+  manager, which no longer waits for the next target check). The target
+  re-arms on its next check after the buff.
+- Note: a released target no longer holds the prestige during the buff (the
+  prestige rule is "never" in the current deep run).
+- Tests: test_veinmorph (star buff yields in every mode; manage_star_floor
+  releases the target), test_targets, test_autoplay, test_buff_zone,
+  test_arbiter, test_econ, test_challenges, test_prestige_safety,
+  test_workflow_engine, test_watchers.
+
+### Architecture plan: owner decisions on triggered workflows and the challenge preset
+
+- Owner 2026-12-12: `floor_manager` keeps triggering from the buff watchers,
+  with the response guided by the strategy; `grainbow_fire` fires when the
+  Grainbow auto-pause (the drone-pause mode button) is detected; the rightmost
+  drone pause button never triggers anything; the `challenge` preset is
+  deferred. Recorded in docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (prestige
+  safety rule 3, phase 2 item 1 and item 5). Docs only, no behaviour change:
+  today's Grainbow trigger already reads only the mode button.
+
+### STAR_PREFER_ZONE auto falls back to the deepest star floor
+
+- Owner ~05:40: "Make auto fallback deepest". `floors.star_prefer`: with auto
+  and no target short of veins, the deepest star floor (up to STAR_MAX_FLOOR)
+  instead of the floor manager's prefer_floors (19-24). This also makes the
+  Veinmorpher's below-excess range (`floors.vein_prefer`) empty in that case,
+  as with "deepest". Local STAR_PREFER_ZONE deepest -> auto after the deploy.
+- Local VEINMORPH_MIN_FLOOR 19 -> 1 (~05:45, owner: "Stone is next after this
+  unlock"): the Veinmorpher may fire on every floor (still up to STAR_MAX_FLOOR).
+- Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
+  test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
+  test_settings_patch_api, test_buff_zone, test_challenges.
+
 ### Phase 3b: the bomb table against the journal, three table bugs fixed
 
 - Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
@@ -47,6 +429,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   stars. New `floors.vein_yield()`: in delve_stars `targets.tick` releases its
   farm hold while the Veinmorpher is in excess ("[TARGET] released (...: the
   Veinmorpher is in excess -> star floors first)") and re-arms once it is not.
+- Local STAR_PREFER_ZONE auto -> deepest again (~05:34, owner: "Priority for
+  veins is currently the deepest ones", the Valley veins for the Jungle unlock).
+  With auto the star floors went to 19-24: the target's vein shortage is only
+  recorded by a full target check, and a target yielding to the Veinmorpher
+  returns before that check (fresh process), so `vein_prefer()` was empty.
+  Live 05:34:48: moved to star floor 59.
 - Tests: test_veinmorph DelveStarsPriorityTest (excess first, hysteresis, other
   modes keep the target; the target releases its floor); test_targets,
   test_strategy_adapter, test_autoplay, test_econ, test_arbiter,

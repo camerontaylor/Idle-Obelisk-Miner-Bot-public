@@ -2,6 +2,7 @@
 tests for decide() covering the scenarios of tests/test_autoplay.py,
 tests/test_targets.py and tests/test_drone_pause.py, a parity grid against
 the legacy floors.wanted_bomb(), and the shadow journal."""
+import dataclasses
 import itertools
 import json
 import os
@@ -22,7 +23,8 @@ CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 10
 def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, transmuter=None, mega=None,
          infinity=None, star=False, parked=None, target_floor=None, target_hold="", hold_until=0.0,
          drone_mode=None, rainbow=0.0, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
-         release_until=0.0, trip=False, paused=False, stale_counts=False, slot=None, memory=None):
+         release_until=0.0, trip=False, paused=False, stale_counts=False, slot=None, memory=None,
+         strategy=None):
     """Beliefs as features.beliefs.snapshot() returns them."""
     wf = dict(wf or {})
     b = {
@@ -42,6 +44,8 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
         "automation_paused": Belief(paused, "state", NOW),
         "cfg": Belief({**CFG, **(cfg or {})}, "test", None),
     }
+    if strategy is not None:
+        b["strategy"] = Belief(strategy, "test", NOW)
     for name, value in (("exp", exp), ("plenty", plenty), ("transmuter", transmuter), ("mega", mega),
                         ("infinity", infinity)):
         b[f"bombs.{name}"] = Belief(value, "bomb panel", NOW - (900 if stale_counts else 5), not stale_counts)
@@ -55,6 +59,9 @@ def run(b):
 
 
 EX = {"cfg": {"resource_min": "excess"}}
+RAINBOW = {"activities": ["rainbow"]}
+CHAIN_55 = {"chain": {"run_floor": 55, "default": "paused"}}
+CHAIN_PAUSED = {"chain": {"run_floor": 0, "default": "paused"}}
 # (name, beliefs kwargs, expected Decision fields)
 CASES = [
     # --- test_autoplay.test_wanted_bomb_by_floor_and_stock
@@ -150,53 +157,64 @@ CASES = [
     ("guessed floor keeps Exp", dict(floor=None, exact=False, guess=30, applied="exp", exp=90, star=True,
                                           parked=30), {"autofire": "exp"}),
     # --- test_drone_pause: hunting gate, hunt_bomb, guessed floor
-    ("hunting, Transmuter in excess", dict(floor=30, transmuter=1100, wf={"grainbow_fire": True}),
+    ("hunting, Transmuter in excess", dict(floor=30, transmuter=1100, wf={"grainbow_fire": True},
+                                           strategy=RAINBOW),
      {"autofire": "transmuter", "chain": "running", "drone_mode": "grainbow"}),
-    ("hunting, Transmuter short", dict(floor=30, transmuter=1000, wf={"grainbow_fire": True}),
+    ("hunting, Transmuter short", dict(floor=30, transmuter=1000, wf={"grainbow_fire": True},
+                                       strategy=RAINBOW),
      {"autofire": "off", "drone_mode": "grainbow"}),
     ("hunting, Transmuter hysteresis", dict(floor=30, transmuter=960, applied="transmuter",
-                                            wf={"grainbow_fire": True}), {"autofire": "transmuter"}),
+                                            wf={"grainbow_fire": True}, strategy=RAINBOW),
+     {"autofire": "transmuter"}),
     # owner 2026-12-06: star hunting spends Exp in excess from STAR_EXP_MIN_FLOOR, Grainbow or not
     ("star hunting, Exp in excess", dict(floor=27, star=True, parked=27, exp=1100, transmuter=1100,
-                                         wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
+                                         wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25},
+                                         strategy=RAINBOW),
      {"autofire": "exp", "drone_mode": "grainbow"}),
     ("star hunting, Exp hysteresis", dict(floor=27, star=True, parked=27, exp=960, slot="exp", memory="exp",
-                                          wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
+                                          wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25},
+                                          strategy=RAINBOW),
      {"autofire": "exp"}),
     ("star hunting, Exp short", dict(floor=27, star=True, parked=27, exp=1000, transmuter=1100,
-                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
+                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25},
+                                     strategy=RAINBOW),
      {"autofire": "transmuter"}),
     ("star hunting below the Exp floor", dict(floor=22, star=True, parked=22, exp=1600, transmuter=1100,
-                                              wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
+                                              wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25},
+                                              strategy=RAINBOW),
      {"autofire": "transmuter"}),
     ("star Exp allowance off", dict(floor=27, star=True, parked=27, exp=1600, transmuter=1100,
-                                    wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 0}),
+                                    wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 0},
+                                    strategy=RAINBOW),
      {"autofire": "transmuter"}),
     ("not parked: no star Exp", dict(floor=27, exp=1600, transmuter=1100,
-                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25}),
+                                     wf={"grainbow_fire": True}, cfg={"star_exp_min_floor": 25},
+                                     strategy=RAINBOW),
      {"autofire": "transmuter"}),
     ("floor 31: not hunting", dict(floor=31, exp=500, wf={"grainbow_fire": True}),
-     {"chain": "paused", "drone_mode": "off"}),
+     {"chain": "running", "drone_mode": "off"}),
     # owner 2026-12-11: CHAIN_RUN_FLOOR 55 - Chain runs from floor 55 down
-    ("Chain from floor 55", dict(floor=55, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
+    ("Chain from floor 55", dict(floor=55, exp=500, cfg={"chain_floor": 55}, strategy=CHAIN_55),
      {"chain": "running"}),
-    ("Chain paused on 54", dict(floor=54, exp=500, wf={"grainbow_fire": True}, cfg={"chain_floor": 55}),
+    ("Chain paused on 54", dict(floor=54, exp=500, cfg={"chain_floor": 55}, strategy=CHAIN_55),
      {"chain": "paused"}),
-    ("Chain default: the destruct floor", dict(floor=59, exp=500, wf={"grainbow_fire": True}),
+    ("Chain default: the destruct floor", dict(floor=59, exp=500, strategy=CHAIN_PAUSED),
      {"chain": "paused"}),
     # owner 2026-12-09: upgrade buying off (no-upgrades challenge) keeps Chain unpaused everywhere
     ("upgrades off: Chain kept running", dict(floor=31, exp=500, wf={"grainbow_fire": True},
-                                             cfg={"chain_kept_running": True}),
+                                             strategy={"chain": {"always_running": True}}),
      {"chain": "running", "drone_mode": "off"}),
-    ("upgrades off, guessed floor", dict(floor=None, exact=False, guess=20, cfg={"chain_kept_running": True}),
-     {"chain": "running"}),
-    ("just released", dict(floor=5, release_until=NOW + 60, wf={"grainbow_fire": True}),
-     {"drone_mode": "off", "chain": "paused"}),
+    ("upgrades off, guessed floor", dict(floor=None, exact=False, guess=20,
+                                         strategy={"chain": {"always_running": True}}),
+     {"chain": None}),
+    ("just released", dict(floor=5, release_until=NOW + 60, wf={"grainbow_fire": True},
+                           strategy=RAINBOW),
+     {"drone_mode": "off", "chain": "running"}),
     ("hunting unknown keeps", dict(floor=None, exact=False, guess=20, applied="transmuter",
-                                   wf={"grainbow_fire": True}), {"autofire": "transmuter", "drone_mode": None,
-                                                                 "chain": None}),
+                                   wf={"grainbow_fire": True}, strategy=RAINBOW),
+     {"autofire": "transmuter", "drone_mode": None, "chain": None}),
     ("paused rainbow floor keeps the pause", dict(floor=40, drone_mode="grainbow", rainbow=12.0,
-                                                  wf={"grainbow_fire": True}),
+                                                  wf={"grainbow_fire": True}, strategy=RAINBOW),
      {"drone_mode": None, "floor_owner": "grainbow", "floor_guard": "suspended", "desired_floor": 40}),
     # --- test_targets: farming owns the floor, star chase paused
     ("target farms", dict(floor=40, exp=500, target_floor=40, target_hold="Gild", plenty=500, transmuter=800),
@@ -253,7 +271,7 @@ class DecideTableTest(unittest.TestCase):
                                                                                    "mega", "founders"),
                                                      (None, 0, 150, 400, 1100)):
             d = run(make(floor=None, exact=False, guess=guess, applied=applied, exp=exp, plenty=1100,
-                         mega=500, infinity=500, wf={"grainbow_fire": True}))
+                         mega=500, infinity=500, wf={"grainbow_fire": True}, strategy=RAINBOW))
             same = "early" if applied in arbiter.EARLY else applied
             self.assertIn(d.autofire, (applied, same, "off", None), (guess, applied, exp, d.because))
             self.assertIsNone(d.chain)
@@ -309,7 +327,7 @@ class JournalFindingsTest(unittest.TestCase):
         self.assertEqual(d.autofire, "infinity")
 
     def test_drone_switch_settles_before_it_counts(self):
-        d = run(make(floor=20, wf={"grainbow_fire": True}))
+        d = run(make(floor=20, wf={"grainbow_fire": True}, strategy=RAINBOW))
         self.assertEqual(d.drone_mode, "grainbow")
         trace = {"drone": "grainbow", "drone_set_ts": NOW - 1}
         self.assertEqual(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0], [])
@@ -424,6 +442,20 @@ class ShadowTest(unittest.TestCase):
         d = run(make(floor=22, star=True, parked=22))
         self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])
         self.assertEqual(len(arbiter.compare_star(d, "paused for a targeted upgrade")), 1)
+
+    def test_a_shadow_decision_never_publishes_the_mine_hold_permission(self):
+        """Review follow-up 1, F4/F5: only the floor check may grant or clear
+        the hold permission; a journaled decision (shadow, star or pre-step)
+        leaves state.mine_holds_allowed alone."""
+        d = run(make(floor=70))
+        snap = make(floor=70)
+        for permission in (False, True):
+            for answer in (True, False, None):
+                with mock.patch.object(state, "mine_holds_allowed", permission), \
+                        mock.patch.object(arbiter, "write_journal"):
+                    arbiter._finish("star_floor", NOW, "", {}, dataclasses.replace(d, mine_holds=answer),
+                                    [], [], [], snap, [], None)
+                    self.assertIs(state.mine_holds_allowed, permission, answer)
 
     def test_shadow_logs_only_changes(self):
         from features import floors

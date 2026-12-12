@@ -969,8 +969,9 @@ class CraftBuySettingTest(unittest.TestCase):
     def test_buy_part_is_gated_by_the_setting(self):
         from config import config_workflows as cw
         steps = cw.WORKFLOWS["craft_and_buy"]["steps"]
+        # owner 2026-12-12: all[upgrades_buy_on, not target_collecting]
         gate = [st for st in steps if st["type"] == "if"
-                and st["branches"][0]["condition"]["kind"] == "upgrades_buy_on"]
+                and {"kind": "upgrades_buy_on"} in st["branches"][0]["condition"].get("conditions", [])]
         self.assertEqual(len(gate), 1)
         inner = str(gate[0]["branches"][0]["steps"])
         self.assertIn("buy_all_tpl", inner)
@@ -1493,20 +1494,22 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for exact, want_chain in ((None, None), (64, "running")):
+            for exact, want_chain, want_right in ((None, None, None), (64, "running", "running")):
                 floors._applied = "exp"     # e.g. Exp firing before an unseen jump
                 with mock.patch.object(floors, "current_floor", return_value=64), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch.object(floors, "pick_destruct", return_value="mega"), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.ensure", return_value=True), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     taps = []
                     floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
                                            lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, exact)
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"}, exact)
                 if exact is None:
                     self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
                     self.assertEqual(floors._applied, "founders")
@@ -1516,28 +1519,72 @@ class AutofireAndXpTest(unittest.TestCase):
             floors.reset_after_prestige()
 
     def test_chain_stays_running_while_upgrade_buying_is_off(self):
-        """Owner 2026-12-09: the "reach floor 46 without upgrades" challenge. While
-        CRAFT_BUY_UPGRADES is false, Chain is wanted running on shallow and
-        guessed floors too (normally paused / left alone)."""
+        """Owner decision f: Chain runs by default, and the old
+        CRAFT_BUY_UPGRADES coupling only survives in the legacy helper. The
+        table runs Chain on an exact shallow floor either way and leaves a
+        guessed floor as the game has it (guard 2)."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for buy, exact, want_chain in ((True, 20, "paused"), (False, 20, "running"),
-                                           (False, None, "running"), (True, None, None)):
+            for buy, exact, want_chain, want_right in ((True, 20, "running", "paused"),
+                                                       (False, 20, "running", "paused"),
+                                                       (False, None, None, None),
+                                                       (True, None, None, None)):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.ensure", return_value=True), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     self.assertEqual(floors.chain_kept_running(), not buy)
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, (buy, exact))
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"},
+                                 (buy, exact))
+        finally:
+            floors.reset_after_prestige()
+
+    def test_the_suit_table_is_shadow_only_until_suit_actuate(self):
+        """Owner 2026-12-12 (suit-protocol design review): the grid read only
+        sees the first Suits row and Elixir sits in the second, so swap() saw
+        a free slot and a failed swap reopened the Drones menu every check.
+        SUIT_ACTUATE (Tuning) is off by default: the table's answer stays in
+        the journal and nothing calls the actuator; on, the swap goes out."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        try:
+            for actuate in (False, True):
+                with mock.patch.object(floors, "current_floor", return_value=20), \
+                        mock.patch("features.detect_floor.known_floor", return_value=20), \
+                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                        mock.patch("features.drone_pause.fix_toggles"), \
+                        mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch.object(floors, "pick_destruct", return_value="founders"), \
+                        mock.patch.object(floors.s, "SUIT_ACTUATE", actuate, create=True), \
+                        mock.patch("features.policy.drones.suit",
+                                   return_value=("veinseeker", "frogger", "row 3: default")), \
+                        mock.patch("features.drone_suits.ensure", return_value=True) as ensure, \
+                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "target_floor", None, create=True):
+                    floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None,
+                                           lambda m: None)
+                self.assertEqual(floors.last_trace["suit_table"], "veinseeker", actuate)
+                self.assertEqual(floors.last_trace["suit_actuate"], actuate)
+                if actuate:
+                    ensure.assert_called_once()
+                    self.assertEqual(ensure.call_args.args[4:], ("veinseeker",))
+                    self.assertEqual(ensure.call_args.kwargs["off"], "frogger")
+                else:
+                    ensure.assert_not_called()
         finally:
             floors.reset_after_prestige()
 
@@ -1558,6 +1605,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=None), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.ensure", return_value=True), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1586,6 +1634,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.ensure", return_value=True), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1682,6 +1731,11 @@ class AutofireAndXpTest(unittest.TestCase):
                 with mock.patch.object(workflows.s, "STAR_PREFER_ZONE", zone, create=True):
                     workflows._step_star_floor(step, {})
                 self.assertEqual(seen[-1], want, zone)
+            # Owner 2026-12-12: auto with no target short of veins -> the deepest (was 19-24).
+            with mock.patch.object(targets, "vein_prefer", return_value=None), \
+                    mock.patch.object(workflows.s, "STAR_PREFER_ZONE", "auto", create=True):
+                workflows._step_star_floor(step, {})
+            self.assertIsNone(seen[-1])
 
     def test_destructive_bombs_from_floor_60(self):
         """Owner 2026-12-04: from BOMB_DESTRUCT_FLOOR Mega/Infinity (more charges), Founders when both < min."""
@@ -2205,7 +2259,13 @@ class CatcherTest(unittest.TestCase):
 
     def tap_window(self, win):
         taps, tally = [], {}
-        with mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+        # Frame 2 is the fresh one; pin the clock to it so a slow host (or a
+        # slow image read before this call) cannot make _tap_flakes age it and
+        # project the flake further down than the aim (a 2026-12-12 flake under
+        # load: 88 px lower, outside the test's box).
+        clock = mock.Mock(time=lambda: win.stamps[2])
+        with mock.patch.object(event_collect, "time", clock), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 mock.patch.object(event_collect, "bot_log") as log, \
                 mock.patch.object(event_collect.catcher, "_save_set", return_value="x"), \
                 mock.patch.object(event_collect, "_candidate_saved", 0.0):
@@ -2429,3 +2489,39 @@ class CatcherTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TapWhileLitTest(unittest.TestCase):
+    """Owner 2026-12-12: the Upgrade Pickaxe Buy (instead of Buy All) taps only
+    while the button is lit, and only until it goes dark."""
+
+    def run_step(self, looks):
+        import numpy as np
+        from features import workflows
+        lit = np.zeros((1600, 900, 3), np.uint8); lit[375:425, 702:802] = (55, 45, 170)
+        dark = np.zeros((1600, 900, 3), np.uint8); dark[375:425, 702:802] = (25, 20, 82)
+        frames = iter([lit if x else dark for x in looks])
+        taps = []
+        with mock.patch.object(workflows, "_wf_screen", side_effect=lambda force=False: next(frames, dark)), \
+                mock.patch.object(workflows, "_step_tap", side_effect=lambda i, x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False):
+            ok = workflows._step_tap_while_lit({"type": "tap_while_lit", "x": 752, "y": 400, "count": 5}, {})
+        return ok, len(taps)
+
+    def test_stops_when_dark(self):
+        self.assertEqual(self.run_step([True, True, False]), (True, 2))
+        self.assertEqual(self.run_step([False]), (True, 0))
+        self.assertEqual(self.run_step([True] * 9), (True, 5))
+
+    def test_real_frame_dark_pickaxe(self):
+        import cv2
+        from features import targets
+        img = cv2.imread(str(Path(__file__).parent / "data/metrics/upgrades_pickaxe_55_171_gems_309.png"))
+        self.assertFalse(targets.buy_lit(img, 752, 400))
+
+    def test_craft_and_buy_uses_it(self):
+        from config import config_workflows as cw
+        text = repr(cw.WORKFLOWS["craft_and_buy"])
+        self.assertNotIn("'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15", text)
+        self.assertEqual(text.count("'type': 'tap_while_lit'"), 2)

@@ -115,12 +115,49 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     return ("tap", tx, ty)
 
 
+# Owner 2026-12-12 ("We must turn on drones when any workflow needs to move
+# away from the mine screen. Otherwise it does nothing but waste transmute
+# while away"): taps that leave the mine screen. One hook here instead of one
+# per workflow: every feature taps through tap(). Boxes (x1, y1, x2, y2):
+# the bottom bar (pins, main menu, Store; the X there only shows on menus),
+# the item bag button and the Event button on the mine HUD.
+LEAVE_MINE_BOXES = ((0, 1470, 900, 1600), (770, 1355, 870, 1450), (790, 975, 895, 1090))
+_leave_hook = None
+_in_leave_hook = threading.local()
+
+
+def set_leave_mine_hook(fn):
+    """fn(x, y) runs before a tap inside LEAVE_MINE_BOXES (features/floors.py
+    resumes paused drones there); its own taps do not re-enter it."""
+    global _leave_hook
+    _leave_hook = fn
+
+
+def leaves_mine(x, y) -> bool:
+    return any(x1 <= x <= x2 and y1 <= y <= y2 for x1, y1, x2, y2 in LEAVE_MINE_BOXES)
+
+
+def _before_tap(x, y):
+    hook = _leave_hook
+    if hook is None or getattr(_in_leave_hook, "on", False) or not leaves_mine(x, y):
+        return
+    _in_leave_hook.on = True
+    try:
+        hook(x, y)
+    except Exception:
+        pass
+    finally:
+        _in_leave_hook.on = False
+
+
 def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = None) -> bool:
     """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms.
 
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
-    position there."""
+    position there. A tap that leaves the mine screen runs the leave hook
+    first (paused drones go back on)."""
+    _before_tap(x, y)
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms))
     except Exception:

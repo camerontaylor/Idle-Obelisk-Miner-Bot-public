@@ -29,6 +29,11 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 `buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
+
+Store version 3 adds `drones.pause_below_floor` (the retired settings key
+`DRONE_PAUSE_BELOW_FLOOR`, owner 2026-12-12); version 2 added the Chain and
+Drones rows. The migration carries explicit old values as per-preset
+overrides and leaves the old keys in the file until phase 6.
 """
 from dataclasses import dataclass
 import math
@@ -58,6 +63,18 @@ ARMED_KEY = "prestige.armed_by_owner"
 
 # Dashboard order (the selector). PRESETS also holds the extends links.
 PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
+
+# Drone suits, in the Drones grid's order (features/drone_suits.SUITS reads
+# this list, so the policy and the actuator cannot drift). Owner decision j:
+# the otherwise row defaults to Veinseeker, the Plenty row to Midas.
+SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker")
+SUIT_CHOICES = ("off",) + SUITS
+CHAIN_STATES = ("running", "paused")
+# Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
+# ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
+# The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
+# adopts; an explicit 0 keeps the old always-running rule.
+DRONE_PAUSE_BELOW_DEFAULT = 55
 
 # The auto-fire bomb table's strategy data (design 7.1). An order entry is
 # `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
@@ -160,6 +177,44 @@ FIELDS = (
     Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
           "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
           "Buying"),
+    # Phase 4c: the Chain and drone rows (design 7.3, 7.4 and owner decisions
+    # f and j). The old CHAIN_RUN_FLOOR / chain_kept_running / GRAINBOW_CHAIN_SUIT
+    # keys stay in the settings file until phase 6 and are retired from the form;
+    # the migration carries their explicit values here.
+    Field("chain.run_floor", "Chain from floor", "int",
+          "0: no floor row (the default below decides). Otherwise Chain runs from this floor down; "
+          "a migrated CHAIN_RUN_FLOOR also sets the default to paused, so the old pause above the floor "
+          "is kept. Crit-requirement floors always run Chain.",
+          "Chain", min=0, max=1000),
+    Field("chain.default", "Chain otherwise", "choice",
+          "What Chain does when no row applies. Owner 2026-12-11: running unless set.",
+          "Chain", choices=CHAIN_STATES),
+    Field("chain.always_running", "Chain always running", "bool",
+          "Run Chain on every exact floor (the old no-upgrades challenge rule, now a stored row). "
+          "It no longer follows the buying switch.",
+          "Chain"),
+    Field("drones.suit", "Suit otherwise", "choice",
+          "The suit worn when no other row applies (owner 2026-12-11: Veinseeker). off: no normal suit "
+          "changes; the golden-clear row is off too.",
+          "Drones", choices=SUIT_CHOICES),
+    Field("drones.plenty_suit", "Suit while Plenty", "choice",
+          "The suit worn while the Bomb of Plenty is the auto-fire bomb or the farm pulse fires it "
+          "(owner 2026-12-11: Midas).",
+          "Drones", choices=SUITS),
+    Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
+          "A golden rainbow clear equips the Chain Bomber in place of the configured suit first, then "
+          "puts it back after the clear.",
+          "Drones", choices=("on", "off")),
+    Field("drones.chain_restore", "Put the suit back", "choice",
+          "on: put the configured suit back after a golden clear. off: unequip only the Chain Bomber "
+          "and leave its slot free (the old GRAINBOW_CHAIN_SUIT_RESTORE off).",
+          "Drones", choices=("on", "off")),
+    Field("drones.pause_below_floor", "Pause all drones below", "int",
+          "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
+          "floor below this one while Grainbow is off (owner 2026-12-12: 55, the first floor where a "
+          "bomb no longer one-shots the ore and drones interfere with it). A guessed floor leaves the "
+          "toggle as it is; with Grainbow on it runs.",
+          "Drones", min=0, max=1000),
 )
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
 
@@ -212,6 +267,14 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": True,
             "buy.exp_gain_rush": True,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.suit": "veinseeker",
+            "drones.plenty_suit": "midas",
+            "drones.chain_clear": "on",
+            "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": PRESTIGE_BOMB_ORDER,
             "bombs.park": PRESTIGE_BOMB_PARK,
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -264,6 +327,14 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.suit": "veinseeker",
+            "drones.plenty_suit": "midas",
+            "drones.chain_clear": "on",
+            "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -290,6 +361,14 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.suit": "veinseeker",
+            "drones.plenty_suit": "midas",
+            "drones.chain_clear": "on",
+            "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -316,6 +395,14 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": True,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.suit": "veinseeker",
+            "drones.plenty_suit": "midas",
+            "drones.chain_clear": "on",
+            "drones.chain_restore": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -324,6 +411,12 @@ PRESETS = {
 }
 
 EMPTY_SECTION = {"active": "deep", "overrides": {}}
+# Store schema version. Phase 2 wrote no version (reads as 1); phase 4c adds
+# the Chain and drone rows and seeds their per-preset overrides from the old
+# settings once, then writes the current version (2 added the Chain and Drones
+# rows, 3 added drones.pause_below_floor). The old keys stay in the settings
+# file until phase 6.
+STORE_VERSION = 3
 
 
 def preset(name):
@@ -441,7 +534,7 @@ def validate_section(value):
     """Strict validation for the API: returns the cleaned section or raises."""
     if not isinstance(value, dict):
         raise ValueError("strategy: expected object")
-    unknown = set(value) - {"active", "overrides"}
+    unknown = set(value) - {"active", "overrides", "version"}
     if unknown:
         raise ValueError(f"strategy: unknown field {sorted(unknown)[0]}")
     active = value.get("active")
@@ -451,6 +544,12 @@ def validate_section(value):
     if not isinstance(overrides, dict):
         raise ValueError("strategy.overrides: expected object")
     clean = {"active": active, "overrides": {}}
+    version = value.get("version")
+    if version is not None:
+        if isinstance(version, bool) or not isinstance(version, int) \
+                or not 1 <= version <= STORE_VERSION:
+            raise ValueError(f"strategy.version: expected 1 to {STORE_VERSION}")
+        clean["version"] = version
     for preset_name, fields in overrides.items():
         if preset_name not in PRESETS:
             raise ValueError(f"strategy.overrides.{preset_name}: unknown preset")
@@ -482,9 +581,14 @@ def normalize_section(value):
     warnings = []
     if not isinstance(value, dict):
         return dict(EMPTY_SECTION), ["strategy: expected an object; using deep with prestige never"]
-    unknown = set(value) - {"active", "overrides"}
+    unknown = set(value) - {"active", "overrides", "version"}
     for key in sorted(unknown):
         warnings.append(f"strategy.{key}: unknown field dropped")
+    version = value.get("version")
+    if version is not None and (isinstance(version, bool) or not isinstance(version, int)
+                                or not 1 <= version <= STORE_VERSION):
+        warnings.append(f"strategy.version: {version!r} is not 1 to {STORE_VERSION}; dropped")
+        version = None
     active = value.get("active")
     force_never = False
     bad_active = False
@@ -495,6 +599,8 @@ def normalize_section(value):
         # CR F7): an unknown active means an unknown intent.
         force_never = bad_active = True
     clean = {"active": active, "overrides": {}}
+    if version is not None:
+        clean["version"] = version
     invalid_threshold = set()
     overrides = value.get("overrides", {})
     if not isinstance(overrides, dict):

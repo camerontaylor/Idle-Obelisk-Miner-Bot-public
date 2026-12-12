@@ -201,6 +201,7 @@ def config_belief(step=None):
         "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
         "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
+        "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0),
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),

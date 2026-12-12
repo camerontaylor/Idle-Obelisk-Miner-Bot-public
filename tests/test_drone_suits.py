@@ -7,6 +7,7 @@ from unittest import mock
 import cv2
 
 import config.app_state as state
+from config import registry
 from features import drone_suits as ds
 
 DATA = Path(__file__).resolve().parent / "data" / "drones"
@@ -92,6 +93,11 @@ class SwapTest(unittest.TestCase):
         patch = mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True)
         patch.start()
         self.addCleanup(patch.stop)
+        # The swap pipeline only runs with actuation on (SUIT_ACTUATE, default
+        # off since the Elixir finding; see ActuationSwitchTest).
+        patch = mock.patch.object(ds.s, "SUIT_ACTUATE", True, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.addCleanup(lambda: setattr(state, "chain_suit_on", False))
 
     def test_chain_on_then_off(self):
@@ -165,6 +171,72 @@ class SwapTest(unittest.TestCase):
                             game.taps.index(ds.tile("chain", ds.row_top(real))))
             self.assertTrue(ds.chain_off(screen, game.tap, lambda s: None, logs.append))
         self.assertEqual((game.eq, state.chain_suit_on, logs), ({"midas", "veinseeker"}, False, []))
+
+    def test_a_missing_replacement_frees_the_remembered_suit(self):
+        """Review follow-up 1, F6: the configured replacement moved out by hand;
+        the actuator frees the suit it last equipped instead of giving up with
+        both slots full."""
+        ds.reset_actuator()
+        self.addCleanup(ds.reset_actuator)
+        game, logs = _Game({"midas", "chain"}), []
+        real = frame("suits_chain_midas_equipped")
+        orig_screen = game.screen
+        screen = lambda: real if game.page == "suits" else orig_screen()
+        with mock.patch.object(ds, "_current", "midas"), \
+                mock.patch.object(ds, "equipped", lambda img, top=None: set(game.eq)):
+            self.assertTrue(ds.swap(screen, game.tap, lambda s: None, logs.append, "frogger", "veinseeker"))
+        self.assertEqual(game.eq, {"chain", "frogger"})
+        self.assertIn("freeing the remembered suit midas", " ".join(logs))
+
+
+class ActuationSwitchTest(unittest.TestCase):
+    """Owner 2026-12-12 (suit-protocol design review): the grid read only sees
+    the first Suits row and Elixir sits in the second, so with Elixir plus
+    another suit worn swap() saw a free slot and tapped a suit the game
+    rejects ("Capped!"). SUIT_ACTUATE (Tuning) is off by default: the table
+    runs in shadow and nothing opens the Drones menu."""
+
+    def setUp(self):
+        ds.reset_actuator()
+        self.addCleanup(ds.reset_actuator)
+        self.addCleanup(lambda: setattr(state, "chain_suit_on", False))
+        patch = mock.patch.object(ds.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_off_by_default(self):
+        self.assertFalse(registry.by_key("SUIT_ACTUATE").default)
+        self.assertFalse(getattr(ds.s, "SUIT_ACTUATE"))
+        with mock.patch.object(ds.s, "SUIT_ACTUATE", True, create=True):
+            self.assertTrue(ds.actuate_enabled())
+
+    def test_a_swap_opens_no_menu_while_off(self):
+        game, logs = _Game({"midas", "frogger"}), []
+        with mock.patch.object(ds.s, "SUIT_ACTUATE", False, create=True):
+            self.assertFalse(ds.chain_on(game.screen, game.tap, lambda s: None, logs.append))
+        self.assertEqual((game.taps, game.page), ([], "mine"))
+        self.assertFalse(state.chain_suit_on)
+        self.assertTrue(any("SUIT_ACTUATE off" in m for m in logs), logs)
+
+    def test_the_actuator_never_reaches_swap_while_off(self):
+        with mock.patch.object(ds.s, "SUIT_ACTUATE", False, create=True), \
+                mock.patch.object(ds, "swap", return_value=True) as swap:
+            self.assertFalse(ds.ensure(None, None, None, lambda _m: None, "midas",
+                                       off="veinseeker", now=1000))
+            self.assertFalse(ds.unequip(None, None, None, lambda _m: None, "chain", now=1000))
+        swap.assert_not_called()
+        self.assertIsNone(ds.current_suit())
+
+    def test_a_stale_chain_flag_does_not_restore_while_off(self):
+        """A swap from a run with actuation on leaves the flag set; with the
+        setting off the restore neither taps nor clears it (turning actuation
+        back on retries then)."""
+        state.chain_suit_on = True
+        game = _Game({"chain", "midas"})
+        with mock.patch.object(ds.s, "SUIT_ACTUATE", False, create=True):
+            self.assertFalse(ds.chain_off(game.screen, game.tap, lambda s: None, lambda m: None))
+        self.assertEqual(game.taps, [])
+        self.assertTrue(state.chain_suit_on)
 
 
 if __name__ == "__main__":

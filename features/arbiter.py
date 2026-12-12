@@ -45,7 +45,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from features import bomb_policy as bp
-from features.policy import autofire
+from features.policy import autofire, chain, drones, facts, mine_holds
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 # Owner 2026-12-05: "contract chasing (when no star buff)": a star chase
@@ -88,8 +88,22 @@ class Decision:
     star_move: str = "allowed"        # may the star_floor step move the miner? allowed | blocked
     autofire: object = None           # exp | plenty | transmuter | early | mega | infinity | veinmorph |
                                       # founders | off | pulse | None (change nothing)
-    chain: object = None              # running | paused | None (leave)
-    drone_mode: object = None         # off | grainbow | rainbow | None (leave)
+    chain: object = None              # running | paused | None (leave): the Chain table's answer
+    chain_because: object = None      # the Chain row and guard that decided
+    drone_mode: object = None         # off | grainbow | rainbow | None (leave): the drone table
+    drone_because: object = None      # the pause-mode row that decided
+    suit: object = None               # the wanted suit, or None (no change)
+    suit_replace: object = None       # the suit it takes the place of
+    suit_because: object = None       # the suit row that decided
+    toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
+    toggles_because: object = None
+    right_toggle: object = None       # running | paused | None (leave): the right toggle row
+    right_because: object = None      # the row that decided it
+    mine_holds: object = None         # True / False (design 7.5)
+    # Reverse shadow, phase 4c: the legacy path's answers for the same check.
+    legacy_chain: object = None
+    legacy_drone: object = None
+    legacy_suit: object = None
     floor: object = None              # floor the policy used (None: unknown)
     floor_exact: bool = False
     because: list = field(default_factory=list)
@@ -254,16 +268,45 @@ def decide(beliefs, intents, now):
                                             False: "no (deeper floor or released)",
                                             None: "unknown (floor guessed): keep"}[hunt])
     chain_deep = (f >= cfg.get("chain_floor", df)) if f is not None else None   # CHAIN_RUN_FLOOR
-    d.chain = "running" if chain_deep or hunt else ("paused" if hunt is False and chain_deep is False else None)
+    legacy_chain = "running" if chain_deep or hunt else (
+        "paused" if hunt is False and chain_deep is False else None)
     kept = st["chain_always"]   # owner 2026-12-09: no-upgrades challenge
     if kept:
-        d.chain = "running"
-    why.append(f"Chain {d.chain or 'left as is'}" + (" (upgrade buying off: kept running)" if kept else
-                                                      " (deep floor)" if chain_deep else " (hunting)" if hunt else ""))
-    d.drone_mode = None if hunt is None else (cfg["grainbow_pause_mode"] if hunt else "off")
-    if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
-        d.drone_mode = None
-        why.append("drone pause left on: a paused rainbow floor is being handled")
+        legacy_chain = "running"
+    d.legacy_chain = legacy_chain
+    legacy_drone = None if hunt is None else (cfg["grainbow_pause_mode"] if hunt else "off")
+    if legacy_drone == "off" and any(i.owner == "grainbow" for i in live):
+        legacy_drone = None
+    d.legacy_drone = legacy_drone
+    # Phase 4c tables: Chain, the pause mode, the suits and the mine-hold
+    # field, on the same beliefs. The legacy answers above stay for the
+    # reverse shadow.
+    # A malformed strategy or belief must degrade to "no table answer", never
+    # break the legacy decision the bot still actuates on.
+    try:
+        table_facts = facts.build(beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
+        d.chain, d.chain_because = chain.decide(table_facts)
+        d.drone_mode, d.drone_because = drones.pause_mode(table_facts)
+        if d.drone_mode == "off" and any(i.owner == "grainbow" for i in live):
+            d.drone_mode = None
+            d.drone_because = "a paused rainbow floor is being handled: pause mode kept"
+        d.suit, d.suit_replace, d.suit_because = drones.suit(table_facts)
+        d.toggles, d.toggles_because = drones.fixed_toggles(table_facts)
+        d.right_toggle, d.right_because = drones.right_toggle(table_facts)
+        d.mine_holds = mine_holds.allowed(table_facts)
+    except Exception as exc:
+        reason = f"table error: {type(exc).__name__}: {exc}"
+        d.chain = d.drone_mode = d.suit = d.suit_replace = d.toggles = None
+        d.right_toggle = d.mine_holds = None
+        d.chain_because = d.drone_because = reason
+        d.suit_because = d.toggles_because = d.right_because = reason
+    why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})"
+               + (f"; legacy would say {legacy_chain}" if legacy_chain != d.chain else ""))
+    why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})"
+               + (f"; legacy {legacy_drone}" if legacy_drone != d.drone_mode else ""))
+    why.append(f"suit {d.suit or 'unchanged'} ({d.suit_because}); mine holds "
+               f"{'allowed' if d.mine_holds else 'blocked'}")
+    why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
 
     saving = (_v(beliefs, "saving", "") or "") if cfg.get("resource_min") is not None else ""
     parked = bool(_v(beliefs, "star_floor_active", False))
@@ -564,7 +607,26 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     # Phase 3a: the table's shadow answer next to the actuated bomb.
     record["table"] = getattr(decision, "table", None)
     record["table_because"] = getattr(decision, "table_because", None)
+    # Phase 4c: the Chain, drone, suit and mine-hold answers, next to the
+    # legacy path's (reverse shadow after the cutover).
+    record["chain_table"] = getattr(decision, "chain", None)
+    record["chain_because"] = getattr(decision, "chain_because", None)
+    record["drone_table"] = getattr(decision, "drone_mode", None)
+    record["drone_because"] = getattr(decision, "drone_because", None)
+    record["suit_table"] = getattr(decision, "suit", None)
+    record["suit_replace"] = getattr(decision, "suit_replace", None)
+    record["suit_because"] = getattr(decision, "suit_because", None)
+    record["toggles"] = getattr(decision, "toggles", None)
+    record["right_table"] = getattr(decision, "right_toggle", None)
+    record["right_because"] = getattr(decision, "right_because", None)
+    record["mine_holds"] = getattr(decision, "mine_holds", None)
+    record["legacy_chain"] = (legacy or {}).get("legacy_chain", (legacy or {}).get("chain"))
+    record["legacy_drone"] = (legacy or {}).get("legacy_drone", (legacy or {}).get("drone"))
+    record["legacy_suit"] = (legacy or {}).get("legacy_suit")
     write_journal(record)
+    # `state.mine_holds_allowed` is published by the floor check only: a shadow
+    # or pre-step decision must never grant permission from stale beliefs
+    # (review follow-up 1, F4/F5).
     with _lock:
         _latest = (record, snap)
     if log and key != prev:

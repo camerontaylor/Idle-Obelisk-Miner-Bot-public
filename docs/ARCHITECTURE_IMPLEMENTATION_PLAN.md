@@ -149,8 +149,8 @@ workflow's `enabled_default: True` read it as on.
    `None` unless `prestige_allowed()`. Only `auto_prestige` changes here:
    the other triggered workflows that run while their Auto is off
    (`floor_manager` from the buff watchers, `grainbow_fire` from the stars
-   worker during a manual drone pause) keep today's behaviour; phase 2
-   decides them, when the strategy owns those switches.
+   worker while a drone pause mode is set) keep today's behaviour; the
+   owner decided both on 2026-12-12 (phase 2, item 5).
 4. **Missing means never.** Every place that derives "this run prestiges"
    treats a missing, unreadable or unknown value as *never*. This holds for
    the phase 1 adapter, the phase 2 migration and the phase 5 policy.
@@ -378,7 +378,7 @@ strategy) instead of several.
    rationale comment per preset. Every preset has a full `Prestige`
    record; only `prestige`, `pets` and `happybot` have a rule other than
    `never`. `challenge` is not built (design: reconstructed, "extends
-   any"); list it as open in the PR. Until phase 4 each preset also
+   any"); deferred by the owner 2026-12-12, not built. Until phase 4 each preset also
    carries the transitional `floor_mode` (`deep`: `veinmorph`; `farm`:
    `stars`; `leveling`: `leveling`; prestige presets: as today's setting).
 2. Storage: section `strategy` in `user_settings.json`:
@@ -419,10 +419,20 @@ strategy) instead of several.
    selecting `prestige`, `pets` or `happybot` as `active` prestiges at that
    preset's level (DEVELOPMENT_NOTES, "Strategy store"). Triggered runs (the rest of inv. 5.7): a
    trigger for a workflow that serves a strategy field runs only when the
-   strategy enables it. The two cases that run today with the switch off
-   (`floor_manager` from the buff watchers, `grainbow_fire` during a
-   manual drone pause) go to the owner as a question in the PR before
-   they change.
+   strategy enables it. Owner decisions 2026-12-12 on the two cases that
+   run today with the switch off:
+   - `floor_manager`: the buff watchers keep triggering it whatever the
+     switch says; the strategy decides the response (which floor, whether
+     to park, when to leave), not whether the trigger fires.
+   - `grainbow_fire`: fires when the Grainbow auto-pause is detected, that
+     is the drone-pause mode button (`drone_pause.MODES` golden / rainbow /
+     grainbow, about (493,1073)) is set and a rainbow floor is paused.
+     The rightmost drone pause button (`drone_pause.TOGGLES["right"]`,
+     "all drones paused", about (681,1073)) never triggers anything: no
+     workflow, watcher or strategy decision may read it as a trigger.
+     Today's trigger (`star_catcher.grainbow_detect`, `star_stream`)
+     already reads only the mode button.
+   - The `challenge` preset is deferred.
 6. Dashboard: a Strategy selector and a Run settings card generated from
    the active preset's fields, each with "changed from preset" and reset
    (design section 5). Phone first (owner preference). Changing strategy
@@ -670,3 +680,4 @@ first.
 | 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | | | `config/strategies.py` presets and schema, the `strategy` store section (merged under `document_lock`), the one-time migration (old keys kept), `current()` reads the store, the six policy switches as views with a `workflow_auto.json` rollback mirror, the Home Strategy card, retired settings hidden from the form, safety cases 10-12 and `test_strategy_store`; fixture migration parity with the phase 1 record. Full suite 1310 tests, all pass on triton; CI `tests` passed on 3.10, 3.13 and 3.14 at `8eed20c` (two runs hit the known `test_secret_key` concurrent-starts flake, on 3.10 once and 3.13 once; both reruns passed; later commits are docs-only). Review follow-ups 2-4 (same branch): one `_commit()` choke point; the store cannot arm through a raw non-never `prestige.rule` (the `prestige.armed_by_owner` marker can, and a hand-edited file can therefore arm, as the docs now say); fail-closed load for malformed overrides and an unknown preset; the conservative no-store fallback shown on the card with a note and a switch mirror that does not write `temp/workflow_auto.json`; the confirmation bound to the candidate the owner saw (`expect`); a mirror failure no longer reports the committed change as failed; `prestige.mode_level` keeps a generic target out of the pets/Happy-Bot watcher; the card keeps a focused control and discards stale GETs. |
 | 3a | [`#4`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/4) `arch/p3a-bomb-table-shadow` | | | Phase 3a, shadow only. `features/policy/facts.py` (named facts, stock levels with hysteresis from the firing bomb), `autofire.py` (eligibility, rows 1-6, value rows, `off`, the adopted `TRANSMUTE_HOLD=long` input), `guards.py` (guards 1-4 and 6); preset internal data `bombs.order`/`bombs.park`/`bombs.exp` (`config.strategies.bomb_data`, not stored fields, no dashboard editor before phase 6); `arbiter.decide` journals `table`/`table_because` next to `actuated`; `_journal_state` records `TRANSMUTE_HOLD`/`TRANSMUTE_HOLD_FORCE`; `tools/strategy_replay.py` recomputes and groups differences and skips trial records; `tools/arbiter_journal.py --ready` explains the deep-run, buff and contract-hold reasons. Tests `test_policy_facts`, `test_policy_autofire` (one per row, guard and owner decision a/b/c/g/h), `test_policy_journal`, `test_strategy_replay`; existing tests unchanged; full suite 1457 tests OK on triton. Nothing actuates from the table. |
 | 3b | same branch (`arch/p3a-bomb-table-shadow`) | | | Difference review on the 2026-12-12 journal: `docs/ARCH_PHASE3B_DIFFERENCES.md`; three table bugs fixed (`_resource_eligible` excess rows above the destruct floor, guard 1 and the 3x buff row, the hold on a farm row) and four replay fixes for the pre-3a journal shape; owner question C1 open (contract-hold bomb choice); coverage gaps recorded as INCOMPLETE. Nothing actuates. |
+| 4c | [`#6`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/6) `arch/p4c-chain-drones` | | | Phase 4c, cutover with a reverse shadow. Pure tables `features/policy/chain.py`, `drones.py`, `mine_holds.py`; strategy rows `chain.run_floor`/`chain.default`/`chain.always_running`/`drones.suit`/`drones.plenty_suit`/`drones.chain_clear`/`drones.chain_restore`/`drones.pause_below_floor` and store version 3 (the five old keys migrate as per-preset overrides, retired and hidden until phase 6); `features/arbiter.py` journals `chain_table`/`drone_table`/`suit_table`/`right_table`/`toggles`/`mine_holds` next to `legacy_chain`/`legacy_drone`/`legacy_suit`/`legacy_right` (the floor check alone publishes `state.mine_holds_allowed` and `state.mine_holds_floor`); `floors.manage_autofire` and `floors.grainbow_mark` actuate the answers through `drone_suits.ensure`/`unequip` with `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, default 120 s, live), urgent for the golden clear. Owner decisions f and j, plus the 2026-12-12 right-toggle row. Tests `test_policy_chain_drones` (one per row and guard, the actuator interval) plus updates to `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`, `test_drone_pause`, `test_drone_suits`, `test_mine_holds`, `test_replay`, `test_strategy_store`, `test_transmute_hold`; review follow-up 1 (`3399885`) fixed M1-M5 and F1-F8 with one test each (guarded table calls with a `last_trace` error, v2 seed filter and migration bounds, vein-target Plenty exclusion, floor-check-only mine-hold permission plus a floor guard, remembered-suit fallback and failed-swap memory, Cherry as a constant); full suite 1527 tests OK on triton, node 74/74. A later merge (`8fd4f9c`) brings the automator's leave-mine hook and makes the right toggle's top row run the drones while a workflow leaves the mine (the hook asks the table with `away=True`). The right toggle also runs while the Transmuter is on auto (`facts.applied`), above the setting/Grainbow/floor rows, with the planned inverted-hold row above it (`facts.hold_mode` from `floors.transmute_hold_mode`, inert today); `floors._UNSET` is copy-safe for the test harness. The merged full suite is 1564 tests OK after the delta review's suit-facts fix (`d3c5c84`). Safety follow-up (2026-12-12, suit-protocol review): suit actuation is off by default behind the live Tuning setting `SUIT_ACTUATE` - the table runs in shadow (`suit_table`/`suit_actuate`), nothing opens the Drones menu (the golden clear included), and a failed swap starts `SUIT_SWAP_MIN_INTERVAL_S`; phase 4d builds the full protocol from PR #9. Live Chain/right-toggle actuation and prestige-run rows are unverified (suit actuation stays off). |

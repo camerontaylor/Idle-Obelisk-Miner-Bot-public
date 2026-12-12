@@ -101,6 +101,10 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
                         'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
+_TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
+                'that keep a menu navigation from repeating every tick. Phase 6 moves the rest of the '
+                'timing and stock thresholds here.')
+
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
@@ -108,6 +112,7 @@ SECTIONS = (
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
     Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
     Section("resource_panel", "Resource panel", _RESOURCE_PANEL_NOTE),
+    Section("tuning", "Tuning", _TUNING_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -330,22 +335,21 @@ SETTINGS = (
             min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
-            hint='star floors of this vein zone first (deepest inside it; virtual+cloud: inside either), else the deepest; auto: the '
-                 'workflow default (Virtual 19-24) or the zone a waiting gild is short of; deepest: no zone, the '
+            hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
+                 'zone a waiting target is short of, else the deepest; deepest: no zone, the '
                  'deepest star floor up to STAR_MAX_FLOOR',
             choices=("auto", "deepest", "stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea",
-                     "beach", "valley", "jungle", "volcano", "virtual+cloud")),
+                     "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
-            hint='Grainbow run on a golden (paused) rainbow floor: equip the Chain Bomber suit before Plenty '
-                 'fires, in place of this suit, and put it back after the clear (fuel burns only while '
-                 'equipped). off: no suit swap',
-            choices=("off", "frogger", "midas", "bombbear", "veinseeker")),
+            hint='Retired in phase 4c: the golden-clear row and the normal suits are the Strategy card\'s '
+                 'Chain / Drones fields. Kept in the file until phase 6 (the migration seeds the rows).',
+            choices=("off", "frogger", "midas", "bombbear", "veinseeker"), retired=True),
     Setting("GRAINBOW_CHAIN_SUIT_RESTORE", "floors", "on", "choice",
-            hint='on: put the replaced suit back after each golden clear; off: unequip only the Chain Bomber '
-                 'and leave the slot free, so the next golden clear equips it at once',
-            choices=("on", "off")),
+            hint='Retired in phase 4c: the Strategy card\'s "Put the suit back" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row).',
+            choices=("on", "off"), retired=True),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "floors", "off", "choice",
@@ -356,14 +360,21 @@ SETTINGS = (
     # Owner 2026-12-10: holds on the slow floors from 55 up to the floor-60 hold.
     # Owner 2026-12-11: "make it activate from floor 55 down".
     Setting("CHAIN_RUN_FLOOR", "floors", 0, "int",
-            hint='the Chain bomb runs from this floor down (paused above it, except while Grainbow hunts); '
-                 '0 (default): from BOMB_DESTRUCT_FLOOR',
-            min=0, max=1000),
+            hint='Retired in phase 4c: the Strategy card\'s "Chain from floor" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row, with the old paused default).',
+            min=0, max=1000, retired=True),
     Setting("DEEP_HOLD_FLOOR", "floors", 0, "int",
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
                  'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
                  'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
             min=0, max=1000),
+    # Owner 2026-12-12: "Below that level [where a bomb no longer one-shots the
+    # ores] drones are to be paused unless grainbow activity is on. Note that
+    # drones do interfere with auto bomb."
+    Setting("DRONE_PAUSE_BELOW_FLOOR", "floors", 0, "int",
+            hint='Retired in phase 4c: the Strategy card\'s "Pause all drones below" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row). 0: off.',
+            min=0, max=1000, retired=True),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -435,6 +446,22 @@ SETTINGS = (
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
             hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
             unit="s", min=0.5, max=60.0),
+    # Owner 2026-12-11 (decision j): a suit change is a menu visit and fuel
+    # burns only while a suit is equipped, so a bomb that alternates every
+    # tick must not swap suits every tick. 0: no limit.
+    Setting("SUIT_SWAP_MIN_INTERVAL_S", "tuning", 120.0, "float",
+            hint='minimum seconds between two automatic drone-suit changes (the golden-clear row is '
+                 'time-critical and always acts at once); 0: no limit',
+            unit="s", min=0.0, max=3600.0),
+    # Owner 2026-12-12 (coordinator, suit-protocol design review): the grid
+    # read only sees the first Suits row, so a second-row suit (Elixir)
+    # makes swap() believe a slot is free and the game rejects the tap
+    # ("Capped!"). Off by default: the table runs in shadow and nothing
+    # opens the Drones menu. The full protocol is phase 4d.
+    Setting("SUIT_ACTUATE", "tuning", False, "bool",
+            hint='off (default): the drone-suit table runs in shadow (journaled as suit_table/'
+                 'legacy_suit) and the Drones menu is never opened, golden clear included; on: '
+                 'swaps suit. Keep off until phase 4d reads the whole Suits grid. Rollback: off'),
 )
 
 
@@ -452,11 +479,12 @@ LIVE_KEYS = frozenset({
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
-    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
+    "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "SUIT_SWAP_MIN_INTERVAL_S",
+    "SUIT_ACTUATE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

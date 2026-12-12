@@ -18,12 +18,14 @@ replaces) and puts the other suit back afterwards.
 Callers hold the action lock (this navigates).
 """
 import numpy as np
+import time
 
 import config.app_state as state
 import config.settings as s
+from config import strategies
 from features import floors, pins, ui_nav
 
-SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker")   # grid order, first row (x 114..786)
+SUITS = strategies.SUITS   # grid order, first row (x 114..786); shared with the strategy rows
 # The panel's height on the page varies (2026-12-06: row top y 398 until
 # ~18:00, then 197 with the panel drawn higher), so the row is found per
 # frame from an equipped tile's white border (row_top); only x is fixed.
@@ -177,6 +179,11 @@ def swap(screen, tap, sleep, log, on, off):
     is equipped afterwards (already, or after the swap). `on` None: only
     unequip `off` (True when it is off afterwards). A free slot is used
     without unequipping `off`."""
+    if not actuate_enabled():
+        # The deepest gate: no path opens the Drones menu while the setting
+        # is off (SUIT_ACTUATE, Tuning, default off).
+        log("[SUITS] SUIT_ACTUATE off: shadow only, no Drones menu")
+        return False
     img = _open_suits(screen, tap, sleep, log)
     ok = False
     if img is None:
@@ -194,14 +201,30 @@ def swap(screen, tap, sleep, log, on, off):
             ok = _tap_until(screen, tap, sleep, on, True, top)
             if not ok:
                 log(f"[SUITS] {on} did not equip")
+        elif off in eq:
+            # Both slots are full: free `off`, then equip `on`.
+            ok = _tap_until(screen, tap, sleep, off, False, top)
+            if not ok:
+                log(f"[SUITS] {off} did not unequip")
+            else:
+                ok = _tap_until(screen, tap, sleep, on, True, top)
+                if not ok:
+                    log(f"[SUITS] {on} did not equip")
         elif len(eq) >= 2 and off not in eq:
-            log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
-        elif off in eq and not _tap_until(screen, tap, sleep, off, False, top):
-            log(f"[SUITS] {off} did not unequip")
-        elif not _tap_until(screen, tap, sleep, on, True, top):
-            log(f"[SUITS] {on} did not equip")
-        else:
-            ok = True
+            # The configured replacement moved out (a manual change): free the
+            # suit the actuator remembers instead (review follow-up 1, F6).
+            alt = _current if _current in eq and _current != on else None
+            if alt is None:
+                log(f"[SUITS] {off} is not equipped (equipped: {sorted(eq)}): no slot to free")
+            else:
+                log(f"[SUITS] {off} is not equipped; freeing the remembered suit {alt}")
+                ok = _tap_until(screen, tap, sleep, alt, False, top)
+                if not ok:
+                    log(f"[SUITS] {alt} did not unequip")
+                else:
+                    ok = _tap_until(screen, tap, sleep, on, True, top)
+                    if not ok:
+                        log(f"[SUITS] {on} did not equip")
     page = ui_nav.back_to_mine(screen, tap, sleep, log)
     return ok and page == "mine"
 
@@ -230,4 +253,90 @@ def chain_off(screen, tap, sleep, log):
     back = (replaced_suit() or "frogger") if restore() else None
     ok = swap(screen, tap, sleep, log, back, "chain")
     state.chain_suit_on = not ok
+    return ok
+
+
+# ---------------------------------------------------------------- the actuator
+"""The table-driven actuator (phase 4c, design 7.4). The table decides the
+wanted suit; one memory remembers what the actuator last equipped, so a row
+that keeps its answer does not open the Drones page again. The minimum time
+between automatic changes is SUIT_SWAP_MIN_INTERVAL_S (Tuning); the golden
+clear is time-critical and passes urgent=True."""
+
+_current = None          # the suit the actuator last equipped (None: unknown)
+_last_change_ts = 0.0
+
+
+def actuate_enabled():
+    """SUIT_ACTUATE (Tuning, default off): the suit table runs in shadow and
+    nothing opens the Drones menu until this is on.
+
+    Off is deliberate (owner 2026-12-12, suit-protocol design review): the
+    grid read only finds the first Suits row and Elixir sits in the second,
+    so with Elixir plus another suit worn swap() sees a "free" slot, taps a
+    suit the game rejects ("Capped!"), and the failed swap used to leave the
+    120 s interval unstarted, reopening the menu on every floor check. The
+    full protocol (whole-grid read, slot header check, protocols as strategy
+    rows) is phase 4d (docs/DRONE_SUIT_PROTOCOL.md on PR #9).
+
+    Live key: read here at call time, never at import time."""
+    return bool(getattr(s, "SUIT_ACTUATE", False))
+
+
+def reset_actuator():
+    """Forget the remembered suit and the last change time (tests, restarts)."""
+    global _current, _last_change_ts
+    _current = None
+    _last_change_ts = 0.0
+
+
+def current_suit():
+    return _current
+
+
+def ensure(screen, tap, sleep, log, on, off=None, urgent=False, now=None):
+    """Make `on` the suit the actuator manages, taking `off`'s place when both
+    slots are full. True when `on` is equipped afterwards (or already was).
+    `urgent` ignores the minimum interval (the golden-clear row). Returns
+    False without navigating when SUIT_ACTUATE is off or the interval holds
+    the change."""
+    global _current, _last_change_ts
+    if on not in SUITS:
+        return False
+    if not actuate_enabled():
+        return False
+    now = time.time() if now is None else now
+    if _current == on:
+        return True
+    gap = float(getattr(s, "SUIT_SWAP_MIN_INTERVAL_S", 120.0) or 0.0)
+    if not urgent and gap > 0 and _last_change_ts and now - _last_change_ts < gap:
+        log(f"[SUITS] {on} held: {now - _last_change_ts:.0f}s since the last change "
+            f"(minimum {gap:.0f}s)")
+        return False
+    target_off = off if off in SUITS and off != on else (
+        _current if _current in SUITS and _current != on else None)
+    ok = swap(screen, tap, sleep, log, on, target_off)
+    if ok:
+        _current = on
+        _last_change_ts = now
+    else:
+        _current = None       # the attempt changed the page: memory may be stale
+        _last_change_ts = now  # a failed attempt also starts the interval: no menu loop
+    return ok
+
+
+def unequip(screen, tap, sleep, log, name="chain", now=None):
+    """Unequip `name` and leave its slot free (the old restore-off)."""
+    global _current, _last_change_ts
+    if not actuate_enabled():
+        return False
+    now = time.time() if now is None else now
+    ok = swap(screen, tap, sleep, log, None, name)
+    if ok:
+        if _current == name:
+            _current = None
+        _last_change_ts = now
+    else:
+        _current = None
+        _last_change_ts = now  # a failed attempt also starts the interval: no menu loop
     return ok

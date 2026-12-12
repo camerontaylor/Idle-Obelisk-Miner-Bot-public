@@ -36,10 +36,10 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
-| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"). |
+| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"). |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
-| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment" and "Phase 3a: the bomb table in shadow". |
+| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream`, `tuning` and the other sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
@@ -1145,6 +1145,81 @@ setting.
   `tests/test_policy_journal.py` (the journal fields and a table error
   journaled, never raised) and `tests/test_strategy_replay.py` (trial skip,
   grouping, no strategy, a table error). All pure: no ADB, no store.
+
+## Chain, Drone and Mine-hold Tables (phase 4c)
+
+Phase 4c (plan section 7) moves the Chain bomb, the drone pause mode, the
+drone suits, the right "Drones Paused" toggle and the mine-hold floor rule
+into pure tables. Their answers actuate today; the old code path stays in
+`floors.last_trace` and the arbiter journal as `legacy_chain`,
+`legacy_drone`, `legacy_suit` and `legacy_right` (the reverse shadow).
+
+- **`features/policy/chain.py`**: guard 6 (paused), guard 2 (uncertain
+  floor), the crit floor (`facts.crit_floor`, a game fact), Grainbow hunting,
+  then the strategy rows `chain.always_running`, `chain.run_floor` and
+  `chain.default` (running unless the preset sets paused). Owner decision f:
+  Chain runs by default; the old `CRAFT_BUY_UPGRADES` coupling is only a
+  migrated row.
+- **`features/policy/drones.py`**: the pause mode (hunting -> the strategy's
+  `grainbow_pause_mode`, else off; a guessed floor leaves it), the right
+  toggle rows: "leaving the mine" first (a workflow is about to leave the
+  mine screen -> running; owner 2026-12-12, the Transmuter only wastes
+  charges away from the mine), then the inverted-hold row (paused, because
+  hand-fired Plenty clears; `facts.hold_mode` is "off" or the configured kind
+  today, so it is inert) and the Transmuter-on-auto row (running: it does no
+  damage, so paused drones would clear nothing), then
+  `drones.pause_below_floor` (paused on an
+  exact floor below it while Grainbow is off, running from it or with
+  Grainbow on, left alone on a guessed floor; 0 keeps the old always-running
+  rule). The away input comes from `core.tapper`'s leave hook through
+  `floors.resume_drones_for_leaving`, which asks the table with
+  `facts.live(away=True)` and acts only on "running"; guard 6 keeps the
+  owner's pause tapping nothing. The fixed look
+  guard 5 (`cherry` paused; the right toggle belongs to its row; the owner,
+  2026-12-12: "Cherry should always be paused. There is no reason for that
+  feature to even exist." It is a constant, not a strategy field, setting or
+  dashboard control, and the next active tick re-enforces it) and the
+  suit rows: golden clear -> Chain Bomber (row 1), Plenty in the auto-fire
+  slot or a pulse -> `drones.plenty_suit` (Midas), otherwise `drones.suit`
+  (Veinseeker; `off` disables the normal rows). The interval is the
+  actuator's (`SUIT_SWAP_MIN_INTERVAL_S`, Tuning), not the table's; a failed
+  attempt starts it as well.
+  Suit actuation itself is gated by `SUIT_ACTUATE` (Tuning, default off,
+  live): with it off the table's answer is journaled as
+  `suit_table`/`suit_actuate` and nothing opens the Drones menu, the golden
+  clear included; a failed swap starts the minimum interval too, so a
+  rejected tap cannot reopen the menu on every floor check. Off is
+  deliberate: `equipped()` only reads the first Suits grid row and Elixir
+  sits in the second (owner 2026-12-12, suit-protocol design review;
+  `docs/DRONE_SUIT_PROTOCOL.md` on PR #9, phase 4d reads the whole grid).
+- **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
+  allowed only with the setting on, an exact floor at or under
+  `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow
+  hunts in its range. `floors.manage_autofire` publishes it on
+  `state.mine_holds_allowed`, with the floor it judged on
+  `state.mine_holds_floor`; no shadow or pre-step decision publishes it.
+  `features/mine_holds.py` reads only that plus its operational guards
+  (lock, waiting workflow, pause, game, rainbow) and denies a hold when
+  `state.current_floor` differs from the judged floor.
+- **`features/drone_suits.py`**: `ensure(on, off, urgent)` remembers the
+  suit the actuator equipped and enforces the interval; `unequip(name)`
+  leaves the slot free. The Grainbow run's golden clear and its restore pass
+  `urgent=True` (the clear follows within a second). `swap` frees `off`
+  before equipping when both slots are full, and only frees it when `on` is
+  already in the other slot; when `off` is no longer equipped (a manual
+  change) it frees the remembered suit instead, and a failed attempt clears
+  that memory.
+- **Strategy rows and store version 3**: `chain.run_floor`,
+  `chain.default`, `chain.always_running`, `drones.suit`,
+  `drones.plenty_suit`, `drones.chain_clear`, `drones.chain_restore` and
+  `drones.pause_below_floor`. A missing store uses the new preset defaults
+  (the drones row 55, owner 2026-12-12); a migration or an older store seeds
+  explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct floor with paused
+  above, `GRAINBOW_CHAIN_SUIT` off/named suit, `_RESTORE`,
+  `DRONE_PAUSE_BELOW_FLOOR`), `CRAFT_BUY_UPGRADES` false ->
+  `chain.always_running`. A saved store value wins over the old settings.
+  The old keys stay in the file until phase 6 and are retired (hidden from
+  the settings form).
 
 ## Guidance for Future Development and Verification
 

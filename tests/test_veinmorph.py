@@ -1,6 +1,7 @@
 """Veinmorpher Bomb on auto-fire while it qualifies (owner 2026-12-06):
 features/bomb_policy.veinmorph, the arbiter and legacy rules, the panel read."""
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -273,16 +274,78 @@ class DelveStarsPriorityTest(unittest.TestCase):
         import config.app_state as state
         state.target_hold, state.target_floor = "Unlock Jungle Zone Veins", 62
         logs = []
-        with mock.patch.object(floors, "vein_yield", return_value=True), \
+        with mock.patch.object(floors, "target_yield", return_value="the Veinmorpher is in excess"), \
                 mock.patch.object(targets, "bought", return_value=0), \
                 mock.patch.object(targets, "_armed_saved", return_value="Unlock Jungle Zone Veins"), \
                 mock.patch.object(targets, "_set_armed_saved"), \
                 mock.patch.object(targets, "_set_saved"):
             res = targets.tick(lambda: None, None, None, logs.append,
                                {"name": "Unlock Jungle Zone Veins", "purchases": 1})
+            self.assertEqual(targets.armed_name(), "Unlock Jungle Zone Veins")   # still armed: prestige held
         self.assertIn("Veinmorpher", res)
         self.assertEqual((state.target_hold, state.target_floor), ("", None))
         self.assertTrue(any("star floors first" in m for m in logs))
+
+    def test_yielded_target_still_blocks_prestige(self):
+        """Coordinator 2026-12-12: the prestige hold follows "armed and
+        unfinished", not "holds the floor"; it frees on completion or when the
+        step is disabled."""
+        from features import targets, workflows
+        import config.app_state as state
+        step = {"type": "target_upgrade", "name": "T", "page": "construct_research", "purchases": 1}
+        wfs = {"target_upgrade": {"steps": [step]}}
+        saved = {"_armed": "T"}
+
+        def check():
+            logs = []
+            with mock.patch.object(workflows.cfg_wf, "WORKFLOWS", wfs), \
+                    mock.patch.object(state, "workflows", {"target_upgrade": {"enabled": True}}, create=True), \
+                    mock.patch.object(targets, "_load", return_value=saved), \
+                    mock.patch.object(workflows, "_log_step", side_effect=lambda m, wf: logs.append(m)), \
+                    mock.patch("features.run_tracker.prestige_due", return_value=(False, "not due")):
+                workflows._step_prestige_check({"type": "prestige_check"}, {})
+            return any("held - targeted upgrade" in m for m in logs)
+
+        state.target_hold, state.target_floor = "T", 62
+        with mock.patch.object(targets, "_set_saved"):
+            targets.yield_floor(lambda m: None, "the star buff is on")
+        self.assertEqual((state.target_hold, state.target_floor), ("", None))
+        self.assertTrue(check())                            # yielded, still blocks
+        step["_disabled"] = True
+        self.assertFalse(check())                           # disabled step frees it
+        step.pop("_disabled")
+        with mock.patch.object(targets, "bought", return_value=1), \
+                mock.patch.object(targets, "_load", return_value=saved), \
+                mock.patch.object(targets, "_set_armed_saved", side_effect=lambda n: saved.update(_armed=n)), \
+                mock.patch.object(targets, "_set_saved"):
+            targets.tick(lambda: None, None, None, lambda m: None, {"name": "T", "purchases": 1})
+        self.assertFalse(check())                           # bought: released, prestige free
+
+    def test_star_buff_yields_in_every_mode(self):
+        import config.app_state as state
+        from features import targets
+        saved = getattr(state, "star_buff_seen_ts", 0.0)
+        try:
+            state.star_buff_seen_ts = time.time()
+            for mode in ("contracts", "delve_stars", "happybot"):
+                with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
+                    self.assertEqual(floors.target_yield(), "the star buff is on")
+            state.star_buff_seen_ts = 0.0
+            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
+                self.assertEqual(floors.target_yield(), "")
+            # manage_star_floor releases a held target while the buff runs
+            state.star_buff_seen_ts = time.time()
+            state.target_hold, state.target_floor = "T", 62
+            logs = []
+            with mock.patch.object(targets, "_armed_saved", return_value="T"), \
+                    mock.patch.object(targets, "_set_armed_saved"), mock.patch.object(targets, "_set_saved"):
+                floors.manage_star_floor(lambda: None, None, None, logs.append, mode="buff_only")
+                self.assertEqual(targets.armed_name(), "T")   # still armed
+            self.assertEqual((state.target_hold, state.target_floor), ("", None))
+            self.assertTrue(any("star buff is on" in m for m in logs))
+        finally:
+            state.star_buff_seen_ts = saved
+            state.target_hold, state.target_floor = "", None
 
     def test_follows_delve_on(self):
         from features import workflows
@@ -323,6 +386,17 @@ class TwoZonePreferenceTest(unittest.TestCase):
         self.assertTrue(bp.veinmorph(34, 200, None, 60, both, 1500, 100, min_floor=19))
         self.assertFalse(bp.veinmorph(27, 200, None, 60, both, 1500, 100, min_floor=19))   # Space: excess only
         self.assertTrue(bp.veinmorph(27, 1600, None, 60, both, 1500, 100, min_floor=19))
+
+    def test_valley_then_stone(self):
+        """Owner 2026-12-12: "Star buff target priority to valley -> stone"."""
+        from features import floors
+        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "valley+stone", create=True), \
+                mock.patch("features.targets.vein_prefer", return_value=None):
+            prefer, _note = floors.star_prefer("19-24")
+        self.assertEqual(prefer, ((1, 8), (55, 60)))
+        self.assertEqual(floors.pick_sign([4, 21, 39, 57], prefer), 57)     # Valley first
+        self.assertEqual(floors.pick_sign([4, 21, 39, 42], prefer), 4)      # then Stone
+        self.assertEqual(floors.pick_sign([12, 21, 39], prefer), 39)        # else the deepest
 
     def test_setting_and_star_floor_pick(self):
         from features import floors

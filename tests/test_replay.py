@@ -38,22 +38,56 @@ class ReplayHarnessTests(unittest.TestCase):
         clear = DATA / "floors" / "autofire_on_mega.png"
         frames = [g / "paused_0.png",                                          # detect shot (no re-check)
                   g / "paused_0.png", g / "paused_0.png",                      # stage shots
+                  clear,                                                       # 2b: back from the suit menu
                   clear, clear,                                                # rainbow gone
                   clear, clear]                                                # after shots
         with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch.object(settings, "SUIT_ACTUATE", True, create=True), \
+                mock.patch("features.drone_suits.ensure", return_value=True), \
+                mock.patch("features.drone_suits.unequip", return_value=True), \
                 mock.patch("features.metrics.record") as rec:
             out = replay.run(floors.grainbow_mark, replay.FrameSource(frames), with_hold=True)
         self.assertFalse(out["exhausted"], out["result"])
         self.assertEqual(out["result"].split(" (")[0], "marked, cleared by Plenty")
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF, B["infinity"], AF])
+        # ...; after the (mocked) suit swap Plenty is selected again, then it fires
+        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, B["plenty"], AF,
+                                       B["infinity"], AF])
         self.assertEqual(len(out["frames_used"]), len(frames))
-        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.7)   # no re-check, no probe
+        # 2 x FARM_PULSE_ON_S, the 0.2 s after re-selecting Plenty, 0.7 s after-shots
+        self.assertAlmostEqual(out["virtual_s"], 2 * floors.FARM_PULSE_ON_S + 0.9)
         self.assertEqual([c.args[0] for c in rec.call_args_list], ["grainbow", "rainbow_sample"])
         self.assertEqual(rec.call_args_list[1].args[1].split("|")[1], "golden")
         self.assertIsNone(screen_cache._frame_source)
         self.assertIsNone(tapper._input_sink)
         self.assertEqual(settings.TEMP_DIR, ROOT / "temp")          # scratch dir restored
+
+    def test_grainbow_mark_replays_with_the_suit_menu_closed(self):
+        """Owner 2026-12-12 (suit-protocol design review): SUIT_ACTUATE is off
+        by default, so the same fixtures run without the suit menu visit: no
+        '2b' back frame and Plenty is still selected, so it fires without the
+        re-tap."""
+        from features import floors
+        g = DATA / "grainbow"
+        clear = DATA / "floors" / "autofire_on_mega.png"
+        frames = [g / "paused_0.png",                                          # detect shot
+                  g / "paused_0.png", g / "paused_0.png",                      # stage shots
+                  clear, clear, clear, clear]                                  # gone, after shots
+        with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch.object(settings, "SUIT_ACTUATE", False, create=True), \
+                mock.patch("features.drone_suits.ensure") as ensure, \
+                mock.patch("features.drone_suits.unequip") as unequip, \
+                mock.patch("features.metrics.record"):
+            out = replay.run(floors.grainbow_mark, replay.FrameSource(frames), with_hold=True)
+        self.assertFalse(out["exhausted"], out["result"])
+        self.assertEqual(out["result"].split(" (")[0], "marked, cleared by Plenty")
+        self.assertTrue(any("shadowed (SUIT_ACTUATE off)" in m for m in out["logs"]), out["logs"])
+        ensure.assert_not_called()
+        unequip.assert_not_called()
+        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF,
+                                       B["infinity"], AF])
+        self.assertEqual(out["taps"].count(B["plenty"]), 1, out["taps"])
 
     def test_seams_redirect_core_capture_and_input(self):
         img = cv2.imread(str(DATA / "grainbow" / "paused_0.png"))

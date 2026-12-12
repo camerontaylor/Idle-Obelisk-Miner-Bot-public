@@ -393,6 +393,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                    mock.patch.object(floors, "_parked_floor", 65),
                    mock.patch.object(floors, "_applied", "veinmorph"),
                    mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
+                   mock.patch("features.drone_suits.ensure", return_value=True),
                    mock.patch.object(floors, "prestige_runs", return_value=False),
                    mock.patch("features.detect_floor.known_floor", return_value=65)]
         for p in patches:
@@ -415,6 +416,27 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         _result, taps, trace = self._run(force="transmuter")
         self.assertEqual(trace.get("autofire"), "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+
+    def test_every_facts_call_carries_the_leave_and_hold_inputs(self):
+        """Review follow-up: the suit row's facts.live must get `away` and
+        `hold_mode` like the main table's call, or the two views of one floor
+        disagree (and suit facts always read False/"off")."""
+        from features.policy import facts as policy_facts
+        calls = []
+        real = policy_facts.live
+
+        def spy(**kw):
+            calls.append(kw)
+            return real(**kw)
+
+        with mock.patch.object(s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True), \
+                mock.patch.object(policy_facts, "live", side_effect=spy):
+            self._run()
+        self.assertGreaterEqual(len(calls), 2, calls)
+        for kw in calls:
+            self.assertIn("away", kw)
+            self.assertFalse(kw["away"])
+            self.assertEqual(kw["hold_mode"], "long", kw)
 
 
 class CycleTest(unittest.TestCase):
@@ -530,3 +552,23 @@ class CycleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HoldFloorGateTest(unittest.TestCase):
+    """Owner 2026-12-12: below TRANSMUTE_HOLD_MIN_FLOOR the Transmuter is
+    picked as it used to be (the hold's Plenty swap only from that floor)."""
+
+    def test_swap_only_from_the_min_floor(self):
+        from unittest import mock
+        from features import floors
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.transmute_hold_here(65))
+            self.assertTrue(floors.transmute_hold_here(60))
+            self.assertFalse(floors.transmute_hold_here(46))
+            self.assertFalse(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 0, create=True):
+            self.assertTrue(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "off", create=True):
+            self.assertFalse(floors.transmute_hold_here(65))

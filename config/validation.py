@@ -188,7 +188,8 @@ def _strategy_overrides(value, path):
 
 
 SETTINGS = {
-    "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides},
+    "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides,
+                 "version": optional(number(1, strategies.STORE_VERSION, integer=True))},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,
@@ -230,6 +231,7 @@ SETTINGS = {
     "star_stream": registry_rules("star_stream"),
     "buff_zone": registry_rules("buff_zone"),
     "resource_panel": registry_rules("resource_panel"),
+    "tuning": registry_rules("tuning"),
     "floors": registry_rules("floors"),
     "star_catcher": {"STAR_CATCHER_INTERVAL_S": number(0.5, 600),
                      "STAR_CATCHER_SETTLE_S": number(0, 5)},
@@ -365,6 +367,7 @@ def _resource_min(value, path):
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
+    "tap_while_lit": {"x": I, "y": I, "jitter": I, **REPEAT},
     "swipe": {"direction": choice("up", "down"), "speed": choice("slow", "mid", "fast"),
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
               "distance_px": optional(number(1, integer=True)), **REPEAT},
@@ -450,7 +453,7 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 # checks both lists are equal).
 CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
     "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
-    "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2",
+    "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
     "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
     "exp_gain_pending", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "contract_follow_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
@@ -538,7 +541,7 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
         fields(step, {**COMMON, **STEPS[kind]}, sp)
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
-            for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"),
+            for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),
                         "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
                         "call_workflow": ("target",), "trigger_workflow": ("target",),
                         "use_items": ("items",),

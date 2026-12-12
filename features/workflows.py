@@ -171,6 +171,31 @@ def _step_tap_roi(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_tap_while_lit(step: dict, wf: dict) -> bool:
+    """Tap a Buy button at (x, y) only while a fresh frame shows it lit (bright
+    red, features.targets.buy_lit), at most `count` taps; stops at the first
+    dark (unaffordable) look. Owner 2026-12-12: the Upgrade Pickaxe Buy that
+    replaces Buy All "only needs to click if the button is active (and only
+    until unavailable)". Never fails (an unlit button is the normal end)."""
+    from features import targets
+    x, y = int(step.get("x", 0)), int(step.get("y", 0))
+    j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
+    count = max(1, int(step.get("count") or 20))
+    interval = float(step.get("count_interval_s") or 0.3)
+    taps = 0
+    while taps < count and not _cancelled():
+        img = _wf_screen(force=True)
+        if img is None or not targets.buy_lit(img, x, y):
+            break
+        if not _step_tap(taps, x, y, jitter=j, hold_ms=None, name=f"tap_while_lit({x},{y})"):
+            return False
+        taps += 1
+        _interruptible_sleep(interval)
+    _log_step(f"[WF] tap_while_lit ({x},{y}): {taps} tap(s)"
+              + (" (still lit at the limit)" if taps >= count else ""), wf)
+    return True
+
+
 def _step_tap_xy(step: dict, wf: dict) -> bool:
     x = int(step.get("x", 0))
     y = int(step.get("y", 0))
@@ -1209,7 +1234,9 @@ def _saved_target_enabled() -> str:
     that target step is enabled. Covers the first minutes after a bot
     restart, before the target step has run once and set the hold again
     (2026-12-03 20:35: Auto-Prestige ran 24 s before it and threw away
-    10 min of Obsidian). Turning the target workflow off frees prestige."""
+    10 min of Obsidian). Also a target that gave up its floor to a star buff
+    or the Veinmorpher (targets.yield_floor) stays saved and keeps holding.
+    Turning the target workflow off, or disabling the step, frees prestige."""
     from features import targets
     name = targets._armed_saved()
     if not name:
@@ -1218,7 +1245,7 @@ def _saved_target_enabled() -> str:
         if not (state.workflows.get(slug) or {}).get("enabled"):
             continue
         for st in wfd.get("steps") or []:
-            if isinstance(st, dict) and st.get("type") == "target_upgrade" \
+            if isinstance(st, dict) and st.get("type") == "target_upgrade" and not st.get("_disabled") \
                     and str(st.get("name") or st.get("row_template") or "target") == name:
                 return name
     return ""
@@ -1482,7 +1509,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step("[WF] star_floor: skip (drone-paused rainbow floor)", wf)
         shadow("skip (drone-paused rainbow floor)")
         return True
-    # STAR_PREFER_ZONE, else a target short of veins, else prefer_floors
+    # STAR_PREFER_ZONE; auto: a target short of veins, else the deepest
     prefer, note = floors.star_prefer(step.get("prefer_floors"))
     result = floors.manage_star_floor(screen, tap_, sleep, lambda m: _log_step(m, wf), mode=mode,
                                       min_sign_floor=min_sign, prefer=prefer)
@@ -2140,6 +2167,7 @@ _STEP_EXECUTORS = {
     "catch_moving": _step_catch_moving,
     "tap_roi": _step_tap_roi,
     "tap_xy": _step_tap_xy,
+    "tap_while_lit": _step_tap_while_lit,
     "swipe": _step_swipe,
     "click_template": _step_click_template,
     "click_rotating": _step_click_rotating,
@@ -2247,6 +2275,19 @@ def _cond_target(cond, kind, ctx):
 def _cond_target_farming(cond, kind, ctx):
     # The miner is held on a target's farm floor.
     return bool(getattr(state, "target_floor", None)), False
+
+
+@condition("target_collecting")
+def _cond_target_collecting(cond, kind, ctx):
+    # Owner 2026-12-12 ("Disable auto-buy during active target seeking. Not when
+    # they are queued but waiting on gems, when they are actually collecting
+    # resources"): a target is armed (holding a farm floor or yielded to a star
+    # buff / the Veinmorpher, targets.yield_floor) and not waiting for a
+    # veins/gems cost. 2026-12-12 10:04-10:14: Buy All ran while the armed
+    # Jungle target had yielded and spent the Cocore it had collected.
+    from features import targets
+    name = targets.armed_name()
+    return bool(name) and not targets.waiting_nonbar(name), False
 
 
 @condition("target_farming_w2")
