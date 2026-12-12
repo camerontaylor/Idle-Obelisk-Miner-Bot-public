@@ -1183,12 +1183,20 @@ def _prestige_shadow(check_due, check_why, step, wf, held=""):
     heartbeat cadence)."""
     try:
         from features import arbiter
+        from features import prestige_hold
         from features.policy import prestige as prestige_policy
         from features.policy import strategy
 
         record = strategy.current()
-        beliefs = prestige_policy.gather(step, target_hold=held,
-                                         exp_stock_value=_exp_stock())
+        # Review P3: the live check in this same step has just read the
+        # hold reasons (it captures when it has to). Reuse them instead of
+        # answering "unknown" without a screen, or an XP-bar hold would read
+        # as a disagreement in the 5b comparison.
+        live = prestige_hold.last_reasons()
+        beliefs = prestige_policy.gather(
+            step, target_hold=held, exp_stock_value=_exp_stock(),
+            live_reasons=None if live is None else live[0],
+            live_source="" if live is None else live[1])
         result, why = prestige_policy.decide(beliefs, record)
         key = (result, prestige_policy.why_kind(why), bool(check_due))
         changed = key != _shadow_state["key"]

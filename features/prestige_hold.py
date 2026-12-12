@@ -42,10 +42,32 @@ GAP_S = 300.0             # checks further apart than this do not add their gap 
 _hold = {"run": None, "held_s": 0.0, "last_ts": 0.0, "holding": False, "reason": "", "since": 0.0,
          "capped": False}
 
+# The reasons the most recent `check` used, so the phase 5 shadow (which runs
+# right after it in the same step) can answer with the live check's own view
+# instead of guessing without a screen.
+_last = {"ts": None, "reasons": (), "source": ""}
+
 
 def reset():
     """Forget the hold clock (a new run, tests)."""
     _hold.update(run=None, held_s=0.0, last_ts=0.0, holding=False, reason="", since=0.0, capped=False)
+    _last.update(ts=None, reasons=(), source="")
+
+
+def _remember(now, reasons, source):
+    _last.update(ts=now, reasons=tuple(reasons), source=source)
+
+
+def last_reasons(now=None, max_age_s=5.0):
+    """(reasons, source) the last `check` used, or None when there is no
+    recent one. A shadow runs immediately after its live check, so an answer
+    older than a few seconds belongs to another moment and must not be
+    reused."""
+    now = time.time() if now is None else now
+    ts = _last["ts"]
+    if ts is None or now - ts > max_age_s:
+        return None
+    return tuple(_last["reasons"]), _last["source"]
 
 
 def _log(text):
@@ -154,19 +176,26 @@ def held_s_at(now):
     return held
 
 
-def would_hold(now=None, hard=False, screen=None, capture=True):
+def would_hold(now=None, hard=False, screen=None, capture=True, reasons=None, source=None):
     """The answer `check` would give for this moment, without changing the
     hold clock or logging. Phase 5's prestige shadow reads this so the table
     can decide on the same hold rules as the live check while only the check
     commits the clock. `capture=False` never reads the screen; without a
-    fresh star stream frame the answer is `NO_CAPTURE` (no hold)."""
+    fresh star stream frame the answer is `NO_CAPTURE` (no hold) unless the
+    caller hands over the reasons the live check just used (`reasons`), in
+    which case those decide and no screen is read at all."""
     now = time.time() if now is None else now
     cap = cap_s()
     if hard or cap <= 0:
         return False, ("no hold at PRESTIGE_MAX_LEVEL" if hard else "")
-    reasons, source = reasons_now(now, screen, capture=capture)
-    if source == NO_CAPTURE:
-        return False, NO_CAPTURE
+    if reasons is None:
+        reasons, source = reasons_now(now, screen, capture=capture)
+        if source == NO_CAPTURE:
+            return False, NO_CAPTURE
+    else:
+        reasons = list(reasons)
+        if source is None:
+            source = "from the live check"
     if not reasons:
         return False, f"nothing to wait for ({source})"
     reason = ", ".join(reasons)
@@ -187,8 +216,10 @@ def check(now=None, hard=False, screen=None, log=_log):
         _hold["run"] = run
     cap = cap_s()
     if hard or cap <= 0:
+        _remember(now, (), "no hold")
         return release(now, log, "" if cap <= 0 else "max level", hard)
     reasons, source = reasons_now(now, screen)
+    _remember(now, reasons, source)
     if not reasons:
         return release(now, log, f"nothing to wait for ({source})")
     _hold["held_s"] = held_s_at(now)

@@ -709,8 +709,11 @@ the `prestige_level` watcher path, case 18 the never-preset grid. The
 shadow journals and logs on a change of answer (shadow result, `why_kind`,
 live result) plus one heartbeat record per 30 min, logs a disagreement on
 every check while it lasts, and never captures a screen for the hold rules
-(`capture=False`: a fresh star stream frame or an unknown hold), so the
-shadow cannot postpone a prestige on a fact it cannot see.
+(`capture=False`: a fresh star stream frame, else the reasons the live check
+just used in the same step via `prestige_hold.last_reasons`, else an unknown
+hold), so the shadow cannot postpone a prestige on a fact it cannot see and
+records no false disagreement when the live check held on the XP bar or a
+buff.
 
 **Tests.** `test_prestige_safety`, `test_prestige_hold`, `test_econ`,
 `test_smart_craft`, `test_lootbug`, `test_targets`, `test_workflow_engine`.

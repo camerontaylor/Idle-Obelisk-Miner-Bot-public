@@ -71,6 +71,8 @@ class Beliefs:
     min_stall_s: float = 120.0
     max_stall_s: float = 1800.0
     stall_ratio: float = 0.08      # the stall rule's ratio (final stretch applied)
+    live_reasons: object = None    # the live check's hold reasons (None: none to reuse)
+    live_source: str = ""          # where the live check read them
 
 
 def _opt(step, key, default):
@@ -123,7 +125,8 @@ def default_target_hold():
         return ""
 
 
-def gather(step=None, target_hold=None, exp_stock_value=_UNSET, now=None):
+def gather(step=None, target_hold=None, exp_stock_value=_UNSET, now=None,
+           live_reasons=None, live_source=""):
     """Build the Beliefs for one check from the live modules. Read-only."""
     step = dict(step or {})
     now = time.time() if now is None else now
@@ -146,19 +149,25 @@ def gather(step=None, target_hold=None, exp_stock_value=_UNSET, now=None):
         min_stall_s=min_stall,
         max_stall_s=_opt(step, "max_stall_s", 1800.0),
         stall_ratio=ratio,
+        live_reasons=live_reasons,
+        live_source=live_source,
     )
 
 
 def _hold(beliefs, due, why, hard=False):
     """Apply features/prestige_hold's read-only answer. A hold failure never
     blocks a due prestige (the live check behaves the same). The shadow never
-    captures: without a fresh star stream frame the hold answer is `unknown
-    (no capture in shadow)` and does not postpone the prestige."""
+    captures: it reuses the reasons the live check just used (`live_reasons`,
+    the same list for the same moment) and, only when it has none, answers
+    `unknown (no capture in shadow)` rather than postponing on a fact it
+    cannot see."""
     if not due:
         return False, why
     try:
         from features import prestige_hold
-        hold, text = prestige_hold.would_hold(beliefs.now, hard=hard, capture=False)
+        hold, text = prestige_hold.would_hold(
+            beliefs.now, hard=hard, capture=False,
+            reasons=beliefs.live_reasons, source=beliefs.live_source or None)
     except Exception as exc:
         return due, f"{why}; hold check failed ({type(exc).__name__}: {exc})"
     if text:

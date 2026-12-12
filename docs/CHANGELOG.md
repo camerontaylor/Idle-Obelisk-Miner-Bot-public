@@ -54,8 +54,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   hold rules: `prestige_hold.would_hold(capture=False)` and
   `buff_reasons(capture=False)` use only a fresh star stream frame, else the
   hold answer is `unknown (no capture in shadow)` and the prestige is not
-  postponed. Tests: `test_policy_prestige.ShadowCadenceTest` and
-  `ShadowStepTest.test_the_shadow_never_captures_for_the_hold`.
+  postponed. The step also hands the shadow the reasons its own live check
+  just used (`prestige_hold.last_reasons`, same step only): an XP-bar or buff
+  hold the live check found is then agreement for the 5b comparison instead
+  of a false disagreement, and only when there are no such reasons does the
+  answer stay unknown. Tests: `test_policy_prestige.ShadowCadenceTest`,
+  `ShadowStepTest.test_the_shadow_never_captures_for_the_hold` and
+  `ShadowStepTest.test_the_shadow_reuses_the_live_xp_hold`.
 
 ### Inverted hold: a resume transition re-pauses the drones in the worker itself
 

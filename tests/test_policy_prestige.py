@@ -24,6 +24,7 @@ from features.policy import prestige, strategy
 # needs an explicit test change.
 PRESTIGING = ("prestige", "pets", "happybot")
 REAL_SHADOW = workflows._prestige_shadow
+REAL_STEP_HOLD = workflows._prestige_hold
 REAL_WOULD_HOLD = prestige_hold.would_hold
 SHADOW_HEARTBEAT_S = workflows.SHADOW_HEARTBEAT_S
 
@@ -94,7 +95,7 @@ class _CheckPatches(unittest.TestCase):
                   mock.patch.object(workflows, "_prestige_hold",
                                     lambda due, why, wf, hard=False: (due, why)),
                   mock.patch.object(prestige_hold, "would_hold",
-                                    lambda now, hard=False, capture=True: (False, ""))):
+                                    lambda now, hard=False, **k: (False, ""))):
             p.start()
             self.addCleanup(p.stop)
         strategy._invalidate_store()
@@ -273,6 +274,48 @@ class ShadowStepTest(_CheckPatches):
         live_screen.assert_called_once()
         self.assertFalse(hold)
         self.assertIn("capture failed", text)
+
+    def test_the_shadow_reuses_the_live_xp_hold(self):
+        """Review P3: with no fresh star stream frame the live check still
+        knows the XP bar is past the hold fraction. The shadow must reach the
+        same answer from the reasons the live check just used, so the 5b
+        comparison records agreement rather than a false disagreement, and it
+        still reads no screen of its own."""
+        from features import arbiter
+        record = strategy.Strategy(prestige=strategy.Prestige(
+            rule="level", at_level=160, latest_level=185, source="test"))
+        captures, records = [], []
+
+        def capture(*_a, **_k):
+            captures.append(1)
+            return None, 0, 0              # a failed capture: buffs unknown
+
+        with mock.patch.object(workflows, "_prestige_hold", REAL_STEP_HOLD), \
+                mock.patch.object(prestige_hold, "would_hold", REAL_WOULD_HOLD), \
+                mock.patch.object(prestige_hold, "xp_reason",
+                                  return_value="XP bar 60% to level 161"), \
+                mock.patch.object(floors, "buff_frame_fresh", return_value=False), \
+                mock.patch.object(strategy, "current", return_value=record), \
+                mock.patch.object(run_tracker, "snapshot",
+                                  return_value={"best_level": 160, "run_s": 900.0, "stall_s": 10.0}), \
+                mock.patch.object(run_tracker, "prestige_due", return_value=(True, "stall: due")), \
+                mock.patch.object(workflows, "_exp_stock", return_value=10), \
+                mock.patch.object(arbiter, "write_journal", lambda rec: records.append(rec)), \
+                mock.patch("core.screen_cache.get_screen", side_effect=capture):
+            prestige_hold.reset()
+            self.addCleanup(prestige_hold.reset)
+            workflows._last_click_template_missed = False
+            self.assertTrue(workflows._step_prestige_check(
+                {"type": "prestige_check", "rule": "level", "min_run_s": 600,
+                 "max_stall_s": 1800}, {}))
+        self.assertTrue(workflows._last_click_template_missed)   # the live check held
+        self.assertEqual(len(captures), 1, captures)             # one read, the live check's
+        self.assertTrue(any(m.startswith("[PRESTIGE] shadow: wait") and "held: XP bar 60% to level 161" in m
+                            for m in self.logs), self.logs)
+        self.assertFalse(any("shadow: due" in m for m in self.logs), self.logs)
+        self.assertEqual(len(records), 1)
+        self.assertEqual((records[0]["table"], records[0]["check"], records[0]["agrees"]),
+                         ("wait", "not due", True))
 
 
 class ShadowCadenceTest(_CheckPatches):
