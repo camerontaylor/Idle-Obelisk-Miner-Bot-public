@@ -194,6 +194,21 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 40}}).status_code, 200)
         self.assertEqual(self.saved()["floors"], {"STAR_MAX_FLOOR": 40})
 
+    def test_an_invalid_patch_with_a_retired_section_saved_answers_400_and_writes_nothing(self):
+        """Salvage is a read path only: a rejected patch writes nothing, so the
+        saved document keeps its valid values and the retired section until a
+        valid save writes it clean."""
+        self._saved_retired_section()
+        before = self.path.read_text(encoding="utf-8")
+        r = self.post({"floors": {"STAR_MAX_FLOOR": "not a number"}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("error", r.get_json())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.post({"floors": {"STAR_MAX_FLOOR": 48}}).status_code, 200)
+        saved = self.saved()
+        self.assertNotIn("arbiter", saved)
+        self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
+
     def test_full_document_route_still_replaces_the_file_without_applying(self):
         r = self.client.post("/api/config/settings", json={"floors": {"FLOOR_PRIORITY": "leveling"}})
         self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})

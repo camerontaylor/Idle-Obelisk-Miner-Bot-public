@@ -15,8 +15,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### PR #7 review: the two sweep groups explained, the body's live/rollback section completed
 
 Review of PR #7 head `75f1d7c` (Sonnet PASS) asked for two sweep groups to be
-traced and for the PR body's head and rollback to be corrected. Docs and the
-PR body only; no code changed.
+traced and for the PR body's head and rollback to be corrected. Docs, the PR
+body, and one runtime change that the review's rollback question exposed: the
+dashboard's saved-settings read path now salvages a retired key instead of
+failing (last bullet below, commit `c0f985d`).
 
 - Group A (528 of 8640): floor 60 with the destruct stock unread - the legacy
   chain fires Mega (`pick_destruct`'s all-unknown fallback), the table falls
