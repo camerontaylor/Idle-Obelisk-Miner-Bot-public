@@ -51,7 +51,7 @@ answered by the collection run (section 6).
 |---|---|---|---|
 | F1 | Two suit slots: the header reads "Drone Slots Available: N/2" (N = free slots). With both full, unequipped owned tiles show "Capped!" and ignore taps. Tapping an equipped tile frees its slot; tapping an owned tile with a slot free equips it. | V | `suits_*.png`; `drone_suits.py` docstring |
 | F2 | Grid (11 tiles, wiki table order). Row 1: Bomb Bear, Chain Bomber, Midas, Frogger, Veinseeker. **Row 2: Starburst, Elixir, Void, Angler, Prism.** Row 3: Minotaur. Tile centres x = 114 + 168 * column for every row. Row 2 is about 107 px below row 1 (a rough reading of locked tiles). | Row 1 V; rows 2-3 I, C | frames; wiki order |
-| F3 | Locked (unowned) suits show a padlock over a dark sprite. Owned on 2026-12-10: Midas, Elixir, Bomb Bear, Chain Bomber, Frogger, Veinseeker. **Starburst and Void were not owned then**; the new protocol needs both. | V (12-10); now C | DEVELOPMENT_NOTES "Plat Strat readiness" |
+| F3 | Locked (unowned) suits show a padlock over a dark sprite. Owned on 2026-12-10: Midas, Elixir, Bomb Bear, Chain Bomber, Frogger, Veinseeker. **Void was not owned then**; Elixir already was, and the protocol needs Void alone (owner ~22:15: Void + Elixir). | V (12-10); now C | DEVELOPMENT_NOTES "Plat Strat readiness" |
 | F4 | The pane below the grid lists the **equipped** suits by name with their effects ("Midas Suit", "Veinseeker Suit"): one entry with one slot free, two with both full. This gives a second reading of the equipped set, independent of the borders. | V | `suits_midas_veinseeker.png`, `suits_midas_only_one_slot_free.png` |
 | F5 | The equipped tile has a white border (about 560 px on its ring). `drone_suits.equipped()` reads row 1 only. | V | `drone_suits.py`, tests |
 | F6 | The Suits panel is drawn at two heights (row 1 top at y 398 or 197). The tabs are at the bottom (Upgrades, Suits, Fuel), and the page reopens on the last tab. | V | DEVELOPMENT_NOTES; `row_top` |
@@ -165,7 +165,7 @@ dropped (the actuator plans from the frame, 3.2).
 | 3 | Farm pulse, non-vein target | Midas | **Chain Bomber + Midas** |
 | 4 | Veinmorpher on auto, or the pulse on a vein target | Veinseeker | **Void + Elixir** |
 | 5 | Exp, Transmuter alone, destructive, off | Veinseeker | **leave as is** |
-| 6 | The second slot | managed through one "replace" suit | **both slots managed**; any suit outside the pair is freed (the Plenty pair frees Elixir, the Veinmorpher pair frees Starburst) |
+| 6 | The second slot | managed through one "replace" suit | **both slots managed**; any suit outside the pair is freed (the Plenty pair frees Elixir, the Veinmorpher pair frees whatever else is worn) |
 | 7 | Elixir | not modelled (invisible, 3.1) | **kept while the Veinmorpher runs** (owner 2026-12-12 ~22:15) and **unequipped** by the Plenty pair, so its buffs run through star chasing and stop on Plenty time (4.6, F13) |
 | 8 | Golden clear | Chain in place of the configured suit (urgent), put back after (urgent) | the Plenty pair (the clear fires Plenty), urgent. **No visit** when Chain + Midas are already worn. After the run: the normal non-urgent rows (4.3) |
 | 9 | Guessed floor | rows answered (slot read from the screen) | no change (g3) |
@@ -543,9 +543,9 @@ Rules for every step:
 |---|---|---|
 | A1 | The mine screen before anything, with the bomb panel as the bot left it | context: floor, auto-fire bomb, right toggle (running or paused), Drones pin present |
 | A2 | The Drones page as it first opens (whatever tab it remembers) | page recognition on the current build |
-| A3 | **The Suits tab** (tap the Suits tab only if A2 shows another tab), full frame | rows 1-3 positions and the `ROW_OFFSET`s; which suits are **locked** (Starburst, Void owned?); the equipped borders, also in row 2; the header "N/2"; the pane names of the equipped suits; Q6 (what is worn now) |
+| A3 | **The Suits tab** (tap the Suits tab only if A2 shows another tab), full frame | rows 1-3 positions and the `ROW_OFFSET`s; which suits are **locked** (Void owned? Elixir is); the equipped borders, also in row 2; the header "N/2"; the pane names of the equipped suits; Q6 (what is worn now) |
 | A3b | The same view again about 1 s later | ring and padlock stability between frames (sprite animation) |
-| A4 | **The Fuel tab** | the fuel timer and "1 fuel →" per suit, above all Chain Bomber, Midas, Void, Starburst (Q3: which are fuelled) |
+| A4 | **The Fuel tab** | the fuel timer and "1 fuel →" per suit, above all Chain Bomber, Midas, Void, Elixir (Q3: which are fuelled) |
 | A5 | Back on the Suits tab (leave the page on Suits, as the bot's swaps do) | confirms the remembered tab |
 | A6 | The mine after closing | `back_to_mine` worked; the right-toggle look after the visit |
 
@@ -592,7 +592,7 @@ bomb decision regardless of the drone pause** (the owner's rule, literal).
 | Q5 | 3x Exp buff | live now: Elixir is worn while the Veinmorpher runs, so the 3x Exp buff can fire on star-chasing time. Exp in the slot is "neither", so the suits are left as they are (no visit during the buff) | by design |
 | Q6 | Which suits are worn now? | **answered 2026-12-12 20:07:** Starburst (fuel 24:39) + Elixir (59:16). After the first interim swap at 20:14:22: Chain Bomber + Midas for Plenty | done |
 | Q7 | Why these pairs | answered: super stars and gold (owner) | done |
-| Q8 | Are Starburst and Void owned? (not on 12-10) | **answered 2026-12-12: both owned** (Starburst worn, Void unlocked in row 2); Angler, Prism and Minotaur are locked. A locked target is still skipped with a notice (3.5) | done |
+| Q8 | Is Void owned? (not on 12-10; Elixir already is) | **answered 2026-12-12: Void is owned** (unlocked in row 2); Angler, Prism and Minotaur are locked. A locked target is still skipped with a notice (3.5) | done |
 | Q9 | Order inside a pair when only one slot can change | the listed order (Chain before Midas, Void before Elixir) | owner, if it matters |
 | Q10 | Golden clear: is a full four-tap urgent pair change too slow? | urgent full pair; fallback Chain-only urgent (4.3) if the shadow journal shows lost rainbows | shadow journal |
 
