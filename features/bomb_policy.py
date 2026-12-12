@@ -276,15 +276,21 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     return "plenty", f"transmute hold: Plenty on auto-fire, the Transmuter held ({plenty} / {trans} charges)"
 
 
-def exp_floor_block(want, floor, min_floor, *, vein, early_ok):
+def exp_floor_block(want, floor, min_floor, *, vein, early_ok, unknown_blocks=False):
     """Owner 2026-12-12: no Exp Bomb below `min_floor` (EXP_MIN_FLOOR, 0 = no
     limit). Returns (want, reason): an "exp" pick below the floor becomes the
     Veinmorpher when it qualifies, else the resource bomb ("early") when
-    resource bombs are on, else "off". An unknown floor blocks nothing."""
-    if want != "exp" or not min_floor or floor is None or int(floor) >= int(min_floor):
+    resource bombs are on, else "off". An unknown floor blocks nothing unless
+    `unknown_blocks` (a preset minimum) says it does."""
+    if want != "exp" or not min_floor:
+        return want, ""
+    if floor is None and not unknown_blocks:
+        return want, ""
+    if floor is not None and int(floor) >= int(min_floor):
         return want, ""
     pick = "veinmorph" if vein else "early" if early_ok else "off"
-    return pick, f"Exp Bomb held below floor {int(min_floor)} (floor {int(floor)}): {pick}"
+    where = "floor unknown" if floor is None else f"floor {int(floor)}"
+    return pick, f"Exp Bomb held below floor {int(min_floor)} ({where}): {pick}"
 
 
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
@@ -393,7 +399,7 @@ def exp_after_gain(want, *, parked, farming, gain_ready, exp_count, applied, ex_
 
 
 def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hunting, floor, destruct_floor,
-                  prestige, vein_count=None):
+                  prestige, vein_count=None, min_floor=0):
     """Owner 2026-12-11: while the Elixir "3x Experience" buff is on (`active`),
     the Exp Bomb goes on auto-fire whenever it has charges (buffered: from
     `ex_range`, once firing down to 0). It overrides every other choice (the
@@ -413,8 +419,14 @@ def exp_buff_fire(want, *, active, exp_count, applied, ex, ex_range, farming, hu
       architecture review (g): "Confirm lift" - the buff lifts Exp over the
       Transmuter and Plenty, in excess or not, never over a Veinmorpher that
       would be wasted).
+    - a preset floor minimum (`min_floor`, platinize 60) blocks the buff
+      below it and on an unknown floor.
     Returns (bomb, reason); reason "" = `want` unchanged."""
     if not active or farming or hunting is not False or exp_count is None:
+        return want, ""
+    if min_floor and (floor is None or int(floor) < int(min_floor)):
+        # A preset floor minimum (platinize) applies to the buff row too; an
+        # unknown floor is below it, so the buff waits for a known floor.
         return want, ""
     on = applied == "exp"
     if not buffered(exp_count, on, ex_range):

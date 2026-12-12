@@ -534,6 +534,16 @@ class PresetShapeTest(unittest.TestCase):
                     strategies.check_field(field.key, flat[field.key])
                 self.assertTrue(strategies.preset_meta(name)["label"])
 
+    def test_the_platinize_preset_is_on_the_card_and_never_prestiges(self):
+        payload = strategy.payload({"active": "deep", "overrides": {}})
+        presets = {p["name"]: p for p in payload["presets"]}
+        self.assertIn("platinize", presets)
+        self.assertEqual(presets["platinize"]["rule"], "never")
+        self.assertFalse(presets["platinize"]["prestiges"])
+        record = strategy._record({"active": "platinize", "overrides": {}})
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertEqual(record.floor_mode, "platinize")
+
     def test_a_preset_extends_its_parent_and_can_be_overridden(self):
         self.assertEqual(strategies.preset("happybot")["prestige.rule"], "level")
         self.assertEqual(strategies.preset("happybot")["buy.buy_all_passes"], 0)

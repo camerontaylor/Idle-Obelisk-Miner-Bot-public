@@ -924,13 +924,16 @@ bomb override (`floors.econ_override`, `exp_gate_open(floor, record)`) and
 decision cannot combine two presets.
 
 - **Presets** (`config/strategies.py`, pure data): `deep`, `farm`, `leveling`,
-  `prestige`, `pets` (extends `prestige`) and `happybot` (extends `pets`),
-  with an owner rationale per preset. `FIELDS` declares every stored field
+  `prestige`, `pets` (extends `prestige`), `happybot` (extends `pets`) and
+  `platinize` (extends `deep`, never prestiges), with an owner rationale per
+  preset. `platinize` tracks stars permanently on the lowest Stone floor
+  (1-8), follows the Stone veins after the Veinmorpher, and has no contract
+  jump and no Exp row. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
   form is generated from it. `challenge` is not built (open).
 - **Floor modes**: `config/strategies.FLOOR_MODE_CHOICES` is the one list
   (`setting`, `progression`, `stars`, `contracts`, `leveling`, `veinmorph`,
-  `pets`, `happybot`, `delve_stars`); `features/policy/strategy` derives its
+  `pets`, `happybot`, `delve_stars`, `platinize`); `features/policy/strategy` derives its
   own from it without the `setting` sentinel, and
   `tests/test_strategy_store.FloorModeChoicesTest` compares both with
   `features/floors.FLOOR_PRIORITY_MODES` and the registry's retired
@@ -1183,7 +1186,11 @@ journal as the legacy reverse-shadow value.
 - **The floor actuator (phase 4b)**: `features/actuators/floor.py` turns one
   claim into one action. `plan()` is pure: `auto` (floor Auto on), `hold`
   (Auto off), `move` (Auto off and `targets.move_to()`), `delve` (Auto off and
-  `contracts_delve` queued once per hold). `reconcile()` runs inside the
+  `contracts_delve` queued once per hold). An active contract hold is not
+  cut: the `delve` claim stays at the top of the order (below `prestige`)
+  until its 45 s expiry, and no next hold starts while a `star_park`,
+  `target_farm` or `vein_spend` claim waits (owner C1, 2026-12-12).
+  `reconcile()` runs inside the
   `floor_manager` workflow under the action lock, publishes
   `state.floor_claim` / `floor_claim_activity` / `floor_claim_hold`, and
   syncs the legacy views the rest of the bot still reads

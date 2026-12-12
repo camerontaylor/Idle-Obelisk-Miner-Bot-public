@@ -530,3 +530,31 @@ class ContractBombTest(unittest.TestCase):
         self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, **kw), "early")
         self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, exp_first=True, **kw), "exp")
         self.assertEqual(bp.wanted(61, 0, "exp", early, deep_resource=True, exp_first=True, **kw), "early")
+
+
+class PresetExpMinimumTest(unittest.TestCase):
+    """CodeRabbit F1 (PR #10): the arbiter's buff row gets the preset's own
+    Exp floor, so platinize cannot pick Exp on a Stone floor or a guess."""
+
+    def strategy(self, min_floor):
+        return Belief({"prestige": {"rule": "never", "first": False}, "activities": [],
+                       "bombs": {"exp": {"min_floor": min_floor, "first": False}}, "chain": {}},
+                      "test", NOW)
+
+    def test_the_buff_stays_off_exp_below_the_preset_floor(self):
+        b = make(floor=2, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(60)
+        self.assertNotEqual(run(b).autofire, "exp")
+
+    def test_an_unknown_floor_also_stays_off_exp(self):
+        b = make(floor=None, exact=False, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(60)
+        self.assertNotEqual(run(b).autofire, "exp")
+
+    def test_a_zero_minimum_keeps_the_buff_exp(self):
+        b = make(floor=30, applied="plenty", exp=500)
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        b["strategy"] = self.strategy(0)
+        self.assertEqual(run(b).autofire, "exp")

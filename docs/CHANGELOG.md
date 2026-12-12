@@ -12,6 +12,56 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Platinize preset: lowest Stone floor, no contract jumps, no Exp
+
+- Owner 2026-12-12, branch `arch/preset-platinize` off PR #8 head `2de6c9a`: a
+  new `platinize` preset for platinized statue resources. It extends `deep`
+  and never prestiges: permanent star tracking on the lowest Stone floor
+  (1-8; owner: "more time on 2 and less on 5"), Star Park and star follow,
+  Stone veins after the Veinmorpher (which goes first), no station rainbow,
+  no contract jump (`hold`/`delve` off) and no Exp row. The preset is shown on
+  the Strategy card; nothing migrates into it.
+- `config/strategies.py`: `platinize` in `FLOOR_MODE_CHOICES`,
+  `FLOOR_MODE_ACTIVITIES` (`_STAR`) and `PRESET_NAMES`; preset data with
+  `floor_mode: platinize`, the activity flags, `buy.contracts_on` /
+  `buy.exp_gain_rush` false, `bombs.order` veinmorph then resource excess then
+  resource available, an empty park and `bombs.exp.min_floor: 60` (no Exp row;
+  the minimum also blocks the 3x-buff Exp pick without the user's
+  `EXP_MIN_FLOOR`). `features/floors.py` maps the mode to `always` and adds
+  `StarPrefer`, so platinize (and the sibling setting `stone_lowest`) picks
+  `inside[0]` instead of the deepest floor. `config/registry.py` gains the
+  `stone_lowest` choice and the retired `FLOOR_PRIORITY` choice/hint.
+- Exp path: the preset has no Exp row, so only the 3x Experience buff can pick
+  Exp. The preset's own `bombs.exp.min_floor` (60) blocks the buff below the
+  floor and on an unknown floor, independent of the user's `EXP_MIN_FLOOR`;
+  `floors.exp_floor_min()` uses the higher of the two in the live post-filter,
+  the policy buff row receives the same minimum, and the arbiter's final Exp
+  floor block replaces an Exp pick from any row (including an unknown floor).
+  Stone floors 1-8 are blocked. Other presets keep the buff-driven Exp (their
+  minimum is 0).
+- Tests: `test_policy_activities.PlatinizePresetTest` (activity data, bomb
+  order without Exp, floor minimum, record, no migration), `StonePickerTest`
+  (lowest Stone in the mode and the setting, plain `stone` unchanged),
+  `test_strategy_store.PresetShapeTest.test_the_platinize_preset_is_on_the_card_and_never_prestiges`.
+- Full suite after the review fix: `Ran 1619 tests in 164.464s`, `OK`.
+- Not verified: no live game run; the preset is not switched on.
+
+### Contract hold precedence (owner C1)
+
+- Owner 2026-12-12: a 45 s contract hold is short, so a `target_farm` (or
+  `star_park` / `vein_spend`) claim does not cut it. The active `delve` claim
+  stays just below `prestige` until its expiry; only then does normal order
+  return. While a higher claim waits, `delve` starts no NEXT hold, so the
+  waiting claim takes the floor when the current one expires.
+- Phase 4b's `delve_active` uses the same three waiters as live
+  `floors.floor_waiter()` (armed target incl. climbing, star buff, Veinmorpher
+  excess) and leaves `floor_hold_until` untouched, so a running hold finishes.
+- Tests: `test_policy_activities.ContractHoldPrecedenceTest` (active hold
+  before an armed target, target after expiry and no new delve, next hold when
+  no waiter, star park and vein excess wait) and
+  `test_veinmorph.ContractHoldPrecedenceTest` (workflow gate); the parity test
+  compares the three waiters with `floors.floor_waiter()`.
+
 ### Phase 4b review follow-up 2 (Muse)
 
 - **Muse B1-cycle, unowned delve gate token.** The one-shot

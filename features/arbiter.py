@@ -164,12 +164,14 @@ def _strategy_modes(beliefs):
         chain = record.get("chain") or {}
         return {"prestige": rule, "prestige_on": rule in ("level", "xp"),
                 "rainbow": "rainbow" in activities, "delve": "delve" in activities,
-                "exp_first": bool(exp.get("first")), "chain_always": bool(chain.get("always_running"))}
+                "exp_first": bool(exp.get("first")), "exp_min_floor": int(exp.get("min_floor") or 0),
+                "chain_always": bool(chain.get("always_running"))}
     auto = bool(_v(beliefs, "wf.auto_prestige", False))
     return {"prestige": "level" if auto else "never", "prestige_on": auto,
             "rainbow": bool(_v(beliefs, "wf.grainbow_fire", False)),
             "delve": bool(_v(beliefs, "wf.contracts_delve", False)),
             "exp_first": auto,
+            "exp_min_floor": 0,
             "chain_always": bool((_v(beliefs, "cfg") or {}).get("chain_kept_running"))}
 
 
@@ -381,7 +383,7 @@ def decide(beliefs, intents, now, claim_memory=None):
         pick, reason = bp.exp_buff_fire(want, active=True, exp_count=exp_count, applied=applied, ex=ex,
                                         ex_range=ex_range, farming=farming, hunting=hunt, floor=f,
                                         destruct_floor=df, prestige=st["prestige_on"],
-                                        vein_count=vein_count)
+                                        vein_count=vein_count, min_floor=st.get("exp_min_floor", 0))
         if reason:
             want = pick
             why.append(reason)
@@ -390,6 +392,16 @@ def decide(beliefs, intents, now, claim_memory=None):
                        + (" (target farms its floor)" if farming else " (Grainbow hunting)" if hunt is not False
                           else " (Exp Bomb already)" if want == "exp"
                           else " (Veinmorpher in excess)" if want == "veinmorph" else ""))
+    # A preset floor minimum (platinize) is the owner's rule, not the user's
+    # EXP_MIN_FLOOR: it replaces an Exp pick below the floor, and on an unknown
+    # floor too (the preset never wants Exp there).
+    preset_min = max(int(st.get("exp_min_floor", 0) or 0), int(cfg.get("exp_min_floor", 0) or 0))
+    if preset_min:
+        want, reason = bp.exp_floor_block(want, floor, preset_min, vein=bool(vein),
+                                          early_ok=bool(cfg.get("resource_bombs", True)),
+                                          unknown_blocks=True)
+        if reason:
+            why.append(reason)
     d.autofire = want
     # Phase 3a: the bomb table runs in shadow on the same beliefs. An error
     # is journaled, never raised, and never changes `autofire`.

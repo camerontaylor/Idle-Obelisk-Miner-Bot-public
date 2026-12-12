@@ -605,7 +605,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
     cut, but no NEXT contract jump while a target, a star park or a
     Veinmorpher spend waits for the floor."""
 
-    def active(self, **kw):
+    def active(self, until=0.0, **kw):
         from features import targets, workflows
         with mock.patch.object(floors, "active_priority", return_value="contracts"), \
                 mock.patch.object(floors, "delve_on", return_value=True), \
@@ -615,7 +615,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                 mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
                 mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)), \
                 mock.patch.object(floors.state, "floor_claim_activity", "delve", create=True), \
-                mock.patch.object(floors.state, "floor_hold_until", 0.0, create=True), \
+                mock.patch.object(floors.state, "floor_hold_until", until, create=True), \
                 mock.patch.object(floors.state, "delve_claim_run", None, create=True):
             return workflows._cond_delve_active({}, "delve_active", {})[0]
 
@@ -631,7 +631,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         from features import targets
         until = time.time() + 30
         with mock.patch.object(floors.state, "floor_hold_until", until, create=True):
-            self.assertFalse(self.active(armed=True))
+            self.assertFalse(self.active(until=until, armed=True))
             self.assertEqual(floors.state.floor_hold_until, until)
         with mock.patch.object(targets, "_armed", True), \
                 mock.patch.object(floors.state, "target_hold", "X", create=True):
@@ -651,8 +651,17 @@ class ExpMinFloorTest(unittest.TestCase):
         block = bp.exp_floor_block
         self.assertEqual(block("exp", 60, 60, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("exp", None, 60, vein=True, early_ok=True), ("exp", ""))
+        self.assertEqual(block("exp", None, 60, vein=False, early_ok=True, unknown_blocks=True)[0], "early")
         self.assertEqual(block("exp", 2, 0, vein=True, early_ok=True), ("exp", ""))
         self.assertEqual(block("veinmorph", 2, 60, vein=True, early_ok=True), ("veinmorph", ""))
+
+    def test_a_preset_minimum_applies_without_the_user_setting(self):
+        from features import floors
+        record = mock.Mock()
+        record.bombs.exp.min_floor = 60
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True), \
+                mock.patch.object(floors.policy, "current", return_value=record):
+            self.assertEqual(floors.exp_floor_min(), 60)
 
     def test_star_floor_exp_respects_the_floor(self):
         from features import floors
@@ -671,10 +680,13 @@ class ExpBuffTest(unittest.TestCase):
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
 
     def fire(self, want="veinmorph", exp=500, applied=None, farming=None, hunting=False, floor=40,
-             prestige=True, active=True, vein=None):
+             prestige=True, active=True, vein=None, min_floor=0):
         return bp.exp_buff_fire(want, active=active, exp_count=exp, applied=applied, ex=2000, ex_range=100,
                                 farming=farming, hunting=hunting, floor=floor, destruct_floor=60,
-                                prestige=prestige, vein_count=vein)
+                                prestige=prestige, vein_count=vein, min_floor=min_floor)
+
+    def test_a_preset_minimum_blocks_the_buff_on_an_unknown_floor(self):
+        self.assertEqual(self.fire(floor=None, min_floor=60)[0], "veinmorph")
 
     def test_overrides_any_choice_while_exp_has_charges(self):
         for want in ("veinmorph", "early", "plenty", "transmuter", "off", "destruct", "mega", None):
