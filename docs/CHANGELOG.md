@@ -123,6 +123,47 @@ actuation is the table's. Deleting it is an open item of the plan.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
 ||||||| f302dcb
+### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
+
+- B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places
+  (`step` and `_setup`), so with no live decision it held the Transmuter on
+  its own, and `read()` never checked the slot: it could hold Fire while
+  auto-fire ran Exp, the Veinmorpher or nothing. The fallbacks are gone (no
+  hand, no fresh decision -> idle), and `step` now refuses any Fire input
+  unless the fresh frame shows the decision's own slot bomb on auto-fire
+  (`read()` gained `auto` and `slot`). Tests:
+  `test_no_decision_means_idle_not_a_default_hold`,
+  `test_the_slot_must_show_the_decisions_bomb_on_auto`.
+- B2 (transmute_hold): `pulse` / `alternate` reused a verified frame for up to
+  3 s (`REUSE_S`), but the bomb rotation (Fire All every 10 min) resets the
+  fire mode and the selection with no tapper input, so a reused frame could
+  tap Fire in Fire All (the whole stock) or on the wrong bomb. The reuse is
+  gone: every Fire tap follows its own capture showing the Transmuter
+  selected and the mode on slow. Tests:
+  `test_pulse_and_alternate_read_a_fresh_frame_every_cycle`,
+  `test_a_panel_reset_before_the_next_fire_is_caught`; the `reused` field and
+  the summary text are gone.
+- M3 (floors): the check cleared `last_decision` but not `last_decision_ts`,
+  so the worker's 90 s freshness gate stayed open on a dead decision. Both
+  are cleared now (`test_a_check_without_a_decision_leaves_no_stale_timestamp`).
+- M4 (floors): the `"early"` pick chose Plenty on the tie when neither
+  resource count was readable, switching the slot on nothing. Unknown counts
+  now keep the slot (`resource bomb counts unknown (slot kept)`,
+  `test_an_early_pick_with_unreadable_counts_keeps_the_slot`).
+- m5 (autofire): row 1 returned `forced` / `before_prestige[0]` unvalidated;
+  an unknown name reached the actuation and raised once per check. The row
+  validates against the actuable set (every `floors.AF_BOMBS` name plus
+  `early` / `off`), takes the first actuable `before_prestige` entry, else
+  off (`test_row_1_an_unknown_bomb_reads_as_off`).
+- m6 (floors): the "auto-fire: off" line read `last_decision`, which the check
+  clears at its start. It reads the journal trace through `floors.off_reason`
+  (`test_the_off_line_reads_the_journals_reason`).
+- Verified: affected modules one run each (transmute_hold 47, arbiter_cutover
+  14, policy_autofire 55, arbiter 15, policy_journal 4, policy_facts 22,
+  legacy_autofire 11, strategy_replay 14, drone_pause 36), full suite 1531
+  OK, `node --test tests/*.cjs` 74 pass. Nothing in the real game: the slot
+  check and the fresh-frame rule are unverified on the device.
+
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
 - Owner ~11:25: "The drone pausing on lower floors probably can't happen when

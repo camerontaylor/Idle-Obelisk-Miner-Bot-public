@@ -9,8 +9,9 @@
   to the actuated bomb every check, and deleting it waits for one prestige
   run's journal (coordinator 2026-12-12). `ARBITER_AUTOFIRE` is gone as a
   switch (the table actuates).
-- 3b group C1 is open (the contract-hold bomb choice): the legacy pick
-  actuates there until the owner decides (`floors.c1_contract_hold`, TODO).
+- 3b group C1 is decided (owner 2026-12-12): the contract floor switches to
+  the most valuable resource bomb in excess, the table's own rule
+  (`autofire._contract_row`).
 - `ReadyTest` stays: `tools/arbiter_journal.py --ready` still has to read the
   journals written during the shadow phases.
 """
@@ -159,6 +160,35 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual([r for r in registry.SETTINGS if r.key == "ARBITER_AUTOFIRE"], [])
         self.assertNotIn("arbiter", validation.SETTINGS)
         self.assertNotIn("arbiter", registry.schema())
+
+    def test_a_check_without_a_decision_leaves_no_stale_timestamp(self):
+        """Review follow-up 1 (M3): the timestamp gates the transmute hold's
+        hand, so a stale one would keep the worker firing on a dead decision."""
+        floors.last_decision = ("stale", {})
+        floors.last_decision_ts = 1234.0
+        self.assertEqual(floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None,
+                                                lambda *a: None), "no screenshot")
+        self.assertIsNone(floors.last_decision)
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def test_an_early_pick_with_unreadable_counts_keeps_the_slot(self):
+        """Review follow-up 1 (M4): "early" stands for the larger resource
+        stock; with both counts unreadable the tie would have put Plenty on."""
+        with mock.patch.object(floors, "_decide_bomb", return_value="early"), \
+                mock.patch.object(floors, "slot_bomb", return_value=None):   # the slot is unsure
+            taps, result, _logs, _rec = self.check(frame("autofire_on_plenty"), exact=40,
+                                                   applied="off", counts=None)
+        self.assertEqual(result, "resource bomb counts unknown (slot kept)")
+        self.assertEqual(taps, [])
+
+    def test_the_off_line_reads_the_journals_reason(self):
+        """Review follow-up 1 (m6): the off log read `last_decision`, which the
+        check clears at its start; the table's reason lives in `last_trace`."""
+        floors.last_trace.update(decision_because="nothing applies: off")
+        self.assertEqual(floors.off_reason(40, False, False, True, ""), "nothing applies: off")
+        floors.last_trace.clear()
+        floors.last_decision = (mock.Mock(bomb_because="stale"), {})
+        self.assertEqual(floors.off_reason(40, True, None, True, ""), "parked on floor 40")
 
     def test_the_legacy_chain_is_a_reverse_shadow(self):
         """It decides next to the table and is journaled; nothing actuates it

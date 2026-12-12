@@ -1221,6 +1221,16 @@ def decide_line(decision, bomb):
     return f"{name} | {activity} floor {floor} | {bomb}" + (f" ({why})" if why else "")
 
 
+def off_reason(floor, parked, hunting, resource_bombs, saving):
+    """Why auto-fire goes off, for the log: the decision's own reason first
+    (the table's row), then the older wording. Reads `last_trace`, not
+    `last_decision`, which this check has already cleared (review follow-up 1,
+    m6)."""
+    return ((last_trace.get("decision_because") or "")
+            or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
+                else "resource bombs disabled" if not resource_bombs else saving))
+
+
 def _log_decide(decision, bomb, log):
     """One `[DECIDE]` line per changed decision (design section 8)."""
     global _last_decide_line
@@ -1349,9 +1359,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     charge count whenever the bomb panel is open.
     `force`: the workflow's forced bomb (the prestige's Transmuter, settings
     PRESTIGE_TRANSMUTER), row 1's input."""
-    global _applied, _last_exp_count, _panel_read_ts, last_decision, _last_vein
+    global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
     last_trace.clear()
+    # Review follow-up 1 (M3): the timestamp goes with the decision, or a stale
+    # one keeps the worker's freshness gate open while this check has none.
     last_decision = None
+    last_decision_ts = 0.0
     img = screen()
     if img is None:
         return "no screenshot"
@@ -1489,7 +1502,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     want = _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, force, log)
     if want is None:
         return "no bomb decision (slot kept)"
-    _log_decide(last_decision[0], want, log)
+    _log_decide(last_decision[0] if last_decision else None, want, log)
     empty = _applied in EARLY_BOMBS and _last_early.get(_applied) == 0  # swap to the other stock
     if want == _applied and not empty or (want == "early" and _applied in EARLY_BOMBS and not farming
                                           and not empty):
@@ -1513,15 +1526,19 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 img = screen()
                 if img is None or _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), AF_STOP, AF_ROI, 0.85)["found"]:
                     return "switch off not confirmed"
-                why = ((last_decision[0].bomb_because if last_decision and last_decision[0] else "")
-                       or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
-                           else "resource bombs disabled" if not resource_bombs else saving))
+                why = off_reason(floor, parked, hunting, resource_bombs, saving)
                 log(f"[FLOORS] auto-fire: off ({why}, floor {floor}, Exp charges {_last_exp_count})")
             _applied = "off"
             return "switched off" if stop["found"] else "already off"
         if want == "early":
             counts = {name: _bomb_count(img, name) for name in EARLY_BOMBS}
-            want = max(EARLY_BOMBS, key=lambda n: counts[n] if counts[n] is not None else -1)
+            known = {name: n for name, n in counts.items() if n is not None}
+            if not known:
+                # Review follow-up 1 (M4): "early" stands for the larger stock
+                # and both were unreadable, so a tie would have put Plenty on
+                # with nothing known. Keep the slot instead.
+                return "resource bomb counts unknown (slot kept)"
+            want = max(known, key=lambda n: known[n])
         else:
             counts = None
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)

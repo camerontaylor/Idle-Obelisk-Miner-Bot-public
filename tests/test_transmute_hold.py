@@ -14,16 +14,20 @@ from features import transmute_hold as th
 
 DATA = Path(__file__).parent / "data" / "transmute_hold"
 READY = {"on_mine": True, "rainbow": False, "panel": True,
-         "selected": True, "slow": True, "counts": {"transmuter": 900, "plenty": 800}}
+         "selected": True, "slow": True, "counts": {"transmuter": 900, "plenty": 800},
+         # the decision put Plenty on auto-fire and named the held Transmuter
+         "auto": True, "slot": "plenty"}
 HAND = {"bomb": "transmuter", "style": "hold"}
+SLOT = "plenty"        # floors.last_decision[0].bomb: the bomb the decision put in the slot
 
 
 class _Env:
     """Settings and state for a known floor with TRANSMUTE_HOLD set."""
 
-    def __init__(self, view=None, hand=HAND, patch_hand=True, **over):
+    def __init__(self, view=None, hand=HAND, slot=SLOT, patch_hand=True, **over):
         self.view = dict(READY, **(view or {}))
         self.hand = hand
+        self.slot = slot
         self.patch_hand = patch_hand
         self.over = {"TRANSMUTE_HOLD": "long", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
                      "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
@@ -39,6 +43,7 @@ class _Env:
                          mock.patch.object(state, "ingame_action_lock", self.lock),
                          *( [mock.patch.object(th, "_hand", return_value=self.hand)]
                             if self.patch_hand else [] ),
+                         mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
                          mock.patch.object(th, "read", side_effect=lambda img: dict(self.view))]
@@ -84,6 +89,33 @@ class GateTest(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertEqual(wait, th.IDLE_S)
         self.assertEqual(th.status(), "off")
+
+    def test_no_decision_means_idle_not_a_default_hold(self):
+        """Review follow-up 1 (B1): the worker used to fall back to
+        `HAND_HOLD`, so with no live decision it held the Transmuter on its
+        own. Now no decision means no input at all."""
+        orig = th._hand
+        try:
+            th._hand = lambda now=None: None          # a real expired/missing decision
+            with mock.patch.object(th, "_slot_bomb", return_value=None), _Env(patch_hand=False):
+                _wait, sent, logs, _ = _run()
+        finally:
+            th._hand = orig
+        self.assertEqual(sent, [])
+        self.assertIn("no background input in the decision", logs[-1])
+
+    def test_the_slot_must_show_the_decisions_bomb_on_auto(self):
+        """Review follow-up 1 (B1): read() never checked the slot, so the
+        worker could hold Fire while auto-fire ran Exp, the Veinmorpher or
+        nothing."""
+        with _Env(view={"slot": "exp"}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("auto-fire shows exp, the decision put plenty in the slot", logs[-1])
+        with _Env(view={"auto": False, "slot": None}):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("auto-fire is off, the decision put plenty in the slot", logs[-1])
 
     def test_needs_a_hand_from_the_decision(self):
         # phase 3c: the bomb is decided in features/policy/autofire.py; the
@@ -489,60 +521,37 @@ class CycleTest(unittest.TestCase):
         self.assertAlmostEqual(wait, 1.25 - 0.2, places=6)
         self.assertEqual(len(screens), 1)
 
-    def test_alternate_reuses_the_verified_frame(self):
+    def test_pulse_and_alternate_read_a_fresh_frame_every_cycle(self):
+        """Review follow-up 1 (B2): no frame is reused. The bomb rotation
+        (Fire All every 10 min) resets the fire mode and the selection with
+        no tapper input, so a 3 s-old verification could tap Fire in Fire All
+        (the whole stock) or on the wrong bomb."""
         with _Env(TRANSMUTE_HOLD="alternate"):
             io, clock, screens = self._io()
             host = th._Host()
             for _ in range(3):
                 th.step(host, io=io.io, log=lambda m: None)
                 clock["t"] += 0.5
-        self.assertEqual(len(screens), 1)           # one capture, three cycles
+        self.assertEqual(len(screens), 3)           # one capture per Fire tap
         self.assertEqual(host.taps, 3)
-        self.assertEqual(host.reused, 2)
-        fire_ts = {e for e in io.sent if e[:3] == ("ptap", *th.FIRE)}
-        self.assertTrue(fire_ts)
 
-    def test_active_input_after_the_frame_forces_a_new_check(self):
-        with _Env(TRANSMUTE_HOLD="alternate"):
+    def test_a_panel_reset_before_the_next_fire_is_caught(self):
+        """The frame before every Fire tap must show the Transmuter selected
+        and the mode on slow (review follow-up 1, B2)."""
+        with _Env(TRANSMUTE_HOLD="alternate") as env:
             io, clock, screens = self._io()
             host = th._Host()
             th.step(host, io=io.io, log=lambda m: None)
-            io.io["last_active"] = lambda: clock["t"]  # a workflow tapped after the frame
+            env.view.update(READY, slow=False)        # the rotation set Fire All
+            io.sent.clear()
+            host.setup_ts = 0.0
             clock["t"] += 0.5
             th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-        self.assertEqual(host.reused, 0)
+        self.assertFalse([e for e in io.sent if e[0] in ("ptap", "hold")
+                          and tuple(e[1:3]) == th.FIRE])
+        self.assertGreater(len(screens), 1)         # the next Fire waited for its own frame
 
-    def test_menu_seen_by_the_star_stream_ends_the_reuse(self):
-        # Automator review 2026-12-12: a menu opened by hand is no tapper input.
-        with _Env(TRANSMUTE_HOLD="alternate"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            io.io["off_mine_since"] = lambda ts: True
-            clock["t"] += 0.5
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-        self.assertEqual(host.reused, 0)
-
-    def test_star_stream_off_mine_marker(self):
-        from features import star_stream
-        with mock.patch.object(star_stream, "_off_mine_ts", 0.0):
-            self.assertFalse(star_stream.off_mine_since(100.0))
-            star_stream._note_off_mine(101.0)
-            self.assertTrue(star_stream.off_mine_since(100.0))
-            self.assertFalse(star_stream.off_mine_since(101.0))
-
-    def test_reuse_expires(self):
-        with _Env(TRANSMUTE_HOLD="pulse"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            clock["t"] += th.REUSE_S + 0.1
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-
-    def test_reuse_never_skips_the_lock_check(self):
+    def test_a_lock_taken_between_cycles_sends_nothing(self):
         with _Env(TRANSMUTE_HOLD="alternate") as env:
             io, clock, screens = self._io()
             host = th._Host()
@@ -553,7 +562,14 @@ class CycleTest(unittest.TestCase):
             th.step(host, io=io.io, log=lambda m: None)
             env.lock.release()
         self.assertEqual(io.sent, [])
-        self.assertEqual(host.ready_ts, 0.0)        # a blocked step drops the verified frame
+
+    def test_star_stream_off_mine_marker(self):
+        from features import star_stream
+        with mock.patch.object(star_stream, "_off_mine_ts", 0.0):
+            self.assertFalse(star_stream.off_mine_since(100.0))
+            star_stream._note_off_mine(101.0)
+            self.assertTrue(star_stream.off_mine_since(100.0))
+            self.assertFalse(star_stream.off_mine_since(101.0))
 
     def test_long_never_reuses(self):
         with _Env(TRANSMUTE_HOLD="long"):
@@ -573,7 +589,7 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 1.05
             host.summary_ts = clock["t"] - th.SUMMARY_EVERY_S - 1
             th._summary(host, clock["t"], logs.append)
-        self.assertIn("cycle 1.05s avg over 2 (2 on a reused frame)", logs[-1])
+        self.assertIn("cycle 1.25s avg over 2", logs[-1])
 
 
 if __name__ == "__main__":

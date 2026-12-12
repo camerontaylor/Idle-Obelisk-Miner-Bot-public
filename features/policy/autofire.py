@@ -45,6 +45,9 @@ from features.policy import facts, guards
 
 EARLY = facts.EARLY
 OFF = "off"
+# every bomb the actuation knows (floors.AF_BOMBS) plus the two categories;
+# anything else cannot be put on the slot and reads as off (row 1, m5)
+VALID = ("early", "off") + facts.BOMBS + ("founders",)
 
 
 def _describe(item):
@@ -372,11 +375,20 @@ def _buff_row(f, pick, reason):
 
 
 def _prestige_row(f):
+    """Row 1. The forced bomb and the preset's `before_prestige` are workflow
+    data, so both are validated here (review follow-up 1, m5): an unknown name
+    would otherwise reach the actuation and raise there, one logged error per
+    check. An unknown name reads as off, which keeps the slot."""
     if f.forced:
+        if f.forced not in VALID:
+            return OFF, f"prestige in progress: the workflow forces the unknown bomb {f.forced!r}"
         return f.forced, f"prestige in progress: the workflow forces {f.forced}"
     before = (f.strategy.get("buy") or {}).get("before_prestige") or []
+    for bomb in before:
+        if bomb in VALID:
+            return bomb, f"prestige in progress: before_prestige {bomb}"
     if before:
-        return before[0], f"prestige in progress: before_prestige {before[0]}"
+        return OFF, f"prestige in progress: before_prestige {before[0]!r} cannot be actuated"
     return OFF, "prestige in progress: no before_prestige bomb"
 
 

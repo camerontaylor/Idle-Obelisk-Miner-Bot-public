@@ -160,12 +160,13 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   workflows holding the action lock (~35-40 % of the wall time in that
   window: event_collect, floor_manager, craft_and_buy, buff_totem); that is
   intended. Fixed: the cycle runs from the start of the step,
-  `TRANSMUTE_HOLD_CYCLE_MS` 1250 / `TRANSMUTE_HOLD_MINE_MS` 700 by default,
-  and `pulse` / `alternate` reuse the last verified frame for up to
-  `REUSE_S` (3 s) while no active input went out since (Fire taps stay
-  passive, so they are dropped if one did; lock, pause and rainbow checks
-  still run every cycle). The 5-minute summary reports the measured
-  Fire-to-Fire interval (`cycle X.XXs avg over N (M on a reused frame)`).
+  `TRANSMUTE_HOLD_CYCLE_MS` 1250 / `TRANSMUTE_HOLD_MINE_MS` 700 by default.
+  The 5-minute summary reports the measured Fire-to-Fire interval
+  (`cycle X.XXs avg over N`). No frame is reused (review follow-up 1, B2):
+  the bomb rotation (Fire All every 10 min) resets the mode and the selection
+  with no tapper input, so a 3 s-old verification could tap Fire in Fire All
+  (the whole stock) or on the wrong bomb; every Fire tap now follows its own
+  capture showing the Transmuter selected and slow.
 - Logs `[TRANSMUTE_HOLD] ...`: start, each change of what it waits for, setup
   results, and a 5-minute summary (holds and seconds held, Fire taps, mine
   holds, skipped, gave way, setups, Transmuter / Plenty counts first -> last).
@@ -1644,7 +1645,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   (`autofire.hand()`, journaled as `canonical decision.hand`; also in
   `floors.last_trace["hand"]`). `features/transmute_hold.py` fires what the
   decision names and stops with "no background input in the decision" when
-  there is none, so the bomb is decided in exactly one place; the worker
+  there is none (review follow-up 1, B1: no fallback to a held Transmuter, and
+  the frame must show the decision's slot bomb on auto-fire before any Fire
+  input), so the bomb is decided in exactly one place; the worker
   keeps its own frame checks (panel, selection, slow mode, charges) and its
   timing settings. `read()` no longer carries `slots["plenty_auto"]` (the
   slot belongs to `floors.manage_autofire`); its tests read the slot through

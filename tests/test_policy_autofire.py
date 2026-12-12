@@ -89,6 +89,26 @@ class RowTest(unittest.TestCase):
         self.assertEqual(run(b, prestige(), forced="mega")[0], "mega")
         self.assertIn("prestige in progress", run(b, prestige(), forced="mega")[1])
 
+    def test_row_1_an_unknown_bomb_reads_as_off(self):
+        """Review follow-up 1 (m5): row 1's inputs are workflow data; an
+        unknown name would reach the actuation and raise there once per check."""
+        b = make(floor=30)
+        self.assertEqual(run(b, prestige(), forced="bogus")[0], "off")
+        self.assertIn("unknown bomb", run(b, prestige(), forced="bogus")[1])
+        record = ps.Strategy(prestige=ps.Prestige(rule="xp"),
+                             bombs=ps.Bombs(order=strategies.PRESTIGE_BOMB_ORDER,
+                                            park=strategies.PRESTIGE_BOMB_PARK, exp=EXP_DEEP),
+                             buy=ps.Buy(before_prestige=("bogus", "mega")))
+        row = autofire._prestige_row(facts.build(b, record, now=NOW))
+        self.assertEqual(row[0], "mega")                  # the first name it can actuate
+        record = ps.Strategy(prestige=ps.Prestige(rule="xp"),
+                             bombs=ps.Bombs(order=strategies.PRESTIGE_BOMB_ORDER,
+                                            park=strategies.PRESTIGE_BOMB_PARK, exp=EXP_DEEP),
+                             buy=ps.Buy(before_prestige=("bogus",)))
+        row = autofire._prestige_row(facts.build(b, record, now=NOW))
+        self.assertEqual(row[0], "off")
+        self.assertIn("cannot be actuated", row[1])
+
     def test_row_1_without_a_forced_bomb_the_rows_continue(self):
         b = make(floor=30)
         self.assertEqual(run(b, prestige())[0], "off")
