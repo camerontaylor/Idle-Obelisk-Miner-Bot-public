@@ -727,11 +727,12 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
 | 1 | `[STRATEGY]` line in the log; nothing else |
 | 2 | Strategy selector and generated Run settings card; the six policy switches become strategy controls; a confirmation when switching to a strategy that prestiges |
 | 3c | Auto-fire follows one table: decisions a and b go live; `[DECIDE]` lines; `ARBITER_AUTOFIRE` gone |
-| 4b | `vein_spend` moves the miner to spend a Veinmorpher in excess (i); `contracts_buy` stops jumping floors (d) |
-| 4c | Chain runs by default (f); drones paused below floor 55 unless Grainbow or the Transmuter is on auto, and running before leaving the mine; suit swapping stays off |
-| 4d | Suit protocol: Chain Bomber while Plenty is in use (auto or hand fire), otherwise Veinseeker, Elixir kept (section 11) |
+| 4b | `vein_spend` moves the miner to spend a Veinmorpher in excess (i); `contracts_buy` stops jumping floors (d); after a resume floor actions wait for the panel read, and five failed reads log one warning (#15) |
+| 4c | Chain runs by default (f), including crit floors 43-44 and 49-52; drones paused below floor 55 unless Grainbow or the Transmuter is on auto, and running before leaving the mine; suit swapping stays off, and `drones.switching` now stops every suit change while the owner has suits suspended (no fuel) |
+| 4d | Suit protocol built but shadow only (`SUIT_PROTOCOL_ACTUATE` off): Chain Bomber while Plenty is in use, otherwise Veinseeker, Elixir kept (section 11) |
 | Preset `platinize` | A new strategy for platinization resource collection, off until the owner selects it (section 11) |
-| Inverted hold | `TRANSMUTE_HOLD_BANDS` and the `inverted` mode, off by default (section 11) |
+| Inverted hold | `TRANSMUTE_HOLD_BANDS` and the `inverted` mode, off by default; phase timing from the auto-fire timer bar (section 11) |
+| Live follow-ups | `STAR_SIGN` chases one zodiac sign (Scorpio first); Floor Auto waits for the first floor claim after a start (max 180 s); the post-resume floor warning (#15) |
 | 5 | None intended; prestige reasons read from the strategy |
 | 6 | Settings regrouped on the dashboard |
 
@@ -743,7 +744,7 @@ first.
 
 ---
 
-## 11. Additions since the plan was accepted (2026-12-12)
+## 11. Additions since the plan was accepted (2026-12-12, live records to 2026-12-13)
 
 Owner requests and decisions after 2026-12-11, in the order they arrived.
 Each names where it is built. The live-rule note at the end of section 8
@@ -769,6 +770,8 @@ lists the live commits phases 4 and 5 must keep.
 | Item bag: Use only at a confirmed 1x (plain "Use", no 10x/100x), at most 2 switch taps | Live `75bc54a`, `1a492fc` | live only |
 | Upgrade buying skipped while a target collects; pickaxe Buy only while lit | Buy table | phase 5 |
 | `STAR_PREFER_ZONE` choices `valley+stone` and `stone`; `auto` falls back to the deepest star floor; `STAR_MAX_FLOOR` 66 after the Jungle unlock | Activities read the live picker | 4a |
+| Suits suspended while the owner has no fuel (2026-12-13) | `drones.switching` off stops every interim and protocol suit change; flip `SUIT_PROTOCOL_ACTUATE` only after suits resume | 4d; live `a8fd24e` |
+| `STAR_SIGN` chases one zodiac sign (owner: Scorpio) | The floor panel's sign glyphs are read; no floor-mode change | live `d928bbd`, `b0bf0f5` |
 
 ### 11.2 Phase 4d: the drone suit protocol
 
@@ -840,9 +843,61 @@ restart freeze agreed with the automator.
   expected screen; an unexpected menu aborts the step.
 - Restarts check for another session's active pause first.
 
+### 11.6 Live follow-ups (2026-12-13)
+
+After the phases merged, the automator landed these directly on
+`saturn-autoplay`:
+
+- `1364c36`, `0a29c50`: suit-grid reads.
+- `0d58b78`, `dbcab11`: Exp-floor fallback.
+- `4604169`: settings salvage.
+- `6899b13`: minimum press.
+- `1a8b564`: a resume marks the floor stale and has `floor_confirm` read the
+  panel at once.
+- `a8fd24e`: `drones.switching` stops every suit change; the owner has no
+  fuel and suits are suspended.
+- `d928bbd`, `b0bf0f5`: `STAR_SIGN` chases one zodiac sign (Scorpio first);
+  the panel's sign glyphs are read and labelled.
+- `d56af7b`: after a start, Floor Auto waits for the first floor claim (max
+  180 s) before switching Auto on (cold-start climb).
+
+**Open:** flip `SUIT_PROTOCOL_ACTUATE` after suits resume; live trials of the
+inverted hold and phase timing (need a window; `star_follow` off now works);
+phases 5 and 6 are not dispatched; prestige-dependent items remain INCOMPLETE.
+
+### 11.7 Lessons from the cutovers
+
+A cutover needs a fresh-process (cold-start) test and a transition review:
+what the old state file, a running workflow and a restart each see. #8 merged
+without a sign read after a restart and was rolled back 17 minutes later; the
+automator's live window caught that gap and the later Floor Auto cold-start
+gap (`d56af7b`). #14 passed the cold-start check.
+
 ---
 
 ## Implementation status
+
+Current after the 2026-12-13 cutovers (local time, saturn). The earlier
+detailed status table is kept below in a collapsed block.
+
+| Phase | PR / branch | Merged | Deployed | Notes |
+|---|---|---|---|---|
+| 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11 `5150385` | 2026-12-11 ~21:33 | Prestige safety, journal fields, setting logs; cases 1-7. |
+| 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | 2026-12-11 `04215d6` | 2026-12-11 ~22:56 | Strategy adapter and `[STRATEGY]` line; parity grid, cases 8-9. |
+| 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | 2026-12-13 00:34 `d0c4e5c` | live | Strategy store and migration; Home card; policy switches as views. |
+| 3a | [`#4`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/4) `arch/p3a-bomb-table-shadow` | 2026-12-13 01:17 `20da259` | live (shadow) | Bomb table shadow; no actuation. |
+| 3b | #4/#7 review | - | - | Differences in `docs/ARCH_PHASE3B_DIFFERENCES.md`; C1 decided in 3c; prestige-gated coverage INCOMPLETE. |
+| 3c | [`#7`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/7) `arch/p3c-bomb-cutover` | 2026-12-13 02:24 `ae7291e` | live | Bomb table actuates; legacy chain reverse shadow; `[DECIDE]`, guard 7. |
+| 4a | [`#5`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/5) `arch/p4a-activities-shadow` | 2026-12-13 03:34 `eea501c` | live (shadow) | Activity claims journal only; 790/1190 replay agree; prestige paths unchanged. |
+| 4b | [`#8`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/8) `arch/p4b-floor-cutover`, then [`#14`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/14) `arch/p4b-floor-cutover-v2` | #8 05:22 `8497580`, rolled back 05:39 `dc63c2a`; #14 06:57 `e522162` | #14 2026-12-13 06:57; #8 rolled back | Floor cutover; cold-start star read fixed in #14; #10 landed here; resume hold and #15 warning. |
+| 4c | [`#6`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/6) `arch/p4c-chain-drones` | 2026-12-13 04:19 `8e8e904` | live | Chain/drone tables; Chain on crit floors 43-44/49-52 (f); suit actuation off. |
+| 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) design, [`#13`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/13) build | 2026-12-13 04:50 `de3c2d9` | live (shadow) | Protocol shadow; `SUIT_PROTOCOL_ACTUATE` off; #9 closed, doc in #13. |
+| platinize | [`#10`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/10) `arch/preset-platinize` | 2026-12-12 into 4b; landed via #8/#14 | live, off until selected | Lowest Stone floor, no Exp, never prestiges. |
+| inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials pending. |
+| floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
+
+<details>
+<summary>Earlier detailed status table (superseded)</summary>
 
 | Phase | Branch / PR | Merged | Deployed | Notes |
 |---|---|---|---|---|
@@ -865,3 +920,5 @@ restart freeze agreed with the automator.
 | 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) `arch/drone-suit-protocol` | | | Design only (section 11.2); waits for owner answers. |
 | platinize | `arch/preset-platinize` | | | In progress (section 11.3). |
 | inverted hold | `feat/tick-recorder`, then a branch from `arch/p3c-bomb-cutover` | | | Recorder pushed (`b9c484d`); live fast tests in progress (section 11.4). |
+
+</details>
