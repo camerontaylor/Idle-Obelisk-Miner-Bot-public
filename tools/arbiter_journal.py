@@ -229,9 +229,15 @@ def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXP
     last = records[-1].get("time") if records else None
     in_journal = journal_events(records)
     in_log = log_events(logs, first, last) if records else dict.fromkeys(EVENTS, 0)
+    shadowed = [r for r in checks if r.get("legacy_bomb") is not None]
+    shadow_diff = sum(1 for r in shadowed
+                      if (r.get("legacy_bomb") or None) != ((r.get("decision") or {}).get("bomb")))
     items = [(len(checks) >= min_checks, "checks",
               f"{len(checks)} exp_autofire checks (need >= {min_checks}); "
-              f"{stage3_count(records)} carry the stage-3 fields")]
+              f"{stage3_count(records)} carry the stage-3 fields"),
+             (len(shadowed) >= min_checks, "reverse shadow",
+              f"{len(shadowed)} checks carry legacy_bomb (need >= {min_checks}); "
+              f"table differs from legacy in {shadow_diff}")]
     for name in EVENTS:
         items.append((in_journal[name] + in_log[name] > 0, name,
                       f"journal {in_journal[name]}, log {in_log[name]}"))
@@ -242,6 +248,7 @@ def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXP
     for rec in checks:
         modes[rec.get("mode", "shadow")] = modes.get(rec.get("mode", "shadow"), 0) + 1
     return {"items": items, "ready": all(ok for ok, _, _ in items), "first": first, "last": last,
+            "reverse_shadow": {"checks": len(shadowed), "table_differs": shadow_diff},
             "records": len(records), "stage3": stage3_count(records),
             "explained": explained, "unexplained": unexplained, "other": other,
             "modes": modes, "logs": list(logs)}
@@ -254,6 +261,9 @@ def print_readiness(out):
         print("  modes: " + ", ".join(f"{k} {v}" for k, v in sorted(out["modes"].items())))
     print(f"  log files: {len(out['logs'])}")
     print(f"  stage-3 fields: {out['stage3']}/{out['records']} records carry them")
+    shadow = out.get("reverse_shadow") or {}
+    print(f"  reverse shadow: {shadow.get('checks', 0)} checks journal a legacy_bomb, "
+          f"{shadow.get('table_differs', 0)} where the table differed")
     for ok, label, detail in out["items"]:
         print(f"[{'x' if ok else ' '}] {label}: {detail}")
     for why, n in sorted(out["explained"].items(), key=lambda kv: -kv[1]):

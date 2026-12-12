@@ -30,8 +30,14 @@ The facts:
   sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags (phase 4 replaces this with the Activity objects).
-- `order`, `park`, `exp`: the strategy's bomb data.
+  today's flags (phase 4 replaces this with the Activity objects). The
+  Veinmorpher excess latch (`cfg["vein_excess"]` from
+  `floors.vein_excess_peek()`) is preferred over the stock level so a latched
+  excess below the count still pre-empts `delve` (owner 2026-12-12).
+- `order`, `park`, `exp`: the strategy's bomb data. `order` is what the
+  value rows read: for a run that does not prestige it is the strategy's
+  order with the DEEP_RESOURCE_BOMBS rank and the Exp entries dropped below
+  EXP_MIN_FLOOR (`value_order`, live `5bd9c50`).
 - `forced`: the prestige workflow's forced bomb (row 1's input).
 - `away`: a workflow is about to leave the mine screen (menus, shop, bag,
   contracts); the drone right-toggle row runs the drones then (owner
@@ -171,6 +177,7 @@ class Facts:
     paused: bool = False
     saving: str = ""
     parked: bool = False
+    delve_live: bool = False
     target_floor: object = None
     target_veins: bool = False
     target_ore: bool = False
@@ -236,6 +243,28 @@ def _int(value, default=0):
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _deep_exp(cfg, floor):
+    """Is the Exp Bomb in the deep order here (live `5bd9c50`)? Below
+    EXP_MIN_FLOOR it is out, so an Exp stock in excess cannot outrank an
+    available resource bomb there. An unknown floor or no limit keeps it, as
+    live's `deep_value(floor)` does."""
+    limit = _int(cfg.get("exp_min_floor"), 0)
+    if not limit or floor is None:
+        return True
+    return int(floor) >= limit
+
+
+def value_order(order, cfg, floor, prestige=False):
+    """The value rows' order: the strategy's `bombs.order` with the
+    DEEP_RESOURCE_BOMBS choice applied to a run that does not prestige (live
+    `5bd9c50`'s deep pick; a prestige order keeps Exp first, owner decision
+    b). Below EXP_MIN_FLOOR the Exp entries drop out of the deep order."""
+    if prestige:
+        return tuple(order)
+    return bp.deep_order(order, cfg.get("deep_resource_bombs"),
+                         exp=_deep_exp(cfg, floor))
 
 
 def _early_counts(beliefs):
@@ -319,7 +348,9 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     hold = parked if final and _int(parked, 0) in _hold_floor(cfg) else None
     if star and hold is None:
         out.append("star_follow" if final else "star_park")
-    vein_excess = levels.get("veinmorph") == EXCESS
+    vein_excess = cfg.get("vein_excess")
+    if vein_excess is None:
+        vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and "target_farm" not in out and "rainbow" not in out \
             and "star_park" not in out and "star_follow" not in out:
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
@@ -351,6 +382,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     bombs = _mapping(strategy.get("bombs"))
     exp = _mapping(bombs.get("exp"))
     target_floor = _v(beliefs, "target_floor")
+    order = value_order(bomb_entries(bombs.get("order")), cfg, floor,
+                        prestige=(strategy.get("prestige") or {}).get("rule", "never") != "never")
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
@@ -362,12 +395,13 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
                            and not bool(_v(beliefs, "target_veins", "")))),
         crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
-        order=tuple(bomb_entries(bombs.get("order"))),
+        order=order,
         park=tuple(bomb_entries(bombs.get("park"))),
         exp=dict(exp), forced=forced, cfg=cfg, strategy=strategy,
         paused=bool(_v(beliefs, "automation_paused", False)),
         saving=str(_v(beliefs, "saving", "") or ""),
         parked=bool(_v(beliefs, "star_floor_active", False)),
+        delve_live=bool(_v(beliefs, "delve_live", False)),
         target_floor=target_floor,
         target_veins=bool(_v(beliefs, "target_veins", "")),
         target_ore=bool(_v(beliefs, "target_ore", False)))

@@ -1,9 +1,9 @@
 /* ============================================================
-   Why? panel - arbiter experiment (features/arbiter.py, shadow mode).
-   Polls /api/arbiter while the card is open: the latest decision for the
+   Why? panel - the bomb decision (features/arbiter.py).
+   Polls /api/arbiter while the card is open: the last decision for the
    floor, the auto-fire slot, Chain and the drone pause, the reasons
-   ("because" lines), any disagreement with the legacy code, and the age
-   and source of every belief it used. Read-only.
+   ("because" lines), the observation trace it was compared with, and the
+   age and source of every belief it used. Read-only.
    ============================================================ */
 const WHY_POLL_MS = 15000;
 
@@ -31,7 +31,9 @@ function renderWhy(data) {
   const head = [
     ['floor', `${_whyVal(d.floor)}${d.floor_exact ? '' : ' (guess)'}`],
     ['owner', d.floor_owner], ['want floor', _whyVal(d.desired_floor)], ['guard', d.floor_guard],
-    ['auto-fire', _whyVal(d.autofire)], ['Chain', _whyVal(d.chain)], ['drone pause', _whyVal(d.drone_mode)],
+    ['bomb', _whyVal(d.bomb)],
+    ['hand', d.hand ? `${_whyVal(d.hand.style)} ${_whyVal(d.hand.bomb)}` : '-'],
+    ['Chain', _whyVal(d.chain)], ['drone pause', _whyVal(d.drone_mode)],
   ].map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join('');
   const when = `${esc(data.time || '')} · ${esc(data.stage || '')}`
     + (data.age_s !== undefined ? ` · ${esc(_whyAge(data.age_s))} ago` : '');

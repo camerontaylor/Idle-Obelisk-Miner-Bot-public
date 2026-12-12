@@ -393,6 +393,7 @@ def protocol_due_at():
 SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
 FAIL_DIR = os.path.join("temp", "suits_fail")
 FAIL_KEEP = 8
+_last_img = [None]    # the frame behind the last _fresh_grid read
 
 
 def _save_fail(img, problem):
@@ -429,6 +430,7 @@ def _fresh_grid(screen, sleep=None, settle_s=SETTLE_S):
         img = screen()
         grid = read_grid(img)
         problem = grid_problem(grid)
+    _last_img[0] = img
     if problem:
         _save_fail(img, problem)
     return grid, problem
@@ -445,7 +447,11 @@ def _toggle(screen, tap, sleep, log, name, want_on):
             return False
         if grid[name]["equipped"] == want_on:
             return True
-        if grid[name]["locked"]:
+        if grid[name]["locked"] and grid[name]["equipped"]:
+            # A worn suit is owned: the padlock read is wrong (live 2026-12-13
+            # 02:17, Midas worn read as locked) - keep the frame, tap anyway.
+            _save_fail(_last_img[0], f"{name} worn but read locked")
+        elif grid[name]["locked"]:
             log(f"[SUITS] {name} is locked (not owned)")
             return False
         tap(*tile_at(name, grid["_pt"]))
@@ -467,7 +473,15 @@ def _apply_pair(want, screen, tap, sleep, log):
         if problem:
             note = problem
         else:
-            unowned = [n for n in want if grid[n]["locked"]]
+            # Live 2026-12-13 (`0a29c50`): the padlock read is only trusted for
+            # a suit that is not worn. A worn suit is owned, so a locked read
+            # there is a misread - it must stay in the target list, or it would
+            # be dropped as "not wanted" by the slot search below.
+            unowned = [n for n in want if grid[n]["locked"] and not grid[n]["equipped"]]
+            worn_locked = [n for n in want if grid[n]["locked"] and grid[n]["equipped"]]
+            if worn_locked:
+                log(f"[SUITS] {', '.join(worn_locked)} worn but read locked: treated as owned")
+                _save_fail(_last_img[0], f"{worn_locked[0]} worn but read locked")
             if unowned:
                 log(f"[SUITS] notice: {', '.join(unowned)} not owned - skipped")
             targets = [n for n in want if n not in unowned]

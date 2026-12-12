@@ -173,9 +173,16 @@ def save_strategy_section(base_dir: Path, section: dict) -> dict:
 DROPPED = {}
 
 
-def _salvage(raw: dict) -> dict:
+def salvage_user_settings(raw: dict) -> dict:
     """Normalize `raw` keeping every override that validates on its own
-    next to the ones already kept; record the others in DROPPED."""
+    next to the ones already kept; record the others (a retired key, an
+    unknown section, a value outside a tightened range) in DROPPED.
+
+    Shared by `load_user_settings` at startup and the dashboard's settings
+    API (`web/config_api._saved_overrides`), so a file written by an older or
+    a newer build never costs the other overrides - nor a 500 on the settings
+    page (2026-12-13, the `ARBITER_AUTOFIRE` section)."""
+    DROPPED.clear()
     kept = {}
     for section, values in raw.items():
         if not isinstance(values, dict):
@@ -191,25 +198,31 @@ def _salvage(raw: dict) -> dict:
                 continue
             kept = trial
     return normalize_user_settings(kept) if kept else {}
+def dropped_settings() -> dict:
+    """What the last `salvage_user_settings` (or `load_user_settings`) dropped."""
+    return dict(DROPPED)
 
 
 def load_user_settings(base_dir: Path) -> dict:
-    DROPPED.clear()
     p = base_dir / "config" / "user_settings.json"
     if not p.exists():
+        DROPPED.clear()
         return {}
     try:
         raw = read_json(p)
     except (OSError, ValueError, TypeError) as exc:
+        DROPPED.clear()
         warnings.warn(f"Cannot load user settings; using defaults: {exc}", RuntimeWarning)
         return {}
     try:
+        DROPPED.clear()
         return normalize_user_settings(raw)
     except (ValueError, TypeError) as exc:
         if not isinstance(raw, dict):
+            DROPPED.clear()
             warnings.warn(f"Cannot load user settings; using defaults: {exc}", RuntimeWarning)
             return {}
-        result = _salvage(raw)
+        result = salvage_user_settings(raw)
         warnings.warn(f"User settings: kept the valid overrides, dropped {len(DROPPED)}: "
                       + "; ".join(f"{k} ({v})" for k, v in DROPPED.items()), RuntimeWarning)
         return result
