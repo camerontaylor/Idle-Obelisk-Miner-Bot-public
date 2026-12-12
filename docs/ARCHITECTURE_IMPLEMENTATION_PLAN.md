@@ -717,7 +717,7 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
    removal of the old keys kept since phase 2. Tests on a copy of the
    fixture and on an empty file.
 
-**Built (branch `arch/p6-settings-tiers`, PR #16, not merged).** Every
+**Built (branch `arch/p6-settings-tiers`, [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), not merged).** Every
 registered section now carries a `tier` (`Account`, `Strategy`, `Tuning`,
 `System`) and the dashboard groups the page by it. The new sections are
 `account`, `stocks`, `mine_holds`, `transmute_hold`, `stars`, `prestige`,
@@ -981,7 +981,7 @@ detailed status table is kept below in a collapsed block.
 | platinize | [`#10`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/10) `arch/preset-platinize` | 2026-12-12 into 4b; landed via #8/#14 | live, off until selected | Lowest Stone floor, no Exp, never prestiges. |
 | inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials pending. |
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
-| 6 | [`#16`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/16) `arch/p6-settings-tiers` | open | not deployed | Settings tiers, floor belief and the migration above; behaviour unchanged. |
+| 6 | [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17) `arch/p6-settings-tiers` | open | not deployed | Settings tiers, floor belief and the migration above; behaviour unchanged. |
 
 <details>
 <summary>Earlier detailed status table (superseded)</summary>

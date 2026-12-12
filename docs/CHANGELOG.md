@@ -14,6 +14,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Phase 6: settings tiers, one floor belief, and the migration
 
+PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), commit `0da1717` (merged with `856e234`).
+
 - Problem: the settings were a flat list of sections whose names reflected the
   code's history (`floors`, `bombs`, `star_stream`), with strategy-owned keys
   still saved next to the settings the owner changes. The plan's phase 6 asks
