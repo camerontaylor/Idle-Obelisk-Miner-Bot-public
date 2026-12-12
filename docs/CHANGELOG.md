@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### The Veinmorpher pre-empts contracts in every preset (owner 2026-12-12)
+
+- Owner: "a Veinmorpher in excess pre-empts contracts (delve) from taking the
+  floor hold in the first place - `vein_spend` before `delve` whenever the
+  Veinmorpher is in excess (latched, until below the hysteresis floor), in
+  every preset that has both activities, not only in `delve_stars`."
+- The phase 4a claim table already orders `vein_spend` before `delve`, but it
+  was only tested in `delve_stars`. `activities.delve()` now documents and
+  tests the rule for `contracts` and `veinmorph` too: it refuses on the
+  excess latch even when no spend floor is known, so no contract hold starts.
+  `facts._claims` now prefers the live latch (`cfg["vein_excess"]` from
+  `floors.vein_excess_peek()`) over its stock-level approximation, so the
+  shadow activity list also holds below the excess count. New tests: every
+  preset with both activities, the latch below the excess count
+  (`vein_excess=True` while the count is 1000), and no known spend floor.
+- Live difference (saturn `305fa2a`, report only; no live change here):
+  `floors.active_priority` checks the excess latch only in `veinmorph` and
+  `delve_stars`. In `contracts` mode it returns `"contracts"` first, so
+  `contracts_delve`'s `delve_active` lets a contract hold start while the
+  Veinmorpher is in excess. `veinmorph` and `delve_stars` already return
+  `"stars"` first. This is a phase 4a shadow difference for the automator.
+- No behaviour change (shadow only). Tests: `test_policy_activities` 31, `test_policy_facts` 22 OK.
+
 ### Phase 4b: the floor cutover
 
 - Plan phase 4b (owner decisions d and i, plus the differences agreed from
@@ -67,7 +90,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   updated for requested floors and claim-backed conditions. The merged
   challenge-yield tests now call `note_farmed(18)` before expecting the
   yellow dot (only the actuator publishes the reached mark) and no longer
-  expect `tick` to move. Full Python suite 1545 tests OK; `node --test
+  expect `tick` to move. Full Python suite 1549 tests OK; `node --test
   tests/*.cjs` 74 pass. CI on the head is the authority.
 - Nothing is deployed. 4b is not deployable alone: the coordinator must first
   review 4a's shadow journal (claim vs legacy owner) on saturn.
