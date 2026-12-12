@@ -100,12 +100,17 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
                         'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
+_TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
+                'that keep a menu navigation from repeating every tick. Phase 6 moves the rest of the '
+                'timing and stock thresholds here.')
+
 SECTIONS = (
     Section("floors", "Floor priority", _FLOORS_NOTE),
     Section("bombs", "Bomb Stock", _BOMB_NOTE),
     Section("star_stream", "Star stream", _STAR_STREAM_NOTE),
     Section("buff_zone", "Buff zone", _BUFF_ZONE_NOTE),
     Section("resource_panel", "Resource panel", _RESOURCE_PANEL_NOTE),
+    Section("tuning", "Tuning", _TUNING_NOTE),
 )
 
 # Per-section cross-field checks (hook point). Register `section -> callable(values, path)`;
@@ -318,6 +323,22 @@ SETTINGS = (
                  'at the excess count (BOMB_EXCESS, down to excess - range), also while Grainbow hunting '
                  '(instead of the Transmuter). 0 = never',
             min=0, max=1000),
+    # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
+    # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
+    # actuator; with it on the protocol's settle() acts and this path is skipped.
+    Setting("SUIT_SWITCH", "floors", "off", "choice",
+            hint='on: swap the drone suits to the pair of the bomb in auto-fire (Plenty: Chain Bomber + '
+                 '+ Midas, Veinmorpher: Void + Elixir; other bombs leave them) and queue the floor '
+                 'manager when the hold ends. The live actuator until the Tuning SUIT_PROTOCOL_ACTUATE '
+                 'switch takes over; the two never act together',
+            choices=("off", "on")),
+    # Owner 2026-12-12: "we want to collect super stars and gold ... confirm
+    # that Veinmorpher or BoP will be used".
+    Setting("DEEP_RESOURCE_BOMBS", "floors", "transmuter+plenty", "choice",
+            hint='deep runs (no prestige): the resource bombs after the Veinmorpher and their rank, '
+                 'in excess first, else available. transmuter+plenty: as before (bars first); '
+                 'plenty+transmuter: Plenty first (ore, gold); plenty: Plenty only, never the Transmuter',
+            choices=("transmuter+plenty", "plenty+transmuter", "plenty")),
     # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
     Setting("EXP_MIN_FLOOR", "floors", 0, "int",
             hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
@@ -334,14 +355,13 @@ SETTINGS = (
     # Owner 2026-12-06: Chain Bomber suit (fuel effect +100% Golden Floor Multiplier)
     # for golden rainbow clears only, features/drone_suits.py.
     Setting("GRAINBOW_CHAIN_SUIT", "floors", "off", "choice",
-            hint='Grainbow run on a golden (paused) rainbow floor: equip the Chain Bomber suit before Plenty '
-                 'fires, in place of this suit, and put it back after the clear (fuel burns only while '
-                 'equipped). off: no suit swap',
-            choices=("off", "frogger", "midas", "bombbear", "veinseeker")),
+            hint='Retired in phase 4c: the golden-clear row and the normal suits are the Strategy card\'s '
+                 'Chain / Drones fields. Kept in the file until phase 6 (the migration seeds the rows).',
+            choices=("off", "frogger", "midas", "bombbear", "veinseeker"), retired=True),
     Setting("GRAINBOW_CHAIN_SUIT_RESTORE", "floors", "on", "choice",
-            hint='on: put the replaced suit back after each golden clear; off: unequip only the Chain Bomber '
-                 'and leave the slot free, so the next golden clear equips it at once',
-            choices=("on", "off")),
+            hint='Retired in phase 4c: the Strategy card\'s "Put the suit back" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row).',
+            choices=("on", "off"), retired=True),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "floors", "off", "choice",
@@ -352,9 +372,9 @@ SETTINGS = (
     # Owner 2026-12-10: holds on the slow floors from 55 up to the floor-60 hold.
     # Owner 2026-12-11: "make it activate from floor 55 down".
     Setting("CHAIN_RUN_FLOOR", "floors", 0, "int",
-            hint='the Chain bomb runs from this floor down (paused above it, except while Grainbow hunts); '
-                 '0 (default): from BOMB_DESTRUCT_FLOOR',
-            min=0, max=1000),
+            hint='Retired in phase 4c: the Strategy card\'s "Chain from floor" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row, with the old paused default).',
+            min=0, max=1000, retired=True),
     Setting("DEEP_HOLD_FLOOR", "floors", 0, "int",
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
                  'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
@@ -364,10 +384,9 @@ SETTINGS = (
     # ores] drones are to be paused unless grainbow activity is on. Note that
     # drones do interfere with auto bomb."
     Setting("DRONE_PAUSE_BELOW_FLOOR", "floors", 0, "int",
-            hint='0: off. Otherwise all drones paused (the bomb panel\'s right "Drones Paused" toggle) on read '
-                 'floors below this one, unless Grainbow (workflow grainbow_fire) is on; running from it '
-                 '(55: the first "Ultra crit+ only" floor, where clears take more than one tick)',
-            min=0, max=1000),
+            hint='Retired in phase 4c: the Strategy card\'s "Pause all drones below" field. Kept in the file '
+                 'until phase 6 (the migration seeds the row). 0: off.',
+            min=0, max=1000, retired=True),
     Setting("MINE_HOLDS_MIN_FLOOR", "floors", 0, "int",
             hint='0: mine holds past the Grainbow range and from the destruct floor (as before). Otherwise '
                  'from this floor on (55: the "Ultra crit+ only" floors); the Grainbow range then only '
@@ -473,6 +492,23 @@ SETTINGS = (
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
             hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
             unit="s", min=0.5, max=60.0),
+    # Owner 2026-12-11 (decision j): a suit change is a menu visit and fuel
+    # burns only while a suit is equipped, so a bomb that alternates every
+    # tick must not swap suits every tick. 0: no limit.
+    Setting("SUIT_SWAP_MIN_INTERVAL_S", "tuning", 120.0, "float",
+            hint='Retired in phase 4d: the suit protocol actuator owns its interval (120 s between '
+                 'attempts, 30 min back-off); a new pair must hold 75 s. Kept in the file until '
+                 'phase 6.',
+            unit="s", min=0.0, max=3600.0, retired=True),
+    # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
+    # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
+    # section 1) keeps the live bot's interim pair switcher authoritative until
+    # the coordinator has watched this one journal the same pairs.
+    Setting("SUIT_PROTOCOL_ACTUATE", "tuning", False, "bool",
+            hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
+                 'suit_because / suit_status) but the Drones menu is never opened, golden clear '
+                 'included; on: the actuator wears the protocol pair (75 s hold, 120 s between '
+                 'attempts, 30 min back-off). Rollback: off'),
 )
 
 
@@ -489,14 +525,15 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "SUIT_SWAP_MIN_INTERVAL_S",
+    "SUIT_PROTOCOL_ACTUATE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

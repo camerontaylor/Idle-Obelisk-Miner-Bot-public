@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, request, jsonify
 from config import registry
-from config.user_overrides import normalize_user_settings
+from config.user_overrides import dropped_settings, normalize_user_settings, salvage_user_settings
 from config.validation import validate_workflows
 from config.json_store import atomic_write_json, document_lock, read_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
@@ -269,9 +269,30 @@ def _settings_path():
 
 
 def _saved_overrides():
-    """The normalized content of user_settings.json ({} when the file is missing)."""
+    """The normalized content of user_settings.json ({} when the file is missing).
+
+    A saved document with a key this build does not know - a setting retired by
+    an upgrade, or one a rollback brought back - is salvaged key by key here,
+    exactly as `load_user_settings` does at startup, and the dropped keys are
+    logged. Without it a retired section made GET /api/config/settings answer
+    500 and every patch 400 while the file still held the key (2026-12-13, the
+    `ARBITER_AUTOFIRE` section), so the page could not even be loaded to save
+    the cleaned document. The next save writes the file clean.
+    """
     path = _settings_path()
-    return normalize_user_settings(read_json(path)) if path.exists() else {}
+    if not path.exists():
+        return {}
+    raw = read_json(path)
+    try:
+        return normalize_user_settings(raw)
+    except (ValueError, TypeError):
+        if not isinstance(raw, dict):
+            raise
+        saved = salvage_user_settings(raw)
+        dropped = dropped_settings()
+        _push_log("[CONFIG] saved settings: kept the valid values, dropped "
+                  f"{len(dropped)}: " + "; ".join(f"{k} ({v})" for k, v in dropped.items()))
+        return saved
 
 
 def _effective(overrides):

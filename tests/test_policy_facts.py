@@ -111,6 +111,17 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(f.activity, "target_farm")
         self.assertTrue(f.target_floor == 18)
 
+    def test_a_vein_target_pulses_the_veinmorpher_not_plenty(self):
+        """Review follow-up 1, F2: `farm_pulse` on a vein target is a
+        Veinmorpher pulse, so it must not claim Plenty is firing (the Midas
+        suit row reads this field)."""
+        b = make(applied=None, cfg={"farm_pulse": True})
+        b["target_floor"] = belief(18)
+        b["target_veins"] = belief("iron")
+        self.assertFalse(facts.build(b, deep(), now=NOW).plenty_firing)
+        b["target_veins"] = belief("")
+        self.assertTrue(facts.build(b, deep(), now=NOW).plenty_firing)
+
     def test_grainbow_hunting_claims_the_floor(self):
         strategy = ps.Strategy(activities=frozenset({"rainbow"}),
                                bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER))
@@ -147,6 +158,16 @@ class BuildTest(unittest.TestCase):
         f = facts.build(b, deep(), now=NOW)
         self.assertEqual(f.levels["veinmorph"], facts.EXCESS)
         self.assertEqual(f.activity, "vein_spend")
+        self.assertNotIn("delve", f.claims)
+
+    def test_the_veinmorpher_latch_preempts_delve_below_the_excess_count(self):
+        """Owner 2026-12-12: latched until below the hysteresis floor."""
+        b = make(floor=29, applied="off", plenty=1200, transmuter=1200, veinmorph=1000,
+                 cfg={"vein_excess": True})
+        b["delve_live"] = belief(True)
+        f = facts.build(b, deep(), now=NOW)
+        self.assertEqual(f.levels["veinmorph"], facts.AVAILABLE)   # count alone
+        self.assertEqual(f.activity, "vein_spend")                  # latch decides
         self.assertNotIn("delve", f.claims)
 
     def test_deep_delve_claims_the_floor_without_an_excess_veinmorpher(self):

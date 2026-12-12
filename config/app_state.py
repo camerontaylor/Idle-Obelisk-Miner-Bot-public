@@ -111,6 +111,12 @@ ingame_action_lock = ActionLock()
 game_running = False
 gem_collected = 0
 gem_cooldown_until = 0.0
+# Phase 4c: the arbiter's one mine_holds decision field (design 7.5).
+# None = no answer yet; the worker then never holds.
+mine_holds_allowed = None
+# The exact floor the last floor check published with the permission; the
+# worker denies a hold when the floor moved before the next check.
+mine_holds_floor = None
 
 # ========= Workflows =========
 # Short-lived metadata lock; never held over game actions or waits.
@@ -123,6 +129,10 @@ workflows_master_enabled = False
 # work while set; whatever holds it finishes. Runtime only, not persisted.
 automation_paused = False
 automation_paused_since = 0.0     # unix ts the pause began (features/auto_resume)
+# Phase 4a shadow: the activity claims' memory (a contract hold that outlives
+# its trigger). Read only by features/policy/activities.py; no live path uses
+# it, so the shadow cannot change a decision.
+policy_claims = {}
 # Per-WF runtime state, populated dynamically by features/workflows.py.
 # Keyed by WF slug. Each entry:
 #   {"enabled": bool, "next_due_ts": float, "last_run_ts": float,

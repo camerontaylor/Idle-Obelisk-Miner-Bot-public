@@ -486,6 +486,8 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                    mock.patch.object(floors, "_parked_floor", 65),
                    mock.patch.object(floors, "_applied", "veinmorph"),
                    mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
+                   mock.patch("features.drone_suits.settle",
+                              return_value={"status": "shadow"}),
                    mock.patch.object(floors, "prestige_runs", return_value=False),
                    mock.patch("features.detect_floor.known_floor", return_value=65)]
         if vein is not None:      # the frame's panel shows Veinmorpher 2716
@@ -580,6 +582,27 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         _result, taps, _trace = self._run(force="transmuter")
         self.assertEqual(floors.last_decision[0].bomb, "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+
+    def test_every_facts_call_carries_the_leave_and_hold_inputs(self):
+        """Review follow-up: the suit row's facts.live must get `away` and
+        `hold_mode` like the main table's call, or the two views of one floor
+        disagree (and suit facts always read False/"off")."""
+        from features.policy import facts as policy_facts
+        calls = []
+        real = policy_facts.live
+
+        def spy(**kw):
+            calls.append(kw)
+            return real(**kw)
+
+        with mock.patch.object(s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True), \
+                mock.patch.object(policy_facts, "live", side_effect=spy):
+            self._run()
+        self.assertGreaterEqual(len(calls), 2, calls)
+        for kw in calls:
+            self.assertIn("away", kw)
+            self.assertFalse(kw["away"])
+            self.assertEqual(kw["hold_mode"], "long", kw)
 
 
 class CycleTest(unittest.TestCase):
@@ -695,7 +718,7 @@ class _InvEnv(_Env):
         from features import floors
         extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
                  mock.patch.object(th, "read", side_effect=self._read),
-                 mock.patch.object(floors, "drones_wanted", return_value=self.drones[0]),
+                 mock.patch.object(floors, "hold_table_wants", return_value=("paused", self.drones[0])),
                  mock.patch.object(floors, "drones_paused", return_value=self.drones[1]),
                  mock.patch.object(floors, "chain_paused", return_value=self.chain_paused)]
         for p in extra:
@@ -940,7 +963,7 @@ class InvertedGuaranteeTest(unittest.TestCase):
         with _InvEnv(chain_paused=False), \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
                 mock.patch.object(drone_pause, "toggle_state", return_value="running"), \
-                mock.patch.object(floors, "chain_wanted", return_value="running"), \
+                mock.patch.object(floors, "hold_table_wants", return_value=("running", "paused")), \
                 mock.patch.object(floors, "note_chain_look"):
             _wait, sent, _logs, host = _run()
         self.assertEqual(sent, [("tap", *th.CHAIN)])

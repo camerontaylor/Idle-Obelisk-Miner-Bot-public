@@ -441,7 +441,7 @@ def _pause_chain(screen, tap, sleep, log, floor):
     if look is None:
         return "Chain toggle unreadable"
     if look == "running":
-        if floors.chain_wanted(floor, floor, False) != "paused":
+        if floors.hold_table_wants(floor)[0] != "paused":       # the #6 Chain table, as actuated
             return "Chain wanted running here"
         tap(*drone_pause.TOGGLES["chain"]["button"], "chain toggle")
         floors.note_chain_held(True)           # ours to put back when the hold stops
@@ -810,13 +810,13 @@ def _long_hold_stop():
 
 def _drone_gate(floor):
     """(why, wanted): why no press may go out for the drones ("" when it
-    may) and floors.drones_wanted's answer, without a capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
+    may) and the drone table's answer (floors.hold_table_wants), without a capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
     toggle last seen paused (a resume by the leave-mine hook means the
     re-pause is pending: the drones would clear the set, no press); "running"
     means drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go
     out as on floor 65; None (no read floor): no press."""
     from features import floors
-    wanted = floors.drones_wanted(floor, floor is not None, "transmuter")
+    wanted = floors.hold_table_wants(floor)[1]                  # the #6 drone table, as actuated
     if wanted is None:
         return "drone state unknown (floor not read)", wanted
     if wanted == "paused" and not floors.drones_paused():

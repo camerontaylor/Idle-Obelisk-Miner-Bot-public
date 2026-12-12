@@ -36,10 +36,13 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. |
-| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"). |
+| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"). |
+| `features/` | Independent workers for Freebies, Lootbugs, Founders, Notices, Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `activities.py` is the phase 4a floor activity claims (shadow only, see "Activity Claims"). |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
+| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream`, `tuning` and the other sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
-| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment" and "Phase 3a: the bomb table in shadow". |
+| `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with five views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
 | `tools/dashboard_preview.py`, `tools/dashboard_shots.mjs` | Dashboard preview with a replayed state (no bot, no ADB; commands only edit the snapshot) and phone-emulated screenshots through the Chrome DevTools protocol. |
@@ -1145,6 +1148,127 @@ setting.
   `tests/test_policy_journal.py` (the journal fields and a table error
   journaled, never raised) and `tests/test_strategy_replay.py` (trial skip,
   grouping, no strategy, a table error). All pure: no ADB, no store.
+
+## Chain, Drone and Mine-hold Tables (phase 4c)
+
+Phase 4c (plan section 7) moves the Chain bomb, the drone pause mode, the
+drone suits, the right "Drones Paused" toggle and the mine-hold floor rule
+into pure tables. Their answers actuate today; the old code path stays in
+`floors.last_trace` and the arbiter journal as `legacy_chain`,
+`legacy_drone`, `legacy_suit` and `legacy_right` (the reverse shadow).
+
+- **`features/policy/chain.py`**: guard 6 (paused), guard 2 (uncertain
+  floor), the crit floor (`facts.crit_floor`, a game fact), Grainbow hunting,
+  then the strategy rows `chain.always_running`, `chain.run_floor` and
+  `chain.default` (running unless the preset sets paused). Owner decision f:
+  Chain runs by default; the old `CRAFT_BUY_UPGRADES` coupling is only a
+  migrated row.
+- **`features/policy/drones.py`**: the pause mode (hunting -> the strategy's
+  `grainbow_pause_mode`, else off; a guessed floor leaves it), the right
+  toggle rows: "leaving the mine" first (a workflow is about to leave the
+  mine screen -> running; owner 2026-12-12, the Transmuter only wastes
+  charges away from the mine), then the inverted-hold row (paused, because
+  hand-fired Plenty clears; `facts.hold_mode` is "off" or the configured kind
+  today, so it is inert) and the Transmuter-on-auto row (running: it does no
+  damage, so paused drones would clear nothing), then
+  `drones.pause_below_floor` (paused on an
+  exact floor below it while Grainbow is off, running from it or with
+  Grainbow on, left alone on a guessed floor; 0 keeps the old always-running
+  rule). The away input comes from `core.tapper`'s leave hook through
+  `floors.resume_drones_for_leaving`, which asks the table with
+  `facts.live(away=True)` and acts only on "running"; guard 6 keeps the
+  owner's pause tapping nothing. The fixed look
+  guard 5 (`cherry` paused; the right toggle belongs to its row; the owner,
+  2026-12-12: "Cherry should always be paused. There is no reason for that
+  feature to even exist." It is a constant, not a strategy field, setting or
+  dashboard control, and the next active tick re-enforces it) and the
+  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): a golden
+  clear -> the Plenty pair, urgent; `plenty_in_use` -> Chain Bomber +
+  Midas; `veinmorph_in_use` -> Void + Elixir; `transmuter_in_use` and
+  `always` -> whatever the protocol's rows say; no row holding leaves the
+  suits as they are. The protocol is the strategy row `drones.protocol`
+  (`stars_gold` default, `off` = no rows at all). Guards: the owner's pause,
+  a guessed floor and the rainbow activity between clears answer "leave".
+  The hold (75 s before a swap), the interval (120 s per attempt) and the
+  back-off (to 30 min) belong to `features/drone_suits.settle`, not the
+  table.
+  Suit actuation itself is gated by `SUIT_PROTOCOL_ACTUATE` (Tuning, default
+  off, live): with it off the decision is journaled as
+  `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
+  opens the Drones menu, the golden clear included. Off is deliberate
+  (shadow before control): the live bot's interim pair switcher
+  (`SUIT_SWITCH`, `manage_pair`/`queue_when_due`) is then the only actuator,
+  and the two never act on the same pass; with the switch on, `settle` acts
+  and every caller skips the interim. Each keeps its own clock.
+- **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
+  allowed only with the setting on, an exact floor at or under
+  `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow
+  hunts in its range. `floors.manage_autofire` publishes it on
+  `state.mine_holds_allowed`, with the floor it judged on
+  `state.mine_holds_floor`; no shadow or pre-step decision publishes it.
+  `features/mine_holds.py` reads only that plus its operational guards
+  (lock, waiting workflow, pause, game, rainbow) and denies a hold when
+  `state.current_floor` differs from the judged floor.
+- **`features/drone_suits.py`**: `settle(want, urgent, blocked)` applies the
+  protocol's pair: a new pair must hold 75 s, every attempt starts 120 s,
+  repeated failures double to a 30 min cap, a pair in place is checked again
+  after 30 min, and the golden clear passes `urgent=True` (no hold; the
+  clear follows within a second). One slot changes at a time (never two
+  empty), a failed equip puts the freed suit back once, and an owned-but-
+  locked target is skipped with a notice. The reader is the whole grid
+  anchored on the panel's top border (`read_grid`: equipped ring, padlock,
+  "Capped!"), so a row-2 suit is never mistaken for a free slot.
+- **Strategy rows and store version 4**: `chain.run_floor`,
+  `chain.default`, `chain.always_running`, `drones.protocol`,
+  `drones.chain_clear` and `drones.pause_below_floor`. A missing store uses
+  the new preset defaults (the drones row 55, owner 2026-12-12); a migration
+  or an older store seeds explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct
+  floor with paused above, `GRAINBOW_CHAIN_SUIT` off -> protocol off,
+  `DRONE_PAUSE_BELOW_FLOOR`), `CRAFT_BUY_UPGRADES` false ->
+  `chain.always_running`. Version 4 maps a 4c store's `drones.suit` to
+  `drones.protocol` and drops `drones.plenty_suit` / `drones.chain_restore`
+  (`config.strategies.map_retired_suit_rows`, with a warning). A saved store
+  value wins over the old settings.
+  The old keys stay in the file until phase 6 and are retired (hidden from
+  the settings form).
+## Activity Claims (phase 4a, shadow)
+
+Phase 4a (proposal section 6) asks "who owns the miner?" as nine pure
+activities in one fixed order: `prestige`, `rainbow`, `star_park`,
+`target_farm`, `vein_spend`, `star_follow`, `delve`, `hold`, `climb`.
+`features/policy/activities.py` returns a `Claim(activity, floor, expires,
+why)` for each; `arbiter.decide()` runs them on the same beliefs as the
+table and journals the winner as `claim` and the order as `claims`, next to
+the arbiter's own floor owner. An error is journaled as `claim_error` and
+never raised. Nothing actuates: the floor cutover is phase 4b.
+
+- **Order and owner rules**: a star buff outranks target farming in every
+  floor mode (owner 2026-12-12; `features/targets.yield_floor()` clears the
+  farm floor while keeping the target armed for the prestige hold). An
+  excess Veinmorpher pre-empts `delve` and moves the miner only where the
+  current or held floor cannot spend it (decision i). A target that yielded
+  its floor has no `target_farm` claim; its prestige hold is the separate
+  `target_prestige_hold` journal field.
+- **Floors come from the live pickers**: `floors.pick_sign` over
+  `floors.star_prefer(...)[0]` for `star_park` / `star_follow`, and
+  `floors.vein_prefer()` for `vein_spend` (every floor in happybot). The
+  activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
+  including the several-range forms (`virtual+cloud`, `valley+stone`). The
+  star floors are the ones remembered from the last floor-panel look
+  (`floors._sign_floors`), so the claim can be based on a stale list.
+- **Claim memory**: `config.app_state.policy_claims` keeps a claim that must
+  outlive its trigger (the 45 s contract hold). `activities.remember()` is
+  called once per shadow tick after the decision; it prunes expired entries
+  and stores the current claim. No live path reads it.
+- **Presets**: `config/strategies.py` gains `activities` per preset, derived
+  from the transitional `floor_mode`; a saved `floor_mode` override becomes
+  matching activity overrides in the store migration.
+- **Replay**: `tools/strategy_replay.py` recomputes each record's claim and
+  reports claim vs legacy owner (`CLAIM_LEGACY_OWNER`) and claim recompute
+  agreement, in addition to the table groups.
+- **Tests**: `tests/test_policy_activities.py` (one per activity, the owner
+  priorities, the fixed order, the live picker parity, purity and claim
+  memory); the journal and replay tests carry the new fields.
 
 ## Guidance for Future Development and Verification
 

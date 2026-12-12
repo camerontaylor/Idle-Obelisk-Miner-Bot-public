@@ -1394,12 +1394,13 @@ class AutofireAndXpTest(unittest.TestCase):
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for exact, want_chain in ((None, None), (64, "running")):
+            for exact, want_chain, want_right in ((None, None, None), (64, "running", "running")):
                 floors._applied = "exp"     # e.g. Exp firing before an unseen jump
                 with mock.patch.object(floors, "current_floor", return_value=64), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count",
                                           side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
@@ -1407,7 +1408,8 @@ class AutofireAndXpTest(unittest.TestCase):
                     taps = []
                     floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
                                            lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, exact)
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"}, exact)
                 if exact is None:
                     self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
                     self.assertEqual(floors._applied, "founders")
@@ -1417,28 +1419,134 @@ class AutofireAndXpTest(unittest.TestCase):
             floors.reset_after_prestige()
 
     def test_chain_stays_running_while_upgrade_buying_is_off(self):
-        """Owner 2026-12-09: the "reach floor 46 without upgrades" challenge. While
-        CRAFT_BUY_UPGRADES is false, Chain is wanted running on shallow and
-        guessed floors too (normally paused / left alone)."""
+        """Owner decision f: Chain runs by default, and the old
+        CRAFT_BUY_UPGRADES coupling only survives in the legacy helper. The
+        table runs Chain on an exact shallow floor either way and leaves a
+        guessed floor as the game has it (guard 2)."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors._world1_done = True
         try:
-            for buy, exact, want_chain in ((True, 20, "paused"), (False, 20, "running"),
-                                           (False, None, "running"), (True, None, None)):
+            for buy, exact, want_chain, want_right in ((True, 20, "running", "paused"),
+                                                       (False, 20, "running", "paused"),
+                                                       (False, None, None, None),
+                                                       (True, None, None, None)):
                 with mock.patch.object(floors.s, "CRAFT_BUY_UPGRADES", buy, create=True), \
                         mock.patch.object(floors, "current_floor", return_value=20), \
                         mock.patch("features.detect_floor.known_floor", return_value=exact), \
                         mock.patch.object(floors, "grainbow_hunting", return_value=False), \
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     self.assertEqual(floors.chain_kept_running(), not buy)
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
-                self.assertEqual(toggles.call_args.kwargs["want"], {"chain": want_chain}, (buy, exact))
+                self.assertEqual(toggles.call_args.kwargs["want"],
+                                 {"chain": want_chain, "right": want_right, "cherry": "paused"},
+                                 (buy, exact))
+        finally:
+            floors.reset_after_prestige()
+
+    def test_the_suit_protocol_is_shadow_only_until_suit_protocol_actuate(self):
+        """Phase 4d: SUIT_PROTOCOL_ACTUATE (Tuning) is off by default, so settle
+        runs in shadow (status journaled, no menu) while the interim acts; on,
+        the pair goes out. The decision and the comparison fields are journaled
+        either way."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        try:
+            for actuate in (False, True):
+                with mock.patch.object(floors, "current_floor", return_value=20), \
+                        mock.patch("features.detect_floor.known_floor", return_value=20), \
+                        mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                        mock.patch("features.drone_pause.fix_toggles"), \
+                        mock.patch("features.drone_pause.set_mode"), \
+                        mock.patch.object(floors, "pick_destruct", return_value="founders"), \
+                        mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", actuate, create=True), \
+                        mock.patch("features.policy.drones.suit",
+                                   return_value=(("void", "starburst"), False, "veinmorph_in_use")), \
+                        mock.patch("features.drone_suits.settle",
+                                   return_value={"status": "switched", "want": ("void", "starburst"),
+                                                 "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
+                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "target_floor", None, create=True):
+                    floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None,
+                                           lambda m: None)
+                self.assertEqual(floors.last_trace["suit_table"], ("void", "starburst"), actuate)
+                self.assertEqual(floors.last_trace["suit_actuate"], actuate)
+                # The live interim's pair for the bomb in the slot is journaled
+                # beside the protocol's (Founders is not a pair -> None).
+                self.assertIsNone(floors.last_trace["suit_interim"])
+                self.assertFalse(floors.last_trace["suit_switch"])   # SUIT_SWITCH default
+                settle.assert_called_once()                 # shadow or acting: journaled either way
+                self.assertEqual(settle.call_args.args[4], ("void", "starburst"))
+                self.assertEqual(floors.last_trace["suit_status"], "switched")
+        finally:
+            floors.reset_after_prestige()
+
+    def test_a_swap_that_left_the_menu_open_stops_the_floor_check(self):
+        """CodeRabbit F4 on PR #13: a failed visit that did not get back to the
+        mine must stop the floor check before any panel read or auto-fire tap."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        taps = []
+        try:
+            with mock.patch.object(floors, "current_floor", return_value=20), \
+                    mock.patch("features.detect_floor.known_floor", return_value=20), \
+                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
+                    mock.patch("features.policy.drones.suit",
+                               return_value=(("void", "starburst"), False, "veinmorph_in_use")), \
+                    mock.patch("features.drone_suits.settle",
+                               return_value={"status": "failed", "want": ("void", "starburst"),
+                                             "hold_s": 0.0, "fails": 1,
+                                             "why": "void did not equip; not back on the mine (menu)"}), \
+                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)),
+                                                lambda s: None, lambda m: None)
+            self.assertEqual(result, "suit swap left the mine")
+            self.assertEqual(taps, [])                 # no auto-fire taps on a menu
+        finally:
+            floors.reset_after_prestige()
+
+    def test_a_forced_step_blocks_the_suit_swap(self):
+        """CodeRabbit F6 on PR #13: a forced bomb (the prestige's Transmuter)
+        blocks settlement even in a strategy that never prestiges."""
+        from features import floors
+        img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
+        floors.reset_after_prestige()
+        floors._world1_done = True
+        try:
+            with mock.patch.object(floors, "current_floor", return_value=20), \
+                    mock.patch("features.detect_floor.known_floor", return_value=20), \
+                    mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                    mock.patch.object(floors, "prestige_runs", return_value=False), \
+                    mock.patch("features.drone_pause.fix_toggles"), \
+                    mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
+                    mock.patch("features.policy.drones.suit",
+                               return_value=(("void", "starburst"), False, "veinmorph_in_use")), \
+                    mock.patch("features.drone_suits.settle",
+                               return_value={"status": "blocked (prestige)", "want": ("void", "starburst"),
+                                             "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
+                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "target_floor", None, create=True):
+                floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None,
+                                       force="transmuter")
+            self.assertEqual(settle.call_args.kwargs["blocked"], "prestige")
         finally:
             floors.reset_after_prestige()
 
@@ -1459,6 +1567,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=None), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1487,6 +1596,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.detect_floor.known_floor", return_value=64), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
+                    mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
                     mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2105,7 +2215,13 @@ class CatcherTest(unittest.TestCase):
 
     def tap_window(self, win):
         taps, tally = [], {}
-        with mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+        # Frame 2 is the fresh one; pin the clock to it so a slow host (or a
+        # slow image read before this call) cannot make _tap_flakes age it and
+        # project the flake further down than the aim (a 2026-12-12 flake under
+        # load: 88 px lower, outside the test's box).
+        clock = mock.Mock(time=lambda: win.stamps[2])
+        with mock.patch.object(event_collect, "time", clock), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
                 mock.patch.object(event_collect, "bot_log") as log, \
                 mock.patch.object(event_collect.catcher, "_save_set", return_value="x"), \
                 mock.patch.object(event_collect, "_candidate_saved", 0.0):
@@ -2365,3 +2481,126 @@ class TapWhileLitTest(unittest.TestCase):
         text = repr(cw.WORKFLOWS["craft_and_buy"])
         self.assertNotIn("'x': 752, 'y': 400, 'jitter': 4, 'count': 20, 'count_interval_s': 0.15", text)
         self.assertEqual(text.count("'type': 'tap_while_lit'"), 2)
+
+
+class SuitActuatorExclusivityTest(unittest.TestCase):
+    """Phase 4d: the interim pair switcher (SUIT_SWITCH, live) and the protocol's
+    settle() never both act. SUIT_PROTOCOL_ACTUATE off: the interim acts and the
+    protocol journals its decision beside it; on: settle acts and the interim is
+    skipped. The step runs under the workflow's action lock, so only the pause
+    guard matters here."""
+
+    def run_step(self, actuate, switch, interim="holding (10/75 s)", paused=False):
+        from features import floors
+        logs = []
+        rec = {"status": "switched", "want": ("chain", "midas"), "hold_s": 0.0, "fails": 0, "why": ""}
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda m, w=None: logs.append(m)), \
+                mock.patch("features.beliefs.snapshot", return_value=None), \
+                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
+                mock.patch.object(floors, "_applied", "plenty"), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(state, "automation_paused", paused, create=True), \
+                mock.patch("features.policy.drones.suit",
+                           return_value=(("chain", "midas"), False, "plenty_in_use")), \
+                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=actuate), \
+                mock.patch("features.drone_suits.switch_enabled", return_value=switch), \
+                mock.patch("features.drone_suits.settle", return_value=rec) as settle, \
+                mock.patch("features.drone_suits.manage_pair", return_value=interim) as manage, \
+                mock.patch("features.drone_suits.queue_when_due", return_value=66.0) as queue, \
+                mock.patch.object(workflows, "queue_run") as queued:
+            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
+        return settle, manage, queue, queued, logs
+
+    def test_actuate_off_runs_the_interim_and_journals_the_protocol(self):
+        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=True)
+        settle.assert_called_once()                     # shadow: journals, opens no menu
+        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
+        manage.assert_called_once()
+        self.assertEqual(manage.call_args.args[0], "plenty")
+        self.assertEqual(manage.call_args.kwargs["blocked"], "")
+        queue.assert_called_once()                      # the interim's floor_manager queue
+        self.assertEqual(queue.call_args.args[0].__class__.__name__, "function")
+        self.assertTrue(any("protocol shadow chain+midas (plenty_in_use); interim holding" in m
+                            for m in logs), logs)
+
+    def test_actuate_on_runs_settle_and_skips_the_interim(self):
+        settle, manage, queue, _queued, logs = self.run_step(actuate=True, switch=True)
+        settle.assert_called_once()
+        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
+        self.assertEqual(settle.call_args.kwargs["blocked"], "")
+        manage.assert_not_called()                      # never both
+        queue.assert_not_called()
+        self.assertTrue(any("protocol switched chain+midas" in m for m in logs), logs)
+
+    def test_the_workflow_step_reads_the_hunting_state(self):
+        """CodeRabbit F8 on PR #13: the workflow's facts carry the same hunting
+        value as the floor check, so a Grainbow run owns the suits there too."""
+        from features import floors
+        seen = {}
+
+        def live(**kw):
+            seen.update(kw)
+            return mock.MagicMock()
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch("features.beliefs.snapshot", return_value=None), \
+                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
+                mock.patch.object(floors, "_applied", "plenty"), \
+                mock.patch.object(floors, "grainbow_hunting", return_value=True), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(state, "automation_paused", False, create=True), \
+                mock.patch("features.policy.facts.live", side_effect=live), \
+                mock.patch("features.policy.drones.suit",
+                           return_value=(None, False, "rainbow activity")), \
+                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
+                mock.patch("features.drone_suits.switch_enabled", return_value=False), \
+                mock.patch("features.drone_suits.settle"):
+            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
+        self.assertIs(seen["hunting"], True)
+
+    def test_both_off_touches_no_menu(self):
+        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)
+        settle.assert_called_once()                     # shadow only
+        manage.assert_not_called()
+        queue.assert_not_called()
+        self.assertTrue(any("interim off" in m for m in logs), logs)
+
+    def test_a_raising_shadow_still_lets_the_interim_run(self):
+        """Sonnet on PR #13: the shadow decision shares the step with the live
+        interim, so it runs last in its own try. A strategy or fact surprise
+        must cost the journal line, never the live switch."""
+        from features import floors
+        logs = []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
+                mock.patch.object(workflows, "_log_step",
+                                  side_effect=lambda m, w=None: logs.append(m)), \
+                mock.patch("features.beliefs.snapshot", return_value=None), \
+                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
+                mock.patch.object(floors, "_applied", "plenty"), \
+                mock.patch.object(floors, "prestige_runs", return_value=False), \
+                mock.patch.object(state, "automation_paused", False, create=True), \
+                mock.patch("features.policy.drones.suit", side_effect=KeyError("no protocol row")), \
+                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
+                mock.patch("features.drone_suits.switch_enabled", return_value=True), \
+                mock.patch("features.drone_suits.settle") as settle, \
+                mock.patch("features.drone_suits.manage_pair", return_value="switched") as manage, \
+                mock.patch("features.drone_suits.queue_when_due") as queue:
+            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
+        manage.assert_called_once()                     # the live interim still switched
+        settle.assert_not_called()                      # the shadow never got that far
+        queue.assert_not_called()                       # "switched" needs no follow-up
+        self.assertTrue(any("shadow error" in m and "interim switched" in m for m in logs), logs)
+
+    def test_pause_blocks_both(self):
+        """The owner's pause: the interim is blocked and settle gets the block."""
+        settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)
+        self.assertEqual(manage.call_args.kwargs["blocked"], "paused")
+        settle.assert_called_once()
+        settle, manage, _queue, _queued, _logs = self.run_step(actuate=True, switch=True, paused=True)
+        self.assertEqual(settle.call_args.kwargs["blocked"], "paused")
+        manage.assert_not_called()

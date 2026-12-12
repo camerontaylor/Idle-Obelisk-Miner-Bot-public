@@ -54,7 +54,7 @@ def load(paths, since=0.0, until=None):
             for rec in csv.DictReader(fh):
                 try:
                     rec["ts"] = float(rec["ts"])
-                    rec["gain"] = float(rec["gain"])
+                    rec["gain"] = float(rec["gain"]) if str(rec.get("gain") or "").strip() else None
                     rec["total"] = float(rec["total"])
                     rec["per_min"] = str(rec.get("per_min", "0")).strip() in ("1", "True", "true")
                 except (KeyError, TypeError, ValueError):
@@ -90,7 +90,9 @@ def stats(rows, gap_s=GAP_S, burst_gap_s=BURST_GAP_S):
             if r["total"] > prev["total"]:
                 rise += r["total"] - prev["total"]
         last = r
-        if r["per_min"]:
+        if r["gain"] is None:
+            pass                  # total only (no "+X" shown): counts for rise/net
+        elif r["per_min"]:
             shown.append(r["gain"])
         else:
             if burst_ts is None or r["ts"] - burst_ts > burst_gap_s or (bursts and r["gain"] < bursts[-1]):

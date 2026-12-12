@@ -79,6 +79,17 @@ class TargetPageTest(unittest.TestCase):
         self.assertIsNone(targets.read_row(_img("construct_research.png"),
                                            "workflows/targets/research_jungle_veins_tpl.png", "construct_research"))
 
+    def test_jungle_spawn_rate_row(self):
+        # 2026-12-12 14:03 (row 2): gems 4496/800, Rafflenium 1.49e9/2.90e9, Carnivorian 15.3e6/2.90e9
+        tpl = "workflows/targets/research_jungle_spawn_rate_tpl.png"
+        row = targets.read_row(_img("research_jungle_spawn_rate_unmet.png"), tpl, "construct_research")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["met"], [True, False, False])
+        self.assertFalse(row["lit"])
+        self.assertLess(abs(row["buy"][1] - 850), 6)
+        for other in ("research_jungle_veins_unmet.png", "construct_research.png"):
+            self.assertIsNone(targets.read_row(_img(other), tpl, "construct_research"), other)
+
     def test_platinize_row(self):
         # 2026-12-11 19:45: veins 37698/100e3, Tin/Copper/Mithril/Adamant ~1e9 of 6-18e12, gems 893/2500
         tpl = "workflows/targets/statues_gem_icon_tpl.png"

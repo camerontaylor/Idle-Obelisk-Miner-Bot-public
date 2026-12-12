@@ -86,6 +86,21 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   charge count: charges recharge about 1 per second, and free bombs spend none.
 - Longer holds and drags (motionevent) are separate.
 
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -150,7 +165,9 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   `LIVE_KEY`, 0 = no limit): no Exp Bomb below it. The rule is a guard after
   all rows that can pick Exp (3x buff, star and value rows, Exp over
   Veinmorpher): below the floor the pick becomes the Veinmorpher when its row
-  qualifies, else the resource bomb ("early"), else off. The substitute goes
+  qualifies, else the resource bomb (the larger stock, or **Plenty alone
+  under `DEEP_RESOURCE_BOMBS plenty`**, live `5bd9c50`'s
+  `bp.resource_fallback`), else off. The substitute goes
   through guard 3's stock-known rule (`_unread_stock`): a pick whose charges
   were not read is never named, the slot is kept and the reason says which
   stock is unread. The prestige's
@@ -541,6 +558,7 @@ screen):
 - Wiki (Prestige page): Drone Points are permanent (kept on prestige), as are Relics, Artifacts, Veins, bomb charges, challenge progress and items. The wiki does not say whether drone upgrades bought with Drone Points are kept; unverified.
 - The Drones page has top tabs Drone Upgrades / Drone Suits / Suit Upgrades and remembers the last one; the exchange panel is only on Drone Upgrades (2026-11-24: the page was on Drone Suits and every `buy_drone_points` since 05:00 failed, 30 times).
 - Drone suits (seen 2026-12-06, v2.2.61; frames in tests/data/drones): the tabs are now at the bottom (Upgrades / Suits / Fuel, about y 1395); the page reopens on the last tab. Suits tab: header "Drone Slots Available: N/2", grid first row #1 Bomb Bear, #2 Chain Bomber, #3 Midas, #4 Frogger (tile centres x 114 + 168 i, y 448). An equipped tile has a white border. Tapping an equipped suit frees its slot; with both slots full the other suits show "Capped!" and ignore taps. Owner setup: Midas + Frogger; since 2026-12-09 Midas + Veinseeker (5th tile, x 786; bought for 1.00e6 drone points: +14% vein spawn rate, fuel effect +50% Golden Vein Multi). The golden clear swaps Midas for the Chain Bomber and puts it back.
+- Suits grid, whole panel (2026-12-12 20:07, v2.2.61, frames `tests/data/drones/suits_row2_*`): 11 tiles in rows of five, x = 114 + 168 * column for every row. Row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; **row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped that evening: Starburst (fuel 24:39) + Elixir (59:16); Void is owned.** The panel is anchored on its top border (BGR 98, 97, 127 under a black band) at y 387 / 385 / 185, row 1 top at border + 11 and rows 107 px apart; this replaces the y-448 row-1 assumption and the first-row-only read. Equipped tile: white ring >= 300 px; padlock: orange >= 300 px; "Capped!": white text >= 200 px. The first interim pair swap (20:14:22) wrote Chain + Midas and dropped Elixir (its random buffs stop). Owner 2026-12-12: Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst; goals are super stars and gold. **Owner ~22:15 reversed the Veinmorpher half (live a4052c1): Void + Elixir, so the Elixir buffs keep running while star chasing; the Plenty pair frees Elixir.** A mixed floor that alternates the two bombs now changes two slots per switch.
 - Fuel tab: per suit a fuel timer and "1 fuel -> time" (Chain 2:49, Midas 2:15, Frogger 1:51, Bomb Bear 2:28); 235 fuel in stock. Chain Bomber fuel effect: +100% Golden Floor Multiplier (Grade 5/12). The timer only runs while the suit is equipped (7:04 -> 6:56 over ~15 s equipped, then unchanged while unequipped). Owner: that is why the Chain suit goes on only for a golden clear (setting GRAINBOW_CHAIN_SUIT).
 - Stats export (2026-12-06, v2.2.61): Main menu -> Stats (opens scrolled to where it was; the button is at the bottom, about (124,1064) when scrolled down) -> "Export Stats To JSON". The first tap only turns the button orange (armed); the second shows "Stats JSON exported to clipboard!". The JSON (~11 KB, keys `stats` (283 entries), `time`, `version`) goes to the Android clipboard only: no file, and the headless emulator has no clipboard sharing or gRPC port. Read it by pasting into a web page: `adb reverse tcp:8999 tcp:8999`, a local Python server on the Mac serving a textarea that submits on paste, Chrome on the emulator opens http://localhost:8999 (first run: "Stay signed out", "No thanks"), tap the box, `input keyevent 279` (paste), then `am start -n com.checkbox.minershminer/.RunnerActivity` back to the game. A copy of the first export is in the live checkout's temp/stats_export/ (not in git).
 - Owner 2026-12-06 and the export: golden_floor_chance 100 (so every rainbow floor is a Golden Rainbow), golden_floor_multi 12.81, rainbow_floor_chance 2.5, rainbow_floor_multi 51, chain_fuel_grade 5. The export also has `is_drone_<suit>_equipped` / `_equipped_and_fueled` flags, `current_floor`, `xp_level_cap` (185) and `experience_multi`.
@@ -1035,12 +1053,35 @@ Pitfalls:
   directory. Without that, editing a strategy field in the preview would
   write the checkout's `config/user_settings.json` and
   `temp/workflow_auto.json`.
-- The ten retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+- The retired settings (`FLOOR_PRIORITY`, the three prestige levels,
   `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
-  `PRESTIGE_TRANSMUTER`) stay in the registry, validation and `LIVE_KEYS` but
-  have `retired=True`, so `/api/config/schema` hides them. The old keys stay
-  in the file (phase 6 removes them); the bot no longer reads them except in
-  the one-time migration.
+  `PRESTIGE_TRANSMUTER`, and from phase 4c `CHAIN_RUN_FLOOR`,
+  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`,
+  `DRONE_PAUSE_BELOW_FLOOR`) stay in the registry,
+  validation and `LIVE_KEYS` but have `retired=True`, so
+  `/api/config/schema` hides them. The old keys stay in the file (phase 6
+  removes them); the bot no longer reads them except in the one-time
+  migration and the reverse shadow.
+- The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
+  `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
+  the floor mode and the old strategy-owned keys move into the store: per the
+  plan's "Where new things go" `DEEP_RESOURCE_BOMBS` becomes `bombs.order` in
+  phase 3 and `SUIT_SWITCH` with the suit pairs a row in the suit table in
+  phase 4; the rest stay plain settings. Until then the migration keeps all of
+  them exactly as written
+  (`test_the_live_2026_12_12_settings_survive_the_migration`, fixture
+  `tests/data/strategy/live_2026-12-12.json`): do not retire them or add a
+  half-used store field for them before their phase.
+- Retiring the last key of a section leaves the section unknown, and a saved
+  `config/user_settings.json` that still carries it no longer validates:
+  `normalize_user_settings` raises (`settings.arbiter: unknown section` for
+  `ARBITER_AUTOFIRE`, phase 3c `d642bab`). Both readers salvage now:
+  `load_user_settings` at startup (a warning) and
+  `web/config_api._saved_overrides` for the dashboard (a `[CONFIG]` log line,
+  fixed 2026-12-13). Keep a new read path on `salvage_user_settings` rather
+  than `normalize_user_settings`, and expect the first save to write the file
+  without the dropped key. On rollback the file has to be restored: with the
+  key gone, the older build reads the setting's default (`off`).
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review
@@ -1136,7 +1177,11 @@ Pitfalls:
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
-Migrated sections: `bombs` (`BOMB_*`) and `arbiter` (`ARBITER_AUTOFIRE`).
+Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
+`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, retired in 4d; plus
+`SUIT_PROTOCOL_ACTUATE` from the 2026-12-12 suit-protocol review - live,
+because its only use is `getattr(s, KEY)` inside
+`drone_suits.protocol_actuate_enabled`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -1626,6 +1671,242 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+- Phase 4c: the Chain and drone tables live (2026-12-12, branch
+  `arch/p4c-chain-drones`, stacked on phase 3a). `features/policy/chain.py`,
+  `drones.py` and `mine_holds.py` are pure. `floors.manage_autofire` builds
+  `facts.live(...)` from the values it already read (floor, exactness, slot,
+  hunting, `policy.current()`, a small cfg dict) and actuates the answers:
+  `chain` through `drone_pause.fix_toggles`, the pause mode through
+  `_manage_drone_mode(want=...)`, the suits through
+  `drone_suits.settle`, and the mine holds by publishing
+  `state.mine_holds_allowed`. The legacy answers stay in `last_trace`
+  (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`) and in the
+  journal (`chain_table`, `drone_table`, `suit_table`, `right_table` next to
+  `legacy_*`). The right "Drones Paused" toggle is a table row
+  (`drones.pause_below_floor`, owner 2026-12-12), not a fixed look: guard 5
+  keeps only the Cherry toggle. `floors.drones_wanted` remains only for the
+  reverse shadow.
+  Pitfalls:
+  - The suit actuator is a menu visit (phase 4d): `drone_suits.settle(want,
+    urgent, blocked)` owns the hold (a new pair must hold 75 s), the interval
+    (120 s per attempt), the back-off (doubling after repeated failures to a
+    30 min cap) and the recheck (30 min for a pair in place). The golden
+    clear passes `urgent=True` (no hold); do not add other urgent callers
+    without the owner. A failed attempt starts the interval too: the game
+    rejects a tap with "Capped!" and without this the Drones menu reopened on
+    every floor check (2026-12-12).
+  - `SUIT_PROTOCOL_ACTUATE` (Tuning, default off, live) gates actuation: with
+    it off `settle` returns `status="shadow"` and opens no menu, the golden
+    clear included, and the decision stays in the journal. The live interim
+    pair switcher (`SUIT_SWITCH`, restored from `79ae57f`: `manage_pair`,
+    `queue_when_due`, the floor-manager queue) is then the only actuator, and
+    `_step_exp_autofire` runs both in one pass: the protocol's decision as a
+    shadow line beside the interim's actual action, so the comparison is in the
+    workflow log. With `SUIT_PROTOCOL_ACTUATE` on, `settle` acts and the interim
+    is skipped. Never both: a review finding (PR #13) removed the interim once
+    and that would have left nothing switching after a deploy. The two clocks
+    are separate (`_pair`, `_state`) so a shadowed decision never resets the
+    live hold.
+  - `blocked` beats `urgent`: a golden clear during a prestige run leaves the
+    suits alone (the clear passes `blocked="prestige"`), and an exception
+    inside a visit is stamped as a failed attempt so the back-off always runs
+    (`settle` never raises).
+  - `tuning.SUIT_ACTUATE` (4c's key) is dropped by
+    `config.user_overrides.normalize_user_settings` with a warning; it is not
+    migrated, because `SUIT_PROTOCOL_ACTUATE` gates a different actuator and
+    `floors.SUIT_SWITCH` is the live one. Without the drop, one old key made
+    validation reject the whole `user_settings.json` and the bot silently fell
+    back to defaults (CodeRabbit F2, PR #13).
+  - Store version 4 seeds nothing on a version-3 store: v3 already had every
+    4c row, so re-seeding `drones.pause_below_floor` would override the
+    preset for an owner who removed that override (CodeRabbit F1).
+  - An urgent `settle` skips a pair already on record (`done == want` within
+    `RECHECK_S`), and `drone_suits.resume_protocol()` runs on pause -> running
+    from `bot_app` (the auto-resume goes through the same command) to forget
+    that record and restart the hold. A failed visit that reports "not back on
+    the mine" stops the caller's pass before any panel read or auto-fire tap.
+  - Live bug carried in from `fork/saturn-autoplay` (identical code, NOT
+    changed here): `features/bomb_policy.py:299 exp_floor_block` fell back to
+    the resource bomb below `EXP_MIN_FLOOR` without honouring `resource_min`
+    or a target's `saving`. Fixed on live in `0d58b78` (`features/floors.py
+    exp_floor_early_ok`, the resource rule's own `_resource_rest == "early"`,
+    passed as `early_ok` at the call site); merged here, so the branch now has
+    the fix and no separate one.
+  - The reader is the whole grid anchored on the panel's top border
+    (`read_grid`, 2026-12-12), not the first row: Elixir sits in row 2, so
+    the old first-row reader saw a free slot, tapped a suit the game rejects
+    ("Capped!") and reopened the menu on every check. A grid that does not
+    read consistently (`grid_problem`) gets no tap.
+  - One slot changes at a time and never leaves two empty slots; a failed
+    equip puts the freed suit back once; an owned-but-locked target is
+    skipped with a notice. The pair is order-independent: `_apply_pair` keeps
+    whichever of the pair is already worn.
+  - `drones.protocol` "off" has no rows at all, the golden clear included;
+    `drones.chain_clear` is the golden-clear urgency switch, not a put-back
+    switch. There is no put-back row in 4d: after a clear the Plenty pair
+    stays and the next floor check settles the next bomb's pair.
+  - `f.hunting` comes from the caller's fresh floor read; `f.rainbow` (the
+    right-toggle row) reads the strategy's `rainbow` activity. A test that
+    builds beliefs by hand must add a `strategy` belief or it sees the
+    fallback (no activity).
+  - A guessed floor returns `None` from both tables (guard 2); the legacy
+    `chain_kept_running` row cannot override that.
+  - The mine-hold policy is published on every floor check, also while
+    `ARBITER_AUTOFIRE` is off; without that publication the worker would
+    never hold (it reads `state.mine_holds_allowed`, missing = never).
+  - The old keys are retired in the form but still in `config/settings.py`,
+    validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
+    reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
+    over the old key on an upgrade.
+  - Store version 4: a missing store uses the preset defaults (the drones
+    row 55); a migration or an older store seeds only explicit old keys.
+    `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused
+    above" rule; an absent key adopts the new running default.
+    `GRAINBOW_CHAIN_SUIT` off becomes protocol "off"; a named suit becomes
+    `stars_gold` (the preset, so it seeds nothing). `DRONE_PAUSE_BELOW_FLOOR`
+    0 becomes the always-running row. Version 4 maps a 4c store's
+    `drones.suit` / `drones.plenty_suit` / `drones.chain_restore` to
+    `drones.protocol` on the read (`config.strategies.map_retired_suit_rows`
+    with a warning), and `ensure_store` rewrites the file at version 4.
+    `GRAINBOW_CHAIN_SUIT_RESTORE` is retired and only feeds a note.
+  - Review follow-up 1 (PR #6, commit in the changelog):
+    - A store already at version 2 seeds only `drones.pause_below_floor`;
+      the Chain and suit rows it already has must not be reseeded from the
+      old keys (that would overwrite the owner's edits).
+    - A migration seed outside its row's range (`chain.run_floor`,
+      `drones.pause_below_floor`, and the derived old-setting rows in the
+      first migration) is dropped with a note; otherwise `_commit` rejects
+      the whole section and the migration fails closed.
+    - `facts.plenty_firing` excludes a vein target: `BOMB_FARM_PULSE` there
+      pulses the Veinmorpher, and the Midas suit row would otherwise fire.
+    - Only `floors.manage_autofire` publishes `state.mine_holds_allowed`
+      (with `state.mine_holds_floor`); `arbiter._finish` journals the field
+      but never publishes it, and the worker denies a hold when
+      `state.current_floor` differs from the judged floor. Tests that patch
+      the permission must also patch both floor fields.
+    - The Cherry toggle is the constant `drones.FIXED_TOGGLES`, never a
+      strategy field or control (owner 2026-12-12); guard 6 skips every tap
+      while paused and the next active tick re-enforces it.
+    - `drone_suits.swap` frees the remembered `_current` suit when the
+      configured replacement moved out; `ensure`/`unequip` clear `_current`
+      after a failed attempt.
+    - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
+      fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
+      a slow host made the tap land ~88 px lower than the aim.
+    - Both `facts.live` call sites in `floors.manage_autofire` (the main
+      table and the suit row) must pass `away` and `hold_mode`; a new input
+      added to one call site silently reads its default in the other.
+    - `floors._UNSET` must stay copy-safe (`_Unset.__copy__` returns self):
+      `test_transmute_hold.ManageAutofireCallSiteTest` restores `floors`'s
+      globals with `copy.copy`, which would otherwise create a second
+      sentinel, make `want is _UNSET` false and tap the pause-mode button.
+  - Owner 2026-12-12: the drones run whenever a workflow is about to leave
+    the mine screen; `drones.right_toggle` has that as its top row and
+    `facts.live(away=...)` is the input. The mechanism is the automator's
+    (merged from `fork/saturn-autoplay`): `core.tapper.LEAVE_MINE_BOXES` and
+    its leave hook call `floors.resume_drones_for_leaving`, which now asks the
+    table with `away=True` and acts only on "running"; `floors._drones_paused`
+    still gates it (only drones the bot paused) and it never acts during the
+    owner's pause. `floors.manage_autofire` passes `away=False`; its
+    `_note_drones(fresh)` updates `_drones_paused` after every check.
+  - Owner 2026-12-12: the Transmuter does no damage, so the right toggle runs
+    whenever `f.applied == "transmuter"`, even below the pause floor and on a
+    guessed floor. The table row sits below the away row and directly below
+    the inverted-hold row; `f.hold_mode` is the input
+    (`floors.transmute_hold_mode(floor)`, today "off" or the configured hold
+    kind), so the inverted row is inert until the hold is built
+    (`docs/INVERTED_HOLD.md` section 6); do not build it without the owner.
+    `floors.drones_wanted` takes `applied` for the reverse shadow, and
+    `manage_autofire` passes `_applied` to it.
+  Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
+  actuator interval), updated `test_mine_holds`, `test_drone_suits`,
+  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_strategy_store`, and the existing floor-auto/star suites. Still
+  unverified: suit income effect; prestige-run-only rows (none induced);
+  live Chain/suit diffs need the coordinator's journal comparison.
+  Base merge `d0c4e5c` (the phase 2 merge, 52 commits) brings the two new
+  live bombs settings, and the shadow mirrors both without actuating:
+  `DEEP_RESOURCE_BOMBS` -> `features.policy.facts.value_order` (-> new
+  `bomb_policy.deep_order`, the same rank live's `deep_value` builds from the
+  preset order; a prestige order passes through, owner decision b) and the
+  `EXP_MIN_FLOOR` block -> guard 7 in `features/policy/guards.py`
+  (Veinmorpher row, else `bp.resource_fallback` when live's
+  `floors.exp_floor_early_ok` would say `early` - gate it through
+  `bp.resource_rest(None, ...)`, not `resource_bombs` alone: a target saving
+  and `resource_min` must also turn it off; parking is deliberately not
+  passed) plus `facts._deep_exp` dropping the Exp entries from the deep order
+  below the limit. Facts carries `delve_live` for that `delve` argument.
+  `tests/test_policy_autofire.ExpFloorGuardTest` keeps a parity check against
+  live's `bp.exp_floor_block`, so a later change to either side fails the
+  test. Live's `floors.exp_floor_blocked()` gate belongs to the buff row too:
+  below the limit live skips the 3x buff entirely (`2026-12-12 23:36`, star
+  floor 46), so `autofire._buff_row` returns the earlier pick rather than
+  letting guard 7 substitute the buff's Exp. Replay after the merge still 954 of 955 on the 2026-12-12 journal
+  copy (`~/obelisk-journal/2026-12-12/`), same three groups.
+- Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
+  deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
+  registry section `arbiter`, dashboard card "Arbiter", restart to apply).
+  With `on`, `floors.manage_autofire` still reads the screen (floor panel,
+  bomb panel, slot, counts), computes legacy's `want` and does the taps.
+  Between the two it asks `floors._arbiter_want()`: a `beliefs.snapshot()`
+  with this check's own reads put in (the floor `detect_floor.known_floor()`
+  gave, else the `current_floor()` guess, never exact; the Exp count read
+  now; the `saving` legacy computed), then `arbiter.decide()`. Its
+  `autofire` is actuated; legacy's is kept in `last_trace["legacy_autofire"]`.
+  `shadow_check` then journals legacy against the actuated decision
+  (`"mode": "arbiter"`, same `differs` texts) and logs `[ARBITER] legacy
+  would differ (exp_autofire): ...` when the set changes. Chain, drone pause
+  mode and the floor stay legacy (their `differs` are still arbiter-shadow).
+  Guard rails: an exception in the arbiter, no Decision, `autofire` None
+  or a value the actuation cannot tap (`pulse`) -> legacy's `want` for
+  that check, `[ARBITER] auto-fire falls back to legacy` at most every
+  10 minutes (`ARBITER_FALLBACK_LOG_S`). The farm pulse (`BOMB_FARM_PULSE`)
+  returns before the decision and stays legacy. Rollback: setting `off` + restart.
+- Equivalence (`tests/test_arbiter_cutover.py`): the manage_autofire
+  scenarios of `test_autoplay.py`, `LegacyAgreementTest` and the plain
+  farming case tap the same with `off` and `on`. The two `test_autoplay`
+  tests as written do not pass with `on`, because they mock the
+  legacy wrappers (`wanted_bomb`, `pick_destruct`) the arbiter does not call;
+  the equivalence test gives the charge counts those mocks stood for.
+  `test_guessed_deep_floor_changes_nothing` as written also hides a real
+  difference: the slot shows Founders, memory says Exp, floor guessed:
+  legacy re-applies Exp from memory (taps the Exp slot), the arbiter keeps
+  Founders (owner rule). Confirmed as a legacy bug and fixed on
+  `fix/legacy-guess-slot` (2026-12-05): `manage_autofire` now reads the
+  slot before deciding, seeds `_applied` from it (also after a restart:
+  Mega shown is kept, no switch to Infinity) and, on a guessed floor, only
+  keeps what is applied or switches off (target farming excepted), the
+  arbiter's exit rule. Both cases agree now (`SlotFirstAgreementTest`,
+  `test_guessed_floor_keeps_the_slot_not_the_memory`). The remaining
+  divergence case is stale counts (panel closed, Exp count 15 min old:
+  legacy switches Plenty -> Exp, the arbiter keeps Plenty).
+- Phase 3c on the phase 2 base (merge of `arch/p3a-bomb-table-shadow` head
+  `4c9ee98`, 2026-12-13): the live chain moved twice after `5bd9c50`, and both
+  moves had to reach the reverse shadow as well as the table. Below
+  `EXP_MIN_FLOOR` live skips the 3x buff row (`floors.exp_floor_blocked`; the
+  2026-12-12 23:36 fix after the buff's blocked Exp fell back to "off" on star
+  floor 46), so `legacy_obs` sets `Obs.exp_buff` to "the row fires" and
+  `autofire._buff_row` returns the earlier pick; and the Exp floor block's
+  fallback is gated by `floors.exp_floor_early_ok` (not a saving target, not
+  below `resource_min`, `parked=None`), which the cutover branch deleted with
+  the live chain, so `legacy_autofire._exp_floor_early_ok` and
+  `guards._fallback_ok` both answer it with `bp.resource_rest(None, ...)`.
+  Consequence for tests: below the limit the buff can no longer be the way
+  into guard 7, so the `ExpFloorTest` fallback cases call
+  `guards.apply(f, "exp", ...)` directly, and a deep run never picks Exp
+  below the limit (the value order leaves it out) - only a prestige order
+  does, which is where the shadow's block fires. The `_Check` harness now
+  takes `star=` for the star-floor case, and `tests/test_arbiter_cutover.py`
+  keeps one copy of the ported live tests (the merge had duplicated them
+  around the module trailer).
+- Phase 3c on the live branch (merge of `fork/saturn-autoplay` at `20da259`
+  into `f2c81ea`, 2026-12-13): `20da259` is the PR #4 merge, i.e. this branch's
+  own phase 3a content plus live `1364c36` (drone suit grid re-read up to 1.5 s
+  after a tap, failure frames in `temp/suits_fail`). The merge was clean
+  because the suit code is phase 4 code the cutover never touched, and no
+  bomb-path rule moved, so the table and the reverse shadow are unchanged.
+  PR #7's base is `saturn-autoplay` now; deploy still waits for the
+  automator's shadow window on #4.
 - Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commits `46f93fe`,
   `1206980` and the reverse-shadow commit, PR #7, 2026-12-12): the bomb table
   actuates. `floors.manage_autofire` keeps its screen reads and its
@@ -1688,6 +1969,28 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   order must let `vein_spend` claim before `delve`. Today owner decision c
   only changes the bomb inside the hold. Rollback of the whole phase is a
   revert of its commits.
+- `DEEP_RESOURCE_BOMBS` (owner 2026-12-12 ~20:00, live `5bd9c50`, `LIVE_KEY`,
+  live value `plenty`): which resource bombs the deep order carries and in
+  which rank, and below `EXP_MIN_FLOOR` no Exp Bomb in it at all. The owner's
+  reason: "confirm that Veinmorpher or BoP will be used. Currently we want to
+  collect super stars and gold." Mirrored in the redesign as the plan's 11
+  "where new things go" says (an owner preference between bombs belongs in
+  the strategy's bomb order): `bomb_policy.deep_order(order, choice, exp)`
+  rewrites the preset order per stock level and `facts.value_order` applies
+  it to a run that does not prestige - the gate live's own deep pick has - so
+  a prestige order keeps Exp first. Two deliberate look-alike differences
+  from live, both harmless today: a preset's generic `resource` entry is kept
+  as it is (live rebuilds its own flat deep order and ignores the preset),
+  and live's parked pick passes the *parked* floor while the table
+  `order` uses the current one (the deep preset has no park order, so it
+  cannot show). Pinned by
+  `test_policy_autofire.DeepResourceBombsTest`,
+  `test_legacy_autofire.DeepResourceBombsShadowTest` and the whole-check
+  `test_arbiter_cutover.DeepResourceBombsCutoverTest` (table == shadow for
+  each of the three values below and above the floor, the fallback, and an
+  excess Veinmorpher against Plenty). The reverse shadow must carry the same
+  `deep_choice` in `Obs` (`floors.legacy_obs` fills it) or the journal starts
+  reporting false differences.
 - Phase 3c merged `fork/saturn-autoplay` (`cacf207`) and took `da87107`'s
   hold-floor fix: the Plenty swap belongs to the floors where the worker
   holds (`floors.transmute_hold_here`: TRANSMUTE_HOLD_MIN_FLOOR, live 60).
@@ -2081,6 +2384,18 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Drone suit settled grid read (phase 4d branch, 2026-12-13): the grid is
+  re-read every 0.3 s for up to 1.5 s while it does not read consistently
+  (live `1364c36`, re-applied on `arch/p4d-suit-protocol`), and an unsettled
+  frame is kept under `temp/suits_fail/` (last 8). Not seen live on that
+  branch: the interim switcher on live is the one that has run it. When 4d is
+  deployed, check that a swap's journal line reports the pair after one visit
+  and that `[SUITS] no tap on ...: Suits grid not read` no longer appears right
+  after a tap; collect `temp/suits_fail/` frames if it does. Merging branches
+  of this stack: merge `fork/saturn-autoplay` directly, not
+  `arch/p4c-chain-drones` into 4d while 4c carries a merge commit of its own
+  (nested "Temporary merge branch" conflict markers), and re-apply live-only
+  code by hand after a `-X ours` merge.
 - Strategy store deploy (phase 2, coordinator): back up
   `config/user_settings.json` and `temp/workflow_auto.json` on saturn,
   restart, then read `[STRATEGY] migration: ...` and

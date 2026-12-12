@@ -337,6 +337,22 @@ def target_yield():
     return ""
 
 
+def floor_waiter():
+    """Who waits for the floor, or "" (owner 2026-12-12 via the coordinator):
+    a contract jump is not granted the NEXT 45 s hold while a targeted upgrade
+    is armed (also before it reaches its farm floor), the star buff waits to
+    park, or the Veinmorpher in excess wants a star floor. A running hold is
+    not cut (contracts_delve checks this before it jumps)."""
+    from features import targets
+    if getattr(state, "target_hold", "") or targets._armed:
+        return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
+    if star_buff_active():
+        return "the star buff waits for a star floor"
+    if _vein_excess():
+        return "the Veinmorpher in excess waits for a star floor"
+    return ""
+
+
 def climb_floor():
     """Progression mode climbs to this floor before following the star
     floors (settings STAR_CHASE_FROM_FLOOR; owner 2026-12-05: the first World
@@ -380,6 +396,8 @@ def excess():
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_prefer = None    # the floor preference of the last star-floor pick
+_sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
+_sign_floors_ts = 0.0  # when that read happened
 _tele_misses = 0
 SIGN_RECHECK_S = 600.0
 
@@ -388,6 +406,7 @@ def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
     global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
+    global _sign_floors, _sign_floors_ts
     global last_decision, last_decision_ts, _last_decide_line
     _applied = None
     last_decision = None
@@ -404,6 +423,11 @@ def reset_after_prestige():
     _sign_checked_floor = None
     _parked_floor = None
     _sign_looked = 0.0
+    _sign_floors = ()
+    _sign_floors_ts = 0.0
+    # The phase 4a claim memory belongs to the run: a contract hold from the
+    # old run must not claim a floor in the new one.
+    state.policy_claims = {}
     _tele_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
@@ -832,20 +856,42 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     suit = ""
     if sample == "golden":
         from features import catcher, drone_suits, ui_nav
-        if drone_suits.replaced_suit():
-            # Owner 2026-12-06: the Chain Bomber's fuel effect (+100% Golden Floor
-            # Multiplier) for the clear only: equip it before Plenty fires.
-            ok = drone_suits.chain_on(screen, tap, sleep, log)
+        from features.policy import drones as drone_policy, facts as policy_facts
+        # Phase 4d golden clear: the Plenty pair, worn before the clear fires.
+        # Urgent: the clear follows within a second, so no hold applies.
+        gf = policy_facts.live(floor=floor, exact=True, applied=_applied, hunting=True,
+                               golden_clear=True, plenty_firing=True, strategy=policy.current(),
+                               paused=bool(getattr(state, "automation_paused", False)),
+                               cfg={"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE",
+                                                                      "grainbow")),
+                                    "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
+        suit_want, suit_urgent, suit_why = drone_policy.suit(gf)
+        last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
+                          suit_actuate=drone_suits.protocol_actuate_enabled())
+        if suit_want and drone_suits.protocol_actuate_enabled():
+            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=suit_urgent,
+                                     blocked=("prestige" if prestige_runs() else ""))
+            last_trace["suit_status"] = rec["status"]
+            if "not back on the mine" in str(rec.get("why") or ""):
+                # The failed visit left the Drones menu open: every read and tap
+                # below would land on a menu (CodeRabbit F4 on PR #13).
+                log(f"[GRAINBOW] floor {floor}: suit swap left the Drones menu open, run stopped")
+                return "suit swap left the mine"
+            ok = rec["status"] == "switched"
             back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
             _grainbow_shot(stamp, "2b_suit_on", back_img)
             held = back_img is not None and catcher.rainbow_burst(back_img)[0]
-            suit = (", Chain Bomber suit " + ("on for the clear" if ok else "NOT equipped")
+            suit = (f", {'+'.join(suit_want)} suit " + ("on for the clear" if ok else "NOT equipped")
                     + (" (rainbow still there)" if held else " (rainbow gone after the menu: pause ended?)"))
             if ui_nav.where(back_img) != "mine":
                 log(f"[GRAINBOW] floor {floor}: suit swap did not return to the mine, run stopped")
                 return "suit swap left the mine"
             tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus
             sleep(0.2)
+        elif suit_want:
+            # SUIT_PROTOCOL_ACTUATE off: the answer is journaled, the menu stays closed (the
+            # interim pair switcher never wears the golden-clear pair: it has no urgent row).
+            suit = f", {'+'.join(suit_want)} suit shadowed (SUIT_PROTOCOL_ACTUATE off)"
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
     sleep(FARM_PULSE_ON_S)
@@ -919,15 +965,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     sleep(0.7)
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
-    if getattr(state, "chain_suit_on", False):
-        # After the after-shots (the collected-resources panel changes within a
-        # second); also retries a swap back that failed on an earlier run.
-        from features import drone_suits
-        ok = drone_suits.chain_off(screen, tap, sleep, log)
-        if drone_suits.restore():
-            suit += f", {drone_suits.replaced_suit() or 'frogger'} suit " + ("back" if ok else "NOT back (retry next run)")
-        else:
-            suit += ", Chain Bomber suit " + ("off (slot left free)" if ok else "NOT off (retry next run)")
+    # 4d has no put-back row: the Plenty pair stays worn (Plenty is the clear
+    # bomb), and the floor check's settle puts the next bomb's pair on once
+    # the interval allows. The stale `_applied` is already "off" here.
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)
@@ -952,6 +992,12 @@ def exp_floor_min():
     return int(getattr(s, "EXP_MIN_FLOOR", 0) or 0)
 
 
+def exp_floor_blocked(floor):
+    """True below EXP_MIN_FLOOR on a known (exact or guessed) floor."""
+    mn = exp_floor_min()
+    return bool(mn) and floor is not None and int(floor) < mn
+
+
 def star_exp(floor=None, exp_count=None):
     """Owner 2026-12-06 (bp.star_exp): parked on a star floor from
     STAR_EXP_MIN_FLOOR, Exp charges in excess go on auto-fire, also
@@ -967,15 +1013,35 @@ def star_exp(floor=None, exp_count=None):
                        int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)), *excess())
 
 
-def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
+class _Unset:
+    """The "no table answer" sentinel. Copy-safe: a test harness that copies
+    module globals (tests/test_transmute_hold.py restores floors' state with
+    copy.copy) must not create a second sentinel, or `want is _UNSET` would
+    stop matching the function default."""
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+_UNSET = _Unset()
+
+
+def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=None):
     """Pause mode BOMB_GRAINBOW_PAUSE_MODE while hunting, else off (owner
-    2026-12-04: never leave a pause mode on unless the bot handles it)."""
+    2026-12-04: never leave a pause mode on unless the bot handles it).
+    Phase 4c: `want` is the drone table's answer (features/policy/drones);
+    without one the legacy rule stands, recorded for the shadow."""
     from features import drone_pause
-    if hunting is None:
-        last_trace["drone"] = None
+    legacy = None if hunting is None else (
+        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+    if want is _UNSET:
+        want = legacy
+    last_trace.update(drone=want, legacy_drone=legacy, drone_because=why)
+    if want is None:
         return   # the floor is a guess: leave the pause mode as it is
-    want = str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off"
-    last_trace["drone"] = want
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
@@ -987,7 +1053,8 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log):
             return
     last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
-    log(f"[GRAINBOW] drone pause mode {mode} -> {want} ({'grainbow hunting' if hunting else 'not hunting'})"
+    log(f"[GRAINBOW] drone pause mode {mode} -> {want} "
+        f"({why or ('grainbow hunting' if hunting else 'not hunting')})"
         + ("" if ok else " NOT confirmed"))
 
 
@@ -1093,6 +1160,21 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         return False                     # already away (or unknown): no blind taps
+    # The drone table's top row is the authority ("leaving the mine: running",
+    # owner 2026-12-12); this hook is only the mechanism that acts on it.
+    try:
+        from features.policy import drones as drone_policy, facts as policy_facts
+        # owner_pause_ok: the inverted worker finishing its action on the
+        # owner's "Pause after current" edge (PR #11), so guard 6 is not the
+        # answer for that one restore
+        leave_want, leave_why = drone_policy.right_toggle(policy_facts.live(
+            floor=None, exact=False, away=True, strategy=policy.current(),
+            paused=bool(getattr(state, "automation_paused", False)) and not owner_pause_ok))
+    except Exception as exc:
+        leave_want, leave_why = "running", f"leaving the mine: row error {type(exc).__name__}"
+    last_trace.update(right_leave=leave_want, right_leave_because=leave_why)
+    if leave_want != "running":
+        return False
     opened = False
     if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
         closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
@@ -1397,6 +1479,49 @@ def _hand_pressing():
         return False
 
 
+def _table_cfg():
+    """The settings the Chain, drone and mine-hold tables read (facts.live cfg)."""
+    return {"grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
+            "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
+            "destruct_floor": destruct_floor(),
+            "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
+            "mine_holds": mine_holds_on(), "mine_holds_min_floor":
+                int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0)}
+
+
+def hold_table_wants(floor, applied="transmuter"):
+    """(chain, right): what the #6 Chain and drone tables want on this read
+    floor (None = leave it), with the hold fact as the floor check feeds it.
+    The inverted worker asks this, not the legacy chain_wanted /
+    drones_wanted, so its own Chain pause and drone gate agree with what the
+    floor check actuates (else the actuator would undo the hold's pause on
+    every check: merge onto saturn-autoplay, PR #11)."""
+    from features.policy import chain as chain_policy, drones as drone_policy, facts
+    exact = floor is not None
+    f = facts.live(floor=floor, exact=exact, applied=applied, hunting=grainbow_hunting(floor) if exact else None,
+                   strategy=policy.current(), cfg=_table_cfg(),
+                   paused=bool(getattr(state, "automation_paused", False)),
+                   target_floor=getattr(state, "target_floor", None), away=False,
+                   hold_mode=hold_fact(floor))
+    return chain_policy.decide(f)[0], drone_policy.right_toggle(f)[0]
+
+
+def hold_fact(exact, forced=None):
+    """The `hold_mode` fact for the Chain and drone tables
+    (features/policy/chain.py, drones.py): "inverted" only while the
+    inverted hold really works this floor (`inverted_hold_here`: its band,
+    charges, the worker pressing or ready, no forced prestige bomb). A
+    configured inverted band whose worker is blocked reads "off", so the
+    tables give the normal answers (drones back on under the no-damage
+    Transmuter, the Chain by its strategy rows) and the #6 actuator never
+    pauses anything for a hold that is not pressing. Other hold kinds pass
+    through as configured."""
+    configured = transmute_hold_mode(exact)
+    if configured != "inverted":
+        return configured
+    return "inverted" if inverted_hold_here(exact, forced) else "off"
+
+
 def inverted_hold_here(exact, forced=None):
     """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
     band is `inverted`, the Transmuter has charges and so does a bomb
@@ -1561,7 +1686,10 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
         saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
         tiers=tuple(tiers), resource_bombs=resource_bombs, resource_min=resource_min,
-        gate=exp_gate_open(exact or None, record), exp_buff=exp_buff_autofire() and exp_buff_active(),
+        gate=exp_gate_open(exact or None, record),
+        # live skips the 3x buff below EXP_MIN_FLOOR (`exp_floor_blocked`, the
+        # 2026-12-12 23:36 fix), so the observation means "the row fires".
+        exp_buff=exp_buff_autofire() and not exp_floor_blocked(exact or guess) and exp_buff_active(),
         star_cap=star_max_floor(), prefer=vein_prefer(), min_floor=int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
         destruct_floor=destruct_floor(), destruct_min=int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         hold_floor=deep_hold_floor(), climb_floor=climb_floor(),
@@ -1571,6 +1699,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         hold_hand=str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
         hold_force=transmute_hold_force(),
         exp_min_floor=exp_floor_min(), guess=guess,
+        deep_choice=str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
 
 
@@ -1674,23 +1803,65 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
+        from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
+        deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        chain = chain_wanted(floor, exact, hunting, forced=force)
-        drones = drones_wanted(floor, exact, _applied, forced=force)
-        last_trace.update(chain=chain, hunting=hunting, drones=drones)
-        want = {"chain": chain}
-        if drones != "running":    # "running" is the right toggle's default look
-            want["right"] = drones
+        # Reverse shadow: the legacy Chain answer (CHAIN_RUN_FLOOR, the
+        # buying coupling) next to the table's (owner decision f).
+        legacy_chain = "running" if deep or hunting else (
+            "paused" if hunting is False and deep is False else None)
+        if policy.current().chain.always_running:   # the legacy coupling; the strategy row now
+            legacy_chain = "running"
+        # Reverse shadow: the old right-toggle rule (DRONE_PAUSE_BELOW_FLOOR).
+        legacy_right = drones_wanted(floor, exact, _applied, forced=force)
+        legacy_drone = None if hunting is None else (
+            str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+        table_cfg = _table_cfg()
+        try:
+            table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+                                     strategy=policy.current(), cfg=table_cfg,
+                                     paused=bool(getattr(state, "automation_paused", False)),
+                                     target_floor=getattr(state, "target_floor", None),
+                                     away=False,       # a floor check is not a leave
+                                     hold_mode=hold_fact(exact, force))
+            chain_want, chain_why = chain_policy.decide(table_facts)
+            pause_want, pause_why = drone_policy.pause_mode(table_facts)
+            fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
+            right_want, right_why = drone_policy.right_toggle(table_facts)
+            # Design 7.5: the one field the mine-hold worker reads. Published on
+            # every floor check, also while the arbiter is in shadow only.
+            state.mine_holds_allowed = mine_holds.allowed(table_facts)
+            state.mine_holds_floor = table_facts.floor
+        except Exception as exc:
+            # The tables are pure, but a malformed strategy or belief must not
+            # break the floor check: fall back to the legacy answers computed
+            # above and leave the right toggle alone.
+            reason = f"table error: {type(exc).__name__}: {exc}"
+            chain_want, chain_why = legacy_chain, reason
+            pause_want, pause_why = legacy_drone, reason
+            right_want, right_why = None, reason
+            fixed, fixed_why = {"cherry": "paused"}, reason
+            state.mine_holds_allowed = None
+            state.mine_holds_floor = None
+            last_trace["table_error"] = reason
+        last_trace.update(chain=legacy_chain, legacy_chain=legacy_chain, hunting=hunting,
+                          chain_table=chain_want, chain_because=chain_why,
+                          drone_table=pause_want, drone_because=pause_why,
+                          toggles=fixed, toggles_because=fixed_why, legacy_suit=None,
+                          right=right_want, right_because=right_why, legacy_right=legacy_right)
+        want = {"chain": chain_want, **fixed, "right": right_want}
+        if getattr(state, "automation_paused", False):
+            want["cherry"] = None      # guard 6: no toggle is tapped while paused
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
         fresh = screen()
         _note_drones(fresh)
         _note_chain(fresh)
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log,
+                           want=pause_want, why=pause_why)
         if _chain_held and not _hand_pressing():
             # a Chain the inverted hold paused, not put back when it stopped
-            # (no lock, a rainbow, or the toggle not verified): this check
-            # selects the Chain, resumes it and selects back (coordinator
-            # 2026-12-12, PR #11)
+            # (no lock, or the toggle not verified): this check selects the
+            # Chain, resumes it and selects back (coordinator 2026-12-12, PR #11)
             restore_held_chain(screen, tap, sleep, log, "auto-fire check")
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
@@ -1716,6 +1887,38 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             if _applied is not None:
                 log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
             _applied = seen
+        # Phase 4d suits: the protocol row for the bomb in use, after the
+        # slot read so the bomb is the screen's answer. The Grainbow run owns
+        # the suits while hunting (its golden clear row acts there, urgent),
+        # and a paused bot changes nothing.
+        suit_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
+                                strategy=policy.current(), cfg=table_cfg,
+                                paused=bool(getattr(state, "automation_paused", False)),
+                                target_floor=getattr(state, "target_floor", None),
+                                away=False,       # a floor check is not a leave
+                                hold_mode=hold_fact(exact, force))
+        suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
+        from features import drone_suits
+        # The comparison fields: `suit_interim` is the pair the live interim
+        # switcher acts on for the bomb in the slot (`suit_switch` says whether
+        # it is on), next to the protocol's pair and who is allowed to act.
+        last_trace.update(suit_table=suit_want, suit_urgent=suit_urgent, suit_because=suit_why,
+                          suit_actuate=drone_suits.protocol_actuate_enabled(),
+                          suit_switch=drone_suits.switch_enabled(),
+                          suit_interim=drone_suits.PAIRS.get(_applied))
+        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
+            # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
+            # is off, when the interim is the one acting) and opens no menu then.
+            # `force` is the prestige's forced bomb: a forced step never opens the
+            # Drones menu, whatever the strategy's prestige rule says.
+            rec = drone_suits.settle(screen, tap, sleep, log, suit_want,
+                                     blocked=("prestige" if force or prestige_runs() else ""))
+            last_trace["suit_status"] = rec["status"]
+            if "not back on the mine" in str(rec.get("why") or ""):
+                # A failed visit left the Drones menu open: the panel reads and the
+                # auto-fire taps below would land on it (CodeRabbit F4 on PR #13).
+                log("[FLOORS] suit swap left the Drones menu open -> floor check stops")
+                return "suit swap left the mine"
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -2127,11 +2330,23 @@ def _hold_floor(screen, tap, sleep, log, target):
     return f"moved to floor {target}", target
 
 
+def _off_park():
+    """The exact floor read is not the parked star floor: something else moved
+    the miner (2026-12-12 20:21: a test session left it on floor 2 while the
+    follower still counted itself parked on 46 and stayed)."""
+    try:
+        from features import detect_floor
+        here = detect_floor.known_floor()
+    except Exception:
+        return False
+    return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
+
+
 def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
     """Open the floor panel, read the sign floors on the World 1 tab (and the
     World 2 tab once a World 2 floor was reached), tap the deepest sign floor
     >= min_floor (inside `prefer` first). Returns (result, target or None)."""
-    global _parked_floor, _sign_looked
+    global _parked_floor, _sign_looked, _sign_floors, _sign_floors_ts
     _sign_looked = time.time()
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
@@ -2147,6 +2362,10 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
     if _max_floor is None or _max_floor > WORLD1_LAST:
         floors = floors + _world2_signs(screen, tap, sleep)
         tab = 2
+    # The shadow activities read the star floors from the beliefs; this is a
+    # record of the panel look, not a decision input for the live code.
+    _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
+    _sign_floors_ts = time.time()
     cap = star_max_floor()
     usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
     if not usable:
@@ -2155,7 +2374,7 @@ def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=Non
         return (f"no star floor >= {min_floor}" + (f" and <= STAR_MAX_FLOOR {cap}" if cap else "")
                 + f" reached yet (signs on {floors})"), None
     target = pick_sign(usable, prefer)
-    if target == _parked_floor and getattr(state, "star_floor_active", False):
+    if target == _parked_floor and getattr(state, "star_floor_active", False) and not _off_park():
         tap(*PANEL_CLOSE)
         sleep(0.5)
         return f"still the deepest star floor ({target})", target
@@ -2442,7 +2661,7 @@ def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=
         _tele_misses = 0 if on_sign else _tele_misses + 1
         # A new floor preference (a gild short of another zone's veins) re-picks at once.
         due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
-        if active and _parked_final and (on_sign or _tele_misses < 2) and not due:
+        if active and _parked_final and (on_sign or _tele_misses < 2) and not due and not _off_park():
             return "following star floors: on a star floor"
         result, target = _move_to_deepest_sign(
             screen, tap, sleep, log, 1,

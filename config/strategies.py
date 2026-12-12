@@ -29,6 +29,11 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 `buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
+
+Store version 3 adds `drones.pause_below_floor` (the retired settings key
+`DRONE_PAUSE_BELOW_FLOOR`, owner 2026-12-12); version 2 added the Chain and
+Drones rows. The migration carries explicit old values as per-preset
+overrides and leaves the old keys in the file until phase 6.
 """
 from dataclasses import dataclass
 import math
@@ -41,6 +46,28 @@ import math
 # to the game cannot be silently mapped to "contracts" here.
 FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
                       "veinmorph", "pets", "happybot", "delve_stars")
+# The transitional floor modes as the activities they stand for (phase 4a,
+# plan section 7). While `floor_mode` exists it is still what the live floor
+# code reads; the record derives these four activity fields from it, and a
+# migration or a saved floor_mode override persists them as the matching
+# activity overrides (features/policy/strategy.py). `hold` is off in the
+# never-prestige modes until DEEP_HOLD_FLOOR is set again (owner, 2026-12-12).
+_STAR = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": False}
+_CLIMB_HOLD = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": True}
+FLOOR_MODE_ACTIVITIES = {
+    "progression": _CLIMB_HOLD,
+    "pets": _CLIMB_HOLD,
+    "happybot": _CLIMB_HOLD,
+    "stars": _STAR,
+    "veinmorph": _STAR,
+    "delve_stars": _STAR,
+    "contracts": {"star_park": True, "star_follow": False, "vein_spend": True, "hold": False},
+    "leveling": {"star_park": False, "star_follow": False, "vein_spend": False, "hold": False},
+}
+ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
+                   ("activities.star_follow", "star_follow"),
+                   ("activities.vein_spend", "vein_spend"),
+                   ("activities.hold", "hold"))
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
@@ -58,6 +85,39 @@ ARMED_KEY = "prestige.armed_by_owner"
 
 # Dashboard order (the selector). PRESETS also holds the extends links.
 PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot")
+
+# Drone suits, in the Drones grid's order (features/drone_suits.GRID reads
+# this list, so the policy and the actuator cannot drift). Rows 1-3 of the
+# grid as read on the collection frames 2026-12-12 (five per row).
+SUITS = ("bombbear", "chain", "midas", "frogger", "veinseeker",
+         "starburst", "elixir", "void", "angler", "prism",
+         "minotaur")
+SUIT_CHOICES = ("off",) + SUITS
+
+# Drone suit protocols (phase 4d, docs/DRONE_SUIT_PROTOCOL.md section 2). A
+# protocol is an ordered list of (condition, (suit_a, suit_b)); the first row
+# whose condition holds gives the wanted pair. No row holds: the suits are
+# left as they are (the owner's "neither bomb" state). A pair always names
+# two different known suits. Owner 2026-12-12: the goals are super stars and
+# gold; ~22:15 superseded "Elixir is not kept" for the star-chasing pair
+# (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
+# runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
+SUIT_CONDITIONS = ("plenty_in_use", "veinmorph_in_use", "transmuter_in_use", "always")
+SUIT_PROTOCOLS = {
+    "stars_gold": {
+        "label": "Plenty: Chain + Midas; Veinmorpher: Void + Elixir",
+        "rows": (("plenty_in_use", ("chain", "midas")),
+                 ("veinmorph_in_use", ("void", "elixir"))),
+    },
+    "off": {"label": "No suit changes", "rows": ()},
+}
+SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
+CHAIN_STATES = ("running", "paused")
+# Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
+# ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
+# The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
+# adopts; an explicit 0 keeps the old always-running rule.
+DRONE_PAUSE_BELOW_DEFAULT = 55
 
 # The auto-fire bomb table's strategy data (design 7.1). An order entry is
 # `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
@@ -88,6 +148,10 @@ PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None), ("off", None))
 # Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
 # Plenty, Exp), then destructive from the destruct floor, then the same four
 # while available. No park order: a star floor uses this order.
+# This is the default order; the live setting DEEP_RESOURCE_BOMBS picks the
+# resource bombs and their rank and drops the Exp entries below
+# EXP_MIN_FLOOR (`bomb_policy.deep_order`, applied in `facts.value_order` for
+# a run that does not prestige). Live `5bd9c50`.
 DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty", "excess"),
                    ("exp", "excess"), ("destruct", None), ("veinmorph", "available"),
                    ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
@@ -142,6 +206,23 @@ FIELDS = (
     Field("activities.delve", "Deep Delve", "bool",
           "Jump to contract floors and spend Plenty / the Transmuter there (workflow Contracts: Deep Delve).",
           "Activities"),
+    # Phase 4a: the floor activities the transitional floor modes stand for.
+    # The record derives them from the effective floor mode unless one is
+    # overridden here; phase 4b reads these fields instead of the mode.
+    Field("activities.star_park", "Star park", "bool",
+          "Park on a star floor while the star buff runs, ahead of target farming (owner 2026-12-12).",
+          "Activities"),
+    Field("activities.star_follow", "Star floors", "bool",
+          "Follow the deepest star floor when no buff needs parking, in the strategy's zone.",
+          "Activities"),
+    Field("activities.vein_spend", "Vein spending", "bool",
+          "Move to a floor with veins while the Veinmorpher is in excess and the floor it would hold "
+          "has none (owner 2026-12-11, decision i).",
+          "Activities"),
+    Field("activities.hold", "Hold a floor", "bool",
+          "Hold the run's climb floor after it is reached (prestige runs); DEEP_HOLD_FLOOR in "
+          "never-prestige runs.",
+          "Activities"),
     Field("buy.upgrades", "Buy upgrades", "bool",
           "Let Craft + Buy buy on the Upgrades page. Off: it only crafts.", "Buying"),
     Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
@@ -160,6 +241,38 @@ FIELDS = (
     Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
           "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
           "Buying"),
+    # Phase 4c: the Chain and drone rows (design 7.3, 7.4 and owner decisions
+    # f and j). The old CHAIN_RUN_FLOOR / chain_kept_running / GRAINBOW_CHAIN_SUIT
+    # keys stay in the settings file until phase 6 and are retired from the form;
+    # the migration carries their explicit values here.
+    Field("chain.run_floor", "Chain from floor", "int",
+          "0: no floor row (the default below decides). Otherwise Chain runs from this floor down; "
+          "a migrated CHAIN_RUN_FLOOR also sets the default to paused, so the old pause above the floor "
+          "is kept. Crit-requirement floors always run Chain.",
+          "Chain", min=0, max=1000),
+    Field("chain.default", "Chain otherwise", "choice",
+          "What Chain does when no row applies. Owner 2026-12-11: running unless set.",
+          "Chain", choices=CHAIN_STATES),
+    Field("chain.always_running", "Chain always running", "bool",
+          "Run Chain on every exact floor (the old no-upgrades challenge rule, now a stored row). "
+          "It no longer follows the buying switch.",
+          "Chain"),
+    Field("drones.protocol", "Suit protocol", "choice",
+          "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
+          "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
+          "are). off: no suit changes. Replaces the 4c 'Suit otherwise' / 'Suit while Plenty' / "
+          "'Put the suit back' rows.",
+          "Drones", choices=SUIT_PROTOCOL_CHOICES),
+    Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
+          "A golden rainbow clear equips the Plenty pair (Chain Bomber + Midas) urgently, before the "
+          "clear fires. on: urgent (default). off: the pair is left to the normal settle.",
+          "Drones", choices=("on", "off")),
+    Field("drones.pause_below_floor", "Pause all drones below", "int",
+          "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
+          "floor below this one while Grainbow is off (owner 2026-12-12: 55, the first floor where a "
+          "bomb no longer one-shots the ore and drones interfere with it). A guessed floor leaves the "
+          "toggle as it is; with Grainbow on it runs.",
+          "Drones", min=0, max=1000),
 )
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
 
@@ -183,6 +296,10 @@ FIELD_BY_KEY = {field.key: field for field in FIELDS}
 # - deep: the deep run / deep dive (2026-12-04, 12-11): no prestige,
 #   veinmorph floors, Deep Delve for the overflowing resource bombs, the deep
 #   contract plan. The live configuration of 2026-12-11 migrates here.
+#   DEEP_RESOURCE_BOMBS (owner 2026-12-12: transmuter+plenty | plenty+transmuter |
+#   plenty, and no Exp below EXP_MIN_FLOOR) stays a plain setting until phase 3
+#   puts it into `bombs.order`; SUIT_SWITCH and the suit pairs are phase 4 rows
+#   (plan section 11, "Where new things go").
 # - farm: Grainbow resource farming (12-04 evening to 12-07): star floors,
 #   Grainbow hunting and Deep Delve on cheap floors.
 # - leveling: climb with floor Auto and destructive bombs (12-05 15:58), no
@@ -203,6 +320,10 @@ PRESETS = {
             "prestige.latest_level": 185,
             "floor_mode": "setting",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": True,
             "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,
@@ -212,6 +333,12 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": True,
             "buy.exp_gain_rush": True,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.protocol": "stars_gold",
+            "drones.chain_clear": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": PRESTIGE_BOMB_ORDER,
             "bombs.park": PRESTIGE_BOMB_PARK,
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -255,6 +382,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "veinmorph",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": False,
             "activities.rainbow": False,
             "activities.delve": True,
             "buy.upgrades": True,
@@ -264,6 +395,12 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.protocol": "stars_gold",
+            "drones.chain_clear": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -281,6 +418,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "stars",
             "activities.target_farm": True,
+            "activities.star_park": True,
+            "activities.star_follow": True,
+            "activities.vein_spend": True,
+            "activities.hold": False,
             "activities.rainbow": True,
             "activities.delve": True,
             "buy.upgrades": True,
@@ -290,6 +431,12 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": False,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.protocol": "stars_gold",
+            "drones.chain_clear": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("resource", "excess"), ("destruct", None)),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -307,6 +454,10 @@ PRESETS = {
             "prestige.latest_level": 0,
             "floor_mode": "leveling",
             "activities.target_farm": False,
+            "activities.star_park": False,
+            "activities.star_follow": False,
+            "activities.vein_spend": False,
+            "activities.hold": False,
             "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,
@@ -316,6 +467,12 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.exp_gain_rush": True,
+            "chain.run_floor": 0,
+            "chain.default": "running",
+            "chain.always_running": False,
+            "drones.protocol": "stars_gold",
+            "drones.chain_clear": "on",
+            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
@@ -324,6 +481,13 @@ PRESETS = {
 }
 
 EMPTY_SECTION = {"active": "deep", "overrides": {}}
+# Store schema version. Phase 2 wrote no version (reads as 1); phase 4c adds
+# the Chain and drone rows and seeds their per-preset overrides from the old
+# settings once, then writes the current version (2 added the Chain and Drones
+# rows, 3 added drones.pause_below_floor, 4 replaces drones.suit /
+# drones.plenty_suit / drones.chain_restore with drones.protocol and its pair
+# rows). The old keys stay in the settings file until phase 6.
+STORE_VERSION = 4
 
 
 def preset(name):
@@ -400,6 +564,61 @@ def bomb_entries(value):
     return tuple(out)
 
 
+def suit_protocol(name):
+    """The named protocol's entry (label, rows) or None for an unknown name."""
+    entry = SUIT_PROTOCOLS.get(str(name or "").strip().lower())
+    return dict(entry) if entry else None
+
+
+def suit_rows(name):
+    """A protocol's validated rows: ((condition, (suit_a, suit_b)), ...). A row
+    with an unknown condition or a pair that is not two different known suits
+    is dropped (the strategy loader warns); an unknown protocol has no rows."""
+    entry = suit_protocol(name)
+    if entry is None:
+        return ()
+    out = []
+    for row in entry.get("rows") or ():
+        if not isinstance(row, (tuple, list)) or len(row) != 2:
+            continue
+        condition, pair = row[0], row[1]
+        if condition not in SUIT_CONDITIONS:
+            continue
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            continue
+        a, b = str(pair[0]), str(pair[1])
+        if a not in SUITS or b not in SUITS or a == b:
+            continue
+        out.append((condition, (a, b)))
+    return tuple(out)
+
+
+def map_retired_suit_rows(fields, preset_name, warnings=None):
+    """Phase 4d: a preset's 4c suit rows collapse into `drones.protocol`.
+
+    `drones.suit` "off" means no suit management (protocol "off"), any other
+    stored suit means the owner managed the suits and stars_gold is the
+    protocol (owner 2026-12-12). `drones.plenty_suit` and
+    `drones.chain_restore` are retired: the pair names both suits and the
+    Plenty row restores it after a clear. Returns a new dict; the store is
+    rewritten at the current STORE_VERSION by the next migration commit."""
+    out = dict(fields)
+    announce = warnings if isinstance(warnings, list) else None
+    for gone in ("drones.plenty_suit", "drones.chain_restore"):
+        if gone in out:
+            out.pop(gone)
+            if announce is not None:
+                announce.append(f"strategy.overrides.{preset_name}: {gone} retired in 4d (dropped)")
+    if "drones.suit" in out:
+        value = out.pop("drones.suit")
+        protocol = "off" if str(value).strip().lower() == "off" else "stars_gold"
+        out.setdefault("drones.protocol", protocol)
+        if announce is not None:
+            announce.append(f"strategy.overrides.{preset_name}: drones.suit {value!r} -> "
+                            f"drones.protocol {out['drones.protocol']!r}")
+    return out
+
+
 def field_names():
     return [field.key for field in FIELDS]
 
@@ -441,7 +660,7 @@ def validate_section(value):
     """Strict validation for the API: returns the cleaned section or raises."""
     if not isinstance(value, dict):
         raise ValueError("strategy: expected object")
-    unknown = set(value) - {"active", "overrides"}
+    unknown = set(value) - {"active", "overrides", "version"}
     if unknown:
         raise ValueError(f"strategy: unknown field {sorted(unknown)[0]}")
     active = value.get("active")
@@ -451,6 +670,12 @@ def validate_section(value):
     if not isinstance(overrides, dict):
         raise ValueError("strategy.overrides: expected object")
     clean = {"active": active, "overrides": {}}
+    version = value.get("version")
+    if version is not None:
+        if isinstance(version, bool) or not isinstance(version, int) \
+                or not 1 <= version <= STORE_VERSION:
+            raise ValueError(f"strategy.version: expected 1 to {STORE_VERSION}")
+        clean["version"] = version
     for preset_name, fields in overrides.items():
         if preset_name not in PRESETS:
             raise ValueError(f"strategy.overrides.{preset_name}: unknown preset")
@@ -482,9 +707,14 @@ def normalize_section(value):
     warnings = []
     if not isinstance(value, dict):
         return dict(EMPTY_SECTION), ["strategy: expected an object; using deep with prestige never"]
-    unknown = set(value) - {"active", "overrides"}
+    unknown = set(value) - {"active", "overrides", "version"}
     for key in sorted(unknown):
         warnings.append(f"strategy.{key}: unknown field dropped")
+    version = value.get("version")
+    if version is not None and (isinstance(version, bool) or not isinstance(version, int)
+                                or not 1 <= version <= STORE_VERSION):
+        warnings.append(f"strategy.version: {version!r} is not 1 to {STORE_VERSION}; dropped")
+        version = None
     active = value.get("active")
     force_never = False
     bad_active = False
@@ -495,6 +725,8 @@ def normalize_section(value):
         # CR F7): an unknown active means an unknown intent.
         force_never = bad_active = True
     clean = {"active": active, "overrides": {}}
+    if version is not None:
+        clean["version"] = version
     invalid_threshold = set()
     overrides = value.get("overrides", {})
     if not isinstance(overrides, dict):
@@ -512,6 +744,7 @@ def normalize_section(value):
             if preset_name == active:
                 force_never = True
             continue
+        fields = map_retired_suit_rows(fields, preset_name, warnings)
         kept = {}
         for key, item in fields.items():
             if key == "prestige.rule":

@@ -81,6 +81,7 @@ class Obs:
     hold_hand: str = "plenty"      # TRANSMUTE_HOLD_HAND_BOMB (inverted: auto | plenty | veinmorph)
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
+    deep_choice: str = "transmuter+plenty"   # DEEP_RESOURCE_BOMBS (live 5bd9c50)
     guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
@@ -101,6 +102,20 @@ def actuated(obs, bomb):
         return bomb
     # "early": the actuation read the panel and took the larger stock.
     return _larger_early(obs) or obs.applied
+
+
+def _exp_floor_early_ok(obs):
+    """live `floors.exp_floor_early_ok(None, ...)` (`0d58b78`, live `dbcab11`):
+    the Exp floor block only falls back to a resource bomb where the resource
+    rule itself would fire one - not while a target saves, not below the
+    charge threshold (`resource_min`). Parking is deliberately not passed:
+    live passes `parked=None`, because on a star floor the deep pick fires
+    resource bombs."""
+    if not obs.resource_bombs:
+        return False
+    return bp.resource_rest(None, True, obs.resource_min, obs.saving,
+                            lambda: obs.delve, obs.early, obs.applied,
+                            obs.ex, obs.ex_range) == "early"
 
 
 def _larger_early(obs):
@@ -149,6 +164,14 @@ def _wanted(obs):
                      exp_first=_exp_first(obs))
 
 
+def _deep_value(obs, floor):
+    """floors.deep_value(floor) as live `5bd9c50` has it: the deep order for
+    the DEEP_RESOURCE_BOMBS choice, with no Exp Bomb in it below
+    EXP_MIN_FLOOR (a floor None, i.e. unknown, keeps it)."""
+    exp = floor is None or int(floor) >= int(obs.exp_min_floor or 0)
+    return bp.deep_value(obs.deep_choice, exp=exp)
+
+
 def _star_park_bomb(obs, want):
     """floors.star_park_bomb (owner 2026-12-09, 2026-12-11)."""
     if not obs.parked or obs.farming or obs.parked_floor is None or obs.parked_floor == obs.climb_floor:
@@ -159,7 +182,8 @@ def _star_park_bomb(obs, want):
         pick, reason = bp.deep_pick(want,
                                     counts={"exp": obs.exp_mem, "veinmorph": obs.vein, **obs.early},
                                     applied=obs.applied, vein_ok=True, vein_avail_ok=True, deep=False,
-                                    ex=obs.ex, ex_range=obs.ex_range)
+                                    ex=obs.ex, ex_range=obs.ex_range,
+                                    order=_deep_value(obs, obs.parked_floor))
         if reason:
             return pick
     if obs.vein is None or obs.vein > 0:
@@ -287,7 +311,8 @@ def decide(obs):
                                  applied=applied, vein_ok=vein_ok,
                                  vein_avail_ok=vein_ok and int(obs.exact) >= int(obs.min_floor or 0),
                                  deep=int(obs.exact) >= obs.destruct_floor,
-                                 ex=obs.ex, ex_range=obs.ex_range)
+                                 ex=obs.ex, ex_range=obs.ex_range,
+                                 order=_deep_value(obs, obs.exact))
         if why:
             want = pick
             reasons.append(why)
@@ -309,9 +334,12 @@ def decide(obs):
     # Owner 2026-12-12 (live 68ce27a, fix 2988c5c): no Exp Bomb below
     # EXP_MIN_FLOOR, after every rule that can pick it and before the caller's
     # forced bomb. Live passes `exact or guess`, the same floor the table's
-    # guard 7 uses (`facts.floor`), so a guessed floor counts on both sides.
+    # guard 7 uses (`facts.floor`), so a guessed floor counts on both sides;
+    # the substitute is Plenty alone under DEEP_RESOURCE_BOMBS `plenty`
+    # (live `5bd9c50`).
     want, why = bp.exp_floor_block(want, obs.exact or obs.guess, obs.exp_min_floor,
-                                   vein=bool(vein), early_ok=obs.resource_bombs)
+                                   vein=bool(vein), early_ok=_exp_floor_early_ok(obs),
+                                   resource=bp.resource_fallback(obs.deep_choice))
     if why:
         reasons.append(why)
     return want, reasons

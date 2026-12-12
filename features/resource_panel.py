@@ -510,11 +510,15 @@ def _rotate(path, max_bytes=None, keep=None):
 
 
 def csv_rows(rows, now, floor, strategy, autofire):
-    """CSV records (lists in COLUMNS order) for the readable rows."""
+    """CSV records (lists in COLUMNS order) for the rows with a readable total.
+    The gain column is empty when only the total shows (2026-12-12 13:27 on:
+    the panel showed bare totals, and the log had stopped; rise/min in
+    tools/resource_rates.py needs only the totals)."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
     return [[f"{now:.2f}", stamp, "" if floor is None else floor, r.index, r.kind, r.icon,
-             f"{r.gain:g}", int(r.per_min), f"{r.total:g}", r.raw, strategy, autofire]
-            for r in rows if r.ok]
+             "" if r.gain is None else f"{r.gain:g}", int(bool(r.per_min)), f"{r.total:g}", r.raw,
+             strategy, autofire]
+            for r in rows if r.total is not None]
 
 
 def append_csv(records, path=None):
@@ -606,7 +610,7 @@ def log_detect(img, gray=None, now=None):
     _learn(rows, icons)
     with _lock:
         _state["rows"], _state["rows_ts"] = rows, now
-    if not any(r.ok for r in rows):
+    if not any(r.total is not None for r in rows):
         return None
     try:
         from features import detect_floor

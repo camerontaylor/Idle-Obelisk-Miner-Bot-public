@@ -429,6 +429,44 @@ class DronesAndChainTest(unittest.TestCase):
             self.assertFalse(floors.inverted_hold_here(2, forced="transmuter"))
 
 
+class TableAgreementTest(unittest.TestCase):
+    """Merge onto saturn-autoplay (#6 Chain / drone tables): the floor check
+    actuates the tables with floors.hold_fact, and the worker's Chain pause
+    and drone gate ask floors.hold_table_wants, the same tables with the same
+    fact, so the #6 actuator never undoes the hold's pause. hold_fact is
+    "inverted" only while the hold presses or is ready."""
+
+    def wants(self, floor, **env):
+        with _FloorsEnv(**env) as floors, \
+                mock.patch.object(floors, "grainbow_hunting", return_value=False), \
+                mock.patch.object(floors.policy, "current", return_value={"drones": {"pause_below_floor": 55}}):
+            return floors.hold_fact(floor), floors.hold_table_wants(floor)
+
+    def test_pressing_pauses_chain_and_drones(self):
+        self.assertEqual(self.wants(2), ("inverted", ("paused", "paused")))
+
+    def test_a_blocked_worker_gives_the_normal_rules(self):
+        hold, (chain, right) = self.wants(2, pressing=False)
+        self.assertEqual((hold, right), ("off", "running"))   # the no-damage Transmuter: drones on
+        self.assertNotEqual(chain, "paused")
+
+    def test_a_crit_floor_keeps_the_chain_running(self):
+        hold, (chain, _right) = self.wants(50, bands="1:inverted")
+        self.assertEqual((hold, chain), ("inverted", "running"))
+
+    def test_drones_from_the_pause_floor_run(self):
+        hold, (_chain, right) = self.wants(60, bands="1:inverted")
+        self.assertEqual((hold, right), ("inverted", "running"))
+
+    def test_the_worker_asks_the_tables_not_the_legacy_rules(self):
+        import inspect
+        from features import transmute_hold as th
+        src = inspect.getsource(th)
+        self.assertNotIn("floors.chain_wanted(", src)
+        self.assertNotIn("floors.drones_wanted(", src)
+        self.assertEqual(src.count("floors.hold_table_wants("), 2)
+
+
 class ArbiterChainTest(unittest.TestCase):
     """The arbiter's (shadow) Chain row follows the decision's pressed hand."""
 
