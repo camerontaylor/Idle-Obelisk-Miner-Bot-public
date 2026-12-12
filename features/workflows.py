@@ -1502,15 +1502,21 @@ def _claim_activity(claim):
 
 
 def _star_signs_due(decision, now) -> bool:
-    """A star claim is active, or the remembered list is empty, and the list
-    is old enough to re-read (the live `SIGN_RECHECK_S`, 600 s).
+    """A star claim is active, or no activity claims the floor and the
+    remembered list is empty, and the list is old enough to re-read (the live
+    `SIGN_RECHECK_S`, 600 s).
     `_sign_floors_ts` is 0 before the first successful panel look, so the
     first need reads once; a read that found no star floor is trusted for the
     same interval instead of opening the panel every step."""
     from features import floors
     if not hasattr(floors, "refresh_sign_floors"):
         return False                       # a test/stub floors seam
-    star_claim = _claim_activity(getattr(decision, "claim", None)) in ("star_park", "star_follow")
+    claim_activity = _claim_activity(getattr(decision, "claim", None))
+    star_claim = claim_activity in ("star_park", "star_follow")
+    if not star_claim and claim_activity:
+        # A rainbow/Grainbow, target, delve, contract or prestige claim owns
+        # the floor: opening the panel would tap over it (review follow-up 3).
+        return False
     if not star_claim and getattr(floors, "_sign_floors", ()):
         return False
     try:

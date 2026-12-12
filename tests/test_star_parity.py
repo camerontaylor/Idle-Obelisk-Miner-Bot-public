@@ -3,10 +3,17 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
+
 import config.app_state as state
-from features import arbiter, floors, workflows
+from features import arbiter, catcher, drone_pause, floors, workflows
 from features.policy import activities
 from tests.test_policy_activities import belief, deep, make
+
+
+def _mine_frame():
+    """A frame accepted by `cv2.cvtColor`; `on_mine` is patched in these tests."""
+    return np.zeros((1600, 900, 3), dtype=np.uint8)
 
 
 class RefreshSignFloorsTest(unittest.TestCase):
@@ -27,10 +34,13 @@ class RefreshSignFloorsTest(unittest.TestCase):
         logs = []
         with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
                 mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_world2_signs", return_value=[]):
             out = floors.refresh_sign_floors(
-                lambda: object(),
+                _mine_frame,
                 lambda *xy: taps.append(xy),
                 lambda _seconds: None,
                 logs.append)
@@ -45,6 +55,8 @@ class RefreshSignFloorsTest(unittest.TestCase):
     def test_a_failed_frame_leaves_the_remembered_list_alone(self):
         with mock.patch.object(floors, "_open_panel", return_value=object()), \
                 mock.patch.object(floors, "_note_panel"), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
                 mock.patch.object(floors, "sign_floors") as signs:
             out = floors.refresh_sign_floors(lambda: None, lambda *a: None,
                                              lambda _seconds: None)
@@ -52,6 +64,62 @@ class RefreshSignFloorsTest(unittest.TestCase):
         self.assertEqual(floors._sign_floors, (46,))
         self.assertEqual(floors._sign_floors_ts, 123.0)
         signs.assert_not_called()
+
+    def test_off_mine_frame_makes_no_taps_and_keeps_the_list(self):
+        taps = []
+        with mock.patch.object(floors, "_open_panel") as opened, \
+                mock.patch.object(floors, "on_mine", return_value=False), \
+                mock.patch.object(drone_pause, "_last_mode", None), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0):
+            out = floors.refresh_sign_floors(_mine_frame, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)
+        self.assertIsNone(out)
+        self.assertEqual(taps, [])
+        opened.assert_not_called()
+        self.assertEqual(floors._sign_floors, (46,))
+        self.assertEqual(floors._sign_floors_ts, 123.0)
+
+    def test_a_possible_drone_pause_skips_before_screen_or_tap(self):
+        taps = []
+        screen = mock.Mock(return_value=_mine_frame())
+        with mock.patch.object(floors, "_open_panel") as opened, \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(drone_pause, "_last_mode", "grainbow"), \
+                mock.patch.object(catcher, "rainbow_lasting", return_value=5.0):
+            out = floors.refresh_sign_floors(screen, lambda *xy: taps.append(xy),
+                                             lambda _seconds: None)
+        self.assertIsNone(out)
+        self.assertEqual(taps, [])
+        screen.assert_not_called()
+        opened.assert_not_called()
+        self.assertEqual(floors._sign_floors, (46,))
+
+
+class StarSignsDueGateTest(unittest.TestCase):
+    """Only a star claim or a floor with no claim may read the panel."""
+
+    def setUp(self):
+        self._saved = (floors._sign_floors, floors._sign_floors_ts, floors._sign_looked)
+        floors._sign_floors = ()
+        floors._sign_floors_ts = 0.0
+        floors._sign_looked = 0.0
+
+    def tearDown(self):
+        floors._sign_floors, floors._sign_floors_ts, floors._sign_looked = self._saved
+
+    def test_a_non_star_claim_never_opens_the_panel(self):
+        for activity in ("grainbow", "target_farm", "delve", "contract", "prestige", "hold"):
+            with self.subTest(activity=activity):
+                decision = mock.Mock(claim={"activity": activity})
+                self.assertFalse(workflows._star_signs_due(decision, 10000.0))
+
+    def test_no_claim_with_an_empty_list_is_due_after_the_interval(self):
+        self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
+
+    def test_no_claim_with_a_fresh_list_is_not_due(self):
+        floors._sign_floors = (46,)
+        floors._sign_floors_ts = 10000.0 - floors.SIGN_RECHECK_S + 1.0
+        self.assertFalse(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
 
 class StarStepRefreshTest(unittest.TestCase):
@@ -117,6 +185,29 @@ class StarStepRefreshTest(unittest.TestCase):
                 mock.patch("features.actuators.floor.reconcile", return_value="on floor 46"):
             self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
         refresh.assert_not_called()
+
+    def test_a_floor_claim_with_no_star_floor_makes_no_panel_tap(self):
+        floors._sign_floors = ()
+        pre = self._beliefs(())
+        for activity in ("grainbow", "target_farm", "delve", "contract", "prestige"):
+            with self.subTest(activity=activity):
+                taps = []
+                decision = mock.Mock(claim={"activity": activity, "floor": 46})
+                with mock.patch.object(workflows, "_game_io",
+                                       return_value=(lambda: _mine_frame(),
+                                                     lambda *xy: taps.append(xy),
+                                                     lambda s: None)), \
+                        mock.patch("features.beliefs.snapshot", return_value=pre), \
+                        mock.patch.object(arbiter, "intents_from", return_value=[]), \
+                        mock.patch.object(arbiter, "decide", return_value=decision), \
+                        mock.patch.object(floors, "on_mine", return_value=True), \
+                        mock.patch.object(drone_pause, "_last_mode", None), \
+                        mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
+                        mock.patch.object(arbiter, "shadow_star"), \
+                        mock.patch("features.actuators.floor.reconcile",
+                                   return_value="on floor 46"):
+                    self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+                self.assertEqual(taps, [])
 
 
 class StarLabelTest(unittest.TestCase):

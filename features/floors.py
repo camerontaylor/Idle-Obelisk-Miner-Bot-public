@@ -2154,8 +2154,31 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     activity claims would never learn a deeper star floor after the last
     look. Returns the floors read, or None when the panel did not open; the
     remembered list is left untouched on a failed read.
+
+    The live star step checked the mine HUD and skipped a possibly
+    drone-paused rainbow (Grainbow) floor before it opened the panel. Keep
+    both guards here because `_open_panel` taps PANEL_BUTTON before it can
+    validate the title: off the mine, or on a Grainbow floor, any tap could
+    open the wrong screen or end the pause before the Grainbow marks.
     """
     global _sign_looked
+    try:
+        from features import catcher, drone_pause
+        if drone_pause._last_mode not in (None, "off") and catcher.rainbow_lasting() > 0:
+            if log:
+                log("[FLOORS] star floor panel skip (paused rainbow floor)")
+            return None
+    except Exception:
+        pass
+    img = screen()
+    if img is None:
+        if log:
+            log("[FLOORS] star floor panel skip (no screenshot)")
+        return None
+    if not on_mine(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        if log:
+            log("[FLOORS] star floor panel skip (mine HUD not visible)")
+        return None
     _sign_looked = time.time()
     floors, _tab = _read_sign_panel(screen, tap, sleep)
     if floors is None:
