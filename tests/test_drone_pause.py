@@ -476,29 +476,23 @@ class GrainbowHuntTest(unittest.TestCase):
             return real(gray, tpl, roi, thr)
         return found
 
-    def test_golden_floor_clears_with_the_chain_suit(self):
-        """Owner 2026-12-06: on a golden floor the Chain Bomber suit goes on before Plenty
-        fires and the replaced suit comes back after the clear (after the after-shots)."""
+    def test_golden_floor_wears_the_plenty_pair(self):
+        """Phase 4d: on a golden floor the Plenty pair goes on before Plenty
+        fires (urgent: no hold) and the normal settle runs after the clear,
+        after the after-shots."""
         from features import drone_suits, floors
         paused = self.frames("paused")[0]
         events, taps = [], []
 
-        def on(*_a, **_k):
-            events.append(("on", len(taps)))
-            floors.state.chain_suit_on = True
-            return True
-
-        def off(*_a, **_k):
-            events.append(("off", len(taps)))
-            floors.state.chain_suit_on = False
-            return True
+        def settle(*_a, **kw):
+            events.append(("urgent" if kw.get("urgent") else "after", len(taps)))
+            want = _a[4]
+            return {"status": "switched", "want": want, "hold_s": 0.0, "fails": 0, "why": ""}
         shots = []
         with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
-                mock.patch.object(floors.s, "SUIT_ACTUATE", True, create=True), \
+                mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
                 mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "ensure", side_effect=on), \
-                mock.patch.object(drone_suits, "unequip", side_effect=off), \
+                mock.patch.object(drone_suits, "settle", side_effect=settle), \
                 mock.patch("features.ui_nav.where", return_value="mine"), \
                 mock.patch.object(floors, "_grainbow_shot", side_effect=lambda st, stage, img: shots.append(
                     (stage, len(events)))), \
@@ -510,28 +504,25 @@ class GrainbowHuntTest(unittest.TestCase):
             floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
                                  lambda m: None)
         B, AF = floors.AF_BOMBS, floors.AF_BUTTON
-        self.assertEqual([e[0] for e in events], ["on", "on"], "the golden clear, then the replaced suit back")
+        self.assertEqual([e[0] for e in events], ["urgent"],
+                         "one urgent settle before Plenty fires; no put-back row in 4d")
         # Transmuter shot (3 taps + off) done, then the suit, then Plenty selected and fired
         self.assertEqual(taps[:4], [B["transmuter"], AF, B["plenty"], AF])
         self.assertEqual(events[0][1], 4)
         self.assertEqual(taps[4:6], [B["plenty"], AF])
-        self.assertEqual(dict(shots)["5_after"], 1, "the suit goes back after the after-shots")
-        self.assertFalse(floors.state.chain_suit_on)
+        self.assertEqual(dict(shots)["5_after"], 1)
 
-    def test_golden_clear_suit_is_shadow_only_while_actuation_is_off(self):
-        """Owner 2026-12-12 (suit-protocol design review): SUIT_ACTUATE is off
-        by default. The golden-clear row still asks the table and journals the
-        answer, but neither the Chain Bomber swap nor its restore opens the
-        Drones menu."""
+    def test_golden_clear_suit_is_shadow_only_while_protocol_actuation_is_off(self):
+        """Phase 4d: SUIT_PROTOCOL_ACTUATE is off by default. The golden-clear
+        row still asks the table and journals the answer, but neither the pair
+        nor the post-clear settle opens the Drones menu."""
         from features import drone_suits, floors
         paused = self.frames("paused")[0]
         taps, logs = [], []
         with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
-                mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
-                mock.patch.object(floors.s, "SUIT_ACTUATE", False, create=True), \
+                mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", False, create=True), \
                 mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
-                mock.patch.object(drone_suits, "ensure") as ensure, \
-                mock.patch.object(drone_suits, "unequip") as unequip, \
+                mock.patch.object(drone_suits, "settle") as settle, \
                 mock.patch("features.ui_nav.where", return_value="mine"), \
                 mock.patch.object(floors, "_grainbow_shot"), \
                 mock.patch.object(floors, "_keep_sample"), \
@@ -541,17 +532,41 @@ class GrainbowHuntTest(unittest.TestCase):
                 mock.patch("features.metrics.record"):
             floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
                                  logs.append)
-        ensure.assert_not_called()
-        unequip.assert_not_called()
-        self.assertFalse(getattr(floors.state, "chain_suit_on", False))
+        settle.assert_not_called()
         trace = floors.last_trace
         self.assertFalse(trace["suit_actuate"])
-        self.assertEqual(trace["suit_table"], "chain", trace)
-        self.assertTrue(any("shadowed (SUIT_ACTUATE off)" in m for m in logs), logs)
+        self.assertEqual(trace["suit_table"], ("chain", "midas"), trace)
+        self.assertTrue(trace["suit_urgent"], trace)
+        self.assertTrue(any("shadowed (SUIT_PROTOCOL_ACTUATE off)" in m for m in logs), logs)
         # The clear still runs Transmuter, then Plenty exactly as with a swap
         # (no menu visit, so no re-tap of the still-selected Plenty).
         self.assertEqual(taps[:4], [floors.AF_BOMBS["transmuter"], floors.AF_BUTTON,
                                     floors.AF_BOMBS["plenty"], floors.AF_BUTTON])
+
+    def test_golden_clear_urgency_follows_the_chain_clear_row(self):
+        """CodeRabbit F7 on PR #13: the golden-clear swap passes the strategy's
+        own urgency (drones.chain_clear) instead of forcing it, so an owner who
+        turned the row off gets the normal hold."""
+        from features import drone_suits, floors
+        paused = self.frames("paused")[0]
+        for chain_clear, want_urgent in (("on", True), ("off", False)):
+            with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                    mock.patch.object(floors.s, "SUIT_PROTOCOL_ACTUATE", True, create=True), \
+                    mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
+                    mock.patch("features.policy.drones.suit",
+                               return_value=(("chain", "midas"), want_urgent, "golden clear")), \
+                    mock.patch.object(drone_suits, "settle",
+                                      return_value={"status": "switched", "want": ("chain", "midas"),
+                                                    "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
+                    mock.patch("features.ui_nav.where", return_value="mine"), \
+                    mock.patch.object(floors, "_grainbow_shot"), \
+                    mock.patch.object(floors, "_keep_sample"), \
+                    mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                    mock.patch.object(floors, "_bomb_count", return_value=900), \
+                    mock.patch.object(floors, "current_floor", return_value=12), \
+                    mock.patch("features.metrics.record"):
+                floors.grainbow_mark(lambda: paused, lambda x, y: None, lambda s: None, lambda m: None)
+            self.assertEqual(settle.call_args.kwargs["urgent"], want_urgent, chain_clear)
 
     def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")

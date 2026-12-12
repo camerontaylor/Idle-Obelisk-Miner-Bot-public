@@ -15,21 +15,25 @@ Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
 from the rightmost "all drones paused" toggle; the fixed toggles below do
 not read it as a trigger.
 
-Suits (one row list, top row wins; owner decision j):
+Suits (phase 4d, docs/DRONE_SUIT_PROTOCOL.md; the strategy's `drones.protocol`
+names the rows, top row wins):
 
-   1 golden clear - a golden rainbow floor is being cleared: Chain Bomber in
-                    place of the configured suit, put back after (the
-                    strategy's `drones.chain_clear`; restore switch
-                    `drones.chain_restore`)
-   2 Plenty in use - the Bomb of Plenty is the auto-fire bomb, or the farm
-                    pulse fires it: the strategy's `drones.plenty_suit`
-                    (Midas by default)
-   3 otherwise     - the strategy's `drones.suit` (Veinseeker by default;
-                     `off` disables every suit row, the golden clear too)
+   0 golden clear    - a golden rainbow floor is being cleared and
+                       `drones.chain_clear` is on: the Plenty pair, urgent
+                       (worn before the clear fires)
+   1 plenty_in_use   - the Bomb of Plenty is the auto-fire bomb, or the farm
+                       pulse fires it: Chain Bomber + Midas
+   2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb: Void + Elixir
+                       (owner 2026-12-12 ~22:15: Elixir keeps the buffs
+                       running while star chasing)
+   3 transmuter_in_use - the Transmuter is the auto-fire bomb
+   4 always          - every other bomb
 
-The minimum time between suit changes is the actuator's
-(features/drone_suits.ensure, SUIT_SWAP_MIN_INTERVAL_S); the table does not
-know about time.
+Protocol `stars_gold` (owner 2026-12-12: super stars and gold) has rows 1 and
+2; no row holding leaves the suits as they are. `off` has no rows at all, the
+golden clear included. The hold before a swap, the interval, the back-off and
+the retries are the actuator's (features/drone_suits.settle); the table does
+not know about time.
 
 The right "Drones Paused" toggle (owner 2026-12-12, old setting
 DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
@@ -61,12 +65,10 @@ Guard 6 leaves it alone while the bot is paused ("Pause after current": no
 toggle is tapped); the next active tick re-enforces it.
 """
 from features.policy import facts
+from config import strategies
 
 FIXED_TOGGLES = {"cherry": "paused"}
-GOLDEN_SUIT = "chain"
-DEFAULT_SUIT = "veinseeker"
-DEFAULT_PLENTY_SUIT = "midas"
-STATES = ("bombbear", "chain", "midas", "frogger", "veinseeker")
+DEFAULT_PROTOCOL = "stars_gold"
 
 
 def _drones(f):
@@ -123,23 +125,49 @@ def right_toggle(f):
     return "running", f"floor {f.floor} from {below}: right toggle runs"
 
 
+def _condition_holds(condition, f):
+    if condition == "plenty_in_use":
+        return bool(f.plenty_firing)
+    if condition == "veinmorph_in_use":
+        return bool(f.veinmorph_in_use)
+    if condition == "transmuter_in_use":
+        return bool(f.transmuter_in_use)
+    if condition == "always":
+        return True
+    return False
+
+
 def suit(f):
-    """(suit, replace, reason): the wanted suit, the suit it takes the place
-    of (None when unknown), and why. `suit` None means no suit change."""
+    """(want, urgent, why): the pair to wear (one or two suit names), whether
+    it is urgent (a golden clear is about to fire, so no hold), and the row
+    that decided. `want` None means the suits are left as they are.
+
+    Guards first (design 2.2): the owner's pause (guard 6), a protocol with no
+    rows, a guessed floor (guard 1: a guess only keeps) and the rainbow
+    activity between clears (its golden-clear row acts during one). An unknown
+    floor is not a guess: the workflow's auto-fire step knows the bomb without
+    reading the floor, so the rows still answer there."""
     if f.paused:
-        return None, None, "guard 6 (paused): suit left as is"
+        return None, False, "guard 6 (paused): suits left as is"
     drones = _drones(f)
-    otherwise = str(drones.get("suit") or DEFAULT_SUIT).strip().lower()
-    plenty = str(drones.get("plenty_suit") or DEFAULT_PLENTY_SUIT).strip().lower()
+    protocol = str(drones.get("protocol") or DEFAULT_PROTOCOL).strip().lower()
+    rows = strategies.suit_rows(protocol)
+    if not rows:
+        return None, False, f"protocol {protocol}: no suit changes"
+    if f.floor is not None and not f.floor_exact:
+        return None, False, "guard 1 (guessed floor): suits left as is"
+    if f.hunting is True and not f.golden_clear:
+        return None, False, "rainbow activity: the Grainbow run owns the suits between clears"
     chain_clear = drones.get("chain_clear")
     chain_clear = True if chain_clear is None else (
         chain_clear not in (False, "off", "no", 0))
-    if otherwise == "off":
-        return None, None, "otherwise: suit management off"
     if f.golden_clear and chain_clear:
-        return (GOLDEN_SUIT, otherwise if otherwise in STATES else None,
-                f"golden clear: Chain Bomber in place of the configured suit ({otherwise})")
-    if f.plenty_firing:
-        return (plenty, otherwise,
-                f"Plenty in use: {plenty} in place of {otherwise}")
-    return otherwise, plenty, f"otherwise: {otherwise} equipped"
+        plenty_pair = next((pair for condition, pair in rows
+                            if condition == "plenty_in_use"), None)
+        if plenty_pair is not None:
+            return plenty_pair, True, (f"golden clear: {'+'.join(plenty_pair)} before "
+                                       f"the clear ({protocol})")
+    for condition, pair in rows:
+        if _condition_holds(condition, f):
+            return pair, False, f"{condition}: {'+'.join(pair)} ({protocol})"
+    return None, False, f"{protocol}: no row holds, suits left as is"

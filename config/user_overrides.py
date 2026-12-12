@@ -117,6 +117,19 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["startup_defaults"] = startup
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
+    if "tuning" in result:
+        # Phase 4d (CodeRabbit F2): `tuning.SUIT_ACTUATE` was phase 4c's key for
+        # the single-suit actuator. It is DROPPED, deliberately not migrated:
+        # `SUIT_PROTOCOL_ACTUATE` gates a different actuator (the pair protocol),
+        # and the live interim switch is `floors.SUIT_SWITCH`, whose own value is
+        # preserved here. Left unknown, one old key would fail the whole file's
+        # validation and silently drop every other owner override.
+        tuning = dict(result["tuning"])
+        if tuning.pop("SUIT_ACTUATE", None) is not None:
+            warnings.warn("settings.tuning.SUIT_ACTUATE: retired in phase 4d; dropped (not migrated: "
+                          "tuning.SUIT_PROTOCOL_ACTUATE is a different switch, floors.SUIT_SWITCH is "
+                          "the live one)", RuntimeWarning)
+        result["tuning"] = tuning
     return validate_settings(result)
 
 
