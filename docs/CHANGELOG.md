@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Windows CI: a secret key read denied with `Errno 13` and no `winerror` is retried
+
+- Problem: `tests/test_secret_key.test_concurrent_starts_use_one_key_and_remove_temporary_files`
+  failed on the Windows CI runners of this PR (3.10, 3.13, 3.14, twice in a
+  row): eight threads start at once, the winner renames its temporary file
+  into place, and a loser's `path.read_text()` came back as
+  `PermissionError: [Errno 13]` with no `winerror`. The retry in
+  `web/secret_key.py` only accepted winerror 5/32/33, so it re-raised and the
+  start failed. The test is live code and untouched by this branch; 4c and
+  live passed by luck.
+- Change: the read retry treats `Errno 13` on Windows as transient too
+  (bounded to the same seven attempts with back-off, last attempt re-raises),
+  so a concurrent start reuses the published key instead of failing. Outside
+  Windows the shape stays fatal, so a real access denial is not retried
+  forever. New `test_windows_errno_13_without_winerror_is_retried` pins both
+  halves.
+- Verified: `tests.test_secret_key` 10 tests OK; the full suite and the
+  Windows CI run are recorded in the PR body. Proposed to live as well: this
+  is the only live-code change on this branch, and it is a retry widening, not
+  a behaviour change on a normal start.
 ### Phase 4c: merged the live base `eea501c` (bomb cutover, activities shadow, suit fixes)
 
 - Merge of `fork/saturn-autoplay` at `eea501c` (PR #3, #4, #7 the bomb
