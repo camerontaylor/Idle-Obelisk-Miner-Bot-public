@@ -1,0 +1,145 @@
+# features/policy/drones.py - the drone table (design 7.4)
+"""The drone decisions of phase 4c, pure functions for the actuators
+(features/floors.py, features/drone_pause.py, features/drone_suits.py) and
+the arbiter. The journal holds each answer next to the legacy path's.
+
+Pause mode (the button at drone_pause.BUTTON):
+
+   1 rainbow activity - Grainbow hunting on an exact floor: the strategy's
+                        pause mode (BOMB_GRAINBOW_PAUSE_MODE)
+   last otherwise     - off
+
+A guessed floor leaves the mode as it is (the star worker also leaves an
+active pause alone; features/floors._manage_drone_mode keeps that guard).
+Owner 2026-12-12: `grainbow_fire` fires only from this mode button, never
+from the rightmost "all drones paused" toggle; the fixed toggles below do
+not read it as a trigger.
+
+Suits (one row list, top row wins; owner decision j):
+
+   1 golden clear - a golden rainbow floor is being cleared: Chain Bomber in
+                    place of the configured suit, put back after (the
+                    strategy's `drones.chain_clear`; restore switch
+                    `drones.chain_restore`)
+   2 Plenty in use - the Bomb of Plenty is the auto-fire bomb, or the farm
+                    pulse fires it: the strategy's `drones.plenty_suit`
+                    (Midas by default)
+   3 otherwise     - the strategy's `drones.suit` (Veinseeker by default;
+                     `off` disables every suit row, the golden clear too)
+
+The minimum time between suit changes is the actuator's
+(features/drone_suits.ensure, SUIT_SWAP_MIN_INTERVAL_S); the table does not
+know about time.
+
+The right "Drones Paused" toggle (owner 2026-12-12, old setting
+DRONE_PAUSE_BELOW_FLOOR; the bot drives it, no trigger may read it):
+
+   1 leaving mine  - running: a workflow is about to leave the mine screen
+                     (menus, shop, bag, contracts); a Transmuter firing there
+                     only wastes charges (owner 2026-12-12)
+   2 inverted hold - paused: the planned inverted hold (hand Plenty clears
+                     while the hold runs, so the drones stay paused; design
+                     only, docs/INVERTED_HOLD.md section 6, not built). The
+                     input is `f.hold_mode`; today it is only "off" or the
+                     configured hold kind, so this row never fires
+   3 Transmuter    - running: the Transmuter is the auto-fire bomb and does
+                     no damage (a game setting), so paused drones would clear
+                     nothing (owner 2026-12-12)
+   4 setting 0     - running (the old rule)
+   5 Grainbow on   - running (drones help the hunt)
+   6 guessed floor - leave it as it is
+   7 below floor   - paused (drones interfere with the auto bomber; bombs
+                     clear these floors alone)
+   8 otherwise     - running
+
+The fixed toggles (design 7.8 guard 5) leave the right toggle to that row and
+keep the Cherry toggle paused. They are not decisions. The owner, 2026-12-12:
+"Cherry should always be paused. There is no reason for that feature to
+even exist." `FIXED_TOGGLES` is therefore a constant: not a strategy field,
+not a settings key, not a dashboard control and not a row with alternatives.
+Guard 6 leaves it alone while the bot is paused ("Pause after current": no
+toggle is tapped); the next active tick re-enforces it.
+"""
+from features.policy import facts
+
+FIXED_TOGGLES = {"cherry": "paused"}
+GOLDEN_SUIT = "chain"
+DEFAULT_SUIT = "veinseeker"
+DEFAULT_PLENTY_SUIT = "midas"
+STATES = ("bombbear", "chain", "midas", "frogger", "veinseeker")
+
+
+def _drones(f):
+    return facts._mapping(f.strategy.get("drones"))
+
+
+def pause_mode(f):
+    """(mode, reason): the mode to show, or None (leave the button alone)."""
+    if f.paused:
+        return None, "guard 6 (paused): pause mode left as is"
+    if f.hunting is None:
+        return None, "uncertain floor: pause mode left as is"
+    if f.hunting is True:
+        mode = str(f.cfg.get("grainbow_pause_mode") or "grainbow")
+        return mode, f"rainbow activity: Grainbow hunting, pause mode {mode}"
+    return "off", "otherwise: not hunting, pause mode off"
+
+
+def fixed_toggles(f):
+    """(wants, reason): guard 5's fixed looks, or {} while paused. The right
+    toggle is not fixed: `right_toggle` decides it."""
+    if f.paused:
+        return {}, "guard 6 (paused): fixed toggles left as is"
+    return dict(FIXED_TOGGLES), "guard 5: Cherry paused"
+
+
+def right_toggle(f):
+    """(look, reason): the right "Drones Paused" toggle's wanted look, or
+    None (leave it as it is)."""
+    if f.paused:
+        return None, "guard 6 (paused): right toggle left as is"
+    if f.away:
+        return "running", "leaving the mine: right toggle runs"
+    # The inverted hold (docs/INVERTED_HOLD.md section 6) is not built: today
+    # `hold_mode` is only "off" or the configured kind, so this row is inert.
+    # When it is built, hand-fired Plenty clears while the hold runs, so the
+    # drones stay paused.
+    if f.hold_mode == "inverted":
+        return "paused", "inverted hold: hand-fired Plenty clears, drones stay paused"
+    if f.applied == "transmuter":
+        return "running", "Transmuter on auto: right toggle runs (it does no damage)"
+    try:
+        below = max(0, int(_drones(f).get("pause_below_floor") or 0))
+    except (TypeError, ValueError):
+        below = 0
+    if below <= 0:
+        return "running", "pause below 0: right toggle runs (old rule)"
+    if f.rainbow:
+        return "running", f"Grainbow on: right toggle runs (pause below {below})"
+    if not f.floor_exact or f.floor is None:
+        return None, "guessed floor: right toggle left as is"
+    if f.floor < below:
+        return "paused", f"floor {f.floor} below {below}: all drones paused"
+    return "running", f"floor {f.floor} from {below}: right toggle runs"
+
+
+def suit(f):
+    """(suit, replace, reason): the wanted suit, the suit it takes the place
+    of (None when unknown), and why. `suit` None means no suit change."""
+    if f.paused:
+        return None, None, "guard 6 (paused): suit left as is"
+    drones = _drones(f)
+    otherwise = str(drones.get("suit") or DEFAULT_SUIT).strip().lower()
+    plenty = str(drones.get("plenty_suit") or DEFAULT_PLENTY_SUIT).strip().lower()
+    chain_clear = drones.get("chain_clear")
+    chain_clear = True if chain_clear is None else (
+        chain_clear not in (False, "off", "no", 0))
+    if otherwise == "off":
+        return None, None, "otherwise: suit management off"
+    if f.golden_clear and chain_clear:
+        return (GOLDEN_SUIT, otherwise if otherwise in STATES else None,
+                f"golden clear: Chain Bomber in place of the configured suit ({otherwise})")
+    if f.plenty_firing:
+        return (plenty, otherwise,
+                f"Plenty in use: {plenty} in place of {otherwise}")
+    return otherwise, plenty, f"otherwise: {otherwise} equipped"

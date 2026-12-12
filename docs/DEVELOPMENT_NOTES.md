@@ -1053,12 +1053,15 @@ Pitfalls:
   directory. Without that, editing a strategy field in the preview would
   write the checkout's `config/user_settings.json` and
   `temp/workflow_auto.json`.
-- The ten retired settings (`FLOOR_PRIORITY`, the three prestige levels,
+- The retired settings (`FLOOR_PRIORITY`, the three prestige levels,
   `CRAFT_BUY_UPGRADES`, `BUY_ALL_PASSES`, `SELL_SURPLUS`, `CONTRACT_PLAN`,
-  `PRESTIGE_TRANSMUTER`) stay in the registry, validation and `LIVE_KEYS` but
-  have `retired=True`, so `/api/config/schema` hides them. The old keys stay
-  in the file (phase 6 removes them); the bot no longer reads them except in
-  the one-time migration.
+  `PRESTIGE_TRANSMUTER`, and from phase 4c `CHAIN_RUN_FLOOR`,
+  `GRAINBOW_CHAIN_SUIT`, `GRAINBOW_CHAIN_SUIT_RESTORE`,
+  `DRONE_PAUSE_BELOW_FLOOR`) stay in the registry,
+  validation and `LIVE_KEYS` but have `retired=True`, so
+  `/api/config/schema` hides them. The old keys stay in the file (phase 6
+  removes them); the bot no longer reads them except in the one-time
+  migration and the reverse shadow.
 - The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
   `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
   the floor mode and the old strategy-owned keys move into the store: per the
@@ -1174,7 +1177,11 @@ Pitfalls:
 
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
-Migrated sections: `bombs` (`BOMB_*`) and `arbiter` (`ARBITER_AUTOFIRE`).
+Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
+`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, plus `SUIT_ACTUATE` from the
+2026-12-12 suit-protocol review; both live because every use is
+`getattr(s, KEY)` inside a function - `drone_suits.actuate_enabled`,
+`ensure` and `unequip`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -1664,6 +1671,116 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+- Phase 4c: the Chain and drone tables live (2026-12-12, branch
+  `arch/p4c-chain-drones`, stacked on phase 3a). `features/policy/chain.py`,
+  `drones.py` and `mine_holds.py` are pure. `floors.manage_autofire` builds
+  `facts.live(...)` from the values it already read (floor, exactness, slot,
+  hunting, `policy.current()`, a small cfg dict) and actuates the answers:
+  `chain` through `drone_pause.fix_toggles`, the pause mode through
+  `_manage_drone_mode(want=...)`, the suits through
+  `drone_suits.ensure`/`unequip`, and the mine holds by publishing
+  `state.mine_holds_allowed`. The legacy answers stay in `last_trace`
+  (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`) and in the
+  journal (`chain_table`, `drone_table`, `suit_table`, `right_table` next to
+  `legacy_*`). The right "Drones Paused" toggle is a table row
+  (`drones.pause_below_floor`, owner 2026-12-12), not a fixed look: guard 5
+  keeps only the Cherry toggle. `floors.drones_wanted` remains only for the
+  reverse shadow.
+  Pitfalls:
+  - The suit actuator is a menu visit: `ensure` remembers `_current` and
+    enforces `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, 120 s, live). The golden
+    clear and its restore pass `urgent=True`; do not add other urgent
+    callers without the owner. A failed attempt (`swap` False) also starts
+    the interval: the game rejects a tap with "Capped!" and without this the
+    Drones menu reopened on every floor check.
+  - `SUIT_ACTUATE` (Tuning, default off, live) gates all suit actuation:
+    `swap` refuses, `ensure`/`unequip` return False, and the three
+    `floors.py` call sites skip the call and journal `suit_actuate` with the
+    table's answer. Do not turn it on until the whole-grid read is built:
+    `equipped()` reads only the first Suits row and Elixir sits in the second,
+    so with Elixir plus another suit worn `swap` sees a free slot and taps a
+    suit the game rejects (owner 2026-12-12; the protocol is phase 4d,
+    `docs/DRONE_SUIT_PROTOCOL.md` on PR #9).
+  - `swap` must free `off` before equipping `on` when both slots are full,
+    and must not free anything when `on` is already equipped. The old code
+    freed the slot and never equipped; the phase 4c tests pin both cases.
+  - `drones.suit` treats a raw `"off"` string as off; the store record uses
+    booleans, but a migration/test may pass the raw field.
+  - `f.hunting` comes from the caller's fresh floor read; `f.rainbow` (the
+    right-toggle row) reads the strategy's `rainbow` activity. A test that
+    builds beliefs by hand must add a `strategy` belief or it sees the
+    fallback (no activity).
+  - A guessed floor returns `None` from both tables (guard 2); the legacy
+    `chain_kept_running` row cannot override that.
+  - The mine-hold policy is published on every floor check, also while
+    `ARBITER_AUTOFIRE` is off; without that publication the worker would
+    never hold (it reads `state.mine_holds_allowed`, missing = never).
+  - The old keys are retired in the form but still in `config/settings.py`,
+    validation and `LIVE_KEYS` until phase 6. `floors.chain_floor()` still
+    reads `CHAIN_RUN_FLOOR` for the reverse shadow. A saved store row wins
+    over the old key on an upgrade.
+  - Store version 3: a missing store uses the preset defaults (the drones
+    row 55); a migration or an older store seeds only explicit old keys.
+    `CHAIN_RUN_FLOOR` 0 keeps the old "from the destruct floor, paused
+    above" rule; an absent key adopts the new running default.
+    `GRAINBOW_CHAIN_SUIT` off disables the normal suit rows and the
+    golden-clear row; an absent key adopts Veinseeker + Chain Bomber.
+    `DRONE_PAUSE_BELOW_FLOOR` 0 becomes the always-running row.
+  - Review follow-up 1 (PR #6, commit in the changelog):
+    - A store already at version 2 seeds only `drones.pause_below_floor`;
+      the Chain and suit rows it already has must not be reseeded from the
+      old keys (that would overwrite the owner's edits).
+    - A migration seed outside its row's range (`chain.run_floor`,
+      `drones.pause_below_floor`, and the derived old-setting rows in the
+      first migration) is dropped with a note; otherwise `_commit` rejects
+      the whole section and the migration fails closed.
+    - `facts.plenty_firing` excludes a vein target: `BOMB_FARM_PULSE` there
+      pulses the Veinmorpher, and the Midas suit row would otherwise fire.
+    - Only `floors.manage_autofire` publishes `state.mine_holds_allowed`
+      (with `state.mine_holds_floor`); `arbiter._finish` journals the field
+      but never publishes it, and the worker denies a hold when
+      `state.current_floor` differs from the judged floor. Tests that patch
+      the permission must also patch both floor fields.
+    - The Cherry toggle is the constant `drones.FIXED_TOGGLES`, never a
+      strategy field or control (owner 2026-12-12); guard 6 skips every tap
+      while paused and the next active tick re-enforces it.
+    - `drone_suits.swap` frees the remembered `_current` suit when the
+      configured replacement moved out; `ensure`/`unequip` clear `_current`
+      after a failed attempt.
+    - `test_autoplay.CatcherTest.tap_window` pins `event_collect.time` to the
+      fresh frame's stamp: `_tap_flakes` projects a flake by the frame age, so
+      a slow host made the tap land ~88 px lower than the aim.
+    - Both `facts.live` call sites in `floors.manage_autofire` (the main
+      table and the suit row) must pass `away` and `hold_mode`; a new input
+      added to one call site silently reads its default in the other.
+    - `floors._UNSET` must stay copy-safe (`_Unset.__copy__` returns self):
+      `test_transmute_hold.ManageAutofireCallSiteTest` restores `floors`'s
+      globals with `copy.copy`, which would otherwise create a second
+      sentinel, make `want is _UNSET` false and tap the pause-mode button.
+  - Owner 2026-12-12: the drones run whenever a workflow is about to leave
+    the mine screen; `drones.right_toggle` has that as its top row and
+    `facts.live(away=...)` is the input. The mechanism is the automator's
+    (merged from `fork/saturn-autoplay`): `core.tapper.LEAVE_MINE_BOXES` and
+    its leave hook call `floors.resume_drones_for_leaving`, which now asks the
+    table with `away=True` and acts only on "running"; `floors._drones_paused`
+    still gates it (only drones the bot paused) and it never acts during the
+    owner's pause. `floors.manage_autofire` passes `away=False`; its
+    `_note_drones(fresh)` updates `_drones_paused` after every check.
+  - Owner 2026-12-12: the Transmuter does no damage, so the right toggle runs
+    whenever `f.applied == "transmuter"`, even below the pause floor and on a
+    guessed floor. The table row sits below the away row and directly below
+    the inverted-hold row; `f.hold_mode` is the input
+    (`floors.transmute_hold_mode(floor)`, today "off" or the configured hold
+    kind), so the inverted row is inert until the hold is built
+    (`docs/INVERTED_HOLD.md` section 6); do not build it without the owner.
+    `floors.drones_wanted` takes `applied` for the reverse shadow, and
+    `manage_autofire` passes `_applied` to it.
+  Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
+  actuator interval), updated `test_mine_holds`, `test_drone_suits`,
+  `test_drone_pause`, `test_arbiter`, `test_arbiter_cutover`,
+  `test_strategy_store`, and the existing floor-auto/star suites. Still
+  unverified: suit income effect; prestige-run-only rows (none induced);
+  live Chain/suit diffs need the coordinator's journal comparison.
   Base merge `d0c4e5c` (the phase 2 merge, 52 commits) brings the two new
   live bombs settings, and the shadow mirrors both without actuating:
   `DEEP_RESOURCE_BOMBS` -> `features.policy.facts.value_order` (-> new

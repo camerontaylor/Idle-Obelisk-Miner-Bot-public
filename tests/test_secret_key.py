@@ -55,6 +55,31 @@ class SecretKeyTests(unittest.TestCase):
                     self.assertEqual(sleep.call_count, 2)
                     self.assertEqual(path.read_bytes(), original)
 
+    def test_windows_errno_13_without_winerror_is_retried(self):
+        """Windows CI 2026-12-13: a concurrent start's rename made the read fail
+        with `Errno 13` and no `winerror` at all, so the old guard re-raised and
+        the whole start failed. That shape is transient on Windows and must be
+        retried; without a Windows `os.name` it stays fatal (no endless retry on
+        a real access denial)."""
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "web_secret.json"
+            key = load_or_create_secret_key(path)
+            original = path.read_bytes()
+            conflict = PermissionError(13, "Permission denied")
+            self.assertIsNone(getattr(conflict, "winerror", None))
+            windows = type("Os", (), {"name": "nt"})()
+            with patch.object(Path, "read_text",
+                              side_effect=[conflict, conflict, original.decode("utf-8")]) as read, \
+                    patch("web.secret_key.os", windows), \
+                    patch("web.secret_key.time.sleep") as sleep:
+                self.assertEqual(load_or_create_secret_key(path), key)
+            self.assertEqual(read.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(path.read_bytes(), original)
+            with patch.object(Path, "read_text", side_effect=PermissionError(13, "Permission denied")):
+                with self.assertRaises(RuntimeError):
+                    load_or_create_secret_key(path)
+
     def test_persistent_windows_read_conflict_fails_after_bounded_retries(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             path = Path(directory) / "web_secret.json"

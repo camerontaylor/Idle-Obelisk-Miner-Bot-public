@@ -49,8 +49,14 @@ def load_or_create_secret_key(path: Path) -> str:
                 break
             except PermissionError as exc:
                 # Concurrent Windows renames can briefly deny read access even
-                # though the winner has already published a complete key.
-                if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 6:
+                # though the winner has already published a complete key. The
+                # CRT reports some of those as errno 13 with no winerror at all
+                # (Windows CI, 2026-12-13: Errno 13 on a key another thread had
+                # just published), so both shapes are treated as transient; the
+                # loop is bounded and re-raises on the last attempt.
+                transient = (getattr(exc, "winerror", None) in (5, 32, 33)
+                             or (os.name == "nt" and getattr(exc, "errno", None) == 13))
+                if not transient or attempt == 6:
                     raise
                 time.sleep(0.01 * (2 ** attempt))
         data = json.loads(content)
