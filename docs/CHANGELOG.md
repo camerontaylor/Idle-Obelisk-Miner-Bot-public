@@ -14,11 +14,11 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Phase 3c: the bomb table actuates, the legacy chain runs as a reverse shadow
 
-Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980` plus the
-reverse-shadow commits, PR #7 against `arch/p3a-bomb-table-shadow`.
-Verified: full Python suite 1488 tests OK and `node --test tests/*.cjs` 74 pass
-on `1206980`; the reverse shadow's own numbers are in the later commit record.
-Not deployed.
+Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980`, the reverse
+shadow and C1 rule in `112c8aa`, these notes in `a873f52`, PR #7 against
+`arch/p3a-bomb-table-shadow`. Verified: full Python suite 1488 tests OK and
+`node --test tests/*.cjs` 74 pass on `1206980`; 1500 tests OK and 74 JS on
+`112c8aa`. Not deployed.
 
 The coordinator rejected the first cutover (2026-12-12): the legacy chain
 must not be deleted until one prestige run's journal shows the table and the
