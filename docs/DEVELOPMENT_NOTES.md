@@ -1680,7 +1680,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     expects the yellow dot must call it (the actuator does this live).
   Tests: `tests/test_floor_actuator.py` (16), plus updated `test_targets`,
   `test_autoplay`, `test_workflow_engine`, `test_veinmorph`, `test_econ`,
-  `test_challenges` and `test_watch_display`; full suite 1549 tests OK, JS 74
+  `test_challenges` and `test_watch_display`; full suite 1567 tests OK, JS 74
   pass. Missing data: no prestige
   run, so the prestige claim, climb-floor hold and forced Transmuter are
   INCOMPLETE; Deep Delve and the `contracts_buy` change are simulated only,

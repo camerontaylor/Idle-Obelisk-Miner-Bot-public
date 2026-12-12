@@ -89,7 +89,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   updated for requested floors and claim-backed conditions. The merged
   challenge-yield tests now call `note_farmed(18)` before expecting the
   yellow dot (only the actuator publishes the reached mark) and no longer
-  expect `tick` to move. Full Python suite 1549 tests OK; `node --test
+  expect `tick` to move. Full Python suite 1567 tests OK; `node --test
   tests/*.cjs` 74 pass. CI on the head is the authority.
 - Nothing is deployed. 4b is not deployable alone: the coordinator must first
   review 4a's shadow journal (claim vs legacy owner) on saturn.
