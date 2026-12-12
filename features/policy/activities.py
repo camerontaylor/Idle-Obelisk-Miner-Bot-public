@@ -41,6 +41,11 @@ Owner decisions encoded here:
   hold is *not* the claim: it depends on "armed and unfinished" (recorded in
   the journal as `target_prestige_hold`), so a yielded target still blocks a
   prestige.
+- 2026-12-12 (owner, C1): contract holds are short (45 s), so an active
+  `delve` hold runs out before a waiting higher claim; it is not cut. While a
+  `target_farm`, `star_park` or `vein_spend` claim waits, `delve` does not
+  start the NEXT hold. `claims` promotes only the active hold (below
+  `prestige`); the normal order returns when it expires.
 - 2026-12-12 (`delve_stars`, commits df09028 and 305fa2a): while the
   Veinmorpher is in excess the miner follows star floors; otherwise Deep
   Delve owns the floor while the resource bombs are in excess; otherwise
@@ -369,36 +374,58 @@ def star_follow(beliefs, p):
                  f"following the deepest star floor {target}")
 
 
-def delve(beliefs, p):
-    """Deep Delve owns the floor while the resource bombs overflow (and an
-    excess Veinmorpher does not). The 45 s hold outlives the trigger."""
-    if "delve" not in p.activities:
-        return None
-    if p.floor_mode not in ("contracts", "delve_stars", "veinmorph"):
-        return None
-    if p.vein_excess is True:
-        # Owner 2026-12-12: the pre-emption is in every preset with both
-        # activities, latched, not a delve_stars rule. Even with no known
-        # spend floor, the contract hold must not start.
-        return None                          # vein_spend pre-empts it (owner c)
+def _active_contract_hold(beliefs, p):
+    """(expiry, floor, remembered) for a contract hold still running."""
     live = _v(beliefs, "floor_hold_until", 0.0)
     try:
         live = float(live or 0.0)
     except (TypeError, ValueError):
         live = 0.0
+    if live > p.now:
+        floor = _exact_floor(beliefs)
+        return live, floor if floor is not None else HOLD, False
     memory = (p.memory or {}).get("delve") or {}
-    remembered = 0.0
     try:
         remembered = float(memory.get("expires") or 0.0)
     except (TypeError, ValueError):
         remembered = 0.0
-    if live > p.now:
-        floor = _exact_floor(beliefs)
-        return Claim("delve", floor if floor is not None else HOLD, live,
-                     f"contract floor hold, {live - p.now:.0f}s left")
     if remembered > p.now:
-        return Claim("delve", memory.get("floor", HOLD), remembered,
-                     f"contract hold remembered, {remembered - p.now:.0f}s left")
+        return remembered, memory.get("floor", HOLD), True
+    return 0.0, None, False
+
+
+def _higher_claim_waiting(beliefs, p):
+    """A star park, target farm or Veinmorpher spend wants the floor now."""
+    return any(activity(beliefs, p) is not None
+               for activity in (star_park, target_farm, vein_spend))
+
+
+def delve(beliefs, p):
+    """Deep Delve owns the floor while the resource bombs overflow (and an
+    excess Veinmorpher does not).
+
+    Owner 2026-12-12 (C1): a contract hold runs out before a waiting higher
+    claim takes the floor, but it does not start a new hold while one waits."""
+    if "delve" not in p.activities:
+        return None
+    if p.floor_mode not in ("contracts", "delve_stars", "veinmorph"):
+        return None
+    expiry, floor, remembered = _active_contract_hold(beliefs, p)
+    if expiry > p.now:
+        if remembered:
+            return Claim("delve", floor, expiry,
+                         f"contract hold remembered, {expiry - p.now:.0f}s left")
+        return Claim("delve", floor, expiry,
+                     f"contract floor hold, {expiry - p.now:.0f}s left")
+    if p.vein_excess is True:
+        # Owner 2026-12-12: the pre-emption is in every preset with both
+        # activities, latched, not a delve_stars rule. Even with no known
+        # spend floor, the next contract hold must not start.
+        return None                          # vein_spend pre-empts it (owner c)
+    if _higher_claim_waiting(beliefs, p):
+        # Owner 2026-12-12 (C1): a 45 s hold is not worth cutting; the waiting
+        # claim gets the NEXT hold instead. The current one already ran out.
+        return None
     if not _v(beliefs, "delve_live", False):
         return None
     floor = _exact_floor(beliefs)
@@ -441,12 +468,25 @@ ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
 
 
 def claims(beliefs, params):
-    """Every activity that claims the miner, highest priority first."""
+    """Every activity that claims the miner, highest priority first.
+
+    An active contract hold is temporarily promoted above every claim except
+    the prestige sequence (owner 2026-12-12, C1): the short 45 s hold runs out
+    rather than being cut, and the waiting higher claim starts on the next
+    tick. Once it expires the normal order returns, so `delve` cannot start a
+    new hold while that claim waits."""
     out = []
     for activity in ACTIVITIES:
         claim = activity(beliefs, params)
         if claim is not None:
             out.append(claim)
+    expiry, _floor, _remembered = _active_contract_hold(beliefs, params)
+    if expiry > params.now:
+        prestige_claims = [c for c in out if c.activity == "prestige"]
+        delve_claims = [c for c in out if c.activity == "delve"]
+        if delve_claims:
+            rest = [c for c in out if c.activity not in ("prestige", "delve")]
+            return tuple(prestige_claims + delve_claims + rest)
     return tuple(out)
 
 
