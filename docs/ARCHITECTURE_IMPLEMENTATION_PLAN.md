@@ -402,9 +402,22 @@ strategy) instead of several.
    state comes from the strategy; their dashboard switch writes an
    override on the active preset; `temp/workflow_auto.json` keeps only
    the plain switches (event ores, bomb rotation, freebies and the rest).
+   Coordinator decision 2026-12-11: the mirror stays for the six as well.
+   Every change writes their derived on/off through the existing
+   `_save_auto` into `temp/workflow_auto.json` (and the runtime entry), so a
+   revert to the phase 1 code sees the same switches; scheduling never
+   reads those entries. A short note in the PR and the changelog says so.
    The Auto-Prestige switch on a never preset sets
    `prestige.rule` to `level` with that preset's `at_level`; this is an
-   owner action and is logged. Triggered runs (the rest of inv. 5.7): a
+   owner action and is logged. Review follow-up 2 (2026-12-11) stores it
+   as the internal marker `prestige.armed_by_owner`, because a raw
+   `prestige.rule` other than `never` is not accepted from the file: every
+   write goes through `strategy._commit()` under one lock, and a change
+   that would take a preset from `never` to `level`/`xp` needs the owner's
+   `confirm` (the API answers 409). That is a limit on *raw rule edits*
+   only: a hand-edited file can still arm through the marker, and
+   selecting `prestige`, `pets` or `happybot` as `active` prestiges at that
+   preset's level (DEVELOPMENT_NOTES, "Strategy store"). Triggered runs (the rest of inv. 5.7): a
    trigger for a workflow that serves a strategy field runs only when the
    strategy enables it. Owner decisions 2026-12-12 on the two cases that
    run today with the switch off:
@@ -426,7 +439,10 @@ strategy) instead of several.
    asks for confirmation when the new strategy prestiges and the old one
    did not ("This strategy prestiges at level N. Switch?"). Verify only in
    `tools/dashboard_preview.py` and `tools/dashboard_shots.mjs`.
-7. Prestige safety cases 10 to 12.
+7. Prestige safety cases 10 to 12 (13 to 16 added by review follow-up 2:
+   a dashboard arming asks first, a raw `prestige.rule` in a file cannot
+   arm, Reset all that would arm asks, a store removed after init stays
+   never).
 
 **Tests.** `test_prestige_safety`, `test_strategy_adapter` (now against
 presets), new `test_strategy_store` (overrides survive preset switches,
@@ -768,7 +784,7 @@ restart freeze agreed with the automator.
 |---|---|---|---|---|
 | 0 | [`#1`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/1) `arch/p0-prestige-safety` | 2026-12-11, `5150385` | 2026-12-11 ~21:33 (automator; journal fields confirmed, no prestige attempted yet) | Tasks 1-8 and safety cases 1-7. |
 | 1 | [`#2`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/2) `arch/p1-strategy-adapter` | 2026-12-11, `04215d6` | 2026-12-11 ~22:56 (`[STRATEGY] deep: prestige never`, journal `strategy` confirmed; one-day shadow comparison running) | `features/policy/strategy.py` adapter, one-line delegates in `floors.py`, call sites replaced, arbiter `strategy` belief, journal `strategy` field, `[STRATEGY]` line, phase 1 gate rule, parity grid and safety cases 8-9; review follow-up fails closed on invalid prestige levels and unknown rule strings and keeps `CONTRACT_PLAN` exact. Full suite 1280 tests, all pass on triton after merging fork base `28f578c`; CI `tests` passed on 3.10, 3.13 and 3.14 at `c838d3a` (later commits are docs-only). |
-| 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | | | Reviewed (PASS at `8aff5ec`, `delve_stars` added); merges after the phase 1 shadow verdict, then backup, migration dry run and deploy. |
+| 2 | [`#3`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/3) `arch/p2-strategy-source` | | | `config/strategies.py` presets and schema, the `strategy` store section (merged under `document_lock`), the one-time migration (old keys kept), `current()` reads the store, the six policy switches as views with a `workflow_auto.json` rollback mirror, the Home Strategy card, retired settings hidden from the form, safety cases 10-12 and `test_strategy_store`; fixture migration parity with the phase 1 record. Full suite 1310 tests, all pass on triton; CI `tests` passed on 3.10, 3.13 and 3.14 at `8eed20c` (two runs hit the known `test_secret_key` concurrent-starts flake, on 3.10 once and 3.13 once; both reruns passed; later commits are docs-only). Review follow-ups 2-4 (same branch): one `_commit()` choke point; the store cannot arm through a raw non-never `prestige.rule` (the `prestige.armed_by_owner` marker can, and a hand-edited file can therefore arm, as the docs now say); fail-closed load for malformed overrides and an unknown preset; the conservative no-store fallback shown on the card with a note and a switch mirror that does not write `temp/workflow_auto.json`; the confirmation bound to the candidate the owner saw (`expect`); a mirror failure no longer reports the committed change as failed; `prestige.mode_level` keeps a generic target out of the pets/Happy-Bot watcher; the card keeps a focused control and discards stale GETs. Reviewed (PASS at `8aff5ec`, `delve_stars` added); merges after the phase 1 shadow verdict, then backup, migration dry run and deploy. Live base merged again at `dbcab11` (`10a7dfb`, 51 commits); dry run on the 00:09 saturn copies: no drops, active deep with `floor_mode` stars and prestige never, first `[STRATEGY]` record line `[STRATEGY] deep: prestige never (PRESTIGE_TARGET_LEVEL)`; the 2026-12-12 settings (`DEEP_RESOURCE_BOMBS`, `SUIT_SWITCH`, the pairs) stay plain settings until phases 3 and 4 (new fixture test). |
 | 3a + 3b | [`#4`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/4) `arch/p3a-bomb-table-shadow` | | | Reviewed (PASS at `865e445`); 3b: table == actuated on 954 of 955 journal checks, B1-B3 fixed, C1 decided. |
 | 3c | [`#7`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/7) `arch/p3c-bomb-cutover` | | | Reviewed (PASS at `649706b`); legacy chain in reverse shadow, `Decision.hand`, guard 7. |
 | 4a | [`#5`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/5) `arch/p4a-activities-shadow` | | | Reviewed (PASS at `40da386`); replay 790 of 1190 agree, groups in `docs/ARCH_PHASE4A_DIFFERENCES.md`. |

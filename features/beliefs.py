@@ -187,6 +187,7 @@ def workflow_beliefs(r):
 
 def config_belief(step=None):
     """Settings and the exp_autofire step parameters the policy reads."""
+    from features.policy import strategy
     step = dict(step or {})
     cfg = {
         "tiers": step.get("tiers"),
@@ -203,8 +204,9 @@ def config_belief(step=None):
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-        # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge)
-        "chain_kept_running": not bool(getattr(s, "CRAFT_BUY_UPGRADES", True)),
+        # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge);
+        # phase 2 reads it from the strategy (buy.upgrades).
+        "chain_kept_running": not strategy.current().buy.upgrades,
         # owner 2026-12-11: Chain from CHAIN_RUN_FLOOR down (0 = the destruct floor)
         "chain_floor": int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on

@@ -1,6 +1,7 @@
 """Atomic whole-document JSON storage; in-process writes are serialized."""
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 import threading
@@ -9,6 +10,17 @@ import time
 _REPLACE_ATTEMPTS = 6   # Windows refuses os.replace while another process briefly holds the target
 
 _write_lock = threading.Lock()
+# Serialises read-modify-write cycles of one document (user_settings.json) across
+# threads: the settings patch route and the strategy store both merge into it.
+# Reentrant, so a holder may call atomic_write_json.
+_document_lock = threading.RLock()
+
+
+@contextmanager
+def document_lock():
+    """Hold the read-modify-write lock of the settings document."""
+    with _document_lock:
+        yield
 
 
 def read_json(path: Path):

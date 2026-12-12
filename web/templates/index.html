@@ -57,6 +57,18 @@
     </div>
   </div>
 
+  <!-- STRATEGY: the active preset and its fields (dashboard-strategy.js) -->
+  <div class="card" id="card-strat">
+    <div class="card-hdr" onclick="toggleCard('strat')">
+      <div class="card-title">Strategy <span class="why-sub">the mode: one preset, changed from it where you like</span></div>
+      <span class="card-toggle" id="tog-strat">&#x2212;</span>
+    </div>
+    <div class="card-body" id="body-strat">
+      <div id="strat-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div id="strat-rows"></div>
+    </div>
+  </div>
+
   <!-- RUN SETTINGS: targets, modes and priorities, applied live (dashboard-run.js) -->
   <div class="card" id="card-run">
     <div class="card-hdr" onclick="toggleCard('run')">
@@ -384,6 +396,7 @@
 <script src="/static/js/dashboard-status.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-run.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>

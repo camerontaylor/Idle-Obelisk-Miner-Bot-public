@@ -66,7 +66,7 @@ The dashboard is built for a phone first. A top bar shows the run state (**Runni
 
 The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. Level, floor and the feature rows have progress bars and countdowns. **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a feature row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
 
-**Run settings** lists the targets, modes and priorities that change between runs (floor mode, star zone, prestige levels, Exp Gain target, Buy All passes, bomb excess count and a few switches). A change is saved and applied at once, without a restart; tap a label for its description. **Features** has one row per feature with its state and a switch. **Game screen** shows the newest cached screenshot on request.
+**Strategy** is the mode the bot runs: a preset (Deep run, Grainbow farm, Leveling, Prestige runs, Pets, Happy-Bot) and that preset's fields (prestige level, floor mode, activities, buying), each marked when it differs from the preset, with a reset. The bot reads the saved strategy at once, no restart. Switching to a preset that prestiges while the current one does not asks for confirmation. **Run settings** lists the other targets and tuning that change between runs (star zone, Exp Gain target, star floor, bomb excess, mine holds, transmute hold). A change is saved and applied at once; tap a label for its description. **Features** has one row per feature with its state and a switch. **Game screen** shows the newest cached screenshot on request.
 
 ### Controls
 
@@ -287,7 +287,7 @@ There is **no user authentication**: trusted LAN clients can control the bot. HT
 
 | Change | Save with | Apply with |
 | --- | --- | --- |
-| Targets, modes and priorities marked **live** (Home → Run settings; Settings: Floor priority, Bomb Stock, Arbiter) | Changing the control on Home, or **Save settings** | At once, no restart. |
+| The strategy (Home → Strategy), live targets and priorities (Home → Run settings; Settings: Bomb Stock, Arbiter) | Changing the control on Home, or **Save settings** | At once, no restart. |
 | Other general settings, ROIs, timing or Startup Defaults | **Save settings** | **Restart bot** (More, or the note under the Save button). |
 | Workflow steps, names, ordering or definitions | **Save workflows** | **Reload**, after the running workflow and its subworkflows finish. |
 | Runtime feature switches or per-workflow Auto | Dashboard controls | Current session; configure startup behavior separately. |
