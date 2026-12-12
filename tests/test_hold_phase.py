@@ -150,26 +150,29 @@ class PhaseMathTest(unittest.TestCase):
             _tap2, nxt = clk.plan(tap + 0.05, offset, set_ready=ready)
             self.assertAlmostEqual(nxt - landing, ticks * clk.period, places=6, msg=offset)
 
-    def test_period_refines_from_frames_ticks_apart(self):
+    def test_frames_more_than_a_period_apart_do_not_fit(self):
+        """A frame every two ticks cannot be unwrapped (which cycle?): the
+        window restarts on every gap, so no fit moves the period."""
         clk = hp.PhaseClock(period_s=0.582)
-        true = 0.60
-        for k in range(40):                               # a frame ~every 1.5 ticks, fill 0.5
-            t = 100.0 + k * 2 * true + 0.019 + 0.514 * 0.5 * true / 0.582
-            clk.observe(t, 0.5)
-        self.assertAlmostEqual(clk.period, true, delta=0.003)
+        for k in range(40):
+            clk.observe(100.0 + k * 1.2, 0.5)
+        self.assertEqual(clk.period, hp.PERIOD_S)
+        self.assertEqual(len(clk.track), 1)
 
-    def test_a_full_bar_does_not_move_the_period(self):
+    def test_full_bars_alone_do_not_move_the_period(self):
         clk = hp.PhaseClock()
-        clk.observe(100.0, 0.5)
-        clk.observe(100.9, 1.0)
-        clk.observe(101.9, 1.0)
+        for k in range(40):
+            clk.observe(100.0 + k * 0.2, 1.0)
         self.assertEqual(clk.period, hp.PERIOD_S)
 
-    def test_outlier_period_is_ignored(self):
-        clk = hp.PhaseClock()
-        clk.observe(100.0, 0.5)
-        clk.observe(100.0 + 0.582 * 1.5, 0.5)             # half a tick off: no whole number
-        self.assertEqual(clk.period, hp.PERIOD_S)
+    def test_a_steady_bar_fits_its_period(self):
+        clk = hp.PhaseClock(period_s=0.582)
+        t = 100.0
+        for _ in range(40):
+            t += 0.2
+            clk.observe(t, game_fill(t, [(0.0, 100.0, 0.60)]))
+        self.assertAlmostEqual(clk.period, 0.60, delta=0.006)
+        self.assertLess(clk.fit_rms, 0.02)
 
 
 def game_fill(t, segments):
@@ -180,47 +183,64 @@ def game_fill(t, segments):
 
 
 class GameSpeedTest(unittest.TestCase):
-    """CodeRabbit F2 (PR #12): the period follows the game speed, faster and
-    slower, from the bar's own slope; a steady bar never re-seeds it."""
+    """CodeRabbit F2 and the Sonnet review (PR #12): the period follows the
+    game speed, faster and slower, with no dead zone (15-20 % changes), and
+    capture jitter on a steady bar does not move it."""
 
-    def run_clock(self, segments, until, cadence=0.2, seed=1):
+    def run_clock(self, segments, until, cadence=0.2, seed=1, jitter=0.01):
         import random
         rnd = random.Random(seed)
         clk = hp.PhaseClock()
-        t = 0.0
+        t, worst = 0.0, 0.0
         while t < until:
             t += cadence * rnd.uniform(0.8, 1.2)
-            clk.observe(t + rnd.uniform(-0.01, 0.01), game_fill(t, segments))
-        return clk
+            clk.observe(t + rnd.uniform(-jitter, jitter), game_fill(t, segments))
+            if t > 6.0 and len(segments) == 1:
+                worst = max(worst, abs(clk.period / segments[0][2] - 1))
+        return clk, worst
 
-    def test_steady_bar_keeps_the_period(self):
-        for seed in range(5):
-            for cadence in (0.15, 0.2, 0.3):
-                clk = self.run_clock([(0.0, 0.0, 0.582)], 60.0, cadence, seed)
-                self.assertEqual(clk.speed_changes, 0, (seed, cadence))
-                self.assertAlmostEqual(clk.period, 0.582, delta=0.01)
+    def test_steady_bar_with_capture_jitter(self):
+        """+-40 and +-60 ms capture jitter at 0.2 s cadence (the review's
+        6/30 and 25/30 false re-seeds with the earlier slope rule): the
+        period stays within 4 % after the first window, in every run."""
+        for jitter in (0.0, 0.02, 0.04, 0.06):
+            for seed in range(10):
+                _clk, worst = self.run_clock([(0.0, 0.0, 0.582)], 60.0, 0.2, seed, jitter)
+                self.assertLess(worst, 0.04, (jitter, seed))
 
-    def test_faster_game(self):
-        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.40)], 40.0)
-        self.assertGreaterEqual(clk.speed_changes, 1)
-        self.assertAlmostEqual(clk.period, 0.40, delta=0.012)
+    def test_steady_bar_at_other_cadences(self):
+        for cadence in (0.1, 0.15, 0.3):
+            clk, worst = self.run_clock([(0.0, 0.0, 0.582)], 60.0, cadence, 2, 0.02)
+            self.assertLess(worst, 0.03, cadence)
 
-    def test_slower_game(self):
-        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.80)], 50.0, cadence=0.25)
-        self.assertGreaterEqual(clk.speed_changes, 1)
-        self.assertAlmostEqual(clk.period, 0.80, delta=0.024)
+    def test_small_changes_are_tracked(self):
+        """The review's dead zone: 15-20 % changes (0.582 -> 0.68 / 0.70 s,
+        and faster -> 0.49 / 0.47 s) settle within 1 %."""
+        for period in (0.68, 0.70, 0.49, 0.47):
+            for seed in range(3):
+                clk, _w = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, period)], 40.0, seed=seed, jitter=0.02)
+                self.assertAlmostEqual(clk.period, period, delta=0.01 * period, msg=(period, seed))
 
-    def test_twice_as_fast(self):
-        clk = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, 0.291)], 40.0, cadence=0.12)
-        self.assertAlmostEqual(clk.period, 0.291, delta=0.01)
+    def test_large_changes_are_tracked(self):
+        for period, cadence in ((0.40, 0.2), (0.80, 0.25), (0.291, 0.12), (0.291, 0.15)):
+            clk, _w = self.run_clock([(0.0, 0.0, 0.582), (20.0, 20.0, period)], 40.0, cadence)
+            self.assertAlmostEqual(clk.period, period, delta=0.01 * period, msg=(period, cadence))
 
-    def test_slope_reading_needs_one_cycle(self):
-        clk = hp.PhaseClock()
-        clk.observe(10.0, 0.2)
-        self.assertIsNotNone(clk.slope_period(10.2, 0.6))
-        self.assertIsNone(clk.slope_period(10.2, 0.1))       # fill dropped: a reset between
-        self.assertIsNone(clk.slope_period(10.9, 0.9))       # too far apart to be one cycle
-        self.assertIsNone(clk.slope_period(10.2, 1.0))       # a full bar has no slope
+    def test_a_glitch_does_not_lock_a_wrong_period(self):
+        """A frame stamped wrongly (as v2's recorder did) and a long gap:
+        the window restarts or rejects the fit, and the period comes back."""
+        clk, _w = self.run_clock([(0.0, 0.0, 0.582)], 10.0)
+        clk.observe(10.05, 0.9)                              # a mis-stamped frame
+        clk.observe(13.0, 0.3)                               # a gap: the window restarts
+        t = 13.0
+        for k in range(60):
+            t += 0.2
+            clk.observe(t, game_fill(t, [(0.0, 0.0, 0.582)]))
+        self.assertAlmostEqual(clk.period, 0.582, delta=0.01)
+
+    def test_the_window_is_bounded(self):
+        clk, _w = self.run_clock([(0.0, 0.0, 0.582)], 120.0, cadence=0.05)
+        self.assertLessEqual(len(clk.track), clk.WINDOW_MAX)
 
 
 class ResyncTest(unittest.TestCase):

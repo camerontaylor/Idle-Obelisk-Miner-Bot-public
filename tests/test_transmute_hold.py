@@ -1415,7 +1415,6 @@ class PhaseTimingTest(unittest.TestCase):
             io.io["screen"] = screen
             host = th._Host()
             self.run_steps(host, io, clock, 30.0)
-        self.assertGreaterEqual(host.phase_clock.speed_changes, 1)
         self.assertAlmostEqual(host.phase_clock.period, 0.45, delta=0.015)
         late = [(t + self.TRUE_LATENCY - 1010.0) % 0.45 for t in taps if t > 1020.0]
         self.assertGreater(len(late), 10)

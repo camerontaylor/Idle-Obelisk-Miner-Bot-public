@@ -547,17 +547,31 @@ must land 0-0.133 s after the Transmuter; the default offset is 60 ms.
 
 **The model.** Each fresh frame gives the time since the last auto landing
 from the fill (`phase_of`, in periods, so a game-speed change scales it);
-`PhaseClock` keeps that landing as its anchor and refines the period from
-landings a whole number of ticks apart (outliers and full-bar frames, which
-are only known to +-27 ms, do not move it). The period follows the game
-speed (CodeRabbit F2): 0.582 s is only the start value; two frames of one
-cycle give the period from the bar's slope (dt / (fill gain x RAMP)), and
-three such readings in a row off by more than 20 % in the same direction
-re-seed it to their median (faster or slower, at most 2x per re-seed; the
-anchor is dropped). On the clips (no speed change) that never fired in 200
-simulated runs at 0.1-0.3 s capture cadence; simulated changes to 0.40,
-0.80 and 0.291 s are followed within 1-3 %. Assumed, not measured at
-another speed: the bar's shape and the refill scale with the period. `plan(now, offset, set_ready)`
+`PhaseClock` keeps that landing as its anchor. The period follows the
+game speed (CodeRabbit F2; Sonnet review, PR #12): 0.582 s is only the
+start value. Every frame gets a continuous cycle count (cycle index +
+phase) and the period is the least-squares slope of capture time over that
+count across the last 4 s of frames (at most 64). The cycle index is
+unwrapped without the period estimate (a fill that rose is the same
+cycle, one that dropped the next), valid while frames are less than one
+true period apart, so a wrong estimate cannot lock itself in; a gap over
+0.8 periods restarts the window, full-bar frames carry the unwrap but stay
+out of the fit, and a fit with an rms residual over 50 ms is not used.
+There is no threshold, so there is no dead zone. Simulated, 30 runs each,
+0.2 s capture cadence:
+
+| Case | Result |
+|---|---|
+| steady 0.582 s, capture jitter +-0 / 20 / 40 / 60 ms | worst deviation 0.2 / 0.9 / 1.8 / 2.8 %, none over 5 % (the earlier slope rule: 6/30 and 25-26/30 false re-seeds at +-40 / 60 ms) |
+| 0.582 -> 0.68 / 0.70 s (+17 / +20 %), -> 0.49 / 0.47 s (-16 / -19 %) | final error <= 0.6 % (the earlier rule settled ~7 % off at 0.68-0.70 s) |
+| 0.582 -> 0.40 / 0.80 / 0.291 s | final error <= 0.4 % |
+| time to within 3 % after a change | 3.2-3.8 s mean, 4.0 s worst (one window) |
+| real clips v1 / v2 at 0.2 s cadence | 0.578 / 0.586 s |
+
+Limit: a period shorter than the capture interval aliases (any sampler);
+at the worker's ~0.2 s steps that is a game more than ~2.9x faster than
+now. Assumed, not measured at another speed: the bar's shape and the
+refill scale with the period. `plan(now, offset, set_ready)`
 picks the first auto landing T that the tap can still reach (tap at
 T + offset - latency >= now) and that comes no earlier than `set_ready`, the
 predicted refill after the last hand clear: the Transmuter must find the set
@@ -645,15 +659,21 @@ should move to every other tick (any offset 0-0.7 s works there). Also
 open: the refill gate assumes 0.450 s from the clear; a late landing (latency
 underestimated outside Stone) makes the next press clear an unmarked set.
 
-**The press itself is unproven (2026-12-12 evening).** The transmute-hold
-session found that hand presses in Fire Slow (`adb input swipe` 100 ms at
-Fire) did not spend Plenty: v3's 5 presses, and of the earlier 35
-press-on-mark presses only ~5 fired. Phase timing only decides *when* a
-press goes out; it is unproven until a press kind that fires is known (a
-tap / 100 / 300 / 600 ms, Slow vs All test is planned). The press length is
-`TRANSMUTE_HOLD_HAND_PRESS_MS` (live, read per press, nothing hard-coded);
-a change restarts the phase latency estimate, because the latency runs from
-the tap call and includes the press if the game fires on release.
+**The press (control run, 2026-12-12 evening, transmute-hold session).**
+On floor 2 in Fire Slow a 100 ms `adb` swipe on Fire fires the hand bomb
+(the set goes dark ~0.4 s after the swipe starts, 3/3); `input tap` does
+not (0/7); the hero alone never cleared a set within 2 s (0/8). The
+worker's press is `tapper.passive_tap(..., hold_ms=TRANSMUTE_HOLD_HAND_PRESS_MS)`,
+a zero-distance swipe of that length (100 ms default), i.e. the kind that
+fires; the earlier hand presses fired too. The press length stays a live
+setting read per press, and a change restarts the phase latency estimate
+(the latency runs from the tap call and includes the press if the game
+fires on release). First latency datum: ~0.4 s from swipe start to the
+visible clear with frames every 0.2 s (saturn
+`~/scratch/th-trial/control/`), so the landing lies within about 0.2-0.4 s;
+the default `TRANSMUTE_HOLD_PHASE_LATENCY_MS` stays 300 until v3 /
+the control frames are fitted (`tools/phase_calibrate.py presses`), and on
+Stone the clear resync corrects it per press.
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty

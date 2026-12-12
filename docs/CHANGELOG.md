@@ -63,10 +63,17 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   900x1600 frame in `call_args_list`; the simulated-game tests made that
   2.5 GB for `tests.test_transmute_hold`. Now plain functions: 110 MB (base
   224 MB); simulated runs are capped at 2000 steps.
-- Press length (2026-12-12 evening: Slow-mode hand presses mostly did not
-  fire): `TRANSMUTE_HOLD_HAND_PRESS_MS` stays the live press length; a change
-  restarts the phase latency estimate. Phase timing is unproven until a
-  press kind that fires is known.
+- Press length: `TRANSMUTE_HOLD_HAND_PRESS_MS` stays the live press length
+  (a zero-distance swipe); a change restarts the phase latency estimate.
+  Control run 2026-12-12 evening (transmute-hold session): a 100 ms swipe
+  fires in Fire Slow (3/3, set dark ~0.4 s after the swipe starts),
+  `input tap` does not (0/7).
+- Period tracking redone (Sonnet review, PR #12: a 15-20 % dead zone
+  between the 20 % slope re-seed and the 15 % whole-tick tolerance, and
+  false re-seeds under capture jitter): a least-squares fit of capture time
+  over an unwrapped cycle count across a 4 s window replaces both. Steady
+  bar with +-60 ms jitter within 2.8 %; changes of +-16-20 % and to 0.40 /
+  0.80 / 0.291 s within 0.6 % after ~4 s (INVERTED_HOLD 12 has the table).
 - Not verified: the tap -> landing latency and the screenshot age (v3 clip
   or a live test), hence whether the every-tick 0.133 s window is reachable;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)
