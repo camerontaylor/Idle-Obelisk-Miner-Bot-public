@@ -623,7 +623,7 @@ Everything this document asked is answered. Nothing is open.
 | g | The 3x Experience buff in a run that never prestiges | Exp over every other bomb below the destruct floor | Exp takes the slot, except over a Veinmorpher in excess (7.1 row 4) |
 | h | Star floors in deep runs | the Veinmorpher whenever it has charges (`star_park_bomb`) | excess first: star floors use the deep order (7.1 row 6). In return a Veinmorpher in excess must be able to move to a relevant floor and spend (`vein_spend`) |
 | i | `vein_spend` in the prestige presets | no such move | enabled, silent while the hold floor has veins (section 6) |
-| j | Drone suits | one fixed swap for golden clears | rows with conditions: Midas while the Bomb of Plenty is on auto-fire or a Plenty pulse fires, otherwise Veinseeker (7.4) ; **superseded 2026-12-12** by the owner's suit protocol: Chain Bomber while Plenty is in use (auto or hand), else Veinseeker, Elixir kept ([DRONE_SUIT_PROTOCOL.md](DRONE_SUIT_PROTOCOL.md)) |
+| j | Drone suits | one fixed swap for golden clears | rows with conditions: Midas while the Bomb of Plenty is on auto-fire or a Plenty pulse fires, otherwise Veinseeker (7.4) ; **superseded 2026-12-12** by the owner's suit protocol: Plenty in use (auto or hand): Chain Bomber + Midas; Veinmorpher in use: Void + Starburst; otherwise leave as is ([DRONE_SUIT_PROTOCOL.md](DRONE_SUIT_PROTOCOL.md)) |
 
 In (c) the owner wrote "Veinseeker excess"; it is read here as the
 Veinmorpher bomb, since the Veinseeker is a suit and has no stock.

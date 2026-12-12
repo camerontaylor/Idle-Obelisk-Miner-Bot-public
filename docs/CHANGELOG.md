@@ -27,6 +27,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   long and inverted holds, the golden clear and the leave hook, and gives a
   DeepSeek implementation plan, the v4 migration and the journal fields.
   Seven owner questions.
+- Revised the same day (owner update via the coordinator): two suits per
+  state, Plenty in use: Chain Bomber + Midas; Veinmorpher in use: Void +
+  Starburst (goal: super stars and gold); neither: leave as is; Elixir is
+  no longer kept. The doc now has suit-pair rows, the full-grid reading
+  (rows 1-3, padlocks, header and pane cross-check), an interleaved
+  two-slot swap plan (at most one slot empty), failure handling, and
+  section 6, the collection-run screenshot list (read-only Part A, optional
+  reversible Part B swap frames, Part C for suits with paused drones).
+  Defaults for Q3 (fuel: the bot never fuels) and Q5 (moot without Elixir).
 - Found: phase 4c's suit actuator reads only row 1 of the Suits grid;
   Elixir is in row 2, so with Elixir worn it taps a "Capped!" suit, fails,
   and (a failure does not stamp the interval) retries on every floor check.
