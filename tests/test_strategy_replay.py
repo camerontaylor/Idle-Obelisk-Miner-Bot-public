@@ -69,6 +69,12 @@ class TrialTest(unittest.TestCase):
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="pulse")))
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="alternate")))
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="something")))
+        self.assertTrue(strategy_replay.is_trial(record(transmute_hold="inverted")))
+        banded = record(transmute_hold="long")
+        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:long,1:inverted"
+        self.assertTrue(strategy_replay.is_trial(banded))
+        banded["settings"]["TRANSMUTE_HOLD_BANDS"] = "60:long"
+        self.assertFalse(strategy_replay.is_trial(banded))
 
     def test_force_is_skipped(self):
         self.assertTrue(strategy_replay.is_trial(record(transmute_hold="long", force="hold_floor")))

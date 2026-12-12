@@ -255,27 +255,48 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
     return "plenty" if plenty >= ex - (ex_range if applied == "plenty" else 0) else "transmuter"
 
 
-def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False):
+def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="long",
+                        vein=None, hand_bomb="plenty"):
     """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
     features/transmute_hold.py), wherever the policy picks a resource bomb
     ("early", Plenty or the Transmuter) and neither stock is empty, Bomb of
     Plenty goes on auto-fire and the hold fires the Transmuter in slow mode.
     Not while Grainbow hunts (its own Transmuter rule), and on a guessed floor
-    only where Plenty is already applied (the owner's guessed-floor rule).
+    only where the mode's slot bomb is already applied (the owner's
+    guessed-floor rule).
+    `mode` is the floor's band mode (features/policy/hold_bands.py, via
+    floors.transmute_hold_mode): long / pulse / alternate as above; inverted
+    (docs/INVERTED_HOLD.md, off by default) puts the Transmuter on auto-fire
+    and presses the hand bomb (`hand_bomb`, TRANSMUTE_HOLD_HAND_BOMB, with the
+    Veinmorpher count `vein`): resource picks press Plenty (the Veinmorpher
+    with veinmorph), Veinmorpher picks press the Veinmorpher with veinmorph or
+    auto (hold_bands.inverted_hand, the table's own helper). `on` is false
+    where the band gives no mode.
     `force` (TRANSMUTE_HOLD_FORCE, owner 2026-12-11 trial: "force on hold
     floor only"): the caller found the miner on the deep hold floor, not
     parked or farming, so any pick (Exp, Veinmorpher, destructive bombs)
-    becomes Plenty too; not an unknown pick (None) or the farm pulse.
-    Returns (want, reason); reason "" when nothing changed."""
+    becomes the mode's slot bomb too; not an unknown pick (None) or the farm
+    pulse. Returns (want, reason); reason "" when nothing changed."""
+    from features.policy import hold_bands
+    slot = hold_bands.SLOT_BOMB.get(mode)
     forced = bool(force) and want not in (None, "pulse")
-    if not on or hunting or not (forced or want in ("early", "plenty", "transmuter")):
+    if not on or slot is None or hunting:
         return want, ""
     plenty, trans = early.get("plenty"), early.get("transmuter")
+    if not exact and applied != slot:
+        return want, ""
+    if mode == "inverted":
+        bomb = hold_bands.inverted_hand(want, choice=hand_bomb, plenty=plenty, transmuter=trans,
+                                        vein=vein, forced=forced)
+        if bomb is None or want == slot:
+            return want, ""
+        return slot, (f"transmute hold inverted: the Transmuter on auto-fire, {bomb} pressed "
+                      f"(picked {want}; {trans} / {vein if bomb == 'veinmorph' else plenty} charges)")
+    if not (forced or want in ("early", "plenty", "transmuter")):
+        return want, ""
     if not plenty or not trans:          # empty or unread: the normal rule
         return want, ""
-    if not exact and applied != "plenty":
-        return want, ""
-    if want == "plenty":
+    if want == slot:
         return want, ""
     if forced and want not in ("early", "transmuter"):
         return "plenty", (f"transmute hold forced on the hold floor over {want}: Plenty on auto-fire, "

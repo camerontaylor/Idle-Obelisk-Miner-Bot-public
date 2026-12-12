@@ -13,6 +13,19 @@ it replace plain Plenty or Transmuter auto-fire. Three variants to compare:
   pulse      one Fire tap every TRANSMUTE_HOLD_TAP_EVERY_MS;
   alternate  one Fire tap, then a mine-field hold of TRANSMUTE_HOLD_MINE_MS,
              once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
+  inverted   (docs/INVERTED_HOLD.md, off by default) the Transmuter on
+             auto-fire and the hand bomb (Plenty or the Veinmorpher,
+             TRANSMUTE_HOLD_HAND_BOMB) pressed once per
+             TRANSMUTE_HOLD_HAND_EVERY_MS for TRANSMUTE_HOLD_HAND_PRESS_MS.
+             Every press needs its own fresh frame showing the hand bomb
+             selected, the slow icon (rapid, Fire All or unreadable: no
+             press) and the Transmuter on auto-fire with Stop, and the drones
+             as the floor wants them (`_drone_gate`).
+
+Which variant runs is the read floor's band (TRANSMUTE_HOLD_BANDS, or the
+legacy TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR), resolved by
+features/policy/hold_bands.py like the bomb table; TRANSMUTE_HOLD is the
+master switch.
 
 Owner 2026-12-11: a single Fire tap fires one charge; held in slow mode Fire
 fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
@@ -21,9 +34,9 @@ mode it fires hundreds per second - never hold outside slow mode.
 
 The bomb itself is not decided here since phase 3c: `step()` reads the
 background input the last decision carries (`floors.last_decision[...].hand`,
-features/policy/autofire.py `hand`). Today that is `{"bomb": "transmuter",
-"style": "hold"}` while Plenty is on auto-fire; an inverted hold (designed
-on saturn-autoplay, not built here) would name a pressed bomb instead. Only
+features/policy/autofire.py `hand`): `{"bomb": "transmuter", "style":
+"hold"}` while Plenty is on auto-fire, `{"bomb": "plenty" | "veinmorph",
+"style": "press"}` while the inverted hold has the Transmuter there. Only
 the pairs in `HANDS` are actuated; a decision older than `HAND_MAX_AGE_S`
 counts as none. What the frame must still show (on the mine, the panel, the
 bomb selected, slow mode, charges left) is checked here.
@@ -59,12 +72,18 @@ import config.settings as s
 from core.file_logger import bot_log
 
 SLOT = "transmute_hold_scr"
-MODES = ("long", "pulse", "alternate")
+MODES = ("long", "pulse", "alternate", "inverted")
 FIRE = (658, 1413)                 # Fire / Fire All button (docs/AUTOPLAY.md bomb panel)
 MODE_BTN = (658, 1328)             # fire-mode button: Fire All / rapid / slow
 MODE_ROI = (590, 1290, 740, 1370)
 SLOW_TPL = "workflows/bomb_interface/mode/slow_mode_tpl.png"
 TRANSMUTER = (681, 1231)           # floors.AF_BOMBS["transmuter"]
+SLOTS = {"transmuter": TRANSMUTER, "plenty": (320, 1231), "veinmorph": (591, 1131)}   # floors.AF_BOMBS
+NAMES = {"transmuter": "Transmuter", "plenty": "Plenty", "veinmorph": "Veinmorpher"}
+# the fire-mode icon (docs/AUTOPLAY.md bomb panel; config_workflows bomb_fire_all_mode)
+MODE_TPLS = {"slow": SLOW_TPL, "rapid": "workflows/bomb_interface/mode/rapid_mode_tpl.png",
+             "fireall": "workflows/bomb_interface/mode/fireall_mode_tpl.png"}
+MODE_THR = 0.8
 TRANSMUTER_TPL = "workflows/bomb_interface/transmute_bomb_tpl.png"
 BOMB_ROI = (100, 1080, 740, 1290)  # floors.BOMB_ROI
 TAP_MS = 100                       # one Fire tap
@@ -96,6 +115,8 @@ class _Host:
         self.holds = 0            # since the last summary
         self.held_s = 0.0
         self.taps = 0
+        self.presses = 0          # inverted: hand presses
+        self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
         self.skipped = 0
         self.yields = 0           # a hold lifted for another input / the lock
@@ -109,20 +130,42 @@ class _Host:
 
 
 def mode():
+    """TRANSMUTE_HOLD, the master switch (off or a mode)."""
     m = str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower()
     return m if m in MODES else "off"
 
 
+def floor_mode(floor):
+    """The hold mode on this read floor (TRANSMUTE_HOLD_BANDS, or the legacy
+    TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR): the same resolver as the
+    bomb table (features/policy/hold_bands.py via floors.transmute_hold_mode)."""
+    from features import floors
+    return floors.transmute_hold_mode(floor)
+
+
+def _known_floor():
+    from features import detect_floor
+    return detect_floor.known_floor()
+
+
 def status():
-    """Short tag for logs and the resource panel log, e.g. "long:holding"."""
+    """Short tag for logs and the resource panel log, e.g. "long:holding" or
+    "inverted:plenty@750:pressing" (mode, hand bomb, interval, phase)."""
     return _status
 
 
-def _set_status(host, phase):
+def _set_status(host, phase, tag=None):
+    """`tag` replaces the mode part (the inverted hold names its hand bomb and
+    interval so tools/resource_rates.py separates every sweep point)."""
     global _status
     host.phase = phase
     m = mode()
-    _status = m if m == "off" else f"{m}:{phase}"
+    _status = m if m == "off" else f"{tag or m}:{phase}"
+
+
+def _inverted_tag(bomb):
+    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 750))
+    return f"inverted:{bomb}@{every}"
 
 
 def busy():
@@ -157,17 +200,24 @@ def blocked(floor=None):
     if (hand.get("bomb"), hand.get("style")) not in HANDS:
         return f"hand {hand.get('style')} {hand.get('bomb')} not supported"
     if floor is None:
-        from features import detect_floor
-        floor = detect_floor.known_floor()
+        floor = _known_floor()
     if floor is None:
         return "floor unknown"
-    lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
-    if lowest > 0 and int(floor) < lowest:
-        return f"floor {int(floor)} above TRANSMUTE_HOLD_MIN_FLOOR {lowest}"
+    fm = floor_mode(int(floor))
+    if fm == "off":
+        if str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or "").strip():
+            return f"floor {int(floor)} has no TRANSMUTE_HOLD_BANDS band"
+        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
+        return f"floor {int(floor)} below TRANSMUTE_HOLD_MIN_FLOOR {lowest}"
+    style = "press" if fm == "inverted" else "hold"
+    if hand.get("style") != style:
+        return f"hand {hand.get('style')} {hand.get('bomb')} does not fit the {fm} band"
     return busy()
 
 
-HANDS = {("transmuter", "hold")}                        # (bomb, style) pairs this worker actuates
+# (bomb, style) pairs this worker actuates: the held Transmuter (long / pulse /
+# alternate) and the pressed hand bomb of the inverted hold
+HANDS = {("transmuter", "hold"), ("plenty", "press"), ("veinmorph", "press")}
 HAND_MAX_AGE_S = 90.0        # a decision older than this is not acted on (the
                              # auto-fire check refreshes it every few seconds)
 
@@ -212,13 +262,22 @@ def _found(gray, tpl, roi, thr):
     return floors._found(gray, tpl, roi, thr)
 
 
-def read(img):
+def fire_mode(gray):
+    """The fire-mode icon: "slow" | "rapid" | "fireall" | "unknown" (none or
+    more than one icon above MODE_THR). Only "slow" lets a press out."""
+    seen = [name for name, tpl in MODE_TPLS.items() if _found(gray, tpl, MODE_ROI, MODE_THR)["found"]]
+    return seen[0] if len(seen) == 1 else "unknown"
+
+
+def read(img, bomb="transmuter"):
     """What the frame shows: dict(on_mine, rainbow, panel, selected, slow,
-    counts, auto, slot). `slot` is the bomb on auto-fire, None when auto-fire
-    is off or the icon is unsure. Pure apart from template matching."""
+    fire_mode, counts, auto, slot). `selected`: the gold frame is on `bomb`'s
+    slot (the hand's bomb). `slot` is the bomb on auto-fire, None when
+    auto-fire is off or the icon is unsure. Pure apart from template
+    matching."""
     from features import bomb_select, catcher, floors
     out = {"on_mine": False, "rainbow": False, "panel": False,
-           "selected": False, "slow": False, "counts": {},
+           "selected": False, "slow": False, "fire_mode": "unknown", "counts": {},
            "auto": False, "slot": None}
     if img is None:
         return out
@@ -229,8 +288,9 @@ def read(img):
     out["rainbow"] = bool(catcher.rainbow_burst(img)[0])
     out["panel"] = bool(_found(gray, TRANSMUTER_TPL, BOMB_ROI, 0.8)["found"])
     if out["panel"]:
-        out["selected"] = bool(bomb_select.selected_at(img, *TRANSMUTER)[0])
+        out["selected"] = bool(bomb_select.selected_at(img, *SLOTS.get(bomb, TRANSMUTER))[0])
         out["slow"] = bool(_found(gray, SLOW_TPL, MODE_ROI, 0.8)["found"])
+        out["fire_mode"] = fire_mode(gray)
         out["auto"] = bool(_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
         if out["auto"]:
             out["slot"] = floors.slot_bomb(gray)     # None: the icon is unsure
@@ -238,6 +298,10 @@ def read(img):
             n = floors._bomb_count(img, name)
             if n is not None:
                 out["counts"][name] = n
+        if bomb == "veinmorph":
+            n = floors.vein_count(img, gray)
+            if n is not None:
+                out["counts"]["veinmorph"] = n
     return out
 
 
@@ -251,7 +315,11 @@ def _note(host, reason, log):
         return
     now = time.time()
     if not reason:
-        log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
+        if getattr(host, "pressing", None):
+            log(f"[TRANSMUTE_HOLD] inverted: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
+                f"while the Transmuter auto-fires")
+        else:
+            log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
     elif host.reason == "":
         log(f"[TRANSMUTE_HOLD] stopped: {reason}")
     elif not (reason == "off" and host.reason is None):
@@ -267,16 +335,17 @@ def _note(host, reason, log):
 def _summary(host, now, log):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
-    if host.holds or host.taps or host.mine_holds or host.setups or host.skipped:
+    if host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped:
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
         cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
                if host.cycle_n else "")
         log(f"[TRANSMUTE_HOLD] {mode()}: {host.holds} hold(s) {host.held_s:.0f}s, {host.taps} Fire tap(s), "
+            f"{host.presses} hand press(es), "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
-    host.holds = host.taps = host.mine_holds = host.skipped = host.yields = host.setups = 0
+    host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -291,13 +360,14 @@ def _setup(view, screen, tap, sleep, log, hand=None):
     if busy() or not lock.acquire(blocking=False):
         return "busy"
     try:
-        img = screen()
-        view = read(img)
-        if not view["on_mine"]:
-            return "not on the mine"
         hand = hand or _hand()
         if not hand:
             return "no background input in the decision"
+        bomb = hand["bomb"]
+        img = screen()
+        view = read(img, bomb)
+        if not view["on_mine"]:
+            return "not on the mine"
         if not view["panel"]:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             m = _found(gray, floors.BOMB_CLOSED, floors.BOMB_TOGGLE_ROI, 0.8)
@@ -305,27 +375,27 @@ def _setup(view, screen, tap, sleep, log, hand=None):
                 return "bomb panel not found"
             tap(m["cx"], m["cy"], "bomb panel")
             sleep(0.6)
-            view = read(img := screen())
+            view = read(img := screen(), bomb)
             if not view["panel"]:
                 return "bomb panel did not open"
         if not view["selected"]:
-            tap(*TRANSMUTER, "transmuter slot")
+            tap(*SLOTS[bomb], f"{bomb} slot")
             sleep(0.5)
             img = screen()
-            if not bomb_select.selected_at(img, *TRANSMUTER)[0]:
-                return "Transmuter not selected"
-            view = read(img)
+            if not bomb_select.selected_at(img, *SLOTS[bomb])[0]:
+                return f"{NAMES[bomb]} not selected"
+            view = read(img, bomb)
         for _ in range(3):
             if view["slow"]:
                 break
             tap(*MODE_BTN, "fire mode")
             sleep(0.6)
-            view = read(screen())
+            view = read(screen(), bomb)
         if not view["slow"]:
             return "slow fire mode not reached"
         if not view["selected"]:
-            return "Transmuter not selected"
-        log(f"[TRANSMUTE_HOLD] setup: {hand['bomb'].capitalize()} selected, fire mode slow")
+            return f"{NAMES[bomb]} not selected"
+        log(f"[TRANSMUTE_HOLD] setup: {NAMES.get(hand['bomb'], hand['bomb'])} selected, fire mode slow")
         return "ok"
     finally:
         lock.release()
@@ -373,21 +443,28 @@ def step(host, io=None, log=None, now=None):
     # Review follow-up 1 (B2): no frame is reused. The bomb rotation (Fire All
     # every 10 min) changes the fire mode and the selection with no input of
     # ours, so a frame older than this cycle cannot vouch for either: every
-    # Fire tap below follows a capture that just showed the Transmuter
+    # Fire input below follows a capture that just showed the hand's bomb
     # selected and the mode on slow.
-    img, ts = io["screen"]()
-    view = read(img)
-    for name, n in view["counts"].items():
-        host.counts_first.setdefault(name, n)
-        host.counts_last[name] = n
     hand = _hand()                         # blocked() read it, but it can expire
     if not hand:                           # meanwhile: never fire on a stale one
         _note(host, "no background input in the decision", log)
         _set_status(host, "waiting")
         return IDLE_S
+    bomb = hand["bomb"]
+    floor = _known_floor()
+    fm = floor_mode(int(floor)) if floor is not None else "off"
+    pressing = hand.get("style") == "press"
+    host.pressing = bomb if pressing else None
+    tag = _inverted_tag(bomb) if pressing else (fm if fm != "off" else None)
+    img, ts = io["screen"]()
+    view = read(img, bomb)
+    for name, n in view["counts"].items():
+        host.counts_first.setdefault(name, n)
+        host.counts_last[name] = n
     why = ("no frame" if img is None else "not on the mine" if not view["on_mine"]
            else "rainbow floor" if view["rainbow"]
-           else "Transmuter empty" if view["counts"].get(hand["bomb"]) == 0 else "")
+           else f"{NAMES.get(bomb, bomb)} empty" if view["counts"].get(bomb) == 0
+           else "Transmuter empty" if pressing and view["counts"].get("transmuter") == 0 else "")
     if not why:
         # Review follow-up 1 (B1): refuse unless the panel shows the decision's
         # own slot bomb on auto-fire. Holding Fire while the slot runs Exp, the
@@ -400,24 +477,39 @@ def step(host, io=None, log=None, now=None):
                    if view["auto"] else f"auto-fire is off, the decision put {slot_want} in the slot")
     if why:
         _note(host, why, log)
-        _set_status(host, "waiting")
+        _set_status(host, "waiting", tag)
         return IDLE_S
-    if not (view["panel"] and view["selected"] and view["slow"]):
+    # The press gate (coordinator 2026-12-12, hard gate): this frame, captured
+    # for this press, must show the hand bomb selected and the slow icon (not
+    # rapid, Fire All or unreadable). The hold variants keep their slow check.
+    ready = view["panel"] and view["selected"] and (view["fire_mode"] == "slow" if pressing else view["slow"])
+    if not ready:
+        if pressing and view["panel"] and view["selected"]:
+            _note(host, f"fire mode {view['fire_mode']}, not slow: no press", log)
         if now - host.setup_ts < SETUP_RETRY_S:
-            _set_status(host, "waiting")
+            _set_status(host, "waiting", tag)
             return IDLE_S
         host.setup_ts = now
-        _set_status(host, "setup")
-        result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log)
+        _set_status(host, "setup", tag)
+        result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand)
         if result != "ok":
             _note(host, f"setup: {result}", log)
         else:
             host.setups += 1
         return 0.3
+    if pressing:
+        why = _drone_gate(floor)
+        if why:
+            _note(host, why, log)
+            _set_status(host, "waiting", tag)
+            return IDLE_S
+        _note(host, "", log)
+        return _press(host, io, ts, start, clock, tag)
     _note(host, "", log)
-    if m in ("pulse", "alternate"):
-        return _fire(host, io, m, ts, start, clock)
-    if m == "long":
+    # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
+    if fm in ("pulse", "alternate"):
+        return _fire(host, io, fm, ts, start, clock)
+    if fm == "long":
         _set_status(host, "holding")
         max_s = float(getattr(s, "TRANSMUTE_HOLD_MAX_S", 20.0))
         if PRIME_TAP:
@@ -426,7 +518,7 @@ def step(host, io=None, log=None, now=None):
                 return 0.3
             host.taps += 1
         result, held, lifted = io["hold"](FIRE[0], FIRE[1], ts,
-                                          lambda: bool(busy()) or mode() != "long", max_s)
+                                          lambda: bool(busy()) or floor_mode(floor) != "long", max_s)
         if result == "held":
             host.holds += 1
             host.held_s += held
@@ -436,6 +528,38 @@ def step(host, io=None, log=None, now=None):
             host.skipped += 1
         return 0.05
     return 0.05
+
+
+def _drone_gate(floor):
+    """Why no press may go out for the drones ("" when it may), without a
+    capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
+    toggle last seen paused (a resume by the leave-mine hook means the
+    re-pause is pending: the drones would clear the set, no press); "running"
+    means drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go
+    out as on floor 65; None (no read floor): no press."""
+    from features import floors
+    wanted = floors.drones_wanted(floor, floor is not None, "transmuter")
+    if wanted is None:
+        return "drone state unknown (floor not read)"
+    if wanted == "paused" and not floors.drones_paused():
+        return "drones not paused yet (re-pause pending)"
+    return ""
+
+
+def _press(host, io, ts, start, clock, tag):
+    """One hand press of TRANSMUTE_HOLD_HAND_PRESS_MS on Fire, passive input
+    checked against the frame captured at `ts` for this press. The cycle
+    (TRANSMUTE_HOLD_HAND_EVERY_MS) runs from `start`, the beginning of the
+    step, capture and checks included."""
+    _set_status(host, "pressing", tag)
+    press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
+    if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
+        host.skipped += 1
+        return 0.3
+    host.presses += 1
+    _note_fire(host, clock())
+    every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 750)) / 1000.0
+    return max(0.02, every - (clock() - start))
 
 
 def _note_fire(host, at):

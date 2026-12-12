@@ -16,7 +16,7 @@ effects. Sections not listed here still use the hand-written path; see
 """
 from dataclasses import dataclass, replace
 
-KINDS = ("int", "float", "bool", "choice")
+KINDS = ("int", "float", "bool", "choice", "text")
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class Setting:
     key: str                      # name in config.settings and in user_settings.json
     section: str                  # user_settings.json section (and dashboard card)
     default: object
-    kind: str                     # int | float | bool | choice
+    kind: str                     # int | float | bool | choice | text
     min: float | None = None      # inclusive lower bound (int/float)
     max: float | None = None      # inclusive upper bound (int/float)
     choices: tuple = ()           # allowed strings (choice)
@@ -49,6 +49,8 @@ class Setting:
             raise ValueError(f"{self.key}: choice default must be one of choices")
         if self.kind in ("int", "float") and (self.min is None):
             raise ValueError(f"{self.key}: numeric settings need an explicit min (use 0 for non-negative)")
+        if self.kind == "text" and not isinstance(self.default, str):
+            raise ValueError(f"{self.key}: text default must be a str")
         if self.kind == "bool" and not isinstance(self.default, bool):
             raise ValueError(f"{self.key}: bool default must be a bool")
         if self.kind == "int" and (isinstance(self.default, bool) or not isinstance(self.default, int)):
@@ -382,12 +384,35 @@ SETTINGS = (
     # Bomb of Plenty runs on auto-fire, features/transmute_hold.py. An experiment:
     # three variants, measured with the resource panel log.
     Setting("TRANSMUTE_HOLD", "floors", "off", "choice",
-            hint='where the bomb policy picks either resource bomb (both stocked, not Grainbow hunting), '
-                 'Bomb of Plenty goes on auto-fire and the Transmuter is fired in the panel\'s slow mode: '
-                 'long = hold Fire until anything else needs the screen; pulse = tap Fire every '
-                 'TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold the mine field '
-                 'TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS. Leave MINE_HOLDS off with it',
-            choices=("off", "long", "pulse", "alternate")),
+            hint='master switch (off: no hold anywhere). With TRANSMUTE_HOLD_BANDS set, any other value only '
+                 'means "on" and the bands pick the mode per floor; with no bands this mode applies from '
+                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked, '
+                 'not Grainbow hunting): long / pulse / alternate = Bomb of Plenty on auto-fire and the '
+                 'Transmuter fired in the panel\'s slow mode (long = hold Fire until anything else needs the '
+                 'screen; pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold '
+                 'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); inverted = the '
+                 'Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pressed in slow mode every '
+                 'TRANSMUTE_HOLD_HAND_EVERY_MS '
+                 '(low floors; drones and Chain stay paused there). Leave MINE_HOLDS off with it',
+            choices=("off", "long", "pulse", "alternate", "inverted")),
+    # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md section 4): the floor picks the mode.
+    Setting("TRANSMUTE_HOLD_BANDS", "floors", "", "text",
+            hint='per-floor hold modes as from:mode,... e.g. 60:long,1:inverted: on a read floor the band '
+                 'with the highest from-floor at or below it wins; below every band: off. Modes: long, pulse, '
+                 'alternate, inverted; from-floors 1-999, each once. Empty (default): TRANSMUTE_HOLD from '
+                 'TRANSMUTE_HOLD_MIN_FLOOR. TRANSMUTE_HOLD off still turns every band off'),
+    Setting("TRANSMUTE_HOLD_HAND_BOMB", "floors", "plenty", "choice",
+            hint='inverted: the bomb pressed by hand while the Transmuter auto-fires. plenty: Plenty wherever '
+                 'a resource bomb is picked (a Veinmorpher pick stays on auto-fire); veinmorph: the Veinmorpher '
+                 'for resource and Veinmorpher picks; auto: the Veinmorpher where its row picks it, else Plenty',
+            choices=("auto", "plenty", "veinmorph")),
+    Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "floors", 750, "int",
+            hint='inverted: time between two hand presses (the clear pace), measured from the start of the '
+                 'step; 750 = one field cycle (measured 2026-12-12)',
+            unit="ms", min=300, max=60000),
+    Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "floors", 100, "int",
+            hint='inverted: length of one hand press on Fire (a normal UI tap fires one charge)',
+            unit="ms", min=50, max=3000),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "floors", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -401,7 +426,8 @@ SETTINGS = (
                  'on a star floor or farming a target); off: only where a resource bomb is picked',
             choices=("off", "hold_floor")),
     Setting("TRANSMUTE_HOLD_MIN_FLOOR", "floors", 0, "int",
-            hint='transmute hold only from this floor on; 0 = any known floor',
+            hint='deprecated (use TRANSMUTE_HOLD_BANDS): with no bands, TRANSMUTE_HOLD applies only from this '
+                 'floor on; 0 = any known floor. Ignored while TRANSMUTE_HOLD_BANDS is set',
             min=0, max=1000),
     Setting("TRANSMUTE_HOLD_MAX_S", "floors", 20.0, "float",
             hint='long: lift and re-check the screen after this long even when nothing else wants it',
@@ -458,6 +484,8 @@ LIVE_KEYS = frozenset({
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
+    "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
+    "TRANSMUTE_HOLD_HAND_PRESS_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
 })
 

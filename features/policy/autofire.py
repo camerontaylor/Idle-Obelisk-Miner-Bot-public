@@ -46,10 +46,14 @@ input applied after the rows: wherever a resource bomb is the pick and both
 Plenty and the Transmuter have charges, Plenty goes on auto-fire and the
 Transmuter is held. The trial variants (`pulse`, `alternate`) and
 `TRANSMUTE_HOLD_FORCE` are not modelled as owner rules; the replay skips
-their records.
+their records. The floor picks the mode (TRANSMUTE_HOLD_BANDS,
+features/policy/hold_bands.py); the `inverted` mode (docs/INVERTED_HOLD.md,
+off by default) puts the Transmuter on auto-fire for those picks and names
+the pressed hand bomb (Plenty, or the Veinmorpher per
+TRANSMUTE_HOLD_HAND_BOMB, also for a Veinmorpher pick).
 """
 from features import bomb_policy as bp
-from features.policy import facts, guards
+from features.policy import facts, guards, hold_bands
 
 EARLY = facts.EARLY
 OFF = "off"
@@ -321,7 +325,8 @@ def _lower_rows(f):
 
 
 FORCE_BESIDE = ("delve",)   # claims that may coexist with the forced hold
-HOLD_MODES = ("long", "pulse", "alternate")
+HOLD_MODES = hold_bands.MODES[:3]   # long, pulse, alternate: Plenty in the slot, the Transmuter held
+RESOURCE_PICKS = hold_bands.RESOURCE_PICKS
 
 
 def _forced_hold(f):
@@ -341,40 +346,70 @@ def _forced_hold(f):
     return "hold" in f.claims and set(f.claims) <= set(FORCE_BESIDE) | {"hold"}
 
 
-def _hold_applies(f):
-    """The adopted hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD):
-    a hold variant is on, the miner is not hunting, both stocks have charges,
-    and on a guessed floor Plenty is what fires. The pick conditions are the
-    caller's; the force switch only widens them (`_forced_hold`)."""
-    if str(f.cfg.get("transmute_hold", "off")).lower() not in HOLD_MODES:
+def hold_mode(f):
+    """The hold mode on this floor (features/policy/hold_bands.py, the one
+    resolver the legacy chain, the drone and Chain rows and the worker share):
+    off | long | pulse | alternate | inverted. TRANSMUTE_HOLD is the master
+    switch; TRANSMUTE_HOLD_BANDS (or the legacy TRANSMUTE_HOLD_MIN_FLOOR)
+    picks the mode per read floor."""
+    return hold_bands.hold_mode_for(f.floor, f.floor_exact, f.cfg)
+
+
+def _hold_applies(f, mode=None):
+    """The hold's own conditions (owner 2026-12-12, TRANSMUTE_HOLD): the
+    floor's band names a mode, the miner is not hunting, and on a guessed
+    floor the slot already fires that mode's slot bomb (Plenty for long, the
+    Transmuter for inverted). long / pulse / alternate also need Plenty and
+    the Transmuter stocked; inverted checks its own pair (`_inverted_hand`).
+    The pick conditions are the caller's; the force switch only widens them
+    (`_forced_hold`).
+
+    Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
+    from TRANSMUTE_HOLD_MIN_FLOOR (60), so the swap belongs to those floors
+    only; below them, and on a guessed floor, the rule that picked keeps its
+    bomb. The bands carry that minimum: "60:long" is the live value."""
+    mode = hold_mode(f) if mode is None else mode
+    if mode not in hold_bands.MODES:
         return False
     if f.hunting is not False:
         return False
-    plenty, transmuter = f.count("plenty"), f.count("transmuter")
-    if not plenty or not transmuter:
+    if mode != "inverted" and (not f.count("plenty") or not f.count("transmuter")):
         return False
-    lowest = facts._int(f.cfg.get("transmute_hold_min_floor"), 0)
-    if lowest > 0 and (not f.floor_exact or f.floor is None or f.floor < lowest):
-        # Owner 2026-12-12 (live da87107): the worker holds the Transmuter only
-        # from TRANSMUTE_HOLD_MIN_FLOOR (60). Until this gate the table swapped
-        # on every floor, so below 60 Plenty went on auto and the Transmuter
-        # was never fired. Mirror floors.transmute_hold_here: below the floor,
-        # and on a guessed one, the rule that picked keeps its bomb.
-        return False
-    if not f.floor_exact and f.applied != "plenty":
+    if not f.floor_exact and f.applied != hold_bands.SLOT_BOMB[mode]:
         return False
     return True
 
 
+def _inverted_hand(f, pick, force):
+    """The hand bomb for this pick on an inverted floor, or None
+    (hold_bands.inverted_hand with this check's counts)."""
+    return hold_bands.inverted_hand(
+        pick, choice=f.cfg.get("transmute_hold_hand_bomb", "plenty"), plenty=f.count("plenty"),
+        transmuter=f.count("transmuter"), vein=f.count("veinmorph"), forced=force)
+
+
 def _transmute_hold(f, pick, reason):
-    """The adopted hold: wherever a resource bomb is the pick and both stocks
-    have charges, Plenty goes on auto-fire and the Transmuter is held. The
-    slow firing itself is features/transmute_hold.py's worker, not the
-    table (`hand` names that input)."""
+    """The hold rows, by the floor's band mode. long / pulse / alternate:
+    wherever a resource bomb is the pick and both stocks have charges, Plenty
+    goes on auto-fire and the Transmuter is held. inverted (docs/INVERTED_HOLD.md
+    section 5): the Transmuter goes on auto-fire and the hand bomb is pressed;
+    resource picks press Plenty (the Veinmorpher with HAND_BOMB veinmorph), a
+    Veinmorpher pick presses the Veinmorpher with HAND_BOMB veinmorph or auto
+    (owner 2026-12-12) and otherwise stays on auto-fire. The firing itself is
+    features/transmute_hold.py's worker, not the table (`hand` names that
+    input)."""
+    mode = hold_mode(f)
     force = _forced_hold(f)
-    if not _hold_applies(f):
+    if not _hold_applies(f, mode):
         return pick, reason
-    if not force and pick not in ("early", "plenty", "transmuter"):
+    if mode == "inverted":
+        bomb = _inverted_hand(f, pick, force)
+        if bomb is None or pick == "transmuter":
+            return pick, reason
+        return "transmuter", (f"transmute hold inverted: the Transmuter on auto-fire, "
+                              f"{bomb} pressed (picked {pick}; {f.count('transmuter')} / "
+                              f"{f.count(bomb)} charges)")
+    if not force and pick not in RESOURCE_PICKS:
         return pick, reason
     if force and pick in (None, "pulse"):
         return pick, reason
@@ -384,19 +419,37 @@ def _transmute_hold(f, pick, reason):
                       f"({f.count('plenty')} / {f.count('transmuter')} charges)")
 
 
+def _pick_before_hold(f):
+    """The rows' pick before the hold rows, or None where the hold does not
+    reshape the pick (prestige's forced bomb, Grainbow hunting). Pure; `hand`
+    re-asks it so the hand follows the pick that the hold reshaped."""
+    if f.activity == "prestige" or (f.activity == "rainbow" and f.hunting is True):
+        return None
+    if f.activity == "target_farm":
+        return _farm_row(f)[0]
+    return _lower_rows(f)[0]
+
+
 def hand(f, bomb):
     """The background input the decision adds beside the auto-fire slot, or
     None: `{"bomb": name, "style": "hold" | "press"}`, journaled with the
     decision.
 
-    Today's held Transmuter (TRANSMUTE_HOLD long / pulse / alternate) is
-    Plenty in the slot and {"bomb": "transmuter", "style": "hold"}. The
-    inverted hold (designed on saturn-autoplay, not built here) is the
-    Transmuter slowed on the slot with the mining bomb pressed, which this
-    field can carry without the worker deciding again.
+    long / pulse / alternate: Plenty in the slot and {"bomb": "transmuter",
+    "style": "hold"}. inverted: the Transmuter in the slot and
+    {"bomb": "plenty" | "veinmorph", "style": "press"}, the hand bomb the
+    hold row chose for the rows' pick; none while the prestige's forced bomb
+    decides (the Transmuter it forces is the prestige's, not the hold's).
     """
-    if bomb != "plenty" or not _hold_applies(f):
+    mode = hold_mode(f)
+    if mode not in hold_bands.MODES or bomb != hold_bands.SLOT_BOMB[mode] or not _hold_applies(f, mode):
         return None
+    if mode == "inverted":
+        pick = _pick_before_hold(f)
+        if pick is None:
+            return None
+        hand_bomb = _inverted_hand(f, pick, _forced_hold(f))
+        return {"bomb": hand_bomb, "style": "press"} if hand_bomb else None
     return {"bomb": "transmuter", "style": "hold"}
 
 

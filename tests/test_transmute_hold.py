@@ -46,7 +46,7 @@ class _Env:
                          mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch("features.detect_floor.known_floor", return_value=70),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
-                         mock.patch.object(th, "read", side_effect=lambda img: dict(self.view))]
+                         mock.patch.object(th, "read", side_effect=lambda img, bomb="transmuter": dict(self.view))]
         for p in self.patches:
             p.start()
         return self
@@ -595,6 +595,194 @@ class CycleTest(unittest.TestCase):
             host.summary_ts = clock["t"] - th.SUMMARY_EVERY_S - 1
             th._summary(host, clock["t"], logs.append)
         self.assertIn("cycle 1.25s avg over 2", logs[-1])
+
+
+PRESS = {"bomb": "plenty", "style": "press"}
+INV_READY = dict(READY, slot="transmuter", fire_mode="slow")
+
+
+class _InvEnv(_Env):
+    """An inverted band on floor 2: the Transmuter on auto-fire, the hand
+    bomb pressed. Drones wanted paused and seen paused unless overridden."""
+
+    def __init__(self, view=None, hand=PRESS, floor=2, drones=("paused", True), **over):
+        over = {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD_HAND_EVERY_MS": 750,
+                "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_BOMB": "plenty", **over}
+        super().__init__(view=None, hand=hand, slot="transmuter", **over)
+        self.view = dict(INV_READY, **(view or {}))
+        self.floor = floor
+        self.drones = drones
+        self.read_bombs = []
+
+    def __enter__(self):
+        super().__enter__()
+        from features import floors
+        extra = [mock.patch("features.detect_floor.known_floor", return_value=self.floor),
+                 mock.patch.object(th, "read", side_effect=self._read),
+                 mock.patch.object(floors, "drones_wanted", return_value=self.drones[0]),
+                 mock.patch.object(floors, "drones_paused", return_value=self.drones[1])]
+        for p in extra:
+            p.start()
+        self.patches += extra
+        return self
+
+    def _read(self, img, bomb="transmuter"):
+        self.read_bombs.append(bomb)
+        return dict(self.view)
+
+
+def _fire_inputs(sent):
+    return [e for e in sent if e[0] in ("ptap", "hold") and tuple(e[1:3]) == th.FIRE]
+
+
+class InvertedPressTest(unittest.TestCase):
+    """docs/INVERTED_HOLD.md 6: the inverted hold's press gates."""
+
+    def test_a_press_on_a_verified_frame(self):
+        with _InvEnv() as env:
+            wait, sent, logs, host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertEqual(host.presses, 1)
+        self.assertEqual(env.read_bombs, ["plenty"])          # selection read on Plenty's slot
+        self.assertAlmostEqual(wait, 0.75, delta=0.05)
+        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
+        self.assertIn("inverted: pressing Plenty", logs[0])
+
+    def test_press_length_and_interval_settings(self):
+        with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1250, TRANSMUTE_HOLD_HAND_PRESS_MS=300):
+            wait, sent, _logs, _host = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 300)])
+        self.assertAlmostEqual(wait, 1.25, delta=0.05)
+        self.assertEqual(th.status(), "inverted:plenty@1250:pressing")
+
+    def test_every_press_has_a_fresh_frame(self):
+        """No frame reuse: each press is checked against the frame captured
+        for it (its `since` is that frame's timestamp)."""
+        with _InvEnv():
+            io = _IO()
+            stamps, sinces = [], []
+            clock = {"t": 1000.0}
+
+            def screen():
+                clock["t"] += 0.2
+                stamps.append(clock["t"])
+                return np.zeros((4, 4, 3), np.uint8), clock["t"]
+
+            def ptap(x, y, since, ms):
+                sinces.append(since)
+                return "tapped"
+            io.io.update(screen=screen, ptap=ptap, clock=lambda: clock["t"])
+            host = th._Host()
+            for _ in range(3):
+                th.step(host, io=io.io, log=lambda m: None)
+                clock["t"] += 0.6
+        self.assertEqual(len(stamps), 3)
+        self.assertEqual(sinces, stamps)
+        self.assertEqual(host.presses, 3)
+
+    def test_refused_unless_the_mode_reads_slow(self):
+        for fm in ("unknown", "rapid", "fireall"):
+            # `slow` true as well: the press gate reads the unique mode icon
+            with _InvEnv(view={"fire_mode": fm, "slow": fm != "unknown"}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(_fire_inputs(sent), [], fm)
+            self.assertTrue(any(f"fire mode {fm}" in line for line in logs), (fm, logs))
+
+    def test_refused_with_the_wrong_selection(self):
+        with _InvEnv(view={"selected": False}), mock.patch("features.bomb_select.selected_at",
+                                                           return_value=(False, "")):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_refused_unless_the_transmuter_is_on_auto(self):
+        for view in ({"slot": "plenty"}, {"auto": False, "slot": None}):
+            with _InvEnv(view=view):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [], view)
+            self.assertIn("the decision put transmuter in the slot", logs[-1])
+
+    def test_refused_when_the_hand_bomb_or_the_transmuter_is_empty(self):
+        for counts, msg in (({"plenty": 0, "transmuter": 500}, "Plenty empty"),
+                            ({"plenty": 500, "transmuter": 0}, "Transmuter empty")):
+            with _InvEnv(view={"counts": counts}):
+                _wait, sent, logs, _ = _run()
+            self.assertEqual(sent, [])
+            self.assertIn(msg, logs[-1])
+
+    def test_drone_gate(self):
+        with _InvEnv(drones=("paused", False)):               # re-pause pending
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("re-pause pending", logs[-1])
+        with _InvEnv(drones=(None, False)):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+        with _InvEnv(drones=("running", False)):               # running on purpose (floor >= 55)
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+
+    def test_a_hold_hand_on_an_inverted_band_waits(self):
+        with _InvEnv(hand=HAND):
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("does not fit the inverted band", logs[-1])
+        with _InvEnv(hand=PRESS, floor=70):                    # the long band on 70
+            _wait, sent, logs, _ = _run()
+        self.assertEqual(sent, [])
+        self.assertIn("does not fit the long band", logs[-1])
+
+    def test_the_veinmorpher_hand(self):
+        hand = {"bomb": "veinmorph", "style": "press"}
+        with _InvEnv(hand=hand, view={"counts": {"veinmorph": 900, "transmuter": 800}}) as env:
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
+        self.assertEqual(env.read_bombs, ["veinmorph"])
+        self.assertEqual(th.status(), "inverted:veinmorph@750:pressing")
+        for fm in ("unknown", "rapid", "fireall"):
+            with _InvEnv(hand=hand, view={"fire_mode": fm}):
+                _wait, sent, _logs, _ = _run()
+            self.assertEqual(_fire_inputs(sent), [], fm)
+        with _InvEnv(hand=hand, view={"selected": False}), mock.patch("features.bomb_select.selected_at",
+                                                                      return_value=(False, "")):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(_fire_inputs(sent), [])
+
+    def test_setup_selects_the_hand_bomb_and_slow(self):
+        for bomb in ("plenty", "veinmorph"):
+            with _InvEnv(hand={"bomb": bomb, "style": "press"},
+                         view={"selected": False, "slow": False, "fire_mode": "fireall"}) as env:
+                io = _IO()
+                orig_tap = io.io["tap"]
+
+                def tap(x, y, name=None):
+                    orig_tap(x, y, name)
+                    if (x, y) == th.MODE_BTN:
+                        env.view.update(slow=True, fire_mode="slow")
+                io.io["tap"] = tap
+                with mock.patch("features.bomb_select.selected_at", side_effect=lambda img, x, y: (
+                        env.view.__setitem__("selected", True) or True, "")):
+                    _wait, sent, logs, host = _run(io=io)
+            self.assertEqual(sent, [("tap", *th.SLOTS[bomb]), ("tap", *th.MODE_BTN)], bomb)
+            self.assertIn(f"setup: {th.NAMES[bomb]} selected, fire mode slow", logs[-1])
+            self.assertEqual(_fire_inputs(sent), [])
+
+    def test_off_master_switch_sends_nothing(self):
+        with _InvEnv(TRANSMUTE_HOLD="off"):
+            _wait, sent, _logs, _ = _run()
+        self.assertEqual(sent, [])
+
+
+class FireModeReadTest(unittest.TestCase):
+    """The fire-mode icon on live frames (2026-12-11 saturn, metrics fixture)."""
+
+    def test_modes(self):
+        fireall = cv2.imread(str(DATA / "transmuter_selected_fireall.png"))
+        self.assertEqual(th.read(fireall)["fire_mode"], "fireall")
+        v = th.read(fireall, "plenty")
+        self.assertFalse(v["selected"])                    # the Transmuter has the gold frame
+        slow = cv2.imread(str(Path(__file__).parent / "data" / "metrics" / "bomb_panel_fire_slow.png"))
+        gray = cv2.cvtColor(slow, cv2.COLOR_BGR2GRAY)
+        self.assertEqual(th.fire_mode(gray), "slow")
 
 
 if __name__ == "__main__":

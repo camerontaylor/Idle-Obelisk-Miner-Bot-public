@@ -97,6 +97,36 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual((s.FLOOR_PRIORITY, s.PRESTIGE_TARGET_LEVEL), ("stars", 0))
 
+    def test_transmute_hold_bands_patch_is_validated_and_applied_live(self):
+        """docs/INVERTED_HOLD.md 4: the bands are a live text field; a malformed
+        band list is refused and changes nothing."""
+        for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "long"),
+                            ("TRANSMUTE_HOLD_HAND_BOMB", "plenty"), ("TRANSMUTE_HOLD_HAND_EVERY_MS", 750),
+                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100)):
+            patcher = patch.object(s, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        before = self.path.read_text(encoding="utf-8")
+        for bad in ("60:long,1:off", "0:inverted", "1000:long", "60:long,60:inverted", "60", "x:long",
+                    "1:sideways", 60):
+            r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": bad}})
+            self.assertEqual(r.status_code, 400, bad)
+        r = self.post({"floors": {"TRANSMUTE_HOLD_HAND_BOMB": "mega"}})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
+        r = self.post({"floors": {"TRANSMUTE_HOLD_BANDS": "60:long,1:inverted", "TRANSMUTE_HOLD": "inverted",
+                                  "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
+                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100}})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["apply"], "live")
+        self.assertEqual(body["restart"], [])
+        self.assertEqual((s.TRANSMUTE_HOLD_BANDS, s.TRANSMUTE_HOLD, s.TRANSMUTE_HOLD_HAND_BOMB,
+                          s.TRANSMUTE_HOLD_HAND_EVERY_MS),
+                         ("60:long,1:inverted", "inverted", "auto", 1250))
+        self.assertEqual(self.saved()["floors"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:inverted")
+
     def test_a_full_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"floors": {"FLOOR_PRIORITY": "stars"},
                                          "strategy": {"active": "farm", "overrides": {}}}),

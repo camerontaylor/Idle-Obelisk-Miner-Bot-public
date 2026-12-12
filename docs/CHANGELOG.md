@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Inverted transmute hold and per-floor hold bands (off by default)
+
+Branch `feat/inverted-hold` (from `arch/p3c-bomb-cutover`), not deployed,
+not enabled. Design: [INVERTED_HOLD.md](INVERTED_HOLD.md), build notes in its
+section 11.
+
+- New mode `TRANSMUTE_HOLD=inverted`: the Transmuter on auto-fire and a hand
+  bomb (`TRANSMUTE_HOLD_HAND_BOMB` plenty / veinmorph / auto) pressed in slow
+  mode every `TRANSMUTE_HOLD_HAND_EVERY_MS` (750) for
+  `TRANSMUTE_HOLD_HAND_PRESS_MS` (100). Every press needs a fresh frame with
+  the hand bomb selected, the slow icon (never rapid, Fire All or unread) and
+  the Transmuter on auto-fire, and the drones as the floor wants them.
+- `TRANSMUTE_HOLD_BANDS` ("from:mode,...", e.g. `60:long,1:inverted`) picks
+  the mode per read floor through one resolver
+  (`features/policy/hold_bands.py`) shared by the bomb table, the legacy
+  chain, the drone and Chain rows and the worker. Empty = the legacy
+  `TRANSMUTE_HOLD` from `TRANSMUTE_HOLD_MIN_FLOOR` (now deprecated): the live
+  long / 60 is exactly `60:long`. `TRANSMUTE_HOLD` stays the master switch.
+- On an inverted floor the drones stay paused under the Transmuter and the
+  Chain bomb is paused (`floors.chain_wanted`), so the hand bomb is the only
+  clear.
+- Registry kind `text` (validated per key, plain text field in the settings
+  form); all new keys are live.
+
+Verified: named Python test files only (see the PR hand-back), including the
+new `tests/test_inverted_hold.py` and the inverted cases in
+`tests/test_transmute_hold.py`; `node --test tests/test_dashboard_escaping.cjs`.
+Unverified: everything in the game (no live run; the trial waits for the
+owner's go after the Jungle vein upgrade); the Veinmorpher slot's gold frame
+and count read under the press gate were not checked on a live frame.
+
 ### Phase 3c: the bomb table actuates, the legacy chain runs as a reverse shadow
 
 Branch `arch/p3c-bomb-cutover`, commits `46f93fe` and `1206980`, the reverse

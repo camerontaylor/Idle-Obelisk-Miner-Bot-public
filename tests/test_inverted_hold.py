@@ -1,0 +1,373 @@
+"""The inverted transmute hold and the per-floor hold bands
+(docs/INVERTED_HOLD.md sections 4-6, coordinator and owner 2026-12-12).
+
+Pure where possible: the band resolver, the bomb table rows, the legacy
+chain's pick, the drone and Chain rows and the registry. The worker's press
+gates are in tests/test_transmute_hold.py (InvertedPressTest).
+"""
+import unittest
+from unittest import mock
+
+from config import registry, strategies, validation
+from features import bomb_policy as bp
+from features.policy import autofire, facts, hold_bands
+from features.policy import legacy_autofire as legacy
+from features.policy import strategy as ps
+
+from tests.test_policy_autofire import NOW, make, run, hand, belief
+
+
+def cfg(hold="long", bands="", min_floor=0, hand_bomb="plenty"):
+    return {"transmute_hold": hold, "transmute_hold_bands": bands, "transmute_hold_min_floor": min_floor,
+            "transmute_hold_hand_bomb": hand_bomb}
+
+
+def no_delve():
+    """The deep order without the contract claim, so the value rows decide."""
+    from tests.test_policy_autofire import EXP_DEEP
+    return ps.Strategy(bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER, park=(), exp=EXP_DEEP))
+
+
+class BandParseTest(unittest.TestCase):
+    def test_parse_sorts_highest_first(self):
+        self.assertEqual(hold_bands.parse("1:inverted, 60:long"), ((60, "long"), (1, "inverted")))
+        self.assertEqual(hold_bands.parse(""), ())
+        self.assertEqual(hold_bands.parse(" 5:PULSE ,"), ((5, "pulse"),))
+
+    def test_parse_refuses_bad_bands(self):
+        for bad in ("60:off", "0:long", "1000:long", "60:long,60:inverted", "60", "x:long", "1:sideways",
+                    "-1:long"):
+            with self.assertRaises(ValueError, msg=bad):
+                hold_bands.parse(bad)
+        with self.assertRaises(ValueError):
+            hold_bands.parse(60)
+
+    def test_validation_rule_uses_the_parser(self):
+        rule = validation.rule_for(registry.by_key("TRANSMUTE_HOLD_BANDS"))
+        rule("60:long,1:inverted", "floors.TRANSMUTE_HOLD_BANDS")
+        rule("", "floors.TRANSMUTE_HOLD_BANDS")
+        for bad in ("60:off", "1:long,1:pulse", 5):
+            with self.assertRaises(ValueError):
+                rule(bad, "floors.TRANSMUTE_HOLD_BANDS")
+
+
+class BandResolveTest(unittest.TestCase):
+    def test_highest_from_floor_at_or_below_wins(self):
+        c = cfg(bands="60:long,1:inverted")
+        self.assertEqual(hold_bands.hold_mode_for(2, True, c), "inverted")
+        self.assertEqual(hold_bands.hold_mode_for(59, True, c), "inverted")
+        self.assertEqual(hold_bands.hold_mode_for(60, True, c), "long")
+        self.assertEqual(hold_bands.hold_mode_for(140, True, c), "long")
+        c = cfg(bands="60:long,10:inverted")
+        self.assertEqual(hold_bands.hold_mode_for(9, True, c), "off")      # below every band
+
+    def test_the_master_switch_turns_every_band_off(self):
+        self.assertEqual(hold_bands.hold_mode_for(2, True, cfg(hold="off", bands="1:inverted")), "off")
+        # with bands set, the master value only means "on"
+        self.assertEqual(hold_bands.hold_mode_for(2, True, cfg(hold="pulse", bands="1:inverted")), "inverted")
+
+    def test_the_live_values_are_exactly_the_band_60_long(self):
+        """Migration: TRANSMUTE_HOLD=long + MIN_FLOOR 60, no bands (live) ==
+        "60:long" on every floor, read or guessed."""
+        legacy_cfg, band_cfg = cfg(min_floor=60), cfg(bands="60:long")
+        self.assertEqual(hold_bands.describe(hold_bands.effective(legacy_cfg)), "60:long")
+        self.assertEqual(hold_bands.effective(legacy_cfg), hold_bands.effective(band_cfg))
+        for floor in (None, 1, 2, 59, 60, 61, 65, 140, 999):
+            for exact in (True, False):
+                self.assertEqual(hold_bands.hold_mode_for(floor, exact, legacy_cfg),
+                                 hold_bands.hold_mode_for(floor, exact, band_cfg), (floor, exact))
+        self.assertEqual(hold_bands.hold_mode_for(59, True, legacy_cfg), "off")
+        self.assertEqual(hold_bands.hold_mode_for(60, True, legacy_cfg), "long")
+        # MIN_FLOOR 0 means any known floor: from floor 1
+        self.assertEqual(hold_bands.describe(hold_bands.effective(cfg(min_floor=0))), "1:long")
+
+    def test_a_guessed_floor_keeps_what_is_applied(self):
+        """A guess resolves to a mode only where the bands give one mode on
+        every floor; the callers then require that mode's slot bomb."""
+        self.assertEqual(hold_bands.hold_mode_for(70, False, cfg(min_floor=60)), "off")
+        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(bands="60:long,1:inverted")), "off")
+        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(bands="1:inverted")), "inverted")
+        self.assertEqual(hold_bands.hold_mode_for(None, False, cfg(min_floor=0)), "long")
+
+    def test_malformed_bands_fail_closed(self):
+        self.assertEqual(hold_bands.hold_mode_for(2, True, cfg(bands="2:nonsense")), "off")
+
+    def test_inverted_hand(self):
+        h = lambda pick, choice, plenty=500, transmuter=500, vein=500, forced=False: hold_bands.inverted_hand(
+            pick, choice=choice, plenty=plenty, transmuter=transmuter, vein=vein, forced=forced)
+        for pick in ("early", "plenty", "transmuter"):
+            self.assertEqual(h(pick, "plenty"), "plenty")
+            self.assertEqual(h(pick, "auto"), "plenty")
+            self.assertEqual(h(pick, "veinmorph"), "veinmorph")
+        self.assertIsNone(h("veinmorph", "plenty"))            # stays on auto-fire
+        self.assertEqual(h("veinmorph", "auto"), "veinmorph")
+        self.assertEqual(h("veinmorph", "veinmorph"), "veinmorph")
+        self.assertIsNone(h("exp", "auto"))
+        self.assertIsNone(h("plenty", "plenty", transmuter=0))
+        self.assertIsNone(h("plenty", "plenty", plenty=0))
+        self.assertIsNone(h("plenty", "veinmorph", vein=None))
+        self.assertIsNone(h("veinmorph", "auto", vein=0))
+        self.assertEqual(h("exp", "plenty", forced=True), "plenty")
+
+
+INV = {"transmute_hold": "long", "transmute_hold_bands": "60:long,1:inverted"}
+
+
+class TableInvertedTest(unittest.TestCase):
+    """features/policy/autofire.py `_transmute_hold` / `hand` per band mode."""
+
+    def test_inverted_resource_picks_put_the_transmuter_on_and_press_plenty(self):
+        b = make(floor=30, applied="plenty", plenty=1200, transmuter=400, cfg=INV)
+        self.assertEqual(run(b, no_delve())[0], "transmuter")
+        bomb, why = run(b)
+        self.assertEqual(bomb, "transmuter")
+        self.assertIn("transmute hold inverted", why)
+        self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
+        # the Transmuter picked by the rows: the same answer, the rows' reason
+        b = make(floor=30, applied="transmuter", plenty=300, transmuter=400, cfg=INV)
+        self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
+        without = make(floor=30, applied="plenty", plenty=1200, transmuter=400)
+        self.assertEqual(run(without)[0], "plenty")         # the same counts with the hold off
+
+    def test_long_band_unchanged(self):
+        inv = {"transmute_hold": "long", "transmute_hold_bands": "50:long,1:inverted"}
+        b = make(floor=55, plenty=300, transmuter=400, cfg=inv)
+        self.assertEqual(hand(b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
+        legacy_b = make(floor=55, plenty=300, transmuter=400, cfg={"transmute_hold": "long",
+                                                                    "transmute_hold_min_floor": 50})
+        self.assertEqual(run(b), run(legacy_b))
+        self.assertEqual(hand(legacy_b), ("plenty", {"bomb": "transmuter", "style": "hold"}))
+
+    def test_a_veinmorpher_pick_stays_with_hand_bomb_plenty(self):
+        c = {**INV, "star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100}
+        b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885, cfg=c)
+        bomb, _why = run(b, no_delve())
+        self.assertEqual(bomb, "veinmorph")
+        self.assertIsNone(autofire.hand(facts.build(b, no_delve(), now=NOW), bomb))
+
+    def test_a_veinmorpher_pick_is_pressed_with_hand_bomb_veinmorph_or_auto(self):
+        """Owner 2026-12-12 (scope change): the Veinmorpher may be the hand
+        bomb. Its row's pick becomes the Transmuter in the slot and the
+        Veinmorpher pressed."""
+        for choice in ("veinmorph", "auto"):
+            c = {**INV, "transmute_hold_hand_bomb": choice,
+                 "star_prefer": [[1, 8], [45, 50]], "excess": 2000, "excess_range": 100}
+            b = make(floor=46, applied="plenty", veinmorph=1867, plenty=2900, transmuter=1885, cfg=c)
+            bomb, why = run(b, no_delve())
+            self.assertEqual(bomb, "transmuter", choice)
+            self.assertIn("veinmorph pressed", why)
+            self.assertEqual(autofire.hand(facts.build(b, no_delve(), now=NOW), bomb),
+                             {"bomb": "veinmorph", "style": "press"})
+            # no Veinmorpher charges: the hold leaves the pick alone
+            b = make(floor=46, applied="plenty", veinmorph=0, plenty=2900, transmuter=1885, cfg=c)
+            self.assertNotEqual(hand(b, no_delve())[1], {"bomb": "veinmorph", "style": "press"})
+
+    def test_resource_picks_with_hand_bomb_veinmorph_and_auto(self):
+        b = make(floor=30, plenty=300, transmuter=400, veinmorph=500,
+                 cfg={**INV, "transmute_hold_hand_bomb": "veinmorph"})
+        self.assertEqual(hand(b), ("transmuter", {"bomb": "veinmorph", "style": "press"}))
+        b = make(floor=30, plenty=300, transmuter=400, veinmorph=500,
+                 cfg={**INV, "transmute_hold_hand_bomb": "auto"})
+        self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
+
+    def test_hunting_guessed_floor_and_empty_stocks(self):
+        b = make(floor=20, plenty=300, transmuter=400, cfg=INV)
+        self.assertEqual(hand(b, rainbow())[1], None)                      # Grainbow hunting
+        # a guessed floor with two bands: the rule that picked keeps its bomb (guard 1)
+        b = make(floor=30, exact=False, applied="plenty", plenty=300, transmuter=400, cfg=INV)
+        self.assertEqual(hand(b), ("plenty", None))
+        # one band on every floor and the Transmuter applied: kept with its hand
+        one = {"transmute_hold": "inverted", "transmute_hold_bands": "1:inverted"}
+        b = make(floor=30, exact=False, applied="transmuter", plenty=300, transmuter=400, cfg=one)
+        self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
+        b = make(floor=30, exact=False, applied="plenty", plenty=300, transmuter=400, cfg=one)
+        self.assertEqual(hand(b)[1], None)
+        # Plenty empty: no hand, the normal rule
+        b = make(floor=30, applied="transmuter", plenty=0, transmuter=400, cfg=INV)
+        self.assertEqual(hand(b), ("transmuter", None))
+
+    def test_buff_row_and_prestige_win_after_the_hold(self):
+        b = make(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=INV)
+        bomb, _ = run(b, forced="transmuter", record=prestige_record())
+        self.assertEqual(bomb, "transmuter")
+        f = facts.build(b, prestige_record(), now=NOW, forced="transmuter")
+        self.assertIsNone(autofire.hand(f, bomb))                       # the prestige's Transmuter
+        self.assertEqual(run(b, prestige_record(), forced="mega")[0], "mega")
+
+    def test_off_by_default(self):
+        b = make(floor=2, applied="plenty", plenty=300, transmuter=400)
+        self.assertEqual(hand(b)[1], None)
+        self.assertEqual(registry.by_key("TRANSMUTE_HOLD").default, "off")
+        self.assertEqual(registry.by_key("TRANSMUTE_HOLD_BANDS").default, "")
+
+
+def rainbow():
+    from tests.test_policy_autofire import rainbow as r
+    return r()
+
+
+def prestige_record():
+    from tests.test_policy_autofire import prestige
+    return prestige()
+
+
+class LegacyParityTest(unittest.TestCase):
+    """bomb_policy.transmute_hold_pick and the reverse-shadow chain give the
+    table's answer for the same band mode."""
+
+    def pick(self, want, mode="inverted", hand_bomb="plenty", vein=500, **kw):
+        args = dict(on=True, hunting=False, exact=True, applied="plenty")
+        args.update(kw)
+        return bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, mode=mode, vein=vein,
+                                      hand_bomb=hand_bomb, **args)
+
+    def test_inverted_pick(self):
+        for want in ("early", "plenty"):
+            got, why = self.pick(want)
+            self.assertEqual(got, "transmuter")
+            self.assertIn("inverted", why)
+        self.assertEqual(self.pick("transmuter"), ("transmuter", ""))
+        self.assertEqual(self.pick("veinmorph"), ("veinmorph", ""))
+        self.assertEqual(self.pick("veinmorph", hand_bomb="auto")[0], "transmuter")
+        self.assertEqual(self.pick("veinmorph", hand_bomb="veinmorph")[0], "transmuter")
+        self.assertEqual(self.pick("veinmorph", hand_bomb="auto", vein=0), ("veinmorph", ""))
+        self.assertEqual(self.pick("exp"), ("exp", ""))
+        self.assertEqual(self.pick("plenty", hunting=True), ("plenty", ""))
+        self.assertEqual(self.pick("plenty", exact=False), ("plenty", ""))       # guessed: slot not Transmuter
+        self.assertEqual(self.pick("early", exact=False, applied="transmuter")[0], "transmuter")
+        # long keeps its answer
+        self.assertEqual(self.pick("transmuter", mode="long")[0], "plenty")
+
+    def test_reverse_shadow_follows_the_band_mode(self):
+        from tests.test_legacy_autofire import obs
+        o = obs(floor=30, exact=30, applied="plenty", early={"plenty": 1200, "transmuter": 400}, exp=0,
+                resource_min=None, hold_on=True, hold_mode="inverted")
+        bomb, reasons = legacy.decide(o)
+        self.assertEqual(bomb, "transmuter")
+        self.assertTrue(any("inverted" in r for r in reasons), reasons)
+        bomb, _ = legacy.decide(obs(floor=30, exact=30, applied="plenty", exp=0, resource_min=None,
+                                    early={"plenty": 300, "transmuter": 400}, hold_on=True, hold_mode="long"))
+        self.assertEqual(bomb, "plenty")
+
+    def test_floors_mode_and_obs_go_through_the_resolver(self):
+        from features import floors
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "60:long,1:inverted", create=True):
+            self.assertEqual(floors.transmute_hold_mode(2), "inverted")
+            self.assertEqual(floors.transmute_hold_mode(65), "long")
+            self.assertEqual(floors.transmute_hold_mode(None), "off")
+            self.assertTrue(floors.transmute_hold_here(2))
+            self.assertFalse(floors.transmute_hold_here(None))
+        with mock.patch.object(floors.s, "TRANSMUTE_HOLD", "long", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", "", create=True), \
+                mock.patch.object(floors.s, "TRANSMUTE_HOLD_MIN_FLOOR", 60, create=True):
+            self.assertEqual(floors.transmute_hold_mode(2), "off")
+            self.assertEqual(floors.transmute_hold_mode(60), "long")
+
+
+class _FloorsEnv:
+    """floors settings and stocks for an inverted band on low floors."""
+
+    def __init__(self, bands="60:long,1:inverted", hold="long", plenty=900, transmuter=800, vein=500,
+                 hand_bomb="plenty", always=False):
+        self.over = dict(bands=bands, hold=hold, plenty=plenty, transmuter=transmuter, vein=vein,
+                         hand_bomb=hand_bomb, always=always)
+
+    def __enter__(self):
+        from features import floors
+        o = self.over
+        record = mock.Mock(activities=frozenset(), chain=mock.Mock(always_running=o["always"]))
+        self.patches = [mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True),
+                        mock.patch.object(floors.s, "CHAIN_RUN_FLOOR", 55, create=True),
+                        mock.patch.object(floors.s, "TRANSMUTE_HOLD", o["hold"], create=True),
+                        mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", o["bands"], create=True),
+                        mock.patch.object(floors.s, "TRANSMUTE_HOLD_HAND_BOMB", o["hand_bomb"], create=True),
+                        mock.patch.dict(floors._last_early, {"plenty": o["plenty"],
+                                                             "transmuter": o["transmuter"]}),
+                        mock.patch.object(floors, "_last_vein", o["vein"]),
+                        mock.patch.object(floors.policy, "current", return_value=record)]
+        for p in self.patches:
+            p.start()
+        return floors
+
+    def __exit__(self, *exc):
+        for p in reversed(self.patches):
+            p.stop()
+
+
+class DronesAndChainTest(unittest.TestCase):
+    """docs/INVERTED_HOLD.md 6: on an inverted floor the hand bomb is the only
+    clear, so drones and the Chain bomb stay paused."""
+
+    def test_drones_stay_paused_under_the_transmuter_on_an_inverted_floor(self):
+        with _FloorsEnv() as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+        with _FloorsEnv(hold="off") as floors:            # band off: the Transmuter rule
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+        with _FloorsEnv(bands="60:long") as floors:       # no inverted band on floor 2
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+        with _FloorsEnv(plenty=0) as floors:              # no hand bomb charges: nothing would clear
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+
+    def test_drones_paused_whichever_hand_bomb(self):
+        with _FloorsEnv(hand_bomb="veinmorph", plenty=0) as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+        with _FloorsEnv(hand_bomb="auto", plenty=0) as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+        with _FloorsEnv(hand_bomb="veinmorph", vein=0) as floors:
+            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+
+    def test_chain_paused_on_an_inverted_floor(self):
+        with _FloorsEnv(bands="1:inverted") as floors:
+            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
+            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")    # deep but inverted
+            self.assertEqual(floors.chain_wanted(2, 2, True), "running")     # Grainbow hunting
+            self.assertIsNone(floors.chain_wanted(None, None, None))         # guessed: leave it
+        with _FloorsEnv(bands="60:long,1:inverted") as floors:
+            self.assertEqual(floors.chain_wanted(65, 65, False), "running")  # long band, deep
+        with _FloorsEnv(hold="off") as floors:
+            self.assertEqual(floors.chain_wanted(65, 65, False), "running")
+            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
+        with _FloorsEnv(bands="1:inverted", always=True) as floors:          # no-upgrades challenge
+            self.assertEqual(floors.chain_wanted(2, 2, False), "running")
+
+
+class ArbiterChainTest(unittest.TestCase):
+    """The arbiter's (shadow) Chain row follows the decision's pressed hand."""
+
+    def test_pressed_hand_pauses_chain(self):
+        from features import arbiter
+        from tests.test_arbiter import make as amake, run as arun
+        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted", "chain_floor": 20}
+        d = arun(amake(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv, wf={"auto_prestige": False}))
+        self.assertEqual(d.hand, {"bomb": "plenty", "style": "press"}, d.because)
+        self.assertEqual(d.chain, "paused", d.because)
+        d = arun(amake(floor=30, applied="plenty", plenty=300, transmuter=400,
+                       cfg={"transmute_hold": "long", "chain_floor": 20}, wf={"auto_prestige": False}))
+        self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+        self.assertEqual(d.chain, "running")
+
+
+class RegistryTest(unittest.TestCase):
+    def test_keys_live_and_choices(self):
+        for key in ("TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
+                    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD"):
+            setting = registry.by_key(key)
+            self.assertEqual(setting.section, "floors", key)
+            self.assertIn(key, registry.LIVE_KEYS)
+            self.assertFalse(setting.restart_required)
+        self.assertEqual(registry.by_key("TRANSMUTE_HOLD").choices,
+                         ("off", "long", "pulse", "alternate", "inverted"))
+        self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").choices, ("auto", "plenty", "veinmorph"))
+        self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").default, "plenty")
+        every = registry.by_key("TRANSMUTE_HOLD_HAND_EVERY_MS")
+        self.assertEqual((every.min, every.max, every.default), (300, 60000, 750))
+        press = registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS")
+        self.assertEqual((press.min, press.max, press.default), (50, 3000, 100))
+        self.assertIn('only means "on"', registry.by_key("TRANSMUTE_HOLD").hint)
+        self.assertIn("deprecated", registry.by_key("TRANSMUTE_HOLD_MIN_FLOOR").hint)
+        self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
+
+
+if __name__ == "__main__":
+    unittest.main()

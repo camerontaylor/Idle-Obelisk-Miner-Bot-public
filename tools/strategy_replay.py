@@ -25,7 +25,8 @@ Trial records are skipped, in a separate count:
 
   - written while TRANSMUTE_HOLD_FORCE was `hold_floor`, or
   - written while TRANSMUTE_HOLD was a trial variant (`pulse`, `alternate`,
-    or any value that is neither `long` nor `off`).
+    `inverted`, or any value that is neither `long` nor `off`), or while
+    TRANSMUTE_HOLD_BANDS named such a mode.
 
 `TRANSMUTE_HOLD=long` is the owner's adopted rule (2026-12-12, FORCE off): the
 table models it as an input, so those records are replayed like any other.
@@ -113,6 +114,9 @@ def is_trial(record):
                 if "TRANSMUTE_HOLD_FORCE" in settings else "off").strip().lower()
     if force == "hold_floor":
         return True
+    bands = str(settings.get("TRANSMUTE_HOLD_BANDS") or "").lower()
+    if any(m in bands for m in ("pulse", "alternate", "inverted")):
+        return True                 # a band with a trial mode (docs/INVERTED_HOLD.md)
     mode = settings.get("TRANSMUTE_HOLD")
     if mode is None:
         return False

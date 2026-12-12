@@ -218,6 +218,10 @@ def config_belief(step=None):
         # owner 2026-12-12: the hold's worker holds only from this floor, so the
         # table's Plenty swap belongs to those floors too (floors.transmute_hold_here)
         "transmute_hold_min_floor": int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0),
+        # coordinator 2026-12-12 (docs/INVERTED_HOLD.md 4): the floor picks the
+        # hold mode ("" = the legacy pair above); inverted presses this bomb
+        "transmute_hold_bands": str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or ""),
+        "transmute_hold_hand_bomb": str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
         # owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR
         "exp_min_floor": int(getattr(s, "EXP_MIN_FLOOR", 0) or 0),
     }

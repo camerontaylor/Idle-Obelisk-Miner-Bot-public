@@ -271,6 +271,12 @@ def decide(beliefs, intents, now):
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
+        if d.hand and d.hand.get("style") == "press" and hunt is False and not kept \
+                and d.chain != "paused":
+            # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
+            # bomb is the only clear; the Chain bomb would clear on its own.
+            d.chain = "paused"
+            why.append("Chain paused (inverted transmute hold: the hand bomb clears)")
     except Exception as exc:
         d.bomb, d.bomb_because, d.hand = None, f"table error: {type(exc).__name__}: {exc}", None
         why.append(d.bomb_because)
@@ -402,7 +408,7 @@ def _journal_state(stage, legacy, snap):
            "parked_floor": None, "parked_is_climb_floor": None,
            "settings": {"PRESTIGE_TRANSMUTER": None, "FLOOR_PRIORITY": None,
                         "STAR_CHASE_FROM_FLOOR": None, "TRANSMUTE_HOLD": None,
-                        "TRANSMUTE_HOLD_FORCE": None}}
+                        "TRANSMUTE_HOLD_FORCE": None, "TRANSMUTE_HOLD_BANDS": None}}
     try:
         from features import floors
         out["actuated"] = getattr(floors, "_applied", None)
@@ -432,7 +438,8 @@ def _journal_state(stage, legacy, snap):
                            "FLOOR_PRIORITY": record.floor_mode,
                            "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None),
                            "TRANSMUTE_HOLD": getattr(s, "TRANSMUTE_HOLD", None),
-                           "TRANSMUTE_HOLD_FORCE": getattr(s, "TRANSMUTE_HOLD_FORCE", None)}
+                           "TRANSMUTE_HOLD_FORCE": getattr(s, "TRANSMUTE_HOLD_FORCE", None),
+                           "TRANSMUTE_HOLD_BANDS": getattr(s, "TRANSMUTE_HOLD_BANDS", None)}
     except Exception:
         pass
     return out

@@ -1016,9 +1016,11 @@ def drones_wanted(floor, exact, applied=None):
         below = 0
     if below <= 0 or "rainbow" in policy.current().activities:
         return "running"
-    if applied == "transmuter":
+    if applied == "transmuter" and not inverted_hold_here(floor if exact else None):
         # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
         # on auto-fire and no hand-fired clear, paused drones would clear nothing.
+        # Not on an inverted-hold floor: there the hand-pressed Plenty clears and
+        # the drones stay paused (docs/INVERTED_HOLD.md section 6).
         return "running"
     if not exact or floor is None:
         return None
@@ -1133,6 +1135,24 @@ def chain_floor():
     return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
 
 
+def chain_wanted(floor, exact, hunting):
+    """The Chain bomb toggle's wanted state: "running" | "paused" | None
+    (leave it). Running deep (from CHAIN_RUN_FLOOR) or while Grainbow hunts
+    (owner: the pause stops it too), paused otherwise on a read floor; on an
+    inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
+    2026-12-12: the Chain bomb clears rock sets on its own, so the hand-pressed
+    bomb, Plenty or the Veinmorpher, would no longer be the only clear); the
+    no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
+    `floor` is the read floor or None, `exact` the detector's floor."""
+    deep = (floor >= chain_floor() if floor is not None else None) if exact else None
+    chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
+    if hunting is False and exact and floor is not None and inverted_hold_here(floor):
+        chain = "paused"
+    if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
+        chain = "running"
+    return chain
+
+
 def pick_destruct():
     """Owner 2026-12-04: Mega or Infinity, whichever has more charges; it
     stays on until it is below BOMB_DESTRUCT_MIN (no flip-flop); both below:
@@ -1180,28 +1200,55 @@ def mine_holds_on():
     return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
 
 
+def _hold_cfg():
+    """The settings the hold's band resolver reads (the beliefs cfg keys)."""
+    return {"transmute_hold": str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower(),
+            "transmute_hold_bands": str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or ""),
+            "transmute_hold_min_floor": getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0}
+
+
 def transmute_hold_on():
-    """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py)."""
-    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in ("long", "pulse", "alternate")
+    """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py): the
+    master switch of every band."""
+    from features.policy import hold_bands
+    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in hold_bands.MODES
+
+
+def transmute_hold_mode(exact):
+    """The hold mode on this floor: off | long | pulse | alternate | inverted
+    (features/policy/hold_bands.py, the resolver the bomb table uses too).
+    `exact` is the read floor or None. TRANSMUTE_HOLD_BANDS picks the mode
+    per floor; with no bands TRANSMUTE_HOLD applies from
+    TRANSMUTE_HOLD_MIN_FLOOR (owner 2026-12-12, 60: "60:long")."""
+    from features.policy import hold_bands
+    return hold_bands.hold_mode_for(exact, exact is not None, _hold_cfg())
 
 
 def transmute_hold_here(exact):
-    """The hold's Plenty-for-Transmuter swap applies on this floor: the hold
-    is on and the read floor is at least TRANSMUTE_HOLD_MIN_FLOOR (owner
-    2026-12-12, 60). Below it, or on a guessed floor, the normal rule picks
-    the resource bomb, the Transmuter included (owner: "When the auto click
-    strategy is not in play it should get treated as it used to, not
-    wasted"; until then the swap ran on every floor while the worker held the
-    Transmuter only from 60, so below 60 the Transmuter was never fired)."""
-    if not transmute_hold_on():
+    """The hold's slot swap applies on this floor: the floor's band names a
+    mode (owner 2026-12-12, TRANSMUTE_HOLD_MIN_FLOOR 60 == band "60:long").
+    Below it, or on a guessed floor, the normal rule picks the resource bomb,
+    the Transmuter included (owner: "When the auto click strategy is not in
+    play it should get treated as it used to, not wasted"; until then the swap
+    ran on every floor while the worker held the Transmuter only from 60, so
+    below 60 the Transmuter was never fired)."""
+    return transmute_hold_mode(exact) != "off"
+
+
+def inverted_hold_here(exact):
+    """The inverted hold works this read floor (docs/INVERTED_HOLD.md 6): its
+    band is `inverted`, the Transmuter has charges and so does a bomb
+    TRANSMUTE_HOLD_HAND_BOMB may press (Plenty, the Veinmorpher, either for
+    auto; as last read). The hand-pressed bomb is then meant to be the only
+    clear, whichever it is, so drones and the Chain bomb stay paused."""
+    if exact is None or transmute_hold_mode(exact) != "inverted":
         return False
-    try:
-        lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
-    except (TypeError, ValueError):
-        lowest = 0
-    if lowest <= 0:
-        return True
-    return exact is not None and int(exact) >= lowest
+    if not _last_early.get("transmuter"):
+        return False
+    from features.policy import hold_bands
+    choice = hold_bands.hand_choice(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty"))
+    plenty, vein = bool(_last_early.get("plenty")), bool(_last_vein)
+    return {"plenty": plenty, "veinmorph": vein, "auto": plenty or vein}[choice]
 
 
 def transmute_hold_force():
@@ -1343,7 +1390,9 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         hold_floor=deep_hold_floor(), climb_floor=climb_floor(),
         star_exp_min_floor=int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         mine_holds=mine_holds_on(), mine_holds_min=int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
-        hold_on=transmute_hold_here(exact), hold_force=transmute_hold_force(),
+        hold_on=transmute_hold_here(exact), hold_mode=transmute_hold_mode(exact),
+        hold_hand=str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
+        hold_force=transmute_hold_force(),
         exp_min_floor=exp_floor_min(), guess=guess,
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
 
@@ -1448,12 +1497,8 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
     if panel:
         from features import drone_pause
-        deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Chain: running deep or while hunting (owner: the pause stops it too).
-        chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-        if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
-            chain = "running"
+        chain = chain_wanted(floor, exact, hunting)
         drones = drones_wanted(floor, exact, _applied)
         last_trace.update(chain=chain, hunting=hunting, drones=drones)
         want = {"chain": chain}
