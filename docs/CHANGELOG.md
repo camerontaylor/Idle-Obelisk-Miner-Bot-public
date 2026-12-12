@@ -165,6 +165,12 @@ actuation is the table's. Deleting it is an open item of the plan.
   refuses unless the frame shows the decision's own slot bomb on auto-fire;
   the status it sets is `waiting`, the module's existing word for every wait
   reason (`holding` / `setup` / `waiting`), not a new `blocked`.
+- Verified: `6c3e1aa`, affected modules one run each (transmute_hold 47,
+  arbiter_cutover 15, policy_autofire 57, arbiter 15, strategy_replay 14,
+  policy_journal 4, policy_facts 22, legacy_autofire 11, drone_pause 36), full
+  suite 1535 OK, `node --test tests/*.cjs` 74 pass. Not verified in the real
+  game: that the arbiter now journals a failed switch is only shown with fake
+  frames.
 ### Phase 3c review follow-up 1 (Muse): the hold worker and three table guards
 
 - B1 (transmute_hold): the worker fell back to `HAND_HOLD` in two places
