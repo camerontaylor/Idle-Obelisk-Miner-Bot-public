@@ -613,7 +613,10 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                 mock.patch.object(targets, "_armed", kw.get("armed", False)), \
                 mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
                 mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
-                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)):
+                mock.patch.object(floors, "_vein_excess", return_value=kw.get("vein", False)), \
+                mock.patch.object(floors.state, "floor_claim_activity", "delve", create=True), \
+                mock.patch.object(floors.state, "floor_hold_until", 0.0, create=True), \
+                mock.patch.object(floors.state, "delve_claim_run", None, create=True):
             return workflows._cond_delve_active({}, "delve_active", {})[0]
 
     def test_no_new_jump_while_something_waits(self):

@@ -99,13 +99,16 @@ remaining differences are the two groups above.
 
 ### C: nobody decided (owner sign-off, section 6)
 
-1. **`target_farm` vs `contract` (4).** Example 06:56:04: floor 62, target
-   "Unlock Jungle Zone Veins" armed and asking for floor 62, while the legacy
-   floor guard still says "holding the contract floor (3s left)". The 4a order
-   puts `target_farm` above `delve`, so the claim takes the floor immediately;
-   the legacy contract hold outlives its trigger by up to 45 s. The owner has
-   not said whether a target may cut a contract hold short. Until then phase 4b
-   leaves the order as the proposal states (target above contract).
+1. **`target_farm` vs `contract` (4) - decided 2026-12-12.** Example
+   06:56:04: floor 62, target "Unlock Jungle Zone Veins" armed and asking for
+   floor 62, while the legacy floor guard still says "holding the contract
+   floor (3s left)". The owner's answer: a 45 s contract hold is short, so it
+   runs out rather than being cut. While a higher claim (`target_farm`,
+   `star_park`, `vein_spend`) waits, `delve` does not start the NEXT hold;
+   the waiting claim takes the floor when the current one expires. Implemented
+   in `activities.claims` (active hold promoted below `prestige` only) and
+   `activities.delve` (no new hold while a higher claim waits). Tests:
+   `test_policy_activities.ContractHoldPrecedenceTest`.
 
 ## 5. Coverage (INCOMPLETE)
 
@@ -124,5 +127,6 @@ stale list.
 
 ## 6. Owner sign-off
 
-- C1: may a `target_farm` claim cut an active contract hold short, or should
-  the contract hold finish first? (4 checks, section 4.)
+- C1: **answered 2026-12-12.** A 45 s contract hold runs out rather than
+  being cut by a `target_farm` claim, and `delve` starts no next hold while a
+  higher claim waits (section 4, first item; `ContractHoldPrecedenceTest`).
