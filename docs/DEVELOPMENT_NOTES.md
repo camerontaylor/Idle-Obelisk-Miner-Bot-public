@@ -1072,12 +1072,13 @@ Pitfalls:
 - Retiring the last key of a section leaves the section unknown, and a saved
   `config/user_settings.json` that still carries it no longer validates:
   `normalize_user_settings` raises (`settings.arbiter: unknown section` for
-  `ARBITER_AUTOFIRE`, phase 3c `d642bab`). The bot starts because
-  `load_user_settings` salvages and logs `dropped 1: ...`; the dashboard's
-  settings API does not salvage, so `GET /api/config/settings` answers 500 and
-  `/api/config/settings/patch` 400 until the section is removed by hand. Remove
-  the section as part of the deploy, and restore the file on rollback: with the
-  key gone, the rolled-back build reads the setting's default (`off`).
+  `ARBITER_AUTOFIRE`, phase 3c `d642bab`). Both readers salvage now:
+  `load_user_settings` at startup (a warning) and
+  `web/config_api._saved_overrides` for the dashboard (a `[CONFIG]` log line,
+  fixed 2026-12-13). Keep a new read path on `salvage_user_settings` rather
+  than `normalize_user_settings`, and expect the first save to write the file
+  without the dropped key. On rollback the file has to be restored: with the
+  key gone, the older build reads the setting's default (`off`).
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review

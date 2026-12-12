@@ -42,10 +42,23 @@ PR body only; no code changed.
   saved `config/user_settings.json` (and `user_workflows.json`) with the
   redeploy. The live file's `"arbiter": {"ARBITER_AUTOFIRE": "on"}` no longer
   validates on this build (the section is gone, so `normalize_user_settings`
-  raises): the bot starts through the startup salvage, but
-  `GET /api/config/settings` answers 500 and the PATCH path 400 until the
-  section is removed, so the deploy removes it and the rollback restores the
-  file (with the key gone the rolled-back build reads the default `off`).
+  raises): the bot starts through the startup salvage, and since the fix below
+  so does the dashboard, so removing the section at deploy is now
+  belt-and-braces; the rollback restores the file (with the key gone the
+  rolled-back build reads the default `off`).
+- Dashboard settings API made salvage-safe (the one code change of this
+  review round): `config.user_overrides._salvage` became the public
+  `salvage_user_settings` (shared with `load_user_settings`, which now clears
+  `DROPPED` in one place; `dropped_settings()` exposes the result), and
+  `web/config_api._saved_overrides` uses it instead of normalizing the raw
+  file. A saved document with a retired key or section (or a key a rollback
+  brought back) no longer makes `GET /api/config/settings` answer 500 and
+  every PATCH 400: the valid overrides are kept, the dropped ones are pushed
+  to the dashboard log (`[CONFIG] saved settings: kept the valid values,
+  dropped 1: arbiter.ARBITER_AUTOFIRE ...`), and the next save writes the
+  cleaned file. Tests in `tests/test_settings_patch_api.py`: GET 200 with the
+  retired `arbiter` section saved, a patch that succeeds and writes the file
+  clean, and an unknown key inside a good section costing only that key.
 - Written up in [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md)
   section 13.
 
