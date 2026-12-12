@@ -453,6 +453,15 @@ SETTINGS = (
             hint='minimum seconds between two automatic drone-suit changes (the golden-clear row is '
                  'time-critical and always acts at once); 0: no limit',
             unit="s", min=0.0, max=3600.0),
+    # Owner 2026-12-12 (coordinator, suit-protocol design review): the grid
+    # read only sees the first Suits row, so a second-row suit (Elixir)
+    # makes swap() believe a slot is free and the game rejects the tap
+    # ("Capped!"). Off by default: the table runs in shadow and nothing
+    # opens the Drones menu. The full protocol is phase 4d.
+    Setting("SUIT_ACTUATE", "tuning", False, "bool",
+            hint='off (default): the drone-suit table runs in shadow (journaled as suit_table/'
+                 'legacy_suit) and the Drones menu is never opened, golden clear included; on: '
+                 'swaps suit. Keep off until phase 4d reads the whole Suits grid. Rollback: off'),
 )
 
 
@@ -475,6 +484,7 @@ LIVE_KEYS = frozenset({
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "SUIT_SWAP_MIN_INTERVAL_S",
+    "SUIT_ACTUATE",
 })
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the

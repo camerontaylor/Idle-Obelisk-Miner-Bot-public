@@ -42,6 +42,7 @@ class ReplayHarnessTests(unittest.TestCase):
                   clear, clear,                                                # rainbow gone
                   clear, clear]                                                # after shots
         with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch.object(settings, "SUIT_ACTUATE", True, create=True), \
                 mock.patch("features.drone_suits.ensure", return_value=True), \
                 mock.patch("features.drone_suits.unequip", return_value=True), \
                 mock.patch("features.metrics.record") as rec:
@@ -60,6 +61,33 @@ class ReplayHarnessTests(unittest.TestCase):
         self.assertIsNone(screen_cache._frame_source)
         self.assertIsNone(tapper._input_sink)
         self.assertEqual(settings.TEMP_DIR, ROOT / "temp")          # scratch dir restored
+
+    def test_grainbow_mark_replays_with_the_suit_menu_closed(self):
+        """Owner 2026-12-12 (suit-protocol design review): SUIT_ACTUATE is off
+        by default, so the same fixtures run without the suit menu visit: no
+        '2b' back frame and Plenty is still selected, so it fires without the
+        re-tap."""
+        from features import floors
+        g = DATA / "grainbow"
+        clear = DATA / "floors" / "autofire_on_mega.png"
+        frames = [g / "paused_0.png",                                          # detect shot
+                  g / "paused_0.png", g / "paused_0.png",                      # stage shots
+                  clear, clear, clear, clear]                                  # gone, after shots
+        with mock.patch.object(screen_cache, "adb", _no_adb), mock.patch.object(tapper, "adb", _no_adb), \
+                mock.patch.object(settings, "SUIT_ACTUATE", False, create=True), \
+                mock.patch("features.drone_suits.ensure") as ensure, \
+                mock.patch("features.drone_suits.unequip") as unequip, \
+                mock.patch("features.metrics.record"):
+            out = replay.run(floors.grainbow_mark, replay.FrameSource(frames), with_hold=True)
+        self.assertFalse(out["exhausted"], out["result"])
+        self.assertEqual(out["result"].split(" (")[0], "marked, cleared by Plenty")
+        self.assertTrue(any("shadowed (SUIT_ACTUATE off)" in m for m in out["logs"]), out["logs"])
+        ensure.assert_not_called()
+        unequip.assert_not_called()
+        B, AF = floors.AF_BOMBS, floors.AF_BUTTON
+        self.assertEqual(out["taps"], [B["transmuter"], AF, B["plenty"], AF, AF,
+                                       B["infinity"], AF])
+        self.assertEqual(out["taps"].count(B["plenty"]), 1, out["taps"])
 
     def test_seams_redirect_core_capture_and_input(self):
         img = cv2.imread(str(DATA / "grainbow" / "paused_0.png"))

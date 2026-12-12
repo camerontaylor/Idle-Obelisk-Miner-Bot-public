@@ -495,6 +495,7 @@ class GrainbowHuntTest(unittest.TestCase):
         shots = []
         with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
                 mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
+                mock.patch.object(floors.s, "SUIT_ACTUATE", True, create=True), \
                 mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
                 mock.patch.object(drone_suits, "ensure", side_effect=on), \
                 mock.patch.object(drone_suits, "unequip", side_effect=off), \
@@ -516,6 +517,41 @@ class GrainbowHuntTest(unittest.TestCase):
         self.assertEqual(taps[4:6], [B["plenty"], AF])
         self.assertEqual(dict(shots)["5_after"], 1, "the suit goes back after the after-shots")
         self.assertFalse(floors.state.chain_suit_on)
+
+    def test_golden_clear_suit_is_shadow_only_while_actuation_is_off(self):
+        """Owner 2026-12-12 (suit-protocol design review): SUIT_ACTUATE is off
+        by default. The golden-clear row still asks the table and journals the
+        answer, but neither the Chain Bomber swap nor its restore opens the
+        Drones menu."""
+        from features import drone_suits, floors
+        paused = self.frames("paused")[0]
+        taps, logs = [], []
+        with mock.patch.object(floors, "SAMPLE_MODES", ("grainbow", "golden")), \
+                mock.patch.object(floors.s, "GRAINBOW_CHAIN_SUIT", "frogger", create=True), \
+                mock.patch.object(floors.s, "SUIT_ACTUATE", False, create=True), \
+                mock.patch("features.drone_pause.classify", return_value=("grainbow", 0.0)), \
+                mock.patch.object(drone_suits, "ensure") as ensure, \
+                mock.patch.object(drone_suits, "unequip") as unequip, \
+                mock.patch("features.ui_nav.where", return_value="mine"), \
+                mock.patch.object(floors, "_grainbow_shot"), \
+                mock.patch.object(floors, "_keep_sample"), \
+                mock.patch.object(floors, "_rainbow_gone", return_value=True), \
+                mock.patch.object(floors, "_bomb_count", return_value=900), \
+                mock.patch.object(floors, "current_floor", return_value=12), \
+                mock.patch("features.metrics.record"):
+            floors.grainbow_mark(lambda: paused, lambda x, y: taps.append((x, y)), lambda s: None,
+                                 logs.append)
+        ensure.assert_not_called()
+        unequip.assert_not_called()
+        self.assertFalse(getattr(floors.state, "chain_suit_on", False))
+        trace = floors.last_trace
+        self.assertFalse(trace["suit_actuate"])
+        self.assertEqual(trace["suit_table"], "chain", trace)
+        self.assertTrue(any("shadowed (SUIT_ACTUATE off)" in m for m in logs), logs)
+        # The clear still runs Transmuter, then Plenty exactly as with a swap
+        # (no menu visit, so no re-tap of the still-selected Plenty).
+        self.assertEqual(taps[:4], [floors.AF_BOMBS["transmuter"], floors.AF_BUTTON,
+                                    floors.AF_BOMBS["plenty"], floors.AF_BUTTON])
 
     def test_no_sample_in_rainbow_mode(self):
         paused = self.frames("paused")

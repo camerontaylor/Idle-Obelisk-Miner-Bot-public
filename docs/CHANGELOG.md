@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Drone suits: actuation off by default (SUIT_ACTUATE, commit `ee9de5b`)
+
+- Problem (suit-protocol design review, `docs/DRONE_SUIT_PROTOCOL.md` on PR
+  #9): `drone_suits.equipped` only reads the first Suits grid row. Elixir sits
+  in the second row, so with Elixir plus another suit worn `swap` believed a
+  slot was free, tapped a suit the game rejects ("Capped!"), and the failed
+  attempt did not start `SUIT_SWAP_MIN_INTERVAL_S` - the floor check reopened
+  the Drones menu on every tick.
+- Change: a failed swap attempt now starts the minimum interval (the memory
+  of the last change is set on failure too, in `ensure` and `unequip`). Suit
+  actuation is off by default through the new Tuning setting `SUIT_ACTUATE`
+  (live): with it off the suit table still runs and its answer is journaled
+  (`suit_table`, plus `suit_actuate`), but nothing opens the Drones menu -
+  the floor check, the golden-clear Chain Bomber swap and its restore all
+  skip the actuator (`swap` itself refuses as the deepest gate). Existing
+  configs need no rewrite: the key is new and absent means off. The full
+  protocol (whole-grid read, slot header check, protocols as strategy rows)
+  stays phase 4d.
+- Verified: new `tests.test_drone_suits.ActuationSwitchTest` (default off,
+  no menu while off through `chain_on`/`ensure`/`unequip`/`chain_off`) and
+  `test_policy_chain_drones` actuator tests (a failed `ensure` and a failed
+  `unequip` hold the next attempt; `test_autoplay` proves the floor check
+  journals `suit_table`/`suit_actuate` and calls the actuator only with the
+  setting on; `test_drone_pause` runs the golden clear with and without
+  actuation; `test_replay` replays both the menu and the no-menu path on the
+  golden fixtures). Full suite 1572 tests OK on triton, node 74/74; CI is
+  recorded in PR #6.
+- Still unverified: no live suit change was made or intended (actuation stays
+  off until phase 4d); the second-row Elixir layout comes from the owner's
+  report and the design review, not from a fixture in this repo.
+
 ### Phase 4c: Chain and drone tables (owner decisions f and j)
 
 - Problem: the Chain bomb, the drone pause mode, the drone suits and the

@@ -245,6 +245,9 @@ class SuitActuatorTest(unittest.TestCase):
         p = mock.patch.object(s, "SUIT_SWAP_MIN_INTERVAL_S", 120.0, create=True)
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.object(s, "SUIT_ACTUATE", True, create=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def call(self, on, off=None, urgent=False, now=1000.0):
         log = []
@@ -296,17 +299,31 @@ class SuitActuatorTest(unittest.TestCase):
         self.assertTrue(ok)
         swap.assert_called_once()
 
-    def test_a_failed_swap_forgets_the_remembered_suit(self):
+    def test_a_failed_swap_forgets_the_suit_and_starts_the_interval(self):
         """Review follow-up 1, F7: a failed attempt may have changed the page,
-        so `_current` must not keep claiming the target is equipped (the next
-        check would otherwise skip the needed swap)."""
+        so `_current` must not keep claiming the target is equipped. Owner
+        2026-12-12 (Elixir finding): it also starts the minimum interval - a
+        failed swap (the game's "Capped!") must not reopen the Drones menu on
+        every floor check."""
         with mock.patch.object(drone_suits, "swap", return_value=False):
             self.assertFalse(drone_suits.ensure(None, None, None, lambda _m: None,
                                                 "midas", off="veinseeker", now=1000))
         self.assertIsNone(drone_suits.current_suit())
         ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
+        self.assertFalse(ok)
+        swap.assert_not_called()                 # inside the interval after the failure
+        ok, swap, _ = self.call("midas", off="veinseeker", now=1120)
         self.assertTrue(ok)
         swap.assert_called_once()
+
+    def test_a_failed_unequip_starts_the_interval(self):
+        """The restore-off path is a swap attempt too: its failure must hold the
+        next floor check's ensure() (no Drones menu on every check)."""
+        with mock.patch.object(drone_suits, "swap", return_value=False):
+            self.assertFalse(drone_suits.unequip(None, None, None, lambda _m: None, "chain", now=1000))
+        ok, swap, _ = self.call("midas", off="veinseeker", now=1001)
+        self.assertFalse(ok)
+        swap.assert_not_called()
 
 
 if __name__ == "__main__":

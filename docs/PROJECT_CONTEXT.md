@@ -1182,7 +1182,16 @@ into pure tables. Their answers actuate today; the old code path stays in
   suit rows: golden clear -> Chain Bomber (row 1), Plenty in the auto-fire
   slot or a pulse -> `drones.plenty_suit` (Midas), otherwise `drones.suit`
   (Veinseeker; `off` disables the normal rows). The interval is the
-  actuator's (`SUIT_SWAP_MIN_INTERVAL_S`, Tuning), not the table's.
+  actuator's (`SUIT_SWAP_MIN_INTERVAL_S`, Tuning), not the table's; a failed
+  attempt starts it as well.
+  Suit actuation itself is gated by `SUIT_ACTUATE` (Tuning, default off,
+  live): with it off the table's answer is journaled as
+  `suit_table`/`suit_actuate` and nothing opens the Drones menu, the golden
+  clear included; a failed swap starts the minimum interval too, so a
+  rejected tap cannot reopen the menu on every floor check. Off is
+  deliberate: `equipped()` only reads the first Suits grid row and Elixir
+  sits in the second (owner 2026-12-12, suit-protocol design review;
+  `docs/DRONE_SUIT_PROTOCOL.md` on PR #9, phase 4d reads the whole grid).
 - **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
   allowed only with the setting on, an exact floor at or under
   `MINE_HOLDS_MIN_FLOOR` (or the destruct floor), and not while Grainbow

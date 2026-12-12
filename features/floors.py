@@ -833,8 +833,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
                                     "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
         suit_want, suit_replace, suit_why = drone_policy.suit(gf)
         last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why,
-                          legacy_suit="chain" if drone_suits.replaced_suit() else None)
-        if suit_want:
+                          legacy_suit="chain" if drone_suits.replaced_suit() else None,
+                          suit_actuate=drone_suits.actuate_enabled())
+        if suit_want and drone_suits.actuate_enabled():
             ok = drone_suits.ensure(screen, tap, sleep, log, suit_want, off=suit_replace, urgent=True)
             back_img = screen()      # read anyway (back on the mine?); also shows if the pause held
             _grainbow_shot(stamp, "2b_suit_on", back_img)
@@ -848,6 +849,9 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
                 return "suit swap left the mine"
             tap(*AF_BOMBS["plenty"])  # still selected; the bomb panel stays open across menus
             sleep(0.2)
+        elif suit_want:
+            # SUIT_ACTUATE off: the table's answer is journaled, the menu stays closed.
+            suit = f", {suit_want} suit shadowed (SUIT_ACTUATE off)"
     tap(*AF_BUTTON)                  # Plenty fires
     tap(*AF_BOMBS["infinity"])       # ready for the destruction loop
     sleep(FARM_PULSE_ON_S)
@@ -921,10 +925,11 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
     sleep(0.7)
     _grainbow_shot(stamp, "5_after", screen())
     after = {n: _bomb_count(img, n) for n in EARLY_BOMBS} if img is not None else {}
-    if getattr(state, "chain_suit_on", False):
+    from features import drone_suits
+    chain_on = bool(getattr(state, "chain_suit_on", False))
+    if chain_on and drone_suits.actuate_enabled():
         # After the after-shots (the collected-resources panel changes within a
         # second); also retries a swap back that failed on an earlier run.
-        from features import drone_suits
         from features.policy import drones as drone_policy, facts as policy_facts
         after_facts = policy_facts.live(floor=floor, exact=True, applied="off", hunting=True,
                                         golden_clear=False, plenty_firing=False,
@@ -934,7 +939,8 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
                                             getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
                                             "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
         back_want, back_replace, back_why = drone_policy.suit(after_facts)
-        last_trace.update(suit_table=back_want, suit_replace=back_replace, suit_because=back_why)
+        last_trace.update(suit_table=back_want, suit_replace=back_replace, suit_because=back_why,
+                          suit_actuate=True)
         if policy.current().drones.chain_restore and back_want:
             ok = drone_suits.ensure(screen, tap, sleep, log, back_want, off="chain", urgent=True)
             suit += f", {back_want} suit " + ("back" if ok else "NOT back (retry next run)")
@@ -942,6 +948,10 @@ def grainbow_mark(screen, tap, sleep, log, hold=None):
             ok = drone_suits.unequip(screen, tap, sleep, log, "chain", now=time.time())
             suit += ", Chain Bomber suit " + ("off (slot left free)" if ok else "NOT off (retry next run)")
         state.chain_suit_on = not ok
+    elif chain_on:
+        # SUIT_ACTUATE off: the swap never happened, the flag is stale from a
+        # run with it on. Keep it for when actuation is switched back on.
+        suit += ", Chain Bomber restore held (SUIT_ACTUATE off)"
     log(f"[GRAINBOW] floor {floor}: {outcome} in {secs:.1f}s, {holds} hold(s), "
         f"charges before {before} after {after}, pause mode {mode}"
         + (", Transmuter was already on auto-fire" if transmuter_on else "") + back + suit)
@@ -1606,9 +1616,11 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                 away=False,       # a floor check is not a leave
                                 hold_mode=transmute_hold_mode(exact))
         suit_want, suit_replace, suit_why = drone_policy.suit(suit_facts)
-        last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why)
-        if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
-            from features import drone_suits
+        from features import drone_suits
+        last_trace.update(suit_table=suit_want, suit_replace=suit_replace, suit_because=suit_why,
+                          suit_actuate=drone_suits.actuate_enabled())
+        if suit_want and hunting is not True and not getattr(state, "automation_paused", False) \
+                and drone_suits.actuate_enabled():
             drone_suits.ensure(screen, tap, sleep, log, suit_want, off=suit_replace)
     if exp_count is not None:
         from features import metrics

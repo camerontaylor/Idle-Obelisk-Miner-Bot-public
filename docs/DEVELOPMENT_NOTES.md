@@ -1102,8 +1102,10 @@ Pitfalls:
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
 Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
-`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, live because every use is
-`getattr(s, KEY)` inside `drone_suits.ensure`).
+`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, plus `SUIT_ACTUATE` from the
+2026-12-12 suit-protocol review; both live because every use is
+`getattr(s, KEY)` inside a function - `drone_suits.actuate_enabled`,
+`ensure` and `unequip`).
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -1612,7 +1614,17 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The suit actuator is a menu visit: `ensure` remembers `_current` and
     enforces `SUIT_SWAP_MIN_INTERVAL_S` (Tuning, 120 s, live). The golden
     clear and its restore pass `urgent=True`; do not add other urgent
-    callers without the owner.
+    callers without the owner. A failed attempt (`swap` False) also starts
+    the interval: the game rejects a tap with "Capped!" and without this the
+    Drones menu reopened on every floor check.
+  - `SUIT_ACTUATE` (Tuning, default off, live) gates all suit actuation:
+    `swap` refuses, `ensure`/`unequip` return False, and the three
+    `floors.py` call sites skip the call and journal `suit_actuate` with the
+    table's answer. Do not turn it on until the whole-grid read is built:
+    `equipped()` reads only the first Suits row and Elixir sits in the second,
+    so with Elixir plus another suit worn `swap` sees a free slot and taps a
+    suit the game rejects (owner 2026-12-12; the protocol is phase 4d,
+    `docs/DRONE_SUIT_PROTOCOL.md` on PR #9).
   - `swap` must free `off` before equipping `on` when both slots are full,
     and must not free anything when `on` is already equipped. The old code
     freed the slot and never equipped; the phase 4c tests pin both cases.
