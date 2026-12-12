@@ -69,6 +69,39 @@ class SettingsValidationTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
 
 
+class SalvageTests(unittest.TestCase):
+    """One bad saved key drops only itself (coordinator 2026-12-12)."""
+
+    def test_one_bad_key_keeps_the_others(self):
+        from config import user_overrides
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_settings.json").write_text(
+                '{"floors":{"FLOOR_PRIORITY":"stars","NO_SUCH_FIELD":1,"STAR_MAX_FLOOR":66},'
+                '"freebies":{"FREEBIES_CHECK_INTERVAL_S":-1},"no_such_section":{"X":1}}')
+            with self.assertWarns(RuntimeWarning):
+                got = load_user_settings(root)
+            self.assertEqual(got["floors"]["FLOOR_PRIORITY"], "stars")
+            self.assertEqual(got["floors"]["STAR_MAX_FLOOR"], 66)
+            self.assertNotIn("NO_SUCH_FIELD", got["floors"])
+            self.assertIn("floors.NO_SUCH_FIELD", user_overrides.DROPPED)
+            self.assertIn("freebies.FREEBIES_CHECK_INTERVAL_S", user_overrides.DROPPED)
+            self.assertIn("no_such_section.X", user_overrides.DROPPED)
+
+    def test_live_file_loads_without_drops(self):
+        from config import user_overrides
+        live = Path.home() / "repos/Idle-Obelisk-Miner-Bot/config/user_settings.json"
+        if not live.exists():
+            self.skipTest("no live settings file here")
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            (root / "config/user_settings.json").write_bytes(live.read_bytes())
+            self.assertTrue(load_user_settings(root))
+            self.assertEqual(user_overrides.DROPPED, {})
+
+
 class WorkflowValidationTests(unittest.TestCase):
     def test_rejects_malformed_steps_and_conditions(self):
         bad_steps = [None, {"type": "typo"}, {"type": []},
