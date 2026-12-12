@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
+
+- Coordinator finding: pulse / alternate reused a <= 3 s old "Transmuter
+  selected + slow" frame (REUSE_S, 2f9ce42). The bomb rotation (Fire All
+  every 10 min) and other workflows can change the fire mode or the selection
+  without a tapper input the worker sees, so a reused frame could send Fire
+  in Fire All mode (the whole stock) or with another bomb selected. The reuse
+  is removed: every pulse / alternate cycle captures a fresh frame and checks
+  selected + slow before its Fire tap (`long` never reused). Cost: about
+  0.2 s of capture per cycle (cycle stays at the setting while capture fits).
+- Tests: test_transmute_hold test_every_fire_tap_has_a_fresh_frame (replaces
+  the reuse tests); the rest of test_transmute_hold.
+
 ### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
 
 - Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in

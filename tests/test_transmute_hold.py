@@ -441,41 +441,19 @@ class CycleTest(unittest.TestCase):
         self.assertAlmostEqual(wait, 1.25 - 0.2, places=6)
         self.assertEqual(len(screens), 1)
 
-    def test_alternate_reuses_the_verified_frame(self):
+    def test_every_fire_tap_has_a_fresh_frame(self):
+        """Coordinator 2026-12-12 (tap safety): no reuse of a verified frame;
+        the rotation can switch to Fire All without an input the worker sees."""
         with _Env(TRANSMUTE_HOLD="alternate"):
             io, clock, screens = self._io()
             host = th._Host()
             for _ in range(3):
                 th.step(host, io=io.io, log=lambda m: None)
                 clock["t"] += 0.5
-        self.assertEqual(len(screens), 1)           # one capture, three cycles
+        self.assertEqual(len(screens), 3)           # one capture per cycle
         self.assertEqual(host.taps, 3)
-        self.assertEqual(host.reused, 2)
-        fire_ts = {e for e in io.sent if e[:3] == ("ptap", *th.FIRE)}
-        self.assertTrue(fire_ts)
-
-    def test_active_input_after_the_frame_forces_a_new_check(self):
-        with _Env(TRANSMUTE_HOLD="alternate"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            io.io["last_active"] = lambda: clock["t"]  # a workflow tapped after the frame
-            clock["t"] += 0.5
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
         self.assertEqual(host.reused, 0)
-
-    def test_menu_seen_by_the_star_stream_ends_the_reuse(self):
-        # Automator review 2026-12-12: a menu opened by hand is no tapper input.
-        with _Env(TRANSMUTE_HOLD="alternate"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            io.io["off_mine_since"] = lambda ts: True
-            clock["t"] += 0.5
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
-        self.assertEqual(host.reused, 0)
+        self.assertFalse(hasattr(th, "REUSE_S"))
 
     def test_star_stream_off_mine_marker(self):
         from features import star_stream
@@ -484,15 +462,6 @@ class CycleTest(unittest.TestCase):
             star_stream._note_off_mine(101.0)
             self.assertTrue(star_stream.off_mine_since(100.0))
             self.assertFalse(star_stream.off_mine_since(101.0))
-
-    def test_reuse_expires(self):
-        with _Env(TRANSMUTE_HOLD="pulse"):
-            io, clock, screens = self._io()
-            host = th._Host()
-            th.step(host, io=io.io, log=lambda m: None)
-            clock["t"] += th.REUSE_S + 0.1
-            th.step(host, io=io.io, log=lambda m: None)
-        self.assertEqual(len(screens), 2)
 
     def test_reuse_never_skips_the_lock_check(self):
         with _Env(TRANSMUTE_HOLD="alternate") as env:
@@ -525,7 +494,7 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 1.05
             host.summary_ts = clock["t"] - th.SUMMARY_EVERY_S - 1
             th._summary(host, clock["t"], logs.append)
-        self.assertIn("cycle 1.05s avg over 2 (2 on a reused frame)", logs[-1])
+        self.assertIn("(0 on a reused frame)", logs[-1])
 
 
 if __name__ == "__main__":

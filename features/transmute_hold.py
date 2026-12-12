@@ -66,11 +66,11 @@ IDLE_S = 2.0
 SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
 SUMMARY_EVERY_S = 300.0
-# pulse / alternate (owner 2026-12-12: "close to the 1.25 tick"): a frame on which
-# the Transmuter was verified selected in slow mode is reused for this long while
-# no active input went out since it (the Fire tap is passive: dropped otherwise);
-# saves the ~0.2 s capture + read per cycle.
-REUSE_S = 3.0
+# pulse / alternate: no frame reuse (coordinator 2026-12-12, tap safety): the
+# bomb rotation and other workflows can switch the fire mode (Fire All spends
+# the whole stock) or the selection without a tapper input this worker sees,
+# so every Fire tap needs "Transmuter selected + slow" on a fresh frame.
+# (Was REUSE_S = 3.0: a verified frame reused for up to 3 s.)
 WAIT_LOG_EVERY_S = 60.0
 
 _thread = None
@@ -324,13 +324,6 @@ def step(host, io=None, log=None, now=None):
         _set_status(host, "off" if m == "off" else "blocked")
         host.ready_ts = 0.0
         return IDLE_S
-    last_active = io.get("last_active", lambda: 0.0)()
-    # Automator review 2026-12-12: a menu opened by hand is no tapper input, so a
-    # star stream frame off the mine since the verified frame also ends the reuse.
-    if m in ("pulse", "alternate") and host.ready_ts and start - host.ready_ts < REUSE_S \
-            and last_active <= host.ready_ts and not io.get("off_mine_since", lambda _ts: False)(host.ready_ts):
-        host.reused += 1
-        return _fire(host, io, m, host.ready_ts, start, clock)
     host.ready_ts = 0.0
     img, ts = io["screen"]()
     view = read(img)
