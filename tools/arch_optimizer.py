@@ -20,8 +20,8 @@ import time
 from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
-READ_ON = "2026-12-11"
-ARCH_LEVEL = 33        # Digsite: small number left of the XP bar (= total stat points)
+READ_ON = "2026-12-12"
+ARCH_LEVEL = 34        # Digsite: small number left of the XP bar (= total stat points)
 MAX_FLOOR = 7          # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 UPGRADES = {
@@ -29,15 +29,16 @@ UPGRADES = {
     8: 2,              # Unlock New Ability (2/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
     10: 11,            # Armor Penetration +1
-    11: 19,            # Archaeology Exp Gain +2%
-    13: 11,            # Crit Chance +0.25% / Crit Damage +1%
+    11: 22,            # Archaeology Exp Gain +2%
+    13: 16,            # Crit Chance +0.25% / Crit Damage +1%
     14: 9,             # Max Stamina +2 / Stamina Mod Chance
     15: 5,             # Flat Damage +2 (rare)
-    16: 0,             # Loot Mod Gain
-    18: 0,             # Enrage Damage / Cooldown
+    16: 4,             # Loot Mod Gain
+    18: 1,             # Enrage Damage / Cooldown
 }
+AXOLOTL = 2           # Axolotl quest skin rank, -1 = not owned (game Fragment Gain 1.35x = 1.24 x 1.09 -> rank 2)
 CARDS = {'dirt1': 1, 'com1': 1, 'rare1': 1}   # block cards owned (level per card)
-CURRENT = {'Str': 8, 'Agi': 6, 'Per': 10, 'Int': 0, 'Luck': 8}
+CURRENT = {'Str': 27, 'Agi': 0, 'Per': 6, 'Int': 0, 'Luck': 1}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')
@@ -59,7 +60,8 @@ def make(stats, upgrades=None):
         p.base_stats[k] = stats.get(k, 0)
     for row, level in {**UPGRADES, **(upgrades or {})}.items():
         p.set_upgrade_level(row, level)
-    for row in (5, 6, 7):  # Axolotl / Dino pet skins not owned; the engine default adds +3% fragment gain
+    p.set_external_level(5, AXOLOTL)  # Axolotl: fragment gain x(1 + 0.03 x (rank + 1))
+    for row in (6, 7):  # Dino pet skins not owned (engine default 0 = owned at rank 0)
         p.set_external_level(row, -1)
     for card, level in CARDS.items():
         p.set_card_level(card, level)

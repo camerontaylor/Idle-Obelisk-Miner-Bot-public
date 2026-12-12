@@ -170,6 +170,31 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(
             out["claim_groups"]["claim climb (floor free) != legacy target"]["count"], 1)
 
+    def test_a_claim_evaluation_error_is_reported_without_stopping(self):
+        from unittest import mock
+        from features.policy import activities
+        rec = record()
+        with mock.patch.object(activities, "params_from", side_effect=ValueError("bad claim")):
+            out = strategy_replay.replay([rec])
+        self.assertEqual(out["replayed"], 1)
+        self.assertEqual(out["claim_errors"], 1)
+        self.assertTrue(any("claim_error" in item for item in out["claim_disagreements"]))
+
+    def test_old_journals_get_the_floor_activities_from_the_mode(self):
+        strategy = {"floor_mode": "delve_stars", "activities": ["target_farm", "delve"]}
+        filled = strategy_replay._with_activities(strategy)
+        self.assertTrue({"star_park", "star_follow", "vein_spend"} <= set(filled["activities"]))
+        self.assertIn("target_farm", filled["activities"])
+        contracts = strategy_replay._with_activities(
+            {"floor_mode": "contracts", "activities": ["target_farm"]})
+        self.assertNotIn("star_follow", contracts["activities"])
+
+    def test_the_preset_fills_only_absent_bomb_keys(self):
+        strategy = {"name": "deep", "bombs": {"order": [], "park": []}}
+        filled = strategy_replay._with_bomb_data(strategy)
+        self.assertEqual(filled["bombs"]["order"], [])
+        self.assertEqual(filled["bombs"]["park"], [])
+
     def test_a_record_without_a_strategy_is_counted_not_guessed(self):
         rec = record()
         rec["strategy"] = None

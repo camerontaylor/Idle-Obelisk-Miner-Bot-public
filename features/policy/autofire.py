@@ -103,14 +103,29 @@ def _vein_eligible(f, need):
     level = f.level("veinmorph")
     if level == facts.UNKNOWN:
         return f.applied == "veinmorph"
-    if not facts.at_least(level, need or facts.AVAILABLE):
+    # Review follow-up 1 (CR F5): the live excess latch is the authority while
+    # it is on, including a count already below BOMB_EXCESS (hysteresis). The
+    # activity claim (facts.vein_spend) and the bomb row must agree.
+    latched = f.cfg.get("vein_excess") is True
+    if latched:
+        if level == facts.EMPTY:
+            return False
+    elif not facts.at_least(level, need or facts.AVAILABLE):
         return False
     if not f.floor_exact:
         return f.applied == "veinmorph"
+    cap = f.cfg.get("star_max_floor")
+    min_floor = facts._int(f.cfg.get("veinmorph_min_floor"), 0)
+    if latched:
+        if cap is not None and f.floor > cap:
+            return False
+        if min_floor and f.floor < min_floor:
+            return False
+        return True
     return bool(bp.veinmorph(f.floor, f.count("veinmorph"), f.applied,
-                             f.cfg.get("star_max_floor"), f.cfg.get("star_prefer"),
+                             cap, f.cfg.get("star_prefer"),
                              f.stocks.excess, f.stocks.band,
-                             min_floor=facts._int(f.cfg.get("veinmorph_min_floor"), 0)))
+                             min_floor=min_floor))
 
 
 def _resource_eligible(f, name, need):

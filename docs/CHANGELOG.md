@@ -12,6 +12,53 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-12
 
+### Phase 4a review follow-up 1 (Muse and CodeRabbit)
+
+- **Muse B1, activity order.** `ACTIVITIES` is now `prestige`, `star_park`,
+  `target_farm`, `rainbow`, `vein_spend`, `star_follow`, `delve`, `hold`,
+  `climb`: the owner's 2026-12-12 star-buff change moved `star_park` above
+  `target_farm` while `target_farm` stays above `rainbow`. The docstring and
+  `ACTIVITY_ORDER` test follow; `test_target_farm_outranks_rainbow` pins the
+  second half.
+- **Muse B2.** The branch is rebased on saturn's `5772cee` (contracts-mode
+  Veinmorpher latch); the changelog conflict is resolved.
+- **Muse M1, `CLAIM_LEGACY_OWNER`.** The map now names only what
+  `arbiter.legacy_owner()` can return: `prestige: None`, `hold: "floor_auto"`,
+  every other activity its own name. The replay skips a claim whose mapped
+  owner is None instead of inventing one.
+- **Muse m1/m2.** A comment states the `policy_claims` invariant (shadow state,
+  no live reader), and the claim memory is journaled only when it changes
+  (`Decision.claim_memory`, `arbiter._last_claim_memory`); the replay carries
+  the last recorded memory forward (`replay_one(record, memory=None)`).
+- **CodeRabbit F1.** `strategy.ensure_store` checks a copy for the floor-mode
+  activity upgrade, then applies it to the fresh section inside `_commit`, so a
+  concurrent change is not overwritten. Test: `test_strategy_store`.
+- **CodeRabbit F2.** `arbiter._finish` journals the memory the decision used
+  (`Decision.claim_memory`), not `claims_policy.memory()` after the tick.
+  Test: `test_policy_journal`.
+- **CodeRabbit F3.** The replay counts `claim_errors` and continues past a
+  failed evaluation; the claim key handles a nullable claim. Test:
+  `test_strategy_replay`.
+- **CodeRabbit F4.** `_with_bomb_data` fills only absent bomb keys; a recorded
+  empty `park` stays meaningful. Test: `test_strategy_replay`.
+- **CodeRabbit F5.** `autofire._vein_eligible` honours the retained
+  `vein_excess` latch at `AVAILABLE` (and at a count below the excess
+  threshold) with the floor checks kept, so the vein bomb row and the
+  `vein_spend` claim agree. Test: `test_policy_autofire`.
+- **CodeRabbit F6/F7 (base code).** `features/targets.py` challenge charge
+  eligibility and the yield-first dispatch were fixed upstream in saturn
+  `8779d1b` (its CR F9/F10); no branch edit. Listed for the automator.
+- **CodeRabbit F8.** An activity override that equals the preset but differs
+  from the saved `floor_mode` fallback stays explicit (`_activity_differs_from_mode`).
+  Test: `test_strategy_store`.
+- **Replay difference review.** [ARCH_PHASE4A_DIFFERENCES.md](ARCH_PHASE4A_DIFFERENCES.md)
+  replays both 2026-12-12 journals: 1190 compared, 790 agree (66.4%), 400
+  differences in four groups, all classified A (expected journal shape or the
+  4b cutover) except four `target_farm` vs `contract` checks (C, owner
+  sign-off). The replay now fills floor activities from `floor_mode` for
+  pre-4a journals, which removed the 724/808 false `climb` differences. Claims
+  never exercised in the journals are listed as INCOMPLETE.
+
 ### The Veinmorpher pre-empts contracts in every preset (owner 2026-12-12)
 
 - Owner: "a Veinmorpher in excess pre-empts contracts (delve) from taking the

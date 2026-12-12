@@ -103,6 +103,7 @@ class Decision:
     claim: object = None              # {"activity", "floor", "expires", "why"}
     claims: tuple = field(default_factory=tuple)   # every claiming activity, highest first
     claim_error: object = None
+    claim_memory: dict = field(default_factory=dict)   # the memory the claim used
 
     def to_json(self):
         return asdict(self)
@@ -400,12 +401,14 @@ def decide(beliefs, intents, now, claim_memory=None):
     # Phase 4a: the activity claim runs in shadow on the same beliefs. An
     # error is journaled, never raised, and never changes the arbiter's own
     # decision. `claim_memory` is the shadow run state (contract hold).
+    used_memory = dict(claim_memory or {})
     try:
         params = claims_policy.params_from(
-            _v(beliefs, "strategy"), beliefs, now=now, memory=claim_memory)
+            _v(beliefs, "strategy"), beliefs, now=now, memory=used_memory)
         found = claims_policy.claims(beliefs, params)
         d.claims = tuple(claim.activity for claim in found)
         d.claim = found[0].to_json() if found else None
+        d.claim_memory = used_memory
     except Exception as exc:
         d.claims, d.claim = (), None
         d.claim_error = f"{type(exc).__name__}: {exc}"
@@ -418,6 +421,7 @@ JOURNAL = "decisions.jsonl"
 JOURNAL_MAX_BYTES = 5 * 1024 * 1024
 JOURNAL_KEEP = 2
 _latest = None
+_last_claim_memory = None   # the memory last written in the journal (m2 review follow-up 1)
 _lock = threading.Lock()
 _last_diffs = {}     # stage -> (differences, consecutive checks with exactly these)
 
@@ -567,7 +571,7 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     differences (repeats are counted in the journal, not logged). `mode`
     "arbiter": the arbiter's auto-fire choice was actuated (settings
     ARBITER_AUTOFIRE on) and legacy is the reverse shadow."""
-    global _latest
+    global _latest, _last_claim_memory
     from features import beliefs as bl
     key = tuple(_kind(x) for x in diffs)
     prev, count = _last_diffs.get(stage, ((), 0))
@@ -588,7 +592,12 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, intents, snap, e
     record["claim_error"] = getattr(decision, "claim_error", None)
     # The claim memory the decision was made with (before this tick's
     # remember): the replay needs it to recompute a remembered contract hold.
-    record["claim_memory"] = dict(claims_policy.memory())
+    # Review follow-up 1 (m2): write it only when it changes; the replay
+    # carries the last one forward.
+    memory = dict(getattr(decision, "claim_memory", claims_policy.memory()) or {})
+    if _last_claim_memory is None or memory != _last_claim_memory:
+        record["claim_memory"] = memory
+    _last_claim_memory = memory
     blocked = legacy.get("floor_guard") if isinstance(legacy, dict) else None
     record["legacy_owner"] = legacy_owner(blocked) if blocked is not None else None
     record["target_prestige_hold"] = bool(_v(snap, "target_armed"))

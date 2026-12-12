@@ -205,6 +205,26 @@ class StoreActionsTest(StoreTestCase):
         self.assertTrue({"star_park", "star_follow", "vein_spend", "hold"}
                         <= record.activities)
 
+    def test_an_activity_matching_the_preset_survives_the_mode_fallback(self):
+        # Review follow-up 1 (CR F8): deep's own star_follow is True, but the
+        # saved contracts mode would derive False. The owner's explicit True
+        # must stay stored, not be dropped as equal to the preset.
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "deep": {"floor_mode": "contracts"}}})
+        strategy.set_field("activities.star_follow", True)
+        self.assertIs(self.saved()["strategy"]["overrides"]["deep"]["activities.star_follow"], True)
+        self.assertIn("star_follow", strategy.current().activities)
+
+    def test_ensure_store_persists_the_floor_mode_as_activity_overrides(self):
+        # Review follow-up 1 (CR F1): the upgrade is applied to the fresh
+        # section inside _commit, and the store keeps the owner's mode.
+        save_strategy_section(self.root, {"active": "deep", "overrides": {
+            "deep": {"floor_mode": "contracts"}}})
+        strategy.ensure_store(self.root)
+        fields = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual(fields["floor_mode"], "contracts")
+        self.assertIs(fields["activities.star_follow"], False)
+
     def test_a_saved_floor_mode_override_supplies_the_activities(self):
         save_strategy_section(self.root, {"active": "prestige", "overrides": {
             "prestige": {"floor_mode": "contracts"}}})
