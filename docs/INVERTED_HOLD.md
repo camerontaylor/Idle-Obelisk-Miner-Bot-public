@@ -74,8 +74,11 @@ Settled; this replaces the earlier "discrepancy" note.
 - A **100 ms zero-distance swipe** (`input swipe x y x y 100`) **fires every
   time** (3 of 3). About 0.4 s after the press the whole set goes dark
   (cleared), then a new set appears.
-- `core/tapper.py` already sends every tap and passive tap as such a swipe,
-  so the bot's own presses always fired, including this worker's hand press
+- `core/tapper.py` sends a tap or passive tap as such a swipe whenever its
+  hold is above 0 ms; a 0 ms hold sends a plain `input tap`, which would not
+  fire. The settings validation therefore rejects 0: `TAP_HOLD_MS` and
+  `TRANSMUTE_HOLD_HAND_PRESS_MS` are at least 50 ms. So the bot's own presses
+  always fired, including this worker's hand press
   (`passive_tap(..., hold_ms=TRANSMUTE_HOLD_HAND_PRESS_MS)`, pinned by
   `HandPressFormTest`). Only test scripts that called `input tap` directly
   were affected.

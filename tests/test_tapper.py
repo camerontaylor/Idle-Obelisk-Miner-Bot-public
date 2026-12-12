@@ -75,12 +75,17 @@ class TapperTests(unittest.TestCase):
 class TapSettingsTests(unittest.TestCase):
     def test_invalid_values_rejected(self):
         for key, value in (("TAP_HUMANIZE_ENABLED", 1), ("TAP_HOLD_MS", -1),
+                           ("TAP_HOLD_MS", 0), ("TAP_HOLD_MS", 49),   # 0 = plain `input tap`: Fire ignores it
                            ("TAP_HOLD_MS", 2001), ("TAP_HOLD_MS", 1.5),
                            ("TAP_HOLD_VARIANCE_PCT", 101),
                            ("TAP_HOLD_VARIANCE_PCT", float("nan")),
                            ("TAP_JITTER_PX", -1), ("TAP_JITTER_PX", 101)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 normalize_user_settings({"tapping": {key: value}})
+
+    def test_the_shortest_allowed_press_is_50_ms(self):
+        self.assertEqual(normalize_user_settings({"tapping": {"TAP_HOLD_MS": 50}}),
+                         {"tapping": {"TAP_HOLD_MS": 50}})
 
     def test_old_configs_need_no_migration(self):
         self.assertEqual(normalize_user_settings({"freebies": {"FREEBIES_TAP_JITTER_PX": 7}}),

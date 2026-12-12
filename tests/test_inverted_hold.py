@@ -501,8 +501,6 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(registry.field(registry.by_key("TRANSMUTE_HOLD_BANDS"))["kind"], "text")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HandPressFormTest(unittest.TestCase):
@@ -539,3 +537,15 @@ class HandPressFormTest(unittest.TestCase):
     def test_never_a_plain_tap(self):
         th, out, calls = self._press(100)
         self.assertNotIn("tap", calls[0][:3])
+
+    def test_the_setting_rejects_a_press_that_would_be_a_plain_tap(self):
+        from config.user_overrides import normalize_user_settings
+        for v in (0, 49):
+            with self.subTest(v=v), self.assertRaises(ValueError):
+                normalize_user_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": v}})
+        self.assertEqual(normalize_user_settings({"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}}),
+                         {"floors": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 50}})
+
+
+if __name__ == "__main__":
+    unittest.main()

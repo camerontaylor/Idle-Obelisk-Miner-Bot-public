@@ -92,7 +92,9 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
   tap); the bomb lands at once, and only a held Fire then fires per tick
   (one per 1.25 s). "Click" means a real press: an adb **`input tap` on Fire
   does not fire** (0 of 7), while a **100 ms zero-distance swipe fires every
-  time** (3 of 3). This is the swipe `core/tapper.py` sends for every tap.
+  time** (3 of 3). This is the swipe `core/tapper.py` sends for every tap
+  with a hold above 0 ms; the settings validation keeps `TAP_HOLD_MS` and
+  `TRANSMUTE_HOLD_HAND_PRESS_MS` at 50 ms or more.
   Verified by the field-difference method (set cleared within 0.4 s, against
   no-press windows) in a control run on floor 2, 2026-12-12 20:26. Data:
   saturn `~/scratch/th-trial/control/`. See INVERTED_HOLD.md "Which presses
