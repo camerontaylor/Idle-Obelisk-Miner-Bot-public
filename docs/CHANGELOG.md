@@ -10,6 +10,109 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-13
+
+### Phase 3c: phase 3a merged on the phase 2 base; live's buff gate and fallback mirrored
+
+Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
+`4c9ee98` (itself the phase 2 base `d0c4e5c` merged). Not pushed, not
+deployed, not verified in game.
+
+- Conflicts: nine files, resolved keeping both sides' meaning - the table
+  helpers and `facts` from the cutover branch (`deep_order`, `value_order`,
+  `_deep_exp` were added identically on both sides, so one copy stays), guard
+  7 from phase 3a (it now carries live's `exp_floor_early_ok` gate), the live
+  test additions ported to the cutover branch's `_Check` harness (`star`
+  scenario field, `test_exp_buff_below_the_floor_leaves_the_choice`,
+  `test_blocked_helper`, the `OffParkTest` in `test_veinmorph`), and the docs
+  as a union (this file, the plan's status table, the development notes).
+- Live rules carried into the reverse shadow: below `EXP_MIN_FLOOR` the
+  3x buff row does not fire (`floors.exp_floor_blocked`, the 2026-12-12 23:36
+  fix), and the Exp floor block's fallback needs the resource rule's own
+  go-ahead (`floors.exp_floor_early_ok` - not a saving target, not below
+  `resource_min`; parking is no reason). `legacy_obs` now sets
+  `exp_buff` with the blocked check, and `legacy_autofire` answers the
+  fallback question with its own `bp.resource_rest` call, the same rule the
+  table's guard 7 uses, so table == shadow holds.
+- Tests updated to live's behaviour: `test_policy_autofire`'s
+  `ExpFloorTest` cases that assumed `early_ok = resource_bombs` now drive
+  guard 7 directly (the buff row no longer fires below the limit, so the
+  buff cannot be the path into it), and
+  `test_legacy_autofire.test_the_exp_floor_blocks_exp_below_it_like_the_live_chain`
+  pins the new gate on hand-built observations.
+
+### Phase 3a: merged the phase 2 base `d0c4e5c` and mirrored the two new settings
+
+- Merge: `fork/saturn-autoplay` at `d0c4e5c` (the phase 2 merge) into
+  `arch/p3a-bomb-table-shadow`; 52 commits. Only two conflicts, both docs:
+  the plan's implementation status table (kept the rich phase 2 row with its
+  review note, separate 3a and 3b rows, and the base's 4a-4d, platinize and
+  inverted-hold rows) and `docs/CHANGELOG.md` (both sides kept). Every file
+  that exists only on the live side is byte-identical to `d0c4e5c`; the one
+  shared file that differs from it is `features/bomb_policy.py`, which gains
+  the shadow's `deep_order` helper. Prestige paths untouched.
+- New settings mirrored into the shadow table, shadow only: `DEEP_RESOURCE_BOMBS`
+  (`5bd9c50`) through `bp.deep_order` (`features/policy/facts.py`
+  `value_order`; the choice reranks the Plenty/Transmuter rows of one stock
+  level; a prestige order keeps its own order, owner decision b) and
+  `EXP_MIN_FLOOR` (`0d58b78` + `dbcab11`) through guard 7 in
+  `features/policy/guards.py`, which substitutes the Veinmorpher, else the
+  resource bomb when the resource rule itself would fire one (live
+  `floors.exp_floor_early_ok`: not while a target saves, not below the charge
+  threshold; parking is no reason), else off - and drops the Exp entries from
+  the deep value order below the limit.
+- The same live base also moved the 3x buff row below the limit: live skips
+  the buff there (`not exp_floor_blocked(exact or guess)`, the 2026-12-12
+  23:36 fix after the buff's blocked Exp fell back to "off" on star floor
+  46), so `autofire._buff_row` now leaves the choice alone below
+  `EXP_MIN_FLOOR` instead of letting guard 7 substitute it.
+- Shadow only, unchanged: `features/arbiter.py` still writes the table to
+  `d.table`/`d.table_because` in the journal only, `ARBITER_AUTOFIRE` stays
+  `off` by default, and `d.autofire` (the actuated bomb) still comes from the
+  legacy/arbiter path. No `Decision.hand` and no cutover in this phase.
+- Replay on the read-only 2026-12-12 journal copy reproduces the phase 3b
+  baseline exactly: 955 comparable checks, 954 agree with the actuated bomb,
+  450 with the arbiter's own choice, the same three difference groups
+  (transmute hold, two guessed-floor keeps).
+- Tests: `test_policy_autofire` 48 -> 70 (new `DeepResourceOrderTest` and
+  `ExpFloorGuardTest`, the latter including a parity check against live's
+  `bp.exp_floor_block`), `test_policy_facts` 21, and the rest as recorded in
+  the PR body; full suite file by file on triton under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0`.
+
+### Phase 2: merged the live base `dbcab11` and ran the migration dry run
+
+- Merge (`10a7dfb`): `fork/saturn-autoplay` at `dbcab11` into
+  `arch/p2-strategy-source` (the live base moved from `df09028` to the
+  `dbcab11` head the coordinator named: 51 commits, including
+  `DEEP_RESOURCE_BOMBS` and the deep order's Exp floor limit, `SUIT_SWITCH`
+  and the drone suit pairs, saved-settings salvage, the tapper's minimum
+  press, the item bag and the target changes). Conflicts kept both sides:
+  `config/user_overrides.py` (the strategy section cleaner and the one-shot
+  load next to `DROPPED`/`_salvage`) and the plan's implementation status
+  table (the phase 2 row with its review note plus the 3a-4d, platinize and
+  inverted-hold rows). Prestige paths untouched; the strategy mirrors keep
+  the new live settings where the plan puts them (`DEEP_RESOURCE_BOMBS` ->
+  `bombs.order` in phase 3, `SUIT_SWITCH` and the pairs -> suit rows in
+  phase 4; no half-used store field yet).
+- Dry run on copies of the live saturn files (`~/scratch/merge-dryrun/`,
+  taken 00:09; `config.settings.BASE_DIR`/`TEMP_DIR` and
+  `strategy.BASE_DIR` pointed at a scratch root, source hashes checked after):
+  `load_user_settings` drops nothing and warns nothing (the salvage path of
+  `4604169` is not needed for this file); the migration writes only the
+  `strategy` section; the record is `deep`, `floor_mode` `stars` (override),
+  `prestige.rule` `never`, and the first `[STRATEGY]` record line reads
+  `[STRATEGY] deep: prestige never (PRESTIGE_TARGET_LEVEL)`; the six policy
+  switches mirror unchanged.
+- Tests: new `test_the_live_2026_12_12_settings_survive_the_migration` with
+  the fixture `tests/data/strategy/live_2026-12-12.json` pins the same
+  section and the phase 1 parity on that file; `MigrationTest.migrate` takes
+  the legacy settings values as a parameter.
+- Verified: named modules and the full suite file by file under
+  `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` (counts in
+  the PR body). Unverified: nothing has run in game; the deploy check stays
+  the `[STRATEGY]` line and the backup of the two live files.
+
 ## 2026-12-12
 
 ### Phase 3c: saturn-autoplay merged, DEEP_RESOURCE_BOMBS mirrored on both sides
@@ -364,6 +467,30 @@ rule itself in `100e1ca`.
   transmute_hold 47, strategy_replay 14, drone_pause 36, registry 10,
   settings_patch_api 18, autoplay 152, veinmorph 61 via discover). Not
   verified in the real game: no live check of guard 7 below floor 60 yet.
+
+### Phase 3b: the bomb table against the journal, three table bugs fixed
+
+- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
+  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
+  the table matches the actuated bomb on 954. Review in
+  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
+- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
+  blocked (`_resource_eligible` applies the destruct-floor gate to the
+  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
+  floor; the transmute hold was missing on a target-farm row.
+- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
+  the recorded Exp gate and climb floor, the live hold trace), skips the
+  forced hold-floor trial by its trace, sorts records by time, and groups
+  differences with the arbiter's answer.
+- One owner question open (contract-hold bomb choice); prestige, hunting,
+  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
+  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
+  the journal; a row test pins the yielded-but-armed target.
+- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
+  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
+  test_prestige_safety 21; full suite before the PR. No behaviour change: the
+  table still does not actuate.
+
 ### Live settings: targeted mining on floor 61
 
 - Owner 2026-12-12 ~16:55: "set a mode for targetted mining for floor 61 in the bot." Owner chose **live setting only**: no code change; the deep hold floor is used and the target workflow is parked.
@@ -385,6 +512,46 @@ rule itself in `100e1ca`.
   as a reverse shadow until a prestige run is compared; `Decision.hand`;
   4b tap guards), phase 4c's suit actuation is off by default, section 10
   and the status table list PRs #3-#9. Docs only.
+
+### Exp floor limit: no "off" on star floors under the 3x Experience buff
+
+- Problem (live 2026-12-12 23:36-23:47, star floor 46): the 3x Experience buff picked the Exp Bomb, `EXP_MIN_FLOOR` (1000) blocked it, and since 0d58b78 the fallback asked the resource rule, which says "off" while parked on a star floor. Nothing fired for 11 min. The 23:43:26 bomb_chain "not in Fire All mode (icon 0.00)" failure fell inside that window.
+- Change: below `EXP_MIN_FLOOR` the buff leaves the choice alone (`floors.exp_floor_blocked`), and the fallback check ignores parking (`exp_floor_early_ok(None, ...)`), because on star floors the deep pick fires resource bombs. Saving and `resource_min` still apply.
+- Verified: `tests/test_arbiter_cutover.py` ExpMinFloorGuessTest (the parked buff case failed with "off" before the fix, passes after; the harness gained `star=`), plus test_veinmorph, test_arbiter, test_autoplay and test_workflow_engine OK.
+
+### Drone suits: star chasing uses Void + Elixir
+
+- Owner 2026-12-12 ~22:15: "Change the drone setup when star chasing. Replace starburst with elixir. Keep void." `drone_suits.PAIRS["veinmorph"]` (the Veinmorpher, the star-chasing bomb) is now Void + Elixir; Plenty stays Chain + Midas.
+- Verified: `tests/test_drone_suits.py` (20 OK). Live: the next pair check swaps Starburst for Elixir after the 75 s hold.
+
+### Exp floor limit: the resource fallback obeys saving and the charge threshold
+
+- Problem (CodeRabbit on PR #13, confirmed on saturn-autoplay): below `EXP_MIN_FLOOR`, `bomb_policy.exp_floor_block` fell back to the resource bomb whenever resource bombs were on, ignoring a target's saving and `resource_min`, so it could fire charges the resource rule would refuse.
+- Change: `floors.exp_floor_early_ok` (the resource rule `_resource_rest` says "early") feeds `early_ok`; otherwise the fallback is "off".
+- Verified: `tests/test_veinmorph.py` (ExpMinFloorTest, 66 OK). Live settings (EXP_MIN_FLOOR 1000, Jungle target off) rarely reach the saving case; not yet seen live.
+
+### Saved settings: one bad key drops only itself
+
+- Coordinator 2026-12-12 (found by the transmute-hold session): `config/user_overrides.load_user_settings` returned {} when `normalize_user_settings` raised on any one key, so the bot started silently on defaults (`config/settings.py` swallows errors around it). That happens after a rollback past a commit that added a key (e.g. floors.DEEP_RESOURCE_BOMBS, 5bd9c50) or with a value outside a tightened range.
+- Change: on a validation error the loader rebuilds the overrides one key at a time. Every key that validates next to the kept ones stays; the others go into `user_overrides.DROPPED` with the reason, a RuntimeWarning, and a `[STARTUP] WARNING: saved setting ... dropped` line in bot.log. An unreadable file still falls back to defaults. A later dashboard save writes only the kept keys.
+- Tests: test_config_safety SalvageTests (an unknown field, an out-of-range value and an unknown section are dropped, the rest kept; the live user_settings.json loads with nothing dropped).
+
+### Star follow: re-move when the read floor is not the parked star floor
+
+- Problem (2026-12-12 20:21, and likely 20:05): after a test session moved the miner to floor 2 and resumed, the star follower still counted itself parked on star floor 46. `manage_star_floor` returned "following star floors: on a star floor", and `_move_to_deepest_sign` returned "still the deepest star floor (46)". Both compared the deepest sign with the remembered `_parked_floor`, never with the floor read (panel: 2). The miner stayed on floor 2.
+- Change: `floors._off_park()` (the exact `detect_floor.known_floor()` differs from `_parked_floor`) now blocks both shortcuts, so the follower moves again. A guessed or unknown floor changes nothing.
+- Test: test_veinmorph OffParkTest.
+
+### Interim drone suit switching by the bomb in use (owner)
+
+- Owner 2026-12-12 ~20:05: "When we are using BoP we should be using chain bomb and midas. When veinmorph we switch to void and starburst." Coordinator: build it interim on saturn-autoplay, aligned with PR #9 (head 5144693, docs/DRONE_SUIT_PROTOCOL.md) so phase 4d can replace it.
+- Collection run 20:06-20:07 (owner: "Go ahead now"; taps only main menu, Drones, Fuel tab, Suits tab, close, each after a fresh frame). Suits grid: row 1 Bomb Bear, Chain, Midas, Frogger, Veinseeker; row 2 Starburst, Elixir, Void, Angler (locked), Prism (locked); row 3 Minotaur (locked). Equipped: Starburst (fuel 24:39) + Elixir (59:16). Void is owned. Fishing is unlocked (Obelisk 37).
+- Bug found: the first-row-only reader took the equipped row-2 tiles for Bomb Bear + Chain (it used the first bordered row as row 1). `equipped()` now reads the whole grid from the panel's top border (BGR 98,97,127 under a black band; rows 107 px apart, row 1 at +11). That also fixes the Grainbow Chain swap.
+- New: `read_grid` (equipped / padlock / "Capped!" per tile) and `grid_problem` (at most 2 equipped; slots full exactly when every owned unequipped tile shows Capped!). On a problem, no tap.
+- New: `manage_pair` (live setting `SUIT_SWITCH`, default off; on live). Plenty -> Chain + Midas, Veinmorpher -> Void + Starburst, others leave the suits alone without restarting the clock. A pair must hold 75 s. One slot at a time: free one, equip one, so never two empty slots. A failed equip puts the freed suit back once. Every attempt starts 120 s; from the 3rd failure in a row it doubles up to 30 min (notice). An unowned target is skipped with a notice. A pair in place is rechecked after 30 min. Skipped during a pause, with a forced (prestige) bomb, or in prestige runs. Called by the floor manager's exp_autofire step after the auto-fire check.
+- Owner same evening: "The bomb swap should queue the swap mechanism for now. In the later version this should be immediate flow." While a new pair holds, or waits out a retry, `drone_suits.queue_when_due` starts one timer that queues a floor_manager run (`workflows.queue_run`, normal priority, expires 120 s) for the moment the swap is due. Test: QueueTest. Live: first switch 20:14:22, chain+midas for plenty.
+- Note: the first swap unequips Elixir, which stops its random buffs.
+- Tests: test_drone_suits GridTest (real frames: suits_row2_starburst_elixir, suits_row2_midas_elixir_void_locked, old fixtures), PairTest (swap order, never two empty slots, put-back, back-off, unowned, blocked, off).
 
 ### DEEP_RESOURCE_BOMBS: Veinmorpher or Plenty only (owner: super stars and gold)
 
@@ -700,29 +867,6 @@ rule itself in `100e1ca`.
 - Tests: test_autoplay (auto without a short target -> None), test_veinmorph,
   test_drone_pause, test_targets, test_arbiter, test_econ, test_registry,
   test_settings_patch_api, test_buff_zone, test_challenges.
-
-### Phase 3b: the bomb table against the journal, three table bugs fixed
-
-- Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
-  journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
-  the table matches the actuated bomb on 954. Review in
-  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
-- Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
-  blocked (`_resource_eligible` applies the destruct-floor gate to the
-  "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
-  floor; the transmute hold was missing on a target-farm row.
-- `tools/strategy_replay.py` fills the pre-3a journal shape (preset bomb data,
-  the recorded Exp gate and climb floor, the live hold trace), skips the
-  forced hold-floor trial by its trace, sorts records by time, and groups
-  differences with the arbiter's answer.
-- One owner question open (contract-hold bomb choice); prestige, hunting,
-  non-empty park orders, the off row and guards 2/3/6 stay INCOMPLETE for lack
-  of data. The star buff / yielded-target rules (2d21469, 878cf90) are after
-  the journal; a row test pins the yielded-but-armed target.
-- Tests: test_policy_autofire 48, test_strategy_replay 14, test_policy_facts
-  21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
-  test_prestige_safety 21; full suite before the PR. No behaviour change: the
-  table still does not actuate.
 
 
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor

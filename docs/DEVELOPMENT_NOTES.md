@@ -75,6 +75,32 @@ bomb charges, rock respawn timing. Those were measured in game (below).
 
 Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 
+### How to click (settled 2026-12-12)
+
+- A press is a zero-distance swipe, `input swipe x y x y <ms>`, of at least
+  100 ms. The game ignores a plain `input tap`.
+- `core/tapper` enforces this for every tap and passive tap
+  (`MIN_EFFECTIVE_PRESS_MS`). A hold of none, 0 or under 100 ms sends 100 ms;
+  longer holds go out as given. Never call `input tap` directly.
+- Judge whether a bomb fired by the field (the set clears), not by the
+  charge count: charges recharge about 1 per second, and free bombs spend none.
+- Longer holds and drags (motionevent) are separate.
+
+### Core timings (2026-12-12)
+
+- **Base rates (owner):** auto-fire 1.25 s, manual mining 1.0 s; both scale
+  with game speed, which the game reported as 2.08x on 2026-12-12.
+- **Auto-fire period:** 0.582 s measured (sd 18 ms) = 1.25 s at about 2x speed
+  plus small buffs. The auto bomb lands on the timer-bar reset (±1 frame).
+- **Timer bar:** the fill is linear in time, t = 0.514 * fill + 0.019 s.
+- **Field refill:** 0.450 s after a clear (floor 2, Stone).
+- **Tap to landing:** 0.257 s median (n = 5, v3), counting the screenshot's
+  age. A press is the minimum effective press (see "How to click").
+- **Every-tick window:** a hand bomb landing 0-133 ms after the auto landing
+  hits the same set.
+- **Sources:** clips v1-v3 (triton `~/obelisk-video/2026-12-12/`), the
+  control run (saturn `~/scratch/th-trial/control/`), owner.
+
 ### Clicks against bombs (owner observation 2026-12-11)
 
 - Bombs and drones take about 1.25x as long as clicks (pickaxe taps / holds)
@@ -1033,6 +1059,16 @@ Pitfalls:
   have `retired=True`, so `/api/config/schema` hides them. The old keys stay
   in the file (phase 6 removes them); the bot no longer reads them except in
   the one-time migration.
+- The 2026-12-12 live base added `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR`,
+  `SUIT_SWITCH`, `DRONE_PAUSE_BELOW_FLOOR` and the suit pairs. In phase 2 only
+  the floor mode and the old strategy-owned keys move into the store: per the
+  plan's "Where new things go" `DEEP_RESOURCE_BOMBS` becomes `bombs.order` in
+  phase 3 and `SUIT_SWITCH` with the suit pairs a row in the suit table in
+  phase 4; the rest stay plain settings. Until then the migration keeps all of
+  them exactly as written
+  (`test_the_live_2026_12_12_settings_survive_the_migration`, fixture
+  `tests/data/strategy/live_2026-12-12.json`): do not retire them or add a
+  half-used store field for them before their phase.
 - Do not add a second writer of the store. The settings endpoints
   (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
   `strategy` section in the request and keep the stored one (review
@@ -1618,6 +1654,81 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `tests/test_policy_journal.py`, `tests/test_strategy_replay.py`. Phase 3b
   (coordinator) runs the replay on a copy of saturn's journal; the
   `--ready` coverage requirement still applies (never induce a prestige).
+  Base merge `d0c4e5c` (the phase 2 merge, 52 commits) brings the two new
+  live bombs settings, and the shadow mirrors both without actuating:
+  `DEEP_RESOURCE_BOMBS` -> `features.policy.facts.value_order` (-> new
+  `bomb_policy.deep_order`, the same rank live's `deep_value` builds from the
+  preset order; a prestige order passes through, owner decision b) and the
+  `EXP_MIN_FLOOR` block -> guard 7 in `features/policy/guards.py`
+  (Veinmorpher row, else `bp.resource_fallback` when live's
+  `floors.exp_floor_early_ok` would say `early` - gate it through
+  `bp.resource_rest(None, ...)`, not `resource_bombs` alone: a target saving
+  and `resource_min` must also turn it off; parking is deliberately not
+  passed) plus `facts._deep_exp` dropping the Exp entries from the deep order
+  below the limit. Facts carries `delve_live` for that `delve` argument.
+  `tests/test_policy_autofire.ExpFloorGuardTest` keeps a parity check against
+  live's `bp.exp_floor_block`, so a later change to either side fails the
+  test. Live's `floors.exp_floor_blocked()` gate belongs to the buff row too:
+  below the limit live skips the 3x buff entirely (`2026-12-12 23:36`, star
+  floor 46), so `autofire._buff_row` returns the earlier pick rather than
+  letting guard 7 substitute the buff's Exp. Replay after the merge still 954 of 955 on the 2026-12-12 journal
+  copy (`~/obelisk-journal/2026-12-12/`), same three groups.
+- Cutover step 2, auto-fire (branch `exp/arbiter-cutover`, 2026-12-05, not
+  deployed, setting off). The setting `ARBITER_AUTOFIRE` (`off` by default, or `on`;
+  registry section `arbiter`, dashboard card "Arbiter", restart to apply).
+  With `on`, `floors.manage_autofire` still reads the screen (floor panel,
+  bomb panel, slot, counts), computes legacy's `want` and does the taps.
+  Between the two it asks `floors._arbiter_want()`: a `beliefs.snapshot()`
+  with this check's own reads put in (the floor `detect_floor.known_floor()`
+  gave, else the `current_floor()` guess, never exact; the Exp count read
+  now; the `saving` legacy computed), then `arbiter.decide()`. Its
+  `autofire` is actuated; legacy's is kept in `last_trace["legacy_autofire"]`.
+  `shadow_check` then journals legacy against the actuated decision
+  (`"mode": "arbiter"`, same `differs` texts) and logs `[ARBITER] legacy
+  would differ (exp_autofire): ...` when the set changes. Chain, drone pause
+  mode and the floor stay legacy (their `differs` are still arbiter-shadow).
+  Guard rails: an exception in the arbiter, no Decision, `autofire` None
+  or a value the actuation cannot tap (`pulse`) -> legacy's `want` for
+  that check, `[ARBITER] auto-fire falls back to legacy` at most every
+  10 minutes (`ARBITER_FALLBACK_LOG_S`). The farm pulse (`BOMB_FARM_PULSE`)
+  returns before the decision and stays legacy. Rollback: setting `off` + restart.
+- Equivalence (`tests/test_arbiter_cutover.py`): the manage_autofire
+  scenarios of `test_autoplay.py`, `LegacyAgreementTest` and the plain
+  farming case tap the same with `off` and `on`. The two `test_autoplay`
+  tests as written do not pass with `on`, because they mock the
+  legacy wrappers (`wanted_bomb`, `pick_destruct`) the arbiter does not call;
+  the equivalence test gives the charge counts those mocks stood for.
+  `test_guessed_deep_floor_changes_nothing` as written also hides a real
+  difference: the slot shows Founders, memory says Exp, floor guessed:
+  legacy re-applies Exp from memory (taps the Exp slot), the arbiter keeps
+  Founders (owner rule). Confirmed as a legacy bug and fixed on
+  `fix/legacy-guess-slot` (2026-12-05): `manage_autofire` now reads the
+  slot before deciding, seeds `_applied` from it (also after a restart:
+  Mega shown is kept, no switch to Infinity) and, on a guessed floor, only
+  keeps what is applied or switches off (target farming excepted), the
+  arbiter's exit rule. Both cases agree now (`SlotFirstAgreementTest`,
+  `test_guessed_floor_keeps_the_slot_not_the_memory`). The remaining
+  divergence case is stale counts (panel closed, Exp count 15 min old:
+  legacy switches Plenty -> Exp, the arbiter keeps Plenty).
+- Phase 3c on the phase 2 base (merge of `arch/p3a-bomb-table-shadow` head
+  `4c9ee98`, 2026-12-13): the live chain moved twice after `5bd9c50`, and both
+  moves had to reach the reverse shadow as well as the table. Below
+  `EXP_MIN_FLOOR` live skips the 3x buff row (`floors.exp_floor_blocked`; the
+  2026-12-12 23:36 fix after the buff's blocked Exp fell back to "off" on star
+  floor 46), so `legacy_obs` sets `Obs.exp_buff` to "the row fires" and
+  `autofire._buff_row` returns the earlier pick; and the Exp floor block's
+  fallback is gated by `floors.exp_floor_early_ok` (not a saving target, not
+  below `resource_min`, `parked=None`), which the cutover branch deleted with
+  the live chain, so `legacy_autofire._exp_floor_early_ok` and
+  `guards._fallback_ok` both answer it with `bp.resource_rest(None, ...)`.
+  Consequence for tests: below the limit the buff can no longer be the way
+  into guard 7, so the `ExpFloorTest` fallback cases call
+  `guards.apply(f, "exp", ...)` directly, and a deep run never picks Exp
+  below the limit (the value order leaves it out) - only a prestige order
+  does, which is where the shadow's block fires. The `_Check` harness now
+  takes `star=` for the star-floor case, and `tests/test_arbiter_cutover.py`
+  keeps one copy of the ported live tests (the merge had duplicated them
+  around the module trailer).
 - Phase 3c cutover (branch `arch/p3c-bomb-cutover`, commits `46f93fe`,
   `1206980` and the reverse-shadow commit, PR #7, 2026-12-12): the bomb table
   actuates. `floors.manage_autofire` keeps its screen reads and its

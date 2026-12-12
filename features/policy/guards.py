@@ -25,11 +25,15 @@ the reason the journal records:
 7. Exp floor (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
    `EXP_MIN_FLOOR` (0 = no limit), after every row that can pick it (the 3x
    buff, the star and value rows). An Exp pick below the floor becomes the
-   Veinmorpher when its row qualifies, else the resource bomb ("early") when
-   resource bombs are on, else off. The prestige's forced bomb is exempt (row
-   1 is an input). It runs last and therefore wins over guard 1's
-   "guessed floor keeps applied": it only ever moves *away* from Exp, and the
-   owner's rule says a guessed floor uses the guess.
+   Veinmorpher when its row qualifies, else the resource bomb when the
+   resource rule itself would fire one (live `exp_floor_early_ok`,
+   `0d58b78` + `dbcab11`: not while a target saves, not below the charge
+   threshold; parking is no reason), else off. Under DEEP_RESOURCE_BOMBS
+   `plenty` the fallback is Plenty alone (live `bp.resource_fallback`).
+   The prestige's forced bomb is exempt (row 1 is an input). It runs last
+   and therefore wins over guard 1's "guessed floor keeps applied": it only
+   ever moves *away* from Exp, and the owner's rule says a guessed floor
+   uses the guess.
 
 The guard list does not change a bomb for a bomb's own reason; it only keeps
 or switches off, as the design says (guard 7 is the owner's exception: it
@@ -90,32 +94,57 @@ def _keep_or_off(f, bomb, reason):
 
 def _exp_floor(f, bomb, reason):
     """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
-    `EXP_MIN_FLOOR` (settings, 0 = no limit). The pick becomes the Veinmorpher
-    when its row qualifies, else the resource bomb when resource bombs are on
-    (the larger stock, or Plenty alone under DEEP_RESOURCE_BOMBS `plenty`: live
-    `5bd9c50`'s `bp.resource_fallback`), else off - the same shape as
-    `bomb_policy.exp_floor_block`.
-    The prestige's forced bomb is an input (row 1), so it is exempt. A guessed
-    floor uses the guess (the owner's rule), which is why this runs after
-    guard 1 and wins over its "kept as is"."""
+    `EXP_MIN_FLOOR` (0 = no limit). The pick becomes the Veinmorpher when its
+    row qualifies, else the resource bomb (`_exp_floor_pick`), else off - the
+    same shape as `bomb_policy.exp_floor_block`. The prestige's forced bomb is
+    an input, so it is exempt; a guessed floor uses the guess (the owner's
+    rule), which is why this runs after guard 1 and wins over its "kept
+    as is"."""
     limit = facts._int(f.cfg.get("exp_min_floor"), 0)
     if bomb != "exp" or not limit or f.forced or f.paused:
         return bomb, reason
     floor = f.floor          # the exact floor, else the guess (owner's rule)
     if floor is None or int(floor) >= limit:
         return bomb, reason
-    pick = "veinmorph" if _vein_row(f) else bp.resource_fallback(f.cfg.get("deep_resource_bombs")) \
-        if f.resource_bombs else "off"
+    pick = _exp_floor_pick(f)
     unread = _unread_stock(f, pick)
     if unread:
-        # Guard 3's rule for the substitute (review follow-up 3): never name a
-        # bomb whose stock was not read. The actuation would keep the slot, so
-        # the journal must say so too instead of naming the unread pick.
+        # Guard 3's rule for the substitute: never name a bomb whose stock was
+        # not read. The actuation would keep the slot, so the journal must say
+        # so too instead of naming the unread pick.
         keep = _keep(f)
         return keep, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
                       f"(floor {int(floor)}), {unread}, kept {keep or 'as is'}")
     return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
                   f"(floor {int(floor)}), {pick}")
+
+
+def _exp_floor_pick(f):
+    """Guard 7's substitute in live's order (`bomb_policy.exp_floor_block`):
+    the Veinmorpher when its row would fire, else the resource fallback when
+    the resource rule would fire one, else off. `bp.resource_fallback` names
+    the concrete "plenty" under DEEP_RESOURCE_BOMBS `plenty` (never the
+    Transmuter); otherwise the category "early" (the larger stock)."""
+    if _vein_row(f):
+        return "veinmorph"
+    if not _fallback_ok(f):
+        return "off"
+    return bp.resource_fallback(f.cfg.get("deep_resource_bombs"))
+
+
+def _fallback_ok(f):
+    """live `floors.exp_floor_early_ok(None, ...)` (`0d58b78` and `dbcab11`):
+    may the Exp floor block fall back to a resource bomb? Only where the
+    resource rule itself would fire one - not while a target saves, not below
+    the charge threshold (`resource_min`). Parking is no reason to stop: live
+    passes `parked=None`, because on a star floor the deep pick fires resource
+    bombs."""
+    if not f.resource_bombs:
+        return False
+    return bp.resource_rest(None, True, f.cfg.get("resource_min"), f.saving,
+                            lambda: f.delve_live,
+                            {name: f.count(name) for name in facts.EARLY},
+                            f.applied, f.stocks.excess, f.stocks.band) == "early"
 
 
 def _unread_stock(f, pick):

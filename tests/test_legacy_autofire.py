@@ -69,12 +69,19 @@ class ReverseShadowTest(unittest.TestCase):
     def test_the_exp_floor_blocks_exp_below_it_like_the_live_chain(self):
         """Owner 2026-12-12 (live `68ce27a`, fix `2988c5c`): the shadow carries
         the same `bp.exp_floor_block` call on `exact or guess` - the floor the
-        table's guard 7 uses too, so a guessed floor counts on both sides."""
+        table's guard 7 uses too, so a guessed floor counts on both sides. The
+        fallback needs live's `exp_floor_early_ok` go-ahead (`0d58b78`,
+        `dbcab11`): not a saving target, not below `resource_min`."""
         pick = dict(exp=1200, exp_mem=1200, applied="off", vein=0,
-                    early={"plenty": 0, "transmuter": 0},   # the value order takes Exp
+                    early={"plenty": 300, "transmuter": 0},
+                    resource_min=None,            # the resource rule has no threshold
                     destruct_floor=100, exp_min_floor=60)
         bomb, reasons = legacy.decide(obs(**pick, floor=45, exact=45))
-        self.assertEqual(bomb, "early")                    # blocked below the floor
+        self.assertEqual(bomb, "plenty")               # the deep order leaves Exp out below the floor
+        # a prestige run keeps Exp in its order, so the block itself fires there
+        bomb, reasons = legacy.decide(obs(**dict(pick, strategy=deep(rule="xp", exp_first=True)),
+                                        floor=45, exact=45))
+        self.assertEqual(bomb, "early")
         self.assertTrue(any("Exp Bomb held below floor 60" in r for r in reasons), reasons)
         self.assertEqual(legacy.decide(obs(**pick, floor=60, exact=60))[0], "exp")
         self.assertEqual(legacy.decide(obs(**dict(pick, exp_min_floor=0), floor=45, exact=45))[0], "exp")
@@ -84,8 +91,32 @@ class ReverseShadowTest(unittest.TestCase):
                                          exact=None, guess=30))[0], "early")
         self.assertEqual(legacy.decide(obs(**dict(pick, applied="exp"), floor=None,
                                          exact=None, guess=64))[0], "exp")
+        # live `exp_floor_early_ok`: the fallback only fires where the resource
+        # rule would - a saving target, a stock below `resource_min` or the
+        # resource bombs switched off turn the block off instead of naming a
+        # bomb the rule would not fire (a prestige run keeps Exp in its order,
+        # so the block itself answers here)
+        prestige = dict(pick, strategy=deep(rule="xp", exp_first=True))
+        self.assertEqual(legacy.decide(obs(**prestige, floor=45, exact=45))[0], "early")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, saving="target Stone"),
+                                         floor=45, exact=45))[0], "off")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_min=1050),
+                                         floor=45, exact=45))[0], "off")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_min=1050,
+                                                  early={"plenty": 1200, "transmuter": 0}),
+                                         floor=45, exact=45))[0], "early")
+        self.assertEqual(legacy.decide(obs(**dict(prestige, resource_bombs=False),
+                                         floor=45, exact=45))[0], "off")
         # the Veinmorpher when its row qualifies
         self.assertEqual(legacy.decide(obs(**dict(pick, vein=2000), floor=45, exact=45))[0], "veinmorph")
+        # the shadow's own early_ok answer is live's `exp_floor_early_ok`
+        self.assertTrue(legacy._exp_floor_early_ok(obs(**pick, floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, saving="target Stone"),
+                                                       floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, resource_min=1050),
+                                                       floor=45, exact=45)))
+        self.assertFalse(legacy._exp_floor_early_ok(obs(**dict(pick, resource_bombs=False),
+                                                       floor=45, exact=45)))
 
     def test_the_star_floor_exp_keeps_the_live_exp_min_floor_gate(self):
         """`floors.star_exp` (the live wrapper) returns False below

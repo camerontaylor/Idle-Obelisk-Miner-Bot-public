@@ -701,6 +701,27 @@ class ExpMinFloorTest(unittest.TestCase):
                 self.assertTrue(floors.star_exp(27, 5000))
 
 
+    def test_resource_fallback_obeys_saving_and_threshold(self):
+        """CodeRabbit PR #13: below EXP_MIN_FLOOR the fallback must not take a
+        resource bomb the resource rule would refuse. Phase 3c deleted the
+        live `floors.exp_floor_early_ok` with the live chain; the rule lives
+        in the reverse shadow and in the table's guard 7, both through
+        `bp.resource_rest(None, ...)` (parking is deliberately not passed)."""
+        from dataclasses import replace
+        from features.policy import legacy_autofire as legacy
+        obs = legacy.Obs(exp=0, applied=None, early={"plenty": 2500, "transmuter": 300},
+                         ex=2000, ex_range=100)
+        ok = legacy._exp_floor_early_ok
+        self.assertTrue(ok(replace(obs, resource_min=None, saving="")))              # no threshold
+        self.assertTrue(ok(replace(obs, resource_min=floors.EXCESS, saving="")))     # 2500 >= 2000
+        self.assertFalse(ok(replace(obs, resource_min=3000, saving="")))             # below resource_min
+        self.assertFalse(ok(replace(obs, resource_min=None, saving="target Jungle")))  # armed target saves
+        self.assertFalse(ok(replace(obs, resource_min=1700, saving="target Jungle")))
+        self.assertFalse(ok(replace(obs, resource_bombs=False, resource_min=None)))  # resource bombs off
+        self.assertEqual(bp.exp_floor_block("exp", 2, 60, vein=False,
+                                            early_ok=ok(replace(obs, resource_min=3000, saving="")))[0],
+                         "off")
+
 class ExpBuffTest(unittest.TestCase):
     """Owner 2026-12-11: the 3x Experience buff puts the Exp Bomb on auto-fire
     over every other choice (bomb_policy.exp_buff_fire), with three exceptions."""
@@ -785,3 +806,19 @@ class ExpBuffTest(unittest.TestCase):
                  cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
         self.assertNotEqual(run(b).bomb, "exp")                      # Grainbow hunting (floor <= 30)
+
+class OffParkTest(unittest.TestCase):
+    """2026-12-12 20:21: parked on 46 in memory, the floor reads 2 -> not parked."""
+
+    def test_off_park(self):
+        kept = floors._parked_floor
+        try:
+            floors._parked_floor = 46
+            with mock.patch("features.detect_floor.known_floor", return_value=2):
+                self.assertTrue(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=46):
+                self.assertFalse(floors._off_park())
+            with mock.patch("features.detect_floor.known_floor", return_value=None):
+                self.assertFalse(floors._off_park())
+        finally:
+            floors._parked_floor = kept

@@ -9,9 +9,14 @@ Why `input swipe x y x y <ms>` instead of `input tap`:
     that `input tap` emits. A zero-distance swipe with a real duration
     produces a proper press-and-release the game registers.
 
+    Every press is such a swipe of at least MIN_EFFECTIVE_PRESS_MS (100 ms,
+    the known effective press): hold_ms None, 0 or anything shorter sends
+    the minimum; longer holds go out as given. Never a plain `input tap`.
+    See docs/DEVELOPMENT_NOTES.md "How to click".
+
     Default holds use bounded triangular variation when TAP_HUMANIZE_ENABLED
-    is enabled. Explicit hold_ms values are never varied. Set TAP_HOLD_MS = 0
-    to fall back to plain `input tap`.
+    is enabled (never below the minimum). Explicit hold_ms values are never
+    varied.
 
 Input gate:
     Every `adb shell input` command goes through `send_input`, which holds a
@@ -97,6 +102,9 @@ def send_input(*args) -> None:
             flight_recorder.note_input("input", args, result)
 
 
+MIN_EFFECTIVE_PRESS_MS = 100   # a zero-distance swipe this long fires; `input tap` does not
+
+
 def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
     j = int(jitter) if jitter is not None else int(getattr(s, "TAP_JITTER_PX", 4))
     hold = int(hold_ms) if hold_ms is not None else int(getattr(s, "TAP_HOLD_MS", 100))
@@ -107,12 +115,12 @@ def _tap_args(x: int, y: int, jitter: int = None, hold_ms: int = None) -> tuple:
             hold = max(1, round(random.triangular(
                 hold * (1.0 - variance), hold * (1.0 + variance), hold)))
 
+    hold = max(MIN_EFFECTIVE_PRESS_MS, hold)   # None / 0 / short -> the minimum effective press
+
     tx = int(x) + random.randint(-j, j)
     ty = int(y) + random.randint(-j, j)
-    if hold > 0:
-        # Zero-distance swipe = press-and-release with duration.
-        return ("swipe", tx, ty, tx, ty, hold)
-    return ("tap", tx, ty)
+    # Zero-distance swipe = press-and-release with duration (never `input tap`).
+    return ("swipe", tx, ty, tx, ty, hold)
 
 
 # Owner 2026-12-12 ("We must turn on drones when any workflow needs to move

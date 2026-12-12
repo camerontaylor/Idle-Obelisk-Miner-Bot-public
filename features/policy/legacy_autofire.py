@@ -102,6 +102,20 @@ def actuated(obs, bomb):
     return _larger_early(obs) or obs.applied
 
 
+def _exp_floor_early_ok(obs):
+    """live `floors.exp_floor_early_ok(None, ...)` (`0d58b78`, live `dbcab11`):
+    the Exp floor block only falls back to a resource bomb where the resource
+    rule itself would fire one - not while a target saves, not below the
+    charge threshold (`resource_min`). Parking is deliberately not passed:
+    live passes `parked=None`, because on a star floor the deep pick fires
+    resource bombs."""
+    if not obs.resource_bombs:
+        return False
+    return bp.resource_rest(None, True, obs.resource_min, obs.saving,
+                            lambda: obs.delve, obs.early, obs.applied,
+                            obs.ex, obs.ex_range) == "early"
+
+
 def _larger_early(obs):
     known = {name: count for name, count in (obs.early or {}).items() if count is not None}
     if not known:
@@ -321,7 +335,7 @@ def decide(obs):
     # the substitute is Plenty alone under DEEP_RESOURCE_BOMBS `plenty`
     # (live `5bd9c50`).
     want, why = bp.exp_floor_block(want, obs.exact or obs.guess, obs.exp_min_floor,
-                                   vein=bool(vein), early_ok=obs.resource_bombs,
+                                   vein=bool(vein), early_ok=_exp_floor_early_ok(obs),
                                    resource=bp.resource_fallback(obs.deep_choice))
     if why:
         reasons.append(why)

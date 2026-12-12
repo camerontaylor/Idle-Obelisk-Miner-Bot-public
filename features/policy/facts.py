@@ -158,6 +158,7 @@ class Facts:
     paused: bool = False
     saving: str = ""
     parked: bool = False
+    delve_live: bool = False
     target_floor: object = None
     target_veins: bool = False
     target_ore: bool = False
@@ -352,6 +353,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         paused=bool(_v(beliefs, "automation_paused", False)),
         saving=str(_v(beliefs, "saving", "") or ""),
         parked=bool(_v(beliefs, "star_floor_active", False)),
+        delve_live=bool(_v(beliefs, "delve_live", False)),
         target_floor=_v(beliefs, "target_floor"),
         target_veins=bool(_v(beliefs, "target_veins", "")),
         target_ore=bool(_v(beliefs, "target_ore", False)))

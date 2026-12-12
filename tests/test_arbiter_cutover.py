@@ -42,7 +42,8 @@ class _Check:
 
     def check(self, img, *, exact=None, guess=None, applied=None, counts=None, last_exp=None,
               last_early=None, last_destruct=None, panel_age=0.0, target_floor=None, wf=None,
-              resource_min=None, logs=None, held=False, delve=False, then=None, reset=True):
+              resource_min=None, star=False, logs=None, held=False, delve=False, then=None,
+              reset=True):
         """(taps, result, logs, journal record or None) for one check.
         `then`: the frame every capture after the first one returns, so a
         switch can be confirmed (the default repeats `img`: never confirmed).
@@ -77,7 +78,7 @@ class _Check:
             p(mock.patch("features.metrics.record"))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
-                                ("star_floor_active", False), ("target_floor", target_floor),
+                                ("star_floor_active", star), ("target_floor", target_floor),
                                 ("target_hold", ""),
                                 ("floor_hold_until", time.time() + 120 if held else 0.0),
                                 ("grainbow_release_until", 0.0),
@@ -439,8 +440,7 @@ class ReadyTest(unittest.TestCase):
         self.assertIsNone(aj.explain(rec, rec["differs"][0]))
 
 
-if __name__ == "__main__":
-    unittest.main()
+
 
 
 class ExpMinFloorGuessTest(_Check, unittest.TestCase):
@@ -466,3 +466,32 @@ class ExpMinFloorGuessTest(_Check, unittest.TestCase):
         taps, result, _logs, _rec = self.check_guess(64)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual((taps, result), ([], "unchanged"))
+
+    def test_exp_buff_below_the_floor_leaves_the_choice(self):
+        """2026-12-12 23:36 live: the 3x Experience buff's Exp, blocked below
+        EXP_MIN_FLOOR, fell back to "off" on star floor 46 for 11 min, so live
+        skips the buff row there. The table and the reverse shadow do too."""
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 1000, create=True), \
+                mock.patch.object(floors, "_parked_floor", 46), \
+                mock.patch.object(floors, "exp_buff_autofire", return_value=True), \
+                mock.patch.object(floors, "exp_buff_active", return_value=True):
+            self.check(frame("autofire_on_exp_spark"), exact=46, applied="plenty", star=True,
+                       last_exp=3200, last_early={"plenty": 3200, "transmuter": 3200},
+                       counts={"exp": 3200, "plenty": 3200, "transmuter": 3200})
+        # live's `last_trace["autofire"]` is the open slot in 3c, so the check
+        # reads the decision: the table kept the value row (not Exp, not off)
+        # and the reverse shadow agrees with it
+        self.assertNotIn(floors.last_decision[0].bomb, ("exp", "off"))
+        self.assertEqual(floors.last_trace["legacy_bomb"], floors.last_decision[0].bomb)
+
+    def test_blocked_helper(self):
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 60, create=True):
+            self.assertTrue(floors.exp_floor_blocked(46))
+            self.assertFalse(floors.exp_floor_blocked(60))
+            self.assertFalse(floors.exp_floor_blocked(None))
+        with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
+            self.assertFalse(floors.exp_floor_blocked(2))
+
+
+if __name__ == "__main__":
+    unittest.main()
