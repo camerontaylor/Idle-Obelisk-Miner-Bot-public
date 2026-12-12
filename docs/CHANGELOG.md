@@ -54,6 +54,8 @@ Local, unversioned changes (`config/user_workflows.json`,
 - The whole-grid reader and live's `_fresh_grid(screen, sleep)` arrived with the interim: a frame right after a tap can read as "Suits grid not read" or "slots full but not capped", so the read is retried every 0.3 s for up to 1.5 s and a frame that stays inconsistent is saved under `temp/suits_fail/` (live 2026-12-13 00:38).
 - `features/workflows._step_exp_autofire` now has live's interim call (`manage_pair`, `queue_when_due`) beside this branch's floor-check `ensure`.
 - Docs: the CHANGELOG, DEVELOPMENT_NOTES and implementation-plan conflicts resolved by keeping both sides (this branch's 4c notes, live's 2026-12-12 sessions, the phase-2 note on the live settings and live's 4d/platinize/inverted-hold status rows).
+- `tests/test_strategy_store.py`: live's `test_the_live_2026_12_12_settings_survive_the_migration` came in expecting the phase 2 store and failed here, because the 4c migration claims `chain.default`, `chain.run_floor`, `drones.pause_below_floor` and `drones.suit`. It now keeps its intent (every setting 4c does not own stays as written) and pins those four as overrides, with `DEEP_RESOURCE_BOMBS`, `SUIT_SWITCH` and `EXP_MIN_FLOOR` still plain settings.
+- Verified after the merge: full Python suite 1600 tests OK (1 skipped), node 74/74, `OBELISK_NO_DEVICE=1`, 3 GB cap; no game action.
 
 ### Drone suits: actuation off by default (SUIT_ACTUATE, commit `7f36a90`)
 
