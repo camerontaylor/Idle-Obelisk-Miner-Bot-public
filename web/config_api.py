@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Blueprint, request, jsonify
 from config import registry
 from config.user_overrides import dropped_settings, normalize_user_settings, salvage_user_settings
+from config.settings_migration import MOVED
 from config.validation import validate_workflows
 from config.json_store import atomic_write_json, document_lock, read_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
@@ -411,24 +412,33 @@ def patch_settings(patch):
         merged = normalize_user_settings(merged)
         live, restart = [], []
         changes = []        # (key, old, new) in bot.log, phase 0 (inv. 5.16)
+        seen = set()
         for section, vals in patch.items():
             for key in vals:
-                if key not in merged.get(section, {}):
+                # A stale tab or script may still post a pre-phase-6 key. Apply
+                # it under the name the migration saved it as, so a live key
+                # applies live (and the response names it) exactly as the new
+                # name would; normalize_user_settings already moved the value.
+                new_section, new_key = MOVED.get((section, key), (section, key))
+                if (new_section, new_key) in seen:
+                    continue
+                seen.add((new_section, new_key))
+                if new_key not in merged.get(new_section, {}):
                     continue            # dropped or moved by a migration in normalize_user_settings
-                setting = registry.by_key(key)
-                if setting is not None and setting.section != section:
+                setting = registry.by_key(new_key)
+                if setting is not None and setting.section != new_section:
                     setting = None
                 if setting is not None and setting.kind == "int":
-                    merged[section][key] = int(merged[section][key])
-                new = merged[section][key]
+                    merged[new_section][new_key] = int(merged[new_section][new_key])
+                new = merged[new_section][new_key]
                 if setting is not None and not setting.restart_required:
                     old = getattr(s, setting.name, None)
                     if not _same(old, new):
-                        live.append({"key": key, "old": old, "new": new, "name": setting.name})
-                        changes.append((key, old, new))
-                elif not _same(before.get(section, {}).get(key), new):
-                    restart.append(key)
-                    changes.append((key, before.get(section, {}).get(key), new))
+                        live.append({"key": new_key, "old": old, "new": new, "name": setting.name})
+                        changes.append((new_key, old, new))
+                elif not _same(before.get(new_section, {}).get(new_key), new):
+                    restart.append(new_key)
+                    changes.append((new_key, before.get(new_section, {}).get(new_key), new))
         atomic_write_json(_settings_path(), merged)
         for change in live:
             setattr(s, change.pop("name"), change["new"])

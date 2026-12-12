@@ -848,8 +848,9 @@ git merge --ff-only fork/saturn-autoplay
 obelisk-bot restart
 ```
 
-The first start writes `config/user_settings.json.phase6-<stamp>.bak`; a
-second restart must not add another. Check the restart log for
+After the first restart, confirm exactly one
+`config/user_settings.json.phase6-<stamp>.bak` exists. Restart a second time
+and confirm no additional backup appears. Check the restart log for
 `[STRATEGY] settings migration: moved and retired keys rewritten (backup: ...)`
 and the usual `[STRATEGY] deep: ...` line, and confirm the dashboard Settings
 page still shows the same values (the migration is value-preserving). The dry
@@ -859,9 +860,8 @@ and key names, no values.
 Rollback: stop the bot, restore the timestamped backup over
 `config/user_settings.json`, check out the previous release and start. Starting
 the previous commit directly on the migrated file was verified (67 of 67
-registered values and the strategy equal); restoring the backup is still the
-rule after any settings save from the new WebUI, because a save writes only
-the new names.
+registered values and the strategy equal); restore the timestamped backup after
+any settings save from the new WebUI, because a save writes only the new names.
 
 ---
 

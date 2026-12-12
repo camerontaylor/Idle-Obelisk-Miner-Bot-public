@@ -303,9 +303,9 @@ class _FloorsEnv:
     def __enter__(self):
         from features import floors
         o = self.over
-        record = mock.Mock(activities=frozenset(), chain=mock.Mock(always_running=o["always"]))
+        record = mock.Mock(activities=frozenset(),
+                           chain=mock.Mock(always_running=o["always"], run_floor=55))
         self.patches = [mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True),
-                        mock.patch.object(floors.s, "CHAIN_RUN_FLOOR", 55, create=True),
                         mock.patch.object(floors.s, "TRANSMUTE_HOLD", o["hold"], create=True),
                         mock.patch.object(floors.s, "TRANSMUTE_HOLD_BANDS", o["bands"], create=True),
                         mock.patch.object(floors.s, "TRANSMUTE_HOLD_HAND_BOMB", o["hand_bomb"], create=True),

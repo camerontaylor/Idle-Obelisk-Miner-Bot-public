@@ -15,6 +15,68 @@ from config import registry, settings_migration
 from config.settings_migration import MOVED, RETIRED, migrate_sections
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
 
+# The literal contract. A loop over MOVED itself would keep passing if an entry
+# were deleted; these lists make a deletion or rename fail here.
+EXPECTED_MOVED = {
+    ('bombs', 'BOMB_EXCESS'): ('stocks', 'stocks.excess'),
+    ('bombs', 'BOMB_EXCESS_RANGE'): ('stocks', 'stocks.band'),
+    ('floors', 'AUTO_RESUME_PAUSE_MIN'): ('operation', 'AUTO_RESUME_PAUSE_MIN'),
+    ('floors', 'CONTRACT_FLOOR_FOLLOW'): ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
+    ('floors', 'DEEP_HOLD_FLOOR'): ('mine_holds', 'DEEP_HOLD_FLOOR'),
+    ('floors', 'DEEP_RESOURCE_BOMBS'): ('bombs', 'DEEP_RESOURCE_BOMBS'),
+    ('floors', 'EXP_BUFF_AUTOFIRE'): ('prestige', 'EXP_BUFF_AUTOFIRE'),
+    ('floors', 'EXP_GAIN_TARGET'): ('prestige', 'EXP_GAIN_TARGET'),
+    ('floors', 'EXP_MIN_FLOOR'): ('bombs', 'EXP_MIN_FLOOR'),
+    ('floors', 'FLOOR_PANEL_READ'): ('operation', 'FLOOR_PANEL_READ'),
+    ('floors', 'HAPPYBOT_EXP_EXCESS_FLOOR'): ('prestige', 'HAPPYBOT_EXP_EXCESS_FLOOR'),
+    ('floors', 'HAPPYBOT_EXP_FLOOR'): ('prestige', 'HAPPYBOT_EXP_FLOOR'),
+    ('floors', 'MINE_HOLDS'): ('mine_holds', 'MINE_HOLDS'),
+    ('floors', 'MINE_HOLDS_BOMB_MIN'): ('mine_holds', 'MINE_HOLDS_BOMB_MIN'),
+    ('floors', 'MINE_HOLDS_MIN_FLOOR'): ('mine_holds', 'MINE_HOLDS_MIN_FLOOR'),
+    ('floors', 'MINE_HOLDS_MS'): ('mine_holds', 'MINE_HOLDS_MS'),
+    ('floors', 'OVERLAY_GUARD'): ('tuning', 'OVERLAY_GUARD'),
+    ('floors', 'PRESTIGE_HOLD_MAX_MIN'): ('prestige', 'PRESTIGE_HOLD_MAX_MIN'),
+    ('floors', 'PRESTIGE_HOLD_XP_FRACTION'): ('prestige', 'PRESTIGE_HOLD_XP_FRACTION'),
+    ('floors', 'STAR_CHASE_FROM_FLOOR'): ('stars', 'STAR_CHASE_FROM_FLOOR'),
+    ('floors', 'STAR_EXP_MIN_FLOOR'): ('stars', 'STAR_EXP_MIN_FLOOR'),
+    ('floors', 'STAR_MAX_FLOOR'): ('account', 'veins_unlocked_to'),
+    ('floors', 'STAR_PREFER_ZONE'): ('stars', 'STAR_PREFER_ZONE'),
+    ('floors', 'STAR_SIGN'): ('stars', 'STAR_SIGN'),
+    ('floors', 'SUIT_SWITCH'): ('tuning', 'SUIT_SWITCH'),
+    ('floors', 'TRANSMUTE_HOLD'): ('transmute_hold', 'TRANSMUTE_HOLD'),
+    ('floors', 'TRANSMUTE_HOLD_BANDS'): ('transmute_hold', 'TRANSMUTE_HOLD_BANDS'),
+    ('floors', 'TRANSMUTE_HOLD_CYCLE_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_CYCLE_MS'),
+    ('floors', 'TRANSMUTE_HOLD_FORCE'): ('transmute_hold', 'TRANSMUTE_HOLD_FORCE'),
+    ('floors', 'TRANSMUTE_HOLD_HAND_BOMB'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_BOMB'),
+    ('floors', 'TRANSMUTE_HOLD_HAND_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_EVERY_MS'),
+    ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
+    ('floors', 'TRANSMUTE_HOLD_HAND_TIMING'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_TIMING'),
+    ('floors', 'TRANSMUTE_HOLD_MAX_S'): ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
+    ('floors', 'TRANSMUTE_HOLD_MINE_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_MINE_MS'),
+    ('floors', 'TRANSMUTE_HOLD_MIN_FLOOR'): ('transmute_hold', 'TRANSMUTE_HOLD_MIN_FLOOR'),
+    ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
+    ('floors', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'),
+    ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
+    ('floors', 'VEINMORPH_MIN_FLOOR'): ('stars', 'VEINMORPH_MIN_FLOOR'),
+}
+EXPECTED_RETIRED = {
+    ('floors', 'BUY_ALL_PASSES'),
+    ('floors', 'CHAIN_RUN_FLOOR'),
+    ('floors', 'CONTRACT_PLAN'),
+    ('floors', 'CRAFT_BUY_UPGRADES'),
+    ('floors', 'DRONE_PAUSE_BELOW_FLOOR'),
+    ('floors', 'FLOOR_PRIORITY'),
+    ('floors', 'GRAINBOW_CHAIN_SUIT'),
+    ('floors', 'GRAINBOW_CHAIN_SUIT_RESTORE'),
+    ('floors', 'HAPPYBOT_PRESTIGE_LEVEL'),
+    ('floors', 'PETS_PRESTIGE_LEVEL'),
+    ('floors', 'PRESTIGE_MAX_LEVEL'),
+    ('floors', 'PRESTIGE_TARGET_LEVEL'),
+    ('floors', 'PRESTIGE_TRANSMUTER'),
+    ('floors', 'SELL_SURPLUS'),
+    ('tuning', 'SUIT_SWAP_MIN_INTERVAL_S'),
+}
+
 
 def _changed_value(setting):
     """A valid value that differs from the registered default."""
@@ -48,6 +110,14 @@ def _legacy_document():
     document["bombs"]["BOMB_DESTRUCT_FLOOR"] = 55       # stays in bombs
     document["buff_zone"] = {"BUFF_ZONE_MODE": "observe"}   # untouched section
     return document
+
+
+class PinnedMigrationListsTest(unittest.TestCase):
+    def test_the_moved_and_retired_contract_is_literal(self):
+        self.assertEqual(len(EXPECTED_MOVED), 40)
+        self.assertEqual(len(EXPECTED_RETIRED), 15)
+        self.assertEqual(MOVED, EXPECTED_MOVED)
+        self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
 
 class MigrateSectionsTest(unittest.TestCase):

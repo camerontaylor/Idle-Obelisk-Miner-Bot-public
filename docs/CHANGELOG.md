@@ -12,6 +12,27 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase 6 review: three P3 fixes
+
+- Problem: (1) `floors.chain_floor()` read the retired `CHAIN_RUN_FLOOR`, so the
+  reverse shadow and the table-error fallback answered the destruct floor
+  instead of the strategy's `chain.run_floor`; (2) a stale tab or script
+  posting an old settings key was saved under the new name but reported
+  `apply: none` and did not change the live attribute; (3) the migration tests
+  iterated `MOVED` itself, so deleting an entry kept them passing.
+- Change: `chain_floor()` reads `policy.current().chain.run_floor` (the same
+  row as `features/beliefs.py`) and keeps the destruct-floor default for 0;
+  `patch_settings` maps every posted old key through `settings_migration.MOVED`
+  before the `LIVE_KEYS` decision, so the new name applies live and is named in
+  the response; `tests/test_settings_migration.py` pins literal 40-entry and
+  15-entry lists and asserts they equal `MOVED` / `RETIRED`. The deploy note
+  now asks for exactly one backup after the first restart, none after a second,
+  and the backup restored after any WebUI save on rollback.
+- Checks: `test_arbiter_cutover` (the strategy row and the table-error fallback),
+  `test_settings_patch_api` (old `floors.MINE_HOLDS_BOMB_MIN` applies live),
+  `test_settings_migration` (17 tests including the pinned lists); targeted
+  1,288 Python tests OK (1 skipped); CI is the authority.
+
 ### Phase 5 (5a): prestige table in shadow, buying table live
 
 - Problem: the prestige check and the five `craft_and_buy` buy conditions were

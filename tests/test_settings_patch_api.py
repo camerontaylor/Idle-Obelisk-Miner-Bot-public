@@ -81,6 +81,22 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(sorted(pending), ["LOOTBUG_CHECK_INTERVAL_S", "STAR_STREAM_MODE"])
         self.assertIn("restart the bot to apply", self.logs[-1])
 
+    def test_an_old_key_name_applies_live_as_its_new_name(self):
+        """A stale tab or script still posting `floors.MINE_HOLDS_BOMB_MIN`
+        must apply the live setting and be reported under the new name, not
+        silently save it with apply: none."""
+        with patch.object(s, "MINE_HOLDS_BOMB_MIN", 300, create=True):
+            body = self.post({"floors": {"MINE_HOLDS_BOMB_MIN": 4321}}).get_json()
+            self.assertEqual(body["apply"], "live")
+            self.assertEqual(body["live"],
+                             [{"key": "MINE_HOLDS_BOMB_MIN", "old": 300, "new": 4321}])
+            self.assertEqual(body["restart"], [])
+            self.assertEqual(s.MINE_HOLDS_BOMB_MIN, 4321)
+        saved = self.saved()
+        self.assertNotIn("floors", saved)
+        self.assertEqual(saved["mine_holds"]["MINE_HOLDS_BOMB_MIN"], 4321)
+        self.assertIn("[CONFIG] MINE_HOLDS_BOMB_MIN 300 -> 4321 (live, saved)", self.logs)
+
     def test_unchanged_values_report_nothing(self):
         body = self.post({"stars": {"STAR_PREFER_ZONE": "auto"},
                           "stocks": {"stocks.excess": 1050}}).get_json()

@@ -1363,17 +1363,22 @@ def deep_hold_floor():
 
 
 def chain_floor():
-    """The reverse shadow's Chain floor: the old `CHAIN_RUN_FLOOR` (0 = the
-    destruct floor), as before phase 6. A missing value reads as its old
-    default 0 on purpose; this function exists only to journal what the
-    legacy path would have answered next to the table's answer. The live row
-    is `policy.current().chain.run_floor`."""
-    return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
+    """The Chain floor: the strategy's `chain.run_floor` (0 = the destruct
+    floor), the same row the table reads through `features/beliefs.py`.
+    Phase 6 retired the old `CHAIN_RUN_FLOOR` attribute; reading it here made
+    the reverse shadow answer the destruct floor after every migration."""
+    try:
+        run_floor = int(policy.current().chain.run_floor or 0)
+    except (AttributeError, TypeError, ValueError):
+        # A legacy adapter or a partially built test record may not carry the
+        # row; the old default is 0 (the destruct floor), as before phase 6.
+        run_floor = 0
+    return run_floor or destruct_floor()
 
 
 def chain_wanted(floor, exact, hunting, forced=None):
     """The Chain bomb toggle's wanted state: "running" | "paused" | None
-    (leave it). Running deep (from CHAIN_RUN_FLOOR) or while Grainbow hunts
+    (leave it). Running deep (from `chain.run_floor`) or while Grainbow hunts
     (owner: the pause stops it too), paused otherwise on a read floor; the
     no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
     On an inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
@@ -1893,7 +1898,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
         deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Reverse shadow: the legacy Chain answer (CHAIN_RUN_FLOOR, the
+        # Reverse shadow: the legacy Chain answer (`chain.run_floor`, the
         # buying coupling) next to the table's (owner decision f).
         legacy_chain = "running" if deep or hunting else (
             "paused" if hunting is False and deep is False else None)
