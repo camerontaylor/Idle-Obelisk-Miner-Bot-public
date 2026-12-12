@@ -236,12 +236,30 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   passed every frame gate, or a press, within max(2 x `HAND_EVERY_MS`, 5 s)).
   A blocked worker (owner pause, rainbow, stale decision, no charges, no
   hand) stops refreshing it, and the next auto-fire check returns to the
-  normal rules (drones on under the no-damage Transmuter). That check comes
-  at once: on the edge from the pressing phase to a blocked step the worker
-  queues one urgent `floor_manager` run through `workflows.queue_run`, the
-  path the buff watchers use (`star_buff_start`), once per edge and at most
-  every 30 s (`WAKE_COOLDOWN_S`), so a flapping block cannot flood the
-  queue (coordinator 2026-12-12). Start-up: the
+  normal rules (drones on under the no-damage Transmuter). **Restore on
+  stop** (coordinator 2026-12-12): on the edge from pressing to stopped the
+  worker clears its readiness at once and puts back what the hold paused,
+  each verified on a fresh frame: drones running, and a Chain it paused
+  itself (`floors._chain_held`, set only when its setup tapped a running
+  Chain to paused) running again: select the Chain (232,1231), read its
+  toggle, resume it, verify, then select back the auto-fire slot's bomb. It
+  uses the leave-the-mine routine (`floors.resume_drones_for_leaving`),
+  under the action lock taken without waiting. Seams: (1) a workflow that
+  leaves the mine is covered race-free by the leave-the-mine hook
+  (`core.tapper`, 1a492fc), which runs in that workflow's own tap before it
+  leaves and now also resumes a held Chain; a workflow that already holds
+  the lock when the hold stops (it stays on the mine) cannot be preceded,
+  so its flags go to the next auto-fire check; (2) the owner's "Pause after
+  current": the restore is the worker finishing its current action, so it
+  runs then (`owner_pause_ok`) and nothing after it; the leave hook still
+  never taps under the owner pause; (3) a rainbow: no restore while one
+  shows (the catcher's floor). Whatever is not put back (lock busy,
+  rainbow, toggle not verified) stays flagged: the next auto-fire check
+  resumes a held Chain (`manage_autofire` -> `restore_held_chain`) and the
+  drones follow the normal rules; the worker queues that check at once (one
+  urgent `floor_manager` run through `workflows.queue_run`, the buff
+  watchers' path, once per edge, at most every 30 s), and only when it
+  could not restore itself. Start-up: the
   worker marks itself ready before its drone gate, the auto-fire check then
   pauses the drones and the next step presses (no deadlock). No press until
   the Chain is confirmed paused: its toggle shows only with the Chain bomb

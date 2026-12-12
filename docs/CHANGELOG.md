@@ -67,6 +67,13 @@ section 11.
   `floor_manager` run (the buff watchers' `workflows.queue_run` path), once
   per edge with a 30 s cooldown, so drones and Chain return to the normal
   rules at once.
+- Restore on stop: when the hold stops, the worker itself puts drones and a
+  Chain it paused back to running (verified; the Chain is selected, resumed,
+  and the slot's bomb selected back), under the action lock without waiting;
+  also on the owner's "Pause after current" edge (finishing its action), not
+  during a rainbow. The leave-the-mine hook resumes a held Chain too; what
+  is not put back stays flagged for the next auto-fire check, which the
+  worker then wakes (the wake now runs only in that case).
 
 Verified: named Python test files only (see the PR hand-back), including the
 new `tests/test_inverted_hold.py` and the inverted cases in

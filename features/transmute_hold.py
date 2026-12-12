@@ -133,6 +133,7 @@ class _Host:
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
         self.wakes = 0
+        self.restores = 0         # restore attempts when the hold stopped
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
         self.skipped = 0
@@ -438,6 +439,7 @@ def _pause_chain(screen, tap, sleep, log, floor):
         if floors.chain_wanted(floor, floor, False) != "paused":
             return "Chain wanted running here"
         tap(*drone_pause.TOGGLES["chain"]["button"], "chain toggle")
+        floors.note_chain_held(True)           # ours to put back when the hold stops
         sleep(0.8)
         look = drone_pause.toggle_state("chain", screen())
         floors.note_chain_look(look)
@@ -558,13 +560,57 @@ def step(host, io=None, log=None, now=None):
     wait = _step(host, io, log, now)
     ready = _ready_seq != before
     if host.in_pressing and not ready:
+        _clear_ready()                     # the floor rules are the normal ones from now
+        done = _restore(host, io or _default_io(), log)
         at = time.time() if now is None else now
-        if at - host.wake_ts >= WAKE_COOLDOWN_S:
+        if not done and at - host.wake_ts >= WAKE_COOLDOWN_S:
+            # not put back now: the auto-fire check puts drones (normal rules)
+            # and a held Chain (its flag) back; queue it at once
             host.wake_ts = at
             host.wakes += 1
             _wake_floor_manager(log)
     host.in_pressing = ready
     return wait
+
+
+def _clear_ready():
+    global _ready_ts
+    _ready_ts = 0.0
+
+
+def _restore(host, io, log):
+    """Coordinator 2026-12-12 (PR #11): the hold stopped on the mine (a
+    workflow wants the lock, the owner's pause, a rainbow, no hand, ...), so
+    put back what it paused: drones running and a Chain it paused running,
+    each verified on a fresh frame (floors.resume_drones_for_leaving, the
+    leave-the-mine hook's own routine, which also selects back the slot's
+    bomb). Under the action lock taken without waiting; never while a
+    rainbow shows (the catcher's floor). On the owner's "Pause after current"
+    edge this is the worker finishing its current action, so it runs then and
+    nothing after it. Returns True when nothing paused by the hold is left;
+    otherwise the flags stay for the next auto-fire check (and the leave hook
+    covers a workflow that leaves the mine first)."""
+    from features import floors
+    if not (floors._drones_paused or floors.chain_held()):
+        return True
+    try:
+        from features import catcher
+        if catcher.rainbow_lasting() > 0:
+            log("[TRANSMUTE_HOLD] stopped on a rainbow: drones / Chain left to the next auto-fire check")
+            return False
+    except Exception:
+        pass
+    lock = state.ingame_action_lock
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        host.restores += 1
+        floors.resume_drones_for_leaving(
+            log, lambda: io["screen"]()[0], lambda x, y: io["tap"](x, y, "restore after the hold"),
+            io["sleep"], why="the inverted hold stopped", owner_pause_ok=True)
+        return not (floors._drones_paused or floors.chain_held())
+    finally:
+        lock.release()
 
 
 def _step(host, io, log, now):

@@ -502,6 +502,63 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         self.assertIn("transmute hold", trace.get("decision_because", ""))
         self.assertEqual(taps, [])
 
+    def test_a_held_chain_flag_is_consumed_by_the_auto_fire_check(self):
+        """Coordinator 2026-12-12: a Chain the hold paused and could not put
+        back (no lock, rainbow, not verified) is resumed by the next check."""
+        from features import floors
+        floors._chain_held = True
+        with mock.patch.object(floors, "restore_held_chain", return_value=True) as restore, \
+                mock.patch("features.transmute_hold.pressing_recently", return_value=False):
+            self._run(vein=0)
+        self.assertEqual(restore.call_count, 1)
+        floors._chain_held = True
+        with mock.patch.object(floors, "restore_held_chain", return_value=True) as restore, \
+                mock.patch("features.transmute_hold.pressing_recently", return_value=True):
+            self._run(vein=0)
+        self.assertEqual(restore.call_count, 0)              # the hold still presses: its pause stands
+
+    def test_restore_held_chain_selects_resumes_and_selects_back(self):
+        from features import drone_pause, floors
+        floors._chain_held, floors._applied = True, "transmuter"
+        looks = {"chain": "paused"}
+        taps = []
+
+        def tap(x, y, *a):
+            taps.append((x, y))
+            if (x, y) == drone_pause.TOGGLES["chain"]["button"]:
+                looks["chain"] = "running"
+        with mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: looks.get(name)):
+            ok = floors.restore_held_chain(lambda: np.zeros((1600, 900, 3), np.uint8), tap, lambda s: None,
+                                           lambda m: None)
+        self.assertTrue(ok)
+        self.assertFalse(floors._chain_held)
+        self.assertEqual(taps, [floors.CHAIN_SLOT, drone_pause.TOGGLES["chain"]["button"],
+                                floors.AF_BOMBS["transmuter"]])
+
+    def test_the_leave_hook_resumes_a_held_chain_but_never_under_the_owner_pause(self):
+        from features import floors
+        floors._drones_paused, floors._chain_held = False, True
+        with mock.patch.object(state, "automation_paused", True), \
+                mock.patch.object(floors, "restore_held_chain") as restore:
+            self.assertFalse(floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
+        restore.assert_not_called()
+
+    def test_a_workflow_leaving_the_mine_resumes_a_held_chain(self):
+        """The race-free seam for workflow interrupts: the leave-the-mine hook
+        (core.tapper, 1a492fc) runs in the workflow's own tap, before it
+        leaves, and now puts back a held Chain too."""
+        from features import floors
+        floors._drones_paused, floors._chain_held = False, True
+        with mock.patch.object(state, "automation_paused", False), \
+                mock.patch.object(floors, "on_mine", return_value=True), \
+                mock.patch.object(floors, "_found", return_value={"found": True, "cx": 1, "cy": 1}), \
+                mock.patch("core.screen_cache.get_screen",
+                           return_value=(np.zeros((1600, 900, 3), np.uint8), 900, 1600)), \
+                mock.patch.object(floors, "restore_held_chain", return_value=True) as restore:
+            floors._leave_mine_hook(450, 1550)
+        self.assertEqual(restore.call_count, 1)
+
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
         _result, taps, _trace = self._run(force="transmuter")
@@ -787,9 +844,12 @@ class InvertedGuaranteeTest(unittest.TestCase):
     confirmed paused; start-up does not deadlock."""
 
     def setUp(self):
+        from features import floors
         saved = th._ready_ts
         self.addCleanup(setattr, th, "_ready_ts", saved)
         th._ready_ts = 0.0
+        held = floors._chain_held
+        self.addCleanup(setattr, floors, "_chain_held", held)
 
     def test_pressing_recently_window(self):
         with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
@@ -872,20 +932,22 @@ class InvertedGuaranteeTest(unittest.TestCase):
 
 
 class LeavePressingWakeTest(unittest.TestCase):
-    """Coordinator 2026-12-12: leaving the pressing phase queues one urgent
-    floor_manager check (the buff watchers' path), once per edge, with a
-    cooldown."""
+    """Coordinator 2026-12-12: when the hold stops and cannot put drones /
+    Chain back itself, it queues one urgent floor_manager check (the buff
+    watchers' path), once per edge, with a cooldown."""
 
-    def run_steps(self, plan, host=None):
+    def run_steps(self, plan, host=None, restored=False):
         """plan: [(now, ready?)]; ready steps pass every gate, the others are
         blocked by a rainbow frame. Returns the queue_run calls."""
         calls = []
         host = host or th._Host()
         with mock.patch("features.workflows.queue_run",
-                        side_effect=lambda *a, **k: calls.append((a, k)) or True):
+                        side_effect=lambda *a, **k: calls.append((a, k)) or True), \
+                mock.patch.object(th, "_restore", return_value=restored) as restore:
             for now, ready in plan:
                 with _InvEnv(view=None if ready else {"rainbow": True}):
                     th.step(host, io=_IO().io, log=lambda m: None, now=now)
+        self.restore_calls = restore.call_count
         return calls, host
 
     def test_the_edge_wakes_exactly_once(self):
@@ -894,13 +956,17 @@ class LeavePressingWakeTest(unittest.TestCase):
         args, kwargs = calls[0]
         self.assertEqual(args, ("floor_manager",))
         self.assertEqual(kwargs["priority"], "urgent")
-        self.assertEqual(host.wakes, 1)
+        self.assertEqual((host.wakes, self.restore_calls), (1, 1))
+
+    def test_no_wake_when_the_worker_put_everything_back(self):
+        calls, _ = self.run_steps([(1000, True), (1001, False)], restored=True)
+        self.assertEqual((calls, self.restore_calls), ([], 1))
 
     def test_staying_blocked_wakes_nothing_more(self):
         calls, _ = self.run_steps([(1000, True), (1001, False), (1002, False), (1010, False)])
-        self.assertEqual(len(calls), 1)
-        calls, _ = self.run_steps([(1000, False), (1001, False)])     # never pressing: no wake
-        self.assertEqual(calls, [])
+        self.assertEqual((len(calls), self.restore_calls), (1, 1))
+        calls, _ = self.run_steps([(1000, False), (1001, False)])     # never pressing: nothing
+        self.assertEqual((calls, self.restore_calls), ([], 0))
 
     def test_a_second_edge_wakes_again_after_the_cooldown(self):
         calls, host = self.run_steps([(1000, True), (1001, False),            # edge 1: wake
@@ -908,6 +974,7 @@ class LeavePressingWakeTest(unittest.TestCase):
                                       (1040, True), (1041, False)])           # edge 3: wake
         self.assertEqual(len(calls), 2)
         self.assertEqual(host.wakes, 2)
+        self.assertEqual(self.restore_calls, 3)                               # a restore on every edge
 
     def test_hold_variants_never_wake(self):
         calls = []
@@ -918,6 +985,95 @@ class LeavePressingWakeTest(unittest.TestCase):
             with _Env(view={"rainbow": True}):
                 th.step(host, io=_IO().io, log=lambda m: None, now=1001)
         self.assertEqual(calls, [])
+
+
+class RestoreOnStopTest(unittest.TestCase):
+    """Coordinator 2026-12-12 (PR #11): when the hold stops, drones and a
+    Chain it paused go back to running, verified, before anything else gets
+    the action lock where the worker can; otherwise flags for the next
+    auto-fire check and the leave-the-mine hook."""
+
+    def setUp(self):
+        from features import floors
+        self.floors = floors
+        for name in ("_drones_paused", "_chain_held", "_chain_look", "_applied"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        floors._drones_paused, floors._chain_held, floors._applied = True, True, "transmuter"
+
+    def stop(self, blocked_view=None, paused=False, lock_busy=False, rainbow=0.0, chain_after="running"):
+        """One pressing step, then one blocked step; returns (taps, host).
+        Each toggle reads paused until its own tap, then running (the Chain:
+        `chain_after`)."""
+        from features import drone_pause
+        looks = {"right": "paused", "chain": "paused"}
+        host = th._Host()
+        io = _IO()
+        orig_tap = io.io["tap"]
+
+        def tap(x, y, name=None):
+            orig_tap(x, y, name)
+            if (x, y) == drone_pause.TOGGLES["right"]["button"]:
+                looks["right"] = "running"
+            if (x, y) == drone_pause.TOGGLES["chain"]["button"]:
+                looks["chain"] = chain_after
+        io.io["tap"] = tap
+        with mock.patch("features.workflows.queue_run", return_value=True) as queue, \
+                mock.patch.object(self.floors, "on_mine", return_value=True), \
+                mock.patch.object(self.floors, "_found", return_value={"found": True, "cx": 1, "cy": 1}), \
+                mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
+                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: looks.get(name)):
+            with _InvEnv():
+                th.step(host, io=io.io, log=lambda m: None, now=1000)
+            io.sent.clear()
+            with _InvEnv(view=blocked_view) as env, \
+                    mock.patch("features.catcher.rainbow_lasting", return_value=rainbow), \
+                    mock.patch.object(state, "automation_paused", paused):
+                if lock_busy:
+                    env.lock.acquire()
+                th.step(host, io=io.io, log=lambda m: None, now=1001)
+                if lock_busy:
+                    env.lock.release()
+            self.queued = queue.call_count
+        return [e for e in io.sent if e[0] == "tap"], host
+
+    def test_a_workflow_interrupt_restores_drones_and_chain(self):
+        """A workflow waiting for the lock stops the hold; the worker takes
+        the lock first and puts both back, then selects the slot's bomb."""
+        from features import drone_pause
+        taps, host = self.stop(blocked_view={"slot": "plenty"})      # any blocked step
+        self.assertEqual(taps, [("tap", *drone_pause.TOGGLES["right"]["button"]),
+                                ("tap", *self.floors.CHAIN_SLOT),
+                                ("tap", *drone_pause.TOGGLES["chain"]["button"]),
+                                ("tap", *self.floors.AF_BOMBS["transmuter"])])
+        self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
+        self.assertEqual((host.restores, self.queued), (1, 0))
+        self.assertFalse(th.pressing_recently())
+
+    def test_owner_pause_restores_as_the_last_action(self):
+        """"Pause after current": the restore finishes the worker's action."""
+        taps, host = self.stop(paused=True)
+        self.assertEqual(len(taps), 4)
+        self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
+
+    def test_a_rainbow_leaves_it_to_the_auto_fire_check(self):
+        taps, host = self.stop(blocked_view={"rainbow": True}, rainbow=3.0)
+        self.assertEqual(taps, [])
+        self.assertTrue(self.floors._chain_held)                       # the flag stays
+        self.assertEqual(self.queued, 1)                               # and the check is woken
+
+    def test_a_busy_lock_leaves_it_to_the_auto_fire_check(self):
+        taps, host = self.stop(lock_busy=True)                  # the lock holder stops the hold
+        self.assertEqual(taps, [])
+        self.assertTrue(self.floors._chain_held and self.floors._drones_paused)
+        self.assertEqual(self.queued, 1)
+
+    def test_an_unverified_chain_keeps_the_flag(self):
+        taps, host = self.stop(blocked_view={"slot": "plenty"}, chain_after="paused")   # Chain stays paused
+        self.assertTrue(self.floors._chain_held)
+        self.assertFalse(self.floors._drones_paused)
+        self.assertEqual(self.queued, 1)
 
 
 class MarkTimingTest(unittest.TestCase):

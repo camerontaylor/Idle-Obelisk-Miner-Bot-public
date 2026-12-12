@@ -1051,7 +1051,8 @@ def _note_drones(img):
         _drones_paused = look == "paused"
 
 
-def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep):
+def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine",
+                              owner_pause_ok=False):
     """Owner 2026-12-12: "We must turn on drones when any workflow needs to
     move away from the mine screen. Otherwise it does nothing but waste
     transmute while away." Runs before a tap that leaves the mine
@@ -1059,9 +1060,20 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep)
     DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
     needed, switches the right toggle to running (verified), and closes the
     panel again if it opened it. Never while the owner's pause is on.
-    drones_wanted takes over again on the next auto-fire check on the mine."""
+    drones_wanted takes over again on the next auto-fire check on the mine.
+
+    Coordinator 2026-12-12 (PR #11): also puts back a Chain bomb the inverted
+    hold paused (`_chain_held`; `restore_held_chain`), so a paused Chain never
+    outlives the hold. The inverted worker calls this too when it stops on
+    the mine (features/transmute_hold.py `_restore`; `why` names the cause in
+    the log); `owner_pause_ok` is that call on the owner's "Pause after
+    current" edge, where the restore is the worker finishing its current
+    action (coordinator 2026-12-12). Returns True when it switched what it
+    had to and verified it (False also when there was nothing to do)."""
     global _drones_paused
-    if not _drones_paused or getattr(state, "automation_paused", False):
+    if not (_drones_paused or _chain_held):
+        return False
+    if getattr(state, "automation_paused", False) and not owner_pause_ok:
         return False
     log = log or bot_log
     if screen is None:
@@ -1092,12 +1104,16 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep)
             log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
             return False
         opened = True
-    look = drone_pause.right_state(img)
-    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
-        "right", screen, tap, sleep, img, log, want="running"))
-    if ok:
-        _drones_paused = False
-        log("[FLOORS] leaving the mine -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    ok = True
+    if _drones_paused:
+        look = drone_pause.right_state(img)
+        ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+            "right", screen, tap, sleep, img, log, want="running"))
+        if ok:
+            _drones_paused = False
+            log(f"[FLOORS] {why} -> drones on (DRONE_PAUSE_BELOW_FLOOR resumes on the mine)")
+    if _chain_held:
+        ok = restore_held_chain(screen, tap, sleep, log, why) and ok
     if opened:
         img = screen()
         if img is not None:
@@ -1242,6 +1258,53 @@ def transmute_hold_here(exact):
 
 _chain_look = None      # the Chain toggle as last seen: "paused" | "running" | None (never seen)
 _chain_look_ts = 0.0
+_chain_held = False     # the inverted hold paused a running Chain itself (put back when it stops)
+CHAIN_SLOT = (232, 1231)   # the Chain bomb slot (docs/AUTOPLAY.md bomb panel)
+
+
+def note_chain_held(held):
+    """The inverted hold paused a running Chain (True) / it is back (False)."""
+    global _chain_held
+    _chain_held = bool(held)
+
+
+def chain_held():
+    return bool(_chain_held)
+
+
+def restore_held_chain(screen, tap, sleep, log=None, why="the inverted hold stopped"):
+    """Put a Chain the inverted hold paused back to running, verified. Its
+    toggle shows only with the Chain bomb selected: select it (232,1231),
+    read the toggle, switch it to running, check it on a fresh frame. The
+    selection is left on the Chain (the bomb rotation and the hold's setup
+    select what they need). Bomb panel open and the action lock (or the
+    leave hook's tap context) are the caller's. True when nothing is held."""
+    global _chain_held
+    if not _chain_held:
+        return True
+    log = log or bot_log
+    from features import bomb_select, drone_pause
+    tap(*CHAIN_SLOT)
+    sleep(0.5)
+    img = screen()
+    if img is None or not bomb_select.selected_at(img, *CHAIN_SLOT)[0]:
+        log(f"[FLOORS] {why}: Chain bomb not selected -> Chain left paused (retry)")
+        return False
+    look = drone_pause.toggle_state("chain", img)
+    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
+        "chain", screen, tap, sleep, img, log, want="running"))
+    if ok:
+        note_chain_look("running")
+        _chain_held = False
+        log(f"[FLOORS] {why} -> Chain bomb running again")
+    else:
+        log(f"[FLOORS] {why}: Chain bomb running not verified (toggle {look}) -> the next auto-fire "
+            f"check retries")
+    if _applied in AF_BOMBS:
+        # select back the bomb the auto-fire slot holds (coordinator 2026-12-12)
+        tap(*AF_BOMBS[_applied])
+        sleep(0.4)
+    return ok
 
 
 def note_chain_look(look):
@@ -1569,6 +1632,12 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         _note_drones(fresh)
         _note_chain(fresh)
         _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, hunting, log)
+        if _chain_held and not _hand_pressing():
+            # a Chain the inverted hold paused, not put back when it stopped
+            # (no lock, a rainbow, or the toggle not verified): this check
+            # selects the Chain, resumes it and selects back (coordinator
+            # 2026-12-12, PR #11)
+            restore_held_chain(screen, tap, sleep, log, "auto-fire check")
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
