@@ -500,6 +500,20 @@ class StonePickerTest(unittest.TestCase):
         self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 7)
 
 
+class PlatinizeStarParkTest(unittest.TestCase):
+    def test_the_mode_preference_survives_into_the_star_park_claim(self):
+        from features import floors
+        with mock.patch.object(floors.policy, "current",
+                               return_value=mock.Mock(floor_mode="platinize")):
+            zone = floors.star_prefer()[0]
+        b = make(floor=7, star_floors=(2, 5, 7),
+                 cfg={"star_zone": zone, "star_max_floor": 66},
+                 strategy=deep(floor_mode="platinize"))
+        b["star_buff"] = belief(True)
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 2))
+
+
 class PresetActivityDataTest(unittest.TestCase):
     def test_every_preset_has_the_activity_fields(self):
         for name in strategies.PRESET_NAMES:
