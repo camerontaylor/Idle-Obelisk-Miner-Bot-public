@@ -172,6 +172,11 @@ analysis by the phase-calibration agent, not an owner observation.
   `adb` swipe call blocking 0.216 s): median 226 ms, the 70 prompt clears
   221 +- 22 ms; 12 of 82 presses cleared only later (up to 1.4 s).
   Analysis and fixes: INVERTED_HOLD.md 12 "Live trial 1".
+- **Live phase trial 2** (2026-12-12 ~21:37, same setup, Void drone fuel
+  active - the pink spinning-top buff, which changes which ores load):
+  period 0.600 s, refill 0.468 s, worker latency from the swipe call 239 ms
+  (video); capture 0.236 s median (0.20-0.31), swipe call 0.197 s.
+  INVERTED_HOLD.md 12 "Live trial 2".
 
 ### Transmute hold (experiment, owner 2026-12-11)
 

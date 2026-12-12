@@ -141,7 +141,8 @@ class _Host:
         self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
         self.phase_seen = 0       # presses whose clear was seen (latency resync)
         self.tap_start = 0.0      # clock just before the last press's tap call
-        self.phase_late = 0.0     # EWMA of how late phase presses went out against their plan
+        self.phase_late = 0.0     # how much earlier phase captures start (integral of step lateness)
+        self.phase_target = None  # the tap time the scheduled capture was timed for
         self.frame_arrival = None  # clock when this step's frame arrived (phase timing)
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
@@ -892,9 +893,11 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     return max(0.02, _every_s() - (clock() - start))
 
 
-PHASE_TAP_TOL_S = 0.04    # phase: tap now when the planned tap is due within this (early or late)
-PHASE_LATE_GAIN = 0.2     # phase: EWMA weight of a press's lateness against its plan
+PHASE_TAP_TOL_S = 0.04    # phase: tap now when the planned tap is due within this (early)
+PHASE_TAP_LATE_S = 0.04   # ... or this late (a slow capture: 0.07 gained 1 % rate for 4 % fewer landings in the window, sim of live trial 2)
+PHASE_LATE_GAIN = 0.2     # phase: integral gain on a press's lateness against its plan
 PHASE_LATE_MAX_S = 0.1    # ... bounded
+PHASE_LATE_SAMPLE_MAX_S = 0.3   # a step further off its target than this (an interruption) is no sample
 PHASE_OBS_LO_MAX_S = 0.45  # phase: no clear by then after a tap -> that press's observation is dropped
 PHASE_OBSERVE_MAX_S = 1.0  # ... given up after this long (the clear was missed)
 PHASE_REFILL_MARGIN_S = 0.03   # the set is taken as back this long after the predicted refill
@@ -911,7 +914,7 @@ def _phase_clock(host):
     when the game fires on release (not known yet: the press-kind test of
     2026-12-12 decides what fires at all)."""
     from features import hold_phase
-    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 230))
+    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235))
     key = (ms, int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)))
     if host.phase_clock is None:
         host.phase_clock = hold_phase.PhaseClock(latency_s=ms / 1000.0)
@@ -991,18 +994,23 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
     took = now - start
     host.phase_step_s = took if host.phase_step_s is None else host.phase_step_s + 0.3 * (took - host.phase_step_s)
     offset = _phase_offset_ms() / 1000.0
-    # a tap up to PHASE_TAP_TOL_S late still counts for this landing
-    tap_at, _landing = clk.plan(now - PHASE_TAP_TOL_S, offset, host.phase_set_ready)
+    if host.phase_target is not None:
+        # every scheduled capture measures its own lateness against the tap
+        # it was timed for, pressed or not: learning only from presses
+        # starved when every capture came late (no press, nothing learned)
+        late = now - host.phase_target
+        host.phase_target = None
+        if abs(late) < PHASE_LATE_SAMPLE_MAX_S:
+            _note_late(host, late)
+    # a tap up to PHASE_TAP_LATE_S late still counts for this landing
+    tap_at, _landing = clk.plan(now - PHASE_TAP_LATE_S, offset, host.phase_set_ready)
     wait = tap_at - now
     _set_status(host, phase, tag)
     if wait > PHASE_TAP_TOL_S:
-        return _phase_nap(host, wait)
+        return _phase_nap(host, wait, tap_at)
     pressed = host.presses_phase
     out = _press(host, io, ts, start, clock, tag, phase, "phase")
     if host.presses_phase != pressed:
-        # live trial 2026-12-12: taps went out +20 ms late on average; the
-        # next capture starts that much earlier (bounded)
-        _note_late(host, now - tap_at)
         _after_phase_press(host, clk, img)
         # Live trial 2026-12-12 (every other tick): capturing at once after a
         # press put the next frame ~0.16 s before the next tap, too early to
@@ -1010,21 +1018,34 @@ def _phase_press(host, io, img, ts, start, clock, tag, phase, floor):
         # tick. Plan the next tap now and time the next capture to end there.
         nxt = clk.plan(clock(), offset, host.phase_set_ready)
         if nxt is not None:
-            return _phase_nap(host, nxt[0] - clock())
+            return _phase_nap(host, nxt[0] - clock(), nxt[0])
     return out
 
 
 def _note_late(host, late):
-    """EWMA of how late a phase press went out against its plan (s;
-    negative = early), bounded to +-PHASE_LATE_MAX_S."""
-    host.phase_late += PHASE_LATE_GAIN * (late - host.phase_late)
+    """Integral control of the press timing: `late` is how late this
+    press's decision came against its planned tap (s; negative = early),
+    measured with the captures already started `host.phase_late` early.
+    Accumulating it drives the mean lateness to zero whatever constant delay
+    sits outside the step (loop and sleep overhead, live trial 2:
+    ~50 ms reproduced the skipped ticks); bounded to +-PHASE_LATE_MAX_S.
+    (Was an EWMA of `late`, which measured its own compensation and settled
+    at about a third of the delay: 18 ms of 50.)"""
+    host.phase_late += PHASE_LATE_GAIN * late
     host.phase_late = min(max(host.phase_late, -PHASE_LATE_MAX_S), PHASE_LATE_MAX_S)
 
 
-def _phase_nap(host, wait):
+def _phase_nap(host, wait, target=None):
     """How long to wait so the next step's capture and gates end at a tap
-    planned `wait` seconds from now (its frame then authorises it)."""
-    return max(MARK_POLL_S, wait - host.phase_step_s - host.phase_late)
+    planned `wait` seconds from now (its frame then authorises it), started
+    `phase_late` early (the lateness integral). `target` (the tap time) is
+    kept so the next step measures how late it came (live trials 2026-12-12:
+    taps +20-26 ms late on average)."""
+    nap = wait - host.phase_step_s - host.phase_late
+    # only a capture actually timed for the tap is a lateness sample; one
+    # that starts at once (no time to wait) is late by construction
+    host.phase_target = target if nap >= MARK_POLL_S else None
+    return max(MARK_POLL_S, nap)
 
 
 def _after_phase_press(host, clk, img):

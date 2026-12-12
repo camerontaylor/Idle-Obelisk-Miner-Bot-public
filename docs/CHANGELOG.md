@@ -99,6 +99,13 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   at one frame per tick a change is followed only between ~0.75x and ~1.5x,
   outside it the clock keeps the old period); unit tests for `_phase_nap`
   and the lateness EWMA bounds (`_note_late`).
+- Live trial 2 fixes (INVERTED_HOLD 12): still every other tick live (0.90
+  presses/s) - not the refill gate (it blocked none of 134 next ticks) but
+  late press timing from a delay outside the step; the lateness EWMA
+  measured its own compensation and learned only from presses. Now integral
+  control over every timed capture (pressed or not). Reproduced with the
+  real step() and the trial's timings (0.90 presses/s); fixed: 1.43-1.49 in
+  the same simulation. Latency default 230 -> 235 ms.
 - Not verified: phase timing live after these fixes; whether the every-tick 0.133 s window
   is reliably reachable with the measured latency jitter;
   no live run. Pulse timing (Plenty on auto, hand Transmuter, offset ~0.51 s)

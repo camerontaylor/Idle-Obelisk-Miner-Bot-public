@@ -1318,7 +1318,7 @@ class PhaseTimingTest(unittest.TestCase):
         host.phase_late = -0.05                                        # early: start later
         self.assertAlmostEqual(th._phase_nap(host, 0.5), 0.35, places=9)
 
-    def test_lateness_ewma_and_its_bounds(self):
+    def test_lateness_integral_and_its_bounds(self):
         host = th._Host()
         th._note_late(host, 0.02)
         self.assertAlmostEqual(host.phase_late, th.PHASE_LATE_GAIN * 0.02, places=9)
@@ -1328,10 +1328,37 @@ class PhaseTimingTest(unittest.TestCase):
         for _ in range(200):                                           # persistently very early
             th._note_late(host, -1.0)
         self.assertEqual(host.phase_late, -th.PHASE_LATE_MAX_S)
-        host.phase_late = 0.0
-        for _ in range(100):                                           # a steady +20 ms converges to it
-            th._note_late(host, 0.02)
-        self.assertAlmostEqual(host.phase_late, 0.02, places=6)
+
+    def test_lateness_closed_loop_cancels_a_constant_delay(self):
+        """Live trial 2: a constant delay outside the step (~50 ms) made the
+        decisions late. In the closed loop the measured lateness is the delay
+        minus the compensation; the integral settles at the delay, so the
+        lateness goes to zero (the earlier EWMA settled at about a third)."""
+        host = th._Host()
+        delay = 0.05
+        for _ in range(60):
+            th._note_late(host, delay - host.phase_late)
+        self.assertAlmostEqual(host.phase_late, delay, places=4)
+
+    def test_every_tick_despite_a_delay_outside_the_step(self):
+        """Live trial 2 (0bada28): 0.90 presses/s, every other tick. Reproduced
+        with a constant 50 ms between steps (loop / sleep overhead the step
+        time does not see): the capture timed to end at the tap arrived late.
+        The lateness integral starts captures that much earlier."""
+        from features import hold_phase as hp
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=226):
+            io, clock, shots, sinces, taps, sleeps = self.io(step_s=0.236, tap_block=0.2)
+            host = th._Host()
+            end = clock["t"] + 30.0
+            for _ in range(self.MAX_STEPS):
+                if clock["t"] >= end:
+                    break
+                wait = th.step(host, io=io.io, log=lambda m: None)
+                clock["t"] += wait + 0.05                      # the delay outside the step
+        self.assertGreater(len(taps), 30.0 / hp.PERIOD_S * 0.8)    # (learning only from presses: none at all)
+        gaps = [round((b - a) / hp.PERIOD_S) for a, b in zip(taps, taps[1:])]
+        self.assertGreaterEqual(gaps.count(1) / len(gaps), 0.85, gaps)
+        self.assertAlmostEqual(host.phase_late, 0.05, delta=0.015)
 
     def test_no_sleep_between_the_authorising_frame_and_its_tap(self):
         with self.env():

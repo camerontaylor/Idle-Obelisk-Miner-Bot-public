@@ -104,7 +104,7 @@ new choice, not a second switch (coordinator, 2026-12-12):
 | `TRANSMUTE_HOLD_HAND_TIMING` | mark, interval, phase | mark | mark: press when the press frame shows the set Transmuter-marked, else after the fallback; interval: a fixed gap (section 10). The mark detector is calibrated for the Stone zone (floors 1-8) only; on any other zone or an unknown floor mark timing runs as interval (`@interval(uncalibrated)`), see section 10 |
 | `TRANSMUTE_HOLD_HAND_EVERY_MS` | 300-60000 | 1200 | mark: the fallback timeout since the last press; interval: the fixed gap (section 10); phase: the fallback while the timer bar is unreadable |
 | `TRANSMUTE_HOLD_PHASE_OFFSET_MS` | 0-1500 | 60 | phase timing: when the hand bomb should land after the auto-fire Transmuter (section 12) |
-| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 230 | phase timing: frame arrival / tap call -> landing (live median 226 ms, section 12) |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 0-2000 | 235 | phase timing: frame arrival / tap call -> landing (live 226 / 239 ms, section 12) |
 | `TRANSMUTE_HOLD_HAND_PRESS_MS` | 50-3000 | 100 | length of one press: a normal UI tap (owner: one quick click fires one charge) |
 
 ### Which mode on which floor: bands (coordinator 2026-12-12)
@@ -653,7 +653,7 @@ clears an unmarked set.
 
 **Settings and dashboard.** `TRANSMUTE_HOLD_HAND_TIMING` (mark | interval |
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
-`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 230) are registry rows in the
+`TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) are registry rows in the
 `floors` section, so the dashboard's Settings -> Floors form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
 settings API validates them, and they are live (`LIVE_KEYS`: a change
@@ -761,6 +761,51 @@ median 60 ms, 99.9 % in 0-133 ms, 0.1 % early, every set marked; with a true
 latency of 257 ms (v3) instead: median 91 ms, 98 % in the window, 89 % of
 sets marked (late landings make the next refill miss its auto tick). The
 simulation has no rainbows, interruptions or presses that fail to clear.
+
+**Live trial 2 (2026-12-12 ~21:37, 0bada28, floor 2, offset 60 ms, 150 s;
+data triton `~/obelisk-video/2026-12-12/phase-trial-2/`; Void drone fuel
+active).** Accuracy fixed: 0 % early, 132/132 sets marked, 123/132 in 0-133
+ms; worker period / latency 601 / 230 ms against 600 / 239 in the video.
+Still every other tick: 0.90 presses/s (gaps one tick 61, two 50, three
+13), 0.86 clears/s; landings median +91 ms (taps +26 ms late against plan,
+latency 9 ms under). Mark timing pressed every tick in a 16 s sample.
+
+- **Not the refill gate.** Recomputed from the logged plans (press call time
+  + latency + refill + margin against the next auto landing), it blocked
+  none of the 134 next ticks; the gate already uses a predicted refill, not a
+  seen one.
+- **Cause: the press timing came late.** Pressed decisions were a median
+  +12 ms after their planned tap, up to the 40 ms tolerance; a step later
+  than that moves the press to the next tick. A constant delay between steps
+  that the step time does not see (the loop and sleep overhead, here the
+  harness's) makes every timed capture late. Reproduced by driving the real
+  `step()` with the trial's capture and tap-call times, 14 ms harness checks
+  before the swipe, a 50 ms delay between steps and refill 0.468: 0.90
+  presses/s, gaps 48 / 31 / 13 % (live 46 / 37 / 10 %).
+- **Why the lateness EWMA did not cancel it:** it measured the lateness of
+  decisions already started `phase_late` early, so it settled at about a
+  third of the delay (18 of 50 ms), and it learned only from presses: with
+  every timed capture late and no press, it learned nothing (with a steady
+  capture time the worker then never pressed).
+- **Fix:** integral control (`_note_late` accumulates, bounded +-0.1 s), so
+  the mean lateness goes to zero; every timed capture (not one that had to
+  start at once) is a sample against the tap it was timed for, pressed or
+  not (`host.phase_target`). With the timing on plan the press lands on the
+  +60 ms target up to the latency estimate. Tests:
+  `test_every_tick_despite_a_delay_outside_the_step` (fails on the trial's
+  code: no press at all), `test_lateness_closed_loop_cancels_a_constant_delay`.
+- **Latency:** measured from the swipe call, 226 (trial 1) and 239 ms
+  (trial 2): default 230 -> **235**. Anything between the worker's press call
+  and the swipe adds to it; the trial harness's checks add ~14 ms, so a
+  harness run should set ~250 to hold the +60 ms target.
+- A wider late tolerance (70 ms) gained 1 % rate for 4 % fewer landings in
+  the window: not taken.
+
+Expected live rate (the reproduced simulation, 3 x 150 s, offset 60, the
+trial's delays): 1.49 presses/s (latency setting 230) / 1.43 (250), one-tick
+gaps 88-91 % (every tick would be 1.67), 0 % early, 93-99 % in 0-133 ms;
+with no extra delay 1.58; with 80 ms 1.33 (trial code: 0.11). Rainbow stops
+and presses that do not clear come on top (not simulated).
 
 **Pulse (follow-up, not wired).** Plenty on auto, the Transmuter by hand:
 the same `PhaseClock` with the hand landing 0.45-0.58 s after the Plenty
