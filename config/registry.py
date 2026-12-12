@@ -316,6 +316,12 @@ SETTINGS = (
                  'at the excess count (BOMB_EXCESS, down to excess - range), also while Grainbow hunting '
                  '(instead of the Transmuter). 0 = never',
             min=0, max=1000),
+    # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+    Setting("EXP_MIN_FLOOR", "floors", 0, "int",
+            hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
+                 '(tiers, star floors, 3x Experience buff, Exp over Veinmorpher); the next choice '
+                 'takes the slot. A guessed floor counts. The prestige forced bomb is exempt. 0 = no limit',
+            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "floors", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
@@ -447,7 +453,7 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_PRESTIGE_LEVEL", "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "BUY_ALL_PASSES", "SELL_SURPLUS", "CONTRACT_FLOOR_FOLLOW", "CONTRACT_PLAN",
     "PRESTIGE_TRANSMUTER", "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_MAX_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "STAR_PREFER_ZONE", "GRAINBOW_CHAIN_SUIT",
     "GRAINBOW_CHAIN_SUIT_RESTORE", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",

@@ -283,6 +283,17 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     return "plenty", f"transmute hold: Plenty on auto-fire, the Transmuter held ({plenty} / {trans} charges)"
 
 
+def exp_floor_block(want, floor, min_floor, *, vein, early_ok):
+    """Owner 2026-12-12: no Exp Bomb below `min_floor` (EXP_MIN_FLOOR, 0 = no
+    limit). Returns (want, reason): an "exp" pick below the floor becomes the
+    Veinmorpher when it qualifies, else the resource bomb ("early") when
+    resource bombs are on, else "off". An unknown floor blocks nothing."""
+    if want != "exp" or not min_floor or floor is None or int(floor) >= int(min_floor):
+        return want, ""
+    pick = "veinmorph" if vein else "early" if early_ok else "off"
+    return pick, f"Exp Bomb held below floor {int(min_floor)} (floor {int(floor)}): {pick}"
+
+
 def star_exp(parked, floor, exp_count, applied, min_floor, ex, ex_range):
     """Owner 2026-12-06: while star hunting (parked on a star floor) from
     `min_floor` (STAR_EXP_MIN_FLOOR, 0 = never), Exp charges in excess

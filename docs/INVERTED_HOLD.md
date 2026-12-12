@@ -214,9 +214,16 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   press arms and the next spends every charge; in rapid mode a press fires
   hundreds. Unknown, rapid or Fire All -> no press, setup instead. Tests:
   a press is refused for each of those three mode readings;
-- presses are passive input (`hold_until` with a fixed length); frame reuse
-  as in pulse/alternate;
-- the cycle runs from the start of the step, as fixed for pulse/alternate.
+- **no frame reuse** (coordinator 2026-12-12; live worker 0a84289): every
+  press gets its own fresh frame, captured for that press, showing the hand
+  bomb selected and the slow icon. The bomb rotation (Fire All every 10 min)
+  and other workflows can change the mode or the selection, so a reused
+  frame could fire in Fire All (the whole stock) or the wrong bomb. Test:
+  every press has a fresh frame (as `test_every_fire_tap_has_a_fresh_frame`);
+- presses are passive input (`hold_until` with a fixed length): dropped if
+  any active input went out after that frame;
+- the cycle runs from the start of the step, capture included (about 0.2 s
+  of each cycle), so 1250 ms stays reachable.
 - The bomb rotation (Fire All every 10 min) and other workflows undo the
   selection; the next setup redoes it.
 

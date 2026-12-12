@@ -122,7 +122,6 @@ actuation is the table's. Deleting it is an open item of the plan.
   journals and reports the reverse-shadow count.
 - Not deployed: the coordinator watches one deep-run hour and one star park
   (the plan's deploy note).
-||||||| f302dcb
 ### Phase 3c review follow-up 2 (CodeRabbit): trace, force switch, counts
 
 - F1 (floors/arbiter): `last_trace["autofire"]` carried `decision.bomb`, the
@@ -216,6 +215,55 @@ actuation is the table's. Deleting it is an open item of the plan.
   star-stream marker test moved to `tests/test_star_stream.py`, where the
   module lives (`2335944`; `test_transmute_hold` 46 and `test_star_stream`
   34 OK after it).
+
+### EXP_MIN_FLOOR: no Exp Bomb below floor 60 (owner)
+
+- Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
+- New live setting `EXP_MIN_FLOOR` (floors, default 0 = no limit; set to 60 live through `/api/config/settings/patch`).
+- `bomb_policy.exp_floor_block` runs in `floors.manage_autofire` after every rule that can pick Exp (tiers, happybot gate, star floors, Exp over Veinmorpher, arbiter, 3x Experience buff). An Exp pick below the floor becomes the Veinmorpher when it qualifies, else the resource bomb, else off. The exact floor is used, or the guess when the floor is not exact. The prestige forced bomb stays exempt.
+- `floors.star_exp` returns False below the floor, so a Grainbow run puts the Transmuter back instead of Exp.
+- Verified: tests (test_veinmorph ExpMinFloorTest, test_drone_pause, test_arbiter, test_arbiter_cutover, test_registry, test_settings_patch_api, test_transmute_hold). Live behaviour checked in bot.log after deploy.
+
+### Archaeology after Minos: upgrade order and live build (docs, tools)
+
+- Profile in `tools/arch_optimizer.py` updated to level 34 (owner
+  screenshots); new `AXOLOTL` setting for the quest skin rank (fragment gain
+  1.35x matches rank 2; inferred, not read).
+- docs/ARCHAEOLOGY.md "After Minos": the current 27/0/6/0/1 stays. Third
+  ability first, then Flat Damage +2 to 10 with a respec at each Strength
+  breakpoint, ending at 20/0/14/0/0 (+39% rare in the engine).
+- Verified: engine stats match the game (crit damage 2.95 vs 2.96). Full
+  rare and epic searches ran; finalists at 20,000 runs. Not verified in
+  game: the gains.
+- Follow-up: owner confirmed the third ability (row 8 = 3) and Axolotl rank
+  2. New `--card CARD=LEVEL` option in the tool; section "Gilding the Three
+  Archaeology Cards": all three gilds +34% rare (+57% with Flat Damage +2 at
+  10), Dirt first (one-shot at 80 damage, Str 21). Gild gem cost not read.
+
+### Transmute hold: no verified-frame reuse before a Fire tap (tap safety)
+
+- Coordinator finding: pulse / alternate reused a <= 3 s old "Transmuter
+  selected + slow" frame (REUSE_S, 2f9ce42). The bomb rotation (Fire All
+  every 10 min) and other workflows can change the fire mode or the selection
+  without a tapper input the worker sees, so a reused frame could send Fire
+  in Fire All mode (the whole stock) or with another bomb selected. The reuse
+  is removed: every pulse / alternate cycle captures a fresh frame and checks
+  selected + slow before its Fire tap (`long` never reused). Cost: about
+  0.2 s of capture per cycle (cycle stays at the setting while capture fits).
+- Tests: test_transmute_hold test_every_fire_tap_has_a_fresh_frame (replaces
+  the reuse tests); the rest of test_transmute_hold.
+
+### "contracts" floor mode: a Veinmorpher in excess pre-empts Deep Delve
+
+- Owner via the coordinator: yes, in plain "contracts" too a Veinmorpher in
+  excess pre-empts Deep Delve / contract holds, like delve_stars and
+  veinmorph. `floors.active_priority`: "contracts" now uses the shared
+  `_vein_excess` latch (BOMB_EXCESS, kept down to excess - range): "stars"
+  while in excess, else "contracts" as before.
+- Tests: test_veinmorph test_contracts_mode_yields_to_veinmorpher_excess
+  (hysteresis; delve_active false in excess, true below); test_autoplay,
+  test_strategy_adapter, test_targets, test_arbiter, test_prestige_safety,
+  test_econ.
 
 ### Transmuter used again below the hold floor; drones kept with the Transmuter on auto
 
@@ -472,7 +520,7 @@ actuation is the table's. Deleting it is an open item of the plan.
   21, test_policy_journal 3, test_arbiter 15, test_arbiter_cutover 13,
   test_prestige_safety 21; full suite before the PR. No behaviour change: the
   table still does not actuate.
-||||||| 305fa2a
+
 
 ### delve_stars: the Veinmorpher in excess goes first, over a target's farm floor
 

@@ -546,6 +546,7 @@ class CycleTest(unittest.TestCase):
                 clock["t"] += 0.5
         self.assertEqual(len(screens), 3)           # one capture per Fire tap
         self.assertEqual(host.taps, 3)
+        self.assertFalse(hasattr(th, "REUSE_S"))    # the reuse is gone, not disabled
 
     def test_a_panel_reset_before_the_next_fire_is_caught(self):
         """The frame before every Fire tap must show the Transmuter selected
