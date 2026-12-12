@@ -581,6 +581,42 @@ class PlatinizeStarParkTest(unittest.TestCase):
         self.assertEqual((c.activity, c.floor), ("star_park", 2))
 
 
+class StarParkModeParityTest(unittest.TestCase):
+    """Phase 4b parity: `star_park` is a buff park only in the modes that
+    park; `stars` uses the same priority label while following."""
+
+    def _parked(self, mode, prestige="never"):
+        b = make(floor=46, star_floors=(46, 55), max_floor=40,
+                 strategy=deep({"target_farm", "star_park", "star_follow", "vein_spend"},
+                               floor_mode=mode, prestige=prestige))
+        b["star_buff"] = belief(True)
+        b["star_floor_active"] = belief(True)
+        b["parked_floor"] = belief(46)
+        return b
+
+    def test_happybot_keeps_the_buff_park_with_a_deeper_floor_known(self):
+        b = self._parked("happybot")
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", activities.HOLD))
+        self.assertTrue(c.buff_park)
+        self.assertIn("keeping the park", c.why)
+
+    def test_stars_follows_the_deeper_floor_during_the_buff(self):
+        b = self._parked("stars")
+        c = called("star_park", b)
+        self.assertEqual((c.activity, c.floor), ("star_park", 55))
+        self.assertFalse(c.buff_park)
+        self.assertIn("following", c.why)
+        self.assertFalse(c.to_json()["buff_park"])
+
+    def test_happybot_releases_the_park_when_the_buff_ends(self):
+        b = self._parked("happybot")
+        b["star_buff"] = belief(False)
+        self.assertIsNone(called("star_park", b))
+        self.assertIsNone(called("star_follow", b))
+        self.assertEqual(claim(b).activity, "climb")
+
+
 class PresetActivityDataTest(unittest.TestCase):
     def test_every_preset_has_the_activity_fields(self):
         for name in strategies.PRESET_NAMES:

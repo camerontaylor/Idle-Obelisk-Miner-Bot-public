@@ -87,6 +87,24 @@ class ReconcileTest(unittest.TestCase):
         self.assertTrue(state.star_floor_active)
         self.assertTrue(floors._buff_parked)
 
+    def test_a_stars_star_park_is_a_follow_hold_not_a_buff_park(self):
+        # `star_park` is only the priority label in `stars`; the legacy view
+        # must record a final follow, not a buff park.
+        claim = Claim("star_park", HOLD, why="star buff: following", buff_park=False)
+        result, _auto = self._reconcile(claim)
+        self.assertEqual(result, "auto")
+        self.assertTrue(state.star_floor_active)
+        self.assertFalse(floors._buff_parked)
+        self.assertTrue(floors._parked_final)
+
+    def test_a_happybot_star_park_is_a_buff_park(self):
+        claim = Claim("star_park", HOLD, why="star buff: keeping the park", buff_park=True)
+        result, _auto = self._reconcile(claim)
+        self.assertEqual(result, "auto")
+        self.assertTrue(state.star_floor_active)
+        self.assertTrue(floors._buff_parked)
+        self.assertFalse(floors._parked_final)
+
     def test_move_reaches_the_target_floor(self):
         state.target_hold = "gild"
         claim = Claim("target_farm", 40)

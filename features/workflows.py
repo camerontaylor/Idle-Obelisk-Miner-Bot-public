@@ -1493,6 +1493,38 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
     return True
 
 
+def _claim_activity(claim):
+    if claim is None:
+        return ""
+    if isinstance(claim, dict):
+        return str(claim.get("activity") or "")
+    return str(getattr(claim, "activity", "") or "")
+
+
+def _star_signs_due(decision, now) -> bool:
+    """A star claim is active, or the remembered list is empty, and the list
+    is old enough to re-read (the live `SIGN_RECHECK_S`, 600 s).
+    `_sign_floors_ts` is 0 before the first successful panel look, so the
+    first need reads once; a read that found no star floor is trusted for the
+    same interval instead of opening the panel every step."""
+    from features import floors
+    if not hasattr(floors, "refresh_sign_floors"):
+        return False                       # a test/stub floors seam
+    star_claim = _claim_activity(getattr(decision, "claim", None)) in ("star_park", "star_follow")
+    if not star_claim and getattr(floors, "_sign_floors", ()):
+        return False
+    try:
+        # `_sign_looked` also moves on a failed panel attempt (live set it
+        # before opening), so a broken panel is retried on the next interval,
+        # not on every step.
+        last = max(float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0),
+                   float(getattr(floors, "_sign_looked", 0.0) or 0.0))
+        age = float(now) - last
+    except (TypeError, ValueError):
+        return True
+    return age >= floors.SIGN_RECHECK_S
+
+
 def _step_star_floor(step: dict, wf: dict) -> bool:
     """Phase 4b: apply the activity claim through the floor actuator.
 
@@ -1500,7 +1532,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     keeps validating; the claim (not the step mode) decides the floor now.
     Never fails."""
     import time
-    from features import arbiter, beliefs
+    from features import arbiter, beliefs, floors
     from features.actuators import floor as floor_actuator
     from features.policy import activities
     screen, tap_, sleep = _game_io()
@@ -1516,8 +1548,24 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
     try:
-        decision = arbiter.decide(pre, arbiter.intents_from(pre, now), now,
-                                  claim_memory=activities.memory())
+        intents = arbiter.intents_from(pre, now)
+        decision = arbiter.decide(pre, intents, now, claim_memory=activities.memory())
+        # Phase 4b parity: the live star step re-read the floor panel every
+        # SIGN_RECHECK_S while following. The claim path must do the same, or
+        # a deeper star floor is never learned after the last look.
+        if _star_signs_due(decision, now) \
+                and not getattr(state, "automation_paused", False) \
+                and not getattr(state, "smart_craft_trip", None) \
+                and callable(screen) and callable(tap_):
+            refreshed = floors.refresh_sign_floors(screen, tap_, sleep,
+                                                   lambda m: _log_step(m, wf))
+            if refreshed is not None:
+                pre = beliefs.snapshot()
+                now = time.time()
+                intents = arbiter.intents_from(pre, now)
+                decision = arbiter.decide(pre, intents, now,
+                                          claim_memory=activities.memory())
+                _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
         claim = decision.claim
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
                                           lambda m: _log_step(m, wf), now)

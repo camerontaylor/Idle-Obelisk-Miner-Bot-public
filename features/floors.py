@@ -1971,30 +1971,71 @@ def _off_park():
     return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
 
 
-def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
-    """Open the floor panel, read the sign floors on the World 1 tab (and the
-    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
-    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
-    global _parked_floor, _sign_looked, _sign_floors, _sign_floors_ts
-    _sign_looked = time.time()
+def _read_sign_panel(screen, tap, sleep):
+    """Open the floor panel once and record the star sign floors.
+
+    Returns `(floors, tab)` with the panel still open (the caller closes it),
+    or `(None, 1)` when the panel did not open. `_open_panel` validates the
+    panel title and `sign_floors`/`_world2_signs` validate their frames, so a
+    failed capture never clears or replaces the remembered list.
+    """
+    global _sign_floors, _sign_floors_ts
     opened = _open_panel(screen, tap, sleep)
     if opened is None:
-        return "floor panel did not open", None
+        return None, 1
     _note_panel(opened)
     tap(*WORLD1_TAB)
     sleep(0.8)
     img = screen()
-    floors = sign_floors(img) if img is not None else []
+    if img is None:
+        # A failed capture must not wipe the remembered star floors.
+        tap(*PANEL_CLOSE)
+        sleep(0.5)
+        return None, 1
+    floors = sign_floors(img)
     # World 2 too, unless it is known not to be reached (a locked tab reads as
     # no floors; _max_floor is unknown after a restart).
     tab = 1
     if _max_floor is None or _max_floor > WORLD1_LAST:
         floors = floors + _world2_signs(screen, tap, sleep)
         tab = 2
-    # The shadow activities read the star floors from the beliefs; this is a
-    # record of the panel look, not a decision input for the live code.
+    # The activities read the star floors from the beliefs; this is a record
+    # of the panel look. A verified read replaces the remembered list, even
+    # when it found no star floor.
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
+    return floors, tab
+
+
+def refresh_sign_floors(screen, tap, sleep, log=None):
+    """One panel visit that refreshes `_sign_floors` without moving (4b).
+
+    Phase 4b replaced the live `manage_star_floor` call, so without this the
+    activity claims would never learn a deeper star floor after the last
+    look. Returns the floors read, or None when the panel did not open; the
+    remembered list is left untouched on a failed read.
+    """
+    global _sign_looked
+    _sign_looked = time.time()
+    floors, _tab = _read_sign_panel(screen, tap, sleep)
+    if floors is None:
+        return None
+    tap(*PANEL_CLOSE)
+    sleep(0.5)
+    if log:
+        log(f"[FLOORS] star floor panel refreshed: signs on {floors}")
+    return tuple(floors)
+
+
+def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
+    """Open the floor panel, read the sign floors on the World 1 tab (and the
+    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
+    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
+    global _parked_floor, _sign_looked
+    _sign_looked = time.time()
+    floors, tab = _read_sign_panel(screen, tap, sleep)
+    if floors is None:
+        return "floor panel did not open", None
     cap = star_max_floor()
     usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
     if not usable:

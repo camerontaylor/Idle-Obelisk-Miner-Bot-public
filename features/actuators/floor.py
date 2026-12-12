@@ -123,8 +123,15 @@ def _sync_legacy(claim, action, beliefs):
             floor = claim_floor if isinstance(claim_floor, int) else _exact_floor(beliefs)
         if floor is not None:
             floors._parked_floor = int(floor)
-        floors._buff_parked = activity == "star_park"
-        floors._parked_final = activity in ("star_follow", "hold")
+        # `star_park` is the priority label in `stars`/`platinize`, where the
+        # step follows rather than parks on a buff. `buff_park` (None on old
+        # journal records) says whether this claim is a real buff park.
+        buff_park = _read(claim, "buff_park", None)
+        if buff_park is None:
+            buff_park = activity == "star_park"
+        floors._buff_parked = bool(activity == "star_park" and buff_park)
+        floors._parked_final = activity in ("star_follow", "hold") \
+            or (activity == "star_park" and not buff_park)
     elif activity not in ("star_park", "star_follow", "hold"):
         floors._buff_parked = False
         floors._parked_final = False
