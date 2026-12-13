@@ -634,7 +634,7 @@ def _tap_flakes(win, tally):
     time adds to every later tap's delay)."""
     if not win.full():
         return 0
-    lead = catcher.LEAD + max(0.0, time.time() - win.stamps[2])
+    lead = catcher.lead_s() + max(0.0, time.time() - win.stamps[2])
     aims = find_flakes(win, lead)
     aimed_at = time.time()
     taps = 0

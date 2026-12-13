@@ -465,6 +465,14 @@ SETTINGS = (
                  'shadow: the stream also runs and logs what it would tap (no taps, screenshots in temp/shadow); '
                  'on: the stream replaces the bursts and taps. Rollback: off',
             choices=("off", "shadow", "on")),
+    # Automator 2026-12-13: the aim-ahead was a constant fitted to adb taps
+    # (~0.2 s from the tap call to the touch); gRPC input lands ~0.2 s sooner.
+    Setting("STAR_CATCH_LEAD_MS", "star_stream", 200, "int",
+            hint='how far ahead of a moving star (and an event flake) a catch tap aims, for the capture and '
+                 'tap latency; the time since the last frame is added on top. 200 (default) fits adb input; '
+                 'gRPC input lands about 200 ms sooner. The stream logs a catch summary every 5 minutes '
+                 '([STREAM] catches) to tune it',
+            unit="ms", min=0, max=1000),
     # Owner 2026-12-10: react to the left buff column (star buff start/end, Bomb Recharge buff).
     Setting("BUFF_ZONE_MODE", "buff_zone", "act", "choice",
             hint='act (default): star buff start queues the floor manager, the star buff end is noticed '
@@ -514,7 +522,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "TRANSMUTE_HOLD_PHASE_PERIOD_MS",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE",
 })
 

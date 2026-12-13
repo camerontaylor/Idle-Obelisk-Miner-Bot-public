@@ -444,6 +444,64 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(ns, {"STAR_STREAM_MODE": "on"})
 
 
+    def test_catch_lead_is_a_live_registry_int_read_at_call_time(self):
+        row = next(r for r in registry.SETTINGS if r.key == "STAR_CATCH_LEAD_MS")
+        self.assertEqual((row.section, row.default, row.kind, row.min, row.max),
+                         ("star_stream", 200, "int", 0, 1000))
+        self.assertIn("STAR_CATCH_LEAD_MS", registry.LIVE_KEYS)
+        self.assertEqual(catcher.lead_s(), 0.2)
+        with patch.object(s, "STAR_CATCH_LEAD_MS", 40, create=True):
+            self.assertAlmostEqual(catcher.lead_s(), 0.04)
+        with self.assertRaises(ValueError):
+            validation.validate_settings({"star_stream": {"STAR_CATCH_LEAD_MS": 5000}})
+
+
+class CatchOutcomeTest(unittest.TestCase):
+    """Automator 2026-12-13: a real catch metric for re-fitting the lead."""
+
+    def setUp(self):
+        star_stream._catch_counts.clear()
+        star_stream._catch_summary_ts = 0.0
+        self.logs = []
+        patcher = patch.object(star_stream, "bot_log", lambda msg, level="TXT": self.logs.append(msg))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def track(tid, sightings, tap_at=None, taps=1):
+        tr = star_stream.Track(tid, sightings[0], {"px": 100, "py": 200, "vx": 0, "vy": 0})
+        for ts in sightings[1:]:
+            tr.add(ts, {"px": 100, "py": 200, "vx": 0, "vy": 0})
+        if tap_at is not None:
+            for _ in range(taps):
+                star_stream.Stream.tapped(tr, tap_at)
+        return tr
+
+    def test_gone_after_the_tap_is_caught_and_seen_again_is_missed(self):
+        caught = self.track(1, [10.0], tap_at=10.1)
+        missed = self.track(2, [10.0, 10.5], tap_at=10.1)
+        untapped = self.track(3, [10.0])
+        self.assertEqual([t.outcome() for t in (caught, missed, untapped)], ["caught", "missed", "untapped"])
+        self.assertEqual(caught.summary()["outcome"], "caught")
+
+    def test_counts_and_the_five_minute_summary(self):
+        with patch.object(star_stream.time, "time", return_value=1000.0):
+            star_stream._end_tracks([self.track(1, [10.0], tap_at=10.1)], live=True)
+        self.assertIn("1 tap(s), caught", self.logs[-1])
+        with patch.object(star_stream.time, "time", return_value=1100.0):
+            star_stream._end_tracks([self.track(2, [10.0, 10.5], tap_at=10.1),
+                                     self.track(3, [10.0], tap_at=10.1, taps=2)], live=True)
+            star_stream._end_tracks([self.track(4, [10.0], tap_at=10.1)], live=True, natural=False)
+        self.assertIn("1 tap(s), cut", self.logs[-1])
+        self.assertFalse(any("catches (" in m for m in self.logs))
+        with patch.object(star_stream.time, "time", return_value=1300.0):
+            star_stream._end_tracks([], live=True)
+        summary = self.logs[-1]
+        self.assertIn("3 tapped tracks judged, 2 caught (1 on the first tap), 1 missed, 1 cut", summary)
+        self.assertIn("catch rate 67%; lead 200 ms", summary)
+        self.assertEqual(sum(star_stream._catch_counts.values()), 0)
+
+
 class CompareTest(unittest.TestCase):
     def test_matched_stream_only_burst_only_and_rainbow(self):
         t0 = 1_800_000_000.0

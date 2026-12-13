@@ -138,9 +138,18 @@ class Track:
         t0, x, y = self.points[-1]
         return x + self.vx * (ts - t0), y + self.vy * (ts - t0)
 
+    def outcome(self):
+        """"caught": tapped and not seen after its last tap (gone); "missed":
+        still seen after its last tap (escaped or left the field after up to
+        MAX_TAPS taps); "untapped". A star whose catch animation is still
+        detected on the next set counts as missed (a proxy, like the retaps)."""
+        if not self.taps:
+            return "untapped"
+        return "missed" if self.last_ts > self.last_tap_ts else "caught"
+
     def summary(self):
         return {"track": self.id, "first_ts": round(self.first_ts, 3), "last_ts": round(self.last_ts, 3),
-                "taps": self.taps, "points": self.points}
+                "taps": self.taps, "points": self.points, "outcome": self.outcome()}
 
 
 class _Frame:
@@ -235,7 +244,7 @@ class Stream:
         frames = list(self.frames)
         imgs, times = [f.img for f in frames], [f.ts for f in frames]
         blobs = catcher.frame_blobs(imgs, self.spec, colours=[f.colour for f in frames])
-        lead = catcher.LEAD + max(0.0, now - ts) if lead is None else lead
+        lead = catcher.lead_s() + max(0.0, now - ts) if lead is None else lead
         targets = catcher.moving_targets(imgs, self.spec, lead=lead, exclude=self.exclude, times=times,
                                          blobs=blobs, detail=True)
         if self.spec is catcher.STAR:   # owner 2026-12-06: super stars are tapped too
@@ -384,12 +393,39 @@ def record_burst_grainbow(reason):
 
 # --- Worker ---------------------------------------------------------------------------
 
-def _end_tracks(ended, live):
+CATCH_SUMMARY_S = 300.0   # the catch-outcome summary line, every 5 minutes
+_catch_counts = collections.Counter()
+_catch_summary_ts = 0.0
+
+
+def _end_tracks(ended, live, natural=True):
+    """Log ended tracks. `natural`: they ended by not being seen (caught or
+    gone); a reset (off the mine, no frame, blocked) cuts them, and a cut
+    track has no outcome."""
+    global _catch_summary_ts
     for tr in ended:
         if not live:
             record({"src": "stream", "kind": "track_end", **tr.summary()})
+        outcome = tr.outcome() if natural else ("cut" if tr.taps else "untapped")
+        if live and tr.taps:
+            _catch_counts[outcome] += 1
+            if outcome == "caught" and tr.taps == 1:
+                _catch_counts["first_tap"] += 1
         bot_log(f"[STREAM] track {tr.id} ended: {len(tr.points)} sets over "
-                f"{tr.last_ts - tr.first_ts:.1f}s, {tr.taps} tap(s){'' if live else ' (shadow)'}", "TXT")
+                f"{tr.last_ts - tr.first_ts:.1f}s, {tr.taps} tap(s), {outcome}"
+                f"{'' if live else ' (shadow)'}", "TXT")
+    now = time.time()
+    if not _catch_summary_ts:
+        _catch_summary_ts = now
+    elif now - _catch_summary_ts >= CATCH_SUMMARY_S and _catch_counts:
+        c = _catch_counts
+        judged = c["caught"] + c["missed"]
+        rate = f"{100.0 * c['caught'] / judged:.0f}%" if judged else "n/a"
+        bot_log(f"[STREAM] catches ({(now - _catch_summary_ts) / 60:.0f} min): {judged} tapped tracks judged, "
+                f"{c['caught']} caught ({c['first_tap']} on the first tap), {c['missed']} missed, "
+                f"{c['cut']} cut; catch rate {rate}; lead {catcher.lead_s() * 1000:.0f} ms", "TXT")
+        c.clear()
+        _catch_summary_ts = now
 
 
 def _status(text):
@@ -486,7 +522,7 @@ def step(host, screen=None, tap=None):
     reason = sc._blocked()
     if reason:
         _hold_end(host, reason)
-        _end_tracks(stream.reset(), live)
+        _end_tracks(stream.reset(), live, natural=False)
         if live:
             _status(reason)
         return interval
@@ -501,7 +537,7 @@ def step(host, screen=None, tap=None):
         _publish(img, before, ts)
     if img is None:
         _hold_end(host, "no screenshot")
-        _end_tracks(stream.reset(), live)
+        _end_tracks(stream.reset(), live, natural=False)
         if live:
             _status("no screenshot")
         return interval
@@ -596,7 +632,7 @@ def _worker(live):
             except Exception:
                 from features import action_hold
                 action_hold.release(HOLD_OWNER, "stream error")
-            _end_tracks(host.stream.reset(), live)
+            _end_tracks(host.stream.reset(), live, natural=False)
             wait = float(getattr(s, "STAR_CATCHER_INTERVAL_S", 2.0))
         _stop_evt.wait(wait)
 
