@@ -45,6 +45,8 @@ const FIELD_HINTS={
   'TAP_HOLD_MS':'base press duration (0-2000); 0 or under 100 sends the minimum effective press (100 ms swipe)',
   'TAP_HOLD_VARIANCE_PCT':'bounded +/- duration variation (0-100); values near the base are more frequent',
   'TAP_JITTER_PX':'default +/- position jitter (0-100); feature and workflow jitter settings take precedence',
+  'INPUT_METHOD':'adb | grpc. adb (default): every press is an adb input command (~216 ms). grpc: presses, swipes and holds go to the Android Studio emulator over its gRPC API (0.2 ms per event; needs the emulator started with -grpc-use-token and the grpcio package). Key presses stay on adb. After a gRPC failure the bot uses adb until restart. Restart required',
+  'EMULATOR_GRPC_DISCOVERY_FILE':'path of the launcher\'s copy of the emulator discovery file (pid_<pid>.ini, holds the gRPC port and token); empty = search the emulator\'s discovery directory. Used only by the grpc methods. Restart required',
   'gem_statistics_enabled':'Gem Statistics tracking + card',
   'screenshot_visible':'show Screenshot card',
   'freebies_enabled':'auto-start Freebies feature on bot launch',
@@ -78,7 +80,7 @@ const FIELD_HINTS={
   'WORKFLOWS_LOG_LEVEL_BUSY':'postponed/rejected (lock busy) — FULL | TXT | UI',
   /* screenshot capture/viewer */
   'SCREENSHOT_CAPTURE_ATTEMPTS':'full capture attempts per request (1–5); each uses a new Android filename',
-  'SCREENSHOT_CAPTURE_METHOD':'exec_out | pull. exec_out (default): the PNG is streamed in one ADB call (measured 0.22 s vs 0.35 s); pull: screencap to the device, pull, delete (the old method). After an exec_out failure the bot uses pull until restart',
+  'SCREENSHOT_CAPTURE_METHOD':'exec_out | pull. exec_out (default): the PNG is streamed in one ADB call (measured 0.22 s vs 0.35 s); pull: screencap to the device, pull, delete (the old method). After an exec_out failure the bot uses pull until restart. grpc: raw frame from the Android Studio emulator over gRPC, saved as PNG (~0.04 s; needs the emulator started with -grpc-use-token and the grpcio package); after a gRPC failure the bot uses exec_out until restart',
   'SCREENSHOT_RETRY_DELAY_S':'pause between failed full capture attempts (0–10 sec); ADB reconnect may take longer',
   'SCREENSHOT_LOG_LEVEL':'TXT = file; FULL = file + WebUI; UI = WebUI only',
   'SCREENSHOT_LOG_CACHE_HITS':'verbose cache reuse diagnostics; enable temporarily when investigating problems',

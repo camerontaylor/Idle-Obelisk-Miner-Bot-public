@@ -266,6 +266,8 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         settings_globals["ADB_MAX_RETRIES"] = adb["ADB_MAX_RETRIES"]
     if "ADB_SCAN_PORTS" in adb:
         settings_globals["ADB_SCAN_PORTS"] = adb["ADB_SCAN_PORTS"]
+    if "EMULATOR_GRPC_DISCOVERY_FILE" in adb:
+        settings_globals["EMULATOR_GRPC_DISCOVERY_FILE"] = adb["EMULATOR_GRPC_DISCOVERY_FILE"]
 
     scroll = overrides.get("scroll", {})
     _scroll_keys = (

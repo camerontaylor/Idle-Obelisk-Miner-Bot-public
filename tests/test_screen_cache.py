@@ -143,6 +143,241 @@ class CaptureTests(unittest.TestCase):
     def messages(self):
         return "\n".join(call.args[0] for call in self.log.call_args_list)
 
+    def grpc_client(self, frame=None, error=None):
+        client = Mock()
+        if error is not None:
+            client.screenshot.side_effect = error
+        else:
+            client.screenshot.return_value = frame if frame is not None else self.grpc_frame()
+        self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client))
+        self.cache._grpc_last_audit = {self.device: time.monotonic()}   # the adb audit is not due
+        return client
+
+    @staticmethod
+    def grpc_frame():
+        frame = np.full((8, 12, 3), 80, dtype=np.uint8)
+        frame[0, 0] = (10, 40, 200)
+        return frame
+
+    def test_grpc_capture_publishes_an_srgb_png_and_seeds_both_variants(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        gray, w, h = self.cache.get_screen("game_scr", force=True)
+        self.assertEqual((w, h, gray.ndim), (12, 8, 2))
+        self.cache.emu_grpc.get_client.assert_called_once_with(self.device)
+        client.screenshot.assert_called_once()
+        self.adb.assert_not_called()
+        data = Path(self.cache.screen_path("game_scr")).read_bytes()
+        self.assertEqual(data[33:46], b"\x00\x00\x00\x01sRGB\x00\xae\xce\x1c\xe9")
+        self.assertEqual(gray.tolist(), self.cache._decode(data, False).tolist())
+        color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(color[0, 0].tolist(), [10, 40, 200])
+        self.assertEqual(color.tolist(), cv2.imdecode(np.frombuffer(data, np.uint8),
+                                                      cv2.IMREAD_COLOR).tolist())
+        self.assertIn("method=grpc", self.messages())
+
+    def test_srgb_png_of_a_recorded_frame_decodes_to_the_same_gray(self):
+        # docs/GRPC_MODE.md "Frame parity": screencap PNGs (RGBA + sRGB chunk)
+        # decode to linear-light gray; the gRPC PNG must give the same gray.
+        for name in ("metrics/stats_pages_1.png", "metrics/contracts_exp_gain_6_6.png"):
+            with self.subTest(frame=name):
+                original = (ROOT / "tests" / "data" / name).read_bytes()
+                self.assertIn(b"sRGB", original[:200])
+                color = cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_COLOR)
+                gray = cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_GRAYSCALE)
+                encoded = self.cache.encode_png_srgb(color)
+                self.assertEqual(self.cache._decode(encoded, False).tolist(), gray.tolist())
+                self.assertEqual(self.cache._decode(encoded, True).tolist(), color.tolist())
+                self.assertFalse(np.array_equal(cv2.cvtColor(color, cv2.COLOR_BGR2GRAY), gray))
+
+    def test_grpc_failure_switches_to_exec_out_with_a_full_new_capture(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client(error=RuntimeError("heartbeat stalled"))
+        gray, w, h = self.cache.get_screen("game_scr", force=True)
+        self.assertEqual((w, h), (12, 8))                        # the extra adb attempt
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertIn("gRPC capture failed -> using exec_out", self.messages())
+        self.adb.reset_mock()
+        self.cache.get_screen("game_scr", force=True)            # stays on exec_out
+        self.assertEqual(self.adb.call_args.args, ("exec-out", "screencap", "-p"))
+
+    def test_an_adb_audit_capture_runs_first_and_then_every_interval(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache.get_screen("game_scr", force=True)            # audit: exec_out
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertIn("grpc_audit=1", self.messages())
+        client.screenshot.assert_not_called()
+        self.cache.get_screen("game_scr", force=True)            # then gRPC
+        client.screenshot.assert_called_once()
+        self.cache._grpc_last_audit[self.device] -= self.cache.GRPC_AUDIT_S
+        self.cache.get_screen("game_scr", force=True)            # audit due again
+        self.assertEqual(len(self.adb.call_args_list), 2)
+        self.assertEqual(self.cache._capture_method(), "grpc")
+
+    def test_captures_stay_on_adb_while_an_audit_runs_and_only_success_counts(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._grpc_audit_pending.add(self.device)          # another slot's audit is running
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_not_called()
+        self.assertIn("grpc_audit=pending", self.messages())
+        self.assertEqual(self.cache._grpc_last_audit, {})        # a pending-route capture is no audit
+        self.cache._grpc_audit_pending.clear()
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("x"))
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.cache.get_screen("game_scr", force=True)            # the audit fails
+        self.assertEqual(self.cache._grpc_last_audit, {})
+        self.assertEqual(self.cache._grpc_audit_pending, set())
+
+    def test_a_successful_audit_counts_from_its_start_not_its_cleanup(self):
+        # A slow remote cleanup (pull method) must not push the next audit out.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._exec_out_disabled = True                     # the audit goes over pull
+        clock = [1000.0]
+        self.cache.time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time,
+                                                sleep=time.sleep)
+
+        def slow_cleanup(args, device):
+            clock[0] += 50.0                                     # cleanup takes 50 s
+        self.cleanup_hook = slow_cleanup
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("grpc_audit=1", self.messages())
+        self.assertEqual(self.cache._grpc_last_audit[self.device], 1000.0)
+
+    def test_an_audit_that_fails_at_pull_turns_grpc_capture_off(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._exec_out_disabled = True                     # the audit goes over pull
+        self.pull_hook = lambda args, device, data: (_ for _ in ()).throw(RuntimeError("pull failed"))
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("adb audit failed at pull", self.messages())
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        client.screenshot.assert_not_called()
+
+    def test_a_grpc_frame_in_flight_when_an_audit_fails_is_not_published(self):
+        # CodeRabbit queue: another slot's audit turned gRPC off while this
+        # frame was in flight; it retries over adb instead of publishing.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+
+        def frame_then_audit_fails():
+            self.cache._grpc_capture_disabled = True
+            return self.grpc_frame()
+        client.screenshot.side_effect = frame_then_audit_fails
+        gray, w, h = self.cache.get_screen("game_scr", force=True)
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+        self.assertIn("phase=grpc_check failed", self.messages())
+
+    def test_an_audit_cancelled_by_a_device_switch_keeps_grpc_on(self):
+        # The active device changed during A's audit: a cancelled audit, not a
+        # frozen guest. gRPC stays on and B gets its own audit next.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+
+        def switch(args, device):
+            self.device = "emulator-B"
+        self.capture_hook = switch
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)
+        self.assertIn("adb audit cancelled", self.messages())
+        self.assertFalse(self.cache._grpc_capture_disabled)
+        self.assertEqual((self.cache._grpc_last_audit, self.cache._grpc_audit_pending), ({}, set()))
+        self.capture_hook = None
+        self.adb.reset_mock()
+        self.cache.get_screen("game_scr", force=True)            # B's own first audit
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertIn("emulator-B", self.cache._grpc_last_audit)
+
+    def test_a_failed_adb_capture_while_an_audit_runs_turns_grpc_off(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+        self.cache._grpc_audit_pending.add(self.device)          # another slot's audit is running
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("timed out"))
+        self.cache.get_screen("game_scr", force=True)
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        self.assertIn("adb capture during an audit failed at capture", self.messages())
+        self.assertEqual(self.cache._grpc_audit_pending, {self.device})   # still the audit's own
+        client.screenshot.assert_not_called()
+
+    def test_grpc_turned_off_after_the_device_check_still_stops_publication(self):
+        # The off-check sits with the rename, after every other check.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        calls = []
+
+        def active_device():
+            calls.append(1)
+            if len(calls) == 2:                                  # the device check of the gRPC attempt
+                self.cache._grpc_capture_disabled = True
+            return self.device
+        self.cache.get_active_device = active_device
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("phase=grpc_check failed", self.messages())
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+
+    def test_an_adb_reconnect_to_another_device_cancels_the_audit(self):
+        # The capture itself fails (the pinned adb saw another emulator): a
+        # cancelled audit as well, not a frozen guest.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+
+        def reconnect(args, device):
+            self.device = "emulator-B"
+            raise RuntimeError("reconnect selected another emulator")
+        self.capture_hook = reconnect
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("adb audit cancelled", self.messages())
+        self.assertFalse(self.cache._grpc_capture_disabled)
+
+    def test_each_device_gets_its_own_first_audit(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()                              # audit not due for emulator-A
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_called_once()
+        self.device = "emulator-B"                               # reconnect to another device
+        self.cache.get_screen("game_scr", force=True)
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        client.screenshot.assert_called_once()                   # B's first capture was its audit
+
+    def test_a_failed_audit_turns_grpc_capture_off(self):
+        # A frozen guest: gRPC would still return the host's last frame.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("timed out"))
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)                                   # never a gRPC frame instead
+        client.screenshot.assert_not_called()
+        self.assertIn("adb audit", self.messages())
+        self.assertIn("-> using pull for the rest", self.messages())
+        self.assertEqual(self.cache._capture_method(), "pull")   # exec_out failed too
+
+    def test_grpc_failure_never_returns_an_old_frame(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        old = self.write_cache("game_scr", age=100)
+        self.grpc_client(error=RuntimeError("UNAVAILABLE"))
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("adb down"))
+        img, w, h = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)
+        self.assertEqual(old.read_bytes(), png())
+
     def test_fresh_capture_is_full_color_png_with_gray_and_color_returns(self):
         gray, w, h = self.cache.get_screen("game_scr", force=True)
         self.assertEqual((w, h, gray.ndim), (12, 8, 2))

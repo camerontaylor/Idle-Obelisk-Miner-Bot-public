@@ -32,6 +32,54 @@ only the available row, which stops at the destruct floor.
 Checks: `tests/test_plenty_first.py` (the floor-60 parity case, `test_no_vein_spend_claim_while_plenty_can_fire`
 which fails without the claim fix, and an excess-past-the-destruct-floor case).
 
+### Emulator gRPC mode for screenshots and input (opt-in, not enabled)
+
+- Owner 2026-12-13: "Implement docs/GRPC_MODE.md." New `core/emu_grpc.py` (optional package
+  `grpcio`, no `protobuf`: a small wire codec for the four messages used), a third capture method
+  `SCREENSHOT_CAPTURE_METHOD=grpc` in `core/screen_cache.py`, and a new setting
+  `INPUT_METHOD` = `adb` (default) | `grpc` below every input primitive of `core/tapper.py`. New
+  setting `EMULATOR_GRPC_DISCOVERY_FILE` (adb section; empty = search the emulator's discovery
+  directory). All three need a restart; WebUI help text added. Defaults are unchanged, so the live
+  bot behaves as before.
+- Gray stays identical: a gRPC frame is published as a PNG with an `sRGB` chunk, whose gray decode
+  equals today's screencap gray on 100 % of pixels (127 recorded frames). PNG level 1 (~25 ms,
+  ~200 KB). The brief's heartbeat check was replaced by an `exec_out` audit capture every 30 s:
+  the heartbeat moved 6 -> 8 in ~4 min on this image. Failures fall back to `exec_out` / adb for
+  the rest of the process; a failed gRPC press is never re-sent.
+- Verified: `tests/test_emu_grpc.py` (new), gRPC cases in `tests/test_screen_cache.py` and
+  `tests/test_tapper.py` (`GrpcInputTests`), plus test_screenshot_consumers, test_registry,
+  test_config_safety, test_settings_patch_api (139 tests, saturn, `tools/run_tests.sh`). Codec
+  bytes checked against protoc-generated classes. End to end against a throwaway AVD on saturn
+  (`grpcsmoke`, `-grpc 8582 -grpc-use-token`, deleted afterwards): discovery, health check,
+  capture (median 47 ms), color and gray identical to `adb exec-out screencap -p`, tap, swipe
+  (opened the launcher's app drawer), `hold_until` and `path` over gRPC. Details in
+  [GRPC_MODE.md](GRPC_MODE.md), "Implementation (2026-12-13)".
+- Not verified: anything in the game (touch acceptance, scroll distances, edge and bottom-bar
+  touches, the adb-fitted timings).
+- Owner, same day: "grpcio is fine. Go ahead with restart." `grpcio` 1.86.0 is in the bot's
+  `.venv`; the live emulator was relaunched with `-grpc 8554 -grpc-use-token` at 16:50 (coordinated
+  with the automator). `restart-all` did not relaunch it at first (`emu kill` ignored, then qemu
+  hung after a guest power-off; ended with `kill -KILL`), see docs/AUTOPLAY.md; the save survived.
+  Bot down 16:44-16:51. A read-only gRPC status and frame call against the live emulator worked.
+- CodeRabbit queue review (request 29647461, head 1d4827f, 3 minor): the audit interval and the
+  start-up lift are now per device, and the doc names the stale-frame window between audits.
+- DeepSeek review (PASS at 6c82999, four P3s, all fixed): `decode_status` also reads
+  `platformConfig`; the switch to adb lifts only a finger that may be down, on the emulator it went
+  down on; a test for a failed first DOWN; GRPC_MODE.md "Risks" no longer names the heartbeat or
+  `protobuf`.
+- CodeRabbit queue reviews of 6c82999, 5444d50 and 0508b59 (all minor/major fixed): the channel
+  never uses an inherited `http_proxy` (`grpc.enable_http_proxy=0`); an up goes to the emulator its
+  finger went down on, even if the active device changed (and a start-up lift elsewhere no longer
+  forgets it); undecodable status or frame responses are call errors; discovery files are read only
+  as regular files, non-blocking; `EMULATOR_GRPC_DISCOVERY_FILE` rejects NUL bytes; the audit
+  interval restarts only after a successful audit, with captures on adb while one runs; the fake
+  gRPC in the tests dispatches on the full service path.
+- CodeRabbit (GitHub app) on the first head: a hold whose gRPC lift failed reported a successful
+  release after the adb UP, though the emulator's touch slot stays held. The switch to adb now tries
+  the gRPC lift three times and `hold_until` reports "failed" while a gRPC finger may still be down.
+  Its other finding (a frozen guest's frame can look fresh between audits) is the documented gap: the
+  emulator offers no per-frame freshness signal; the pending-audit change narrowed it.
+
 ### The legacy reverse shadow knows `PLENTY_FIRST` (coordinator)
 
 Coordinator 2026-12-13: the legacy_bomb reverse shadow is the evidence R13 relies on, and
