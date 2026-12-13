@@ -1059,7 +1059,9 @@ class BuyOnlyTest(unittest.TestCase):
         with mock.patch.object(floors, "on_mine", return_value=False):
             r, looks = self.tick()
         self.assertEqual((r, looks), ("skip (mine HUD not visible)", 0))
-        self.assertTrue(targets.idle_reason(self.cfg).startswith("buy only (next look in 5"))  # in a minute
+        left = targets._buy_only_next["Plat 1"] - __import__("time").time()
+        self.assertTrue(0 < left <= targets.OFF_MINE_RETRY_S, left)     # in a minute, not check_every_s
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("buy only (next look in"))
         targets._buy_only_next["Plat 1"] = 0
         self.assertEqual(targets.idle_reason(self.cfg), "")
 
