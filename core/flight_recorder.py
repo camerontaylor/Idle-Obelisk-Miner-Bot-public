@@ -33,6 +33,15 @@ _inputs = collections.deque(maxlen=4000)
 _logs = collections.deque(maxlen=6000)
 _last_auto_dump = 0.0
 _last_auto_by_reason = {}              # reason -> time of its last automatic bundle
+# Called before an incident bundle copies the frames: core/screen_cache
+# registers its flush, so gRPC frames still queued for their PNG (deferred
+# publication) are in the bundle. Bounded there; never raises here.
+_before_dump = None
+
+
+def set_before_dump(hook) -> None:
+    global _before_dump
+    _before_dump = hook
 AUTO_DUMP_GAP_S = 30.0                 # at most one automatic bundle per this many seconds
 AUTO_DUMP_REASON_GAP_S = 600.0         # ... and per reason (workflow + step) per this many
 _AUTO_TAG = "auto_"                    # automatic bundles: <ts>_auto_<reason>, own quota
@@ -306,6 +315,11 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
                 return None
             _last_auto_dump = now
             _last_auto_by_reason[reason] = now
+    if _before_dump is not None:
+        try:
+            _before_dump()
+        except Exception:
+            pass
     oldest = now - _window_s()
     with _lock:
         _trim(now)

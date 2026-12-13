@@ -65,6 +65,8 @@ Decisions and deviations from the brief, each with its evidence:
   emulator. A frame whose slot is busy (a capture of that slot holds its
   path lock, e.g. the ~0.2 s adb audit) waits at the back of the queue, so
   other slots are written meanwhile; its PNG is encoded and recorded once.
+  An incident bundle (`flight_recorder.dump_incident`) first waits up to
+  1 s for the queued frames, so they are in the bundle.
   At most `PUBLISH_BACKLOG_MAX` (8) frames wait; beyond that the
   oldest is dropped from the file and recorder (logged). If the table cannot
   be built, gRPC frames are published before the return, as before.

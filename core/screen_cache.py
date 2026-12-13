@@ -241,8 +241,6 @@ def get_latest_cached_screen(slots, max_age: float, color: bool = False):
             continue
         if best is None or captured > best[0]:
             best = (captured, img, w, h, age, slot)
-        if captured >= ranked_at - 0.001:       # read as ranked (mtime rounding only)
-            break
     if best is None:
         return None, 0, 0, None, None
     _, img, w, h, age, slot = best
@@ -566,6 +564,19 @@ def _pending_wall(path):
     with _publish_cond:
         frame = _pending.get(_key(path))
         return frame.wall if frame is not None else None
+
+
+INCIDENT_FLUSH_S = 1.0   # an incident bundle waits at most this long for queued frames
+
+
+def _flush_for_incident():
+    """flight_recorder.dump_incident: put the queued gRPC frames in the ring
+    first. Not from the publisher itself (it would wait for itself)."""
+    if threading.current_thread() is not _publisher:
+        flush_publications(INCIDENT_FLUSH_S)
+
+
+flight_recorder.set_before_dump(_flush_for_incident)
 
 
 def slot_time(slot: str) -> float:

@@ -382,6 +382,27 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(a.exists())                              # then A
         self.assertEqual(self.cache.flight_recorder.note_frame.call_count, 2)   # each recorded once
 
+    def test_an_incident_bundle_waits_for_queued_frames(self):
+        # CodeRabbit queue: a frame still waiting for its PNG must reach the
+        # recorder before dump_incident copies the ring.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        release, started = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)
+        self.assertTrue(started.wait(5))
+        threading.Timer(0.1, release.set).start()
+        self.cache._flush_for_incident()
+        self.cache.flight_recorder.note_frame.assert_called_once()
+
+    def test_dump_incident_calls_the_hook_before_copying_frames(self):
+        from core import flight_recorder as fr
+        calls = []
+        with patch.object(fr, "_before_dump", lambda: calls.append(len(fr._frames))), \
+                patch.object(fr, "incidents_dir", return_value=self.folder.name), \
+                patch.object(fr, "_write_bundle"):
+            fr.dump_incident("test", wait=False)
+        self.assertEqual(len(calls), 1)
+
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
