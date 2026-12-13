@@ -12,6 +12,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### gRPC hardening: wire types of the screenshot reply, int32 paths and holds
+
+- Follow-up to #26/#30 (CodeRabbit queue findings answered there as out of scope). `core/emu_grpc.py`:
+  the Image, ImageFormat, Rotation, EntryList and config-entry fields the bot reads must have
+  their protobuf wire types (like EmulatorStatus since #26); a wrong one is a failed call, so the
+  process falls back to adb. `core/tapper.py`: a path with any point, or a hold at a point, outside
+  Java's int goes to adb whole (protobuf int32 would wrap; no partial gRPC gesture), like swipes.
+- Tests for both, and the two publisher tests the #30 review asked for (every queued slot busy waits
+  instead of spinning; a requeued busy frame keeps the backlog cap). Not reachable from the bot's
+  own inputs; no behaviour change on normal frames and coordinates.
+
 ### gRPC frames return before their PNG (deferred publication)
 
 - Owner 2026-12-13: "Can the conversion to png be deferred until the processing of the shot and

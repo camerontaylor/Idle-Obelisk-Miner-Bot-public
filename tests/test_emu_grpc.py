@@ -82,6 +82,16 @@ class CodecTests(unittest.TestCase):
             eg.decode_status(bytes([8 << 3 | 1]) + b"ABCDEFGH")          # platformConfig as fixed64
 
 
+    def test_image_and_entry_fields_with_the_wrong_wire_type_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Image field 4 has the wrong wire type"):
+            eg.decode_image(eg._field_varint(4, 7))                      # pixels as a varint
+        with self.assertRaisesRegex(ValueError, "ImageFormat field 3 has the wrong wire type"):
+            eg.decode_image(eg._field_bytes(1, eg._field_bytes(3, b"900")))
+        entry = eg._field_varint(1, 5) + eg._field_bytes(2, b"x")           # key as a varint
+        with self.assertRaisesRegex(ValueError, "entry field 1 has the wrong wire type"):
+            eg.decode_status(eg._field_varint(3, 1) + eg._field_bytes(8, entry))
+
+
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
