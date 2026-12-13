@@ -76,7 +76,9 @@ Decisions and deviations from the brief, each with its evidence:
   anything was sent, so that one press still goes out over adb. A failed or
   timed-out gRPC call after a touch was sent reports failure, is never re-sent,
   and switches the process to adb after a gRPC lift and an adb
-  `motionevent UP` at the last position. The start-up lift is gRPC only (it
+  `motionevent UP` at the last position. The gRPC lift is tried three times:
+  only it frees the emulator's touch slot, so while it has not succeeded a
+  hold reports its release as failed even when the adb UP went through. The start-up lift is gRPC only (it
   frees the emulator's slot; an adb UP without a gesture does nothing useful).
 - `keyevent` and every other `input` command stay on adb.
 

@@ -77,6 +77,7 @@ _grpc_input_disabled = False     # set after a gRPC failure: adb for the rest of
 _grpc_lifted_devices = set()     # devices that got the start-up lift
 _grpc_last_xy = None             # last gRPC touch position (where a start-up lift goes)
 _grpc_down = None                # (client, x, y) while a gRPC finger may be down
+GRPC_LIFT_ATTEMPTS = 3           # gRPC lifts tried when switching to adb with a finger down
 
 
 def _log(message):
@@ -111,7 +112,7 @@ def _grpc_switch_to_adb(reason):
     """Use adb for every later input of this process. Lift the finger both
     ways first: the emulator's touch slot needs the gRPC lift, the gesture
     on screen ends with an adb UP."""
-    global _grpc_input_disabled
+    global _grpc_input_disabled, _grpc_down
     if _grpc_input_disabled:
         return
     _grpc_input_disabled = True
@@ -119,10 +120,18 @@ def _grpc_switch_to_adb(reason):
     if _grpc_down is None:
         return   # no finger may be down: nothing to lift
     client, x, y = _grpc_down
-    try:
-        client.touch(x, y, False)   # the same emulator the finger went down on
-    except Exception:
-        pass
+    # Only a gRPC lift frees the emulator's touch slot (an adb UP ends the
+    # gesture on screen, but the slot stays held): try it a few times.
+    for attempt in range(GRPC_LIFT_ATTEMPTS):
+        try:
+            client.touch(x, y, False)   # the same emulator the finger went down on
+            _grpc_down = None
+            break
+        except Exception:
+            time.sleep(0.2)
+    else:
+        _log(f"gRPC lift at ({x}, {y}) failed {GRPC_LIFT_ATTEMPTS}x: the emulator may hold "
+             "that finger down until its next gRPC touch or a restart")
     try:
         adb("shell", "input", "motionevent", "UP", str(x), str(y))
     except Exception:
@@ -466,7 +475,10 @@ def _lift(x, y, sink) -> bool:
                 sink("hold_up", (x, y))
             else:
                 _touch(x, y, False)
-            return True
+            # An adb UP after a failed gRPC lift ends the gesture on screen,
+            # but the emulator's gRPC slot may still hold the finger: that is
+            # no successful release.
+            return _grpc_down is None or sink is not None
         except Exception:
             time.sleep(0.1)
     return False

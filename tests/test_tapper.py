@@ -215,6 +215,30 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.client.events, [])
         self.adb.assert_not_called()
 
+    def test_a_hold_whose_grpc_lift_keeps_failing_reports_failure(self):
+        # CodeRabbit: an adb UP does not free the emulator's gRPC touch slot.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+
+        class LiftFails(FakeTouchClient):
+            def touch(self, x, y, down):
+                self.events.append((x, y, down))
+                if not down:
+                    raise RuntimeError("UNAVAILABLE")
+        self.client = LiftFails()
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "failed")
+        lifts = [e for e in self.client.events if e == (300, 400, False)]
+        self.assertEqual(len(lifts), 1 + self.tapper.GRPC_LIFT_ATTEMPTS)     # the UP, then the retries
+        self.assertIn(("shell", "input", "motionevent", "UP", "300", "400"),
+                      [c.args for c in self.adb.call_args_list])
+
+    def test_a_retried_grpc_lift_that_succeeds_releases_the_hold(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client = FakeTouchClient(fail_on=1)                            # only the first UP fails
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "held")
+        self.assertIsNone(self.tapper._grpc_down)
+
     def test_unavailable_grpc_falls_back_to_adb_before_anything_was_sent(self):
         self.emu.get_client.side_effect = RuntimeError("no discovery file")
         self.assertTrue(self.tapper.tap(100, 200))

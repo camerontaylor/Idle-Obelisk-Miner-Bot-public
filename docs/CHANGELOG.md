@@ -54,6 +54,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   as regular files, non-blocking; `EMULATOR_GRPC_DISCOVERY_FILE` rejects NUL bytes; the audit
   interval restarts only after a successful audit, with captures on adb while one runs; the fake
   gRPC in the tests dispatches on the full service path.
+- CodeRabbit (GitHub app) on the first head: a hold whose gRPC lift failed reported a successful
+  release after the adb UP, though the emulator's touch slot stays held. The switch to adb now tries
+  the gRPC lift three times and `hold_until` reports "failed" while a gRPC finger may still be down.
+  Its other finding (a frozen guest's frame can look fresh between audits) is the documented gap: the
+  emulator offers no per-frame freshness signal; the pending-audit change narrowed it.
 
 ### `transmute+pulse`: the inverted hold's new name, and auto-fire of the pulsed bomb when the Transmuter runs out (owner)
 
