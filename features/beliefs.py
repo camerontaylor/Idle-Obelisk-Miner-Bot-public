@@ -132,6 +132,10 @@ def floor_beliefs(r):
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
     counts["veinmorph"] = floors._last_vein
+    # The transmute hold already runs when the previous decision carried its
+    # hand (owner 2026-12-13): its bombs then spend down to 0; to begin, each
+    # needs stocks.start (hold_bands.stocked).
+    out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -139,6 +143,16 @@ def floor_beliefs(r):
         out[f"bombs.{name}"] = Belief(value, "bomb panel" + ("" if fresh else " (old read)"),
                                       read if value is not None else None, fresh and value is not None)
     return out
+
+
+def hold_running(now=None):
+    """floors.hold_running(): the last published decision carried a hold
+    hand, recently (a skipped check does not clear it)."""
+    try:
+        from features import floors
+        return floors.hold_running(now)
+    except Exception:
+        return False
 
 
 def flag_beliefs(r):

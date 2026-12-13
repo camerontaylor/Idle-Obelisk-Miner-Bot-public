@@ -362,6 +362,19 @@ last_decision_ts = 0.0         # when that decision was made (a consumer on
                                # /transmute_hold.py's HAND_MAX_AGE_S)
 ARBITER_FALLBACK_LOG_S = 600.0
 _arbiter_fallback_logged = 0.0
+_hold_seen = (False, 0.0)       # (the last published decision carried a hold hand, when)
+HOLD_RUNNING_MAX_AGE_S = 90.0   # = transmute_hold.HAND_MAX_AGE_S: older counts as not running
+
+
+def hold_running(now=None):
+    """The transmute hold already runs (owner 2026-12-13, stocks.start): the
+    last published decision carried a hold hand, at most
+    HOLD_RUNNING_MAX_AGE_S ago. A check that publishes no decision does not
+    touch it (review P3, PR #27): one skipped check must not end a hold that
+    spends its stock below stocks.start. Read before this check decides."""
+    running, ts = _hold_seen
+    now = time.time() if now is None else now
+    return bool(running) and now - ts <= HOLD_RUNNING_MAX_AGE_S
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -383,8 +396,9 @@ def reset_after_prestige():
     global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses
     global _parked_floor, _sign_looked, _climb_logged, _buff_parked
     global _sign_floors, _sign_floors_ts, _sign_names
-    global last_decision, last_decision_ts, _last_decide_line
+    global last_decision, last_decision_ts, _last_decide_line, _hold_seen
     _applied = None
+    _hold_seen = (False, 0.0)
     last_decision = None
     last_decision_ts = 0.0
     _last_decide_line = ""
@@ -1775,8 +1789,9 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
             log(f"[DECIDE] no bomb decision, slot kept: {type(exc).__name__}: {exc}")
         last_decision, last_decision_ts = None, 0.0       # this check has no decision
         return None
-    global _decision_published
+    global _decision_published, _hold_seen
     last_decision = (decision, snap)                       # replaced in one assignment
+    _hold_seen = (bool(decision.hand), now)
     last_decision_ts = now
     _decision_published = _decision_check
     if decision.hand:
@@ -1817,6 +1832,8 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         farming=farming, vein_farm=vein_farm,
         target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
         saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
+        stocks_start=int(getattr(s, "BOMB_EXCESS_START", ex_range) or 0),
+        hold_running=hold_running(),
         tiers=tuple(tiers), resource_bombs=resource_bombs, resource_min=resource_min,
         gate=exp_gate_open(exact or None, record),
         # live skips the 3x buff below EXP_MIN_FLOOR (`exp_floor_blocked`, the

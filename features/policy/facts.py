@@ -222,6 +222,7 @@ class Facts:
     target_ore: bool = False
     away: bool = False          # a workflow is about to leave the mine screen
     hold_mode: str = "off"      # the transmute hold in force on this floor
+    hold_running: bool = False  # the previous decision carried a hold hand (stocks.start, owner 2026-12-13)
 
     @property
     def prestige(self):
@@ -463,7 +464,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         delve_live=bool(_v(beliefs, "delve_live", False)),
         target_floor=target_floor,
         target_veins=bool(_v(beliefs, "target_veins", "")),
-        target_ore=bool(_v(beliefs, "target_ore", False)))
+        target_ore=bool(_v(beliefs, "target_ore", False)),
+        hold_running=bool(_v(beliefs, "hold_running", False)))
 
 
 def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
