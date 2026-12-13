@@ -163,7 +163,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   section 11.8).
 - Review fixes (Sonnet, 2026-12-13): the table-error path keeps its
   pre-cutover answers through `floors._table_fallback` (Chain on the strategy's
-  `chain.run_floor`, rainbow pause mode, right toggle left alone; the deleted
+  `chain.run_floor`, `chain.always_running` first on an exact or guessed floor,
+  rainbow pause mode, right toggle left alone; the deleted
   test is back as `test_a_table_error_keeps_the_chain_run_floor_and_pause_off`),
   and the deleted Grainbow intent's 120 s deadline is back as
   `arbiter.GRAINBOW_HOLD_S` on the pause-mode override

@@ -1189,7 +1189,14 @@ def _table_fallback(floor, exact, hunting):
     review of the 2026-12-13 cleanup, P2): the Chain runs at or above its run
     floor (`_chain_run_floor`) and pauses below it, and the drone pause mode
     is the rainbow mode while hunting, "off" otherwise and unchanged on a
-    guessed floor. The tables decide every normal check."""
+    guessed floor. `chain.always_running` wins first, exact or guessed floor,
+    as at base. The tables decide every normal check."""
+    try:
+        always = bool(policy.current().chain.always_running)
+    except Exception:
+        always = False
+    if always:
+        return "running", _rainbow_pause_mode(hunting)
     try:
         deep = (floor >= _chain_run_floor() if floor is not None else None) if exact else None
     except Exception:

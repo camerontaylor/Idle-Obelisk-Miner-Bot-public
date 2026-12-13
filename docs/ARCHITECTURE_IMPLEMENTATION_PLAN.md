@@ -1076,6 +1076,9 @@ shadows that can never agree. One behaviour-neutral PR (branch
   (`chain.run_floor`, 0 = the destruct floor) and the rainbow pause mode, so a
   malformed strategy or belief cannot freeze the Chain or the pause mode
   (`test_arbiter_cutover.test_a_table_error_keeps_the_chain_run_floor_and_pause_off`).
+  `chain.always_running` wins first, exact or guessed floor, as at base; the
+  test walks the same 16 rows (run_floor {0, 55} x always_running x floor
+  {40, 70} x exact/guessed) plus the three Grainbow ones.
   The deleted Grainbow intent's 120 s deadline survives as
   `arbiter.GRAINBOW_HOLD_S`, applied to the pause-mode override.
 - **D5, the old star step.** `floors.manage_star_floor` and its helpers

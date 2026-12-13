@@ -190,27 +190,61 @@ class CutoverTest(_Check, unittest.TestCase):
         deleted `chain_floor()`/`drones_wanted()` reverse shadows fed stays, so
         a raised Chain table does not freeze the Chain or the pause mode. The
         Chain reads the strategy's `chain.run_floor` (not the retired
-        `CHAIN_RUN_FLOOR`), and the pause mode is forced off."""
+        `CHAIN_RUN_FLOOR`), `chain.always_running` wins first (exact or guessed
+        floor), and the pause mode is forced off on a read floor, left alone on
+        a guess. All 16 rows of base 71ded8d: run_floor {0, 55} x
+        always_running x floor {40, 70} x exact/guessed."""
         from config.user_overrides import save_strategy_section
         from features.policy import chain as chain_policy
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "config"))
-            save_strategy_section(Path(tmp), {"active": "deep",
-                                              "overrides": {"deep": {"chain.run_floor": 55}}})
             with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
                     mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
-                self.assertEqual(floors._chain_run_floor(), 55)
-                self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                           last_early={"plenty": 600, "transmuter": 200})
-                self.assertIn("table error", floors.last_trace.get("table_error", ""))
-                self.assertEqual(floors.last_trace.get("chain"), "paused")        # 40 < 55
-                self.assertEqual(floors.last_trace.get("drone_table"), "off")
-                self.check(frame("autofire_on_plenty"), exact=70, applied="plenty",
-                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                           last_early={"plenty": 600, "transmuter": 200})
-                self.assertEqual(floors.last_trace.get("chain"), "running")       # 70 >= 55
-                self.assertEqual(floors.last_trace.get("drone_table"), "off")
+                for run_floor in (0, 55):
+                    for always in (False, True):
+                        fields = {}
+                        if run_floor:
+                            fields["chain.run_floor"] = run_floor
+                        if always:
+                            fields["chain.always_running"] = True
+                        save_strategy_section(Path(tmp), {"active": "deep",
+                                                          "overrides": {"deep": fields}})
+                        run_at = run_floor or floors.destruct_floor()
+                        self.assertEqual(floors._chain_run_floor(), run_at)
+                        for floor in (40, 70):
+                            for exact in (True, False):
+                                where = f"run_floor={run_floor} always={always} floor={floor} exact={exact}"
+                                self.check(frame("autofire_on_plenty"),
+                                           exact=floor if exact else None,
+                                           guess=None if exact else floor,
+                                           applied="plenty",
+                                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                           last_early={"plenty": 600, "transmuter": 200})
+                                self.assertIn("table error", floors.last_trace.get("table_error", ""), where)
+                                want = "running" if (always or (exact and floor >= run_at)) else (
+                                    "paused" if exact else None)
+                                self.assertEqual(floors.last_trace.get("chain"), want, where)
+                                # Grainbow hunting is off here, so the pause mode is
+                                # "off" whatever the floor read says (base row).
+                                self.assertEqual(floors.last_trace.get("drone_table"), "off", where)
+                    # Grainbow hunting on: True on a cheap read floor, None on a guess.
+                    for always, floor, exact, want in ((False, 20, True, ("running", "grainbow")),
+                                                       (False, 40, False, (None, None)),
+                                                       (True, 40, False, ("running", None))):
+                        where = f"rainbow always={always} floor={floor} exact={exact}"
+                        if always:
+                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
+                                "deep": {"activities.rainbow": True, "chain.always_running": True}}})
+                        else:
+                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
+                                "deep": {"activities.rainbow": True}}})
+                        self.check(frame("autofire_on_plenty"), exact=floor if exact else None,
+                                   guess=None if exact else floor, applied="plenty",
+                                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                   last_early={"plenty": 600, "transmuter": 200},
+                                   wf={"grainbow_fire": True})
+                        self.assertEqual((floors.last_trace.get("chain"),
+                                          floors.last_trace.get("drone_table")), want, where)
 
     def test_the_setting_is_gone(self):
         from config import registry, validation
