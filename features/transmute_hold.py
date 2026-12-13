@@ -178,6 +178,8 @@ class _Host:
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
         self.wakes = 0
+        self.yielded = False       # left pressing to give way to another feature (no wake)
+        self.step_why = ""         # the last step's reason (_note), yields included
         self.restores = 0         # restore attempts when the hold stopped
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
@@ -434,6 +436,7 @@ _YIELDS = ("action lock busy", "a workflow waits for the lock")
 def _note(host, reason, log):
     """Log each change of reason (start, stop, what it waits for); giving
     way to another feature is counted in the summary, not logged."""
+    host.step_why = reason                 # this step's reason, yields included (step())
     if reason:
         _trace(host, "refused", reason=reason)
     if reason in _YIELDS or reason == host.reason:
@@ -631,6 +634,7 @@ def step(host, io=None, log=None, now=None):
     log = log or (lambda m: bot_log(m, "TXT"))
     before = _ready_seq
     host.phase_synced = False
+    host.step_why = ""
     try:
         wait = _step(host, io, log, now)
     finally:
@@ -645,11 +649,36 @@ def step(host, io=None, log=None, now=None):
         # hold's own drone / Chain decision: the worker stays ready for it
         _mark_ready()
         ready = True
+    at = time.time() if now is None else now
+    if ready:
+        host.yielded = False
+    elif host.yielded and not host.in_pressing and host.step_why == EMPTY_WAKE_REASON:
+        # the Transmuter ran out while another feature had the game: the
+        # pulsed bomb still goes on auto-fire at once
+        host.yielded = False
+        host.wake_ts = at
+        host.wakes += 1
+        _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
+    elif (host.yielded and not host.in_pressing and host.step_why and host.step_why not in _YIELDS
+          and _left_held() and at - host.wake_ts >= WAKE_COOLDOWN_S):
+        # review P3 (PR #31): the lock holder's restore did not put drones /
+        # Chain back and the hold has not resumed: the old retry, the floor
+        # check, once
+        host.yielded = False
+        host.wake_ts = at
+        host.wakes += 1
+        _wake_floor_manager(log, why="drones / Chain still paused after the interruption")
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
         done = _restore(host, io or _default_io(), log)
-        at = time.time() if now is None else now
-        if host.reason == EMPTY_WAKE_REASON:
+        if host.step_why in _YIELDS:
+            # Owner 2026-12-13: transmute+pulse is an ongoing state that only
+            # gives way to an interruption. Another feature has or wants the
+            # lock; its acquire hook puts drones and Chain back, and the
+            # release hook wakes the resume transition. A floor check queued
+            # here only interrupted the hold once more (27 in an hour).
+            host.yielded = True
+        elif host.reason == EMPTY_WAKE_REASON:
             # owner 2026-12-13: when the Transmuter runs out, the pulsed bomb
             # goes on auto-fire at once (autofire._pulsed_on_auto): the check
             # that switches it is queued now, whatever the drones did and
@@ -667,6 +696,12 @@ def step(host, io=None, log=None, now=None):
             _wake_floor_manager(log)
     host.in_pressing = ready
     return wait
+
+
+def _left_held():
+    """Drones or a Chain the hold paused are still flagged paused."""
+    from features import floors
+    return bool(floors._drones_paused or floors.chain_held())
 
 
 def _held_by_hold_decider():
@@ -771,6 +806,11 @@ def _step(host, io, log, now):
         host.frame_capture_s = clock() - ts
         host.frame_source = "own"
     view = read(img, bomb)
+    if img is not None and view["on_mine"]:
+        # the right drone toggle's real look on this frame: an unverified
+        # toggle tap (drone_pause "verify": False) that did not land shows here
+        from features import floors as _floors
+        _floors._note_drones(img)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
@@ -960,7 +1000,10 @@ def _repause(host, io, img, log, now):
         screen = lambda: io["screen"]()[0]  # noqa: E731
         ok = drone_pause.fix_toggle("right", screen, lambda x, y: io["tap"](x, y, "re-pause after an interruption"),
                                     io["sleep"], img, log, want="paused")
-        floors._note_drones(screen())
+        if ok:
+            # owner 2026-12-13: one click, trusted; this worker's next frame
+            # (_note_drones in _step) corrects it if the tap did not land
+            floors.note_drones_look("paused")
     finally:
         lock.release()
     if ok and floors.drones_paused():

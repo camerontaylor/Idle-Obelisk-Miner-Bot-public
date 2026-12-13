@@ -1248,6 +1248,16 @@ def drones_paused():
     return bool(_drones_paused)
 
 
+def note_drones_look(look):
+    """Record the right drone toggle's look after an unverified tap
+    (drone_pause TOGGLES "verify": False); the next frame that shows the
+    toggle (`_note_drones`) corrects it if the tap did not land."""
+    global _drones_paused, _repause_pending
+    _drones_paused = look == "paused"
+    if _drones_paused:
+        _repause_pending = False
+
+
 def _note_drones(img):
     global _drones_paused
     if img is None:

@@ -909,3 +909,82 @@ class PublishClaimGuardTest(unittest.TestCase):
         state.floor_claim_hold = True
         targets.publish_claim(40, "Jungle")
         self.assertEqual(state.floor_claim["floor"], 40)
+
+
+class IdleSkipTest(unittest.TestCase):
+    """Owner 2026-12-13: a target_upgrade workflow whose every step would do
+    nothing in game is skipped before it takes the action lock (it ran about
+    once a minute and broke the transmute+pulse presses each time)."""
+
+    STEP = {"type": "target_upgrade", "name": "t", "page": "workshop",
+            "row_template": TPL, "purchases": 1}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")
+        self.patch.start()
+        targets.release()
+        targets._blocked_until.clear()
+        targets._vein_farm.clear()
+        targets._vein_short.clear()
+        self.yield_ = mock.patch.object(floors, "target_yield", return_value="")
+        self.yield_.start()
+
+    def tearDown(self):
+        self.yield_.stop()
+        self.patch.stop()
+        self.tmp.cleanup()
+        targets.release()
+        targets._blocked_until.clear()
+
+    def run_wf(self, steps):
+        """(the run's result, whether it took the lock)."""
+        lock = mock.MagicMock()
+        lock.acquire.return_value = False      # a taken lock would mean "busy"
+        with mock.patch.object(state, "ingame_action_lock", lock), \
+                mock.patch.object(workflows, "is_game_running", return_value=True), \
+                mock.patch.object(workflows, "_log"), mock.patch.object(workflows, "_log_busy"):
+            workflows._idle_logged.clear()
+            result = workflows._run_workflow("target_upgrade", {"steps": steps})
+        return result, lock.acquire.called
+
+    def test_all_done_skips_without_the_lock(self):
+        targets._add_bought("t")
+        self.assertEqual(workflows._targets_idle([self.STEP]), "1 done")
+        self.assertEqual(self.run_wf([self.STEP]), ("ok", False))
+
+    def test_a_target_that_may_act_takes_the_lock(self):
+        self.assertEqual(workflows._targets_idle([self.STEP]), "")
+        self.assertEqual(self.run_wf([self.STEP]), ("busy", True))
+
+    def test_done_but_still_holding_runs(self):
+        """The done path releases the hold; that run must still happen."""
+        targets._add_bought("t")
+        with mock.patch.object(state, "target_hold", "t", create=True):
+            self.assertEqual(targets.idle_reason(workflows._target_cfg(self.STEP)), "")
+
+    def test_yielding_and_waiting(self):
+        cfg = workflows._target_cfg(self.STEP)
+        with mock.patch.object(floors, "target_yield", return_value="the star buff is on"):
+            self.assertTrue(targets.idle_reason(cfg).startswith("yielding the floor"))
+            with mock.patch.object(state, "target_hold", "t", create=True):
+                self.assertEqual(targets.idle_reason(cfg), "")       # it gives the floor back: runs
+        targets._blocked_until["t"] = __import__("time").time() + 100
+        self.assertEqual(targets.idle_reason(cfg), "waiting for a non-bar cost (veins/gems)")
+        targets._blocked_until["t"] = 0
+        self.assertEqual(targets.idle_reason(cfg), "")
+
+    def test_queued_behind_an_earlier_target(self):
+        first = dict(self.STEP, name="first")
+        second = dict(self.STEP, name="second")
+        targets._add_bought("first")
+        targets._add_bought("second")
+        self.assertEqual(workflows._targets_idle([first, second]), "2 done")
+        # first unfinished and may act: the run goes ahead
+        self.assertEqual(workflows._targets_idle([dict(first, purchases=2), second]), "")
+
+    def test_other_step_types_and_challenges_run(self):
+        targets._add_bought("t")
+        self.assertEqual(workflows._targets_idle([self.STEP, {"type": "wait", "seconds": 1}]), "")
+        challenge = dict(self.STEP, page="challenge", purchases=2)
+        self.assertEqual(workflows._targets_idle([challenge]), "")

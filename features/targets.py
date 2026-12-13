@@ -257,6 +257,33 @@ def bought(name):
         return 0
 
 
+def idle_reason(cfg):
+    """Why `tick` would do nothing in game now, read without the screen or
+    the action lock ("" when it might act). Owner 2026-12-13: the workflow
+    ran about once a minute with every target done or waiting, and each run
+    took the action lock, which stopped the transmute+pulse presses and
+    toggled the drones. Only the paths of `tick` that return before any tap
+    or hold change: bought out and not holding, yielding the floor while not
+    holding it, and a short veins/gems cost before its next look. A challenge
+    still runs (its completion is read on the screen)."""
+    name = cfg["name"]
+    holds = getattr(state, "target_hold", "") == name
+    saved = _armed_saved() == name
+    if bought(name) >= cfg["purchases"]:
+        tidy = holds or saved or name in _vein_short or name in _vein_farm
+        return "" if tidy else f"done ({name})"
+    if cfg.get("page") == "challenge":
+        return ""
+    why = floors.target_yield()
+    if why:
+        return "" if holds else f"yielding the floor ({why})"
+    if _armed or saved:
+        return ""
+    if time.time() < _blocked_until.get(name, 0.0):
+        return "waiting for a non-bar cost (veins/gems)"
+    return ""
+
+
 def _load():
     try:
         data = json.loads(_progress_path().read_text())

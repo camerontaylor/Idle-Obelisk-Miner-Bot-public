@@ -943,7 +943,8 @@ class InvertedGuaranteeTest(unittest.TestCase):
         recorded = []
         with _InvEnv(chain_paused=False, view={"selected": False}) as env, \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
-                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: next(looks)), \
+                mock.patch.object(drone_pause, "toggle_state",
+                                  side_effect=lambda name, img: next(looks) if name == "chain" else "paused"), \
                 mock.patch.object(floors, "hold_table_wants", return_value=("paused", "paused")), \
                 mock.patch.object(floors, "note_chain_look", side_effect=recorded.append):
             io = _IO()
@@ -1114,11 +1115,15 @@ class RestoreOnStopTest(unittest.TestCase):
         self.assertFalse(self.floors._drones_paused or self.floors._chain_held)
         self.assertEqual(host.restores, 1)
 
-    def test_a_busy_lock_leaves_it_to_the_auto_fire_check(self):
+    def test_a_busy_lock_leaves_it_to_the_lock_holder(self):
+        """The lock holder's acquire hook (floors.restore_for_hold) puts drones
+        and Chain back. Owner 2026-12-13: giving way is not the end of the
+        hold, so no floor check is queued (it only interrupted it again)."""
         taps, host = self.stop(lock_busy=True)                  # the lock holder stops the hold
         self.assertEqual(taps, [])
         self.assertTrue(self.floors._chain_held and self.floors._drones_paused)
-        self.assertEqual(self.queued, 1)
+        self.assertEqual(self.queued, 0)
+        self.assertTrue(host.yielded)
 
     def test_an_unverified_chain_keeps_the_flag(self):
         taps, host = self.stop(blocked_view={"slot": "plenty"}, chain_after="paused")   # Chain stays paused
