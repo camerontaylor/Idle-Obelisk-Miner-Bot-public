@@ -84,8 +84,13 @@ def restore_target_once() -> bool:
     the claim state, and `_blocked` is also read by the arbiter's journal, so
     a predicate could briefly publish a hold the policy had not chosen.
 
-    Returns True when the restore ran. A trip or the owner's pause outranks it
-    (as before) and is not latched, so a later tick still restores the hold.
+    Returns True when the one-time restore is settled: the hold was published,
+    or there was nothing left to publish. False while it is still pending, and
+    then nothing is latched: a trip or the owner's pause outranks it (as
+    before), and so does another activity's claim on the floor (CodeRabbit
+    review 2026-12-13), which publishes nothing, so the saved hold still comes
+    back when that claim ends, as it did when `_blocked()` retried on every
+    check.
     """
     global _target_restored
     if _target_restored:
@@ -93,13 +98,17 @@ def restore_target_once() -> bool:
     if getattr(state, "smart_craft_trip", None) \
             or getattr(state, "automation_paused", False):
         return False
-    _target_restored = True
+    settled = True
     try:
         from features import targets
-        targets.restore_after_restart()
+        # `is not False`, not a truth test: only an explicit "nothing
+        # published, try again" defers the latch.
+        settled = targets.restore_after_restart() is not False
     except Exception:
         pass
-    return True
+    if settled:
+        _target_restored = True
+    return settled
 
 
 def _blocked() -> str:
