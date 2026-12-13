@@ -1737,7 +1737,11 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         claim = decision.claim
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
                                           lambda m: _log_step(m, wf), now)
-        activities.remember(claim, now)
+        # The claim memory is written by the actuator, and only for a claim it
+        # actually applied (audit B3). Remembering here stored a contract hold
+        # for a paused tick, a resume without a read floor or a refused queue,
+        # and that phantom hold then outranked the star and target claims for
+        # up to 45 s.
         where = (claim or {}).get("activity") if isinstance(claim, dict) else getattr(claim, "activity", "")
         where = where or "none"
         _log_step(f"[WF] floor claim: {where} -> {result}", wf)

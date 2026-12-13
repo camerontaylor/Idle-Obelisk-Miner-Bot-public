@@ -450,3 +450,19 @@ class ExpFloorAfterGuardsTest(unittest.TestCase):
                         "test", NOW)
                 table = autofire.table(b, arbiter._v(b, "strategy"), now=NOW)[0]
                 self.assertEqual(run(b).bomb, table)
+
+
+class ClaimMemoryTest(unittest.TestCase):
+    """Audit B3: the claim memory belongs to the floor actuator. The journal
+    pass remembers nothing, so it can neither store a claim it did not apply
+    nor extend a contract hold."""
+
+    def test_shadow_star_does_not_remember(self):
+        from features.policy import activities
+        memory = {}
+        pre = make(floor=30, delve_live=True, hold_until=NOW + 100,
+                   wf={"contracts_delve": True, "auto_prestige": False})
+        with mock.patch.object(activities, "memory", return_value=memory), \
+                mock.patch.object(arbiter, "_finish", return_value={}):
+            arbiter.shadow_star(pre, "contract floor hold", now=NOW)
+        self.assertNotIn("delve", memory)

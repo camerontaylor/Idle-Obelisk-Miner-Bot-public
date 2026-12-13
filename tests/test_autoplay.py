@@ -1803,6 +1803,29 @@ class AutofireAndXpTest(unittest.TestCase):
                                         "prefer_floors": "19-24"}, {})
         self.assertEqual(seen, [claim])
 
+    def test_a_paused_star_step_remembers_no_claim(self):
+        """Audit B3: the step remembered every claim it reconciled, so a paused
+        tick (like a resume without a read floor or a refused queue) stored a
+        phantom 45 s contract hold, which then outranked the star and target
+        claims. The actuator writes the claim memory now, and only on apply."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy import activities
+        from features.policy.activities import Claim
+        claim = Claim("delve", 55, expires=time.time() + 45, why="Deep Delve")
+        memory = {}
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "intents_from", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(activities, "memory", return_value=memory), \
+                mock.patch.object(actuator, "reconcile", return_value="paused after current"), \
+                mock.patch.object(state, "automation_paused", True, create=True), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertNotIn("delve", memory)
+
     def test_star_step_leaves_the_floor_when_beliefs_are_unavailable(self):
         # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
         # unbound, and the step leaves the floor untouched.

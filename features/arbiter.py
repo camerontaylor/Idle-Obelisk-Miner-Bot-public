@@ -676,7 +676,9 @@ def shadow_star(pre, result="", log=None, now=None):
         diffs = compare_star(decision, result)
         record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
                          pre, ["star_move"], log)
-        claims_policy.remember(decision.claim, now)
+        # No `claims_policy.remember` here: the claim memory is the floor
+        # actuator's (audit B3). A journal pass remembers nothing, so it can
+        # neither store an unapplied claim nor extend one.
         return record
     except Exception as exc:
         if log:

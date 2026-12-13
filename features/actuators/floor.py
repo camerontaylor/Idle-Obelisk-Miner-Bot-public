@@ -21,7 +21,7 @@ other workflow action; the module does not acquire it again.
 from dataclasses import dataclass
 
 import config.app_state as state
-from features.policy.activities import FREE, HOLD
+from features.policy.activities import FREE, HOLD, remember as remember_claim
 
 AUTO = "auto"
 MOVE = "move"
@@ -248,6 +248,12 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         if result in ("Deep Delve trigger refused", "Deep Delve queue failed"):
             return result
         _remember(claim, action)
+        # The contract hold outlives its trigger in the claim memory. Write it
+        # only now, where the claim was actually applied (audit B3): a paused
+        # tick, a resume without a read floor and a refused queue return
+        # above and remember nothing, so a phantom 45 s hold cannot outrank
+        # the star and target claims afterwards.
+        remember_claim(claim, now)
         _auto(False, screen, tap, sleep, log)
         _sync_legacy(claim, action, beliefs)
         return result

@@ -371,3 +371,68 @@ class ReconcileTest(unittest.TestCase):
         state.automation_paused = True
         self.assertEqual(floor_auto._blocked(), "automation paused")
         self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "paused")
+
+
+class ClaimMemoryTest(unittest.TestCase):
+    """Audit B3: the contract hold is remembered here, and only for a claim
+    that was actually applied. The workflow step and the journal pass no
+    longer write the memory, so a paused tick, a resume without a read floor
+    or a refused queue cannot leave a phantom 45 s hold behind."""
+
+    def setUp(self):
+        self._saved = {name: getattr(state, name, None) for name in
+                       ("floor_hold_until", "automation_paused", "floor_recheck_now",
+                        "delve_claim_token", "delve_claim_landed", "smart_craft_trip")}
+        state.floor_hold_until = 0.0
+        state.automation_paused = False
+        state.floor_recheck_now = False
+        state.delve_claim_token = None
+        state.delve_claim_landed = 0.0
+        state.smart_craft_trip = None
+        self.memory = {}
+        self._patch = mock.patch("features.policy.activities.memory", return_value=self.memory)
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        for name, value in self._saved.items():
+            setattr(state, name, value)
+
+    def reconcile(self, now=1000.0, beliefs=None):
+        claim = Claim("delve", 55, expires=now + 45.0)
+        with mock.patch.object(actuator, "_auto", return_value="auto"):
+            return actuator.reconcile(claim, beliefs if beliefs is not None else _beliefs(55),
+                                      lambda: object(), lambda *a, **k: None,
+                                      lambda s: None, lambda m: None, now)
+
+    def test_an_applied_delve_claim_is_remembered(self):
+        with mock.patch("features.workflows.queue_run", return_value=True):
+            result = self.reconcile()
+        self.assertIn("requested", result)
+        self.assertEqual(self.memory["delve"]["expires"], 1045.0)
+
+    def test_a_paused_tick_remembers_nothing(self):
+        state.automation_paused = True
+        self.assertIn("paused", self.reconcile())
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_resume_without_a_read_floor_remembers_nothing(self):
+        state.floor_recheck_now = True
+        with mock.patch("features.workflows.queue_run") as queue:
+            self.assertIn("pause resume", self.reconcile(beliefs=_beliefs(None, exact=False)))
+        queue.assert_not_called()
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_refused_queue_remembers_nothing(self):
+        with mock.patch("features.workflows.queue_run", return_value=False):
+            self.assertEqual(self.reconcile(), "Deep Delve trigger refused")
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_live_hold_keeps_the_standing_claim(self):
+        state.floor_hold_until = 1040.0
+        state.delve_claim_token = "tok"
+        with mock.patch("features.workflows.queue_run") as queue, \
+                mock.patch("features.workflows.claim_token_pending", return_value=True):
+            self.assertIn("contract floor hold", self.reconcile())
+        queue.assert_not_called()
+        self.assertEqual(self.memory["delve"]["expires"], 1045.0)
