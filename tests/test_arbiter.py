@@ -466,3 +466,31 @@ class ClaimMemoryTest(unittest.TestCase):
                 mock.patch.object(arbiter, "_finish", return_value={}):
             arbiter.shadow_star(pre, "contract floor hold", now=NOW)
         self.assertNotIn("delve", memory)
+
+    def test_shadow_check_does_not_remember_in_either_mode(self):
+        """Review follow-up N1: `shadow_check` runs after `star_floor` in
+        `floor_manager` and recomputes the claims without the memory, so its
+        own `remember` stored a delve claim on exactly the tick B3 is about (a
+        paused tick, a resume before the floor read) and the star step's
+        silence was undone."""
+        from features import floors
+        from features.policy import activities
+        saved = floors.last_decision
+        try:
+            for cutover in (False, True):
+                memory = {}
+                pre = make(floor=30, delve_live=True, hold_until=NOW + 100,
+                           wf={"contracts_delve": True, "auto_prestige": False})
+                if cutover:
+                    intents = arbiter.intents_from(pre, NOW)
+                    floors.last_decision = (arbiter.decide(pre, intents, NOW), pre)
+                else:
+                    floors.last_decision = None
+                with mock.patch("features.beliefs.snapshot", return_value=pre), \
+                        mock.patch.object(floors, "last_trace", {}), \
+                        mock.patch.object(activities, "memory", return_value=memory), \
+                        mock.patch.object(arbiter, "_finish", return_value={}):
+                    self.assertIsNotNone(arbiter.shadow_check(pre, now=NOW), cutover)
+                self.assertNotIn("delve", memory, cutover)
+        finally:
+            floors.last_decision = saved
