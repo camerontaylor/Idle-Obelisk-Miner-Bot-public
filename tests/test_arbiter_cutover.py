@@ -226,6 +226,61 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIsNone(floors.last_decision)
         self.assertEqual(floors.last_decision_ts, 0.0)
 
+    def test_the_previous_decision_stays_readable_during_a_check(self):
+        """2026-12-13 (offset sweep): the check cleared the decision at its
+        start, so the inverted hold saw no decision ("names no auto-fire
+        slot") for the ~2 s of every check. The previous one now stays
+        until this check's own replaces it or the check ends without one."""
+        floors.last_decision = ("previous", {})
+        floors.last_decision_ts = 1234.0
+        seen = []
+
+        def screen():
+            seen.append((floors.last_decision, floors.last_decision_ts))
+            return None
+        self.assertEqual(floors.manage_autofire(screen, lambda *a: None, lambda *_a: None,
+                                                lambda *a: None), "no screenshot")
+        self.assertEqual(seen, [(("previous", {}), 1234.0)])     # readable mid-check
+        self.assertIsNone(floors.last_decision)                  # cleared at the end: none of its own
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def test_settled_records_only_this_checks_decision(self):
+        """Review PR #24 (P3): with the previous decision kept during a
+        check, `_settled` records the actuated slot only when the decision
+        is this check's own."""
+        saved = (floors._decision_check, floors._decision_published, floors._applied)
+        self.addCleanup(lambda: (setattr(floors, "_decision_check", saved[0]),
+                                 setattr(floors, "_decision_published", saved[1]),
+                                 setattr(floors, "_applied", saved[2])))
+        floors.last_decision, floors._applied = ("previous", {}), "plenty"
+        floors._decision_check, floors._decision_published = 5, 4      # the previous check's decision
+        floors.last_trace.clear()
+        self.assertEqual(floors._settled("unchanged"), "unchanged")
+        self.assertNotIn("autofire", floors.last_trace)
+        floors._decision_published = 5                                 # this check's own
+        floors._settled("unchanged")
+        self.assertEqual(floors.last_trace["autofire"], "plenty")
+
+    def test_the_switch_line_shows_the_bombs_last_read_count(self):
+        """Review PR #24 (P3): counts are read only for an "early" pick; a
+        transmuter or plenty switch showed "charges None"."""
+        with mock.patch.dict(floors._last_early, {"transmuter": 3478, "plenty": 3412}):
+            self.assertEqual(floors._switch_why("transmuter", 2, None), "charges {'transmuter': 3478}")
+            self.assertEqual(floors._switch_why("plenty", 2, None), "charges {'plenty': 3412}")
+            self.assertEqual(floors._switch_why("plenty", 2, {"plenty": 3412, "transmuter": 3478}),
+                             "charges {'plenty': 3412, 'transmuter': 3478}")       # an "early" pick
+
+    def test_an_exception_in_the_check_clears_the_decision(self):
+        floors.last_decision = ("previous", {})
+        floors.last_decision_ts = 1234.0
+
+        def screen():
+            raise RuntimeError("capture failed")
+        with self.assertRaises(RuntimeError):
+            floors.manage_autofire(screen, lambda *a: None, lambda *_a: None, lambda *a: None)
+        self.assertIsNone(floors.last_decision)
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
     def test_the_resource_counts_refresh_without_a_resource_min(self):
         """Review follow-up 2 (F2): "early" compares the two stocks, and the
         table picks it with resource_min None too, so the counts must be read

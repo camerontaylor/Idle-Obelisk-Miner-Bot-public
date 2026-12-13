@@ -34,6 +34,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Checks: new tests/test_sign_rotation.py (frame `tests/data/targets/mine_hud_virgo_floor12.png`),
   test_star_parity, test_zodiac, test_autoplay, test_star_stream.
 
+### Auto-fire check: the previous decision stays readable while a check runs
+
+- **Problem:** the inverted hold logged "stopped: the decision names no
+  auto-fire slot" at every floor check (offset sweep, 2026-12-13, about every
+  30 s, ~2 s each, ~7 % of pressing). `manage_autofire` cleared
+  `last_decision` at its start (review follow-up 1, M3) and published the new
+  one ~2 s later, after the screenshot and panel reads.
+- **Change:**
+  - `manage_autofire` keeps the previous decision during the check (now
+    `_manage_autofire`) and replaces it in one assignment.
+  - A check that ends without a decision of its own (an early return, a
+    decide failure, an exception) clears it at its end, so M3's guarantee
+    holds: no stale decision or timestamp outlives a check.
+  - `_settled` records only this check's decision.
+  - The switch log's "charges None" for a non-"early" pick now shows the
+    switched-to bomb's last-read count. Counts are read only for "early";
+    this was not a read failure.
+- **Tests:** in `test_arbiter_cutover`:
+  - the previous decision is readable mid-check, and cleared at the end of a
+    check without one (fails on the old code);
+  - an exception clears it;
+  - the M3 test is unchanged and passes.
+- **Review (Sonnet, three P3):**
+  - the `off_reason` docstring now describes the kept decision;
+  - the switch line's text is built by `_switch_why`, with a test of the
+    last-read count;
+  - a test that `_settled` records only this check's decision.
+
 ### Live settings: the inverted transmute hold is on again (owner request)
 
 - Owner 2026-12-13 14:15: "Switch on the mode that does the auto bomb and manual
