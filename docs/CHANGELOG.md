@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### transmute+pulse gives way without ending; target_upgrade skips idle runs (owner)
+
+Owner 18:40, after "Transmute is on but pulse isn't applying. Why?": "this is intended to be an
+ongoing state that temporarily yields to an interrupt. Do 1 and 2." The log 18:32-18:37 showed
+29 presses in 5 min (of ~500 possible): every lock taker stopped the presses, and each stop
+queued an urgent `floor_manager` run (27 in an hour) that interrupted the hold once more;
+`target_upgrade` took the lock about once a minute although every target was done or waiting.
+
+- **Yield is not an end** (`features/transmute_hold.py` `step`). When the worker leaves pressing
+  because another feature has or wants the lock (`_YIELDS`), it no longer queues the floor check:
+  the lock taker's acquire hook puts drones and Chain back, and the release hook wakes the resume
+  transition. `host.step_why` keeps each step's reason (yields included; `_note` does not store
+  them in `host.reason`). A Transmuter that runs out during the interruption still queues the
+  check once when the worker next looks (`host.yielded`). Other stops are unchanged.
+- **Idle target runs skip the lock** (`features/workflows.py` `_targets_idle`,
+  `features/targets.py` `idle_reason`). A scheduled workflow made only of `target_upgrade` steps,
+  none of which would act (bad step, queued behind another, done and not holding, yielding the
+  floor while not holding it, a short veins/gems cost before its next look), returns `ok` before
+  it takes the action lock and logs "skipped without the action lock" once per change. A
+  challenge step, a held or armed target, or any other step type runs as before; a manual run
+  always runs. The step's config and queue checks moved into `_target_cfg` / `_target_skip`.
+- Drone toggles (looked at, not changed): each side of an interruption is one tap on the right
+  toggle with the bomb panel already open, a 0.8 s settle and a verifying capture (about 1-1.5 s);
+  no menu or selection.
+
+Checks: `tests/test_transmute_pulse.py` (YieldNoWakeTest, 4 new), `tests/test_targets.py`
+(IdleSkipTest, 6 new), `test_transmute_hold` (the busy-lock case now expects no wake),
+`test_workflow_engine`, `test_workflow_safety`, `test_challenges`, `test_veinmorph`,
+`test_inverted_hold`, `test_hold_phase`, `test_hold_stock_start`, `test_drone_pause`,
+`test_autoplay` and `test_prestige_safety` pass. Unverified in game.
+
 ### Suits follow the transmute+pulse pulse slot; new suit protocol `stars_bars` (owner)
 
 Owner 17:35: "Make the switch honour whatever is in the pulse slot of a transmute+pulse build. Make

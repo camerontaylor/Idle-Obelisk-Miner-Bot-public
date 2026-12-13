@@ -178,6 +178,8 @@ class _Host:
         self.in_pressing = False  # the last step marked the worker ready (inverted)
         self.wake_ts = -1e9       # last floor_manager wake on leaving the pressing phase
         self.wakes = 0
+        self.yielded = False       # left pressing to give way to another feature (no wake)
+        self.step_why = ""         # the last step's reason (_note), yields included
         self.restores = 0         # restore attempts when the hold stopped
         self.pressing = None      # inverted: the hand bomb being pressed (log lines)
         self.mine_holds = 0
@@ -434,6 +436,7 @@ _YIELDS = ("action lock busy", "a workflow waits for the lock")
 def _note(host, reason, log):
     """Log each change of reason (start, stop, what it waits for); giving
     way to another feature is counted in the summary, not logged."""
+    host.step_why = reason                 # this step's reason, yields included (step())
     if reason:
         _trace(host, "refused", reason=reason)
     if reason in _YIELDS or reason == host.reason:
@@ -631,6 +634,7 @@ def step(host, io=None, log=None, now=None):
     log = log or (lambda m: bot_log(m, "TXT"))
     before = _ready_seq
     host.phase_synced = False
+    host.step_why = ""
     try:
         wait = _step(host, io, log, now)
     finally:
@@ -645,11 +649,27 @@ def step(host, io=None, log=None, now=None):
         # hold's own drone / Chain decision: the worker stays ready for it
         _mark_ready()
         ready = True
+    at = time.time() if now is None else now
+    if ready:
+        host.yielded = False
+    elif host.yielded and not host.in_pressing and host.step_why == EMPTY_WAKE_REASON:
+        # the Transmuter ran out while another feature had the game: the
+        # pulsed bomb still goes on auto-fire at once
+        host.yielded = False
+        host.wake_ts = at
+        host.wakes += 1
+        _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
         done = _restore(host, io or _default_io(), log)
-        at = time.time() if now is None else now
-        if host.reason == EMPTY_WAKE_REASON:
+        if host.step_why in _YIELDS:
+            # Owner 2026-12-13: transmute+pulse is an ongoing state that only
+            # gives way to an interruption. Another feature has or wants the
+            # lock; its acquire hook puts drones and Chain back, and the
+            # release hook wakes the resume transition. A floor check queued
+            # here only interrupted the hold once more (27 in an hour).
+            host.yielded = True
+        elif host.reason == EMPTY_WAKE_REASON:
             # owner 2026-12-13: when the Transmuter runs out, the pulsed bomb
             # goes on auto-fire at once (autofire._pulsed_on_auto): the check
             # that switches it is queued now, whatever the drones did and
