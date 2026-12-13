@@ -306,6 +306,13 @@ SETTINGS = (
                  'in excess first, else available. transmuter+plenty: as before (bars first); '
                  'plenty+transmuter: Plenty first (ore, gold); plenty: Plenty only, never the Transmuter',
             choices=("transmuter+plenty", "plenty+transmuter", "plenty")),
+    # Owner 2026-12-13: "Repriorioritise bop over veinmorpher. Make simple way to switch."
+    Setting("PLENTY_FIRST", "bombs", "off", "choice",
+            hint='deep runs (no prestige): on = the Bomb of Plenty goes before the Veinmorpher at each stock '
+                 'level (Plenty in excess before the Veinmorpher in excess, Plenty available before the '
+                 'Veinmorpher available), and the Veinmorpher\'s own rows (star floor preference, vein '
+                 'spending) give way while Plenty can fire; off (default) = the Veinmorpher first',
+            choices=("off", "on")),
     # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
     Setting("EXP_MIN_FLOOR", "bombs", 0, "int",
             hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
@@ -498,7 +505,7 @@ LIVE_KEYS = frozenset({
     "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
     "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
     "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "SUIT_SWITCH",
+    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "PLENTY_FIRST", "SUIT_SWITCH",
     "STAR_PREFER_ZONE", "STAR_SIGN", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
     "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
@@ -520,6 +527,7 @@ QUICK = (
     ("stocks.excess", "Bomb excess count"),
     ("MINE_HOLDS", "Mine holds"),
     ("TRANSMUTE_HOLD", "Transmute hold"),
+    ("PLENTY_FIRST", "Plenty before Veinmorpher"),   # owner 2026-12-13: "Make simple way to switch"
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
 

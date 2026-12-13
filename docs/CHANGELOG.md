@@ -12,6 +12,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `PLENTY_FIRST`: the Bomb of Plenty before the Veinmorpher, one switch on the Home card (owner)
+
+Owner 2026-12-13 ~20:30: "Repriorioritise bop over veinmorpher. Make simple way to switch." At the
+time both stocks were in excess (Plenty 3602, Veinmorpher 2437) and the deep order's first entry,
+the Veinmorpher in excess, took the slot ("value order: veinmorph excess -> veinmorph").
+
+- New live setting `PLENTY_FIRST` (bombs section, `off` | `on`, default `off`), also on the dashboard
+  Home card "Run settings" as "Plenty before Veinmorpher". Deep runs only; a prestige order is
+  unchanged.
+- `on`: `bomb_policy.deep_order(..., plenty_first=True)` moves each Veinmorpher entry to just after
+  the Plenty entry of the same stock level (`plenty_before_vein`): Plenty in excess before the
+  Veinmorpher in excess, Plenty available before the Veinmorpher available. An excess Veinmorpher
+  still goes before a merely available Plenty.
+- `on`, while Plenty is at least available: the Veinmorpher's own rows give way - the star floor
+  preference row (`autofire._star_vein_row`), the vein-spend row (`_lower_rows`) and the vein-spend
+  claim (`activities.vein_spend`, no floor move for the veins). transmute+pulse pulses the bomb the
+  rows pick, so it pulses Plenty.
+- Only where the strategy's order ranks Plenty (`facts.plenty_ranked`; deep, delve_stars). A preset
+  without a Plenty entry (farm, and platinize with its generic `resource` rows) keeps its order and
+  the Veinmorpher's rows (review P2s: farm fired neither bomb). Target farming and Grainbow hunting
+  keep their own picks. The vein-spend claim checks Plenty's stock level only (it decides a floor
+  move before the floor's own eligibility is known); the auto-fire rows check the full pick.
+- The legacy reverse shadow (`legacy_autofire`) does not know the switch: with it on, its journal
+  rows differ where Plenty now wins.
+
+Checks: `tests/test_plenty_first.py` (new, 10), `test_policy_autofire`, `test_policy_activities`,
+`test_policy_facts`, `test_arbiter`, `test_arbiter_cutover`, `test_registry` (golden regenerated:
+the new key only), `test_settings_patch_api`, `test_settings_migration`, `test_strategy_replay`,
+`test_legacy_autofire`, `test_star_parity` and the JS tests pass. Unverified in game.
+
 ### transmute+pulse: drones go back on at the interrupter's first input, not at its lock (owner)
 
 Owner 19:10: "Turning on drones sometimes appears to happen *after* the interruption activity", then
