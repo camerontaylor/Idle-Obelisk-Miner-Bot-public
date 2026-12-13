@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
-### Audit cleanup: dead shadows, the old star step and the legacy floor owner deleted (behaviour-neutral)
+### Audit cleanup: dead shadows, the old star step and the legacy floor owner deleted (behaviour-neutral, PR #23)
 
 - Problem: the 2026-12-13 architecture audit (triton
   `~/scratch/obelisk-arch-audit-20261213.md`) found code that no live path reads
