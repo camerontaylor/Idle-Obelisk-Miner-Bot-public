@@ -461,12 +461,14 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(started.wait(5))
         self.cache.get_screen("b_scr", force=True)
         let_go = self.hold_path_locks("a_scr", "b_scr")
-        attempts = []
+        attempts = []                                            # monotonic time of each attempt
         publish = self.cache._publish_deferred
-        self.cache._publish_deferred = lambda frame: attempts.append(1) or publish(frame)
+        self.cache._publish_deferred = lambda frame: attempts.append(time.monotonic()) or publish(frame)
         release.set()
-        time.sleep(0.3)
-        self.assertLess(len(attempts), 60)                       # ~2 per 20 ms pass, not thousands
+        started_at = time.monotonic()                            # after the release: a stall before
+        time.sleep(0.3)                                          # it cannot empty the window
+        in_window = [a for a in attempts if a - started_at <= 0.3]   # a late wake-up adds no count
+        self.assertLess(len(in_window), 60)                      # ~2 per 20 ms pass, not thousands
         let_go.set()
         self.assertTrue(self.cache.flush_publications())
         self.assertTrue(Path(self.cache.screen_path("a_scr")).exists())
@@ -483,11 +485,14 @@ class CaptureTests(unittest.TestCase):
         self.cache.get_screen("b_scr", force=True)              # queued: the backlog is full
         let_go = self.hold_path_locks("a_scr")
         release.set()                                            # A busy -> requeued -> B dropped
+        b_key = self.cache._key(self.cache.screen_path("b_scr"))
         deadline = time.time() + 3
-        while "backlog full" not in self.messages() and time.time() < deadline:
+        # The worker logs the drop, then removes B's pending entry: wait for both.
+        while (("backlog full" not in self.messages() or b_key in self.cache._pending)
+               and time.time() < deadline):
             time.sleep(0.01)
         self.assertIn("slot=b_scr phase=deferred_publish backlog full (1)", self.messages())
-        self.assertNotIn(self.cache._key(self.cache.screen_path("b_scr")), self.cache._pending)
+        self.assertNotIn(b_key, self.cache._pending)
         let_go.set()
         self.assertTrue(self.cache.flush_publications())
         self.assertTrue(Path(self.cache.screen_path("a_scr")).exists())
