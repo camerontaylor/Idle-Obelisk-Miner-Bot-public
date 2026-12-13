@@ -2364,7 +2364,7 @@ class TapWhileLitTest(unittest.TestCase):
         dark = np.zeros((1600, 900, 3), np.uint8); dark[375:425, 702:802] = (25, 20, 82)
         frames = iter([lit if x else dark for x in looks])
         taps = []
-        with mock.patch.object(workflows, "_wf_screen", side_effect=lambda force=False: next(frames, dark)), \
+        with mock.patch.object(workflows, "_wf_screen", side_effect=lambda force=False, color=False: next(frames, dark) if color else next(frames, dark)[..., 0]), \
                 mock.patch.object(workflows, "_step_tap", side_effect=lambda i, x, y, **k: taps.append((x, y)) or True), \
                 mock.patch.object(workflows, "_interruptible_sleep"), \
                 mock.patch.object(workflows, "_cancelled", return_value=False):
@@ -2375,6 +2375,34 @@ class TapWhileLitTest(unittest.TestCase):
         self.assertEqual(self.run_step([True, True, False]), (True, 2))
         self.assertEqual(self.run_step([False]), (True, 0))
         self.assertEqual(self.run_step([True] * 9), (True, 5))
+
+    def test_reads_a_color_frame(self):
+        """The workflow frame is gray by default; the step must ask for BGR."""
+        import numpy as np
+        from features import workflows
+        lit = np.zeros((1600, 900, 3), np.uint8); lit[375:425, 702:802] = (55, 45, 170)
+        asked = []
+
+        def fake_get_screen(slot, max_age=5.0, force=False, color=False):
+            asked.append(color)
+            return (lit if color else lit[..., 0]), 900, 1600
+        with mock.patch.object(workflows, "get_screen", side_effect=fake_get_screen), \
+                mock.patch.object(workflows, "_step_tap", return_value=True), \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False):
+            ok = workflows._step_tap_while_lit({"type": "tap_while_lit", "x": 752, "y": 400, "count": 2}, {})
+        self.assertTrue(ok)
+        self.assertEqual(asked, [True, True])
+
+    def test_gray_frame_stops_without_error(self):
+        import numpy as np
+        from features import workflows
+        gray = np.zeros((1600, 900), np.uint8)
+        with mock.patch.object(workflows, "_wf_screen", return_value=gray), \
+                mock.patch.object(workflows, "_step_tap", return_value=True) as tap:
+            ok = workflows._step_tap_while_lit({"type": "tap_while_lit", "x": 752, "y": 400}, {})
+        self.assertTrue(ok)
+        tap.assert_not_called()
 
     def test_real_frame_dark_pickaxe(self):
         import cv2
