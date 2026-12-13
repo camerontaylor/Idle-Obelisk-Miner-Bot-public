@@ -12,6 +12,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### Input timing probe: shortest gRPC press and gap (tool, not run yet)
+
+- Owner 2026-12-14: "Test both how long the press must be and how long the gap between must be. For
+  example by selecting through bombs in a cycle and seeing whether all selections occur."
+  `INPUT_MIN_GAP_MS` 120 (#43) was a guess (no gap fails, adb's ~200 ms works), and the 100 ms
+  minimum press was measured over adb only.
+- New `tools/input_timing_probe.py`: with the bomb panel open, selects bomb slots over gRPC and
+  reads the gold selection frame (`features/bomb_select`) from the end state, so frame rate does
+  not matter. Phases: `press` (one tap of 0-100 ms), `gap` (two taps 0-120 ms apart: both /
+  second dropped / first dropped), `cycle` (the owner's example: tap through six slots back to
+  back while a second gRPC channel records the selections seen). Restores and verifies the
+  original selection (Fire fires it). Needs a window with no other input (via the automator).
+- Verified: `tests/test_input_timing_probe.py` recovers simulated thresholds. Not run in game yet.
+
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
 
 - Owner 2026-12-14 ~09:55, after a manual prestige into the prestige strategy: "Look into anything that

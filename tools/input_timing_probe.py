@@ -1,0 +1,309 @@
+"""Measure the shortest gRPC press the game registers and the shortest gap
+it needs between two touches, by selecting bomb slots in the bomb panel.
+
+Owner 2026-12-14: "Test both how long the press must be and how long the
+gap between must be. For example by selecting through bombs in a cycle and
+seeing whether all selections occur." Background: over gRPC the game
+dropped a touch sent right after another (Craft All misses, PR #43), so
+INPUT_MIN_GAP_MS paces every gRPC touch 120 ms after the last lift; that
+value was a guess. The 100 ms minimum press was measured over adb only.
+
+Selecting a slot fires nothing and does not change the auto-fire slot
+(docs/AUTOPLAY.md, bomb panel), but it does change what Fire fires, so the
+original selection is restored and verified at the end. Each trial is read
+from the end state, which does not depend on the game's frame rate:
+
+  press  from a verified selection X, one tap on Y held P ms; Y selected
+         after SETTLE_S = the press registered.
+  gap    from X, tap Y, wait G ms after its lift, tap Z; Z selected = both
+         registered, Y = the second was dropped, X = the first was.
+  cycle  tap through the slots back to back at one press/gap while a second
+         gRPC channel records frames; reports the observed sequence and the
+         final state (owner's example).
+
+Preconditions (checked where possible, abort otherwise): the bomb panel is
+open (gold selection frame visible in bomb_select.PANEL), and NOTHING else
+sends input: run it in a window the automator provides with the bot stopped
+or every input sender idle. Touches go straight to the emulator over gRPC
+(identifier 0, the bot's own finger), never through core/tapper.
+
+Usage (saturn, the bot's venv):
+  python tools/input_timing_probe.py --device emulator-5554 --out ~/scratch/obs/input_probe.jsonl
+  python tools/input_timing_probe.py --phases press --reps 12
+  python tools/input_timing_probe.py --phases cycle --press-ms 50 --gap-ms 33
+"""
+import argparse
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from features import bomb_select  # noqa: E402  (after the path fix)
+
+# Bomb panel slot centres (features/workflows._BOMB_SLOTS): selectable, far from
+# Fire (658, 1413) and the fire-mode button (658, 1328).
+SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
+         "basic": (140, 1231), "chain": (232, 1231)}
+PRESS_MS = (0, 8, 16, 25, 33, 50, 75, 100)
+GAP_MS = (0, 8, 16, 25, 33, 50, 80, 120)
+SAFE_PRESS_MS = 100        # the measured adb minimum: certain to register
+SETTLE_S = 0.4             # after the last touch, before the end-state frame
+RESTORE_PRESS_MS = 150
+NEAR_PX = bomb_select.NEAR_PX
+
+
+# ---------------------------------------------------------------- reading
+
+def frame_centre(img):
+    """(cx, cy, area) of the gold selection frame in the panel, or None."""
+    if img is None or img.ndim != 3:
+        return None
+    x1, y1, x2, y2 = bomb_select.PANEL
+    crop = img[y1:y2, x1:x2].astype(np.int16)
+    mask = (np.abs(crop - bomb_select.GOLD).max(axis=2) <= bomb_select.TOL).astype(np.uint8)
+    n, _labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    if n <= 1:
+        return None
+    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    area = int(stats[best, cv2.CC_STAT_AREA])
+    if area < bomb_select.MIN_AREA:
+        return None
+    return float(cents[best][0] + x1), float(cents[best][1] + y1), area
+
+
+def slot_of(centre, slots=SLOTS):
+    """The slot name whose centre is within NEAR_PX of the frame, else None."""
+    if centre is None:
+        return None
+    cx, cy = centre[0], centre[1]
+    for name, (x, y) in slots.items():
+        if abs(cx - x) <= NEAR_PX and abs(cy - y) <= NEAR_PX:
+            return name
+    return None
+
+
+# ---------------------------------------------------------------- touching
+
+def wait_until(t, clock=time.perf_counter, sleep=time.sleep):
+    """Sleep to ~2 ms before t, then spin: millisecond-accurate gaps."""
+    while True:
+        left = t - clock()
+        if left <= 0:
+            return
+        if left > 0.003:
+            sleep(left - 0.002)
+
+
+def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
+    """DOWN, hold press_ms, UP. Returns the perf_counter time of the UP call's end."""
+    x, y = xy
+    t0 = clock()
+    client.touch(x, y, True)
+    wait_until(t0 + press_ms / 1000.0, clock, sleep)
+    client.touch(x, y, False)
+    return clock()
+
+
+class Probe:
+    """The trials, on an injectable io (tests: a simulated game)."""
+
+    def __init__(self, client, shot, log=print, out=None, slots=SLOTS,
+                 clock=time.perf_counter, sleep=time.sleep):
+        self.client, self.shot, self.log, self.out = client, shot, log, out
+        self.slots, self.clock, self.sleep = slots, clock, sleep
+        self.names = list(slots)
+
+    def record(self, row):
+        if self.out is not None:
+            self.out.write(json.dumps(row) + "\n")
+            self.out.flush()
+
+    def selected(self):
+        """The selected slot name (None: no frame / an unknown slot)."""
+        return slot_of(frame_centre(self.shot()), self.slots)
+
+    def settle(self):
+        self.sleep(SETTLE_S)
+        return self.selected()
+
+    def ensure(self, name):
+        """Select `name` with safe presses and verify; raises when it will not."""
+        for _ in range(3):
+            if self.selected() == name:
+                return
+            press(self.client, self.slots[name], SAFE_PRESS_MS, self.clock, self.sleep)
+            if self.settle() == name:
+                return
+        raise RuntimeError(f"could not select {name} with {SAFE_PRESS_MS} ms presses (panel closed?)")
+
+    def others(self, current, k):
+        """k distinct slots after `current` in the cycle order."""
+        i = self.names.index(current) if current in self.names else -1
+        return [self.names[(i + j) % len(self.names)] for j in range(1, k + 1)]
+
+    def press_trials(self, press_ms_list, reps):
+        results = {}
+        for p in press_ms_list:
+            ok = 0
+            for r in range(reps):
+                start = self.selected() or self.names[0]
+                self.ensure(start)
+                target = self.others(start, 1)[0]
+                press(self.client, self.slots[target], p, self.clock, self.sleep)
+                end = self.settle()
+                hit = end == target
+                ok += hit
+                self.record({"phase": "press", "press_ms": p, "rep": r, "from": start,
+                             "target": target, "end": end, "ok": hit})
+            results[p] = (ok, reps)
+            self.log(f"press {p:>4} ms: {ok}/{reps}")
+        return results
+
+    def gap_trials(self, gap_ms_list, reps, press_ms):
+        results = {}
+        for g in gap_ms_list:
+            both = second_dropped = first_dropped = other = 0
+            for r in range(reps):
+                start = self.selected() or self.names[0]
+                self.ensure(start)
+                y, z = self.others(start, 2)
+                lift = press(self.client, self.slots[y], press_ms, self.clock, self.sleep)
+                wait_until(lift + g / 1000.0, self.clock, self.sleep)
+                press(self.client, self.slots[z], press_ms, self.clock, self.sleep)
+                end = self.settle()
+                outcome = ("both" if end == z else "second_dropped" if end == y
+                           else "first_dropped" if end == start else "other")
+                both += outcome == "both"
+                second_dropped += outcome == "second_dropped"
+                first_dropped += outcome == "first_dropped"
+                other += outcome == "other"
+                self.record({"phase": "gap", "gap_ms": g, "press_ms": press_ms, "rep": r,
+                             "from": start, "first": y, "second": z, "end": end, "outcome": outcome})
+            results[g] = {"both": both, "second_dropped": second_dropped,
+                          "first_dropped": first_dropped, "other": other, "reps": reps}
+            self.log(f"gap {g:>4} ms (press {press_ms} ms): {both}/{reps} both"
+                     f", {second_dropped} second dropped, {first_dropped} first dropped"
+                     + (f", {other} other" if other else ""))
+        return results
+
+    def cycle_trial(self, press_ms, gap_ms, rounds, recorder_shot=None):
+        """Tap through every slot `rounds` times back to back; a recorder
+        thread (its own gRPC channel) logs the selection seen on each frame."""
+        start = self.selected() or self.names[0]
+        self.ensure(start)
+        order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
+        seen, stop = [], threading.Event()
+
+        def record_frames():
+            while not stop.is_set():
+                name = slot_of(frame_centre(recorder_shot()), self.slots)
+                if not seen or seen[-1][1] != name:
+                    seen.append((self.clock(), name))
+
+        rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
+        if rec:
+            rec.start()
+            self.sleep(0.1)
+        lift = None
+        sent = []
+        for name in order:
+            if lift is not None:
+                wait_until(lift + gap_ms / 1000.0, self.clock, self.sleep)
+            sent.append((self.clock(), name))
+            lift = press(self.client, self.slots[name], press_ms, self.clock, self.sleep)
+        end = self.settle()
+        if rec:
+            stop.set()
+            rec.join(2)
+        observed = [n for _t, n in seen if n is not None]
+        missing = [n for n in order if n not in observed] if rec else None
+        row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
+               "sent": [n for _t, n in sent], "observed": observed, "end": end,
+               "final_ok": end == order[-1]}
+        self.record(row)
+        self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final {'ok' if end == order[-1] else 'WRONG'}"
+                 f" ({end} vs {order[-1]})"
+                 + (f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else ""))
+        return row
+
+
+def threshold(results, passed):
+    """The smallest tested value from which every larger tested value passes too."""
+    keys = sorted(results)
+    best = None
+    for k in reversed(keys):
+        if not passed(results[k]):
+            break
+        best = k
+    return best
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--device", default="emulator-5554")
+    ap.add_argument("--phases", default="press,gap,cycle")
+    ap.add_argument("--reps", type=int, default=10)
+    ap.add_argument("--press-ms", type=int, default=None,
+                    help="press for the gap and cycle phases (default: 1.5x the measured minimum, >= 33)")
+    ap.add_argument("--gap-ms", type=int, default=None, help="gap for the cycle phase (default: measured)")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--out", default=None, help="JSON lines of every trial")
+    args = ap.parse_args(argv)
+
+    from core import emu_grpc
+    client = emu_grpc.get_client(args.device)
+    recorder = emu_grpc.Client(client.endpoint, emu_grpc._import_grpc())   # its own channel
+    out = open(Path(args.out).expanduser(), "a") if args.out else None
+    probe = Probe(client, client.screenshot, out=out)
+
+    first = probe.shot()
+    centre = frame_centre(first)
+    if centre is None:
+        print("ABORT: no gold selection frame in the bomb panel (open the bomb panel first)")
+        return 2
+    original = (round(centre[0]), round(centre[1]))
+    print(f"bomb panel open; current selection frame at {original} ({slot_of(centre) or 'unlisted slot'})")
+    phases = [p.strip() for p in args.phases.split(",") if p.strip()]
+    press_min = gap_min = None
+    try:
+        if "press" in phases:
+            res = probe.press_trials(PRESS_MS, args.reps)
+            press_min = threshold(res, lambda v: v[0] == v[1])
+            print(f"=> shortest reliable press: {press_min} ms")
+        if args.press_ms is not None:
+            press_ms = args.press_ms
+        elif press_min is not None:
+            press_ms = max(33, round(1.5 * press_min))     # margin over the measured minimum
+        else:
+            press_ms = SAFE_PRESS_MS
+        if "gap" in phases:
+            res = probe.gap_trials(GAP_MS, args.reps, press_ms)
+            gap_min = threshold(res, lambda v: v["both"] == v["reps"])
+            print(f"=> shortest reliable gap (press {press_ms} ms): {gap_min} ms")
+        if "cycle" in phases:
+            gap = args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)
+            for _ in range(2):
+                probe.cycle_trial(press_ms, gap, args.rounds, recorder.screenshot)
+    finally:
+        # Restore the selection Fire uses (the transmute hold presses Fire).
+        for _ in range(3):
+            if bomb_select.selected_at(probe.shot(), *original)[0]:
+                print(f"restored the original selection at {original}")
+                break
+            press(client, original, RESTORE_PRESS_MS)
+            time.sleep(SETTLE_S)
+        else:
+            print(f"WARNING: could not verify the original selection at {original}; select it by hand")
+        recorder.close()
+        if out:
+            out.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
