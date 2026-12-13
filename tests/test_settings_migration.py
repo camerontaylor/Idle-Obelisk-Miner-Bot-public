@@ -56,6 +56,7 @@ EXPECTED_MOVED = {
     ('floors', 'TRANSMUTE_HOLD_MIN_FLOOR'): ('transmute_hold', 'TRANSMUTE_HOLD_MIN_FLOOR'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'),
+    ('floors', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
     ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
     ('floors', 'VEINMORPH_MIN_FLOOR'): ('stars', 'VEINMORPH_MIN_FLOOR'),
 }
@@ -114,7 +115,7 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 40)
+        self.assertEqual(len(EXPECTED_MOVED), 41)
         self.assertEqual(len(EXPECTED_RETIRED), 15)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)

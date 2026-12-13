@@ -408,12 +408,19 @@ SETTINGS = (
                  'sets)',
             unit="ms", min=0, max=1500),
     Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "transmute_hold", 235, "int",
-            hint='inverted, timing phase: starting estimate of the time from the tap call to the hand bomb '
+            hint='inverted, timing phase: the time from the tap call to the hand bomb '
                  'landing, on the clock that stamps frames at their arrival (so the screenshot age is '
                  'included). Measured from the swipe call: live trials 226 / 239 ms, v3 257; a harness or anything '
-                 'between the press call and the swipe adds to it. A seen clear (fresh then cleared frames, Stone) '
-                 'corrects it when the estimate is outside',
+                 'between the press call and the swipe adds to it. Fixed: a seen clear (fresh then cleared frames, Stone) '
+                 'is logged against it (OBELISK_PHASE_TRACE) but does not change it',
             unit="ms", min=0, max=2000),
+    # Owner 2026-12-13: the auto-fire period is fixed, not fitted live; the period
+    # the frames imply is only logged (OBELISK_PHASE_TRACE, the 5-minute summary).
+    Setting("TRANSMUTE_HOLD_PHASE_PERIOD_MS", "transmute_hold", 600, "int",
+            hint='inverted, timing phase: the auto-fire period the presses are planned on (measured live '
+                 '600 ms; the early clips 582). Fixed: the period the timer bar frames imply is logged, not '
+                 'used. Change it when the game speed changes',
+            unit="ms", min=200, max=4000),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "tuning", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -497,7 +504,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
-    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS",
+    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "TRANSMUTE_HOLD_PHASE_PERIOD_MS",
     "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S",
     "SUIT_PROTOCOL_ACTUATE",
 })

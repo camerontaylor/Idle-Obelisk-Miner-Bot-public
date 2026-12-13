@@ -151,17 +151,19 @@ class _Host:
         self.last_press_kind = None   # "mark" | "fallback" | "interval" | "phase"
         self.presses_phase = 0    # ... timed from the auto-fire bar (timing phase)
         self.phase_clock = None   # hold_phase.PhaseClock (timing phase), made on first use
-        self.phase_latency_ms = None  # (LATENCY_MS, HAND_PRESS_MS) the latency estimate started from
         self.phase_set_ready = None   # the set is back (refill after the last hand clear)
         self.phase_pending = None     # (tap_start, lo_ts, fresh_seen): a press whose clear is not seen yet
+        self.phase_obs = {}       # trace only: what the pending press's observation saw (landing event)
         self.phase_seen = 0       # presses whose clear was seen (latency resync)
         self.tap_start = 0.0      # clock just before the last press's tap call
+        self.tap_return = 0.0     # ... and right after it returned (trace: the call's duration)
         self.phase_late = 0.0     # how much earlier the scheduler calls a tap (integral of its lateness)
         self.phase_gate_until = 0.0   # the press scheduler is armed until (monotonic; 0 = disarmed)
         self.phase_gate_since = 0.0   # the arming frame's pre-capture time (the passive tap's since)
         self.phase_bar_at = -1e9  # last bar read (monotonic)
         self.phase_last_press = -1e9  # last phase press (monotonic)
         self.phase_fresh = False  # the last synced frame showed the rock set fresh
+        self.phase_field = None   # ... its field_state ("fresh" | "cleared" | None; trace)
         self.phase_rainbow = False    # the last frame showed a rainbow (logged per press)
         self.phase_floor = None
         self.phase_synced = False # this step reached the sync point
@@ -465,7 +467,9 @@ def _summary(host, now, log):
                if host.presses_mark or host.presses_fallback else "")
             + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen; "
                f"latency {host.phase_clock.latency * 1000:.0f} ms, "
-               f"period {host.phase_clock.period * 1000:.0f} ms)"
+               f"period {host.phase_clock.period * 1000:.0f} ms"
+               + (f", frames imply {host.phase_clock.fit_period * 1000:.0f} ms"
+                  if host.phase_clock.fit_period is not None else "") + ")"
                if host.presses_phase and host.phase_clock is not None else "")
             + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
@@ -977,7 +981,9 @@ def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
     _set_status(host, phase, tag)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
     host.tap_start = clock()               # the phase timing's latency runs from here
-    if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
+    result = io["ptap"](FIRE[0], FIRE[1], ts, press_ms)
+    host.tap_return = clock()              # trace: when the tap call returned
+    if result != "tapped":
         host.skipped += 1
         return 0.3
     at = clock()
@@ -1019,59 +1025,131 @@ def _phase_offset_ms():
 
 
 def _phase_clock(host):
-    """The host's PhaseClock; a changed TRANSMUTE_HOLD_PHASE_LATENCY_MS or
-    TRANSMUTE_HOLD_HAND_PRESS_MS (both live) restarts the latency from the
-    setting: the latency runs from the tap call, so it includes the press
-    when the game fires on release (not known yet: the press-kind test of
-    2026-12-12 decides what fires at all)."""
+    """The host's PhaseClock with the period and the latency from their live
+    settings, read on every call (owner 2026-12-13: both fixed, no live
+    correction; TRANSMUTE_HOLD_PHASE_PERIOD_MS, TRANSMUTE_HOLD_PHASE_LATENCY_MS).
+    The latency runs from the tap call, so it includes the press when the
+    game fires on release."""
     from features import hold_phase
-    ms = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235))
-    key = (ms, int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)))
+    latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
+    period = int(getattr(s, "TRANSMUTE_HOLD_PHASE_PERIOD_MS", 600)) / 1000.0
     if host.phase_clock is None:
-        host.phase_clock = hold_phase.PhaseClock(latency_s=ms / 1000.0)
-    elif host.phase_latency_ms != key:
-        host.phase_clock.latency = ms / 1000.0
-    host.phase_latency_ms = key
+        host.phase_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
+    host.phase_clock.latency = latency
+    host.phase_clock.set_period(period)
     return host.phase_clock
 
 
-def _phase_resync(host, clk, img, ts, floor, started=None):
-    """Presence resync (owner 2026-12-12: detection calibrates the next
-    click, it does not trigger it): after a phase press, a frame showing the
-    set fresh (the press frame or a later one) and then the first frame
-    showing it cleared bracket the landing between the two, which moves the
-    latency into that bracket, and the refill of that clear gates the next
-    press. A cleared frame before any fresh one is the previous clear (at
-    one press per auto tick the refill comes only ~0.07 s before the auto
-    landing) and is not used. Only frames whose capture STARTED after the
-    tap count (`started`, on the same clock as `ts`): a frame imaged before
-    the tap can still show the previous clear and would give a far too low
-    upper bound (clock-driven presses 2026-12-12: the estimate drifted to
-    151 ms against 235 in simulation). Only where the field detector is
-    calibrated (Stone, as the mark detector)."""
+PERIOD_NOTE_FRAC = 0.05   # phase trace: flag a logged period fit this far off the setting (no action)
+
+
+def _trace_on():
+    return bool(os.environ.get("OBELISK_PHASE_TRACE"))
+
+
+def _bar_rows(img):
+    """Trace only: the bar rows of the collected-resources panel on this
+    frame, [[icon, gain, per_min, total], ...] (features/resource_panel,
+    ~1 ms on the frame already captured, no capture of its own)."""
+    try:
+        from features import resource_panel
+        return [[r.icon, r.gain, r.per_min, r.total] for r in resource_panel.read_panel(img)
+                if str(r.kind).startswith("bar")]
+    except Exception:
+        return None
+
+
+def _bars_gained(before, after):
+    """Sum of the bar totals' rise between two panel reads, per icon seen in
+    both with a total (None when no icon pairs up)."""
+    if not before or not after:
+        return None
+    lo = {r[0]: r[3] for r in before if r[3] is not None}
+    pairs = [(lo[r[0]], r[3]) for r in after if r[3] is not None and r[0] in lo]
+    return sum(b - a for a, b in pairs) if pairs else None
+
+
+def _phase_resync(host, clk, img, ts, floor, started=None, extras=None, defer=None):
+    """Presence observation (owner 2026-12-12: detection calibrates, it does
+    not trigger; owner 2026-12-13: the latency stays the setting, the bracket
+    is logged only): after a phase press, a frame showing the set fresh (the
+    press frame or a later one) and then the first frame showing it cleared
+    bracket the landing between the two; the refill of that clear gates the
+    next press. A cleared frame before any fresh one is the previous clear
+    (at one press per auto tick the refill comes only ~0.07 s before the
+    auto landing) and is not used. Only frames whose capture STARTED after
+    the tap count (`started`, on the same clock as `ts`): a frame imaged
+    before the tap can still show the previous clear. Only where the field
+    detector is calibrated (Stone, as the mark detector).
+
+    With OBELISK_PHASE_TRACE each observation ends in one "landing" event:
+    the bracket (absolute and after the tap), the latency setting and
+    whether it lies inside, the marks on the last fresh frame before the
+    clear (transmute_marks.mark_state), the field states seen after the tap,
+    and the bar rows of the resource panel on the last fresh and the clear
+    frame with the bars gained between them. `extras` ({"marks", "bars"} of
+    this frame) and `defer` (a list collecting the landing rows) let the sync
+    read the frame and write the trace outside the phase lock."""
     from features import hold_phase, transmute_marks
     if host.phase_pending is None:
         return
     tap, lo, fresh_seen = host.phase_pending
     if started is not None and started < tap:
         return
+    obs = getattr(host, "phase_obs", None)
+    if obs is None:
+        obs = host.phase_obs = {}
+    tracing = _trace_on()
+    if tracing and extras is None:
+        extras = {"marks": transmute_marks.mark_state(img, floor), "bars": _bar_rows(img)}
     if ts - tap > PHASE_OBSERVE_MAX_S or not transmute_marks.calibrated(floor):
+        if tracing and transmute_marks.calibrated(floor):
+            _trace_landing(host, clk, "missed", tap, lo, None, defer=defer)
         host.phase_pending = None
         return
     look = hold_phase.field_state(img)
+    if tracing:
+        obs.setdefault("fields", []).append([round(ts - tap, 4), look])
     if look == "fresh" and ts - tap > PHASE_OBS_LO_MAX_S:
         # no clear this long after the tap: the press did not clear at once
-        # (an empty field, a missed press); its bracket would push the
-        # latency up (live trial 2026-12-12), so it is not used
+        # (an empty field, a missed press); not a landing bracket
+        if tracing:
+            _trace_landing(host, clk, "no-clear", tap, max(lo, ts), None, defer=defer)
         host.phase_pending = None
     elif look == "fresh":
         host.phase_pending = (tap, max(lo, ts), True)
+        if tracing:
+            obs["marks"] = extras["marks"]
+            obs["bars_lo"] = extras["bars"]
     elif look == "cleared" and fresh_seen:
-        clk.observe_clear(tap, lo, ts)
+        bracket = clk.observe_clear(tap, lo, ts)
+        # the refill gate keeps predicting the clear from the latency, held
+        # inside what the frames saw
         clear = min(max(tap + clk.latency, lo), ts)
         host.phase_set_ready = clk.refill_at(clear) + PHASE_REFILL_MARGIN_S
         host.phase_seen += 1
         host.phase_pending = None
+        if tracing:
+            obs["bars_hi"] = extras["bars"]
+            _trace_landing(host, clk, "clear", tap, lo, ts, bracket, defer=defer)
+
+
+def _trace_landing(host, clk, outcome, tap, lo, hi, bracket=None, defer=None):
+    """The "landing" trace event of one press's clear observation (into
+    `defer` when given: the caller writes it after the phase lock)."""
+    obs = getattr(host, "phase_obs", None) or {}
+    row = {"outcome": outcome, "press": obs.get("press"), "tap_start": tap, "lo": lo, "hi": hi,
+           "lo_rel": None if lo is None else lo - tap, "hi_rel": None if hi is None else hi - tap,
+           "latency": clk.latency, "marks": obs.get("marks"), "fields": obs.get("fields"),
+           "bars_lo": obs.get("bars_lo"), "bars_hi": obs.get("bars_hi")}
+    if bracket is not None:
+        row["inside"] = bracket[0] <= clk.latency <= bracket[1]
+        row["bars_gained"] = _bars_gained(obs.get("bars_lo"), obs.get("bars_hi"))
+    if defer is not None:
+        defer.append(row)
+    else:
+        _trace(host, "landing", **row)
+    host.phase_obs = {}
 
 
 STREAM_SLACK_S = 0.1      # phase: wait for the stream's next frame until its period plus this
@@ -1137,21 +1215,36 @@ def _phase_sync(host, io, img, ts, floor, view):
     global _phase_host
     arrived = host.frame_arrival
     fill = hold_phase.read_fill(img)
+    extras, landings = None, []
+    if _trace_on():
+        # trace only, read before the phase lock (the scheduler takes it)
+        from features import transmute_marks
+        extras = {"marks": transmute_marks.mark_state(img, floor), "bars": _bar_rows(img)}
     with _phase_lock:
         clk = _phase_clock(host)
         started = arrived - host.frame_capture_s if host.frame_capture_s is not None else None
-        _phase_resync(host, clk, img, arrived, floor, started)
+        _phase_resync(host, clk, img, arrived, floor, started, extras, landings)
         if clk.observe(arrived, fill):
             host.phase_bar_at = arrived
         host.phase_gate_until = arrived + GATE_VALID_S
         host.phase_gate_since = ts
-        host.phase_fresh = hold_phase.field_state(img) == "fresh"
+        host.phase_field = hold_phase.field_state(img)
+        host.phase_fresh = host.phase_field == "fresh"
         host.phase_floor = floor
         host.phase_synced = True
         _phase_host = host
-    _trace(host, "sync", source=getattr(host, "frame_source", None), arrival=arrived,
-           capture=host.frame_capture_s, fill=fill,
-           rainbow=host.phase_rainbow, period=clk.period, latency=clk.latency)
+        fit = clk.fit_period
+        anchor = (clk.anchor, clk.anchor_n, clk.anchor_spread, clk.anchor_full, fit, clk.fit_rms)
+    for row in landings:
+        _trace(host, "landing", **row)
+    if extras is not None:
+        _trace(host, "sync", source=getattr(host, "frame_source", None), arrival=arrived,
+               capture=host.frame_capture_s, fill=fill,
+               rainbow=host.phase_rainbow, period=clk.period, latency=clk.latency,
+               anchor=anchor[0], anchor_n=anchor[1], anchor_sd=anchor[2], anchor_full=anchor[3],
+               period_fit=fit, fit_rms=anchor[5],
+               period_off=(fit is not None and abs(fit / clk.period - 1.0) > PERIOD_NOTE_FRAC),
+               field=host.phase_field, marks=extras["marks"], bars=extras["bars"])
     _set_status(host, "pressing", _inverted_tag(host.pressing, floor))
     return 0.0
 
@@ -1236,7 +1329,8 @@ def _sched_tick(host, io, log=None):
     pressed = host.presses
     _press(host, io, since, now, mono, tag, "pressing", kind)
     if host.presses == pressed:
-        _trace(host, "press-skipped", kind=kind, tap_at=target)
+        _trace(host, "press-skipped", kind=kind, tap_at=target, tap_start=host.tap_start,
+               tap_return=host.tap_return, tap_dur=host.tap_return - host.tap_start)
         return SCHED_IDLE_S
     host.phase_last_press = host.tap_start
     _note_late(host, host.tap_start - target if kind == "phase" else 0.0)
@@ -1249,7 +1343,9 @@ def _sched_tick(host, io, log=None):
     with _phase_lock:
         _after_phase_press(host, host.phase_clock, host.phase_fresh)
     _trace(host, "press", kind=kind, tap_at=target, late=host.tap_start - target, late_ctl=host.phase_late,
-           rainbow=rainbow, landing=plan[1] if plan else None)
+           rainbow=rainbow, landing=plan[1] if plan else None, tap_start=host.tap_start,
+           tap_return=host.tap_return, tap_dur=host.tap_return - host.tap_start,
+           field=getattr(host, "phase_field", None))
     return 0.0
 
 
@@ -1315,10 +1411,14 @@ def _trace(host, event, **fields):
     """Per-step debug trace (coordinator 2026-12-12): one JSON line per
     event to the file named by the environment variable
     OBELISK_PHASE_TRACE, else nothing (one dict lookup). Events: sync
-    (frame source, arrival, capture time, bar fill, rainbow, period,
-    latency), press (kind, planned tap, lateness, lateness control,
-    rainbow, landing), press-skipped, sched-blocked (reason, on change),
-    refused (the frame gates' reasons, including the silent yields)."""
+    (frame source, arrival, capture time, bar fill, rainbow, period and
+    latency settings, the anchor with its frame count and spread, the period
+    the frames imply and whether it is off the setting, field state, marks,
+    bar rows), press (kind, planned tap, lateness, lateness control,
+    rainbow, landing, tap call start / return / duration, field state),
+    press-skipped, landing (the clear observation of a press: bracket,
+    marks, fields, bars), sched-blocked (reason, on change), refused (the
+    frame gates' reasons, including the silent yields)."""
     path = os.environ.get("OBELISK_PHASE_TRACE")
     if not path:
         return
@@ -1338,6 +1438,7 @@ def _after_phase_press(host, clk, fresh):
     # the bracket waits for a fresh frame captured after the tap (frames
     # imaged before it say nothing about this press)
     host.phase_pending = (tap, tap, False)
+    host.phase_obs = {"press": host.presses}     # trace: ties the landing event to this press
     # until the clear is seen: the set is back one refill after the predicted landing
     host.phase_set_ready = clk.refill_at(tap + clk.latency) + PHASE_REFILL_MARGIN_S
 

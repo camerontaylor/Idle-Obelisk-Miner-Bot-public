@@ -1274,7 +1274,7 @@ class PhaseSim:
     IMG_BEFORE_ARRIVAL = 0.1
 
     def __init__(self, capture=lambda rnd: 0.226, tap_block=0.2, loop=lambda rnd: 0.0,
-                 period=0.582, true_latency=0.235, refill=0.450, seed=0, field=True, sched_delay=0.0,
+                 period=0.600, true_latency=0.235, refill=0.450, seed=0, field=True, sched_delay=0.0,
                  stream_period=None):
         self.sched_delay = sched_delay
         self.stream_period = stream_period          # frames from the star stream at this cadence
@@ -1373,7 +1373,8 @@ class PhaseTimingTest(unittest.TestCase):
 
     def env(self, **over):
         over = {"TRANSMUTE_HOLD_HAND_TIMING": "phase", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1200,
-                "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 60, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 235, **over}
+                "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 60, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 235,
+                "TRANSMUTE_HOLD_PHASE_PERIOD_MS": 600, **over}
         return _InvEnv(**over)
 
     def test_presses_go_out_every_tick_while_captures_are_slow_and_jittery(self):
@@ -1654,40 +1655,100 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertEqual(host.presses_phase, 0)
         self.assertEqual(host.presses_fallback, len(sim.taps))
 
-    def test_presses_follow_a_game_speed_change(self):
-        from tests.test_hold_phase import game_fill, synth_bar
-        sim = PhaseSim(capture=lambda rnd: 0.25, field=False)
-        segments = [(0.0, sim.T0, 0.582), (1010.0, 1010.0, 0.45)]
-        sim._image = lambda t: synth_bar(game_fill(t, segments))
-        with self.env() as env:
-            host = sim.run(30.0, env=env)
-        self.assertAlmostEqual(host.phase_clock.period, 0.45, delta=0.015)
-        late = [(t + sim.true_latency - sim.IMG_BEFORE_ARRIVAL - 1010.0) % 0.45 for t in sim.taps if t > 1020.0]
-        self.assertGreater(len(late), 10)
-        self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in late), late)
+    def test_the_period_is_the_setting(self):
+        """Owner 2026-12-13: fixed tick length. A game at 0.45 s with the
+        setting at 450 presses every tick on target; the frames' own period
+        is only logged (fit_period) and never replaces the setting."""
+        sim = PhaseSim(capture=lambda rnd: 0.25, field=False, period=0.45)
+        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=450) as env:
+            host = sim.run(20.0, env=env)
+        self.assertEqual(host.phase_clock.period, 0.45)
+        self.assertAlmostEqual(host.phase_clock.fit_period, 0.45, delta=0.01)
+        offs = sim.offsets()[5:]
+        self.assertGreater(len(offs), 10)
+        self.assertTrue(all(0.0 <= o <= 0.227 * 0.45 for o in offs), offs)
 
-    def test_continuous_captures_let_the_resync_see_clears(self):
+    def test_a_wrong_period_setting_is_not_corrected(self):
+        """The game at 0.60 s, the setting 582: the plan keeps 582 (no live
+        fitting); the frames' 600 shows up in the log only."""
+        sim = PhaseSim(capture=lambda rnd: 0.12, field=False)
+        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=582) as env:
+            host = sim.run(15.0, env=env)
+        self.assertEqual(host.phase_clock.period, 0.582)
+        self.assertAlmostEqual(host.phase_clock.fit_period, 0.600, delta=0.006)
+
+    def test_a_period_setting_change_applies_at_once(self):
+        host = th._Host()
+        with self.env():
+            clk = th._phase_clock(host)
+            self.assertEqual(clk.period, 0.600)
+        with self.env(TRANSMUTE_HOLD_PHASE_PERIOD_MS=450):
+            self.assertIs(th._phase_clock(host), clk)
+            self.assertEqual(clk.period, 0.450)
+
+    def test_continuous_captures_see_clears_and_leave_the_latency(self):
         """With captures back to back, fresh -> cleared frames bracket the
-        landings; a wrong latency setting is corrected towards the truth."""
+        landings; owner 2026-12-13: the brackets are logged, the latency
+        stays the setting even when it is wrong."""
         sim = PhaseSim(capture=lambda rnd: 0.12, true_latency=0.235)
-        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=400) as env:
-            host = sim.run(30.0, env=env)
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=300) as env:
+            host = sim.run(20.0, env=env)
         self.assertGreater(host.phase_seen, 5)
-        self.assertLess(host.phase_clock.latency, 0.33)
+        self.assertEqual(host.phase_clock.latency, 0.300)
 
-    def test_a_seen_clear_corrects_the_latency(self):
+    def test_a_seen_clear_is_logged_not_applied(self):
+        import json as _json
+        import os as _os
+        import tempfile
         from tests.test_hold_phase import field_frame
         fresh = field_frame("field_fresh_v1_f321.png")
         cleared = field_frame("field_cleared_v1_f300.png")
-        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=450):
+        with tempfile.TemporaryDirectory() as tmp, self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=450):
+            path = _os.path.join(tmp, "trace.jsonl")
+            host = th._Host()
+            clk = th._phase_clock(host)
+            host.phase_pending, host.phase_obs = (10.0, 10.0, False), {"press": 7}
+            with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}), \
+                    mock.patch("features.transmute_marks.mark_state", return_value="marked"):
+                th._phase_resync(host, clk, fresh, 10.15, 2)
+                th._phase_resync(host, clk, cleared, 10.30, 2)
+            rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
+        self.assertEqual(host.phase_seen, 1)
+        self.assertEqual(clk.latency, 0.45)
+        self.assertIsNone(host.phase_pending)
+        # the refill gate still predicts the clear from the latency, held in the bracket
+        self.assertAlmostEqual(host.phase_set_ready, clk.refill_at(10.30) + th.PHASE_REFILL_MARGIN_S, places=9)
+        (land,) = [r for r in rows if r["event"] == "landing"]
+        self.assertEqual((land["outcome"], land["press"], land["marks"]), ("clear", 7, "marked"))
+        self.assertAlmostEqual(land["lo_rel"], 0.15, places=6)
+        self.assertAlmostEqual(land["hi_rel"], 0.30, places=6)
+        self.assertEqual((land["latency"], land["inside"]), (0.45, False))
+        self.assertEqual([f[1] for f in land["fields"]], ["fresh", "cleared"])
+        for key in ("bars_lo", "bars_hi", "bars_gained", "tap_start", "lo", "hi"):
+            self.assertIn(key, land)
+
+    def test_no_trace_reads_no_marks_or_panel(self):
+        """Without OBELISK_PHASE_TRACE the observation reads nothing extra."""
+        import os as _os
+        from tests.test_hold_phase import field_frame
+        fresh = field_frame("field_fresh_v1_f321.png")
+        cleared = field_frame("field_cleared_v1_f300.png")
+        with self.env(), mock.patch.dict(_os.environ, {}, clear=False):
+            _os.environ.pop("OBELISK_PHASE_TRACE", None)
             host = th._Host()
             clk = th._phase_clock(host)
             host.phase_pending = (10.0, 10.0, False)
-            th._phase_resync(host, clk, fresh, 10.15, 2)
-            th._phase_resync(host, clk, cleared, 10.30, 2)
+            with mock.patch("features.transmute_marks.mark_state", side_effect=AssertionError("marks")), \
+                    mock.patch("features.resource_panel.read_panel", side_effect=AssertionError("panel")):
+                th._phase_resync(host, clk, fresh, 10.15, 2)
+                th._phase_resync(host, clk, cleared, 10.30, 2)
         self.assertEqual(host.phase_seen, 1)
-        self.assertLess(clk.latency, 0.45)
-        self.assertGreaterEqual(clk.latency, 0.15)
+
+    def test_bars_gained_pairs_icons(self):
+        self.assertEqual(th._bars_gained([["bar_a", 5, True, 100.0], ["bar_b", None, False, 7.0]],
+                                         [["bar_a", 9, True, 104.0], ["bar_c", 1, False, 1.0]]), 4.0)
+        self.assertIsNone(th._bars_gained([["bar_a", 5, True, None]], [["bar_a", 9, True, 104.0]]))
+        self.assertIsNone(th._bars_gained(None, [["bar_a", 9, True, 104.0]]))
 
     def test_no_clear_by_the_bound_drops_the_observation(self):
         from tests.test_hold_phase import field_frame
@@ -1707,17 +1768,16 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(host.presses_phase)
         self.assertEqual((host.phase_seen, host.phase_clock.latency), (0, 0.235))
 
-    def test_a_latency_or_press_length_change_restarts_the_estimate(self):
+    def test_the_latency_is_always_the_setting(self):
+        """No live correction (owner 2026-12-13): every call puts the
+        setting back, and a change applies at once."""
         host = th._Host()
         with self.env():
             clk = th._phase_clock(host)
             clk.latency = 0.42
             self.assertIs(th._phase_clock(host), clk)
-            self.assertEqual(clk.latency, 0.42)
+            self.assertEqual(clk.latency, 0.235)
         with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500):
-            self.assertEqual(th._phase_clock(host).latency, 0.5)
-            host.phase_clock.latency = 0.42
-        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=500, TRANSMUTE_HOLD_HAND_PRESS_MS=600):
             self.assertEqual(th._phase_clock(host).latency, 0.5)
 
     def test_the_press_length_follows_the_setting(self):
@@ -1746,11 +1806,44 @@ class PhaseTimingTest(unittest.TestCase):
         events = {r["event"] for r in rows}
         self.assertTrue({"sync", "press"} <= events, events)
         sync = next(r for r in rows if r["event"] == "sync")
-        for key in ("arrival", "capture", "fill", "rainbow", "period", "latency"):
+        for key in ("arrival", "capture", "fill", "rainbow", "period", "latency", "anchor", "anchor_n",
+                    "anchor_sd", "anchor_full", "period_fit", "fit_rms", "period_off", "field", "marks", "bars"):
             self.assertIn(key, sync)
-        press = next(r for r in rows if r["event"] == "press")
-        for key in ("kind", "tap_at", "late", "late_ctl", "rainbow"):
-            self.assertIn(key, press)
+        self.assertEqual(sync["period"], 0.6)
+        syncs = [r for r in rows if r["event"] == "sync"]
+        self.assertTrue(any(r["anchor_n"] > 1 for r in syncs))
+        self.assertTrue(any(r["period_fit"] is not None and not r["period_off"] for r in syncs))
+        presses = [r for r in rows if r["event"] == "press"]
+        for key in ("kind", "tap_at", "late", "late_ctl", "rainbow", "landing", "tap_start", "tap_return",
+                    "tap_dur", "field"):
+            self.assertIn(key, presses[0])
+        # the tap call's return: PhaseSim's tap call blocks tap_block (0.2 s)
+        for r in presses:
+            self.assertAlmostEqual(r["tap_return"] - r["tap_start"], sim.tap_block, places=6)
+            self.assertAlmostEqual(r["tap_dur"], sim.tap_block, places=6)
+
+    def test_landing_events_from_continuous_captures(self):
+        """Fast own captures bracket the landings: each ends in a landing
+        event tied to its press, with the true latency inside the bracket."""
+        import json as _json
+        import os as _os
+        import tempfile
+        sim = PhaseSim(capture=lambda rnd: 0.12)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _os.path.join(tmp, "trace.jsonl")
+            with self.env() as env, mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
+                sim.run(10.0, env=env)
+            rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
+        lands = [r for r in rows if r["event"] == "landing" and r["outcome"] == "clear"]
+        self.assertGreater(len(lands), 3)
+        pressed = {r["presses"] for r in rows if r["event"] == "press"}
+        for r in lands:
+            self.assertIn(r["press"], pressed)
+            self.assertLessEqual(r["lo_rel"], r["hi_rel"])
+            self.assertIn(r["marks"], ("marked", "unmarked"))
+        # the sim's landing is true_latency - IMG_BEFORE_ARRIVAL after the tap on the image clock,
+        # i.e. true_latency on the arrival clock: inside the bracket
+        self.assertTrue(all(r["inside"] for r in lands), [(r["lo_rel"], r["hi_rel"]) for r in lands])
 
     def test_summary_counts_phase_presses(self):
         host, logs = th._Host(), []
@@ -1758,8 +1851,13 @@ class PhaseTimingTest(unittest.TestCase):
             th._phase_clock(host)
             host.presses, host.presses_phase, host.phase_seen = 4, 4, 3
             th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
-        self.assertIn("4 hand press(es) (4 on phase, 3 clear(s) seen; latency 235 ms, period 582 ms)",
+        self.assertIn("4 hand press(es) (4 on phase, 3 clear(s) seen; latency 235 ms, period 600 ms)",
                       logs[-1])
+        host.phase_clock.fit_period = 0.6034
+        host.presses, host.presses_phase = 2, 2
+        with self.env():
+            th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("period 600 ms, frames imply 603 ms)", logs[-1])
 
 
 class LongHoldStopTest(unittest.TestCase):

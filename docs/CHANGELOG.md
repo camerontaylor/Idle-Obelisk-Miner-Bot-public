@@ -35,7 +35,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   `settings_migration.MOVED` before merging it into the saved document, so an
   old-name PATCH overwrites a saved new-name value, applies live (when the new
   name is a live key) and is named in the response; a PATCH remains the latest
-  intent. `tests/test_settings_migration.py` pins literal 40-entry and
+  intent. `tests/test_settings_migration.py` pins literal 41-entry and
   15-entry lists and asserts they equal `MOVED` / `RETIRED`. The deploy note
   now asks for exactly one backup after the first restart, none after a second,
   and the backup restored after any WebUI save on rollback.
@@ -44,6 +44,41 @@ Local, unversioned changes (`config/user_workflows.json`,
   old `floors.STAR_MAX_FLOOR` overwrites a saved `account.veins_unlocked_to`),
   `test_settings_migration` (17 tests including the pinned lists); targeted
   suite OK; CI is the authority.
+### Phase timing: fixed latency and period, anchor fitted over recent frames, landing log
+
+- Problem: the inverted hold's phase timing (`TRANSMUTE_HOLD_HAND_TIMING`
+  phase) corrected its latency live from seen clears and fitted its period
+  live; the owner (2026-12-13) wants both fixed and the data logged for
+  analysis after the fact, and the cycle position less exposed to capture
+  jitter (sd ~26 ms live).
+- Change (`features/hold_phase.py`, `features/transmute_hold.py`,
+  `config/registry.py`; docs/INVERTED_HOLD.md 12 "Fixed timing"):
+  `PhaseClock.observe_clear` no longer moves the latency (returns the
+  bracket); the latency is always `TRANSMUTE_HOLD_PHASE_LATENCY_MS`. New live
+  setting `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (transmute_hold, 200-4000, default 600):
+  the period the plan uses; the least-squares period of the frames is only
+  logged (`fit_period`, trace `period_fit` / `period_off`, the 5-minute
+  summary's "frames imply"). The anchor is the median of `ts_i - c_i x period`
+  over the last 5 ramp frames within 2.5 s (single-frame sync when only one
+  is usable, as before); `set_period` re-anchors at once on a setting change.
+  `_press` records the tap call's return (`host.tap_return`). The
+  `OBELISK_PHASE_TRACE` trace gains fields on `sync` (anchor, frame count,
+  spread, period fit, field state, marks, bar rows), `press` / `press-skipped`
+  (`tap_start`, `tap_return`, `tap_dur`, field state) and a new `landing`
+  event per clear observation (bracket, setting inside or not, marks on the
+  last fresh frame, field states, bar rows before / after and bars gained).
+  The lateness integral and the refill gate are unchanged. With the trace off
+  nothing extra is read.
+- Commit: feat/phase-timing-fixed, merged into `saturn-autoplay` as `c95b576`.
+- Verified: `tools/run_tests.sh` on saturn with OBELISK_NO_DEVICE:
+  `test_transmute_hold.py` (152, the PhaseSim runs every tick, landings in
+  0-133 ms), `test_hold_phase.py` (33), `test_inverted_hold.py` (43),
+  `test_settings_patch_api.py` (25), `test_phase_calibrate.py` (11),
+  `test_registry.py` (10), all OK. Simulated anchor error at 26 ms capture
+  jitter: rms 26 -> 13 ms.
+- Unverified: not run live; the trace's new fields, the bar rows around a
+  clear (the panel may update after the clear frame) and whether 600 ms
+  holds on other floors or game speeds need a live trace.
 
 ### Phase 5 (5a): prestige table in shadow, buying table live
 
@@ -128,7 +163,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   names for one release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
   `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`), so no reader changed:
   behaviour is unchanged and every live value keeps its number.
-  `config/settings_migration.py` moves every old key (40 mappings, table in
+  `config/settings_migration.py` moves every old key (41 mappings, table in
   `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
   the strategy store took over, writes one
   `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once.
