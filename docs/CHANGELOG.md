@@ -169,7 +169,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   `arbiter.GRAINBOW_HOLD_S` on the pause-mode override
   (`test_the_paused_rainbow_hold_expires_after_its_120_s`). The
   `test_inverted_hold` fixtures set the strategy's Chain run floor instead of
-  the ignored `chain_floor` cfg key.
+  the ignored `chain_floor` cfg key. `tools/arbiter_journal.py` now reads
+  `claims` as activity names (CodeRabbit review: new records carry
+  `claims: ["delve"]`, not claim dicts, so the contract jump, Grainbow and
+  target farming counts would have stayed zero with the old reader;
+  `test_new_records_name_their_claims_as_activity_strings`).
 - Checks: two batches over the modules that import the touched code: 26
   modules, 720 tests OK, then `test_econ`, `test_buff_zone`,
   `test_arbiter_cutover`, `test_arbiter`, `test_challenges`, `test_autoplay`,

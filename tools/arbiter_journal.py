@@ -126,11 +126,14 @@ def _belief(rec, key):
 def _owners(rec):
     """The names that claim the floor in a record: the claim activities the
     phase 4b journals record, plus the legacy `intents` owners of older
-    records (the arbiter stopped computing them in the 2026-12-13 cleanup)."""
+    records (the arbiter stopped computing them in the 2026-12-13 cleanup).
+    `claims` holds activity names (`["delve"]`); a dict entry keeps its
+    `activity`, so a hand-written record reads too."""
     out = set()
     for claim in rec.get("claims") or []:
-        if isinstance(claim, dict) and claim.get("activity"):
-            out.add(str(claim["activity"]))
+        name = claim.get("activity") if isinstance(claim, dict) else claim
+        if name:
+            out.add(str(name))
     for intent in rec.get("intents") or []:
         if isinstance(intent, dict) and intent.get("owner"):
             out.add(str(intent["owner"]))

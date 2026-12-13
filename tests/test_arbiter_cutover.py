@@ -496,6 +496,29 @@ class ReadyTest(unittest.TestCase):
         rec["beliefs"]["bombs.exp"] = {"value": 1200, "exact": False}
         self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[1][1])
 
+    def test_new_records_name_their_claims_as_activity_strings(self):
+        """Review (CodeRabbit): after the 2026-12-13 cleanup a record carries
+        `claims` as activity names and no `intents`, so the checklist must read
+        those names or the contract jump, Grainbow and target farming events
+        never count (a journal-only readiness check could then never pass)."""
+        from tools import arbiter_journal as aj
+
+        def newrec(i, claims=(), **kw):
+            rec = self.rec(i, **kw)
+            del rec["intents"]
+            rec["claims"] = list(claims)
+            rec["claim"] = ({"activity": claims[0], "floor": 40} if claims else None)
+            return rec
+
+        recs = [newrec(i) for i in range(10)]
+        recs[1] = newrec(1, ["delve"])
+        recs[2] = newrec(2, ["rainbow"])
+        recs[3] = newrec(3, ["target_farm"], target_floor=29)
+        self.assertEqual(aj._owners(recs[1]), {"delve"})
+        self.assertEqual(aj._owners({"claims": [{"activity": "hold"}]}), {"hold"})   # a dict entry still reads
+        seen = aj.journal_events(recs)
+        self.assertEqual((seen["contract jump"], seen["Grainbow"], seen["target farming"]), (1, 1, 1))
+
     def test_slot_first_legacy_no_longer_excuses_slot_and_guess_classes(self):
         """After fix/legacy-guess-slot legacy reads the slot first: a slot vs
         memory or guessed-floor difference is unexplained again (a bug);
