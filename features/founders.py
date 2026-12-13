@@ -265,7 +265,10 @@ def _try_run_with_lock() -> str:
         # first under the lock before; nearly every cycle finds nothing, logs
         # it and ends without the lock. A follow-up after a claim goes
         # straight to the chain (its own scan).
+        generation = _activation_generation
         match = _find_bundle()
+        if generation != _activation_generation:
+            return "ok"                     # toggled during the scan: the woken worker rescans (CodeRabbit)
         if match is None:                   # no screenshot (logged): as the old chain did
             return "ok"
         if not match["found"]:

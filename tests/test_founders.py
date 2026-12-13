@@ -196,6 +196,17 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(held, [True])
         self.feature.tap.assert_not_called()
 
+    def test_a_toggle_during_the_lock_free_scan_drops_the_hit(self):
+        """CodeRabbit (PR #34): a hit from before an off/on toggle must not
+        put the new session into slow mode or tap."""
+        def hit_then_toggle(*a, **k):
+            self.feature._activation_generation += 1
+            return {"found": True, "score": .99, "cx": 21, "cy": 22}
+        self.feature.find_template.side_effect = hit_then_toggle
+        self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.feature.tap.assert_not_called()
+        self.assertFalse(self.state.ingame_action_lock.locked())
+
     def test_pause_postpones_without_lock_capture_or_click(self):
         self.state.automation_paused = True
         self.assertEqual(self.feature._try_run_with_lock(), "busy")
