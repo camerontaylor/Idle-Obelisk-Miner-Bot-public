@@ -317,6 +317,29 @@ class NoDeviceTests(unittest.TestCase):
         self.assertTrue(created[0].closed)
         self.assertFalse(created[1].closed)
 
+    def test_a_failed_setup_keeps_grpc_when_a_concurrent_one_succeeded(self):
+        endpoint = eg.Endpoint("emulator-5554", 1, "t", "", "x")
+        healthy = types.SimpleNamespace(close=lambda: None)
+        calls = []
+
+        class Candidate:
+            def __init__(self, ep, grpc_module):
+                pass
+
+            def health_check(self):
+                calls.append(1)
+                eg._clients["emulator-5554"] = healthy           # another caller published
+                raise eg.GrpcCallError("UNAVAILABLE (transient)")
+
+            def close(self):
+                pass
+        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""}), \
+                mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
+                mock.patch.object(eg, "find_endpoint", return_value=endpoint), \
+                mock.patch.object(eg, "Client", Candidate):
+            self.assertIs(eg.get_client("emulator-5554"), healthy)
+        self.assertIsNone(eg.disabled_reason())
+
 
 if __name__ == "__main__":
     unittest.main()

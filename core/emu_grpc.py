@@ -403,6 +403,9 @@ def get_client(device) -> Client:
             raise
     except (GrpcUnavailable, GrpcCallError) as exc:
         with _lock:
+            client = _clients.get(device)
+            if client is not None and not _disabled:
+                return client               # a concurrent setup succeeded: keep gRPC on
             _disabled = _disabled or str(exc)
             raise GrpcUnavailable(_disabled) from None
     with _lock:
