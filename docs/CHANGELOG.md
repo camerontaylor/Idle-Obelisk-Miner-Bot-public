@@ -12,6 +12,62 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
+
+- One helper `_frame_age` for the freshness and future-timestamp check, used by both
+  `_read_cached` and `_cached_data` (it was duplicated; behaviour unchanged).
+- Comment on the cache's invariant: every slot write goes through `capture_screen`'s staging file
+  and `os.replace` (nothing else writes `temp/<slot>.png`, checked); an in-place rewrite keeping
+  inode, size and mtime_ns would be served the old decode.
+- Checks: new direct test `test_frame_age_boundaries` (just inside and beyond the 0.05 s future
+  tolerance, age == max_age, max_age 0, clamped negative age; fails if expiry becomes `<=` or the
+  tolerance widens); test_screen_cache, test_screenshot_consumers (51 tests, including the timestamp tolerance
+  and expiry tests for both paths).
+
+### gRPC mode brief: review against the emulator (docs only)
+
+- Problem: `docs/GRPC_MODE.md` had four claims that the emulator or the code contradict, and it
+  left out costs and failure cases that decide the design.
+- Corrected:
+  - The token of `-grpc-use-token` is a random value per launch in the discovery file
+    (`grpc.token`), not the console auth token. With the flag the port binds loopback only.
+  - Gray frames do not differ "by 1 level": today's gray (screencap PNG with an `sRGB` chunk decoded
+    as grayscale) differs from `cvtColor` on 80 % of the pixels by up to 32 levels.
+  - Input does not go through one place: `core/tapper.py` calls adb at five sites, and
+    `passive_tap` bypasses `send_input`.
+  - The PNG encode cannot be skipped for quiet slots (slot file, flight recorder and dashboard need
+    it); it costs 15 to 29 ms, so a gRPC capture is about 22 to 36 ms end to end, not 7 ms.
+- Added: section "Verified Emulator Facts" (auth, discovery file and its loss on a long-running
+  emulator, the 4 MB grpcio message limit, frame metadata, color and gray parity numbers, input
+  semantics), endpoint and token from the discovery file instead of an address setting
+  (`EMULATOR_GRPC_DISCOVERY_FILE`), a guest heartbeat check against stale frames, the rule that a
+  failed gRPC press is never re-sent over adb, the list of timing constants fitted to adb, an offline
+  step 0 that decides the gray function, and the open decisions.
+- Checks: emulator 37.3.10 on saturn with a throwaway AVD (`-grpc 8582 -grpc-use-token`), deleted
+  afterwards; a real mine frame for the gray and encode numbers; the live emulator only through its
+  log, its process arguments and `settings get secure navigation_mode`. Scripts in
+  `~/tmp/grpc-review/` on saturn.
+- Not verified: anything in the game (the throwaway AVD has no game), color parity on game screens,
+  whether an adb UP after a gRPC touch-down reaches the app as UP or CANCEL.
+
+### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
+
+- Problem: every cached read (`get_cached_screen`, `get_latest_cached_screen`,
+  `get_screen(force=False)`) decoded the slot's PNG again, ~19 ms at 900 x 1600 on saturn,
+  although the file had not changed since the capture that decoded it.
+- Change: `core/screen_cache.py` keeps the decoded image per slot file and colour mode, valid while
+  the file's inode, mtime (ns) and size are unchanged. Captures seed it (identity taken from the
+  staging file before the atomic rename, so it can only match the file this capture published).
+  Callers get copies. Age and future-timestamp checks run before the lookup as before. LRU bound of
+  12 entries (at most ~50 MB of color frames). Cache hit: 0.07 ms gray, 0.18 ms color.
+- `docs/GRPC_MODE.md`: brief for an opt-in emulator gRPC backend (capture method `grpc`,
+  `INPUT_METHOD`), with adb as default and fallback. Not built.
+- Checks: 6 new tests in `tests/test_screen_cache.py` (decode once per mode, capture seeds the
+  cache, same-size in-place rewrite and new captures miss, corruption after a cached decode is
+  still caught, copies are independent, age limit on a hit, LRU bound). Deliberately breaking the
+  identity check or the copies makes them fail. All 15 test files that use `screen_cache` pass
+  (539 tests). Not yet observed in the live bot.
+
 ### Phase trace: a landing event for every press, inferred where frames are too sparse (logging only)
 
 - **Problem:** at about 0.4 s between frames, the trace's `landing` events

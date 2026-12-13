@@ -4,6 +4,7 @@ get_screen may capture; get_cached_screen/get_latest_cached_screen never do.
 Readers and publishers share a per-target lock, including legacy captures.
 No screenshot operation acquires the ingame action lock.
 """
+import collections
 import math
 import os
 import posixpath
@@ -90,26 +91,82 @@ def _decode(data, color=False):
     return img
 
 
+def _frame_age(st, max_age):
+    """(fresh, age) of a slot file from its stat. A timestamp more than
+    _FUTURE_MTIME_TOLERANCE_S ahead is not fresh (age returned unclamped);
+    otherwise age is clamped at 0 and fresh means age < max_age."""
+    age = time.time() - st.st_mtime
+    if age < -_FUTURE_MTIME_TOLERANCE_S:
+        return False, age
+    age = max(0.0, age)
+    return age < max_age, age
+
+
 def _cached_data(path, max_age):
     """Read an immutable PNG snapshot. Caller holds the path lock."""
     with open(path, "rb") as stream:
-        age = time.time() - os.fstat(stream.fileno()).st_mtime
-        if age < -_FUTURE_MTIME_TOLERANCE_S:
-            return None, age
-        age = max(0.0, age)
-        if age >= max_age:
-            return None, age
-        return stream.read(), age
+        fresh, age = _frame_age(os.fstat(stream.fileno()), max_age)
+        return (stream.read() if fresh else None), age
+
+
+# Decoded-frame cache: a cached read of an unchanged slot file returns the
+# image decoded before instead of decoding the PNG again (~16 ms at
+# 900 x 1600 on saturn, 2026-12-13). Keyed by (path, color); valid while the
+# file's identity (inode, mtime in ns, size) is unchanged; publication
+# replaces the file (new inode, fresh mtime), so a new capture always misses.
+# Callers get their own copy (some draw on their frame). Bounded LRU.
+# Invariant: every write of a slot file goes through capture_screen's staging
+# file and os.replace (the legacy core/screenshot.py helper too; nothing else
+# writes temp/<slot>.png, checked 2026-12-13). An in-place rewrite that kept
+# inode, size and mtime_ns would be served the old decode, so any new writer
+# must publish the same way.
+DECODED_CACHE_MAX = 12
+_decoded = collections.OrderedDict()   # (path, color) -> (identity, image)
+_decoded_guard = threading.Lock()
+
+
+def _file_identity(st):
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _decoded_get(path, color, identity):
+    key = (os.path.normcase(os.path.abspath(path)), bool(color))
+    with _decoded_guard:
+        hit = _decoded.get(key)
+        if hit is None or hit[0] != identity:
+            return None
+        _decoded.move_to_end(key)
+        return hit[1].copy()
+
+
+def _decoded_put(path, color, identity, img):
+    key = (os.path.normcase(os.path.abspath(path)), bool(color))
+    with _decoded_guard:
+        _decoded[key] = (identity, img.copy())
+        _decoded.move_to_end(key)
+        while len(_decoded) > DECODED_CACHE_MAX:
+            _decoded.popitem(last=False)
+
+
+def clear_decoded_cache():
+    with _decoded_guard:
+        _decoded.clear()
 
 
 def _read_cached(slot, max_age, color=False):
     path = screen_path(slot)
     with _path_lock(path):
         try:
-            data, age = _cached_data(path, max_age)
-            if data is None:
-                return None, 0, 0, age
-            img = _decode(data, color)
+            with open(path, "rb") as stream:
+                st = os.fstat(stream.fileno())
+                fresh, age = _frame_age(st, max_age)
+                if not fresh:
+                    return None, 0, 0, age
+                identity = _file_identity(st)
+                img = _decoded_get(path, color, identity)
+                if img is None:
+                    img = _decode(stream.read(), color)
+                    _decoded_put(path, color, identity, img)
         except FileNotFoundError:
             return None, 0, 0, None
         except (OSError, ValueError, cv2.error) as exc:
@@ -254,7 +311,11 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 phase = "publish"
                 # Freshness reflects this capture, not an ADB-preserved mtime.
                 os.utime(staging, None)
+                # A rename keeps inode and mtime: this identity matches only the
+                # file this capture publishes.
+                identity = _file_identity(os.stat(staging))
                 os.replace(staging, path)
+                _decoded_put(path, color, identity, img)
                 h, w = img.shape[:2]
                 flight_recorder.note_frame(slot, data, w, h)
                 stuck_guard.note_frame(img)

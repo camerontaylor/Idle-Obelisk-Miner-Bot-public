@@ -253,6 +253,30 @@ class CaptureTests(unittest.TestCase):
                                      (None, 0, 0))
         self.adb.assert_not_called()
 
+    def test_frame_age_boundaries(self):
+        now = 1000.0
+        tol = self.cache._FUTURE_MTIME_TOLERANCE_S
+        self.assertEqual(tol, 0.05)
+        cases = (
+            # (mtime offset from now, max_age, expected fresh, expected age or None = unclamped check)
+            (tol - 0.001, 5, True, 0.0),        # just inside the future tolerance: clamped to 0
+            (0.01, 5, True, 0.0),               # small negative age clamped to 0
+            (-4.999, 5, True, 4.999),           # just under max_age
+            (-5.0, 5, False, 5.0),              # age == max_age is expired
+            (0.0, 0, False, 0.0),               # max_age 0 never reuses a frame
+            (0.01, 0, False, 0.0),              # clamped age is still not < 0
+        )
+        with patch.object(self.cache, "time", types.SimpleNamespace(time=lambda: now)):
+            for offset, max_age, fresh, age in cases:
+                with self.subTest(offset=offset, max_age=max_age):
+                    got = self.cache._frame_age(types.SimpleNamespace(st_mtime=now + offset), max_age)
+                    self.assertEqual(got[0], fresh)
+                    self.assertAlmostEqual(got[1], age, places=9)
+            # Just beyond the tolerance: not fresh, age returned unclamped (negative).
+            fresh, age = self.cache._frame_age(types.SimpleNamespace(st_mtime=now + tol + 0.001), 5)
+            self.assertFalse(fresh)
+            self.assertAlmostEqual(age, -(tol + 0.001), places=9)
+
     def test_cleanup_failure_does_not_repeat_or_invalidate_success(self):
         self.cleanup_hook = lambda *args: (_ for _ in ()).throw(RuntimeError("cleanup unavailable"))
         self.assertIsNotNone(self.cache.get_screen("founders_scr", force=True)[0])
@@ -393,6 +417,81 @@ class CaptureTests(unittest.TestCase):
             self.assertIsNotNone(second.result(timeout=3)[0])
         self.assertEqual(len(self.adb.call_args_list), 3)
 
+
+    # --- decoded-frame cache (2026-12-13) ---
+
+    def counting_decode(self):
+        real = self.cache._decode
+        counter = Mock(side_effect=real)
+        return patch.object(self.cache, "_decode", counter), counter
+
+    def test_cached_reads_decode_an_unchanged_file_once_per_colour_mode(self):
+        self.write_cache("game_scr")
+        patcher, decode = self.counting_decode()
+        with patcher:
+            first, w, h = self.cache.get_cached_screen("game_scr")
+            second, _, _ = self.cache.get_cached_screen("game_scr")
+            self.assertEqual(decode.call_count, 1)
+            np.testing.assert_array_equal(first, second)
+            self.assertEqual((w, h), (12, 8))
+            color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+            self.cache.get_cached_screen("game_scr", color=True)
+            self.assertEqual(decode.call_count, 2)
+            self.assertEqual(color[0, 0].tolist(), [10, 40, 200])
+        self.adb.assert_not_called()
+
+    def test_capture_seeds_the_cache_for_its_colour_mode(self):
+        captured, _, _ = self.cache.get_screen("game_scr", force=True, color=True)
+        patcher, decode = self.counting_decode()
+        with patcher:
+            cached, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+            self.assertEqual(decode.call_count, 0)
+            np.testing.assert_array_equal(cached, captured)
+            self.cache.get_cached_screen("game_scr")          # gray: decoded once
+            self.assertEqual(decode.call_count, 1)
+
+    def test_a_new_file_is_never_served_from_the_old_decode(self):
+        self.write_cache("game_scr", png(80))
+        old, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(old[1, 1].tolist(), [80, 80, 80])
+        # In-place rewrite with the same size: the mtime differs.
+        path = self.write_cache("game_scr", png(81), age=1)
+        self.assertEqual(len(png(80)), len(png(81)))
+        new, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(new[1, 1].tolist(), [81, 81, 81])
+        # A new capture publishes a new file (atomic replace).
+        self.payload = png(90)
+        self.cache.get_screen("game_scr", force=True)
+        newest, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(newest[1, 1].tolist(), [90, 90, 90])
+        # Corruption after a cached decode is still detected.
+        path.write_bytes(b"broken")
+        self.assertEqual(self.cache.get_cached_screen("game_scr"), (None, 0, 0))
+
+    def test_callers_get_independent_copies(self):
+        captured, _, _ = self.cache.get_screen("game_scr", force=True)
+        captured[:] = 0                                  # a caller drawing on its frame
+        first, _, _ = self.cache.get_cached_screen("game_scr")
+        self.assertNotEqual(int(first.max()), 0)
+        first[:] = 255
+        second, _, _ = self.cache.get_cached_screen("game_scr")
+        np.testing.assert_array_equal(second, cv2.imdecode(np.frombuffer(self.payload, np.uint8),
+                                                           cv2.IMREAD_GRAYSCALE))
+
+    def test_age_limit_still_applies_to_a_cached_decode(self):
+        self.write_cache("game_scr")
+        self.assertIsNotNone(self.cache.get_cached_screen("game_scr", max_age=5)[0])
+        later = time.time() + 10
+        with patch.object(self.cache, "time", types.SimpleNamespace(time=lambda: later)):
+            self.assertEqual(self.cache.get_cached_screen("game_scr", max_age=5), (None, 0, 0))
+
+    def test_decoded_cache_is_bounded(self):
+        for i in range(self.cache.DECODED_CACHE_MAX + 5):
+            self.write_cache(f"slot{i}")
+            self.cache.get_cached_screen(f"slot{i}")
+        self.assertEqual(len(self.cache._decoded), self.cache.DECODED_CACHE_MAX)
+        self.cache.clear_decoded_cache()
+        self.assertEqual(len(self.cache._decoded), 0)
 
 class PinnedAdbTests(unittest.TestCase):
     def setUp(self):
