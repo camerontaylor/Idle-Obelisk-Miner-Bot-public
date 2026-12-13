@@ -42,7 +42,6 @@ of those lock takes stopped the transmute pulse and the drone/Chain restore mach
   Passive taps (transmute pulse, star catcher) are not counted as inputs.
 - Tests: `tests/test_lock_at_input.py` (16), `test_transmute_hold` (lock-free decider).
 - Unverified live: how often runs start over; the effect on pulse uptime.
-||||||| 0f8213a
 
 ### Star catch aim-ahead is a setting; the stream reports catch outcomes
 
