@@ -177,9 +177,10 @@ def _deep_value(obs, floor):
 
 def _plenty_first_ok(obs):
     """PLENTY_FIRST applies and Plenty is eligible at all (resource bombs on,
-    no target saving): `deep_pick` checks no resource eligibility, so the
+    no "target ..." saving, as autofire._resource_eligible): `deep_pick` checks no resource eligibility, so the
     reorder alone would pick a Plenty the table rejects (CodeRabbit, PR #35)."""
-    return bool(obs.plenty_first) and not _prestige(obs) and obs.resource_bombs and not obs.saving
+    return (bool(obs.plenty_first) and not _prestige(obs) and obs.resource_bombs
+            and not str(obs.saving or "").startswith("target "))   # the table's _resource_eligible rule
 
 
 def _plenty_wins(obs):

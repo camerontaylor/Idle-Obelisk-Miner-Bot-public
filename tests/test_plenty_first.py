@@ -159,6 +159,9 @@ class LegacyParityTest(unittest.TestCase):
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**base)))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "resource_bombs": False})))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "exact": None})))
+        # only a "target ..." saving blocks, as the table's _resource_eligible (review P3)
+        self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "saving": "target Y armed"})))
+        self.assertTrue(legacy._plenty_wins(legacy.Obs(**{**base, "saving": "saving for Gild"})))
         unread = {**base, "early": {"plenty": None, "transmuter": 0}}
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**unread)))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**unread, "applied": "veinmorph"})))
