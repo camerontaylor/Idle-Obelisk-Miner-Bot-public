@@ -210,3 +210,39 @@ test('a refresh updates values changed elsewhere without re-rendering, and never
   h.context.loadRunSettings();
   assert.equal(fetched, 0);
 });
+
+function whyHarness() {
+  const panel = {innerHTML:'', textContent:''};
+  const context = vm.createContext({esc,
+    document:{getElementById: id => (id === 'why-panel' ? panel : null), addEventListener(){}},
+  });
+  vm.runInContext(read('web/static/js/dashboard-why.js'), context);
+  return {context, panel};
+}
+
+test('why panel: the winning claim shows its floor and time left, the other claims by name', () => {
+  const h = whyHarness();
+  const now = Math.floor(Date.now() / 1000);
+  h.context.renderWhy({time:'2026-12-13 12:00:00', stage:'cutover', age_s:12, differs:[], notes:[],
+    decision:{floor:42, floor_exact:true, bomb:5, because:[],
+      claim:{activity:'star_park', floor:46, expires:now + 125, why:'star buff', buff_park:true},
+      claims:['star_park','hold']},
+    beliefs:{}});
+  assert.match(h.panel.innerHTML, /<span>activity <b>star_park<\/b><\/span>/);
+  assert.match(h.panel.innerHTML, /<span>want floor <b>46<\/b><\/span>/);
+  // the winner carries the reason, its floor and the time left; the rest are names only
+  assert.match(h.panel.innerHTML,
+    /class="why-chip why-chip-owner" title="star buff">star_park · floor 46 · 2m left</);
+  assert.match(h.panel.innerHTML, /<span class="why-chip">hold<\/span>/);
+  assert.doesNotMatch(h.panel.innerHTML, /undefined|intents/);
+});
+
+test('why panel: a free claim, an open-ended claim and no claim at all read plainly', () => {
+  const h = whyHarness();
+  h.context.renderWhy({decision:{floor:null, floor_exact:false, because:[],
+    claim:{activity:'climb', floor:'free', expires:null, why:''}, claims:['climb']}, beliefs:{}});
+  assert.match(h.panel.innerHTML, /<span>floor <b>- \(guess\)<\/b><\/span>/);
+  assert.match(h.panel.innerHTML, /why-chip-owner" title="">climb · free · no expiry</);
+  h.context.renderWhy({decision:{floor:19, floor_exact:true, claim:null, claims:[], because:[]}, beliefs:{}});
+  assert.match(h.panel.innerHTML, /no claim: floor Auto is free/);
+});
