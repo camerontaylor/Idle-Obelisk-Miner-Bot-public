@@ -408,6 +408,21 @@ def _switch_on(strategy, name):
     return name in activities
 
 
+def _plenty_first_claims(strategy, cfg, levels):
+    """PLENTY_FIRST (owner 2026-12-13): Plenty is at least available on a deep
+    run whose order ranks it, so an excess Veinmorpher claims nothing (the
+    table's twin of `activities._plenty_first`; live 2026-12-13 20:59 floor 60
+    still claimed vein spend with Plenty 3629 in excess)."""
+    if not cfg.get("plenty_first"):
+        return False
+    view = strategy or {}
+    if is_prestige((view.get("prestige") or {}).get("rule", "never")):
+        return False
+    if not plenty_ranked((view.get("bombs") or {}).get("order")):
+        return False
+    return levels.get("plenty") in (EXCESS, AVAILABLE)
+
+
 def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     """The activities that claim the miner, highest priority first (design 6)."""
     out = []
@@ -432,7 +447,8 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     if vein_excess is None:
         vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
-            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out:
+            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out \
+            and not _plenty_first_claims(strategy, cfg, levels):
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
         # pre-empts the next contract hold and does not fire inside one
         # (owner c), so `delve` below is skipped while it is in excess.

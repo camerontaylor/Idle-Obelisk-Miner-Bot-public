@@ -121,6 +121,9 @@ class LegacyParityTest(unittest.TestCase):
         ("plenty available, vein below excess in the star preference", 46, [[1, 8], [45, 50]], 600, 1867),
         ("plenty available, vein in excess", 41, None, 600, 2400),
         ("plenty empty, vein in the star preference", 46, [[1, 8], [45, 50]], 0, 1867),
+        # live 2026-12-13 20:59: the destruct floor, both in excess; the table's
+        # vein-spend claim still fired before the fix
+        ("destruct floor, both in excess", 60, None, 3629, 3532),
     )
 
     def legacy(self, floor, prefer, plenty, vein, on):
@@ -178,6 +181,33 @@ class LegacyParityTest(unittest.TestCase):
                        star_cap=60, plenty_first=True, resource_bombs=False)
         self.assertEqual(legacy.decide(o)[0], "veinmorph")
         self.assertEqual(legacy._deep_value(o, 41)[0], "veinmorph")
+
+    def test_no_vein_spend_claim_while_plenty_can_fire(self):
+        """The table's own claim (facts._claims), not only the activity: a
+        vein-spend claim also moves the miner to a vein floor."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60}
+        for on, want in ((False, "vein_spend"), (True, None)):
+            b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=3629,
+                     cfg={**cfg, "plenty_first": on})
+            claims = facts.build(b, no_delve(), now=NOW).claims
+            self.assertEqual("vein_spend" in claims, want is not None, on)
+
+    def test_plenty_in_excess_counts_past_the_destruct_floor(self):
+        """Excess rows fire on any floor; only the available rows stop at the
+        destruct floor, so `_plenty_first` asks both."""
+        from features.policy import autofire, facts
+        from tests.test_policy_autofire import NOW
+        b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=3629,
+                 cfg={"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+                      "plenty_first": True})
+        self.assertTrue(autofire._plenty_first(facts.build(b, no_delve(), now=NOW)))
+
+    def test_the_live_floor_60_case_picks_plenty(self):
+        self.assertEqual(self.table(60, None, 3629, 3532, True), "plenty")
+        self.assertEqual(self.legacy(60, None, 3629, 3532, True), "plenty")
 
     def test_the_switch_changes_the_live_case_on_both_sides(self):
         self.assertEqual(self.legacy(41, None, 3600, 2400, False), "veinmorph")

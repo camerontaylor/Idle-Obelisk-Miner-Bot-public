@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `PLENTY_FIRST`: the table's own vein-spend claim gives way too (live fix)
+
+Live 2026-12-13 20:59, after #35: floor 60, Plenty 3629 and the Veinmorpher 3532 both in excess,
+the switch on, and the table still answered "vein spend: the Veinmorpher is in excess" (the shadow
+answered Plenty). #33 taught `activities.vein_spend` the switch, but the table builds its claims in
+`facts._claims`, whose vein-spend placeholder did not know it; and `autofire._plenty_first` asked
+only the available row, which stops at the destruct floor.
+
+- `facts._plenty_first_claims`: with the switch on, a deep run whose order ranks Plenty and Plenty
+  in excess or available, an excess Veinmorpher claims nothing (the delve claim can follow).
+- `autofire._plenty_first` also counts Plenty in excess (excess rows fire on any floor).
+
+Checks: `tests/test_plenty_first.py` (the floor-60 parity case, `test_no_vein_spend_claim_while_plenty_can_fire`
+which fails without the claim fix, and an excess-past-the-destruct-floor case).
+
 ### The legacy reverse shadow knows `PLENTY_FIRST` (coordinator)
 
 Coordinator 2026-12-13: the legacy_bomb reverse shadow is the evidence R13 relies on, and
