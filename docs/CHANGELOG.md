@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
+
+- Problem: every cached read (`get_cached_screen`, `get_latest_cached_screen`,
+  `get_screen(force=False)`) decoded the slot's PNG again, ~19 ms at 900 x 1600 on saturn,
+  although the file had not changed since the capture that decoded it.
+- Change: `core/screen_cache.py` keeps the decoded image per slot file and colour mode, valid while
+  the file's inode, mtime (ns) and size are unchanged. Captures seed it (identity taken from the
+  staging file before the atomic rename, so it can only match the file this capture published).
+  Callers get copies. Age and future-timestamp checks run before the lookup as before. LRU bound of
+  12 entries (at most ~50 MB of color frames). Cache hit: 0.07 ms gray, 0.18 ms color.
+- `docs/GRPC_MODE.md`: brief for an opt-in emulator gRPC backend (capture method `grpc`,
+  `INPUT_METHOD`), with adb as default and fallback. Not built.
+- Checks: 6 new tests in `tests/test_screen_cache.py` (decode once per mode, capture seeds the
+  cache, same-size in-place rewrite and new captures miss, corruption after a cached decode is
+  still caught, copies are independent, age limit on a hit, LRU bound). Deliberately breaking the
+  identity check or the copies makes them fail. All 15 test files that use `screen_cache` pass
+  (539 tests). Not yet observed in the live bot.
+
 ### Star detector: blob hue from a table over blob pixels only (speed, same results)
 
 - Problem: profiling on saturn (real star-stream frame) showed `catcher._blob_list` at 12.7 ms per

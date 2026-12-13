@@ -68,6 +68,15 @@ implementation until it restarts.
 - The viewer receives immutable PNG bytes through `latest_cached_png()`, without
   keeping a file handle open. It may display the last valid image regardless
   of age; this does not prove that a current capture succeeded.
+- Decoded-frame cache (2026-12-13): cached reads reuse the image decoded
+  before while the slot file's identity (inode, mtime in ns, size) is
+  unchanged, per slot and colour mode (gray/color). A capture seeds it for its
+  own colour mode. Every caller gets its own copy, so drawing on a frame never
+  changes another caller's. Freshness and future-timestamp checks still run
+  on every read, before the cache lookup. A new or rewritten file always
+  misses and is decoded and validated again. Bounded to
+  `DECODED_CACHE_MAX` (12) entries. Measured on saturn at 900 x 1600: ~19 ms
+  per cached read before, 0.07 ms (gray) / 0.18 ms (color) on a hit.
 - Run Detection checks under its own lock. If all capture attempts fail, it
   sets `game_running=False` as before. The message distinguishes a capture
   failure from a confirmed image miss. No new `UNKNOWN` UI state was introduced.
