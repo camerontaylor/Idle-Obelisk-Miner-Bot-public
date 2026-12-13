@@ -765,8 +765,9 @@ rationale is not documented:
   the `prestige` slug (manual "Run now" included), `_step_click_template`
   refuses before either prestige tap, `queue_run("auto_prestige")` is
   refused and `prestige_level_detect` returns nothing; each refusal logs
-  `[PRESTIGE] refused: ...`. `floors.deep_run()` and the arbiter read the
-  same rule. Tests:
+  `[PRESTIGE] refused: ...`. Every reader takes the same rule from the
+  strategy record (`prestige.rule`); the old `floors.deep_run()` helper that
+  also encoded it was deleted with the 2026-12-13 audit cleanup. Tests:
   `tests/test_prestige_safety.py` and `tests/test_strategy_adapter.py`;
   rules in
   [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)

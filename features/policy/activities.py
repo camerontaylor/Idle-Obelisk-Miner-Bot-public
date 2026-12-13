@@ -1,9 +1,8 @@
 # features/policy/activities.py - who owns the miner (design section 6)
 """The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
-Phase 4a runs them in shadow only: `arbiter.decide` journals the winning
-claim next to the arbiter's own floor owner; nothing actuates from it (the
-floor cutover is phase 4b).
+Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
+it to `features/actuators/floor.py`, and `arbiter.decide` journals it.
 
 The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
@@ -64,7 +63,8 @@ Owner decisions encoded here:
 Pure: every function reads only the beliefs and `Params`. Nothing here reads
 settings, taps, or writes a module global. The one mutable thing is the claim
 memory (`app_state.policy_claims`), which `remember()` updates once per tick
-after a decision; it is read only by this module and is not a live input.
+after a claim was actually applied (the floor actuator is the only writer);
+`claims` reads it through `Params.memory`, so it is a live input.
 """
 from dataclasses import dataclass, field
 
@@ -75,10 +75,10 @@ from features.policy import facts
 HOLD = "hold"          # Claim.floor: stay where the miner is
 FREE = "free"          # Claim.floor: floor Auto descends
 GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
-DEFAULT_DELVE_HOLD_S = 45.0   # contracts_delve click_template hold_floor_s
-# New shadow state only: no live path reads this key (invariant, review
-# follow-up 1 m1). Phase 4b's actuator never reads it; it reads the claim
-# memory only through arbiter.decide.
+DEFAULT_DELVE_HOLD_S = 45.0   # the Deep Delve hold (claims_delve hold_floor_s) before phase 4b
+# The claim memory's key in config.app_state. Since phase 4b it is live state:
+# the floor actuator writes a claim it applied, and `claims` reads it through
+# `Params.memory` (audit B3). It is a plain dict so a restart starts empty.
 MEMORY_KEY = "policy_claims"
 
 
@@ -95,11 +95,15 @@ class Claim:
     # publish the legacy `_buff_parked` view for it. None keeps old journal
     # records (and hand-written test claims) reading as a park.
     buff_park: object = None
+    # The hold length this claim asked for (Plan.delve_hold_s), so the actuator
+    # holds for exactly the time the claim's expiry promised (audit B8). None on
+    # old journal records and hand-written claims: the actuator's default.
+    hold_s: object = None
 
     def to_json(self):
         return {"activity": self.activity, "floor": self.floor,
                 "expires": self.expires, "why": self.why,
-                "buff_park": self.buff_park}
+                "buff_park": self.buff_park, "hold_s": self.hold_s}
 
 
 @dataclass(frozen=True)
@@ -166,9 +170,9 @@ def _star_active(beliefs):
 def _on_park(beliefs):
     """The read (exact) floor still matches the remembered star floor.
 
-    Live `floors._off_park()` (saturn 01995ed): an external move can leave
-    the miner elsewhere while the parked flag still names the star floor. A
-    guessed or unknown floor cannot disprove the park."""
+    The old star step's `_off_park()` guard (saturn 01995ed): an external
+    move can leave the miner elsewhere while the parked flag still names the
+    star floor. A guessed or unknown floor cannot disprove the park."""
     parked = _parked_floor(beliefs)
     here = _exact_floor(beliefs)
     return not (parked is not None and here is not None and parked != here)
@@ -312,7 +316,7 @@ def star_park(beliefs, p):
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
     if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
-        # Live `_star_buff_park`: a buff park stays put; a deeper sign does
+        # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
                      f"star buff: keeping the park on floor {parked}", buff_park=True)
@@ -482,7 +486,8 @@ def delve(beliefs, p):
         return None
     floor = _exact_floor(beliefs)
     return Claim("delve", floor if floor is not None else HOLD, p.now + p.delve_hold_s,
-                 "Deep Delve: the resource bombs are in excess, a contract floor is offered")
+                 "Deep Delve: the resource bombs are in excess, a contract floor is offered",
+                 hold_s=p.delve_hold_s)
 
 
 def hold(beliefs, p):
@@ -553,8 +558,8 @@ def decide(beliefs, params):
 # ------------------------------------------------------------- claim memory
 
 def memory():
-    """The run state's claim memory (a plain dict in config.app_state). This
-    is new state for the shadow; no live path reads it."""
+    """The run state's claim memory (a plain dict in config.app_state). Only
+    arbiter.decide reads it; the actuator reads the claim it returns."""
     held = getattr(state, MEMORY_KEY, None)
     if not isinstance(held, dict):
         held = {}

@@ -194,7 +194,8 @@ class _Host:
 
 def mode():
     """TRANSMUTE_HOLD, the master switch (off or a mode)."""
-    m = str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower()
+    from features.policy import hold_bands
+    m = hold_bands.canon(getattr(s, "TRANSMUTE_HOLD", "off"))
     return m if m in MODES else "off"
 
 
@@ -213,7 +214,7 @@ def _known_floor():
 
 def status():
     """Short tag for logs and the resource panel log, e.g. "long:holding" or
-    "inverted:plenty@750:pressing" (mode, hand bomb, interval, phase);
+    "transmute+pulse:plenty@750:pressing" (mode, hand bomb, interval, phase);
     "...:pressing:drones-running" where the drones run on purpose."""
     return _status
 
@@ -224,7 +225,8 @@ def _set_status(host, phase, tag=None):
     global _status
     host.phase = phase
     m = mode()
-    _status = m if m == "off" else f"{tag or m}:{phase}"
+    from features.policy import hold_bands
+    _status = m if m == "off" else f"{tag or hold_bands.label(m)}:{phase}"
 
 
 TIMINGS = ("mark", "interval", "phase")
@@ -258,17 +260,17 @@ def effective_timing(floor):
 
 
 def _inverted_tag(bomb, floor=None):
-    """"inverted:plenty@mark", "inverted:plenty@1200" (timing interval),
-    "inverted:plenty@phase+60" (timing phase, the landing offset in ms) or
-    "inverted:plenty@interval(uncalibrated)" (mark timing set, floor outside
+    """"transmute+pulse:plenty@mark", "transmute+pulse:plenty@1200" (timing
+    interval), "transmute+pulse:plenty@phase+60" (timing phase, the landing
+    offset in ms) or "transmute+pulse:plenty@interval(uncalibrated)" (mark timing set, floor outside
     the detector's calibrated zones)."""
     eff = effective_timing(floor)
     if eff == "interval":
         every = int(getattr(s, "TRANSMUTE_HOLD_HAND_EVERY_MS", 1200))
-        return f"inverted:{bomb}@{every}"
+        return f"transmute+pulse:{bomb}@{every}"
     if eff == "phase":
-        return f"inverted:{bomb}@phase+{_phase_offset_ms()}"
-    return f"inverted:{bomb}@{eff}"
+        return f"transmute+pulse:{bomb}@phase+{_phase_offset_ms()}"
+    return f"transmute+pulse:{bomb}@{eff}"
 
 
 def _mark_ready():
@@ -439,7 +441,7 @@ def _note(host, reason, log):
     now = time.time()
     if not reason:
         if getattr(host, "pressing", None):
-            log(f"[TRANSMUTE_HOLD] inverted: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
+            log(f"[TRANSMUTE_HOLD] transmute+pulse: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
                 f"while the Transmuter auto-fires")
         else:
             log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while Plenty auto-fires")
@@ -511,7 +513,7 @@ def _pause_chain(screen, tap, sleep, log, floor):
         floors.note_chain_look(look)
         if look != "paused":
             return "Chain pause not confirmed"
-        log("[TRANSMUTE_HOLD] setup: Chain bomb paused (inverted hold)")
+        log("[TRANSMUTE_HOLD] setup: Chain bomb paused (transmute+pulse)")
     return "ok"
 
 
@@ -598,9 +600,10 @@ def _default_io():
 
 WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
 WAKE_COOLDOWN_S = 30.0            # at most one wake per this long (a flapping block cannot flood)
+EMPTY_WAKE_REASON = "Transmuter empty"   # the stop that switches the pulsed bomb to auto-fire
 
 
-def _wake_floor_manager(log):
+def _wake_floor_manager(log, why="drones / Chain back to the normal rules"):
     """Queue an urgent floor_manager run, the path the buff watchers use
     (watchers -> workflows.queue_run, star_buff_start). True when queued."""
     try:
@@ -609,8 +612,8 @@ def _wake_floor_manager(log):
                                      source="transmute hold left pressing")
     except Exception:
         queued = False
-    log(f"[TRANSMUTE_HOLD] inverted: stopped pressing -> {WAKE_WORKFLOW} "
-        f"{'queued' if queued else 'not queued'} (drones / Chain back to the normal rules)")
+    log(f"[TRANSMUTE_HOLD] transmute+pulse: stopped pressing -> {WAKE_WORKFLOW} "
+        f"{'queued' if queued else 'not queued'} ({why})")
     return queued
 
 
@@ -646,7 +649,17 @@ def step(host, io=None, log=None, now=None):
         _clear_ready()                     # the floor rules are the normal ones from now
         done = _restore(host, io or _default_io(), log)
         at = time.time() if now is None else now
-        if not done and at - host.wake_ts >= WAKE_COOLDOWN_S:
+        if host.reason == EMPTY_WAKE_REASON:
+            # owner 2026-12-13: when the Transmuter runs out, the pulsed bomb
+            # goes on auto-fire at once (autofire._pulsed_on_auto): the check
+            # that switches it is queued now, whatever the drones did and
+            # without the cooldown. Once per edge; the switch takes the
+            # Transmuter off the slot, so pressing cannot resume until it has
+            # stocks.start again.
+            host.wake_ts = at
+            host.wakes += 1
+            _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
+        elif not done and at - host.wake_ts >= WAKE_COOLDOWN_S:
             # not put back now: the auto-fire check puts drones (normal rules)
             # and a held Chain (its flag) back; queue it at once
             host.wake_ts = at
@@ -706,7 +719,7 @@ def _restore(host, io, log):
         host.restores += 1
         floors.resume_drones_for_leaving(
             log, lambda: io["screen"]()[0], lambda x, y: io["tap"](x, y, "restore after the hold"),
-            io["sleep"], why="the inverted hold stopped", owner_pause_ok=True)
+            io["sleep"], why="the transmute+pulse hold stopped", owner_pause_ok=True)
         return not (floors._drones_paused or floors.chain_held())
     finally:
         lock.release()
@@ -952,18 +965,19 @@ def _repause(host, io, img, log, now):
         lock.release()
     if ok and floors.drones_paused():
         host.repauses += 1
-        log("[TRANSMUTE_HOLD] inverted: drones paused again after the interruption (resume transition)")
+        log("[TRANSMUTE_HOLD] transmute+pulse: drones paused again after the interruption (resume transition)")
         return True
     return False
 
 
 def _drone_gate(floor):
     """(why, wanted): why no press may go out for the drones ("" when it
-    may) and the drone table's answer (floors.hold_table_wants), without a capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
-    toggle last seen paused (a resume by the leave-mine hook means the
-    re-pause is pending: the drones would clear the set, no press); "running"
-    means drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go
-    out as on floor 65; None (no read floor): no press."""
+    may) and the drone table's answer (floors.hold_table_wants), without a
+    capture (docs/INVERTED_HOLD.md 6): a "paused" answer needs the toggle last
+    seen paused (a resume by the leave-mine hook means the re-pause is
+    pending: the drones would clear the set, no press); "running" means
+    drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go out as
+    on floor 65; None (no read floor): no press."""
     from features import floors
     wanted = floors.hold_table_wants(floor)[1]                  # the #6 drone table, as actuated
     if wanted is None:

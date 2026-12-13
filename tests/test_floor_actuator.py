@@ -199,6 +199,25 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn("contract floor hold", result)
         queue2.assert_not_called()
 
+    def test_the_hold_length_comes_from_the_claim(self):
+        """Audit B8: 45 s was written in three places (the claim's expiry in
+        `activities`, `_queue_delve`'s hold and its landed-jump tolerance). A
+        120 s hold must hold for 120 s and still accept a jump that landed
+        60 s into it."""
+        state.floor_hold_until = 0.0
+        claim = Claim("delve", 55, expires=1120.0, hold_s=120.0)
+        with mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch("features.workflows.queue_run", return_value=True):
+            result, _auto = self._reconcile(claim, now=1000.0)
+        self.assertIn("requested", result)
+        self.assertEqual(state.floor_hold_until, 1120.0)        # not 1045
+        state.delve_claim_landed = 1060.0                       # landed 60 s in
+        with mock.patch("features.workflows.claim_token_pending", return_value=False), \
+                mock.patch("features.workflows.queue_run") as queue:
+            result, _auto = self._reconcile(claim, now=1080.0)
+        queue.assert_not_called()
+        self.assertIn("contract floor hold", result)
+
     def test_the_queued_delve_run_passes_the_gate_then_the_hold_blocks_it(self):
         # Review follow-up 2 (B1-cycle): the token is bound to the queued run.
         # `_run_queue` marks `delve_claim_run` for that run only; an inner
@@ -334,10 +353,11 @@ class ReconcileTest(unittest.TestCase):
         state.floor_claim_hold = False
         self.assertEqual(floor_auto._blocked(), "")
 
-    def test_the_reverse_shadow_knows_every_claim_owner(self):
-        # Review follow-up 1 (Muse B2): "holding the floor for <activity>" used
-        # to read floor_auto for every held tick.
-        from features import arbiter, floor_auto
+    def test_the_replay_maps_every_claim_owner(self):
+        # The pre-4b reverse shadow's guard decoder now lives in the replay
+        # tool, the only reader of old journals (audit 2026-12-13, D6).
+        from features import floor_auto
+        from tools.strategy_replay import _owner_from_guard
         expected = {"star_park": "star", "star_follow": "star",
                     "hold": "floor_auto", "vein_spend": "star",
                     "target_farm": "target", "delve": "contract",
@@ -346,28 +366,91 @@ class ReconcileTest(unittest.TestCase):
             with self.subTest(activity=activity):
                 state.floor_claim_activity = activity
                 state.floor_claim_hold = True
-                self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), owner)
+                self.assertEqual(_owner_from_guard(floor_auto._blocked()), owner)
 
-    def test_claim_owner_maps_agree_with_the_replay(self):
-        # Review follow-up 2 (B2-residual): the reverse shadow and the replay
-        # tool must map a held claim to the same legacy owner.
-        from features import arbiter
+    def test_the_replay_map_covers_every_activity(self):
+        # A new activity must be given its pre-4b owner name, or an old
+        # journal with that claim in it reads as floor_auto.
+        from features.policy import activities
         from tools import strategy_replay
-        for activity in ("star_park", "star_follow", "hold", "vein_spend",
-                         "target_farm", "delve", "rainbow", "climb"):
-            with self.subTest(activity=activity):
-                self.assertEqual(arbiter._CLAIM_OWNER.get(activity, "floor_auto"),
-                                 strategy_replay.CLAIM_LEGACY_OWNER.get(activity, "floor_auto"))
+        self.assertEqual(set(activities.ACTIVITY_ORDER),
+                         set(strategy_replay.CLAIM_LEGACY_OWNER))
 
     def test_trip_and_pause_outrank_the_claim_hold(self):
         # Review follow-up 1 (Muse M4).
-        from features import arbiter, floor_auto
+        from features import floor_auto
+        from tools.strategy_replay import _owner_from_guard
         state.floor_claim_activity = "star_park"
         state.floor_claim_hold = True
         state.smart_craft_trip = "crafting"
         self.assertEqual(floor_auto._blocked(), "floor trip active")
-        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "smart_craft")
+        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "smart_craft")
         state.smart_craft_trip = None
         state.automation_paused = True
         self.assertEqual(floor_auto._blocked(), "automation paused")
-        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "paused")
+        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "paused")
+
+
+class ClaimMemoryTest(unittest.TestCase):
+    """Audit B3: the contract hold is remembered here, and only for a claim
+    that was actually applied. The workflow step and the journal pass no
+    longer write the memory, so a paused tick, a resume without a read floor
+    or a refused queue cannot leave a phantom 45 s hold behind."""
+
+    def setUp(self):
+        self._saved = {name: getattr(state, name, None) for name in
+                       ("floor_hold_until", "automation_paused", "floor_recheck_now",
+                        "delve_claim_token", "delve_claim_landed", "smart_craft_trip")}
+        state.floor_hold_until = 0.0
+        state.automation_paused = False
+        state.floor_recheck_now = False
+        state.delve_claim_token = None
+        state.delve_claim_landed = 0.0
+        state.smart_craft_trip = None
+        self.memory = {}
+        self._patch = mock.patch("features.policy.activities.memory", return_value=self.memory)
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        for name, value in self._saved.items():
+            setattr(state, name, value)
+
+    def reconcile(self, now=1000.0, beliefs=None):
+        claim = Claim("delve", 55, expires=now + 45.0)
+        with mock.patch.object(actuator, "_auto", return_value="auto"):
+            return actuator.reconcile(claim, beliefs if beliefs is not None else _beliefs(55),
+                                      lambda: object(), lambda *a, **k: None,
+                                      lambda s: None, lambda m: None, now)
+
+    def test_an_applied_delve_claim_is_remembered(self):
+        with mock.patch("features.workflows.queue_run", return_value=True):
+            result = self.reconcile()
+        self.assertIn("requested", result)
+        self.assertEqual(self.memory["delve"]["expires"], 1045.0)
+
+    def test_a_paused_tick_remembers_nothing(self):
+        state.automation_paused = True
+        self.assertIn("paused", self.reconcile())
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_resume_without_a_read_floor_remembers_nothing(self):
+        state.floor_recheck_now = True
+        with mock.patch("features.workflows.queue_run") as queue:
+            self.assertIn("pause resume", self.reconcile(beliefs=_beliefs(None, exact=False)))
+        queue.assert_not_called()
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_refused_queue_remembers_nothing(self):
+        with mock.patch("features.workflows.queue_run", return_value=False):
+            self.assertEqual(self.reconcile(), "Deep Delve trigger refused")
+        self.assertNotIn("delve", self.memory)
+
+    def test_a_live_hold_keeps_the_standing_claim(self):
+        state.floor_hold_until = 1040.0
+        state.delve_claim_token = "tok"
+        with mock.patch("features.workflows.queue_run") as queue, \
+                mock.patch("features.workflows.claim_token_pending", return_value=True):
+            self.assertIn("contract floor hold", self.reconcile())
+        queue.assert_not_called()
+        self.assertEqual(self.memory["delve"]["expires"], 1045.0)

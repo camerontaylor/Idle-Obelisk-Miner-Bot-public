@@ -1401,37 +1401,28 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH) while
-        # SUIT_PROTOCOL_ACTUATE is off, else the protocol's settle. Never both: the
-        # protocol journals its decision either way, next to the interim's action.
+    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH), and
+        # nothing else - see the block below for why the protocol is settled
+        # exactly once, by `manage_autofire`.
         # The step runs under the workflow's action lock (this module's header):
         # no re-acquire here, threading.Lock is not reentrant, and the interim's
         # queued floor_manager run waits its turn like any other run.
         from features import drone_suits
-        from features.policy import drones as drone_policy, facts as policy_facts
         log = lambda m: _log_step(m, wf)
         blocked = ("paused" if getattr(state, "automation_paused", False)
                    else "prestige" if force or floors.prestige_runs() else "")
-
-        def protocol_decision():
-            facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
-                                      hunting=floors.grainbow_hunting(),
-                                      paused=bool(getattr(state, "automation_paused", False)),
-                                      cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
-            return drone_policy.suit(facts)
-
-        if drone_suits.protocol_actuate_enabled():
-            want, urgent, why = protocol_decision()
-            rec = drone_suits.settle(screen, tap_, sleep, log, want,
-                                     urgent=urgent and not blocked, blocked=blocked)
-            pair = "+".join(want) if want else "none"
-            _log_step(f"[WF] suits: protocol {rec['status']} {pair} ({why})"
-                      + (f" - {rec['why']}" if rec["why"] else ""), wf)
-        else:
-            # The interim is the live actuator here, so it runs first and the
-            # protocol's shadow decision, read-only and opening no menu, comes
-            # last in its own try: a surprise in the strategy must never skip
-            # the live switch for this step (Sonnet on PR #13).
+        # Phase 4d suits: the protocol's ONE decision per step is
+        # `manage_autofire`'s, called just above. It holds the floor and the
+        # hold fact, so its guard 1 (a guessed floor keeps the suits) cannot be
+        # bypassed by a second `settle` with fewer facts - the audit B2 defect:
+        # that second call passed no floor, so once SUIT_PROTOCOL_ACTUATE was
+        # on it would answer and act on a guessed floor (and two calls could
+        # restart the pair's hold clock with different wants).
+        if not drone_suits.protocol_actuate_enabled():
+            # The interim is the live actuator here: it runs first and the
+            # protocol's shadow is journalled by the floor check above, in its
+            # own try, so a surprise in the strategy must never skip the live
+            # switch for this step (Sonnet on PR #13).
             suits = "off"
             if drone_suits.switch_enabled():
                 suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
@@ -1442,13 +1433,7 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
                                                                           source="suit pair due"))
                     if delay is not None:
                         _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
-            try:
-                want, _urgent, why = protocol_decision()
-                drone_suits.settle(screen, tap_, sleep, log, want)   # shadow: journals, no menu
-                line = f"protocol shadow {'+'.join(want) if want else 'none'} ({why})"
-            except Exception as exc:
-                line = f"protocol shadow error {exc}"
-            _log_step(f"[WF] suits: {line}; interim {suits}", wf)
+            _log_step(f"[WF] suits: interim {suits}", wf)
     except Exception as exc:
         _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
@@ -1649,10 +1634,10 @@ def _claim_floor(claim):
 
 
 def _star_following_now(floors) -> bool:
-    """The legacy `following` test before `manage_star_floor` reads the panel:
-    `always` for stars/platinize, `after_world1` only after the climb floor,
-    and the resolved veinmorph/delve_stars modes through `active_priority`.
-    A mode that never follows stars (leveling, contracts without an excess
+    """The star step's `following` test before it reads the panel: `always`
+    for stars/platinize, `after_world1` only after the climb floor, and the
+    resolved veinmorph/delve_stars modes through `active_priority`. A mode
+    that never follows stars (leveling, contracts without an excess
     Veinmorpher) must not open the panel on a free floor."""
     try:
         mode = floors.active_priority()
@@ -1688,7 +1673,7 @@ def _star_signs_due(decision, now) -> bool:
         # the floor: opening the panel would tap over it (review follow-up 3).
         # `climb` is the free-floor fallback, not an owner: on a cold start
         # (empty list, no star known yet) the first pass must still read the
-        # signs, exactly like live `manage_star_floor` on restart.
+        # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
     if not star_claim and getattr(floors, "_sign_floors", ()):
@@ -1741,10 +1726,19 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     keeps validating; the claim (not the step mode) decides the floor now.
     Never fails."""
     import time
-    from features import arbiter, beliefs, floors
+    from features import arbiter, beliefs, floor_auto, floors
     from features.actuators import floor as floor_actuator
     from features.policy import activities
     screen, tap_, sleep = _game_io()
+    # Audit N2: on a fresh process `_blocked()` reads "waiting for the first
+    # floor claim after the start" for the whole BOOT_CLAIM_WAIT_S, so
+    # `floor_auto.check_once` never reaches its own restore. This step is the
+    # first floor decision after a start, so the saved target hold is
+    # published here, before the snapshot and before any claim is computed; a
+    # trip or the owner's pause defers it (unlatched) as before. Without it
+    # the first claim on a restart is `climb`, which switches Auto on and lets
+    # the miner climb off a target floor (2026-12-03 21:25).
+    floor_auto.restore_target_once()
     # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
     # unbound when the claim path runs. There is no strategy or cfg without
     # it, so the step leaves the floor exactly as it is and says why.
@@ -1757,8 +1751,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
     try:
-        intents = arbiter.intents_from(pre, now)
-        decision = arbiter.decide(pre, intents, now, claim_memory=activities.memory())
+        decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         # Phase 4b parity: the live star step re-read the floor panel every
         # SIGN_RECHECK_S while following. The claim path must do the same, or
         # a deeper star floor is never learned after the last look.
@@ -1771,14 +1764,17 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
             if refreshed is not None:
                 pre = beliefs.snapshot()
                 now = time.time()
-                intents = arbiter.intents_from(pre, now)
-                decision = arbiter.decide(pre, intents, now,
+                decision = arbiter.decide(pre, now,
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
         claim = decision.claim
         result = floor_actuator.reconcile(claim, pre, screen, tap_, sleep,
                                           lambda m: _log_step(m, wf), now)
-        activities.remember(claim, now)
+        # The claim memory is written by the actuator, and only for a claim it
+        # actually applied (audit B3). Remembering here stored a contract hold
+        # for a paused tick, a resume without a read floor or a refused queue,
+        # and that phantom hold then outranked the star and target claims for
+        # up to 45 s.
         where = (claim or {}).get("activity") if isinstance(claim, dict) else getattr(claim, "activity", "")
         where = where or "none"
         _log_step(f"[WF] floor claim: {where} -> {result}", wf)

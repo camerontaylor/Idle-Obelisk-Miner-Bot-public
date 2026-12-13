@@ -48,6 +48,187 @@ Local, unversioned changes (`config/user_workflows.json`,
   down on; a test for a failed first DOWN; GRPC_MODE.md "Risks" no longer names the heartbeat or
   `protobuf`.
 
+### `transmute+pulse`: the inverted hold's new name, and auto-fire of the pulsed bomb when the Transmuter runs out (owner)
+
+Owner 16:55: "rename the inverted pulse mode (transmute auto + pulsed bop/vein) to transmute+pulse.
+Also, that mode should immediately switch to auto of the pulsed bomb when transmute runs out."
+Before, the worker logged `stopped: Transmuter empty` and the slot stayed on the empty Transmuter
+until the next scheduled floor check happened to pick another bomb (16:24:54 -> 16:25:05 on
+floor 5, 11 s with nothing auto-firing).
+
+- **Name.** `hold_bands.LABELS` / `ALIASES` with `canon()` (settings -> internal id) and `label()`
+  (id -> name). The code keeps the id `inverted`; `parse`, `effective`, `floors.transmute_hold_on`
+  and `transmute_hold.mode` accept both names. The registry choice for `TRANSMUTE_HOLD` and the hints
+  of `TRANSMUTE_HOLD_BANDS`, `_HAND_BOMB` and `_HAND_TIMING` say `transmute+pulse`.
+  `user_overrides.normalize_user_settings` rewrites a saved `inverted` (master or band text) to the
+  new name; without it, validation would drop the master to off. Visible text renamed: the
+  `[DECIDE]` reason (`transmute+pulse: the Transmuter on auto-fire, ...`), the
+  `[TRANSMUTE_HOLD] transmute+pulse: ...` lines, the status tag (`transmute+pulse:plenty@phase+60`)
+  and the Chain reasons. Anything that greps the old log text must use the new one.
+- **Pulsed bomb on auto-fire.** New table row `autofire._pulsed_on_auto` inside the hold rows: on
+  a transmute+pulse floor where the Transmuter is known and short (`hold_bands.stocked`: below
+  `stocks.start`, any charge while the hold runs), the bomb the hold pulses
+  (`hold_bands.pulsed_bomb`, split out of `inverted_hand`) goes on auto-fire, reason
+  `transmute+pulse: the Transmuter is short (N charges), <bomb> on auto-fire (picked <pick>)`. When
+  the rows already picked that bomb, their reason stays. An unread Transmuter changes nothing. The
+  legacy shadow's row (`bomb_policy.transmute_hold_pick`) does the same.
+- **At once.** The worker's leave-pressing edge with `host.reason == "Transmuter empty"` queues the
+  urgent floor_manager check every time, also when it put drones back itself and inside
+  `WAKE_COOLDOWN_S` (log: `... queued (the Transmuter is empty: the pulsed bomb goes on
+  auto-fire)`). Once per edge: the switch takes the Transmuter off the slot, so pressing cannot
+  resume until the Transmuter has `stocks.start` again.
+
+Checks: `tests/test_transmute_pulse.py` (new, 17 cases: names, load rewrite, the table and legacy
+rows, the worker wake) and the renamed expectations in `test_inverted_hold`, `test_transmute_hold`,
+`test_hold_stock_start` and `test_settings_patch_api`. `test_policy_autofire`, `test_arbiter`,
+`test_arbiter_cutover`, `test_autoplay`, `test_prestige_safety`, `test_registry`, `test_hold_phase`,
+`test_settings_migration`, `test_drone_pause`, `test_legacy_autofire` and `test_strategy_replay`
+pass. Unverified in game until deployed; the live `TRANSMUTE_HOLD_BANDS` (`60:long,1:inverted`) is
+rewritten to `60:long,1:transmute+pulse` on the first load.
+
+### The transmute hold respects `stocks.start` (owner)
+
+Live 16:25 on floor 5 (band `1:inverted`, hand bomb auto): right after `[TRANSMUTE_HOLD] stopped:
+Transmuter empty`, the next decision re-armed the inverted hold with 11 Transmuter charges ("picked
+veinmorph; 11 / 2319 charges"), and the owner saw it start on 30. The hold rows checked only "has
+charges" (`inverted_hand` and `_hold_applies` for long / pulse / alternate), so a bomb refilling
+from 0 re-armed the hold at once, although `stocks.start` (300 since 16:23) is the threshold every
+other bomb needs to begin. The owner asked that the hold respect it.
+
+- `hold_bands.stocked(count, start, running)`: a hold bomb needs `start` charges to begin, any
+  charge while the hold runs. That matches `facts.stock_level`'s "available" level, so a running
+  hold still spends its stock down to 0.
+- "Runs" is the new belief `hold_running` (`floors.hold_running()`): the last published decision
+  carried a hold hand, at most 90 s ago (`HOLD_RUNNING_MAX_AGE_S`, the worker's `HAND_MAX_AGE_S`).
+  It is its own record (`floors._hold_seen`), set only when a decision is published and cleared by
+  a prestige, so one check that publishes no decision (which clears `last_decision`) does not end
+  a hold running below `stocks.start` (review round 2 P3). Review P3 on the first version: the slot bomb alone is no proof,
+  because Plenty in the slot is also the ordinary resource bomb, so the long modes could have begun
+  on a short Transmuter. `Facts.hold_running` carries it to the table.
+- `inverted_hand` checks the Transmuter and the hand bomb with it (`start` and `running` default to
+  0 and False, so the old any-charge answer stays for callers without them); the live table
+  (`policy/autofire.py`) passes `f.stocks.start` and `f.hold_running`, and `_hold_applies` checks
+  both stocks the same way for the Plenty-slot modes.
+- The legacy chain's row (`bomb_policy.transmute_hold_pick`, the reverse shadow) gets the same
+  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`) and `Obs.hold_running` (the same
+  `floors.hold_running()`, read before this check decides, as the snapshot is), so the journal keeps
+  agreeing.
+
+Checks: `tests/test_hold_stock_start.py` (new, 14 cases: the live case, begin from start, keep
+running below it, the hand bomb, the long modes, the slot bomb alone is not "running", the legacy
+row, and `floors`' own record through `_decide_bomb`: set by a hold decision, kept over a skipped
+check up to the age limit, ended by a decision without a hand and by a prestige) and `test_inverted_hold`,
+`test_transmute_hold`, `test_policy_autofire`, `test_arbiter`, `test_arbiter_cutover`,
+`test_prestige_safety`, `test_autoplay` pass. Unverified in game until deployed.
+
+### Bomb stock buffers set to 300 (owner, local config only)
+
+The owner asked (16:23) for 300 as the buffer on both bomb-count thresholds: below 300 a bomb counts
+as empty unless it is already firing, and auto-fire on excess stays on until 300 below the excess
+count. Two live settings, applied through `/api/config/settings/patch` with no restart (the dashboard
+logged `stocks.start: 100 -> 300` and `stocks.band: 100 -> 300`). No code change.
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `stocks.start` (`BOMB_EXCESS_START`) | 100 (default) | 300 |
+| `config/user_settings.json` | `stocks.band` (`BOMB_EXCESS_RANGE`) | 100 (default) | 300 |
+
+`stocks.excess` stays 2000, so excess auto-fire now runs from 2000 down to 1700. A bomb already
+firing below 300 (the inverted hold's Veinmorpher press was at 40 charges) keeps going to 0. Backup:
+`~/scratch/obs/user_settings.json.bak-*-stocks300`.
+
+### Audit fixes B1-B8 on the phase redesign (branch `fix/audit-bugs`)
+
+An independent architecture audit of `saturn-autoplay` at `c9d9d02` found five behaviour defects and
+three structural ones in the merged phases; this PR fixes those eight (the audit's B6, the dead
+reverse shadows and the legacy star code, belongs to the separate cleanup PR). Each fix is its own
+commit with one test that fails on `c9d9d02` and passes after; nothing else changes and the prestige
+path is untouched.
+
+- **B1 (`57e8f04`), Exp floor after the guards.** `arbiter.decide` re-applied
+  `bp.exp_floor_block(..., unknown_blocks=True)` after the guard chain, so a decision the guards had
+  already resolved (a Transmuter on a depleted Exp, say) could be replaced by the buff row. The tail
+  is gone; `guards.exp_floor_limit(f)` is the one limit (`EXP_MIN_FLOOR` or the preset's
+  `bombs.exp.min_floor`) and guard 7 and the buff row use it. Decision (coordinator): on an unknown
+  floor the table's own rule stands (guard 1 keeps the applied bomb, no forced switch); the deleted
+  tail was the only place that guessed otherwise.
+- **B2 (`38a1ab0`), one suit decision per step.** `_step_exp_autofire` ran its own
+  `drone_suits.settle`/`protocol_decision` after `manage_autofire` had already decided, so a step
+  could settle twice and the interim pair could override the protocol. The step now only runs the
+  interim `manage_pair` while `SUIT_PROTOCOL_ACTUATE` is off; `manage_autofire`'s settle passes the
+  urgent flag (golden clear).
+- **B3 (`afdd241`, `REVIEW-N1`), claim memory only after an applied claim.** Three places wrote the
+  memory for a claim that was not applied: `actuators.floor` before the auto switch,
+  `workflows._step_star_floor`, and `arbiter.shadow_star`. The floor actuator is the only writer
+  now, and it remembers the delve claim only after an accepted queue or standing hold. The Opus
+  review found a third writer still live, `arbiter.shadow_check` (it runs after the star step and
+  recomputes the claims without the memory), which stored a delve claim on exactly the paused or
+  resumed tick B3 is about; that call is gone too, so a journal pass can neither store an unapplied
+  claim nor extend a contract hold.
+- **B4 (`2e93c1a`, corrected in `REVIEW-N3`), guard 7 before the hold rows.** With Exp picked below
+  the floor limit, the transmute-hold and buff rows fired on the Exp pick and guard 7's substitute
+  ran after them, so the inverted band lost its hand press. Guard 7's own substitute (Veinmorpher
+  when its row qualifies, else the resource bomb, else off - the owner's rule, unchanged) is now
+  computed before the hold rows, which then reshape it and `hand()` follows it.
+  `guards.exp_floor_blocks(f, bomb)` is the shared trigger and `guards.exp_floor_substitute` the one
+  substitute. The first version of this fix re-ran the order without the Exp entries instead, which
+  changed the substitute to `off` in the prestige presets (no live effect: the deep order drops Exp
+  below the limit itself); the review caught it and the parity test below pins every preset.
+- **B5 (`d6ceedc`), the suit facts see the farm pulse.** Plan 11.2 defines Plenty in use as the slot
+  read plus the farm pulse, and `facts.build` implemented that, but `facts.live` (the builder behind
+  the chain/drone/suit tables the floor check actuates) accepted only `applied == "plenty"`. During
+  a pulse the suit rows never saw Plenty. `facts.plenty_in_use` is the one definition; the floor
+  check passes `target_veins` with the target floor.
+- **B7 (`d5e7068`, `3db05d5`, corrected in `REVIEW-N2`), `floor_auto._blocked` is a pure read.** The
+  predicate published the saved target hold as a floor claim through
+  `targets.restore_after_restart()`; it ran three times per check and once per arbiter journal
+  entry, from whichever thread read it. The restore is now `restore_target_once()`, called from
+  `check_once` and, first of all, from the top of `workflows._step_star_floor` before its snapshot: a
+  fresh process reads `_blocked()` as "waiting for the first floor claim" for the whole
+  `BOOT_CLAIM_WAIT_S`, so `check_once` never reached its call and the first claim after a restart was
+  `climb` with Auto on (the 2026-12-03 21:25 symptom). A trip or the owner's pause defers it and does
+  not latch it. `test_targets`' restart test calls the restore explicitly, and its cold-start test
+  starts the start-up timer.
+- **B8 (`81b7bf6`), one source each for the delve hold and the prestige rule.** The 45 s hold was in
+  three places (the claim's expiry, `_queue_delve`'s `floor_hold_until` and its landed-jump
+  tolerance) while `Params.delve_hold_s` stopped at the claim. `Claim.hold_s` carries it (and
+  `to_json` keeps it), the actuator holds for that length and scales the tolerance, and
+  `beliefs.build` reads `activities.DEFAULT_DELVE_HOLD_S`. `facts.is_prestige` replaces
+  `Facts.prestige`'s `in (level, xp)` and `build`'s `!= never`; identical for every valid rule, but a
+  fourth rule would have split them.
+- **Review follow-up (N1-N4, Opus review of `5201801`).** N1: `arbiter.shadow_check` no longer
+  remembers the claim (`test_arbiter.ClaimMemoryTest.test_shadow_check_does_not_remember_in_either_mode`,
+  cutover and shadow mode). N2: the restart restore moved to the star step and the start-up path is
+  tested with `_started_ts` set
+  (`test_targets.TargetFlowTest.test_a_fresh_start_holds_the_target_before_the_first_claim`), and a
+  trip or pause no longer latches it (`test_floor_auto`). N3: guard 7's substitute is the owner's
+  rule again, moved only in position
+  (`test_policy_autofire.PresetGuard7ParityTest`: every preset against the base ordering, below and
+  above `EXP_MIN_FLOOR`, the resources-available / Plenty-in-excess / Veinmorpher / star-park cases),
+  and the inverted-band press
+  (`test_inverted_hold.TableInvertedTest.test_guard_7_substitute_runs_before_the_hold`). N4: the
+  claims above. B8 nits: the `f` rebinding in `arbiter.decide` is `table_facts`, and the stale module
+  docstrings of `activities`, `arbiter`, `actuators/floor` and `facts` (D11) are corrected.
+- **CodeRabbit review of `9c40d9a` (merge of `main`), three findings.** (1) The one-time restore
+  latched before `targets.restore_after_restart()` ran, and that function publishes nothing while
+  another activity's claim owns the floor, so a restart with a live star/delve claim lost the saved
+  target hold until the target step's own tick (`floor_auto.restore_target_once` returned True and
+  never retried; the base retried on every check). `restore_after_restart` now reports whether it
+  settled (published, or nothing to publish) and a claim-blocked restore stays pending; the latch is
+  taken only then (`test_targets.TargetFlowTest.test_a_restore_blocked_by_another_claim_is_retried`:
+  the first star step publishes nothing and latches nothing, the next one after the claim ends
+  publishes the `target_farm` hold). (2) The guard-7 parity test's star-park case passed
+  `star_floor_active`/`parked_floor` to a `make()` that ignores them, so it compared value order
+  twice; the beliefs are set after `make()` and the test asserts `facts.build` selects `star_park`
+  before comparing. (3) The open-items note named `check_once` as the first publisher of the
+  restored hold; it names the star step's restore before its snapshot and the boot-wait
+  `"blocked"` answer instead.
+- Checks: the new tests in `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
+  `test_floor_actuator`, `test_floor_auto`, `test_inverted_hold`, `test_policy_activities`,
+  `test_policy_autofire`, `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`),
+  and 1090 tests over 25 affected modules OK after merging `main`. Not deployed; no live behaviour
+  observed yet.
+
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 
 - Owner 2026-12-13: "Merge saturn autoplay into main and adjust any relevant documentation. Move to
@@ -140,6 +321,111 @@ Local, unversioned changes (`config/user_workflows.json`,
   `images/floors/signs/virgo.png`. It is distinct from the Scorpio crop (dark, tail down-right), which
   confirms the 07:03 Scorpio label. 11 of 12 signs are labelled (Pisces is not seen yet). STAR_SIGN set
   to virgo (owner).
+
+### Audit cleanup: dead shadows, the old star step and the legacy floor owner deleted (behaviour-neutral, PR #23)
+
+- Problem: the 2026-12-13 architecture audit (triton
+  `~/scratch/obelisk-arch-audit-20261213.md`) found code that no live path reads
+  or that can never agree with the actuated tables, so reading it misleads and
+  every change pays to keep it passing:
+  - **B6, reverse shadows that cannot agree.** The 4c Chain and drone mirrors
+    (`floors.drones_wanted`, `chain_wanted`, `chain_floor`, the
+    `_sign_checked_floor`/`_tele_misses` block of `manage_autofire`) read a
+    retired setting or predate owner decision f, so they journaled a difference
+    on every check.
+  - **D5, the old star step.** `floors.manage_star_floor` and its helpers
+    (`_star_buff_park`, `_hold_floor`, `_move_to_deepest_sign`, `_off_park`,
+    `deep_run`, `pets_mode`, `happybot_mode`, `chain_kept_running`,
+    `_resource_rest`) had no production caller since phase 4b, which moved the
+    floor decision to activity claims and `features/actuators/floor.py`.
+  - **D6, the arbiter's legacy floor-owner model.** `intents_from`, `priority`,
+    `PRIORITY`, `CONTRACT_HOLD_BEATS_STAR`, `GUARD_SUSPENDERS`,
+    `STAR_BLOCKERS`, `compare_star`, the `STAR_HELD`/`STAR_AUTO` labels,
+    `Decision.floor_owner/desired_floor/floor_guard/star_move` and
+    `legacy_owner`/`_CLAIM_OWNER`. Its guard label compared the claim with
+    itself, so it agreed by construction and nothing outside the journal read
+    it.
+  - **D11, stale descriptions.** Phase 4a/4b-era docstrings in
+    `features/policy/activities.py`, `features/policy/facts.py`,
+    `features/actuators/floor.py`, `features/arbiter.py` and
+    `features/transmute_hold.py` described the old shadow; the status table's
+    phase rows now carry the real merge dates.
+- Change: one behaviour-neutral cleanup. `arbiter.decide(beliefs, now,
+  claim_memory=None)` journals only what is actuated or measured: the bomb and
+  its background hand, the Chain, drone mode, suit pair, right toggle and
+  mine-hold answers, the activity `claim`/`claims`/`claim_error` and the
+  reverse-shadow `legacy_bomb`/`legacy_bomb_in`/`legacy_because` (kept: only a
+  prestige run can judge it). `compare()` diffs against the applied answers
+  only. The reverse-shadow owner map, the star-move permission and the
+  contract-vs-star arbitration are gone. `_step_star_floor` calls `decide`
+  directly. The dashboard "Why?" card shows the claim (activity, floor,
+  expiry) instead of a floor owner and an intents list; `decision.claims` is a
+  list of activity names and only the winning `decision.claim` carries a
+  floor, an expiry and a reason, so the winner renders these and the other
+  claiming activities are listed by name. `features/floors.py`
+  2936 -> 2560 lines, `features/arbiter.py` 720 -> 518; the D4 file split
+  itself is still open (out of scope here).
+- Old journals still replay: `tools/strategy_replay.py` keeps a private
+  `_owner_from_guard()` (the deleted `legacy_owner` mapping) and
+  `CLAIM_LEGACY_OWNER`, and `tools/arbiter_journal.py` reads both the new
+  `claims` list and the old `intents`. `features/report.py` keeps the
+  `_DIFF_KIND` names for records written before this change.
+- Kept on purpose: the prestige reverse shadow (`features/policy/
+  legacy_autofire.py`, `buy.legacy_buy`), the prestige gate and interlock, the
+  workflow condition `pets_mode` (a saved-workflow condition kind, now read
+  from the strategy's `buy.craft_buy_before_prestige`) and the actuator's
+  legacy flag views (A3/A4 stay as the audit's remaining items). The review
+  date for whatever still cannot be judged is 2027-01-15
+  ([ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
+  section 11.8).
+- Review fixes (Sonnet, 2026-12-13): the table-error path keeps its
+  pre-cutover answers through `floors._table_fallback` (Chain on the strategy's
+  `chain.run_floor`, `chain.always_running` first on an exact or guessed floor,
+  rainbow pause mode, right toggle left alone; the deleted
+  test is back as `test_a_table_error_keeps_the_chain_run_floor_and_pause_off`),
+  and the deleted Grainbow intent's 120 s deadline is back as
+  `arbiter.GRAINBOW_HOLD_S` on the pause-mode override
+  (`test_the_paused_rainbow_hold_expires_after_its_120_s`). The
+  `test_inverted_hold` fixtures set the strategy's Chain run floor instead of
+  the ignored `chain_floor` cfg key. `tools/arbiter_journal.py` now reads
+  `claims` as activity names (CodeRabbit review: new records carry
+  `claims: ["delve"]`, not claim dicts, so the contract jump, Grainbow and
+  target farming counts would have stayed zero with the old reader;
+  `test_new_records_name_their_claims_as_activity_strings`).
+- Merged the base again after PR #22 (the audit's B1-B8 fixes, `452b341`)
+  landed, resolving six conflicts (four `features/` docstrings, the arbiter's
+  `shadow_star`, a plan section and `test_floor_actuator`). The merge keeps
+  #22's contracts (`guards.exp_floor_limit`/`exp_floor_blocks`/
+  `exp_floor_substitute`, `facts.is_prestige`/`plenty_in_use`,
+  `Claim.hold_s`, `floor_auto.restore_target_once` at the top of the star
+  step, the claim memory written only by the floor actuator) and this PR's
+  deletions. Both sides reached the same place on B3, so `shadow_star` and
+  the star step remember nothing and `shadow_check` still does not. Two #22
+  tests were written against the deleted `intents_from` and the removed
+  cutover switch: `test_arbiter.ClaimMemoryTest.
+  test_shadow_check_does_not_remember_in_either_mode` became
+  `test_shadow_check_does_not_remember` (one path, no legacy owner) and
+  `test_autoplay` dropped its `arbiter.intents_from` patch. A stray
+  `||||||| e11844b` marker left in this file by an earlier merge is removed.
+- Checks: two batches over the modules that import the touched code: 26
+  modules, 720 tests OK, then `test_econ`, `test_buff_zone`,
+  `test_arbiter_cutover`, `test_arbiter`, `test_challenges`, `test_autoplay`,
+  `test_config_safety`, `test_policy_autofire`, `test_prestige_hold`,
+  `test_mine_holds`, `test_veinmorph`, `test_zodiac`, `test_smart_craft`,
+  `test_policy_buy`, `test_star_catcher`, `test_prestige_safety`,
+  `test_screenshot_consumers`, `test_strategy_adapter`, `test_items`,
+  `test_verified_taps`, `test_floor_actuator`, `test_emulator_restart`,
+  `test_detect_floor`, `test_inverted_hold` (872 tests OK, 1 skipped), each
+  single-module run as needed while fixing (all OK). CI on the exact head is
+  the authority. JS: the whole dashboard suite, 78 tests (new:
+  `test_dashboard_shell.cjs` renders the Why? panel for a settled claim, a
+  free open-ended claim and no claim). Old-journal path on a real copy
+  (`~/obelisk-journal/2026-12-12c`, 402 records, 2026-12-12 pre-cleanup
+  shape): `tools/arbiter_journal.py` summarises it (402 checks, 88 with a
+  difference) and `tools/strategy_replay.py` replays 227 auto-fire records
+  (217 table == arbiter) and keeps the `legacy_owner` comparison (226 claims,
+  164 agree). Nothing here was run in the live bot, and the branch is not
+  deployed on its own.
 
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 

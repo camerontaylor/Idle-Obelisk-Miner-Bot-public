@@ -132,6 +132,10 @@ def floor_beliefs(r):
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
     counts["veinmorph"] = floors._last_vein
+    # The transmute hold already runs when the previous decision carried its
+    # hand (owner 2026-12-13): its bombs then spend down to 0; to begin, each
+    # needs stocks.start (hold_bands.stocked).
+    out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -139,6 +143,16 @@ def floor_beliefs(r):
         out[f"bombs.{name}"] = Belief(value, "bomb panel" + ("" if fresh else " (old read)"),
                                       read if value is not None else None, fresh and value is not None)
     return out
+
+
+def hold_running(now=None):
+    """floors.hold_running(): the last published decision carried a hold
+    hand, recently (a skipped check does not clear it)."""
+    try:
+        from features import floors
+        return floors.hold_running(now)
+    except Exception:
+        return False
 
 
 def flag_beliefs(r):
@@ -228,7 +242,6 @@ def workflow_beliefs(r):
 
 def config_belief(step=None):
     """Settings and the exp_autofire step parameters the policy reads."""
-    from features.policy import strategy
     step = dict(step or {})
     cfg = {
         "tiers": step.get("tiers"),
@@ -249,11 +262,6 @@ def config_belief(step=None):
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
         "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
         "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-        # owner 2026-12-09: Chain stays unpaused while upgrade buying is off (challenge);
-        # phase 2 reads it from the strategy (buy.upgrades).
-        "chain_kept_running": not strategy.current().buy.upgrades,
-        # owner 2026-12-11: Chain from `chain.run_floor` down (0 = the destruct floor)
-        "chain_floor": int(strategy.current().chain.run_floor or 0) or int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)),
         # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
         "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
         # owner 2026-12-12 (adopted TRANSMUTE_HOLD=long): the hold's pick is
@@ -284,8 +292,12 @@ def config_belief(step=None):
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
         cfg["star_zone"], cfg["vein_excess"] = None, None
-    # contracts_delve's click_template hold_floor_s (config/config_workflows.py).
-    cfg["delve_hold_s"] = 45.0
+    # The Deep Delve hold: one source for the claim's expiry, the actuator's
+    # `floor_hold_until` and its landed-jump tolerance (audit B8). Phase 4b
+    # removed the click_template `hold_floor_s` side effect, so the workflow
+    # option no longer sets this; `activities` owns the default.
+    from features.policy.activities import DEFAULT_DELVE_HOLD_S
+    cfg["delve_hold_s"] = DEFAULT_DELVE_HOLD_S
     try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
         # econ.exp_gain_ready() lazily loads the per-run metrics file once
         # (`_loaded`); that is an idempotent load of this process's own state

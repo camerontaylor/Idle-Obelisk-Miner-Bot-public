@@ -1,4 +1,13 @@
-# Inverted transmute hold (built, off by default)
+# Inverted transmute hold, now "transmute+pulse" (built, live on floors 1-59)
+
+> **Name (owner 2026-12-13):** this mode is called **`transmute+pulse`** in the
+> settings (`TRANSMUTE_HOLD`, `TRANSMUTE_HOLD_BANDS`), the logs and the
+> dashboard. The code keeps the id `inverted` (`features/policy/hold_bands.py`
+> `canon` / `label`); the old name is still accepted and a saved one is
+> rewritten on load. **When the Transmuter runs out** (below `stocks.start`
+> unless the hold was running), the pulsed bomb goes on auto-fire at once:
+> `autofire._pulsed_on_auto`, and the worker queues the floor check on its
+> "Transmuter empty" stop. The rest of this document uses the old name.
 
 Owner 2026-12-12: "Have an agent design a new mechanism like the auto plus
 intermittent click. But inverted. Auto fire transmute and manual fire either

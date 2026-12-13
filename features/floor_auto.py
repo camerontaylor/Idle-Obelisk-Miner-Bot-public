@@ -41,6 +41,7 @@ WAKE_WINDOW_S = 60.0   # ... for this long
 # BOOT_CLAIM_WAIT_S (workflows off: no claim ever comes, so it acts as before).
 BOOT_CLAIM_WAIT_S = 180.0
 _started_ts = None
+_target_restored = False
 
 
 def wake():
@@ -68,22 +69,59 @@ def _read(img):
     return _reader()._auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
 
 
+def restore_target_once() -> bool:
+    """Publish a saved target hold as a claim once, before the first floor
+    decision of a fresh process.
+
+    The in-memory holds are empty right after a restart, and the guard used to
+    switch Auto on 15 s in, so the miner climbed 17 -> 32 before the target
+    step's first tick (2026-12-03 21:25). Called by `check_once` and, first of
+    all, by the top of `workflows._step_star_floor` before its snapshot (audit
+    N2): after a start `check_once` reads `_blocked()` as "waiting for the
+    first floor claim" for the whole `BOOT_CLAIM_WAIT_S`, so it never reached
+    this call, and the first claim on a restart was `climb` with Auto on.
+    Never called from the `_blocked` predicate (audit B7): the restore writes
+    the claim state, and `_blocked` is also read by the arbiter's journal, so
+    a predicate could briefly publish a hold the policy had not chosen.
+
+    Returns True when the one-time restore is settled: the hold was published,
+    or there was nothing left to publish. False while it is still pending, and
+    then nothing is latched: a trip or the owner's pause outranks it (as
+    before), and so does another activity's claim on the floor (CodeRabbit
+    review 2026-12-13), which publishes nothing, so the saved hold still comes
+    back when that claim ends, as it did when `_blocked()` retried on every
+    check.
+    """
+    global _target_restored
+    if _target_restored:
+        return False
+    if getattr(state, "smart_craft_trip", None) \
+            or getattr(state, "automation_paused", False):
+        return False
+    settled = True
+    try:
+        from features import targets
+        # `is not False`, not a truth test: only an explicit "nothing
+        # published, try again" defers the latch.
+        settled = targets.restore_after_restart() is not False
+    except Exception:
+        pass
+    if settled:
+        _target_restored = True
+    return settled
+
+
 def _blocked() -> str:
+    # Pure read (audit B7): the saved target is restored by
+    # `restore_target_once`, from `check_once` and the star step, not from
+    # this predicate.
     # Review follow-up 1 (Muse M4): trip and pause outrank the claim hold, so
     # the reverse shadow sees the real reason and never reports a trip/pause
-    # as a floor claim. They also come before restore, which publishes a claim.
+    # as a floor claim.
     if getattr(state, "smart_craft_trip", None):
         return "floor trip active"
     if getattr(state, "automation_paused", False):
         return "automation paused"
-    try:
-        # Restore a saved target hold as a claim before the guard can switch
-        # floor Auto on (phase 4b: it publishes `floor_claim_hold`).
-        # `restore_after_restart` skips while another claim holds the floor.
-        from features import targets
-        targets.restore_after_restart()
-    except Exception:
-        pass
     # Phase 4b: one value from the floor actuator. The legacy star, contract
     # and target flags are views now; the guard must not compete with them.
     if getattr(state, "floor_claim_hold", False):
@@ -104,6 +142,7 @@ def check_once() -> str:
         return "no_game"
     if _blocked() and not getattr(state, "star_floor_active", False):
         return "blocked"
+    restore_target_once()
     img = None
     if time.time() >= _urgent_until:   # woken: a cached frame may predate the park
         img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),

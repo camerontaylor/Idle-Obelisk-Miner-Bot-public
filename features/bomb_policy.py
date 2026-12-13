@@ -302,7 +302,7 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
 
 
 def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="long",
-                        vein=None, hand_bomb="plenty"):
+                        vein=None, hand_bomb="plenty", start=0, running=False):
     """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
     features/transmute_hold.py), wherever the policy picks a resource bomb
     ("early", Plenty or the Transmuter) and neither stock is empty, Bomb of
@@ -322,7 +322,10 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     floor only"): the caller found the miner on the deep hold floor, not
     parked or farming, so any pick (Exp, Veinmorpher, destructive bombs)
     becomes the mode's slot bomb too; not an unknown pick (None) or the farm
-    pulse. Returns (want, reason); reason "" when nothing changed."""
+    pulse. `start` (stocks.start, owner 2026-12-13): each hold bomb needs that
+    many charges to begin, any while the hold runs (`running`: the previous
+    decision carried a hold hand; hold_bands.stocked). Returns (want, reason); reason "" when
+    nothing changed."""
     from features.policy import hold_bands
     slot = hold_bands.SLOT_BOMB.get(mode)
     forced = bool(force) and want not in (None, "pulse")
@@ -333,14 +336,27 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
         return want, ""
     if mode == "inverted":
         bomb = hold_bands.inverted_hand(want, choice=hand_bomb, plenty=plenty, transmuter=trans,
-                                        vein=vein, forced=forced)
-        if bomb is None or want == slot:
+                                        vein=vein, forced=forced, start=start,
+                                        running=running)
+        if bomb is None:
+            # owner 2026-12-13: a short Transmuter puts the pulsed bomb on
+            # auto-fire at once (the table's `_pulsed_on_auto`)
+            if trans is None or hold_bands.stocked(trans, start, running):
+                return want, ""
+            pulsed = hold_bands.pulsed_bomb(want, choice=hand_bomb, plenty=plenty, vein=vein,
+                                            forced=forced, start=start, running=running)
+            if pulsed is None or pulsed == want:
+                return want, ""
+            return pulsed, (f"transmute+pulse: the Transmuter is short ({trans} charges), "
+                            f"{pulsed} on auto-fire (picked {want})")
+        if want == slot:
             return want, ""
-        return slot, (f"transmute hold inverted: the Transmuter on auto-fire, {bomb} pressed "
+        return slot, (f"transmute+pulse: the Transmuter on auto-fire, {bomb} pressed "
                       f"(picked {want}; {trans} / {vein if bomb == 'veinmorph' else plenty} charges)")
     if not (forced or want in ("early", "plenty", "transmuter")):
         return want, ""
-    if not plenty or not trans:          # empty or unread: the normal rule
+    if not (hold_bands.stocked(plenty, start, running)
+            and hold_bands.stocked(trans, start, running)):   # empty, short or unread: the normal rule
         return want, ""
     if want == slot:
         return want, ""

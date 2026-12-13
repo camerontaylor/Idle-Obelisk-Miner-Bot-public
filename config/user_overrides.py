@@ -122,6 +122,18 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["startup_defaults"] = startup
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
+    if "transmute_hold" in result:
+        # Owner 2026-12-13: the "inverted" hold mode is now called
+        # "transmute+pulse"; a saved old name is rewritten here (validation
+        # knows only the new one) instead of being dropped to "off".
+        from features.policy import hold_bands
+        hold = dict(result["transmute_hold"])
+        if isinstance(hold.get("TRANSMUTE_HOLD"), str) and \
+                hold_bands.canon(hold["TRANSMUTE_HOLD"]) in hold_bands.LABELS:
+            hold["TRANSMUTE_HOLD"] = hold_bands.label(hold_bands.canon(hold["TRANSMUTE_HOLD"]))
+        if isinstance(hold.get("TRANSMUTE_HOLD_BANDS"), str):
+            hold["TRANSMUTE_HOLD_BANDS"] = hold_bands.rename_text(hold["TRANSMUTE_HOLD_BANDS"])
+        result["transmute_hold"] = hold
     if "tuning" in result:
         # Phase 4d (CodeRabbit F2): `tuning.SUIT_ACTUATE` was phase 4c's key for
         # the single-suit actuator. It is DROPPED, deliberately not migrated:

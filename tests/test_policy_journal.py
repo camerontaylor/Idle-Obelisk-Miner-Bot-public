@@ -55,7 +55,7 @@ class JournalTest(unittest.TestCase):
     def test_decide_takes_the_table_answer(self):
         """Phase 3c: the table is the decision, not a shadow next to it."""
         snap = make()
-        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        d = arbiter.decide(snap, NOW)
         self.assertEqual((d.bomb, d.bomb_because), autofire.table(snap, deep(), now=NOW))
         self.assertEqual(d.bomb, "transmuter")
         self.assertIn("value order", d.bomb_because)
@@ -64,7 +64,7 @@ class JournalTest(unittest.TestCase):
         snap = make()
         with mock.patch.object(arbiter.claims_policy, "params_from",
                                side_effect=ValueError("bad claim")):
-            d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+            d = arbiter.decide(snap, NOW)
         self.assertIsNone(d.claim)
         self.assertEqual(d.claims, ())
         self.assertIn("ValueError", d.claim_error)
@@ -76,24 +76,24 @@ class JournalTest(unittest.TestCase):
         snap = make()
         memory = {"delve": {"floor": 35, "expires": NOW + 30}}
         with mock.patch.object(arbiter.claims_policy, "memory", return_value=memory):
-            d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+            d = arbiter.decide(snap, NOW)
             arbiter._last_claim_memory = None
             with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                     mock.patch.object(s, "TEMP_DIR", tmp):
-                rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+                rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [],
                                       snap, ["autofire"], None)
         self.assertEqual(rec["claim_memory"], {})
         self.assertEqual(d.claim_memory, {})
 
     def test_the_claim_memory_is_written_only_when_it_changes(self):
         snap = make()
-        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        d = arbiter.decide(snap, NOW)
         arbiter._last_claim_memory = None
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                 mock.patch.object(s, "TEMP_DIR", tmp):
-            first = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+            first = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [],
                                     snap, ["autofire"], None)
-            second = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [],
+            second = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [],
                                      snap, ["autofire"], None)
         self.assertIn("claim_memory", first)
         self.assertNotIn("claim_memory", second)
@@ -103,18 +103,18 @@ class JournalTest(unittest.TestCase):
         malformed = deep().as_dict()
         malformed["bombs"]["order"] = 5        # the arbiter reads only bombs.exp.first
         snap["strategy"] = belief(malformed)
-        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        d = arbiter.decide(snap, NOW)
         self.assertIsNone(d.bomb)
         self.assertIn("table error", d.bomb_because)
 
     def test_finish_writes_the_bomb_and_the_hold_settings(self):
         snap = make()
-        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        d = arbiter.decide(snap, NOW)
         arbiter._last_claim_memory = None
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                 mock.patch.object(s, "TEMP_DIR", tmp):
             rec = arbiter._finish("exp_autofire", NOW, "ok", {"forced": "transmuter"}, d,
-                                  [], [], [], snap, ["autofire"], None)
+                                  [], [], snap, ["autofire"], None)
             path = os.path.join(tmp, arbiter.JOURNAL)
             self.assertTrue(os.path.exists(path))
             with open(path, encoding="utf-8") as fh:
@@ -127,7 +127,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(lines[0]["claims"], ["climb"])
         self.assertIsNone(lines[0]["claim_error"])
         self.assertIsInstance(lines[0]["claim_memory"], dict)
-        self.assertIn("legacy_owner", lines[0])
+        self.assertNotIn("legacy_owner", lines[0])   # audit 2026-12-13 (D6): no legacy owner
         self.assertIn("target_prestige_hold", lines[0])
         self.assertIn("settings", lines[0])
         self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
@@ -141,12 +141,12 @@ class JournalTest(unittest.TestCase):
         worker sends, so the journal must carry it (TRANSMUTE_HOLD=long)."""
         snap = make()
         snap["cfg"] = belief({**CFG, "transmute_hold": "long"})
-        d = arbiter.decide(snap, arbiter.intents_from(snap, NOW), NOW)
+        d = arbiter.decide(snap, NOW)
         self.assertEqual(d.bomb, "plenty")
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                 mock.patch.object(s, "TEMP_DIR", tmp):
-            rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], [], snap,
+            rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], snap,
                                   ["autofire"], None)
         self.assertEqual(rec["decision"]["hand"], {"bomb": "transmuter", "style": "hold"})
 

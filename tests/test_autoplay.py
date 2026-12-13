@@ -211,12 +211,15 @@ class RunTrackerTest(unittest.TestCase):
             self.assertTrue(check(135))                        # 2000 Exp charges left or not
             self.assertFalse(check(135, mode="pets"))          # pets: 163
             self.assertFalse(check(150, hb=0))                 # 0: the usual target + buffer
-            self.assertTrue(floors.pets_mode() is False)       # outside the patch: default mode
+            # outside the patch: the default mode is no pets mode
+            from features.policy import strategy as policy
+            self.assertNotIn(policy.current().floor_mode, ("pets", "happybot"))
 
     def test_happybot_exp_gate_follows_floor_tiers(self):
         """Owner 2026-12-11: in happybot mode the Exp Bomb fires from HAPPYBOT_EXP_FLOOR (from
         HAPPYBOT_EXP_EXCESS_FLOOR in excess) instead of waiting for Exp Gain."""
         from features import econ, floors
+        from features.policy import strategy as policy
         saved = floors._last_exp_count, floors._applied
         try:
             with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True), \
@@ -224,7 +227,7 @@ class RunTrackerTest(unittest.TestCase):
                     patch.object(floors.s, "HAPPYBOT_EXP_EXCESS_FLOOR", 22, create=True), \
                     patch.object(floors, "excess", return_value=(1500, 100)), \
                     patch.object(econ, "exp_gain_ready", return_value=False):
-                self.assertTrue(floors.pets_mode())
+                self.assertEqual(policy.current().floor_mode, "happybot")
                 self.assertEqual(floors.active_priority(), "progression")
                 floors._applied = "veinmorph"
                 floors._last_exp_count = 800
@@ -1528,10 +1531,10 @@ class AutofireAndXpTest(unittest.TestCase):
             floors.reset_after_prestige()
 
     def test_chain_stays_running_while_upgrade_buying_is_off(self):
-        """Owner decision f: Chain runs by default, and the old
-        CRAFT_BUY_UPGRADES coupling only survives in the legacy helper. The
-        table runs Chain on an exact shallow floor either way and leaves a
-        guessed floor as the game has it (guard 2)."""
+        """Owner decision f: Chain runs by default, whatever
+        CRAFT_BUY_UPGRADES says. The table runs Chain on an exact shallow
+        floor either way and leaves a guessed floor as the game has it
+        (guard 2)."""
         from features import floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
@@ -1551,7 +1554,6 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "star_floor_active", False, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
-                    self.assertEqual(floors.chain_kept_running(), not buy)
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
                 self.assertEqual(toggles.call_args.kwargs["want"],
                                  {"chain": want_chain, "right": want_right, "cherry": "paused"},
@@ -1741,8 +1743,8 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertFalse(floors.on_mine(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY)))
 
     def test_star_floors_in_world_2(self):
-        """Owner 2026-12-06: World 2 sign floors count (+42), Deepsea 43-48 first,
-        the floor button is tapped on the World 2 tab."""
+        """Owner 2026-12-06: World 2 sign floors count (+42). The move itself
+        is the floor actuator's (the old star step's mover is deleted)."""
         import os
         from features import floors
         data = os.path.join(os.path.dirname(__file__), "data", "floors")
@@ -1755,34 +1757,6 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.sign_floors(w2), [3])
         real = cv2.imread(os.path.join(data, "floor_panel_world2_signs_47_54_60.png"))  # live 2026-12-06 08:56
         self.assertEqual(floors.sign_floors(real), [5, 12, 18])   # + 42 = 47, 54, 60
-        shown, taps = [w1], []
-
-        def tap(x, y):
-            taps.append((x, y))
-            if (x, y) == floors.WORLD2_TAB:
-                shown[0] = w2
-            elif (x, y) == floors.WORLD1_TAB:
-                shown[0] = w1
-        floors.reset_after_prestige()
-        with mock.patch.object(floors, "_found", return_value={"found": True}), \
-                mock.patch.object(floors.s, "TEMP_DIR", Path(tempfile.mkdtemp()), create=True):
-            for prefer, want in (((43, 48), 45), (None, 45), ((19, 24), 22)):
-                floors._parked_floor = None
-                taps.clear()
-                result, target = floors._move_to_deepest_sign(lambda: shown[0], tap, lambda t: None,
-                                                              lambda m: None, 1, "test", prefer=prefer)
-                self.assertEqual(target, want, prefer)
-                world_tab = floors.WORLD2_TAB if want > 42 else floors.WORLD1_TAB
-                self.assertEqual(taps[-1], floors.floor_button(want - 42 * (want > 42)))
-                last_tab = [t for t in taps if t in (floors.WORLD1_TAB, floors.WORLD2_TAB)][-1]
-                self.assertEqual(last_tab, world_tab)
-            # STAR_MAX_FLOOR (owner 2026-12-06): star floors past the cap are ignored
-            with mock.patch.object(floors.s, "STAR_MAX_FLOOR", 44, create=True):
-                floors._parked_floor = None
-                _r, target = floors._move_to_deepest_sign(lambda: shown[0], tap, lambda t: None,
-                                                          lambda m: None, 1, "test", prefer=None)
-                self.assertEqual(target, 22)
-        floors.reset_after_prestige()
 
     def test_star_step_applies_the_activity_claim(self):
         """Phase 4b: the claim (not the step mode or STAR_PREFER_ZONE) owns
@@ -1793,7 +1767,6 @@ class AutofireAndXpTest(unittest.TestCase):
         claim = Claim("target_farm", 40, why="farming")
         seen = []
         with mock.patch.object(beliefs, "snapshot", return_value={}), \
-                mock.patch.object(arbiter, "intents_from", return_value={}), \
                 mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(actuator, "reconcile",
@@ -1802,6 +1775,28 @@ class AutofireAndXpTest(unittest.TestCase):
             workflows._step_star_floor({"type": "star_floor", "mode": "always",
                                         "prefer_floors": "19-24"}, {})
         self.assertEqual(seen, [claim])
+
+    def test_a_paused_star_step_remembers_no_claim(self):
+        """Audit B3: the step remembered every claim it reconciled, so a paused
+        tick (like a resume without a read floor or a refused queue) stored a
+        phantom 45 s contract hold, which then outranked the star and target
+        claims. The actuator writes the claim memory now, and only on apply."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy import activities
+        from features.policy.activities import Claim
+        claim = Claim("delve", 55, expires=time.time() + 45, why="Deep Delve")
+        memory = {}
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(activities, "memory", return_value=memory), \
+                mock.patch.object(actuator, "reconcile", return_value="paused after current"), \
+                mock.patch.object(state, "automation_paused", True, create=True), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertNotIn("delve", memory)
 
     def test_star_step_leaves_the_floor_when_beliefs_are_unavailable(self):
         # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
@@ -1851,22 +1846,20 @@ class AutofireAndXpTest(unittest.TestCase):
             state.star_floor_active = False
 
 
-class StarFloorModeTest(unittest.TestCase):
-    """after_world1: clear World 1 first, then park on the deepest sign floor."""
+class StarBuffParkTest(unittest.TestCase):
+    """The star buff park's watcher and the park's run-state edges.
+
+    The park itself is the star_park claim (tests/test_policy_activities.py);
+    the old star step that these tests drove is deleted (audit 2026-12-13,
+    D5). `_buff_parked` is the view the floor actuator publishes.
+    """
 
     def setUp(self):
         from features import floors
         floors.reset_after_prestige()
-        self.taps = []
         self.buff = True
-        self.on_sign = False
-        self.world2_open = False
-        self.patches = [
-            mock.patch.object(floors, "on_mine", return_value=True),
-            mock.patch.object(floors, "on_star_floor", side_effect=lambda g: self.on_sign),
-            mock.patch.object(floors, "_found", side_effect=self.found),
-            mock.patch.object(floors, "sign_floors", return_value=[3, 9, 22]),
-        ]
+        # `star_buff` asks `_found` for the buff icon: self.buff drives it.
+        self.patches = [mock.patch.object(floors, "_found", side_effect=self.found)]
         for p in self.patches:
             p.start()
 
@@ -1882,87 +1875,9 @@ class StarFloorModeTest(unittest.TestCase):
             return {"found": self.buff}
         return {"found": tpl == floors.PANEL_TITLE}
 
-    def run_once(self, mode="after_world1"):
-        from features import floors
-        img = np.zeros((1600, 900, 3), np.uint8)
-        return floors.manage_star_floor(lambda: img, lambda x, y: self.taps.append((x, y)),
-                                        lambda s: None, lambda m: None, mode=mode)
 
-    def test_climb_parks_only_from_floor_19(self):
-        from features import floors
-        floors._max_floor = 17
-        self.assertIn("no floor >= 19 reached yet", self.run_once())
-        self.assertEqual(self.taps, [])                        # no panel visit
-        self.on_sign = True                                    # passing star floor 9
-        self.assertIn("no floor >= 19 reached yet", self.run_once())
-        self.assertFalse(getattr(state, "star_floor_active", False))
-        self.on_sign = False
-        floors._max_floor = 25
-        with mock.patch.object(floors, "sign_floors", return_value=[9]):
-            self.assertIn("no star floor >= 19", self.run_once())
-        self.taps.clear()
-        self.assertIn("no star floor >= 19", self.run_once())   # same depth: no new look
-        self.assertEqual(self.taps, [])
-        floors._max_floor = 30
-        with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
-            self.assertEqual(self.run_once(), "moved to floor 29")
-        self.assertTrue(state.star_floor_active)
-        self.assertFalse(floors.final_stretch())               # climb resumes after the buff
 
-    def test_prestige_run_star_buff_parks_the_climb(self):
-        """Owner 2026-12-08: in prestige runs the star generation buff parks the
-        climb on the deepest star floor (>= 19) until it ends; without it the
-        climb goes on."""
-        from features import floors
-        floors._max_floor = 30
-        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
-                mock.patch.object(floors, "climb_floor", return_value=54), \
-                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
-            self.buff = False
-            self.assertEqual(self.run_once(), "climbing (prestige run)")
-            self.assertEqual(self.taps, [])
-            self.buff = True
-            self.assertEqual(self.run_once(), "moved to floor 29")
-            self.assertTrue(state.star_floor_active)
-            self.assertFalse(floors.final_stretch())
-            self.on_sign = True
-            self.taps.clear()
-            self.assertEqual(self.run_once(), "star buff: on a star floor")
-            self.assertEqual(self.taps, [])
-            self.buff = False
-            self.assertIn("staying", self.run_once())              # one miss: a banner
-            self.assertTrue(state.star_floor_active)
-            self.assertEqual(self.run_once(), "climbing (prestige run)")   # second miss: ended
-            self.assertFalse(state.star_floor_active)
 
-    def test_happybot_parks_and_leaves_as_the_buff_ends(self):
-        """Owner 2026-12-11: stars (and super stars) buy the star upgrades
-        with pickaxe damage, so happybot parks for the buff too, and leaves
-        the floor at once when it ends: the watcher's hit releases the park
-        and wakes the floor Auto guard (no floor-manager round trip)."""
-        from features import floors, floor_auto
-        img = np.zeros((1600, 900, 3), np.uint8)
-        floors._max_floor = 30
-        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
-                mock.patch.object(floors, "climb_floor", return_value=54), \
-                mock.patch.object(floors, "happybot_mode", return_value=True), \
-                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]), \
-                mock.patch.object(floor_auto, "wake") as wake:
-            self.buff = True
-            self.assertEqual(self.run_once(), "moved to floor 29")
-            self.assertTrue(state.star_floor_active)
-            self.on_sign = True
-            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
-            self.buff = False
-            for k in range(3):
-                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
-            wake.assert_not_called()
-            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
-            self.assertFalse(state.star_floor_active)          # released by the watcher itself
-            self.assertFalse(floors.buff_parked())
-            wake.assert_called_once()
-            self.assertEqual(self.run_once(), "climbing (prestige run)")   # the queued run: nothing left
-            wake.assert_called_once()
 
     def test_floor_auto_wake_retries_with_fresh_frames(self):
         from features import floor_auto
@@ -1980,87 +1895,16 @@ class StarFloorModeTest(unittest.TestCase):
         floor_auto._urgent_until = 0.0
         floor_auto._wake_evt.clear()
 
-    def test_buff_end_watcher_leaves_on_the_triggered_run(self):
-        """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
-        manager, two misses). The star_buff_end watcher (Stars worker frames)
-        counts misses while parked for the buff and queues the floor manager,
-        which then leaves at once."""
-        from features import floors
-        img = np.zeros((1600, 900, 3), np.uint8)
-        floors._max_floor = 30
-        self.assertIsNone(floors.star_buff_end_detect(img))      # not parked: no look
-        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
-                mock.patch.object(floors, "climb_floor", return_value=54), \
-                mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
-            self.buff = True
-            self.assertEqual(self.run_once(), "moved to floor 29")
-            self.on_sign = True
-            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
-            self.buff = False
-            # banner-length gaps are no hit: it takes 4 misses spanning 1.5 s on stream frames
-            for k in range(3):
-                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
-            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
-            self.assertEqual(self.run_once(), "climbing (prestige run)")   # triggered run: ended at once
-            self.assertFalse(state.star_floor_active)
-            self.assertIsNone(floors.star_buff_end_detect(img))   # left: the watcher is idle again
-        from features import star_catcher, watchers
-        star_catcher._watchers_registered = False
-        star_catcher.register_watchers()
-        w = watchers.get("star_buff_end")
-        self.assertEqual((w.trigger, w.priority, w.every_s, w.fast), ("floor_manager", "urgent", 0.0, True))
-
-    def test_prestige_run_star_buff_beats_the_hold_then_returns(self):
-        from features import floors, detect_floor
-        floors._max_floor = 54
-        with mock.patch.object(state, "workflows", {"auto_prestige": {"enabled": True}}, create=True), \
-                mock.patch.object(floors, "climb_floor", return_value=54), \
-                mock.patch.object(floors, "_open_panel", return_value=np.zeros((1600, 900, 3), np.uint8)), \
-                mock.patch.object(floors, "sign_floors", return_value=[9, 22, 33]), \
-                mock.patch.object(detect_floor, "known_floor", return_value=54):
-            self.buff = False
-            self.assertEqual(self.run_once(), "moved to floor 54")
-            self.assertEqual(self.run_once(), "holding floor 54")
-            self.buff = True
-            self.assertEqual(self.run_once(), "moved to floor 33")
-            self.assertTrue(state.star_floor_active)
-            self.buff = False
-            self.run_once()
-            with mock.patch.object(detect_floor, "known_floor", return_value=33):
-                self.assertEqual(self.run_once(), "moved to floor 54")   # buff over: back to the hold
-            self.assertTrue(floors.final_stretch())
-        state.star_floor_active = False
-
     def test_star_buff_template_on_real_frames(self):
         """2026-12-08 frames: the telescope "2x" buff row (0:21 left) and a frame without it."""
         from features import floors
-        self.patches[2].stop()                                    # real _found
+        self.patches[0].stop()                                    # real _found
         try:
             for name, want in (("star_gen_buff_active.png", True), ("no_star_gen_buff.png", False)):
                 gray = cv2.cvtColor(cv2.imread(str(DATA / "hud" / name)), cv2.COLOR_BGR2GRAY)
                 self.assertEqual(floors.star_buff(gray), want, name)
         finally:
-            self.patches[2].start()
-
-    def test_prestige_run_holds_the_climb_floor(self):
-        """Owner 2026-12-08: prestige runs hold the climb floor (48) instead of following stars."""
-        from features import floors, detect_floor
-        floors._max_floor = 48
-        self.buff = False                                         # the star buff would park first
-        wf = {"auto_prestige": {"enabled": True}}
-        with mock.patch.object(state, "workflows", wf, create=True), \
-                mock.patch.object(floors, "climb_floor", return_value=48), \
-                mock.patch.object(floors, "_open_panel", return_value=np.zeros((1600, 900, 3), np.uint8)), \
-                mock.patch.object(detect_floor, "known_floor", return_value=49):
-            self.assertEqual(self.run_once(), "moved to floor 48")
-            self.assertTrue(state.star_floor_active)
-            self.assertIn(floors.floor_button(6), self.taps)          # World 2 tab, 6th floor = 48
-            self.assertTrue(floors.final_stretch())
-            with mock.patch.object(detect_floor, "known_floor", return_value=48):
-                self.taps.clear()
-                self.assertEqual(self.run_once(), "holding floor 48")
-                self.assertEqual(self.taps, [])
-        state.star_floor_active = False
+            self.patches[0].start()
 
     def test_prestige_run_final_stretch_waits_for_the_climb_floor(self):
         from features import floors
@@ -2070,46 +1914,8 @@ class StarFloorModeTest(unittest.TestCase):
             self.assertFalse(floors.final_stretch())
         self.assertTrue(floors.final_stretch())                        # auto_prestige off: World 1 rule
 
-    def test_after_world1_parks_for_the_rest_of_the_run(self):
-        from features import floors
-        img = np.zeros((1600, 900, 3), np.uint8)
-        with mock.patch.object(floors, "panel_max_floor", return_value=42), \
-                mock.patch("features.run_tracker.snapshot", return_value={"run_s": 1200.0}), \
-                mock.patch("features.metrics.record") as rec:
-            floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
-        self.assertEqual(rec.call_args[0][0], "world1_reached_min")   # floor 42 reached is enough
-        self.buff = False
-        # owner 2026-12-05: progression climbs to STAR_CHASE_FROM_FLOOR (48), the first World 2 range
-        self.assertEqual(self.run_once(), "no star buff")
-        self.assertEqual(self.taps, [])
-        with mock.patch.object(floors, "panel_max_floor", return_value=48):
-            floors._read_max_floor(lambda: img, lambda x, y: None, lambda s: None)
-        self.taps.clear()                                          # own catcher: no buff needed
-        self.assertEqual(self.run_once(), "moved to floor 22")
-        self.assertTrue(state.star_floor_active)
-        self.assertTrue(floors.final_stretch())
-        self.on_sign = True
-        self.assertIn("on a star floor", self.run_once())          # stays, buff or not
-        self.on_sign = False                                       # signs moved: telescope gone
-        self.run_once()
-        self.taps.clear()
-        with mock.patch.object(floors, "sign_floors", return_value=[9, 19, 29]):
-            self.assertEqual(self.run_once(), "moved to floor 29")  # second miss: re-pick
-        self.assertTrue(state.star_floor_active)
 
-    def test_always_follows_stars_from_the_start(self):
-        from features import floors
-        floors._max_floor = 5
-        self.buff = False
-        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
-        self.assertTrue(state.star_floor_active)
 
-    def test_leveling_never_parks_and_releases_a_star_floor(self):
-        from features import floors
-        state.star_floor_active = True
-        self.assertEqual(self.run_once(mode="off"), "leveling mode: no star floor")
-        self.assertFalse(state.star_floor_active)
-        self.assertEqual(self.taps, [])
 
     def test_floor_priority_is_no_longer_read_by_the_step(self):
         """Phase 4b: FLOOR_PRIORITY reaches the claim through the strategy
@@ -2119,7 +1925,6 @@ class StarFloorModeTest(unittest.TestCase):
         from features.policy.activities import Claim
         seen = []
         with mock.patch.object(beliefs, "snapshot", return_value={}), \
-                mock.patch.object(arbiter, "intents_from", return_value={}), \
                 mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=Claim("star_park", 22))), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(actuator, "reconcile",
@@ -2128,79 +1933,10 @@ class StarFloorModeTest(unittest.TestCase):
             workflows._step_star_floor({"type": "star_floor", "mode": "setting"}, {})
         self.assertEqual(seen, ["star_park"])
 
-    def test_buff_only_parks_after_world1_only_with_the_buff(self):
-        from features import floors
-        floors._world1_done = True
-        floors._max_floor = 60
-        self.buff = False
-        self.assertEqual(self.run_once(mode="buff_only"), "no star buff")
-        self.assertEqual(self.taps, [])                            # floor left to Auto and contracts
-        self.buff = True
-        self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")
-        self.assertTrue(state.star_floor_active)
-        self.assertFalse(floors._parked_final)                    # not parked for the rest of the run
-        self.buff = False
-        self.run_once(mode="buff_only")
-        self.assertEqual(self.run_once(mode="buff_only"), "buff ended")   # two misses
-        self.assertFalse(state.star_floor_active)
 
-    def test_follow_park_ends_when_the_mode_stops_following(self):
-        # Live 2026-12-11 18:55: "veinmorph" flipped from stars ("always") to
-        # contracts ("buff_only"); the follow park on floor 59 stayed because
-        # release_buff_park leaves a final follow alone.
-        from features import floors
-        floors._world1_done = True
-        floors._max_floor = 60
-        self.buff = False
-        self.on_sign = False
-        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
-        self.assertTrue(floors._parked_final)
-        self.on_sign = True
-        self.assertEqual(self.run_once(mode="buff_only"), "star following ended")
-        self.assertFalse(state.star_floor_active)
-        self.assertFalse(floors._parked_final)
-        self.assertEqual(self.run_once(mode="buff_only"), "no star buff")
 
-    def test_follow_park_with_the_buff_becomes_a_buff_park(self):
-        from features import floors
-        floors._world1_done = True
-        floors._max_floor = 60
-        self.buff = True
-        self.assertEqual(self.run_once(mode="always"), "moved to floor 22")
-        self.on_sign = True
-        self.assertEqual(self.run_once(mode="buff_only"), "on a star floor")   # stays for the buff
-        self.assertTrue(state.star_floor_active)
-        self.assertTrue(floors.buff_parked())
-        self.buff = False
-        self.run_once(mode="buff_only")
-        self.assertEqual(self.run_once(mode="buff_only"), "buff ended")      # then leaves
-        self.assertFalse(state.star_floor_active)
 
-    def test_deep_hold_floor_holds_and_star_parks_leave_it(self):
-        # Owner 2026-12-11: DEEP_HOLD_FLOOR 65 in a run without prestige.
-        from features import floors, detect_floor
-        floors._world1_done = True
-        floors._max_floor = 70
-        self.buff = False
-        import config.settings as s
-        with mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True), \
-                mock.patch.object(floors, "prestige_runs", return_value=False), \
-                mock.patch.object(floors, "_open_panel", return_value=np.zeros((4, 4, 3), np.uint8)), \
-                mock.patch.object(floors, "_note_panel"), \
-                mock.patch.object(detect_floor, "known_floor", return_value=65):
-            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 65")
-            self.assertTrue(state.star_floor_active and floors._parked_final)
-            self.assertEqual(self.run_once(mode="buff_only"), "holding floor 65")
-            self.buff = True                                   # a star buff: park on the star floor
-            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 22")
-            self.assertTrue(floors.buff_parked())
-            self.buff = False
-            self.run_once(mode="buff_only")
-            self.assertEqual(self.run_once(mode="buff_only"), "buff ended")
-            self.assertEqual(self.run_once(mode="buff_only"), "moved to floor 65")   # back to the hold
 
-    def test_immediate_mode_moves_before_world1(self):
-        self.assertEqual(self.run_once(mode="immediate"), "moved to floor 22")
 
     def test_prestige_releases_the_star_floor(self):
         from features import floors
@@ -2210,6 +1946,48 @@ class StarFloorModeTest(unittest.TestCase):
         self.assertFalse(state.star_floor_active)
         self.assertFalse(floors.final_stretch())
 
+
+    def test_the_watcher_leaves_at_once_when_the_buff_ends(self):
+        """Owner 2026-12-10: the buff end was noticed 1-2 min late (30 s floor
+        manager, two misses). The star_buff_end watcher (Stars worker frames)
+        counts misses while parked for the buff, releases the park and queues
+        the floor manager, which then leaves at once."""
+        from features import floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        self.assertIsNone(floors.star_buff_end_detect(img))      # not parked: no look
+        floors._buff_parked = True
+        self.buff = True
+        self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))   # the buff is on
+        self.buff = False
+        # banner-length gaps are no hit: it takes 4 misses spanning 1.5 s on stream frames
+        for k in range(3):
+            self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
+        self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+        self.assertFalse(state.star_floor_active)
+        self.assertFalse(floors.buff_parked())
+        self.assertIsNone(floors.star_buff_end_detect(img))       # left: the watcher is idle again
+        from features import star_catcher, watchers
+        star_catcher._watchers_registered = False
+        star_catcher.register_watchers()
+        w = watchers.get("star_buff_end")
+        self.assertEqual((w.trigger, w.priority, w.every_s, w.fast), ("floor_manager", "urgent", 0.0, True))
+
+    def test_the_watcher_wakes_the_floor_auto_guard_once(self):
+        from features import floor_auto, floors
+        img = np.zeros((1600, 900, 3), np.uint8)
+        with mock.patch.object(floor_auto, "wake") as wake:
+            floors._buff_parked = True
+            self.buff = True
+            self.assertIsNone(floors.star_buff_end_detect(img, _now=100.0))
+            self.buff = False
+            for k in range(3):
+                self.assertIsNone(floors.star_buff_end_detect(img, _now=101.0 + 0.4 * k))
+            wake.assert_not_called()
+            self.assertIn("star buff gone", floors.star_buff_end_detect(img, _now=102.5))
+            wake.assert_called_once()
+            # Released by release_buff_park: the park flag is clear, so the
+            # queued floor manager finds nothing left to do.
+            self.assertFalse(floors.buff_parked())
 
 class WorldPanelTest(unittest.TestCase):
     def test_world2_locked_until_floor42(self):
@@ -2612,16 +2390,18 @@ class TapWhileLitTest(unittest.TestCase):
 
 
 class SuitActuatorExclusivityTest(unittest.TestCase):
-    """Phase 4d: the interim pair switcher (SUIT_SWITCH, live) and the protocol's
-    settle() never both act. SUIT_PROTOCOL_ACTUATE off: the interim acts and the
-    protocol journals its decision beside it; on: settle acts and the interim is
-    skipped. The step runs under the workflow's action lock, so only the pause
-    guard matters here."""
+    """Phase 4d: one suit decision per auto-fire step (audit B2).
+
+    The protocol is settled by `floors.manage_autofire`, the check that holds
+    the floor and the hold fact, so its guard 1 (a guessed floor keeps the
+    suits) is never bypassed; the workflow step adds no second decision. With
+    SUIT_PROTOCOL_ACTUATE on the step touches the suits not at all; off, it
+    runs the live interim pair switcher (SUIT_SWITCH). The step runs under the
+    workflow's action lock, so only the pause guard matters here."""
 
     def run_step(self, actuate, switch, interim="holding (10/75 s)", paused=False):
         from features import floors
         logs = []
-        rec = {"status": "switched", "want": ("chain", "midas"), "hold_s": 0.0, "fails": 0, "why": ""}
         with mock.patch.object(workflows, "_game_io",
                                return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
                 mock.patch.object(workflows, "_log_step",
@@ -2631,104 +2411,48 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
                 mock.patch.object(floors, "_applied", "plenty"), \
                 mock.patch.object(floors, "prestige_runs", return_value=False), \
                 mock.patch.object(state, "automation_paused", paused, create=True), \
-                mock.patch("features.policy.drones.suit",
-                           return_value=(("chain", "midas"), False, "plenty_in_use")), \
                 mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=actuate), \
                 mock.patch("features.drone_suits.switch_enabled", return_value=switch), \
-                mock.patch("features.drone_suits.settle", return_value=rec) as settle, \
+                mock.patch("features.drone_suits.settle") as settle, \
                 mock.patch("features.drone_suits.manage_pair", return_value=interim) as manage, \
                 mock.patch("features.drone_suits.queue_when_due", return_value=66.0) as queue, \
                 mock.patch.object(workflows, "queue_run") as queued:
             self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
         return settle, manage, queue, queued, logs
 
-    def test_actuate_off_runs_the_interim_and_journals_the_protocol(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=True)
-        settle.assert_called_once()                     # shadow: journals, opens no menu
-        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
+    def test_the_step_never_settles_the_protocol_a_second_time(self):
+        """Audit B2: the workflow's second settle passed no floor, so guard 1
+        (a guessed floor keeps the suits) was bypassed once
+        SUIT_PROTOCOL_ACTUATE was on, and two different wants could restart
+        the pair's hold clock on one step."""
+        for actuate, switch in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(actuate=actuate, switch=switch):
+                settle, _manage, _queue, _queued, _logs = self.run_step(actuate=actuate, switch=switch)
+                settle.assert_not_called()
+
+    def test_protocol_actuating_leaves_the_interim_out(self):
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=True, switch=True)
+        manage.assert_not_called()                      # never both
+        queue.assert_not_called()
+        self.assertFalse(any("suits" in m for m in logs), logs)
+
+    def test_interim_off_runs_the_pair_switcher(self):
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=True)
         manage.assert_called_once()
         self.assertEqual(manage.call_args.args[0], "plenty")
         self.assertEqual(manage.call_args.kwargs["blocked"], "")
         queue.assert_called_once()                      # the interim's floor_manager queue
         self.assertEqual(queue.call_args.args[0].__class__.__name__, "function")
-        self.assertTrue(any("protocol shadow chain+midas (plenty_in_use); interim holding" in m
-                            for m in logs), logs)
-
-    def test_actuate_on_runs_settle_and_skips_the_interim(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=True, switch=True)
-        settle.assert_called_once()
-        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
-        self.assertEqual(settle.call_args.kwargs["blocked"], "")
-        manage.assert_not_called()                      # never both
-        queue.assert_not_called()
-        self.assertTrue(any("protocol switched chain+midas" in m for m in logs), logs)
-
-    def test_the_workflow_step_reads_the_hunting_state(self):
-        """CodeRabbit F8 on PR #13: the workflow's facts carry the same hunting
-        value as the floor check, so a Grainbow run owns the suits there too."""
-        from features import floors
-        seen = {}
-
-        def live(**kw):
-            seen.update(kw)
-            return mock.MagicMock()
-        with mock.patch.object(workflows, "_game_io",
-                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
-                mock.patch.object(workflows, "_log_step"), \
-                mock.patch("features.beliefs.snapshot", return_value=None), \
-                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
-                mock.patch.object(floors, "_applied", "plenty"), \
-                mock.patch.object(floors, "grainbow_hunting", return_value=True), \
-                mock.patch.object(floors, "prestige_runs", return_value=False), \
-                mock.patch.object(state, "automation_paused", False, create=True), \
-                mock.patch("features.policy.facts.live", side_effect=live), \
-                mock.patch("features.policy.drones.suit",
-                           return_value=(None, False, "rainbow activity")), \
-                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
-                mock.patch("features.drone_suits.switch_enabled", return_value=False), \
-                mock.patch("features.drone_suits.settle"):
-            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
-        self.assertIs(seen["hunting"], True)
+        self.assertTrue(any("interim holding" in m for m in logs), logs)
 
     def test_both_off_touches_no_menu(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)
-        settle.assert_called_once()                     # shadow only
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)
         manage.assert_not_called()
         queue.assert_not_called()
         self.assertTrue(any("interim off" in m for m in logs), logs)
 
-    def test_a_raising_shadow_still_lets_the_interim_run(self):
-        """Sonnet on PR #13: the shadow decision shares the step with the live
-        interim, so it runs last in its own try. A strategy or fact surprise
-        must cost the journal line, never the live switch."""
-        from features import floors
-        logs = []
-        with mock.patch.object(workflows, "_game_io",
-                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
-                mock.patch.object(workflows, "_log_step",
-                                  side_effect=lambda m, w=None: logs.append(m)), \
-                mock.patch("features.beliefs.snapshot", return_value=None), \
-                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
-                mock.patch.object(floors, "_applied", "plenty"), \
-                mock.patch.object(floors, "prestige_runs", return_value=False), \
-                mock.patch.object(state, "automation_paused", False, create=True), \
-                mock.patch("features.policy.drones.suit", side_effect=KeyError("no protocol row")), \
-                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
-                mock.patch("features.drone_suits.switch_enabled", return_value=True), \
-                mock.patch("features.drone_suits.settle") as settle, \
-                mock.patch("features.drone_suits.manage_pair", return_value="switched") as manage, \
-                mock.patch("features.drone_suits.queue_when_due") as queue:
-            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
-        manage.assert_called_once()                     # the live interim still switched
-        settle.assert_not_called()                      # the shadow never got that far
-        queue.assert_not_called()                       # "switched" needs no follow-up
-        self.assertTrue(any("shadow error" in m and "interim switched" in m for m in logs), logs)
-
-    def test_pause_blocks_both(self):
-        """The owner's pause: the interim is blocked and settle gets the block."""
-        settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)
+    def test_pause_blocks_the_interim(self):
+        """The owner's pause: the interim gets the block (the protocol's own
+        settle already skips it inside the floor check)."""
+        _settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)
         self.assertEqual(manage.call_args.kwargs["blocked"], "paused")
-        settle.assert_called_once()
-        settle, manage, _queue, _queued, _logs = self.run_step(actuate=True, switch=True, paused=True)
-        self.assertEqual(settle.call_args.kwargs["blocked"], "paused")
-        manage.assert_not_called()
