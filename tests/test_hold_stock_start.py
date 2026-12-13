@@ -122,8 +122,7 @@ class FloorsRecordTest(unittest.TestCase):
         from features import arbiter
         decision = types.SimpleNamespace(bomb="transmuter", hand=hand, bomb_because="")
         with mock.patch.object(beliefs, "snapshot", return_value={}), \
-                mock.patch.object(arbiter, "decide", return_value=decision), \
-                mock.patch.object(arbiter, "intents_from", return_value=()):
+                mock.patch.object(arbiter, "decide", return_value=decision):
             return floors._decide_bomb(5, None, None, "", (), True, None, None, lambda *_: None, now=now)
 
     def test_a_published_hold_hand_counts_as_running(self):
