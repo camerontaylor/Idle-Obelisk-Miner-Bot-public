@@ -248,9 +248,11 @@ _grpc_capture_disabled = False  # set after a gRPC capture failure: use exec_out
 # emulator's status heartbeat does not tick on this image (6 -> 8 in ~4 min,
 # saturn 2026-12-13). So every GRPC_AUDIT_S one capture goes over adb: a
 # failed audit switches gRPC capture off for the process, and later captures
-# fail loudly over adb as before.
+# fail loudly over adb as before. Between audits a frozen guest goes unseen:
+# for up to GRPC_AUDIT_S its last frame can still be published as fresh
+# (stuck_guard is the second line there). Audits are per device.
 GRPC_AUDIT_S = 30.0
-_grpc_last_audit = None         # monotonic time of the last adb audit capture
+_grpc_last_audit = {}           # device -> monotonic time of its last adb audit capture
 _grpc_audit_lock = threading.Lock()
 
 # gRPC frames (docs/GRPC_MODE.md) are published as PNG like every other frame:
@@ -277,14 +279,15 @@ def encode_png_srgb(img) -> bytes:
     return data[:_IHDR_END] + _SRGB_CHUNK + data[_IHDR_END:]
 
 
-def _grpc_audit_due() -> bool:
-    """True for one caller every GRPC_AUDIT_S (and for the first gRPC capture)."""
-    global _grpc_last_audit
+def _grpc_audit_due(device) -> bool:
+    """True for one caller per device every GRPC_AUDIT_S, and for the first
+    gRPC capture of each device."""
     now = time.monotonic()
     with _grpc_audit_lock:
-        if _grpc_last_audit is not None and now - _grpc_last_audit < GRPC_AUDIT_S:
+        last = _grpc_last_audit.get(device)
+        if last is not None and now - last < GRPC_AUDIT_S:
             return False
-        _grpc_last_audit = now
+        _grpc_last_audit[device] = now
         return True
 
 
@@ -332,7 +335,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
             staging = f"{path}.{capture_id}.part"
             method = _capture_method()
-            audit = method == "grpc" and _grpc_audit_due()
+            audit = method == "grpc" and _grpc_audit_due(device)
             if audit:
                 method = "pull" if _exec_out_disabled else "exec_out"
             context = (f"slot={slot} request={request_id} capture={capture_id} "

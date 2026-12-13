@@ -74,7 +74,7 @@ def set_input_sink(sink):
 GRPC_SWIPE_STEP_S = 0.008       # move events about every 8 ms during a swipe
 _GRPC_NEUTRAL_LIFT = (450, 800)  # lift position when no gRPC touch was sent yet
 _grpc_input_disabled = False     # set after a gRPC failure: adb for the rest of this process
-_grpc_input_started = False      # the start-up lift was sent
+_grpc_lifted_devices = set()     # devices that got the start-up lift
 _grpc_last_xy = None             # last gRPC touch position (where a lift goes)
 
 
@@ -125,17 +125,17 @@ def _grpc_switch_to_adb(reason):
 def _grpc_client():
     """The gRPC client while input goes over gRPC, else None. gRPC that
     cannot be set up switches to adb before anything was sent. The first use
-    in a process lifts identifier 0: a finger an earlier process left down
+    per device in a process lifts identifier 0: a finger an earlier process left down
     stays down until its lift (or the next touch after 120 s)."""
-    global _grpc_input_started
     if input_method() != "grpc":
         return None
     try:
         from core.adb_helper import get_active_device
-        client = emu_grpc.get_client(get_active_device())
-        if not _grpc_input_started:
+        device = get_active_device()
+        client = emu_grpc.get_client(device)
+        if device not in _grpc_lifted_devices:
             _grpc_touch(client, *(_grpc_last_xy or _GRPC_NEUTRAL_LIFT), False)
-            _grpc_input_started = True
+            _grpc_lifted_devices.add(device)
             _log(f"input over gRPC ({client.endpoint!r})")
         return client
     except Exception as exc:

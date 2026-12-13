@@ -3,8 +3,11 @@
 Status: built 2026-12-13 behind two settings whose defaults stay on adb
 (`SCREENSHOT_CAPTURE_METHOD=exec_out`, `INPUT_METHOD=adb`); not enabled on the
 live bot. Rollout steps 0 and 1 are done and the input backend (step 3 code)
-is built; the live emulator still runs without `-grpc` (step 2), and nothing
-has been tried in the game yet. Section "Implementation (2026-12-13)" lists
+is built. Step 2's emulator relaunch is done: since 2026-12-13 16:50 the live
+emulator serves gRPC on 127.0.0.1:8554 with a token (the launcher keeps the
+discovery copy at `~/.local/state/obelisk-bot/emulator-grpc.ini`, `grpcio` is
+in the bot's venv, and a read-only status and frame call through this client
+worked). The capture trial and everything in the game are still open. Section "Implementation (2026-12-13)" lists
 what was built and where it differs from the brief below; the brief is kept
 as the design record. gRPC is an opt-in backend for the Android Studio
 emulator only.
@@ -49,7 +52,13 @@ Decisions and deviations from the brief, each with its evidence:
   `exec_out` (`grpc_audit=1` in its log line). screencap needs the guest to
   compose a frame, so a frozen guest fails the audit, which turns gRPC capture
   off for the process; later captures then fail loudly over adb as before.
-  Cost: one ~0.22 s adb capture per 30 s. `stuck_guard` stays the second line.
+  Cost: one ~0.22 s adb capture per 30 s. The audit runs per device. Known
+  gap: between two audits a frozen guest goes unseen, so for up to
+  `GRPC_AUDIT_S` its last frame can be published as fresh; this is outside the
+  "no old image after a failed capture" rule (nothing failed), and
+  `stuck_guard` stays the second line. Closing it would need a per-capture
+  freshness signal the emulator does not offer (no frame sequence, and the
+  timestamp is the call time).
 - A gRPC capture failure (setup, call, validation, encode) logs, switches the
   process to `exec_out` and grants one extra attempt, so even
   `SCREENSHOT_CAPTURE_ATTEMPTS=1` ends with a full adb capture, never an old

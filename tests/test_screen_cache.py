@@ -150,7 +150,7 @@ class CaptureTests(unittest.TestCase):
         else:
             client.screenshot.return_value = frame if frame is not None else self.grpc_frame()
         self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client))
-        self.cache._grpc_last_audit = time.monotonic()           # the adb audit is not due
+        self.cache._grpc_last_audit = {self.device: time.monotonic()}   # the adb audit is not due
         return client
 
     @staticmethod
@@ -205,23 +205,33 @@ class CaptureTests(unittest.TestCase):
     def test_an_adb_audit_capture_runs_first_and_then_every_interval(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()
-        self.cache._grpc_last_audit = None
+        self.cache._grpc_last_audit = {}
         self.cache.get_screen("game_scr", force=True)            # audit: exec_out
         self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
         self.assertIn("grpc_audit=1", self.messages())
         client.screenshot.assert_not_called()
         self.cache.get_screen("game_scr", force=True)            # then gRPC
         client.screenshot.assert_called_once()
-        self.cache._grpc_last_audit -= self.cache.GRPC_AUDIT_S
+        self.cache._grpc_last_audit[self.device] -= self.cache.GRPC_AUDIT_S
         self.cache.get_screen("game_scr", force=True)            # audit due again
         self.assertEqual(len(self.adb.call_args_list), 2)
         self.assertEqual(self.cache._capture_method(), "grpc")
+
+    def test_each_device_gets_its_own_first_audit(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()                              # audit not due for emulator-A
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_called_once()
+        self.device = "emulator-B"                               # reconnect to another device
+        self.cache.get_screen("game_scr", force=True)
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        client.screenshot.assert_called_once()                   # B's first capture was its audit
 
     def test_a_failed_audit_turns_grpc_capture_off(self):
         # A frozen guest: gRPC would still return the host's last frame.
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()
-        self.cache._grpc_last_audit = None
+        self.cache._grpc_last_audit = {}
         self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("timed out"))
         img, _, _ = self.cache.get_screen("game_scr", force=True)
         self.assertIsNone(img)                                   # never a gRPC frame instead

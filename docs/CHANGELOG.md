@@ -35,9 +35,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   (opened the launcher's app drawer), `hold_until` and `path` over gRPC. Details in
   [GRPC_MODE.md](GRPC_MODE.md), "Implementation (2026-12-13)".
 - Not verified: anything in the game (touch acceptance, scroll distances, edge and bottom-bar
-  touches, the adb-fitted timings). Not done: `grpcio` in the bot's venv (owner decision), and the
-  emulator relaunch with `-grpc 8554 -grpc-use-token` (infra `obelisk-bot`, coordinated with the
-  automator).
+  touches, the adb-fitted timings).
+- Owner, same day: "grpcio is fine. Go ahead with restart." `grpcio` 1.86.0 is in the bot's
+  `.venv`; the live emulator was relaunched with `-grpc 8554 -grpc-use-token` at 16:50 (coordinated
+  with the automator). `restart-all` did not relaunch it at first (`emu kill` ignored, then qemu
+  hung after a guest power-off; ended with `kill -KILL`), see docs/AUTOPLAY.md; the save survived.
+  Bot down 16:44-16:51. A read-only gRPC status and frame call against the live emulator worked.
+- CodeRabbit queue review (request 29647461, head 1d4827f, 3 minor): the audit interval and the
+  start-up lift are now per device, and the doc names the stale-frame window between audits.
 
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 

@@ -137,7 +137,7 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.client.events, [(1, 2, True), (1, 2, False)])
 
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
-        self.tapper._grpc_input_started = True
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
         clock = iter([0.0, 0.0, 0.05, 0.1, 0.2])
         self.tapper.time.monotonic = lambda: next(clock)
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
@@ -147,13 +147,23 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(ev[-2:], [(450, 600, True), (450, 600, False)])
         self.adb.assert_not_called()
 
+    def test_a_newly_active_device_gets_its_own_start_up_lift(self):
+        self.assertTrue(self.tapper.tap(1, 2))
+        self.assertTrue(self.tapper.tap(1, 2))                       # same device: one lift only
+        self.assertEqual(self.client.events.count((450, 800, False)), 1)
+        self.adb_stub.get_active_device = lambda: "emulator-5556"
+        self.client.events.clear()
+        self.assertTrue(self.tapper.tap(3, 4))
+        self.assertEqual(self.client.events[0], (1, 2, False))      # lift at the last position
+        self.assertEqual(self.client.events[1:], [(3, 4, True), (3, 4, False)])
+
     def test_keyevents_stay_on_adb(self):
         self.tapper.send_input("keyevent", "4")
         self.adb.assert_called_once_with("shell", "input", "keyevent", "4")
         self.assertEqual(self.client.events, [])
 
     def test_a_failed_press_is_lifted_reported_and_never_resent_over_adb(self):
-        self.tapper._grpc_input_started = True
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
         self.client.fail_on = 1                                     # the lift fails
         self.assertFalse(self.tapper.tap(100, 200))
         self.assertEqual(self.client.events[:2], [(100, 200, True), ("fail", 100, 200, False)])
@@ -172,7 +182,7 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.tapper.input_method(), "adb")
 
     def test_passive_tap_and_path_use_grpc(self):
-        self.tapper._grpc_input_started = True
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
         self.assertEqual(self.tapper.passive_tap(5, 6, 1e12, jitter=0), "tapped")
         self.assertEqual(self.client.events, [(5, 6, True), (5, 6, False)])
         self.client.events.clear()
@@ -182,7 +192,7 @@ class GrpcInputTests(unittest.TestCase):
         self.adb.assert_not_called()
 
     def test_hold_until_presses_and_lifts_over_grpc(self):
-        self.tapper._grpc_input_started = True
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
         result, _, why = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
         self.assertEqual((result, why), ("held", "stop"))
         self.assertEqual(self.client.events, [(300, 400, True), (300, 400, False)])
