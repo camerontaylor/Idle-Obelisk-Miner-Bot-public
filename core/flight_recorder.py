@@ -33,6 +33,15 @@ _inputs = collections.deque(maxlen=4000)
 _logs = collections.deque(maxlen=6000)
 _last_auto_dump = 0.0
 _last_auto_by_reason = {}              # reason -> time of its last automatic bundle
+# Called before an incident bundle copies the frames: core/screen_cache
+# registers its flush, so gRPC frames still queued for their PNG (deferred
+# publication) are in the bundle. Bounded there; never raises here.
+_before_dump = None
+
+
+def set_before_dump(hook) -> None:
+    global _before_dump
+    _before_dump = hook
 AUTO_DUMP_GAP_S = 30.0                 # at most one automatic bundle per this many seconds
 AUTO_DUMP_REASON_GAP_S = 600.0         # ... and per reason (workflow + step) per this many
 _AUTO_TAG = "auto_"                    # automatic bundles: <ts>_auto_<reason>, own quota
@@ -113,18 +122,30 @@ def _trim(now: float):
     return limit
 
 
-def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0) -> None:
-    """Keep one validated capture (raw PNG bytes, shared, not copied)."""
+def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0, at: float = None,
+               thread: str = None) -> None:
+    """Keep one validated capture (raw PNG bytes, shared, not copied). `at`
+    and `thread` name the capture when it is published later (gRPC frames are
+    encoded on core/screen_cache's publisher thread)."""
     if not enabled():
         return
     global _frame_bytes
-    now = time.time()
+    now = time.time()                       # age eviction runs on the current time
+    ts = now if at is None else float(at)   # the frame keeps its capture time
     global _coverage_logged
     with _lock:
-        _frames.append((now, slot, threading.current_thread().name, int(w), int(h), data))
+        entry = (ts, slot, thread or threading.current_thread().name, int(w), int(h), data)
+        # A deferred frame can arrive after newer ones: keep capture-time order
+        # so the count limit drops the oldest capture, never a newer frame.
+        i = len(_frames)
+        while i > 0 and _frames[i - 1][0] > ts:
+            i -= 1
+        _frames.insert(i, entry)
         _frame_bytes += len(data)
         limit = _trim(now)
-        first_full = limit is not None and not _coverage_logged
+        # A late frame older than the window is inserted and trimmed at once,
+        # which can leave the ring empty: no coverage to report then.
+        first_full = limit is not None and not _coverage_logged and bool(_frames)
         if first_full:
             _coverage_logged = True
             covered = now - _frames[0][0]
@@ -294,6 +315,11 @@ def dump_incident(reason: str, detail: str = "", auto: bool = False, wait: bool 
                 return None
             _last_auto_dump = now
             _last_auto_by_reason[reason] = now
+    if _before_dump is not None:
+        try:
+            _before_dump()
+        except Exception:
+            pass
     oldest = now - _window_s()
     with _lock:
         _trim(now)

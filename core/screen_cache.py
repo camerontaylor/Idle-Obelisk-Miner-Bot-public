@@ -11,6 +11,7 @@ import os
 import posixpath
 import re
 import struct
+import sys
 import threading
 import time
 import uuid
@@ -154,52 +155,73 @@ def _decoded_put(path, color, identity, img):
 def clear_decoded_cache():
     with _decoded_guard:
         _decoded.clear()
+    with _publish_cond:
+        _pending.clear()
 
 
 def _read_cached(slot, max_age, color=False):
+    """(img, w, h, age, captured): `captured` is the frame's capture time as
+    sampled with it (the pending frame's time or the file's mtime), so
+    frames read at different moments compare exactly."""
     path = screen_path(slot)
     with _path_lock(path):
         try:
+            handled, img, age, captured = _pending_frame(path, max_age, color)
+            if handled:
+                if img is None:
+                    return None, 0, 0, age, None
+                if getattr(s, "SCREENSHOT_LOG_CACHE_HITS", False):
+                    _log(f"slot={slot} cache_hit age={age:.3f}s color={color} pending=1")
+                h, w = img.shape[:2]
+                return img, w, h, age, captured
             with open(path, "rb") as stream:
                 st = os.fstat(stream.fileno())
                 fresh, age = _frame_age(st, max_age)
+                captured = st.st_mtime
                 if not fresh:
-                    return None, 0, 0, age
+                    return None, 0, 0, age, None
                 identity = _file_identity(st)
                 img = _decoded_get(path, color, identity)
                 if img is None:
                     img = _decode(stream.read(), color)
                     _decoded_put(path, color, identity, img)
         except FileNotFoundError:
-            return None, 0, 0, None
+            return None, 0, 0, None, None
         except (OSError, ValueError, cv2.error) as exc:
             _log(f"slot={slot} phase=cache_read failed: {type(exc).__name__}: {exc}")
-            return None, 0, 0, None
+            return None, 0, 0, None, None
     if getattr(s, "SCREENSHOT_LOG_CACHE_HITS", False):
         _log(f"slot={slot} cache_hit age={age:.3f}s color={color}")
     h, w = img.shape[:2]
-    return img, w, h, age
+    return img, w, h, age, captured
 
 
 def get_cached_screen(slot: str, max_age: float = 5.0, color: bool = False):
     """Only read a fresh, valid local frame. Never capture or return stale data."""
     if _frame_source is not None:
         return _replay_frame(color, advance=False)
-    img, w, h, _ = _read_cached(slot, max_age, color)
+    img, w, h, _, _ = _read_cached(slot, max_age, color)
     return img, w, h
 
 
-def _newest_slots(slots):
+def _newest_slots(slots, pending=True):
+    """Slots newest first; pending=False orders by the published files only."""
+    return [slot for _, slot in _ranked_slots(slots, pending)]
+
+
+def _ranked_slots(slots, pending=True):
+    """[(capture time, slot)] newest first."""
     candidates = []
     for slot in dict.fromkeys(slots):
         try:
             path = screen_path(slot)
-            candidates.append((os.path.getmtime(path), slot))
+            wall = _pending_wall(path) if pending else None
+            candidates.append((wall if wall is not None else os.path.getmtime(path), slot))
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as exc:
             _log(f"slot={slot!r} phase=cache_stat failed: {type(exc).__name__}: {exc}")
-    return [slot for _, slot in sorted(candidates, reverse=True)]
+    return sorted(candidates, reverse=True)
 
 
 def get_latest_cached_screen(slots, max_age: float, color: bool = False):
@@ -207,11 +229,22 @@ def get_latest_cached_screen(slots, max_age: float, color: bool = False):
     if _frame_source is not None:
         img, w, h = _replay_frame(color, advance=False)
         return img, w, h, "replay", 0.0
-    for slot in _newest_slots(slots):
-        img, w, h, age = _read_cached(slot, max_age, color)
-        if img is not None:
-            return img, w, h, slot, age
-    return None, 0, 0, None, None
+    # A slot is ranked by its pending frame; if that frame was dropped before
+    # the read (backlog, failed write), the read returns the older file, so
+    # a slot ranked lower may hold the newest frame after all.
+    best = None                                 # (capture time, img, w, h, age, slot)
+    for ranked_at, slot in _ranked_slots(slots):
+        if best is not None and ranked_at <= best[0]:
+            break                               # nothing left can be newer than best
+        img, w, h, age, captured = _read_cached(slot, max_age, color)
+        if img is None:
+            continue
+        if best is None or captured > best[0]:
+            best = (captured, img, w, h, age, slot)
+    if best is None:
+        return None, 0, 0, None, None
+    _, img, w, h, age, slot = best
+    return img, w, h, slot, age
 
 
 def latest_cached_png(filenames):
@@ -227,7 +260,7 @@ def latest_cached_png(filenames):
             slots.append(_validate_slot(filename[:-4]))
         except ValueError:
             continue
-    for slot in _newest_slots(slots):
+    for slot in _newest_slots(slots, pending=False):
         with _path_lock(screen_path(slot)):
             try:
                 data, _ = _cached_data(screen_path(slot), float("inf"))
@@ -282,6 +315,296 @@ def encode_png_srgb(img) -> bytes:
     return data[:_IHDR_END] + _SRGB_CHUNK + data[_IHDR_END:]
 
 
+def _build_gray_lut():
+    """libpng's own sRGB gray for every 24-bit color: one 4096 x 4096 frame
+    holding each color once, encoded with the sRGB chunk and decoded as gray.
+    Exact by construction (libpng converts each pixel on its own); ~0.4 s and
+    16 MB once per process (saturn, 2026-12-13)."""
+    idx = np.arange(1 << 24, dtype=np.uint32)
+    bgr = np.empty((1 << 24, 3), dtype=np.uint8)
+    bgr[:, 0] = idx & 0xFF
+    bgr[:, 1] = (idx >> 8) & 0xFF
+    bgr[:, 2] = idx >> 16
+    del idx
+    lut = _decode(encode_png_srgb(bgr.reshape(4096, 4096, 3)), False).reshape(-1)
+    if lut.size != 1 << 24:
+        raise ValueError(f"gray table has {lut.size} entries")
+    return lut
+
+
+_gray_lut = None        # None: not built yet; False: the build failed (PNG path)
+_gray_lut_lock = threading.Lock()
+
+
+def _srgb_gray_lut():
+    global _gray_lut
+    with _gray_lut_lock:
+        if _gray_lut is None:
+            try:
+                _gray_lut = _build_gray_lut()
+            except Exception as exc:
+                _gray_lut = False
+                _log(f"gRPC gray table build failed: {type(exc).__name__}: {exc} "
+                     "-> gRPC frames are published before they are returned")
+        return _gray_lut if _gray_lut is not False else None
+
+
+def srgb_gray(bgr):
+    """The gray a published gRPC PNG decodes to, without the PNG: the same
+    values as _decode(encode_png_srgb(bgr), False), in ~4 ms at 900 x 1600."""
+    lut = _srgb_gray_lut()
+    if lut is None:
+        raise RuntimeError("gray table unavailable")
+    if sys.byteorder == "little":
+        # B, G, R, A bytes read as one uint32 = A<<24 | R<<16 | G<<8 | B.
+        key = cv2.cvtColor(bgr, cv2.COLOR_BGR2BGRA).view(np.uint32)[..., 0]
+        key &= 0x00FFFFFF
+    else:
+        key = ((bgr[..., 2].astype(np.uint32) << 16) | (bgr[..., 1].astype(np.uint32) << 8)
+               | bgr[..., 0])
+    return np.take(lut, key)
+
+
+# Deferred publication (gRPC frames): capture_screen returns a gRPC frame as
+# soon as it has the gray (or color) image; the PNG encode (~25 ms), the slot
+# file and the flight recorder follow on a background thread. Until the file
+# lands the frame is the slot's "pending" frame: cache reads serve it, with
+# its capture time as age, and it is newer than the file. Every publication
+# of a slot takes the next sequence number; a deferred write lands only if no
+# later capture of that slot published or queued, so an older frame never
+# replaces a newer file. The flight recorder keeps every frame regardless.
+PUBLISH_BUSY_RETRY_S = 0.005   # a lone frame whose slot is busy: wait this long before the retry
+PUBLISH_BACKLOG_MAX = 8         # queued gRPC frames (~5.7 MB each); the oldest is dropped
+_publish_cond = threading.Condition()
+_publish_seq = {}               # key -> sequence number of the slot's latest publication
+_pending = {}                   # key -> _Pending (newest queued frame of the slot)
+_publish_queue = collections.deque()
+_publisher = None               # the running publisher thread, or None
+_publish_busy = False
+
+
+class _Pending:
+    __slots__ = ("path", "slot", "seq", "wall", "color", "gray", "thread", "context", "data")
+
+    def __init__(self, path, slot, seq, wall, color, gray, thread, context):
+        self.path, self.slot, self.seq, self.wall = path, slot, seq, wall
+        self.color, self.gray, self.thread, self.context = color, gray, thread, context
+        self.data = None                    # the PNG, once encoded (kept across a busy-slot retry)
+
+
+def _key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _next_seq(path):
+    """A publication of `path` starts: take its sequence number and drop the
+    slot's pending frame (this publication is newer). Caller holds the path lock."""
+    key = _key(path)
+    with _publish_cond:
+        seq = _publish_seq.get(key, 0) + 1
+        _publish_seq[key] = seq
+        _pending.pop(key, None)
+        return seq
+
+
+def _pending_frame(path, max_age, color):
+    """(handled, img, age, captured) from the slot's pending frame. handled is
+    False when there is none (read the file). Caller holds the path lock."""
+    with _publish_cond:
+        frame = _pending.get(_key(path))
+        if frame is None:
+            return False, None, None, None
+        age = time.time() - frame.wall
+        if age < -_FUTURE_MTIME_TOLERANCE_S:
+            return True, None, age, None
+        age = max(0.0, age)
+        if age >= max_age:
+            return True, None, age, None    # the file is older still
+        if color:
+            return True, frame.color.copy(), age, frame.wall
+        gray = frame.gray
+    if gray is None:
+        gray = srgb_gray(frame.color)
+        with _publish_cond:
+            frame.gray = gray
+    return True, gray.copy(), age, frame.wall
+
+
+def _defer_publish(path, slot, color_img, gray_img, context, captured):
+    """Queue a validated gRPC frame for publication. Caller holds the path
+    lock. `captured`: the wall time the frame arrived from the emulator."""
+    global _publisher
+    key = _key(path)
+    with _publish_cond:
+        seq = _publish_seq.get(key, 0) + 1
+        _publish_seq[key] = seq
+        frame = _Pending(path, slot, seq, captured, color_img, gray_img,
+                         threading.current_thread().name, context)
+        _pending[key] = frame
+        _publish_queue.append(frame)
+        dropped = None
+        if len(_publish_queue) > PUBLISH_BACKLOG_MAX:
+            dropped = _publish_queue.popleft()
+        if _publisher is None:
+            worker = threading.Thread(target=_publish_worker, name="screen-publish", daemon=True)
+            try:
+                worker.start()
+            except BaseException:
+                # No publisher: take this frame back (the capture attempt
+                # fails and retries); a later capture tries to start one again.
+                if _publish_queue and _publish_queue[-1] is frame:
+                    _publish_queue.pop()
+                if _pending.get(key) is frame:
+                    del _pending[key]
+                _publish_cond.notify_all()      # a flush waiter sees the queue without it
+                raise
+            _publisher = worker
+        _publish_cond.notify_all()
+    if dropped is not None:
+        _log(f"slot={dropped.slot} phase=deferred_publish backlog full "
+             f"({PUBLISH_BACKLOG_MAX}): frame of {time.time() - dropped.wall:.3f}s ago dropped")
+        _drop_pending(dropped)
+
+
+def _drop_pending(frame):
+    with _publish_cond:
+        key = _key(frame.path)
+        if _pending.get(key) is frame:
+            del _pending[key]
+
+
+def _publish_worker():
+    global _publisher, _publish_busy
+    stalled = 0                         # busy-slot retries in a row (no frame written)
+    while True:
+        with _publish_cond:
+            if not _publish_queue:
+                _publisher = None
+                _publish_busy = False
+                _publish_cond.notify_all()
+                return
+            frame = _publish_queue.popleft()
+            _publish_busy = True
+        done = True
+        try:
+            done = _publish_deferred(frame)
+        except Exception as exc:
+            _log(f"{frame.context} phase=deferred_publish failed: {type(exc).__name__}: {exc}")
+            _drop_pending(frame)
+        dropped = None
+        with _publish_cond:
+            _publish_busy = False
+            if done:
+                stalled = 0
+            else:
+                # Its slot is busy (a capture of it holds the path lock): the
+                # other slots go first. A whole pass with every slot busy
+                # waits a moment instead of spinning.
+                _publish_queue.append(frame)
+                if len(_publish_queue) > PUBLISH_BACKLOG_MAX:
+                    dropped = _publish_queue.popleft()
+                stalled += 1
+                if stalled >= len(_publish_queue):
+                    stalled = 0
+                    _publish_cond.wait(PUBLISH_BUSY_RETRY_S)
+            _publish_cond.notify_all()
+        if dropped is not None:
+            _log(f"slot={dropped.slot} phase=deferred_publish backlog full "
+                 f"({PUBLISH_BACKLOG_MAX}): frame of {time.time() - dropped.wall:.3f}s ago dropped")
+            _drop_pending(dropped)
+
+
+def _publish_deferred(frame):
+    """Write one queued frame. False: its slot's path lock is held (a
+    capture of that slot is running); the worker retries it later instead
+    of blocking every other slot behind it."""
+    if frame.data is None:
+        frame.data = encode_png_srgb(frame.color)
+        h, w = frame.color.shape[:2]
+        flight_recorder.note_frame(frame.slot, frame.data, w, h, at=frame.wall, thread=frame.thread)
+    data = frame.data
+    key = _key(frame.path)
+    with _publish_cond:
+        if _publish_seq.get(key) != frame.seq:
+            return True                     # a later capture of this slot published or queued
+    lock = _path_lock(frame.path)
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        return _write_deferred(frame, data, key)
+    finally:
+        lock.release()
+
+
+def _write_deferred(frame, data, key):
+    """Stage, recheck the sequence and rename. Caller holds the path lock."""
+    staging = f"{frame.path}.{uuid.uuid4().hex}.part"
+    try:
+        with open(staging, "wb") as stream:
+            stream.write(data)
+        wall_ns = int(frame.wall * 1e9)
+        os.utime(staging, ns=(wall_ns, wall_ns))     # age counts from the capture
+        gray = frame.gray if frame.gray is not None else srgb_gray(frame.color)
+        with _publish_cond:
+            if _publish_seq.get(key) != frame.seq:
+                return True
+        identity = _file_identity(os.stat(staging))
+        os.replace(staging, frame.path)
+        _decoded_put(frame.path, True, identity, frame.color)
+        _decoded_put(frame.path, False, identity, gray)
+        _drop_pending(frame)
+        return True
+    finally:
+        try:
+            os.remove(staging)
+        except FileNotFoundError:
+            pass
+
+
+def flush_publications(timeout: float = 5.0) -> bool:
+    """Wait until every queued gRPC frame is published (tests, shutdown)."""
+    deadline = time.monotonic() + timeout
+    with _publish_cond:
+        while _publish_queue or _publish_busy:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            _publish_cond.wait(left)
+    return True
+
+
+def _pending_wall(path):
+    with _publish_cond:
+        frame = _pending.get(_key(path))
+        return frame.wall if frame is not None else None
+
+
+INCIDENT_FLUSH_S = 1.0   # an incident bundle waits at most this long for queued frames
+
+
+def _flush_for_incident():
+    """flight_recorder.dump_incident: put the queued gRPC frames in the ring
+    first. Not from the publisher itself (it would wait for itself)."""
+    if threading.current_thread() is not _publisher:
+        flush_publications(INCIDENT_FLUSH_S)
+
+
+flight_recorder.set_before_dump(_flush_for_incident)
+
+
+def slot_time(slot: str) -> float:
+    """Capture time (epoch seconds) of the slot's newest frame, pending or
+    published; 0.0 when there is none. Never captures."""
+    path = screen_path(slot)
+    wall = _pending_wall(path)
+    if wall is not None:
+        return wall
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
 def _grpc_adb_route(device) -> tuple:
     """(use_adb, is_audit) for a gRPC capture on `device`. An audit is due on
     the first gRPC capture and GRPC_AUDIT_S after the last successful one;
@@ -324,8 +647,9 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
     Each attempt owns its local staging file (and, with the `pull` method, its
     remote file). `exec_out` streams the PNG in one ADB call; after an
     exec-out failure the process switches to `pull` (a full new capture, never
-    an old image). `grpc` reads raw pixels from the emulator and publishes
-    them as PNG; after a gRPC failure the process switches to `exec_out` and
+    an old image). `grpc` reads raw pixels from the emulator, returns them
+    at once and publishes them as PNG afterwards (deferred publication, see
+    _defer_publish); after a gRPC failure the process switches to `exec_out` and
     the failed attempt is retried once more over adb. Failed cleanup does not
     invalidate a successful capture. No stale fallback is allowed.
     """
@@ -365,6 +689,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             phase = "prepare"
             img = None
             grpc_color = None
+            deferred = False
 
             def adb_log(message):
                 _log(f"{context} phase={phase} {message}")
@@ -382,11 +707,16 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 elif method == "grpc":
                     client = emu_grpc.get_client(device)
                     grpc_color = client.screenshot()
-                    phase = "encode"
-                    data = encode_png_srgb(grpc_color)
-                    phase = "stage"
-                    with open(staging, "wb") as stream:
-                        stream.write(data)
+                    grpc_wall = time.time()     # the frame's capture time (deferred publication)
+                    # With the gray table the PNG is made after the return
+                    # (deferred publication); without it, before, as on adb.
+                    deferred = _srgb_gray_lut() is not None
+                    if not deferred:
+                        phase = "encode"
+                        data = encode_png_srgb(grpc_color)
+                        phase = "stage"
+                        with open(staging, "wb") as stream:
+                            stream.write(data)
                 else:
                     adb("shell", "screencap", "-p", remote, device=device, log_fn=adb_log)
                     phase = "pull"
@@ -395,12 +725,29 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                         data = stream.read()
                 phase = "decode"
                 # gRPC color is the raw frame (the PNG is lossless); gray is
-                # the decode of the published PNG, as on a cache miss.
-                img = grpc_color if (color and grpc_color is not None) else _decode(data, color)
+                # what the published PNG decodes to (srgb_gray computes it
+                # without the PNG), as on a cache miss.
+                if deferred:
+                    img = grpc_color if color else srgb_gray(grpc_color)
+                else:
+                    img = grpc_color if (color and grpc_color is not None) else _decode(data, color)
                 phase = "device_check"
                 if get_active_device() != device:
                     raise RuntimeError(f"active device changed to {get_active_device()}")
                 phase = "publish"
+                if deferred:
+                    with _grpc_publish_lock:    # the off-check and the queueing, atomic
+                        if _grpc_capture_disabled:
+                            phase = "grpc_check"
+                            raise RuntimeError("gRPC capture was turned off during this capture")
+                        _defer_publish(path, slot, grpc_color, None if color else img, context, grpc_wall)
+                    img = img.copy()        # the pending frame keeps the original
+                    h, w = img.shape[:2]
+                    stuck_guard.note_frame(img)
+                    if slot not in QUIET_SLOTS or attempt > 1:
+                        _log(f"{context} phase=complete size={w}x{h} bytes=deferred "
+                             f"elapsed={time.monotonic() - started:.3f}s recovered={attempt > 1}")
+                    return img, w, h
                 # Freshness reflects this capture, not an ADB-preserved mtime.
                 os.utime(staging, None)
                 # A rename keeps inode and mtime: this identity matches only the
@@ -415,6 +762,9 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                         phase = "grpc_check"
                         raise RuntimeError("gRPC capture was turned off during this capture")
                     os.replace(staging, path)
+                    _next_seq(path)         # newer than any queued gRPC frame of this slot
+                                            # (after the rename: a failed one keeps the pending
+                                            # frame; the path lock keeps the publisher out between)
                 _decoded_put(path, color, identity, img)
                 if grpc_color is not None and not color:
                     _decoded_put(path, True, identity, grpc_color)   # seed both variants

@@ -17,7 +17,7 @@ emulator only.
 | Part | Where |
 |---|---|
 | Client: discovery, loopback channel, token header, health check, frame and touch calls, wire codec | `core/emu_grpc.py` |
-| Capture `SCREENSHOT_CAPTURE_METHOD=grpc`, sRGB PNG, adb audit, fallback to `exec_out` | `core/screen_cache.py` (`capture_screen`, `encode_png_srgb`) |
+| Capture `SCREENSHOT_CAPTURE_METHOD=grpc`, sRGB gray table, deferred PNG publication, adb audit, fallback to `exec_out` | `core/screen_cache.py` (`capture_screen`, `srgb_gray`, `_defer_publish`, `encode_png_srgb`) |
 | Input `INPUT_METHOD=grpc` below `send_input`, `passive_tap`, `path`, `hold_until`, `_lift` | `core/tapper.py` (`_send_input_command`, `_touch`, `_grpc_*`) |
 | Settings `INPUT_METHOD` (tapping), `EMULATOR_GRPC_DISCOVERY_FILE` (adb), choice `grpc` | `config/settings.py`, `config/validation.py`, `config/user_overrides.py`, `web/config_api.py`, `web/static/js/dashboard-settings.js` |
 | Tests | `tests/test_emu_grpc.py`, `tests/test_screen_cache.py` (gRPC cases), `tests/test_tapper.py` (`GrpcInputTests`) |
@@ -41,9 +41,38 @@ Decisions and deviations from the brief, each with its evidence:
   from `tests/data` the result equals today's gray on 100 % of pixels (both
   PNG levels; cv2 5.1.0). Color is the raw frame (the PNG is lossless), and
   both variants are seeded into the decoded cache at capture.
+- Deferred publication (owner 2026-12-13: "Can the conversion to png be
+  deferred until the processing of the shot and reaction has been
+  processed?"). `capture_screen` returns a gRPC frame before its PNG exists;
+  the encode, the slot file and the flight recorder follow on a background
+  thread (`screen-publish`). Gray comes from `srgb_gray`: a 2^24-entry
+  table (16 MB) built once per process by libpng itself (every 24-bit color
+  in one 4096 x 4096 frame, encoded with the `sRGB` chunk, decoded as gray;
+  ~0.4 s, on the first gRPC capture). It equals the decode of the published
+  PNG by construction, because libpng converts each pixel on its own (also
+  checked on 18 live screencap frames and the test frames, 100 % of pixels).
+  Measured on saturn with real 900 x 1600 frames, gRPC call excluded:
+  `capture_screen` gray 35.2 -> 5.6 ms, color 25.2 -> 1.0 ms (medians).
+  Until the file lands the frame is the slot's pending frame: cache reads
+  serve it with its capture time as age, `get_latest_cached_screen` and
+  `slot_time` (used by `detect_floor`) order by it, and the dashboard viewer
+  keeps showing the last written file. The file gets the capture time as
+  mtime. Every publication of a slot takes a sequence number; a deferred
+  write lands only if no later capture of that slot published or queued
+  (the adb audit publishes at once), so an older frame never replaces a newer
+  file; the flight recorder still keeps every frame, with its capture time and
+  thread. The capture time is taken when the frame arrives from the
+  emulator. A frame whose slot is busy (a capture of that slot holds its
+  path lock, e.g. the ~0.2 s adb audit) waits at the back of the queue, so
+  other slots are written meanwhile; its PNG is encoded and recorded once.
+  An incident bundle (`flight_recorder.dump_incident`) first waits up to
+  1 s for the queued frames, so they are in the bundle.
+  At most `PUBLISH_BACKLOG_MAX` (8) frames wait; beyond that the
+  oldest is dropped from the file and recorder (logged). If the table cannot
+  be built, gRPC frames are published before the return, as before.
 - PNG level 1 (step 1): encode ~25 ms and ~200 KB for a mine frame, so the
   flight recorder ring keeps about 120 frames as before. The default level is
-  ~11 ms but ~530 KB (a third of the frames). Gray decode adds ~10 ms.
+  ~11 ms but ~530 KB (a third of the frames). Both now run after the return (deferred publication).
 - No heartbeat check. On a booted Android 14 Play image the `getStatus`
   heartbeat went from 6 to 8 in about 4 minutes, idle or with adb traffic,
   although the proto comment says "around once a second" for "some guests".
@@ -56,18 +85,24 @@ Decisions and deviations from the brief, each with its evidence:
   successful audit restarts the interval, and while one runs every other
   capture of that device goes over adb too (`grpc_audit=pending`). Any failed
   audit (whatever its phase) turns gRPC capture off, and a gRPC frame that
-  was in flight when that happened is not published (`phase=grpc_check`;
-  the attempt is retried over adb). Known
+  was in flight when that happened, and had not yet passed the off-check at
+  its publication (the rename, or the queueing of a deferred frame), is not
+  published (`phase=grpc_check`; the attempt is retried over adb). A frame
+  already queued stays the slot's pending frame and is written. Known
   gap: between two audits a frozen guest goes unseen, so for up to
   `GRPC_AUDIT_S` its last frame can be published as fresh; this is outside the
   "no old image after a failed capture" rule (nothing failed), and
   `stuck_guard` stays the second line. Closing it would need a per-capture
   freshness signal the emulator does not offer (no frame sequence, and the
   timestamp is the call time).
-- A gRPC capture failure (setup, call, validation, encode) logs, switches the
-  process to `exec_out` and grants one extra attempt, so even
+- A gRPC capture failure (setup, call, validation, gray conversion; the
+  encode too when the gray table is unavailable) logs, switches the process
+  to `exec_out` and grants one extra attempt, so even
   `SCREENSHOT_CAPTURE_ATTEMPTS=1` ends with a full adb capture, never an old
-  frame.
+  frame. With deferred publication the encode runs after the frame was
+  returned: a failed deferred encode or write logs `phase=deferred_publish`,
+  drops that frame's file (readers fall back to the previous file, with its
+  own age) and keeps gRPC selected; the caller already had a valid frame.
 - Input: a press is touch down, sleep `hold_ms`, touch up (blocking, as the
   timing model expects); a swipe sends a move about every 8 ms along the line,
   a final move to the end and the up there (`input swipe` sends moves in a
