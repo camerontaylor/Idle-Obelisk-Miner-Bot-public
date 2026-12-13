@@ -84,6 +84,7 @@ class Obs:
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
     deep_choice: str = "transmuter+plenty"   # DEEP_RESOURCE_BOMBS (live 5bd9c50)
+    plenty_first: bool = False     # PLENTY_FIRST on and the strategy's order ranks Plenty (owner 2026-12-13)
     guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
@@ -171,7 +172,16 @@ def _deep_value(obs, floor):
     the DEEP_RESOURCE_BOMBS choice, with no Exp Bomb in it below
     EXP_MIN_FLOOR (a floor None, i.e. unknown, keeps it)."""
     exp = floor is None or int(floor) >= int(obs.exp_min_floor or 0)
-    return bp.deep_value(obs.deep_choice, exp=exp)
+    return bp.deep_value(obs.deep_choice, exp=exp, plenty_first=obs.plenty_first)
+
+
+def _plenty_wins(obs):
+    """PLENTY_FIRST on a deep run: Plenty can fire, so the Veinmorpher's star
+    preference gives way (the table's `autofire._plenty_first`)."""
+    if not obs.plenty_first or _prestige(obs):
+        return False
+    plenty = obs.early.get("plenty")
+    return bp.deep_category(plenty, obs.applied == "plenty", obs.ex, obs.ex_range) in ("excess", "available")
 
 
 def _star_park_bomb(obs, want):
@@ -273,7 +283,7 @@ def decide(obs):
     vein = _veinmorph_wanted(obs) if not obs.farming else False
     if vein and _exp_first(obs) and bp.exp_over_vein(obs.exp, obs.vein, applied, obs.ex, obs.ex_range):
         want = "exp"
-    elif vein:
+    elif vein and not _plenty_wins(obs):
         want = "veinmorph"
     elif vein is None and applied == "veinmorph" and not obs.farming:
         want = applied

@@ -214,12 +214,20 @@ DEEP_RESOURCE_CHOICES = {"transmuter+plenty": ("transmuter", "plenty"),
                          "plenty": ("plenty",)}
 
 
-def deep_value(choice=None, exp=True):
+def deep_value(choice=None, exp=True, plenty_first=False):
     """The deep order for a DEEP_RESOURCE_BOMBS choice (unknown = the default);
     `exp` False (below EXP_MIN_FLOOR) leaves the Exp Bomb out, so an Exp stock
-    in excess cannot outrank an available resource bomb there."""
+    in excess cannot outrank an available resource bomb there. `plenty_first`
+    (PLENTY_FIRST, owner 2026-12-13): the Veinmorpher moves to just after
+    Plenty, as `deep_order` does per stock level (`deep_pick` reads this one
+    order for both levels)."""
     res = DEEP_RESOURCE_CHOICES.get(str(choice or "").strip().lower(), DEEP_RESOURCE_CHOICES["transmuter+plenty"])
-    return ("veinmorph",) + res + (("exp",) if exp else ())
+    order = ("veinmorph",) + res + (("exp",) if exp else ())
+    if plenty_first and "plenty" in order:
+        rest = [n for n in order if n != "veinmorph"]
+        i = rest.index("plenty") + 1
+        order = tuple(rest[:i] + ["veinmorph"] + rest[i:])
+    return order
 
 
 def resource_fallback(choice=None):

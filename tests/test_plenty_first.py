@@ -109,5 +109,66 @@ class VeinSpendTest(unittest.TestCase):
         self.assertIsNotNone(self.claim(0, True))          # Plenty empty: the move stays
 
 
+
+class LegacyParityTest(unittest.TestCase):
+    """Coordinator 2026-12-13: the legacy reverse shadow must know the switch,
+    or every deep tick where Plenty wins is a false "differs" in the journal
+    (`tools/arbiter_journal.py --ready`). Same situations through the table
+    and the legacy chain, switch on and off."""
+
+    CASES = (
+        # name, floor, prefer, plenty, vein
+        ("both in excess", 41, None, 3600, 2400),
+        ("plenty available, vein below excess in the star preference", 46, [[1, 8], [45, 50]], 600, 1867),
+        ("plenty available, vein in excess", 41, None, 600, 2400),
+        ("plenty empty, vein in the star preference", 46, [[1, 8], [45, 50]], 0, 1867),
+    )
+
+    def legacy(self, floor, prefer, plenty, vein, on):
+        from features.policy import legacy_autofire as legacy
+        from tests.test_legacy_autofire import deep as legacy_deep
+        o = legacy.Obs(floor=floor, exact=floor, exp=0, exp_mem=0, applied="plenty",
+                       early={"plenty": plenty, "transmuter": 0}, vein=vein, destruct={},
+                       world1_done=True, hunting=False, tiers=None, resource_min=None,
+                       ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
+                       prefer=prefer, star_cap=60, plenty_first=on)
+        return legacy.decide(o)[0]
+
+    def table(self, floor, prefer, plenty, vein, on):
+        cfg = {"excess": 2000, "excess_range": 100, "start": 100, "deep_resource_bombs": "plenty",
+               "star_prefer": prefer, "star_max_floor": 60, "plenty_first": on}
+        b = make(floor=floor, applied="plenty", veinmorph=vein, plenty=plenty, cfg=cfg)
+        return run(b, no_delve())[0]
+
+    def test_same_pick_on_both_sides(self):
+        for name, floor, prefer, plenty, vein in self.CASES:
+            for on in (False, True):
+                with self.subTest(name, on=on):
+                    self.assertEqual(self.legacy(floor, prefer, plenty, vein, on),
+                                     self.table(floor, prefer, plenty, vein, on))
+
+    def test_the_switch_changes_the_live_case_on_both_sides(self):
+        self.assertEqual(self.legacy(41, None, 3600, 2400, False), "veinmorph")
+        self.assertEqual(self.legacy(41, None, 3600, 2400, True), "plenty")
+
+    def test_deep_value_moves_the_veinmorpher_after_plenty(self):
+        self.assertEqual(bp.deep_value("plenty", exp=False, plenty_first=True), ("plenty", "veinmorph"))
+        self.assertEqual(bp.deep_value("transmuter+plenty", plenty_first=True),
+                         ("transmuter", "plenty", "veinmorph", "exp"))
+        self.assertEqual(bp.deep_value("plenty+transmuter", exp=False, plenty_first=True),
+                         ("plenty", "veinmorph", "transmuter"))
+        self.assertEqual(bp.deep_value("plenty"), ("veinmorph", "plenty", "exp"))
+
+
+class LegacyObsTest(unittest.TestCase):
+    def test_ranks_plenty_follows_the_strategy_order(self):
+        from features import floors
+        self.assertTrue(floors._ranks_plenty(no_delve()))
+        farm = ps.Strategy(bombs=ps.Bombs(order=strategies.bomb_entries(
+            strategies.preset("farm")["bombs.order"])))
+        self.assertFalse(floors._ranks_plenty(farm))
+        self.assertFalse(floors._ranks_plenty(None))
+
+
 if __name__ == "__main__":
     unittest.main()
