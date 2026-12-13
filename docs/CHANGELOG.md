@@ -112,7 +112,7 @@ automator through `/api/config/settings/patch`. The timings were re-fitted with 
 |---|---|---|---|
 | `config/user_settings.json` | `screenshot_capture.SCREENSHOT_CAPTURE_METHOD` | `exec_out` | `grpc` (patched 21:37:41, restart 21:37:50) |
 | `config/user_settings.json` | `tapping.INPUT_METHOD` | `adb` | `grpc` (patched 21:37:41, restart 21:37:50) |
-| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 235 | 40 (21:40), then **85** (22:38) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 235 | 40 (21:40), 85 (22:38), then **70** (23:51:07) |
 | `config/user_settings.json` | `star_stream.STAR_CATCH_LEAD_MS` | 200 (default) | **70** (22:30) |
 | `config/user_settings.json` | `stars.STAR_PREFER_ZONE` | `stone` | `stone_2_6` (21:52:53), then **`stone_2_7`** (22:36, the #40 load-time migration of the saved `stone_2_6`; no `[SETTINGS]` line) |
 
@@ -123,6 +123,11 @@ automator through `/api/config/settings/patch`. The timings were re-fitted with 
   cleared frame gives 129); 85 is the midpoint. The value includes the frame age at arrival, so re-read
   the brackets after PR #30 (deferred PNG, ~25 ms sooner) deploys. `OBELISK_PHASE_TRACE` is a
   file path (the run used `=1`, a file named `1` in the bot directory).
+- Latency 70: after PR #30 (deployed 23:05:15) a trace at setting 85 (23:05-23:49,
+  `~/scratch/obs/phase_trace.pr30.jsonl`) bracketed 399 landings at 49-94 ms (highest frame-sourced
+  low 49; lowest high 94, the next ones 118, 121); 70 is about the midpoint (the gRPC coordinator
+  expected ~60). Backup: `~/scratch/obs/user_settings.pre-latency70.2352.json`. The trace continues
+  in `phase_trace.pr30b.jsonl` (restart 23:49:30).
 - Catch lead 70: 5-minute windows at 200 and 70 ms both caught 100% (20/20, 33/33). The metric
   saturates (an upper bound), so the choice follows the gRPC latency.
 - Rollback: `~/scratch/obs/user_settings.pre-grpc.2137.json`, `user_settings.pre-latency.2140.json`;
