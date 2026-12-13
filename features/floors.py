@@ -2485,20 +2485,11 @@ def parse_range(text):
 class StarPrefer(tuple):
     """A star preference that keeps its direction through the tuple-based
     helpers (`bomb_policy.prefer_ranges`): lowest means the first floor inside
-    the ranges instead of the deepest. Plain tuples and lists stay deepest.
-    strict (owner 2026-12-13, STAR_PREFER_ZONE stone_2_6: "limited to 2-6
-    within stone"): never a star floor outside the ranges, not even the
-    deepest one when none is inside."""
-    def __new__(cls, ranges, lowest=False, strict=False):
+    the ranges instead of the deepest. Plain tuples and lists stay deepest."""
+    def __new__(cls, ranges, lowest=False):
         obj = super().__new__(cls, ranges)
         obj.lowest = bool(lowest)
-        obj.strict = bool(strict)
         return obj
-
-
-def strict_prefer(prefer):
-    """True when the star preference forbids star floors outside it."""
-    return bool(getattr(prefer, "strict", False))
 
 
 def sign_note():
@@ -2522,23 +2513,18 @@ def pick_sign(usable, prefer=None):
 
     STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
     scorpio") comes first: a usable floor with that sign wins (the deepest
-    of them), whatever the zone - except outside a strict preference; when
-    no usable floor has it, the rules above pick as before."""
+    of them), whatever the zone; when no usable floor has it, the rules
+    above pick as before."""
     from features import zodiac
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
-        if strict_prefer(prefer):
-            # A strict range (stone_2_6) holds for the sign too (review P3).
-            mine = [f for f in mine if bp.in_prefer(prefer, f)]
         if mine:
             return mine[-1]
     if prefer:
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
             return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
-        if strict_prefer(prefer):
-            return None
     return usable[-1]
 
 
@@ -2579,10 +2565,11 @@ def star_prefer(default=None):
         from features import ore_map
         rng = ore_map.zone_floors("stone") or (1, 8)
         return StarPrefer(rng, lowest=True), " (lowest Stone floor: STAR_PREFER_ZONE stone_lowest)"
-    if zone == "stone_2_6":
-        # Owner 2026-12-13: "a star tracker target limited to 2-6 within
-        # stone": the deepest star floor 2-6, none outside (no fallback).
-        return StarPrefer((2, 6), strict=True), " (star floors 2-6 only: STAR_PREFER_ZONE stone_2_6)"
+    if zone == "stone_2_7":
+        # Owner 2026-12-13 (replaces the strict stone_2_6): "change the 2-6
+        # stone target to 2-7 ... Outside of 2-7 just fall back as usual":
+        # the deepest star floor 2-7, else the deepest (like any zone).
+        return (2, 7), " (prefer 2-7: STAR_PREFER_ZONE stone_2_7)"
     if zone != "auto":
         from features import ore_map
         rngs = [ore_map.zone_floors(z) for z in zone.split("+")]

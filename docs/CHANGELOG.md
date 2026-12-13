@@ -12,6 +12,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `STAR_PREFER_ZONE` `stone_2_7` replaces the strict `stone_2_6`
+
+Owner 2026-12-13 ~22:30: "Please change the 2-6 stone target to 2-7. Remove the 'strict'. Outside of
+2-7 just fall back as usual."
+
+- `stone_2_7` is a plain preference `(2, 7)`: the deepest star floor 2-7, else the deepest star
+  floor (as every zone choice). `stone_2_6`, `StarPrefer.strict`, `floors.strict_prefer`, the
+  strict STAR_SIGN filter and `activities._park_allowed` are gone (`features/floors.py`,
+  `features/policy/activities.py` back to their state before #37).
+- `config/user_overrides.normalize_user_settings` rewrites a saved `stone_2_6` to `stone_2_7`
+  instead of letting validation drop it to `auto`.
+- Tests: `tests/test_policy_activities.py` `StoneTwoToSevenTest` (pick, fallback, migration).
+
 ### Workflows take the action lock at their first input
 
 Owner 2026-12-13 ~21:35: "Yes, change the workflow engine to lock at first tap." Measured before
