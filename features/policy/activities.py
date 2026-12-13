@@ -132,6 +132,7 @@ class Params:
     delve_live: bool = False
     delve_hold_s: float = DEFAULT_DELVE_HOLD_S
     memory: dict = field(default_factory=dict)
+    plenty_ranked: bool = False        # the strategy's bomb order has a Plenty entry (PLENTY_FIRST)
 
 
 def _v(beliefs, key, default=None):
@@ -228,6 +229,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         delve_live=_delve_live(beliefs),
         delve_hold_s=delve_hold_s,
         memory=dict(memory or {}),
+        plenty_ranked=facts.plenty_ranked((record.get("bombs") or {}).get("order")),
     )
 
 
@@ -363,11 +365,27 @@ def target_farm(beliefs, p):
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
 
 
+def _plenty_first(beliefs, p):
+    """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty is at
+    least available and the strategy's order ranks it, so it goes before the
+    Veinmorpher and the excess Veinmorpher has no reason to move the miner."""
+    cfg = dict(_v(beliefs, "cfg", {}) or {})
+    if not cfg.get("plenty_first") or facts.is_prestige(p.prestige_rule) or not p.plenty_ranked:
+        return False
+    # the stock level only: this decides a floor move, before the floor's own
+    # eligibility is known (autofire._plenty_first checks the full pick)
+    level = facts.stock_level(_fresh(beliefs, "bombs.plenty"), _v(beliefs, "applied") == "plenty",
+                              facts.Stocks.from_cfg(cfg), "plenty")
+    return level in (facts.EXCESS, facts.AVAILABLE)
+
+
 def vein_spend(beliefs, p):
     """The excess Veinmorpher moves only where it cannot already be spent
     (owner 2026-12-11, decision i)."""
     if "vein_spend" not in p.activities or p.vein_excess is not True:
         return None
+    if _plenty_first(beliefs, p):
+        return None                       # Plenty fires first: no move for the veins
     count = _fresh(beliefs, "bombs.veinmorph")
     applied = _v(beliefs, "applied")
     anchor = _exact_floor(beliefs)

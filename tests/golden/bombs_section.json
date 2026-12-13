@@ -224,6 +224,34 @@
    "inf": "settings.bombs.DEEP_RESOURCE_BOMBS: expected transmuter+plenty/plenty+transmuter/plenty",
    "nan": "settings.bombs.DEEP_RESOURCE_BOMBS: expected transmuter+plenty/plenty+transmuter/plenty"
   },
+  "PLENTY_FIRST": {
+   "0": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "1": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "2": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "50": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "1050": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "100000": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "100001": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "1000000": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "1000001": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "-1": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "1.5": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "0.5": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "True": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "False": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "'x'": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "''": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "'grainbow'": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "'rainbow'": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "'golden'": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "'Grainbow'": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "None": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "[]": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "[1]": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "{}": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "inf": "settings.bombs.PLENTY_FIRST: expected off/on",
+   "nan": "settings.bombs.PLENTY_FIRST: expected off/on"
+  },
   "EXP_MIN_FLOOR": {
    "0": "ok",
    "1": "ok",
@@ -263,6 +291,7 @@
    "BOMB_GRAINBOW_PAUSE_MODE",
    "BOMB_GRAINBOW_FROZEN_PX",
    "DEEP_RESOURCE_BOMBS",
+   "PLENTY_FIRST",
    "EXP_MIN_FLOOR"
   ],
   "values": {
@@ -274,6 +303,7 @@
    "BOMB_GRAINBOW_PAUSE_MODE": "grainbow",
    "BOMB_GRAINBOW_FROZEN_PX": 150,
    "DEEP_RESOURCE_BOMBS": "transmuter+plenty",
+   "PLENTY_FIRST": "off",
    "EXP_MIN_FLOOR": 0
   }
  },
