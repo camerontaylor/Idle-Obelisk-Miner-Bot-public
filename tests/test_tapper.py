@@ -128,9 +128,12 @@ class GrpcInputTests(unittest.TestCase):
             sleep=lambda s: self.sleeps.append(s))
 
     def test_a_tap_is_down_hold_up_after_the_start_up_lift(self):
+        self.tapper.time.sleep = lambda s: self.client.events.append(("sleep", s))   # one timeline
         self.assertTrue(self.tapper.tap(100, 200, hold_ms=150))
-        self.assertEqual(self.client.events, [(450, 800, False), (100, 200, True), (100, 200, False)])
-        self.assertIn(0.15, self.sleeps)
+        self.assertEqual([e for e in self.client.events if e[0] != "sleep" or e[1] == 0.15],
+                         [(450, 800, False), (100, 200, True), ("sleep", 0.15), (100, 200, False)])
+        self.tapper.time.sleep = lambda s: self.sleeps.append(s)
+        self.client.events[:] = [e for e in self.client.events if e[0] != "sleep"]
         self.adb.assert_not_called()
         self.client.events.clear()
         self.assertTrue(self.tapper.tap(1, 2))                       # no second start-up lift
@@ -206,6 +209,41 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual([c.args for c in self.adb.call_args_list],
                          [("shell", "input", "motionevent", "UP", "100", "200")])
         self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_a_failed_gesture_gets_the_adb_up_even_after_its_grpc_lift(self):
+        # CodeRabbit queue: a move fails mid-swipe, the swipe's own gRPC lift
+        # succeeds; the gesture still ends with the documented adb UP there.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client.fail_on = 1                                     # the first move fails
+        with self.assertRaises(RuntimeError):
+            self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
+        self.assertIsNone(self.tapper._grpc_down)                   # the finally lift worked
+        ups = [c for c in self.adb.call_args_list if c.args[3:4] == ("UP",)]
+        self.assertEqual(len(ups), 1)
+        self.assertEqual(ups[0].kwargs, {"device": "emulator-5554"})
+        self.assertEqual(ups[0].args[4:], (str(self.tapper._grpc_last_xy[0]),
+                                           str(self.tapper._grpc_last_xy[1])))
+
+    def test_a_setup_failure_sends_no_adb_up(self):
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.tapper._grpc_client()
+        self.adb.assert_not_called()
+
+    def test_hold_time_starts_after_the_target_on_the_monotonic_clock(self):
+        clock = [100.0]
+        self.tapper.time.monotonic = lambda: clock[0]
+
+        def slow_setup(device):
+            clock[0] += 3.0                                          # the start-up lift takes 3 s
+            return self.client
+        self.emu.get_client.side_effect = slow_setup
+
+        def stop():
+            clock[0] += 1.0
+            return True
+        result, held, why = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=2, jitter=0)
+        self.assertEqual((result, why), ("held", "stop"))           # not "max": setup is no hold time
+        self.assertEqual(held, 1.0)
 
     def test_a_switch_without_a_finger_down_sends_no_lift(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")

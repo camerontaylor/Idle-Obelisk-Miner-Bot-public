@@ -395,6 +395,12 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 # gRPC color is the raw frame (the PNG is lossless); gray is
                 # the decode of the published PNG, as on a cache miss.
                 img = grpc_color if (color and grpc_color is not None) else _decode(data, color)
+                if method == "grpc" and _grpc_capture_disabled:
+                    # An audit on another thread failed while this frame was
+                    # in flight: the guest may be frozen, so this frame is no
+                    # proof of a live screen. Retry over adb.
+                    phase = "grpc_check"
+                    raise RuntimeError("gRPC capture was turned off during this capture")
                 phase = "device_check"
                 if get_active_device() != device:
                     raise RuntimeError(f"active device changed to {get_active_device()}")
@@ -424,7 +430,8 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                          "for the rest of this process")
                 # Any failed audit (whatever its phase, pull included) turns
                 # gRPC off; a gRPC capture only for failures of the frame itself.
-                if audit or (method == "grpc" and phase in ("capture", "encode", "stage", "decode")):
+                if audit or (method == "grpc" and phase in ("capture", "encode", "stage", "decode",
+                                                            "grpc_check")):
                     _grpc_capture_disabled = True
                     _log(f"{context} gRPC capture failed"
                          + (f" (adb audit failed at {phase}: the guest may not compose frames)" if audit else "")

@@ -109,30 +109,43 @@ def _grpc_touch(client, x, y, down):
         _grpc_down = None
 
 
-def _grpc_switch_to_adb(reason):
+def _gesture_at(client):
+    """(x, y, device) of the gesture `client` was sending when it failed:
+    its last attempted touch position, on its emulator."""
+    x, y = _grpc_last_xy or _GRPC_NEUTRAL_LIFT
+    return x, y, getattr(getattr(client, "endpoint", None), "device", None)
+
+
+def _grpc_switch_to_adb(reason, at=None):
     """Use adb for every later input of this process. Lift the finger both
     ways first: the emulator's touch slot needs the gRPC lift, the gesture
-    on screen ends with an adb UP."""
+    on screen ends with an adb UP. `at` = (x, y, device) of a gesture that
+    failed: it gets the adb UP there even when the gesture's own gRPC lift
+    succeeded. A setup failure (no gesture, `at` None) with no finger
+    recorded down sends nothing."""
     global _grpc_input_disabled, _grpc_down
     if _grpc_input_disabled:
         return
     _grpc_input_disabled = True
     _log(f"gRPC input failed -> using adb for the rest of this process: {reason}")
-    if _grpc_down is None:
-        return   # no finger may be down: nothing to lift
-    client, x, y, device = _grpc_down
-    # Only a gRPC lift frees the emulator's touch slot (an adb UP ends the
-    # gesture on screen, but the slot stays held): try it a few times.
-    for attempt in range(GRPC_LIFT_ATTEMPTS):
-        try:
-            client.touch(x, y, False)   # the same emulator the finger went down on
-            _grpc_down = None
-            break
-        except Exception:
-            time.sleep(0.2)
+    if _grpc_down is not None:
+        client, x, y, device = _grpc_down
+        # Only a gRPC lift frees the emulator's touch slot (an adb UP ends the
+        # gesture on screen, but the slot stays held): try it a few times.
+        for attempt in range(GRPC_LIFT_ATTEMPTS):
+            try:
+                client.touch(x, y, False)   # the same emulator the finger went down on
+                _grpc_down = None
+                break
+            except Exception:
+                time.sleep(0.2)
+        else:
+            _log(f"gRPC lift at ({x}, {y}) failed {GRPC_LIFT_ATTEMPTS}x: the emulator may hold "
+                 "that finger down until its next gRPC touch or a restart")
+    elif at is not None:
+        x, y, device = at
     else:
-        _log(f"gRPC lift at ({x}, {y}) failed {GRPC_LIFT_ATTEMPTS}x: the emulator may hold "
-             "that finger down until its next gRPC touch or a restart")
+        return   # no gesture and no finger down: nothing to lift
     try:
         # Pinned to the emulator the finger went down on: after a device
         # switch the UP must not land on the new one (adb raises instead).
@@ -206,7 +219,7 @@ def _send_input_command(args):
             try:
                 _grpc_swipe(client, *(int(a) for a in args[1:]))
             except Exception as exc:
-                _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}")
+                _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
                 raise
             return
     adb("shell", "input", *[str(a) for a in args])
@@ -236,7 +249,7 @@ def _touch(x, y, down, target):
         try:
             _grpc_touch(client, x, y, down)
         except Exception as exc:
-            _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}")
+            _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
             raise
         return
     pin = {"device": device} if device else {}
@@ -388,7 +401,7 @@ def path(points, jitter: int = 4) -> bool:
                 flight_recorder.note_input("path", pts, "sent")
                 return True
             except Exception as exc:
-                _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}")
+                _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}", _gesture_at(client))
                 flight_recorder.note_input("path", pts, "failed")
                 return False
             finally:
@@ -451,9 +464,9 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
         if _last_active_input_ts > float(since_ts) - float(settle_s):
             flight_recorder.note_input("hold", args, "skipped")
             return "skipped", 0.0, ""
-        start = time.time()
         sink = _input_sink
         target = _hold_target() if sink is None else (None, None)
+        start = time.monotonic()       # after the target: its setup is no hold time
         try:
             if sink is not None:
                 sink("hold_down", (tx, ty))
@@ -465,7 +478,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
             return "failed", 0.0, ""
         why = "max"
         try:
-            while time.time() - start < float(max_s):
+            while time.monotonic() - start < float(max_s):
                 if _waiters > 0:
                     why = "input"
                     break
@@ -479,7 +492,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
                 time.sleep(poll_s)
         finally:
             ok = _lift(tx, ty, sink, target)
-        held = time.time() - start
+        held = time.monotonic() - start
     flight_recorder.note_input("hold", args + (round(held, 2), why), "held" if ok else "failed")
     return ("held" if ok else "failed"), held, why
 

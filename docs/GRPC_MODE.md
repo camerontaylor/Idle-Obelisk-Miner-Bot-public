@@ -54,7 +54,10 @@ Decisions and deviations from the brief, each with its evidence:
   off for the process; later captures then fail loudly over adb as before.
   Cost: one ~0.22 s adb capture per 30 s. The audit runs per device; only a
   successful audit restarts the interval, and while one runs every other
-  capture of that device goes over adb too (`grpc_audit=pending`). Known
+  capture of that device goes over adb too (`grpc_audit=pending`). Any failed
+  audit (whatever its phase) turns gRPC capture off, and a gRPC frame that
+  was in flight when that happened is not published (`phase=grpc_check`;
+  the attempt is retried over adb). Known
   gap: between two audits a frozen guest goes unseen, so for up to
   `GRPC_AUDIT_S` its last frame can be published as fresh; this is outside the
   "no old image after a failed capture" rule (nothing failed), and

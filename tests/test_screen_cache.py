@@ -262,6 +262,22 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(self.cache._grpc_capture_disabled)
         client.screenshot.assert_not_called()
 
+    def test_a_grpc_frame_in_flight_when_an_audit_fails_is_not_published(self):
+        # CodeRabbit queue: another slot's audit turned gRPC off while this
+        # frame was in flight; it retries over adb instead of publishing.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+
+        def frame_then_audit_fails():
+            self.cache._grpc_capture_disabled = True
+            return self.grpc_frame()
+        client.screenshot.side_effect = frame_then_audit_fails
+        gray, w, h = self.cache.get_screen("game_scr", force=True)
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+        self.assertIn("phase=grpc_check failed", self.messages())
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A
