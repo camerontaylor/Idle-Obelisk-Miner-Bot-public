@@ -1008,9 +1008,47 @@ After the phases merged, the automator landed these directly on
 - `d56af7b`: after a start, Floor Auto waits for the first floor claim (max
   180 s) before switching Auto on (cold-start climb).
 
-**Open:** flip `SUIT_PROTOCOL_ACTUATE` after suits resume; live trials of the
-inverted hold and phase timing (need a window; `star_follow` off now works);
-phases 5 and 6 are not dispatched; prestige-dependent items remain INCOMPLETE.
+- `1a519ee`: `DEEP_HOLD_FLOOR` decides on its own switch in "stars" mode
+  (the first hold trial climbed off floor 2).
+- `856e234`: the `vein_spend` claim follows its switch (the bomb decision
+  still named it while the switch was off).
+- `b99f55a`: resume transition for the inverted hold (owner).
+- `eedf3a9`: `ActionLock.set_release_hook`; on an inverted-hold floor a lock
+  release queues one urgent floor check that re-pauses the drones at once
+  (the leave-mine resume had cost about half the hand-pressing time).
+- `c95b576` (deployed 10:54:17): fixed phase model, fixed latency and the
+  `TRANSMUTE_HOLD_PHASE_PERIOD_MS` tick length in place of the rolling fit.
+- `edec96e` (deployed 11:11:57): yellow (capped) digit variants for the bomb
+  count font; a capped Transmuter read as None had kept the inverted hold off.
+- `SUIT_PROTOCOL_ACTUATE` switched on ~07:50. Nothing changes in game while
+  `drones.switching` is off (owner: no fuel); when it is turned back on, the
+  protocol runs instead of the interim pairs.
+- [`#18`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/18)
+  `2af1ec5` (deployed 11:39:14 with phase 6): star detector blob hue from a
+  table over blob pixels only, 12.7 -> 2 ms per frame, parity test.
+
+**Live trials (2026-12-13, floor 2, held by the hold claim, 10 min each,
+settings restored and checked against the backup after each):**
+
+- Hold modes: normal long hold (Plenty on auto, Transmuter held) 1.43
+  clears/s; inverted hold on the mark (Transmuter on auto, Veinmorpher by
+  hand) 0.97 clears/s with about 3.2e8 copper bars/min (the normal hold made
+  none) and about half the raw ore. Not like for like (Veinmorpher by hand);
+  the long hold held only 91 of 600 s and the inverted run lost about half its
+  pressing time to the drone re-pause (fixed in `eedf3a9`).
+- Phase timing (part b, hand Plenty, `OBELISK_PHASE_TRACE`): clock-timed
+  presses 1.20 clears/s, landings median +59 ms against a +60 ms target, 83%
+  inside the 0-133 ms window; press-on-mark 1.03 clears/s, median +289 ms;
+  both 100% marked; the resume transition fired on every interruption. Trace
+  on triton `~/obelisk-video/2026-12-13/phase-live/`.
+
+**Open:** the landing-observation logging defect (frames ~0.4 s apart never
+see a clear, so the per-press bracket fields stay empty; logging only) and an
+offset sweep (+30/+60/+90/+120 ms) to choose the default, both with
+3f9bee80; a like-for-like inverted hold with Plenty after `eedf3a9`; a second
+restart with no new phase 6 backup (with PR #19); suit actuation waits for
+the owner to turn `drones.switching` back on; phase 5b and every other
+prestige-dependent item stays INCOMPLETE until the owner's first prestige run.
 
 ### 11.7 Lessons from the cutovers
 
@@ -1024,7 +1062,7 @@ gap (`d56af7b`). #14 passed the cold-start check.
 
 ## Implementation status
 
-Current after the 2026-12-13 cutovers (local time, saturn). The earlier
+Current after phases 5 and 6 (2026-12-13, local time, saturn). Every phase is live; only 5b and the prestige-dependent items wait for the owner's first prestige run. The earlier
 detailed status table is kept below in a collapsed block.
 
 | Phase | PR / branch | Merged | Deployed | Notes |
@@ -1038,12 +1076,13 @@ detailed status table is kept below in a collapsed block.
 | 4a | [`#5`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/5) `arch/p4a-activities-shadow` | 2026-12-13 03:34 `eea501c` | live (shadow) | Activity claims journal only; 790/1190 replay agree; prestige paths unchanged. |
 | 4b | [`#8`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/8) `arch/p4b-floor-cutover`, then [`#14`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/14) `arch/p4b-floor-cutover-v2` | #8 05:22 `8497580`, rolled back 05:39 `dc63c2a`; #14 06:57 `e522162` | #14 2026-12-13 06:57; #8 rolled back | Floor cutover; cold-start star read fixed in #14; #10 landed here; resume hold and #15 warning. |
 | 4c | [`#6`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/6) `arch/p4c-chain-drones` | 2026-12-13 04:19 `8e8e904` | live | Chain/drone tables; Chain on crit floors 43-44/49-52 (f); suit actuation off. |
-| 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) design, [`#13`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/13) build | 2026-12-13 04:50 `de3c2d9` | live (shadow) | Protocol shadow; `SUIT_PROTOCOL_ACTUATE` off; #9 closed, doc in #13. |
-| 5 | [`#16`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/16) `arch/p5-prestige-buy` | | | 5a: prestige table shadow (`[PRESTIGE] shadow`, journal `prestige`), buy table actuates with the legacy reverse shadow (journal `buy`, `legacy_buy`), `econ.buy_all_spent` delegates; parity grid and cold start. **5b INCOMPLETE**: needs one prestige run's journal (owner-gated; never induce a prestige). |
+| 4d | [`#9`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/9) design, [`#13`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/13) build | 2026-12-13 04:50 `de3c2d9` | live; actuation on, suits suspended | `SUIT_PROTOCOL_ACTUATE` on since ~07:50; idle while `drones.switching` is off (owner: no fuel); #9 closed, doc in #13. |
+| 5 | [`#16`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/16) `arch/p5-prestige-buy` | 2026-12-13 09:58 `0e47967` | 2026-12-13 09:59:02 | 5a: prestige table shadow (`[PRESTIGE] shadow` on change plus a 30 min heartbeat, journal `prestige`, never captures, reuses the live check's hold reasons), buy table actuates with the legacy reverse shadow (journal `buy`, `legacy_buy`); first live `craft_and_buy` 10:37 agreed (buy_all, no difference). **5b INCOMPLETE**: needs one prestige run's journal (owner-gated; never induce a prestige). |
 | platinize | [`#10`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/10) `arch/preset-platinize` | 2026-12-12 into 4b; landed via #8/#14 | live, off until selected | Lowest Stone floor, no Exp, never prestiges. |
-| inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials pending. |
+| inverted hold | [`#11`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/11), [`#12`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/12) | #11 05:42 `72eebfc`; #12 06:17 `f959597` | live, off by default | Bands and phase timing; live trials 2026-12-13 (section 11.6): phase timing 1.20 vs 1.03 clears/s; fixes `1a519ee`, `856e234`, `eedf3a9`, `c95b576`, `edec96e`. |
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
-| 6 | [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17) `arch/p6-settings-tiers` | open | not deployed | Settings tiers, floor belief and the migration above; behaviour unchanged. |
+| star detector | [`#18`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/18) `perf/blob-list-lut` | 2026-12-13 11:30 `2af1ec5` | 2026-12-13 11:39:14 | Blob hue from a table, 12.7 -> 2 ms per frame; parity test. |
+| 6 | [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17) `arch/p6-settings-tiers` | 2026-12-13 11:15 `017049d` | 2026-12-13 11:39:14 | Settings tiers (Account, Strategy, Tuning, System), `game/`, one floor belief, migration of 41 moved and 15 retired keys with one `phase6` backup; live attribute diff: only the 15 retired gone and `BOMB_EXCESS_START`/`BOMB_EXCESS_OVERRIDES` added, strategy identical. Old keys stay in the file for one release (rollback). |
 
 <details>
 <summary>Earlier detailed status table (superseded)</summary>
