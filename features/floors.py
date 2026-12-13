@@ -2485,11 +2485,20 @@ def parse_range(text):
 class StarPrefer(tuple):
     """A star preference that keeps its direction through the tuple-based
     helpers (`bomb_policy.prefer_ranges`): lowest means the first floor inside
-    the ranges instead of the deepest. Plain tuples and lists stay deepest."""
-    def __new__(cls, ranges, lowest=False):
+    the ranges instead of the deepest. Plain tuples and lists stay deepest.
+    strict (owner 2026-12-13, STAR_PREFER_ZONE stone_2_6: "limited to 2-6
+    within stone"): never a star floor outside the ranges, not even the
+    deepest one when none is inside."""
+    def __new__(cls, ranges, lowest=False, strict=False):
         obj = super().__new__(cls, ranges)
         obj.lowest = bool(lowest)
+        obj.strict = bool(strict)
         return obj
+
+
+def strict_prefer(prefer):
+    """True when the star preference forbids star floors outside it."""
+    return bool(getattr(prefer, "strict", False))
 
 
 def sign_note():
@@ -2525,6 +2534,8 @@ def pick_sign(usable, prefer=None):
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
             return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
+        if strict_prefer(prefer):
+            return None
     return usable[-1]
 
 
@@ -2565,6 +2576,10 @@ def star_prefer(default=None):
         from features import ore_map
         rng = ore_map.zone_floors("stone") or (1, 8)
         return StarPrefer(rng, lowest=True), " (lowest Stone floor: STAR_PREFER_ZONE stone_lowest)"
+    if zone == "stone_2_6":
+        # Owner 2026-12-13: "a star tracker target limited to 2-6 within
+        # stone": the deepest star floor 2-6, none outside (no fallback).
+        return StarPrefer((2, 6), strict=True), " (star floors 2-6 only: STAR_PREFER_ZONE stone_2_6)"
     if zone != "auto":
         from features import ore_map
         rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
