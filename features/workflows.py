@@ -1401,37 +1401,28 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
     result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
                                     resource_bombs=resource_bombs, resource_min=resource_min, force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH) while
-        # SUIT_PROTOCOL_ACTUATE is off, else the protocol's settle. Never both: the
-        # protocol journals its decision either way, next to the interim's action.
+    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH), and
+        # nothing else - see the block below for why the protocol is settled
+        # exactly once, by `manage_autofire`.
         # The step runs under the workflow's action lock (this module's header):
         # no re-acquire here, threading.Lock is not reentrant, and the interim's
         # queued floor_manager run waits its turn like any other run.
         from features import drone_suits
-        from features.policy import drones as drone_policy, facts as policy_facts
         log = lambda m: _log_step(m, wf)
         blocked = ("paused" if getattr(state, "automation_paused", False)
                    else "prestige" if force or floors.prestige_runs() else "")
-
-        def protocol_decision():
-            facts = policy_facts.live(applied=floors._applied, strategy=strategy.current(),
-                                      hunting=floors.grainbow_hunting(),
-                                      paused=bool(getattr(state, "automation_paused", False)),
-                                      cfg={"farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False))})
-            return drone_policy.suit(facts)
-
-        if drone_suits.protocol_actuate_enabled():
-            want, urgent, why = protocol_decision()
-            rec = drone_suits.settle(screen, tap_, sleep, log, want,
-                                     urgent=urgent and not blocked, blocked=blocked)
-            pair = "+".join(want) if want else "none"
-            _log_step(f"[WF] suits: protocol {rec['status']} {pair} ({why})"
-                      + (f" - {rec['why']}" if rec["why"] else ""), wf)
-        else:
-            # The interim is the live actuator here, so it runs first and the
-            # protocol's shadow decision, read-only and opening no menu, comes
-            # last in its own try: a surprise in the strategy must never skip
-            # the live switch for this step (Sonnet on PR #13).
+        # Phase 4d suits: the protocol's ONE decision per step is
+        # `manage_autofire`'s, called just above. It holds the floor and the
+        # hold fact, so its guard 1 (a guessed floor keeps the suits) cannot be
+        # bypassed by a second `settle` with fewer facts - the audit B2 defect:
+        # that second call passed no floor, so once SUIT_PROTOCOL_ACTUATE was
+        # on it would answer and act on a guessed floor (and two calls could
+        # restart the pair's hold clock with different wants).
+        if not drone_suits.protocol_actuate_enabled():
+            # The interim is the live actuator here: it runs first and the
+            # protocol's shadow is journalled by the floor check above, in its
+            # own try, so a surprise in the strategy must never skip the live
+            # switch for this step (Sonnet on PR #13).
             suits = "off"
             if drone_suits.switch_enabled():
                 suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
@@ -1442,13 +1433,7 @@ def _step_exp_autofire(step: dict, wf: dict) -> bool:
                                                                           source="suit pair due"))
                     if delay is not None:
                         _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
-            try:
-                want, _urgent, why = protocol_decision()
-                drone_suits.settle(screen, tap_, sleep, log, want)   # shadow: journals, no menu
-                line = f"protocol shadow {'+'.join(want) if want else 'none'} ({why})"
-            except Exception as exc:
-                line = f"protocol shadow error {exc}"
-            _log_step(f"[WF] suits: {line}; interim {suits}", wf)
+            _log_step(f"[WF] suits: interim {suits}", wf)
     except Exception as exc:
         _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
