@@ -84,10 +84,25 @@ path is untouched.
   (`test_inverted_hold.TableInvertedTest.test_guard_7_substitute_runs_before_the_hold`). N4: the
   claims above. B8 nits: the `f` rebinding in `arbiter.decide` is `table_facts`, and the stale module
   docstrings of `activities`, `arbiter`, `actuators/floor` and `facts` (D11) are corrected.
+- **CodeRabbit review of `9c40d9a` (merge of `main`), three findings.** (1) The one-time restore
+  latched before `targets.restore_after_restart()` ran, and that function publishes nothing while
+  another activity's claim owns the floor, so a restart with a live star/delve claim lost the saved
+  target hold until the target step's own tick (`floor_auto.restore_target_once` returned True and
+  never retried; the base retried on every check). `restore_after_restart` now reports whether it
+  settled (published, or nothing to publish) and a claim-blocked restore stays pending; the latch is
+  taken only then (`test_targets.TargetFlowTest.test_a_restore_blocked_by_another_claim_is_retried`:
+  the first star step publishes nothing and latches nothing, the next one after the claim ends
+  publishes the `target_farm` hold). (2) The guard-7 parity test's star-park case passed
+  `star_floor_active`/`parked_floor` to a `make()` that ignores them, so it compared value order
+  twice; the beliefs are set after `make()` and the test asserts `facts.build` selects `star_park`
+  before comparing. (3) The open-items note named `check_once` as the first publisher of the
+  restored hold; it names the star step's restore before its snapshot and the boot-wait
+  `"blocked"` answer instead.
 - Checks: the new tests in `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
   `test_floor_actuator`, `test_floor_auto`, `test_inverted_hold`, `test_policy_activities`,
   `test_policy_autofire`, `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`),
-  and 1032 tests over 23 affected modules OK. Not deployed; no live behaviour observed yet.
+  and 1090 tests over 25 affected modules OK after merging `main`. Not deployed; no live behaviour
+  observed yet.
 
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 
