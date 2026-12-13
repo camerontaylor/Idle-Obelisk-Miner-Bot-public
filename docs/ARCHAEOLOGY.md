@@ -423,6 +423,15 @@ level is worth little; it is not useless, just last.
 Minimum Str for the gilded-dirt one-shot by Flat Damage +2 level: 13 -> 11,
 14 -> 10, 15 -> 9, 16 -> 8, 17 -> 6, 18 -> 5, 19 -> 4, 20 -> 3.
 
+Legendary fragments and idols (wiki Archaeology page, oldid 35056, read
+2026-12-13): legendary fragments drop only from Legendary blocks (tier 1 from
+stage 12, 1950 HP, 50 armor, 0.01 each; tier 2 from stage 32). No other
+source is listed. Idol Tokens (gifts, a Value Pack) give a random idol, 14%
+weight Legendary; that is the likely source of the owner's one legendary
+idol (inference). At highest stage 8 the account cannot farm them yet; it
+needs runs to stage 12+ (stamina, Agility) and enough damage and armor pen
+for 1950 HP / 50 armor.
+
 Order (2026-12-13): rare on Flat Damage +2, one Str fewer after each level
 (the freed point into Luck while XP and epic matter, into Perception for
 rare), Loot Mod Gain to 10, then Max Stamina (epic) and Enrage. Commons on
