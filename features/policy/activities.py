@@ -2,8 +2,7 @@
 """The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
 Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
-it to `features/actuators/floor.py`, and `arbiter.decide` journals it next to
-the arbiter's own floor owner.
+it to `features/actuators/floor.py`, and `arbiter.decide` journals it.
 
 The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
@@ -171,9 +170,9 @@ def _star_active(beliefs):
 def _on_park(beliefs):
     """The read (exact) floor still matches the remembered star floor.
 
-    Live `floors._off_park()` (saturn 01995ed): an external move can leave
-    the miner elsewhere while the parked flag still names the star floor. A
-    guessed or unknown floor cannot disprove the park."""
+    The old star step's `_off_park()` guard (saturn 01995ed): an external
+    move can leave the miner elsewhere while the parked flag still names the
+    star floor. A guessed or unknown floor cannot disprove the park."""
     parked = _parked_floor(beliefs)
     here = _exact_floor(beliefs)
     return not (parked is not None and here is not None and parked != here)
@@ -317,7 +316,7 @@ def star_park(beliefs, p):
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
     if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
-        # Live `_star_buff_park`: a buff park stays put; a deeper sign does
+        # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
                      f"star buff: keeping the park on floor {parked}", buff_park=True)
@@ -559,8 +558,8 @@ def decide(beliefs, params):
 # ------------------------------------------------------------- claim memory
 
 def memory():
-    """The run state's claim memory (a plain dict in config.app_state). This
-    is new state for the shadow; no live path reads it."""
+    """The run state's claim memory (a plain dict in config.app_state). Only
+    arbiter.decide reads it; the actuator reads the claim it returns."""
     held = getattr(state, MEMORY_KEY, None)
     if not isinstance(held, dict):
         held = {}

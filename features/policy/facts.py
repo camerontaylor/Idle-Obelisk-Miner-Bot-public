@@ -4,8 +4,9 @@ sections 4 and 7): one place that turns the beliefs and the strategy record
 into the facts every row conditions on, so a new condition is a new fact
 rather than a new mode check.
 
-Phase 3a builds the auto-fire table in shadow. This module is pure: it reads
-only `beliefs` (features/beliefs.py) and the strategy record (a dict as
+The auto-fire table has actuated since phase 3c, and the Chain, drone, suit
+and mine-hold tables since phase 4c. This module is pure: it reads only
+`beliefs` (features/beliefs.py) and the strategy record (a dict as
 `features/policy/strategy.Strategy.as_dict()` returns it, or the record
 itself). It never reads settings, never taps and keeps no memory. The stock
 level hysteresis is seeded from the bomb that is firing (`applied`), which the

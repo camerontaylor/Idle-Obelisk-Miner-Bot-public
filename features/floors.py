@@ -173,28 +173,6 @@ def floor_priority():
     return strategy.current().floor_mode
 
 
-def pets_mode():
-    """Owner 2026-12-10, FLOOR_PRIORITY "pets": progression floors with short
-    runs that level the Happy-Bot pet (any level-up at level 100+ may level
-    it) and the Dwarf pet quest (World 2+ base upgrade buys): the prestige at
-    PETS_PRESTIGE_LEVEL (features/workflows._prestige_check_xp), Buy All
-    without the BUY_ALL_PASSES limit (features/econ.buy_all_spent) and once
-    more before the prestige (workflow prestige, condition pets_mode).
-    True in happybot mode too (its runs buy the same way)."""
-    from features.policy import strategy
-    return strategy.current().buy.buy_all_unlimited
-
-
-def happybot_mode():
-    """Owner 2026-12-11, FLOOR_PRIORITY "happybot": pets mode tuned for
-    Happy-Bot level-ups at 100+ (tools/happybot_model.py): progression floors
-    (no floor cap: World 2 is reached when the run gets there), the prestige
-    at HAPPYBOT_PRESTIGE_LEVEL, and the Exp Bomb from a World 1 floor
-    (happybot_tiers) instead of after Exp Gain."""
-    from features.policy import strategy
-    return strategy.current().floor_mode == "happybot"
-
-
 def mode_prestige_level():
     """The floor mode's own prestige level: HAPPYBOT_PRESTIGE_LEVEL in
     happybot, PETS_PRESTIGE_LEVEL in pets, else 0 (the XP rules decide).
@@ -364,7 +342,6 @@ def climb_floor():
 def climb_done():
     return (_max_floor or 0) >= climb_floor()
 _parked_final = False  # parked on a star floor for the rest of the run (after_world1)
-_sign_checked_floor = None  # deepest floor at the last "no star floor >= 19 yet" look
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
 _last_destruct = {}        # last Mega / Infinity charge counts read
@@ -408,18 +385,16 @@ def excess():
     return int(getattr(s, "BOMB_EXCESS", 1050)), int(getattr(s, "BOMB_EXCESS_RANGE", 100))
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
-_sign_prefer = None    # the floor preference of the last star-floor pick
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
 _sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
-_tele_misses = 0
 SIGN_RECHECK_S = 600.0
 
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses, _sign_checked_floor
-    global _parked_floor, _sign_looked, _tele_misses, _climb_logged, _buff_parked
+    global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses
+    global _parked_floor, _sign_looked, _climb_logged, _buff_parked
     global _sign_floors, _sign_floors_ts, _sign_names
     global last_decision, last_decision_ts, _last_decide_line, _hold_seen
     _applied = None
@@ -435,7 +410,6 @@ def reset_after_prestige():
     _climb_logged = False
     _parked_final = False
     _buff_misses = 0
-    _sign_checked_floor = None
     _parked_floor = None
     _sign_looked = 0.0
     _sign_floors = ()
@@ -444,7 +418,6 @@ def reset_after_prestige():
     # The phase 4a claim memory belongs to the run: a contract hold from the
     # old run must not claim a floor in the new one.
     state.policy_claims = {}
-    _tele_misses = 0
     # Without this the floor Auto guard stayed suspended on floor 1 after a
     # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
     state.star_floor_active = False
@@ -1181,11 +1154,10 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=N
     Phase 4c: `want` is the drone table's answer (features/policy/drones);
     without one the legacy rule stands, recorded for the shadow."""
     from features import drone_pause
-    legacy = None if hunting is None else (
-        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+    legacy = _rainbow_pause_mode(hunting)
     if want is _UNSET:
         want = legacy
-    last_trace.update(drone=want, legacy_drone=legacy, drone_because=why)
+    last_trace.update(drone=want, drone_because=why)
     if want is None:
         return   # the floor is a guess: leave the pause mode as it is
     mode, _dist = drone_pause.classify(img)
@@ -1204,46 +1176,55 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=N
         + ("" if ok else " NOT confirmed"))
 
 
-def chain_kept_running():
-    """Owner 2026-12-09: while upgrade buying is off (CRAFT_BUY_UPGRADES false,
-    the "reach floor 46 without upgrades" challenge) the Chain bomb stays
-    unpaused on every floor. Phase 1 delegate to strategy.chain.always_running."""
-    from features.policy import strategy
-    return strategy.current().chain.always_running
-
-
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
 
 
-def drones_wanted(floor, exact, applied=None, forced=None):
-    """The right drone toggle's wanted look (owner 2026-12-12, strategy
-    `drones.pause_below_floor`): "paused" on a read floor below the setting while
-    Grainbow is off (drones interfere with the auto bomber, and bombs clear
-    those floors alone), "running" from it or with Grainbow on; None (leave
-    it) on a guessed floor. With the setting 0 the toggle keeps its old
-    rule: always running. `forced`: the prestige workflow's forced bomb on
-    this check; the inverted hold's exception does not apply then.
-
-    Phase 6: this is the reverse shadow only. The old key is gone; a missing
-    value reads as its old default 0, so the shadow keeps answering what the
-    pre-phase-6 code would have done. The live toggle is the table's
-    (features/policy/drones.py)."""
+def _chain_run_floor():
+    """The Chain's floor on the table-error path only: the strategy's
+    `chain.run_floor` (0 = the destruct floor), the row the Chain table reads
+    through `features/policy/facts.py`. The table's own answer is the rule
+    everywhere else; this keeps the pre-cutover fallback so a raised table
+    does not freeze the Chain (owner review of the 2026-12-13 cleanup, P2)."""
     try:
-        below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
-    except (TypeError, ValueError):
-        below = 0
-    if below <= 0 or "rainbow" in policy.current().activities:
-        return "running"
-    if applied == "transmuter" and not inverted_hold_here(floor if exact else None, forced):
-        # Owner 2026-12-12: the Transmuter does no damage (game setting); with it
-        # on auto-fire and no hand-fired clear, paused drones would clear nothing.
-        # Not on an inverted-hold floor: there the hand-pressed Plenty clears and
-        # the drones stay paused (docs/INVERTED_HOLD.md section 6).
-        return "running"
-    if not exact or floor is None:
-        return None
-    return "paused" if floor < below else "running"
+        run_floor = int(policy.current().chain.run_floor or 0)
+    except (AttributeError, TypeError, ValueError):
+        # A legacy adapter or a partially built record may not carry the row;
+        # the old default is 0 (the destruct floor).
+        run_floor = 0
+    return run_floor or destruct_floor()
+
+
+def _table_fallback(floor, exact, hunting):
+    """(Chain, pause mode) used only when a decision table raised.
+
+    The pre-cutover answers the deleted reverse shadows fed the journal, kept
+    so a malformed strategy or belief does not freeze the controls (owner
+    review of the 2026-12-13 cleanup, P2): the Chain runs at or above its run
+    floor (`_chain_run_floor`) and pauses below it, and the drone pause mode
+    is the rainbow mode while hunting, "off" otherwise and unchanged on a
+    guessed floor. `chain.always_running` wins first, exact or guessed floor,
+    as at base. The tables decide every normal check."""
+    try:
+        always = bool(policy.current().chain.always_running)
+    except Exception:
+        always = False
+    if always:
+        return "running", _rainbow_pause_mode(hunting)
+    try:
+        deep = (floor >= _chain_run_floor() if floor is not None else None) if exact else None
+    except Exception:
+        deep = None
+    chain = "running" if deep or hunting else (
+        "paused" if hunting is False and deep is False else None)
+    return chain, _rainbow_pause_mode(hunting)
+
+
+def _rainbow_pause_mode(hunting):
+    """BOMB_GRAINBOW_PAUSE_MODE while hunting, "off" when not, None on a
+    guessed floor (leave the pause mode as it is)."""
+    return None if hunting is None else (
+        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
 
 
 _drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
@@ -1281,7 +1262,7 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     DRONE_PAUSE_BELOW_FLOOR: on a fresh mine frame, opens the bomb panel if
     needed, switches the right toggle to running (verified), and closes the
     panel again if it opened it. Never while the owner's pause is on.
-    drones_wanted takes over again on the next auto-fire check on the mine.
+    The auto-fire check's drone row takes over again on the mine.
 
     Coordinator 2026-12-12 (PR #11): also puts back a Chain bomb the inverted
     hold paused (`_chain_held`; `restore_held_chain`), so a paused Chain never
@@ -1473,58 +1454,11 @@ def deep_hold_floor():
         return None
 
 
-def chain_floor():
-    """The Chain floor: the strategy's `chain.run_floor` (0 = the destruct
-    floor), the same row the table reads through `features/beliefs.py`.
-    Phase 6 retired the old `CHAIN_RUN_FLOOR` attribute; reading it here made
-    the reverse shadow answer the destruct floor after every migration."""
-    try:
-        run_floor = int(policy.current().chain.run_floor or 0)
-    except (AttributeError, TypeError, ValueError):
-        # A legacy adapter or a partially built test record may not carry the
-        # row; the old default is 0 (the destruct floor), as before phase 6.
-        run_floor = 0
-    return run_floor or destruct_floor()
-
-
-def chain_wanted(floor, exact, hunting, forced=None):
-    """The Chain bomb toggle's wanted state: "running" | "paused" | None
-    (leave it). Running deep (from `chain.run_floor`) or while Grainbow hunts
-    (owner: the pause stops it too), paused otherwise on a read floor; the
-    no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
-    On an inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
-    2026-12-12: the Chain bomb clears rock sets on its own, so the
-    hand-pressed bomb, Plenty or the Veinmorpher, would no longer be the only
-    clear). Precedence (coordinator 2026-12-12): Grainbow hunting beats the
-    inverted pause, the inverted pause beats the challenge (its preset is
-    deferred), and while the prestige's forced bomb decides (`forced`) the
-    inverted pause does not apply, so something always clears.
-    `floor` is the read floor or None, `exact` the detector's floor."""
-    deep = (floor >= chain_floor() if floor is not None else None) if exact else None
-    chain = "running" if deep or hunting else ("paused" if hunting is False and deep is False else None)
-    if policy.current().chain.always_running:   # owner 2026-12-09: no-upgrades challenge
-        chain = "running"
-    if hunting is False and exact and floor is not None and inverted_hold_here(floor, forced):
-        chain = "paused"
-    return chain
-
-
 def pick_destruct():
     """Owner 2026-12-04: Mega or Infinity, whichever has more charges; it
     stays on until it is below BOMB_DESTRUCT_MIN (no flip-flop); both below:
     the Founders bomb, back to Mega/Infinity from DESTRUCT_RESUME x the min."""
     return bp.pick_destruct(_applied, _last_destruct, int(getattr(s, "BOMB_DESTRUCT_MIN", 50)))
-
-
-def _resource_rest(parked, resource_bombs, resource_min, saving):
-    """'early' or 'off' for when the Exp Bomb is not wanted. Deep delve: a
-    resource bomb fires while either has charges (restarting from BOMB_EXCESS_RANGE), whatever the excess count
-    or a queued target's saving. An armed target owns the charges; a queued
-    one (saving for ...) only needs the bank (min_charges 1700 total), so
-    from the excess count on (1050 per bomb) the threshold rule decides
-    (owner 2026-12-04 17:30: a capped bomb only wastes its recharge)."""
-    return bp.resource_rest(parked, resource_bombs, resource_min, saving, delve_on, _last_early, _applied,
-                            *excess())
 
 
 def farm_bomb():
@@ -1540,15 +1474,6 @@ def prestige_runs():
     auto_prestige on is the only source today."""
     from features.policy import strategy
     return strategy.current().prestige.rule != "never"
-
-
-def deep_run():
-    """Owner 2026-12-04: on a deep run (no prestige rule, World 1 cleared this
-    run) Plenty / Transmuter come before the Exp Bomb. Missing means never
-    (plan 2.2 item 4): a missing auto_prestige entry reads as no prestige.
-    """
-    from features.policy import strategy
-    return bool(_world1_done) and strategy.current().prestige.rule == "never"
 
 
 def mine_holds_on():
@@ -1691,10 +1616,10 @@ def _table_cfg():
 def hold_table_wants(floor, applied="transmuter", assume_ready=False):
     """(chain, right): what the #6 Chain and drone tables want on this read
     floor (None = leave it), with the hold fact as the floor check feeds it.
-    The inverted worker asks this, not the legacy chain_wanted /
-    drones_wanted, so its own Chain pause and drone gate agree with what the
-    floor check actuates (else the actuator would undo the hold's pause on
-    every check: merge onto saturn-autoplay, PR #11). `assume_ready`: the
+    The inverted worker asks this, so its own Chain pause and drone gate
+    agree with what the floor check actuates (else the actuator would undo
+    the hold's pause on every check: merge onto saturn-autoplay, PR #11).
+    `assume_ready`: the
     answer as if the worker were already pressing (hold_fact without the
     readiness), which the worker asks before it marks itself ready, so a
     floor where the Chain table keeps the Chain running (a crit floor)
@@ -1852,7 +1777,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
             snap["saving"] = b(saving, "targets.saving() (this check)", now)
         if force:
             snap["forced"] = b(force, "workflow step (forced bomb)", now, True)
-        decision = arbiter.decide(snap, arbiter.intents_from(snap, now), now)
+        decision = arbiter.decide(snap, now)
         if decision is None or decision.bomb is None:
             raise ValueError("no bomb decision")
         if decision.bomb not in ("early", "off") + tuple(AF_BOMBS):
@@ -2046,18 +1971,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     if panel:
         from features import drone_pause
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
-        deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Reverse shadow: the legacy Chain answer (`chain.run_floor`, the
-        # buying coupling) next to the table's (owner decision f).
-        legacy_chain = "running" if deep or hunting else (
-            "paused" if hunting is False and deep is False else None)
-        if policy.current().chain.always_running:   # the legacy coupling; the strategy row now
-            legacy_chain = "running"
-        # Reverse shadow: the old right-toggle rule (DRONE_PAUSE_BELOW_FLOOR).
-        legacy_right = drones_wanted(floor, exact, _applied, forced=force)
-        legacy_drone = None if hunting is None else (
-            str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
         table_cfg = _table_cfg()
         try:
             table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied, hunting=hunting,
@@ -2077,21 +1991,25 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
             state.mine_holds_floor = table_facts.floor
         except Exception as exc:
             # The tables are pure, but a malformed strategy or belief must not
-            # break the floor check: fall back to the legacy answers computed
-            # above and leave the right toggle alone.
+            # break the floor check: keep the pre-cutover answers rather than
+            # freezing the controls (owner review of the 2026-12-13 cleanup,
+            # P2). The Chain keeps the run-floor rule from the strategy and the
+            # pause mode is forced off (or to the rainbow mode while hunting);
+            # the right toggle is left as it is.
             reason = f"table error: {type(exc).__name__}: {exc}"
-            chain_want, chain_why = legacy_chain, reason
-            pause_want, pause_why = legacy_drone, reason
+            fallback_chain, fallback_drone = _table_fallback(floor, exact, hunting)
+            chain_want, chain_why = fallback_chain, reason
+            pause_want, pause_why = fallback_drone, reason
             right_want, right_why = None, reason
             fixed, fixed_why = {"cherry": "paused"}, reason
             state.mine_holds_allowed = None
             state.mine_holds_floor = None
             last_trace["table_error"] = reason
-        last_trace.update(chain=legacy_chain, legacy_chain=legacy_chain, hunting=hunting,
+        last_trace.update(chain=chain_want, hunting=hunting,
                           chain_table=chain_want, chain_because=chain_why,
                           drone_table=pause_want, drone_because=pause_why,
-                          toggles=fixed, toggles_because=fixed_why, legacy_suit=None,
-                          right=right_want, right_because=right_why, legacy_right=legacy_right)
+                          toggles=fixed, toggles_because=fixed_why,
+                          right=right_want, right_because=right_why)
         want = {"chain": chain_want, **fixed, "right": right_want}
         if getattr(state, "automation_paused", False):
             want["cherry"] = None      # guard 6: no toggle is tapped while paused
@@ -2593,47 +2511,6 @@ def _world2_signs(screen, tap, sleep, names=None):
     return [f + WORLD1_LAST for f in sign_floors(img)]
 
 
-def _hold_floor(screen, tap, sleep, log, target):
-    """Prestige runs (owner 2026-12-08): stay on the climb floor `target` for
-    the rest of the run (the deepest floor that still insta-clears; 49 has
-    Super crit+ only and mined ~17-57x slower). One panel visit to move
-    there; afterwards only when the floor reading shows another floor.
-    Returns (result, target or None)."""
-    global _parked_floor
-    from features import detect_floor
-    here = detect_floor.known_floor()
-    if getattr(state, "star_floor_active", False) and _parked_final and _parked_floor == target \
-            and here in (None, target):
-        return f"holding floor {target}", target
-    opened = _open_panel(screen, tap, sleep)
-    if opened is None:
-        return "floor panel did not open", None
-    _note_panel(opened)
-    world = 2 if target > WORLD1_LAST else 1
-    tap(*(WORLD2_TAB if world == 2 else WORLD1_TAB))
-    sleep(0.8)
-    tap(*floor_button(target - WORLD1_LAST * (world - 1)))
-    sleep(1.5)
-    _parked_floor = target
-    _note_move(target)
-    log((f"[FLOORS] prestige run: holding the climb floor {target} until the prestige" if policy.current().prestige.rule != "never"
-         else f"[FLOORS] holding floor {target} (DEEP_HOLD_FLOOR)")
-        + (f" (was on {here})" if here is not None else ""))
-    return f"moved to floor {target}", target
-
-
-def _off_park():
-    """The exact floor read is not the parked star floor: something else moved
-    the miner (2026-12-12 20:21: a test session left it on floor 2 while the
-    follower still counted itself parked on 46 and stayed)."""
-    try:
-        from features import detect_floor
-        here = detect_floor.known_floor()
-    except Exception:
-        return False
-    return here is not None and _parked_floor is not None and int(here) != int(_parked_floor)
-
-
 def _read_sign_panel(screen, tap, sleep):
     """Open the floor panel once and record the star sign floors.
 
@@ -2676,12 +2553,12 @@ def _read_sign_panel(screen, tap, sleep):
 def refresh_sign_floors(screen, tap, sleep, log=None):
     """One panel visit that refreshes `_sign_floors` without moving (4b).
 
-    Phase 4b replaced the live `manage_star_floor` call, so without this the
-    activity claims would never learn a deeper star floor after the last
-    look. Returns the floors read, or None when the panel did not open; the
-    remembered list is left untouched on a failed read.
+    The star step calls this every SIGN_RECHECK_S while a star claim is due;
+    without it the activity claims would never learn a deeper star floor
+    after the last look. Returns the floors read, or None when the panel did
+    not open; the remembered list is left untouched on a failed read.
 
-    The live star step checked the mine HUD and skipped a possibly
+    The old star step checked the mine HUD and skipped a possibly
     drone-paused rainbow (Grainbow) floor before it opened the panel. Keep
     both guards here because `_open_panel` taps PANEL_BUTTON before it can
     validate the title: off the mine, or on a Grainbow floor, any tap could
@@ -2714,39 +2591,6 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     if log:
         log(f"[FLOORS] star floor panel refreshed: signs on {floors}{sign_note()}")
     return tuple(floors)
-
-
-def _move_to_deepest_sign(screen, tap, sleep, log, min_floor, reason, prefer=None):
-    """Open the floor panel, read the sign floors on the World 1 tab (and the
-    World 2 tab once a World 2 floor was reached), tap the deepest sign floor
-    >= min_floor (inside `prefer` first). Returns (result, target or None)."""
-    global _parked_floor, _sign_looked
-    _sign_looked = time.time()
-    floors, tab = _read_sign_panel(screen, tap, sleep)
-    if floors is None:
-        return "floor panel did not open", None
-    cap = star_max_floor()
-    usable = [f for f in floors if f >= min_floor and (cap is None or f <= cap)]
-    if not usable:
-        tap(*PANEL_CLOSE)
-        sleep(0.5)
-        return (f"no star floor >= {min_floor}" + (f" and <= STAR_MAX_FLOOR {cap}" if cap else "")
-                + f" reached yet (signs on {floors})"), None
-    target = pick_sign(usable, prefer)
-    if target == _parked_floor and getattr(state, "star_floor_active", False) and not _off_park():
-        tap(*PANEL_CLOSE)
-        sleep(0.5)
-        return f"still the deepest star floor ({target})", target
-    world = 2 if target > WORLD1_LAST else 1
-    if world != tab:
-        tap(*(WORLD2_TAB if world == 2 else WORLD1_TAB))
-        sleep(0.8)
-    tap(*floor_button(target - WORLD1_LAST * (world - 1)))
-    sleep(1.5)
-    _parked_floor = target
-    _note_move(target)
-    log(f"[FLOORS] {reason} -> moved to star floor {target} (signs on {floors}){sign_note()}")
-    return f"moved to floor {target}", target
 
 
 _super_tpl = {"ts": 0.0, "exists": False, "warned": False}
@@ -2914,175 +2758,6 @@ def star_buff_end_detect(img, gray=None, _now=None):
         return None
     release_buff_park(bot_log, f"star buff gone ({_buff_misses} checks)")
     return f"star buff gone ({_buff_misses} checks)"
-
-
-def _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer):
-    """Prestige runs (owner 2026-12-08): while the star generation buff runs,
-    park on the deepest star floor reached (>= min_sign_floor, `prefer` zone
-    first), ahead of the climb, the climb-floor hold and Deep Delve jumps.
-    Two checks without the buff end it. Returns a result, or None to let the
-    climb / hold rules run."""
-    global _buff_misses, _buff_parked, _parked_final, _sign_checked_floor, _tele_misses
-    if star_buff(gray):
-        _buff_misses = 0
-    else:
-        _buff_misses += 1
-        if not _buff_parked:
-            return None
-        if _buff_misses < 2:   # a notice banner can hide the buff column
-            return "star buff not seen once; staying on the star floor"
-        release_buff_park(log)
-        _parked_final = False
-        return None
-    active = getattr(state, "star_floor_active", False)
-    _tele_misses = 0 if on_sign else _tele_misses + 1
-    if _buff_parked and active and (on_sign or _tele_misses < 2):
-        return "star buff: on a star floor"
-    if _max_floor is None or _max_floor < min_sign_floor:
-        return None
-    if not _buff_parked and _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
-        return None   # no star floor deep enough on the last look
-    result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor,
-                                           "star buff active (prestige run)", prefer=prefer)
-    if target is None:
-        _sign_checked_floor = _max_floor
-        if _buff_parked:
-            _buff_parked = False
-            state.star_floor_active = False
-        return None
-    _buff_parked = True
-    _parked_final = False
-    _tele_misses = 0
-    state.star_floor_active = True
-    return result
-
-
-def manage_star_floor(screen, tap, sleep, log, mode="immediate", min_sign_floor=MIN_SIGN_FLOOR, prefer=None):
-    """One check; returns a short result.
-
-    Mode "after_world1" (owner, 2026-12-03):
-      - climb: while the star generation buff runs (Auto-catch until 2026-12-08), park on the deepest star floor
-        reached so far if it is at least `min_sign_floor` (19), until the
-        buff ends (floor Auto then resumes the climb);
-      - once floor 42 is reached: follow the deepest World 1 star floor for
-        the rest of the run, buff or not (the bot's own catcher taps the
-        stars); re-pick when the HUD loses the telescope (the signs move
-        between floors) and look for a deeper one every SIGN_RECHECK_S.
-    Mode "buff_only" (owner, 2026-12-04, for progression): the climb rule
-    for the whole run: park on the deepest star floor >= `min_sign_floor`
-    only while the star generation buff runs; without the buff the floor is free
-    for floor Auto and the contract floor jumps.
-    Mode "immediate": park on the deepest sign floor while the buff runs.
-    Owner 2026-12-05 (settings FLOOR_PRIORITY): "after_world1" waits for
-    climb_floor() (STAR_CHASE_FROM_FLOOR, 48) instead of floor 42; mode
-    "always" follows the star floors from the start, buff or not; mode
-    "off" (leveling) never parks."""
-    global _buff_misses, _parked_final, _sign_checked_floor, _tele_misses, _sign_prefer
-    if mode == "off":
-        if getattr(state, "star_floor_active", False):
-            state.star_floor_active = False
-            _parked_final = False
-            log("[FLOORS] leveling mode -> leaving the star floor to floor Auto")
-        return "leveling mode: no star floor"
-    if getattr(state, "target_hold", "") and star_buff_active():
-        # Owner 2026-12-12: the star buff goes first; the target re-arms after it.
-        from features import targets
-        targets.yield_floor(log, f"{state.target_hold}: the star buff is on -> star floors first")
-    if getattr(state, "target_hold", ""):
-        # A targeted upgrade owns the floor (features/targets.py).
-        if getattr(state, "star_floor_active", False):
-            state.star_floor_active = False
-            _parked_final = False
-            log("[FLOORS] targeted upgrade armed -> leaving the star floor")
-        return "paused for a targeted upgrade"
-    img = screen()
-    if img is None:
-        return "no screenshot"
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if not on_mine(gray):
-        return "skip (mine HUD not visible)"
-    on_sign = on_star_floor(gray)
-    active = getattr(state, "star_floor_active", False)
-    following = mode == "always" or (mode == "after_world1" and climb_done())
-    if mode == "after_world1" and policy.current().prestige.rule != "never":
-        parked = _star_buff_park(gray, on_sign, screen, tap, sleep, log, min_sign_floor, prefer)
-        if parked is not None:
-            return parked
-        if not following:
-            return "climbing (prestige run)"
-    if following and mode == "after_world1" and policy.current().prestige.rule != "never":
-        result, target = _hold_floor(screen, tap, sleep, log, climb_floor())
-        if target is not None:
-            state.star_floor_active = True
-            _parked_final = True
-        return result
-    if following:
-        _tele_misses = 0 if on_sign else _tele_misses + 1
-        # A new floor preference (a gild short of another zone's veins) re-picks at once.
-        due = time.time() - _sign_looked >= SIGN_RECHECK_S or prefer != _sign_prefer
-        if active and _parked_final and (on_sign or _tele_misses < 2) and not due and not _off_park():
-            return "following star floors: on a star floor"
-        result, target = _move_to_deepest_sign(
-            screen, tap, sleep, log, 1,
-            "star mode, following stars" if mode == "always" else f"floor {climb_floor()} reached, following stars",
-            prefer=prefer)
-        _sign_prefer = prefer
-        if target is not None:
-            state.star_floor_active = True
-            _parked_final = True
-            _tele_misses = 0
-        return result
-    buff = star_buff(gray)
-    hold_to = deep_hold_floor()
-    if hold_to and policy.current().prestige.rule == "never" and not buff and not buff_parked():
-        # Owner 2026-12-11: hold DEEP_HOLD_FLOOR (no delving, no climb); a star
-        # buff park or the "veinmorph" star follow (mode "always") leaves it and
-        # comes back here when it ends.
-        _buff_misses = 0
-        result, target = _hold_floor(screen, tap, sleep, log, hold_to)
-        if target is not None:
-            state.star_floor_active = True
-            _parked_final = True
-        return result
-    if _parked_final:
-        # The follow ended while parked (floor priority "veinmorph" flipped to
-        # contracts when the Veinmorpher left excess, 2026-12-11 18:55: the
-        # miner stayed on floor 59 because release_buff_park leaves a final
-        # follow alone). The park becomes a plain buff park: kept while the
-        # buff runs, left at once without it.
-        _parked_final = False
-        if active and not buff:
-            release_buff_park(log, f"star following ended (star mode {mode})")
-            return "star following ended"
-    if not buff:
-        _buff_misses += 1
-        # A notice banner can hide the buff column for a moment: two misses.
-        if active and _buff_misses >= 2:
-            release_buff_park(log)
-            return "buff ended"
-        return "no star buff"
-    _buff_misses = 0
-    if active and on_sign:
-        return "on a star floor"
-    climbing = mode in ("after_world1", "buff_only")
-    if on_sign and not climbing:
-        state.star_floor_active = True
-        log("[FLOORS] star buff running on a star floor -> staying")
-        return "on a star floor"
-    if climbing:
-        # Passing a low star floor on the climb must not lock the miner there.
-        if _max_floor is None or _max_floor < min_sign_floor:
-            return f"star buff running; no floor >= {min_sign_floor} reached yet"
-        if _sign_checked_floor == _max_floor and time.time() - _sign_looked < SIGN_RECHECK_S:
-            return f"star buff running; no star floor >= {min_sign_floor} reached yet"
-    result, target = _move_to_deepest_sign(screen, tap, sleep, log, min_sign_floor if climbing else 1,
-                                           "star buff active" + (" (climb)" if climbing else ""), prefer=prefer)
-    if target is None:
-        if climbing:
-            _sign_checked_floor = _max_floor
-        return result
-    state.star_floor_active = True
-    return result
 
 
 def log_line(msg):

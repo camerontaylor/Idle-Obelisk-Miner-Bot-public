@@ -82,14 +82,6 @@ def old_prestige_runs(workflows_now):
     return bool(rt.get("enabled", False))
 
 
-def old_chain_kept_running():
-    return not bool(getattr(s, "CRAFT_BUY_UPGRADES", True))
-
-
-def old_deep_run(world1_done, workflows_now):
-    return bool(world1_done) and not old_prestige_runs(workflows_now)
-
-
 def old_prestige_fields():
     target = int(getattr(s, "PRESTIGE_TARGET_LEVEL", 0) or 0)
     top = int(getattr(s, "PRESTIGE_MAX_LEVEL", 0) or 0)
@@ -183,7 +175,6 @@ class ParityGridTest(unittest.TestCase):
                          "tiers_happybot" if old_happybot_mode() else "exp_gain_gate")
         self.assertEqual(record.bombs.exp.floor_estimate_ok, old_happybot_mode())
         self.assertEqual(record.bombs.exp.first, prestige)
-        self.assertEqual(record.chain.always_running, old_chain_kept_running())
         pets = mode in ("pets", "happybot")
         self.assertEqual((record.buy.upgrades, record.buy.buy_all_unlimited,
                           record.buy.craft_buy_before_prestige, record.buy.buy_all_passes,
@@ -191,11 +182,6 @@ class ParityGridTest(unittest.TestCase):
                          (bool(getattr(s, "CRAFT_BUY_UPGRADES", True)), pets, pets,
                           int(getattr(s, "BUY_ALL_PASSES", 0) or 0), "deep", bool(getattr(s, "SELL_SURPLUS", False)),
                           ("transmuter",) if getattr(s, "PRESTIGE_TRANSMUTER", False) else ()))
-        # deep_run stays in floors.py and reads the strategy; the old rule was
-        # World 1 cleared and not a prestige run.
-        for world1 in (False, True):
-            floors._world1_done = world1
-            self.assertEqual(floors.deep_run(), old_deep_run(world1, workflows_now))
         # active_priority keeps its run-state hysteresis; outside veinmorph it
         # resolves pets / happybot to progression, and veinmorph to stars or
         # contracts by the Veinmorpher state (here contracts, none read).
@@ -285,10 +271,13 @@ class ReviewFollowupTest(unittest.TestCase):
                 allowed, why = prestige_gate.prestige_allowed()
             self.assertFalse(allowed, rule)
             self.assertIn(rule, why)
+        # Only the two known rules make a prestige run. The tables read it
+        # from the strategy record (Facts.prestige); the arbiter's legacy
+        # prestige_on flag is gone (audit 2026-12-13, D6).
+        from features.policy import facts
         for rule, want in (("never", False), ("banana", False), ("level", True), ("xp", True)):
-            modes = arbiter._strategy_modes(
-                {"strategy": beliefs.Belief({"prestige": {"rule": rule}}, "test")})
-            self.assertEqual(modes["prestige_on"], want, rule)
+            b = {"strategy": beliefs.Belief({"prestige": {"rule": rule}}, "test")}
+            self.assertEqual(facts.build(b, b["strategy"].value).prestige, want, rule)
 
     def test_enabled_must_be_exactly_true(self):
         self.apply(auto=None)
@@ -335,12 +324,11 @@ class RecordShapeTest(unittest.TestCase):
 
     def test_journal_record_carries_the_strategy(self):
         snap = beliefs.snapshot()
-        intents = arbiter.intents_from(snap, 1_000_000.0)
-        decision = arbiter.decide(snap, intents, 1_000_000.0)
+        decision = arbiter.decide(snap, 1_000_000.0)
         try:
             with tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")):
-                arbiter._finish("exp_autofire", 1_000_000.0, "ok", {}, decision, [], [], intents, snap, [], None)
+                arbiter._finish("exp_autofire", 1_000_000.0, "ok", {}, decision, [], [], snap, [], None)
                 with open(os.path.join(tmp, "d.jsonl"), encoding="utf-8") as fh:
                     record = json.loads(fh.readlines()[-1])
         finally:

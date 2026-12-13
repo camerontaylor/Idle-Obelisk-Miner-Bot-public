@@ -55,13 +55,11 @@ class WatchDisplayTests(unittest.TestCase):
         floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
                                        EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
                                        parse_range=Mock(return_value=None),
-                                       star_prefer=Mock(return_value=(None, "")),
-                                       happybot_mode=Mock(return_value=False))
+                                       star_prefer=Mock(return_value=(None, "")))
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
         with patch.object(features, "floors", floors, create=True), \
                 patch.object(beliefs, "snapshot", return_value={}), \
-                patch.object(arbiter, "intents_from", return_value=[]), \
                 patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
                 patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):
             rt = self.run_due("floor_manager", {"display": "watch", "steps": [{"type": "star_floor"}]})

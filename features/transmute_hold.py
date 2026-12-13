@@ -959,11 +959,12 @@ def _repause(host, io, img, log, now):
 
 def _drone_gate(floor):
     """(why, wanted): why no press may go out for the drones ("" when it
-    may) and the drone table's answer (floors.hold_table_wants), without a capture (docs/INVERTED_HOLD.md 6): drones_wanted "paused" needs the
-    toggle last seen paused (a resume by the leave-mine hook means the
-    re-pause is pending: the drones would clear the set, no press); "running"
-    means drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go
-    out as on floor 65; None (no read floor): no press."""
+    may) and the drone table's answer (floors.hold_table_wants), without a
+    capture (docs/INVERTED_HOLD.md 6): a "paused" answer needs the toggle last
+    seen paused (a resume by the leave-mine hook means the re-pause is
+    pending: the drones would clear the set, no press); "running" means
+    drones run here on purpose (DRONE_PAUSE_BELOW_FLOOR), so presses go out as
+    on floor 65; None (no read floor): no press."""
     from features import floors
     wanted = floors.hold_table_wants(floor)[1]                  # the #6 drone table, as actuated
     if wanted is None:

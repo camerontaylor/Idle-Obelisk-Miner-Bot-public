@@ -1146,10 +1146,10 @@ Pitfalls:
   remaining keys and removes these from the registry and the in-memory load;
   `strategy.ensure_store` calls it after the store read, so the raw document
   still seeds the store. The file rewrite keeps the old keys for one release
-  so the previous commit can start on it. The reverse shadow's
-  `drones_wanted()` reads the old attrs with a 0 default and is not a runtime
-  input; `floors.chain_floor()` reads the strategy's `chain.run_floor` (0 keeps
-  the destruct-floor rule).
+  so the previous commit can start on it. The old reverse-shadow helpers that
+  read these attrs (`floors.drones_wanted()`, `floors.chain_wanted()`,
+  `floors.chain_floor()`) were deleted 2026-12-13 (audit B6); the strategy's
+  `chain.run_floor` (0 keeps the destruct-floor rule) is the only reader now.
 - A settings PATCH translates an old key through `settings_migration.MOVED`
   before merging it into the saved document. A stale tab posting
   `floors.STAR_MAX_FLOOR` therefore overwrites a saved
@@ -1696,24 +1696,25 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   otherwise it is `floors._applied`, a guess. Module memory has no
   timestamps: its `ts` is "unchanged since". `snapshot(remember=False)`
   (the dashboard) changes no memory.
-- `features/arbiter.py`: `intents_from()` turns flags into floor claims:
-  target farming and star parking last until their owner clears the flag
-  (no expiry); a contract hold expires at `floor_hold_until`; a Grainbow
-  hold (drones paused on a rainbow floor) 120 s after the rainbow started.
-  `decide()` picks the owner by priority (a Smart Craft trip first, then
-  target > Grainbow > contract > star > floor Auto), `desired_floor` is a
-  floor, `hold` (stay, floor not read) or `free` (Auto descends),
-  `star_move` says whether the star step may move the miner, then the bomb,
-  Chain and drone rules. Owner rule by construction: the floor-dependent
-  rules see only an exact floor, old counts count as unknown, and on a guess
-  auto-fire may only stay or go off (target farming excepted).
-- Shadow hooks: `_step_exp_autofire` (auto-fire, Chain, drone pause want
-  and the mode the game shows afterwards, floor guard via
-  `floor_auto._blocked()`) and `_step_star_floor` (its result against
-  `star_move`). Every check goes to `temp/decisions.jsonl` (5 MB, 2 kept)
-  with `differs`, `repeat` (consecutive checks with the same differences)
-  and `evaluated`; `[ARBITER] shadow differs (<step>): ...` is logged only
-  when the set of differences changes, `shadow agrees again` when it clears.
+- `features/arbiter.py`: `decide()` runs the decision tables on one belief
+  snapshot and journals the answer: the bomb and its background hand, the
+  Chain, drone pause mode, suit pair, right toggle and mine-hold answers,
+  and the activity claim (`claim`/`claims`/`claim_error`, the floor
+  decision `features/actuators/floor.py` applies). Owner rule by
+  construction: the floor-dependent rules see only an exact floor, old
+  counts count as unknown, and on a guess auto-fire may only stay or go off
+  (target farming excepted). The old legacy floor-owner model
+  (`intents_from`, `floor_owner`, `desired_floor`, `floor_guard`,
+  `star_move`, `compare_star`) was deleted 2026-12-13 (audit D6); nothing
+  read it outside the journal, and its guard label had compared the claim
+  with itself since 4b.
+- Shadow hooks: `_step_exp_autofire` (the actuated bomb and slot, the game's
+  drone mode afterwards, the reverse-shadow `legacy_bomb`/`legacy_because`)
+  and `_step_star_floor` (the claim the step decided on). Every check goes
+  to `temp/decisions.jsonl` (5 MB, 2 kept) with `differs`, `repeat`
+  (consecutive checks with the same differences) and `evaluated`;
+  `[ARBITER] shadow differs (<step>): ...` is logged only when the set of
+  differences changes, `shadow agrees again` when it clears.
 - Dashboard: the "Why?" card polls `GET /api/arbiter` while open.
 - Findings of the port: legacy acted on a guessed floor below 60 and the
   star step could leave a drone-paused rainbow floor; both fixed on
@@ -1966,7 +1967,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   `star_follow`, `delve`, `hold`, `climb`), each `(beliefs, params) ->
   Claim | None`. `arbiter.decide` journals `claim`, `claims` and
   `claim_error`; `_finish` records `legacy_owner` and
-  `target_prestige_hold`. Nothing actuates (phase 4b is the cutover).
+  `target_prestige_hold` (the legacy owner label was deleted 2026-12-13,
+  audit D6; old journals still carry it). Nothing actuates (phase 4b is the
+  cutover).
   Design points learned while building it:
   - A star buff outranks target farming in every floor mode (owner
     2026-12-12). `targets.yield_floor()` clears the farm floor but keeps
