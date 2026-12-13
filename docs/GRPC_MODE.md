@@ -87,10 +87,14 @@ Decisions and deviations from the brief, each with its evidence:
   `stuck_guard` stays the second line. Closing it would need a per-capture
   freshness signal the emulator does not offer (no frame sequence, and the
   timestamp is the call time).
-- A gRPC capture failure (setup, call, validation, encode) logs, switches the
-  process to `exec_out` and grants one extra attempt, so even
+- A gRPC capture failure (setup, call, validation, gray conversion; the
+  encode too when the gray table is unavailable) logs, switches the process
+  to `exec_out` and grants one extra attempt, so even
   `SCREENSHOT_CAPTURE_ATTEMPTS=1` ends with a full adb capture, never an old
-  frame.
+  frame. With deferred publication the encode runs after the frame was
+  returned: a failed deferred encode or write logs `phase=deferred_publish`,
+  drops that frame's file (readers fall back to the previous file, with its
+  own age) and keeps gRPC selected; the caller already had a valid frame.
 - Input: a press is touch down, sleep `hold_ms`, touch up (blocking, as the
   timing model expects); a swipe sends a move about every 8 ms along the line,
   a final move to the end and the up there (`input swipe` sends moves in a

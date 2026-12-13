@@ -121,10 +121,17 @@ def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0, at: float = None,
     if not enabled():
         return
     global _frame_bytes
-    now = time.time() if at is None else float(at)
+    now = time.time()                       # age eviction runs on the current time
+    ts = now if at is None else float(at)   # the frame keeps its capture time
     global _coverage_logged
     with _lock:
-        _frames.append((now, slot, thread or threading.current_thread().name, int(w), int(h), data))
+        entry = (ts, slot, thread or threading.current_thread().name, int(w), int(h), data)
+        # A deferred frame can arrive after newer ones: keep capture-time order
+        # so the count limit drops the oldest capture, never a newer frame.
+        i = len(_frames)
+        while i > 0 and _frames[i - 1][0] > ts:
+            i -= 1
+        _frames.insert(i, entry)
         _frame_bytes += len(data)
         limit = _trim(now)
         first_full = limit is not None and not _coverage_logged

@@ -202,6 +202,11 @@ def get_cached_screen(slot: str, max_age: float = 5.0, color: bool = False):
 
 def _newest_slots(slots, pending=True):
     """Slots newest first; pending=False orders by the published files only."""
+    return [slot for _, slot in _ranked_slots(slots, pending)]
+
+
+def _ranked_slots(slots, pending=True):
+    """[(capture time, slot)] newest first."""
     candidates = []
     for slot in dict.fromkeys(slots):
         try:
@@ -212,7 +217,7 @@ def _newest_slots(slots, pending=True):
             continue
         except (OSError, ValueError) as exc:
             _log(f"slot={slot!r} phase=cache_stat failed: {type(exc).__name__}: {exc}")
-    return [slot for _, slot in sorted(candidates, reverse=True)]
+    return sorted(candidates, reverse=True)
 
 
 def get_latest_cached_screen(slots, max_age: float, color: bool = False):
@@ -220,11 +225,24 @@ def get_latest_cached_screen(slots, max_age: float, color: bool = False):
     if _frame_source is not None:
         img, w, h = _replay_frame(color, advance=False)
         return img, w, h, "replay", 0.0
-    for slot in _newest_slots(slots):
+    # A slot is ranked by its pending frame; if that frame was dropped before
+    # the read (backlog, failed write), the read returns the older file, so
+    # a slot ranked lower may hold the newest frame after all.
+    best = None
+    for ranked_at, slot in _ranked_slots(slots):
+        if best is not None and ranked_at <= time.time() - best[3]:
+            break                               # nothing left can be newer than best
         img, w, h, age = _read_cached(slot, max_age, color)
-        if img is not None:
-            return img, w, h, slot, age
-    return None, 0, 0, None, None
+        if img is None:
+            continue
+        if best is None or age < best[3]:
+            best = (img, w, h, age, slot)
+        if time.time() - age >= ranked_at - _FUTURE_MTIME_TOLERANCE_S:
+            break                               # read as ranked: the newest there is
+    if best is None:
+        return None, 0, 0, None, None
+    img, w, h, age, slot = best
+    return img, w, h, slot, age
 
 
 def latest_cached_png(filenames):
@@ -423,8 +441,18 @@ def _defer_publish(path, slot, color_img, gray_img, context):
         if len(_publish_queue) > PUBLISH_BACKLOG_MAX:
             dropped = _publish_queue.popleft()
         if _publisher is None:
-            _publisher = threading.Thread(target=_publish_worker, name="screen-publish", daemon=True)
-            _publisher.start()
+            worker = threading.Thread(target=_publish_worker, name="screen-publish", daemon=True)
+            try:
+                worker.start()
+            except BaseException:
+                # No publisher: take this frame back (the capture attempt
+                # fails and retries); a later capture tries to start one again.
+                if _publish_queue and _publish_queue[-1] is frame:
+                    _publish_queue.pop()
+                if _pending.get(key) is frame:
+                    del _pending[key]
+                raise
+            _publisher = worker
         _publish_cond.notify_all()
     if dropped is not None:
         _log(f"slot={dropped.slot} phase=deferred_publish backlog full "

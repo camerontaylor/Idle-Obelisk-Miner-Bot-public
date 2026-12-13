@@ -285,6 +285,41 @@ class CaptureTests(unittest.TestCase):
                          newer.tolist())
         self.assertEqual(self.cache.flight_recorder.note_frame.call_count, 2)
 
+    def test_a_dropped_pending_frame_does_not_hide_a_newer_published_slot(self):
+        # CodeRabbit queue: slot A was ranked by a pending frame that was
+        # dropped before the read; A's file is older than B's, so B wins.
+        self.write_cache("a_scr", age=3)
+        self.write_cache("b_scr", data=png(150), age=1)
+        a_path = self.cache._key(self.cache.screen_path("a_scr"))
+        self.cache._pending_wall = lambda path: time.time() if path == a_path else None
+        img, _, _, slot, age = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
+        self.assertEqual(slot, "b_scr")
+        self.assertLess(age, 2)
+
+    def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+
+        class NoThread:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+        real = self.cache.threading
+        self.cache.threading = types.SimpleNamespace(Thread=NoThread, current_thread=real.current_thread,
+                                                     Lock=real.Lock, RLock=real.RLock)
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)
+        self.assertEqual((self.cache._pending, list(self.cache._publish_queue), self.cache._publisher),
+                         ({}, [], None))
+        self.cache.threading = real                              # a later capture starts one
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNotNone(img)
+        self.assertTrue(self.cache.flush_publications())
+        self.assertTrue(Path(self.cache.screen_path("game_scr")).exists())
+
     def test_without_the_gray_table_grpc_frames_publish_before_the_return(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.grpc_client()
@@ -932,6 +967,24 @@ class PinnedAdbTests(unittest.TestCase):
         self.assertIn("device offline", messages)
         self.assertIn("adb_reconnect=True active_device=A pinned_device=A", messages)
 
+
+
+class FlightRecorderOrderTests(unittest.TestCase):
+    """Deferred gRPC frames reach the recorder late: capture-time order."""
+
+    def test_a_late_frame_is_stored_in_capture_order_and_cannot_evict_newer(self):
+        from core import flight_recorder as fr
+        settings = types.SimpleNamespace(FLIGHT_RECORDER_ENABLED=True, FLIGHT_RECORDER_SECONDS=90.0,
+                                         FLIGHT_RECORDER_MAX_FRAMES=2, FLIGHT_RECORDER_MAX_MB=24.0)
+        with patch.object(fr, "s", settings):
+            fr.clear()
+            self.addCleanup(fr.clear)
+            now = time.time()
+            fr.note_frame("a", b"1", at=now - 0.02)
+            fr.note_frame("b", b"2", at=now)
+            fr.note_frame("late", b"3", at=now - 0.01)             # published after b
+            self.assertEqual([f[1] for f in fr._frames], ["late", "b"])   # oldest capture dropped
+            self.assertEqual(fr._frames[0][0], now - 0.01)
 
 if __name__ == "__main__":
     unittest.main()
