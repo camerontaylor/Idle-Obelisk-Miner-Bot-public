@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Bomb stock buffers set to 300 (owner, local config only)
+
+The owner asked (16:23) for 300 as the buffer on both bomb-count thresholds: below 300 a bomb counts
+as empty unless it is already firing, and auto-fire on excess stays on until 300 below the excess
+count. Two live settings, applied through `/api/config/settings/patch` with no restart (the dashboard
+logged `stocks.start: 100 -> 300` and `stocks.band: 100 -> 300`). No code change.
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `stocks.start` (`BOMB_EXCESS_START`) | 100 (default) | 300 |
+| `config/user_settings.json` | `stocks.band` (`BOMB_EXCESS_RANGE`) | 100 (default) | 300 |
+
+`stocks.excess` stays 2000, so excess auto-fire now runs from 2000 down to 1700. A bomb already
+firing below 300 (the inverted hold's Veinmorpher press was at 40 charges) keeps going to 0. Backup:
+`~/scratch/obs/user_settings.json.bak-*-stocks300`.
+
 ### Audit fixes B1-B8 on the phase redesign (branch `fix/audit-bugs`)
 
 An independent architecture audit of `saturn-autoplay` at `c9d9d02` found five behaviour defects and
