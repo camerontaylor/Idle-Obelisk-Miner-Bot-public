@@ -76,7 +76,7 @@ _GRPC_NEUTRAL_LIFT = (450, 800)  # lift position when no gRPC touch was sent yet
 _grpc_input_disabled = False     # set after a gRPC failure: adb for the rest of this process
 _grpc_lifted_devices = set()     # devices that got the start-up lift
 _grpc_last_xy = None             # last gRPC touch position (where a start-up lift goes)
-_grpc_down = None                # (client, x, y) while a gRPC finger may be down
+_grpc_down = None                # (client, x, y, device) while a gRPC finger may be down
 GRPC_LIFT_ATTEMPTS = 3           # gRPC lifts tried when switching to adb with a finger down
 
 
@@ -102,7 +102,8 @@ def _grpc_touch(client, x, y, down):
     global _grpc_last_xy, _grpc_down
     _grpc_last_xy = (int(x), int(y))
     if down:
-        _grpc_down = (client, int(x), int(y))
+        device = getattr(getattr(client, "endpoint", None), "device", None)
+        _grpc_down = (client, int(x), int(y), device)
     client.touch(int(x), int(y), down)
     if not down and _grpc_down is not None and _grpc_down[0] is client:
         _grpc_down = None
@@ -119,7 +120,7 @@ def _grpc_switch_to_adb(reason):
     _log(f"gRPC input failed -> using adb for the rest of this process: {reason}")
     if _grpc_down is None:
         return   # no finger may be down: nothing to lift
-    client, x, y = _grpc_down
+    client, x, y, device = _grpc_down
     # Only a gRPC lift frees the emulator's touch slot (an adb UP ends the
     # gesture on screen, but the slot stays held): try it a few times.
     for attempt in range(GRPC_LIFT_ATTEMPTS):
@@ -133,7 +134,10 @@ def _grpc_switch_to_adb(reason):
         _log(f"gRPC lift at ({x}, {y}) failed {GRPC_LIFT_ATTEMPTS}x: the emulator may hold "
              "that finger down until its next gRPC touch or a restart")
     try:
-        adb("shell", "input", "motionevent", "UP", str(x), str(y))
+        # Pinned to the emulator the finger went down on: after a device
+        # switch the UP must not land on the new one (adb raises instead).
+        pin = {"device": device} if device else {}
+        adb("shell", "input", "motionevent", "UP", str(x), str(y), **pin)
     except Exception:
         pass
 

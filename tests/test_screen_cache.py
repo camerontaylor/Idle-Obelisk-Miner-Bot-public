@@ -233,6 +233,18 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(self.cache._grpc_last_audit, {})
         self.assertEqual(self.cache._grpc_audit_pending, set())
 
+    def test_a_successful_audit_counts_from_its_start_not_its_cleanup(self):
+        # A slow remote cleanup (pull method) must not push the next audit out.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._exec_out_disabled = True                     # the audit goes over pull
+        self.cleanup_hook = lambda args, device: time.sleep(0.2)
+        before = time.monotonic()
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("grpc_audit=1", self.messages())
+        self.assertLess(self.cache._grpc_last_audit[self.device] - before, 0.1)
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A

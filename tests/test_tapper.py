@@ -92,7 +92,7 @@ class FakeTouchClient:
     def __init__(self, fail_on=None):
         self.events = []          # (x, y, down)
         self.fail_on = fail_on    # index of the touch call that raises
-        self.endpoint = "fake"
+        self.endpoint = types.SimpleNamespace(device="emulator-5554")
 
     def touch(self, x, y, down):
         if self.fail_on is not None and len(self.events) == self.fail_on:
@@ -191,6 +191,7 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.client.events[-1], (100, 200, False))  # the switch's gRPC lift
         self.assertEqual([c.args for c in self.adb.call_args_list],
                          [("shell", "input", "motionevent", "UP", "100", "200")])
+        self.assertEqual(self.adb.call_args.kwargs, {"device": "emulator-5554"})   # the DOWN's emulator
         self.assertEqual(self.tapper.input_method(), "adb")
         self.adb.reset_mock()
         self.assertTrue(self.tapper.tap(5, 6))                      # later presses use adb

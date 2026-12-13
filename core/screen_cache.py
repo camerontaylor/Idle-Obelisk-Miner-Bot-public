@@ -296,11 +296,13 @@ def _grpc_adb_route(device) -> tuple:
         return True, True
 
 
-def _grpc_audit_finish(device, ok):
+def _grpc_audit_finish(device, ok, started):
+    """End a device's audit; a success counts from `started` (the attempt's
+    start), so slow cleanup does not stretch the interval."""
     with _grpc_audit_lock:
         _grpc_audit_pending.discard(device)
         if ok:
-            _grpc_last_audit[device] = time.monotonic()
+            _grpc_last_audit[device] = started
 
 
 def _capture_method() -> str:
@@ -342,6 +344,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
         while attempt < attempts:
             attempt += 1
             capture_id = uuid.uuid4().hex
+            attempt_started = time.monotonic()
             device = get_active_device()
             remote_dir = posixpath.dirname(getattr(s, "REMOTE_SCREEN", "/sdcard/__scr.png"))
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
@@ -442,7 +445,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 except OSError as exc:
                     _log(f"{context} phase=local_cleanup failed: {type(exc).__name__}: {exc}")
                 if audit:
-                    _grpc_audit_finish(device, img is not None)
+                    _grpc_audit_finish(device, img is not None, attempt_started)
             if img is not None:
                 return img, w, h
             if attempt < attempts:
