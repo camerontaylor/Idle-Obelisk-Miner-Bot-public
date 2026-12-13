@@ -45,6 +45,35 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None, **kw):
     return b
 
 
+class PlentyInUseTest(unittest.TestCase):
+    """Plan 11.2 / audit B5: Plenty in use is the slot read *plus* the farm
+    pulse (owner decision j); a vein target pulses the Veinmorpher instead.
+    `build` and `live` share one definition, so the shadow and the actuated
+    suit facts cannot drift."""
+
+    def test_the_build_and_the_live_builder_agree(self):
+        b = make(floor=40, applied="pulse", cfg={"farm_pulse": True})
+        b["target_floor"] = belief(40)
+        built = facts.build(b, deep(), now=NOW)
+        live = facts.live(floor=40, exact=True, applied="pulse",
+                          cfg={**CFG, "farm_pulse": True}, target_floor=40)
+        self.assertTrue(built.plenty_firing)
+        self.assertTrue(live.plenty_firing)
+
+    def test_a_vein_target_pulses_the_veinmorpher(self):
+        live = facts.live(floor=40, exact=True, applied="pulse",
+                          cfg={**CFG, "farm_pulse": True}, target_floor=40, target_veins=True)
+        self.assertFalse(live.plenty_firing)
+
+    def test_the_slot_read_and_the_pulse_setting_are_the_only_sources(self):
+        self.assertTrue(facts.live(floor=40, exact=True, applied="plenty",
+                                   cfg={**CFG, "farm_pulse": True}).plenty_firing)
+        self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
+                                    cfg={**CFG, "farm_pulse": True}).plenty_firing)   # no target
+        self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
+                                    cfg=CFG, target_floor=40).plenty_firing)         # pulse off
+
+
 class StockLevelTest(unittest.TestCase):
     def setUp(self):
         self.stocks = facts.Stocks.from_cfg(CFG)

@@ -1914,6 +1914,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
                                      target_floor=getattr(state, "target_floor", None),
+                                     target_veins=bool(getattr(state, "target_veins", "")),
                                      away=False,       # a floor check is not a leave
                                      hold_mode=hold_fact(exact, force))
             chain_want, chain_why = chain_policy.decide(table_facts)
@@ -1987,6 +1988,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                                 strategy=policy.current(), cfg=table_cfg,
                                 paused=bool(getattr(state, "automation_paused", False)),
                                 target_floor=getattr(state, "target_floor", None),
+                                target_veins=bool(getattr(state, "target_veins", "")),
                                 away=False,       # a floor check is not a leave
                                 hold_mode=hold_fact(exact, force))
         suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)

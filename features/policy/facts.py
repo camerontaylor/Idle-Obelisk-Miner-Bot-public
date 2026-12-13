@@ -307,6 +307,18 @@ def exp_buff_active(beliefs):
     return bool(_v(beliefs, "exp_buff", False))
 
 
+def plenty_in_use(cfg, applied, target_floor=None, target_veins=False):
+    """The Bomb of Plenty is in use: it is the auto-fire bomb, or the farm
+    pulse fires it (owner decision j / plan 11.2). A vein target pulses the
+    Veinmorpher, not Plenty (review follow-up 1, F3), so it does not count.
+    The one definition `build` and `live` share, so the actuated suit facts
+    and the shadow cannot drift (audit B5)."""
+    if applied == "plenty":
+        return True
+    return bool((cfg or {}).get("farm_pulse")) and bool(target_floor) \
+        and not bool(target_veins)
+
+
 def hunting(beliefs, strategy, cfg, now):
     """bp.hunting() against the strategy's `rainbow` activity and the exact
     floor; None while the floor is a guess."""
@@ -425,9 +437,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         exp_buff=exp_buff_active(beliefs), hunting=hunted,
         # A vein target pulses the Veinmorpher, not Plenty
         # (review follow-up 1, F3).
-        plenty_firing=(applied == "plenty"
-                       or (bool(cfg.get("farm_pulse")) and bool(target_floor)
-                           and not bool(_v(beliefs, "target_veins", "")))),
+        plenty_firing=plenty_in_use(cfg, applied, target_floor,
+                                    _v(beliefs, "target_veins", "")),
         crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
         order=order,
@@ -460,7 +471,8 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         applied=applied, applied_exact=applied is not None,
         stocks=Stocks.from_cfg(cfg),
         hunting=hunting,
-        plenty_firing=((applied == "plenty") if plenty_firing is None else bool(plenty_firing)),
+        plenty_firing=(plenty_in_use(cfg, applied, target_floor, target_veins)
+                       if plenty_firing is None else bool(plenty_firing)),
         golden_clear=bool(golden_clear),
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
