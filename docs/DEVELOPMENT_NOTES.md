@@ -1400,6 +1400,15 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
 - Template building: crop from a 900 x 1600 screenshot, then score the
   template against all saved frames (true matches about 1.0, others well below
   the threshold) before using it.
+- Gray is not one fixed formula (measured 2026-12-13, OpenCV 5.1.0). A
+  screencap PNG is RGBA with an `sRGB` chunk, and `IMREAD_GRAYSCALE` on such a
+  file converts in linear light: it differs from `cvtColor(BGR2GRAY)` of the
+  same pixels on 80 % of a mine frame by up to 32 levels. A PNG without the
+  chunk (anything OpenCV wrote) decodes within 1 level of `cvtColor`. Of the
+  625 files under `images/`, 99 carry the chunk, 199 are color without it and
+  327 are stored gray. Compare gray values only between images that took the
+  same route; numbers and consequences in
+  [GRPC_MODE.md](GRPC_MODE.md), "Frame parity".
 
 - Construct > Research (23:51, level 140): only two rows, no scrolling.
   Row 1 is "Unlock Deepsea Zone Veins" (Atomic veins 7550, Lapis 85.2m,

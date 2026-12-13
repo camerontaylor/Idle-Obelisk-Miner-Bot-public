@@ -65,6 +65,44 @@ path is untouched.
   `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`), and 867 tests over 22
   affected modules OK. Not deployed; no live behaviour observed yet.
 
+### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
+
+- One helper `_frame_age` for the freshness and future-timestamp check, used by both
+  `_read_cached` and `_cached_data` (it was duplicated; behaviour unchanged).
+- Comment on the cache's invariant: every slot write goes through `capture_screen`'s staging file
+  and `os.replace` (nothing else writes `temp/<slot>.png`, checked); an in-place rewrite keeping
+  inode, size and mtime_ns would be served the old decode.
+- Checks: new direct test `test_frame_age_boundaries` (just inside and beyond the 0.05 s future
+  tolerance, age == max_age, max_age 0, clamped negative age; fails if expiry becomes `<=` or the
+  tolerance widens); test_screen_cache, test_screenshot_consumers (51 tests, including the timestamp tolerance
+  and expiry tests for both paths).
+
+### gRPC mode brief: review against the emulator (docs only)
+
+- Problem: `docs/GRPC_MODE.md` had four claims that the emulator or the code contradict, and it
+  left out costs and failure cases that decide the design.
+- Corrected:
+  - The token of `-grpc-use-token` is a random value per launch in the discovery file
+    (`grpc.token`), not the console auth token. With the flag the port binds loopback only.
+  - Gray frames do not differ "by 1 level": today's gray (screencap PNG with an `sRGB` chunk decoded
+    as grayscale) differs from `cvtColor` on 80 % of the pixels by up to 32 levels.
+  - Input does not go through one place: `core/tapper.py` calls adb at five sites, and
+    `passive_tap` bypasses `send_input`.
+  - The PNG encode cannot be skipped for quiet slots (slot file, flight recorder and dashboard need
+    it); it costs 15 to 29 ms, so a gRPC capture is about 22 to 36 ms end to end, not 7 ms.
+- Added: section "Verified Emulator Facts" (auth, discovery file and its loss on a long-running
+  emulator, the 4 MB grpcio message limit, frame metadata, color and gray parity numbers, input
+  semantics), endpoint and token from the discovery file instead of an address setting
+  (`EMULATOR_GRPC_DISCOVERY_FILE`), a guest heartbeat check against stale frames, the rule that a
+  failed gRPC press is never re-sent over adb, the list of timing constants fitted to adb, an offline
+  step 0 that decides the gray function, and the open decisions.
+- Checks: emulator 37.3.10 on saturn with a throwaway AVD (`-grpc 8582 -grpc-use-token`), deleted
+  afterwards; a real mine frame for the gray and encode numbers; the live emulator only through its
+  log, its process arguments and `settings get secure navigation_mode`. Scripts in
+  `~/tmp/grpc-review/` on saturn.
+- Not verified: anything in the game (the throwaway AVD has no game), color parity on game screens,
+  whether an adb UP after a gRPC touch-down reaches the app as UP or CANCEL.
+
 ### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
 
 - Problem: every cached read (`get_cached_screen`, `get_latest_cached_screen`,
@@ -82,6 +120,36 @@ path is untouched.
   still caught, copies are independent, age limit on a hit, LRU bound). Deliberately breaking the
   identity check or the copies makes them fail. All 15 test files that use `screen_cache` pass
   (539 tests). Not yet observed in the live bot.
+
+### Phase trace: a landing event for every press, inferred where frames are too sparse (logging only)
+
+- **Problem:** at about 0.4 s between frames, the trace's `landing` events
+  were almost all `no-clear` / `missed`, with no bracket, marks or bars (live
+  part (b), 2026-12-13: 90 events for 511 presses, none `clear`).
+- **Change:** the trace observes each press itself (`_shadow_press`,
+  `_shadow_frame`, `_shadow_close` in `features/transmute_hold.py`):
+  - `clear` (observed bracket);
+  - `clear-inferred` (`inferred` true, with a bracket from the set's return);
+  - `no-clear` (only with a proving frame);
+  - `unseen`;
+  - `missed`.
+
+  `marks` and `bars_lo` come from the last frame before the landing. The
+  refill gate and the presses are unchanged (`phase_pending` drives them; a
+  simulator test checks the presses with and without the trace).
+- **Tests:** in `tests/test_transmute_hold.py`:
+  - slow frames infer every clear inside the bracket, one event per press;
+  - fast frames keep `clear`;
+  - an empty field infers nothing;
+  - the previous clear is never inferred;
+  - `no-clear` needs proof;
+  - the presses are identical with and without the trace.
+- **Review (Sonnet, two P3):**
+  - no trace write happens under `_phase_lock`: the overflow closes from the
+    press path are written after the lock (test: any write under the lock
+    fails);
+  - the inferred bracket's low end is the before frame's capture start, not
+    its arrival (`pre_start` and `pre_arrival` are both recorded).
 
 ### Star detector: blob hue from a table over blob pixels only (speed, same results)
 

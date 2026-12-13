@@ -253,6 +253,30 @@ class CaptureTests(unittest.TestCase):
                                      (None, 0, 0))
         self.adb.assert_not_called()
 
+    def test_frame_age_boundaries(self):
+        now = 1000.0
+        tol = self.cache._FUTURE_MTIME_TOLERANCE_S
+        self.assertEqual(tol, 0.05)
+        cases = (
+            # (mtime offset from now, max_age, expected fresh, expected age or None = unclamped check)
+            (tol - 0.001, 5, True, 0.0),        # just inside the future tolerance: clamped to 0
+            (0.01, 5, True, 0.0),               # small negative age clamped to 0
+            (-4.999, 5, True, 4.999),           # just under max_age
+            (-5.0, 5, False, 5.0),              # age == max_age is expired
+            (0.0, 0, False, 0.0),               # max_age 0 never reuses a frame
+            (0.01, 0, False, 0.0),              # clamped age is still not < 0
+        )
+        with patch.object(self.cache, "time", types.SimpleNamespace(time=lambda: now)):
+            for offset, max_age, fresh, age in cases:
+                with self.subTest(offset=offset, max_age=max_age):
+                    got = self.cache._frame_age(types.SimpleNamespace(st_mtime=now + offset), max_age)
+                    self.assertEqual(got[0], fresh)
+                    self.assertAlmostEqual(got[1], age, places=9)
+            # Just beyond the tolerance: not fresh, age returned unclamped (negative).
+            fresh, age = self.cache._frame_age(types.SimpleNamespace(st_mtime=now + tol + 0.001), 5)
+            self.assertFalse(fresh)
+            self.assertAlmostEqual(age, -(tol + 0.001), places=9)
+
     def test_cleanup_failure_does_not_repeat_or_invalidate_success(self):
         self.cleanup_hook = lambda *args: (_ for _ in ()).throw(RuntimeError("cleanup unavailable"))
         self.assertIsNotNone(self.cache.get_screen("founders_scr", force=True)[0])

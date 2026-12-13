@@ -91,16 +91,22 @@ def _decode(data, color=False):
     return img
 
 
+def _frame_age(st, max_age):
+    """(fresh, age) of a slot file from its stat. A timestamp more than
+    _FUTURE_MTIME_TOLERANCE_S ahead is not fresh (age returned unclamped);
+    otherwise age is clamped at 0 and fresh means age < max_age."""
+    age = time.time() - st.st_mtime
+    if age < -_FUTURE_MTIME_TOLERANCE_S:
+        return False, age
+    age = max(0.0, age)
+    return age < max_age, age
+
+
 def _cached_data(path, max_age):
     """Read an immutable PNG snapshot. Caller holds the path lock."""
     with open(path, "rb") as stream:
-        age = time.time() - os.fstat(stream.fileno()).st_mtime
-        if age < -_FUTURE_MTIME_TOLERANCE_S:
-            return None, age
-        age = max(0.0, age)
-        if age >= max_age:
-            return None, age
-        return stream.read(), age
+        fresh, age = _frame_age(os.fstat(stream.fileno()), max_age)
+        return (stream.read() if fresh else None), age
 
 
 # Decoded-frame cache: a cached read of an unchanged slot file returns the
@@ -109,6 +115,11 @@ def _cached_data(path, max_age):
 # file's identity (inode, mtime in ns, size) is unchanged; publication
 # replaces the file (new inode, fresh mtime), so a new capture always misses.
 # Callers get their own copy (some draw on their frame). Bounded LRU.
+# Invariant: every write of a slot file goes through capture_screen's staging
+# file and os.replace (the legacy core/screenshot.py helper too; nothing else
+# writes temp/<slot>.png, checked 2026-12-13). An in-place rewrite that kept
+# inode, size and mtime_ns would be served the old decode, so any new writer
+# must publish the same way.
 DECODED_CACHE_MAX = 12
 _decoded = collections.OrderedDict()   # (path, color) -> (identity, image)
 _decoded_guard = threading.Lock()
@@ -148,11 +159,8 @@ def _read_cached(slot, max_age, color=False):
         try:
             with open(path, "rb") as stream:
                 st = os.fstat(stream.fileno())
-                age = time.time() - st.st_mtime
-                if age < -_FUTURE_MTIME_TOLERANCE_S:
-                    return None, 0, 0, age
-                age = max(0.0, age)
-                if age >= max_age:
+                fresh, age = _frame_age(st, max_age)
+                if not fresh:
                     return None, 0, 0, age
                 identity = _file_identity(st)
                 img = _decoded_get(path, color, identity)
