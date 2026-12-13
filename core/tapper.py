@@ -236,6 +236,8 @@ def _send_input_command(args):
     """One `input` command over the configured backend (caller holds the
     gate). Raises on failure; a failed gRPC press is never re-sent."""
     numbers = _int_args(args[1:]) if args[:1] == ("swipe",) and len(args) == 6 else None
+    if numbers is not None and not -2**31 <= numbers[4] < 2**31:
+        numbers = None              # outside `input swipe`'s duration range: adb decides
     if numbers is not None:
         client = _grpc_client()
         if client is not None:

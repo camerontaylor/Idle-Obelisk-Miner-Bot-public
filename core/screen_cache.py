@@ -438,7 +438,13 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 # cancelled, not failed: the new device gets its own audit.
                 # A capture routed to adb while an audit runs is a freshness
                 # check too (the audit itself keeps its completion and time).
-                audit_failed = (audit or route_adb) and phase != "device_check"
+                # A device switch cancels the audit whatever the phase (an adb
+                # reconnect to another emulator fails the capture itself).
+                try:
+                    switched = get_active_device() != device
+                except Exception:
+                    switched = False
+                audit_failed = (audit or route_adb) and not switched
                 if audit and not audit_failed:
                     _log(f"{context} adb audit cancelled: the active device changed")
                 if audit_failed or (method == "grpc" and phase in ("capture", "encode", "stage",

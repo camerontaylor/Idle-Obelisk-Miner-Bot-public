@@ -389,20 +389,32 @@ def get_client(device) -> Client:
         client = _clients.get(device)
         if client is not None:
             return client
+    # Setup and the health check run without the lock (they wait on the
+    # network); a concurrent first use may build a second candidate, which is
+    # closed again when another one was published first.
+    try:
+        grpc_module = _import_grpc()
+        endpoint = find_endpoint(device)
+        candidate = Client(endpoint, grpc_module)
         try:
-            grpc_module = _import_grpc()
-            endpoint = find_endpoint(device)
-            client = Client(endpoint, grpc_module)
-            try:
-                client.health_check()
-            except Exception:
-                client.close()
-                raise
-        except (GrpcUnavailable, GrpcCallError) as exc:
-            _disabled = str(exc)
+            candidate.health_check()
+        except Exception:
+            candidate.close()
+            raise
+    except (GrpcUnavailable, GrpcCallError) as exc:
+        with _lock:
+            _disabled = _disabled or str(exc)
             raise GrpcUnavailable(_disabled) from None
-        _clients[device] = client
-        return client
+    with _lock:
+        if _disabled:
+            candidate.close()
+            raise GrpcUnavailable(_disabled)
+        client = _clients.get(device)
+        if client is None:
+            _clients[device] = candidate
+            return candidate
+    candidate.close()
+    return client
 
 
 def reset(device=None):

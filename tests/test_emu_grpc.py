@@ -287,6 +287,36 @@ class NoDeviceTests(unittest.TestCase):
             self.assertEqual(find.call_count, 1)
             self.assertEqual(eg.disabled_reason(), "no discovery file")
 
+    def test_setup_runs_outside_the_lock_and_a_late_candidate_is_closed(self):
+        # AGENTS.md: no metadata lock held while waiting. Two first uses race:
+        # one candidate is published, the other closed; both get the same client.
+        endpoint = eg.Endpoint("emulator-5554", 1, "t", "", "x")
+        created, published = [], []
+
+        class Candidate:
+            def __init__(self, ep, grpc_module):
+                self.closed = False
+                created.append(self)
+
+            def health_check(inner):
+                test.assertFalse(eg._lock.locked())               # the lock is free meanwhile
+                if len(created) == 1:                              # the first one is slow:
+                    published.append(eg.get_client("emulator-5554"))   # another caller wins
+                return {}
+
+            def close(self):
+                self.closed = True
+        test = self
+        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""}), \
+                mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
+                mock.patch.object(eg, "find_endpoint", return_value=endpoint), \
+                mock.patch.object(eg, "Client", Candidate):
+            first = eg.get_client("emulator-5554")
+        self.assertIs(first, published[0])
+        self.assertIs(first, created[1])
+        self.assertTrue(created[0].closed)
+        self.assertFalse(created[1].closed)
+
 
 if __name__ == "__main__":
     unittest.main()

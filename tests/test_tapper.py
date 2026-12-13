@@ -329,6 +329,11 @@ class GrpcInputTests(unittest.TestCase):
         self.tapper.send_input("swipe", 450, 1000, 450, 1000, -1)
         self.assertIn(0.3, self.sleeps)
 
+    def test_a_swipe_duration_outside_int32_goes_to_adb(self):
+        self.tapper.send_input("swipe", 1, 2, 3, 4, 2**31)
+        self.adb.assert_called_once_with("shell", "input", "swipe", "1", "2", "3", "4", str(2**31))
+        self.assertEqual(self.client.events, [])
+
     def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
         self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)
         self.adb.assert_called_once_with("shell", "input", "swipe", "450.5", "1000", "450", "600", "200")

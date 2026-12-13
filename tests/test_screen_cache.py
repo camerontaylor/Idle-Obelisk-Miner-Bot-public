@@ -329,6 +329,22 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("phase=grpc_check failed", self.messages())
         self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
 
+    def test_an_adb_reconnect_to_another_device_cancels_the_audit(self):
+        # The capture itself fails (the pinned adb saw another emulator): a
+        # cancelled audit as well, not a frozen guest.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+
+        def reconnect(args, device):
+            self.device = "emulator-B"
+            raise RuntimeError("reconnect selected another emulator")
+        self.capture_hook = reconnect
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("adb audit cancelled", self.messages())
+        self.assertFalse(self.cache._grpc_capture_disabled)
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A
