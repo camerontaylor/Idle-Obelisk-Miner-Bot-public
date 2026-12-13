@@ -15,8 +15,11 @@ from the end state, which does not depend on the game's frame rate:
 
   press  from a verified selection X, one tap on Y held P ms; Y selected
          after SETTLE_S = the press registered.
-  gap    from X, tap Y, wait G ms after its lift, tap Z; Z selected = both
-         registered, Y = the second was dropped, X = the first was.
+  gap    from X, tap Y, wait G ms after its lift, tap Z. The end state only
+         proves: Z = the second registered (second_ok), Y = the first did and
+         the second did not (second_dropped), X = neither changed anything
+         (neither). The first touch follows a >= SETTLE_S idle at >= 1.5x the
+         measured shortest press, so it is the press phase's reliable case.
   cycle  tap through the slots back to back at one press/gap while a second
          gRPC channel records frames; reports the observed sequence and the
          final state (owner's example).
@@ -103,8 +106,8 @@ def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
     """DOWN, hold press_ms, UP. Returns the perf_counter time of the UP call's end."""
     x, y = xy
     t0 = clock()
-    client.touch(x, y, True)
     try:
+        client.touch(x, y, True)        # inside the try: a DOWN that raised may still have landed
         wait_until(t0 + press_ms / 1000.0, clock, sleep)
     finally:
         client.touch(x, y, False)       # never leave the finger down (it holds the touch slot)
@@ -169,7 +172,7 @@ class Probe:
     def gap_trials(self, gap_ms_list, reps, press_ms):
         results = {}
         for g in gap_ms_list:
-            both = second_dropped = first_dropped = other = 0
+            second_ok = second_dropped = neither = other = 0
             for r in range(reps):
                 start = self.selected() or self.names[0]
                 self.ensure(start)
@@ -178,18 +181,18 @@ class Probe:
                 wait_until(lift + g / 1000.0, self.clock, self.sleep)
                 press(self.client, self.slots[z], press_ms, self.clock, self.sleep)
                 end = self.settle()
-                outcome = ("both" if end == z else "second_dropped" if end == y
-                           else "first_dropped" if end == start else "other")
-                both += outcome == "both"
+                outcome = ("second_ok" if end == z else "second_dropped" if end == y
+                           else "neither" if end == start else "other")
+                second_ok += outcome == "second_ok"
                 second_dropped += outcome == "second_dropped"
-                first_dropped += outcome == "first_dropped"
+                neither += outcome == "neither"
                 other += outcome == "other"
                 self.record({"phase": "gap", "gap_ms": g, "press_ms": press_ms, "rep": r,
                              "from": start, "first": y, "second": z, "end": end, "outcome": outcome})
-            results[g] = {"both": both, "second_dropped": second_dropped,
-                          "first_dropped": first_dropped, "other": other, "reps": reps}
-            self.log(f"gap {g:>4} ms (press {press_ms} ms): {both}/{reps} both"
-                     f", {second_dropped} second dropped, {first_dropped} first dropped"
+            results[g] = {"second_ok": second_ok, "second_dropped": second_dropped,
+                          "neither": neither, "other": other, "reps": reps}
+            self.log(f"gap {g:>4} ms (press {press_ms} ms): {second_ok}/{reps} second registered"
+                     f", {second_dropped} second dropped, {neither} neither"
                      + (f", {other} other" if other else ""))
         return results
 
@@ -198,7 +201,10 @@ class Probe:
         thread (its own gRPC channel) logs the selection seen on each frame."""
         start = self.selected() or self.names[0]
         self.ensure(start)
+        # Full rounds end on `start`: two more taps make the final target
+        # differ from the start, so an all-dropped cycle cannot pass.
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
+        order += self.others(start, 2)
         seen, stop = [], threading.Event()
 
         def record_frames():
@@ -227,12 +233,13 @@ class Probe:
         observed = [n for _t, n in seen if n is not None]
         missing = [n for n in order if n not in observed] if rec else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
-               "sent": [n for _t, n in sent], "observed": observed, "end": end,
+               "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
                "final_ok": end == order[-1]}
         self.record(row)
         self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final {'ok' if end == order[-1] else 'WRONG'}"
                  f" ({end} vs {order[-1]})"
-                 + (f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else ""))
+                 + (f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else "")
+                 + (f"; never seen: {sorted(set(missing))}" if missing else ""))
         return row
 
 
@@ -287,7 +294,7 @@ def main(argv=None):
             press_ms = SAFE_PRESS_MS
         if "gap" in phases:
             res = probe.gap_trials(GAP_MS, args.reps, press_ms)
-            gap_min = threshold(res, lambda v: v["both"] == v["reps"])
+            gap_min = threshold(res, lambda v: v["second_ok"] == v["reps"])
             print(f"=> shortest reliable gap (press {press_ms} ms): {gap_min} ms")
         if "cycle" in phases:
             gap = args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)
@@ -296,7 +303,11 @@ def main(argv=None):
     finally:
         # Restore the selection Fire uses (the transmute hold presses Fire).
         for _ in range(3):
-            if bomb_select.selected_at(probe.shot(), *original)[0]:
+            img = probe.shot()
+            if frame_centre(img) is None:          # the panel is gone: never tap blind
+                print(f"WARNING: bomb panel not visible; original selection at {original} NOT restored")
+                break
+            if bomb_select.selected_at(img, *original)[0]:
                 print(f"restored the original selection at {original}")
                 break
             press(client, original, RESTORE_PRESS_MS)

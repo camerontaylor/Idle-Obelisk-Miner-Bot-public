@@ -83,16 +83,25 @@ class ProbeTest(unittest.TestCase):
     def test_the_gap_phase_finds_the_shortest_gap_and_names_the_dropped_touch(self):
         _game, p = self.make(min_press=0, min_gap=33)
         res = p.gap_trials(probe.GAP_MS, reps=4, press_ms=50)
-        self.assertEqual(probe.threshold(res, lambda v: v["both"] == v["reps"]), 33)
+        self.assertEqual(probe.threshold(res, lambda v: v["second_ok"] == v["reps"]), 33)
         self.assertEqual(res[16]["second_dropped"], 4)       # the first lands, the second is lost
-        self.assertEqual(res[16]["first_dropped"], 0)
+        self.assertEqual(res[16]["neither"], 0)
+
+    def test_a_too_short_press_reads_as_neither_not_as_a_first_drop(self):
+        _game, p = self.make(min_press=25, min_gap=0)
+        res = p.gap_trials((50,), reps=3, press_ms=0)
+        self.assertEqual((res[50]["neither"], res[50]["second_ok"]), (3, 0))
 
     def test_a_cycle_ends_on_its_last_slot_only_when_the_gap_suffices(self):
         _game, p = self.make(min_press=0, min_gap=40)
         self.assertTrue(p.cycle_trial(50, 50, rounds=2)["final_ok"])
         bad = p.cycle_trial(50, 10, rounds=2)
         self.assertFalse(bad["final_ok"])
-        self.assertEqual(len(bad["sent"]), 2 * len(probe.SLOTS))
+        self.assertEqual(len(bad["sent"]), 2 * len(probe.SLOTS) + 2)
+
+    def test_a_cycle_with_every_touch_dropped_fails(self):
+        _game, p = self.make(min_press=100, min_gap=0)
+        self.assertFalse(p.cycle_trial(50, 120, rounds=2)["final_ok"])
 
     def test_ensure_raises_when_the_panel_is_gone(self):
         game, p = self.make(min_press=0, min_gap=0)
@@ -110,6 +119,18 @@ class ProbeTest(unittest.TestCase):
             raise KeyboardInterrupt
         with self.assertRaises(KeyboardInterrupt):
             probe.press(game, (139, 1131), 50, clock=lambda: 0.0, sleep=broken_sleep)
+        self.assertEqual(events, [True, False])
+
+    def test_a_down_that_raises_is_still_lifted(self):
+        events = []
+
+        class Flaky:
+            def touch(self, x, y, down):
+                events.append(down)
+                if down:
+                    raise TimeoutError("deadline")
+        with self.assertRaises(TimeoutError):
+            probe.press(Flaky(), (139, 1131), 50, clock=lambda: 0.0, sleep=lambda s: None)
         self.assertEqual(events, [True, False])
 
     def test_threshold_needs_every_larger_value_to_pass(self):
