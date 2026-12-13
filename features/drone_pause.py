@@ -46,7 +46,11 @@ MODES = ("off", "golden", "rainbow", "grainbow")
 TOGGLES = {
     "right": {"roi": (642, 1054, 712, 1092), "button": (681, 1073), "good": "running", "bad": "paused",
               "tpl": "workflows/bomb_interface/drone_pause/right_{}_tpl.png",
-              "what": "all drones (right toggle)"},
+              "what": "all drones (right toggle)",
+              # owner 2026-12-13: one click, no settle wait and no verifying
+              # capture; the next mine frame that shows the toggle (the hold
+              # worker's every step, the auto-fire check) records its real look
+              "verify": False},
     "cherry": {"roi": (172, 1063, 202, 1092), "button": (187, 1077), "good": "paused", "bad": "consuming",
                "tpl": "workflows/bomb_interface/drone_pause/cherry_{}_tpl.png",
                "what": "auto bomber was consuming Cherry stacks"},
@@ -104,13 +108,18 @@ def toggle_state(name, img):
 
 def fix_toggle(name, screen, tap, sleep, img, log=bot_log, want=None):
     """Tap toggle `name` once when it shows the other look than `want`
-    (default: its "good" look); True when it then shows `want`."""
+    (default: its "good" look); True when it then shows `want`. A toggle
+    with `"verify": False` (the right drone toggle) is tapped and trusted:
+    True after the tap, no wait, no capture."""
     cfg = TOGGLES[name]
     want = want or cfg["good"]
     other = cfg["bad"] if want == cfg["good"] else cfg["good"]
     if toggle_state(name, img) != other:
         return False
     tap(*cfg["button"])
+    if not cfg.get("verify", True):
+        log(f"[GRAINBOW] {cfg['what']} -> {want}: tapped")
+        return True
     sleep(0.8)
     ok = toggle_state(name, screen()) == want
     log(f"[GRAINBOW] {cfg['what']} -> {want}: {'switched' if ok else 'switch NOT confirmed'}")

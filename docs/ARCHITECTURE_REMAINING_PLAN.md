@@ -276,6 +276,8 @@ Each difference is listed for the owner before the cutover.
 
 **Tests.** `test_workflow_engine` conditions, `test_policy_activities` waiters, `test_floor_actuator` token tests.
 
+**Status 2026-12-13 (automator).** Related, not R8 itself: PR #31 skips a target_upgrade run before it takes the action lock when every target step would do nothing (`workflows._targets_idle`, `targets.idle_reason`). R8's changes 1-4 are untouched.
+
 **Owner sees.** Nothing.
 
 ### R9. Hooks and threads (A7, I4)
@@ -301,6 +303,11 @@ Each difference is listed for the owner before the cutover.
 - `test_inverted_hold`, `test_transmute_hold`, `test_drone_pause`.
 
 **Owner sees.** Drones switch on at the start of a menu workflow rather than at its first menu tap. **Needs the owner's OK, and an inverted-hold live window to confirm the press time is not lost.**
+
+**Status 2026-12-13 (automator).**
+- **Change 2 is done differently, in PR #32 (live 673c262).** The acquire hook only stops the presses and marks the restore due (`floors._restore_due`). The restore runs before the lock holder's first active input (`core.tapper.set_input_hook` -> `floors._before_input`), once, ahead of the leave-mine hook. A holder that sends no input changes nothing: the release hook drops the due restore and wakes the worker. transmute+pulse presses ignore workflows that are only waiting for the lock.
+- **Changes 1 and 3 are not done.** They are the `leaves_mine` pre-step, and `HoldState` / `DelveClaimState`.
+- **The owner rule behind this** (2026-12-13): take the action lock only to act, and check without it. The follow-up PR does this for founders and notices. Workflows that hold the lock through a check with no tap (floor_manager mostly, target_upgrade partly) need an engine change (lock at first input). That change is not built; agree it with the owner first.
 
 ### R10. One suit actuator (A8)
 

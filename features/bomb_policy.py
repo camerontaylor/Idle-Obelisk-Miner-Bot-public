@@ -214,12 +214,20 @@ DEEP_RESOURCE_CHOICES = {"transmuter+plenty": ("transmuter", "plenty"),
                          "plenty": ("plenty",)}
 
 
-def deep_value(choice=None, exp=True):
+def deep_value(choice=None, exp=True, plenty_first=False):
     """The deep order for a DEEP_RESOURCE_BOMBS choice (unknown = the default);
     `exp` False (below EXP_MIN_FLOOR) leaves the Exp Bomb out, so an Exp stock
-    in excess cannot outrank an available resource bomb there."""
+    in excess cannot outrank an available resource bomb there. `plenty_first`
+    (PLENTY_FIRST, owner 2026-12-13): the Veinmorpher moves to just after
+    Plenty, as `deep_order` does per stock level (`deep_pick` reads this one
+    order for both levels)."""
     res = DEEP_RESOURCE_CHOICES.get(str(choice or "").strip().lower(), DEEP_RESOURCE_CHOICES["transmuter+plenty"])
-    return ("veinmorph",) + res + (("exp",) if exp else ())
+    order = ("veinmorph",) + res + (("exp",) if exp else ())
+    if plenty_first and "plenty" in order:
+        rest = [n for n in order if n != "veinmorph"]
+        i = rest.index("plenty") + 1
+        order = tuple(rest[:i] + ["veinmorph"] + rest[i:])
+    return order
 
 
 def resource_fallback(choice=None):
@@ -228,7 +236,7 @@ def resource_fallback(choice=None):
     return "plenty" if str(choice or "").strip().lower() == "plenty" else "early"
 
 
-def deep_order(order, choice=None, exp=True):
+def deep_order(order, choice=None, exp=True, plenty_first=False):
     """A strategy's bomb order with the DEEP_RESOURCE_BOMBS choice applied
     (live `5bd9c50`), for the deep run's value rows: the Plenty / Transmuter
     entries of one stock level take the chosen rank, and an Exp entry is
@@ -251,6 +259,20 @@ def deep_order(order, choice=None, exp=True):
             out.extend((name, stock) for name in rank)
         else:
             out.append((bomb, stock))
+    return plenty_before_vein(out) if plenty_first else tuple(out)
+
+
+def plenty_before_vein(order):
+    """Owner 2026-12-13 (PLENTY_FIRST): each Veinmorpher entry moves to just
+    after the Plenty entry of the same stock level, when the order has one
+    later; other entries keep their places."""
+    out = [tuple(item) for item in order]
+    for vein in [item for item in out if item[0] == "veinmorph"]:
+        i = out.index(vein)
+        later = [j for j in range(i + 1, len(out)) if out[j] == ("plenty", vein[1])]
+        if later:
+            out.pop(i)
+            out.insert(later[0], vein)       # after the Plenty entry (indices shifted by the pop)
     return tuple(out)
 
 

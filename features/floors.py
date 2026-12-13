@@ -1248,6 +1248,16 @@ def drones_paused():
     return bool(_drones_paused)
 
 
+def note_drones_look(look):
+    """Record the right drone toggle's look after an unverified tap
+    (drone_pause TOGGLES "verify": False); the next frame that shows the
+    toggle (`_note_drones`) corrects it if the tap did not land."""
+    global _drones_paused, _repause_pending
+    _drones_paused = look == "paused"
+    if _drones_paused:
+        _repause_pending = False
+
+
 def _note_drones(img):
     global _drones_paused
     if img is None:
@@ -1286,7 +1296,13 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     belong to the normal DRONE_PAUSE_BELOW_FLOOR rule). Returns True when it
     switched what it had to and verified it (False also when there was
     nothing to do)."""
-    global _drones_paused
+    global _drones_paused, _restore_due
+    if _restore_due is not None and (drones or not _restore_due[0]):
+        # this call is the restore the acquire hook marked due: the input
+        # hook must not run it again under this call's taps (CodeRabbit,
+        # PR #32: a nested restore read the toggle before this one's tap
+        # and switched it back)
+        _restore_due = None
     drones = drones and _drones_paused
     if not (drones or _chain_held):
         return False
@@ -1373,7 +1389,7 @@ def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
     capture. Owner pause: the hold is stopped, no taps (the flags stay for
     manage_autofire); a rainbow does not defer it (owner 2026-12-12). Never
     raises. Returns True when it put everything back."""
-    pressing = _hand_pressing()
+    pressing = _hold_active()
     if not (pressing or _chain_held):
         return False
     try:
@@ -1388,19 +1404,62 @@ def restore_for_hold(why, screen=None, tap=None, sleep=time.sleep):
         return False
 
 
+def _hold_active():
+    """The inverted hold is pressing, or gave way to another feature and has
+    not resumed or ended yet (transmute_hold.hold_active)."""
+    try:
+        from features import transmute_hold
+        return bool(transmute_hold.hold_active())
+    except Exception:
+        return False
+
+
+_restore_due = None        # (drones,) set by the acquire hook: restore before the holder's first input
+
+
 def _acquire_hook():
     """state.ingame_action_lock acquire hook (config.app_state.ActionLock;
     coordinator 2026-12-12, PR #11: "unpause prior to another workflow getting
     the lock"). Runs in the thread that just took the lock, before its own
-    body: `restore_for_hold`. The hold's own drone / Chain decider
-    (HOLD_DECIDERS, floor_manager) is exempt; its floor moves go through
-    `_open_panel`, which restores first. Never raises (ActionLock swallows
-    it too)."""
-    if not (_chain_held or _hand_pressing()):
+    body. The hold's own drone / Chain decider (HOLD_DECIDERS, floor_manager)
+    is exempt; its floor moves go through `_open_panel`, which restores first.
+
+    Owner 2026-12-13: checks that take the lock and often end without an
+    input must be as unobtrusive as possible. So the hook only stops the
+    presses and marks the restore as due; drones and a held Chain go back on
+    right before the holder's first active input (core.tapper input hook,
+    `_before_input`). A holder that sends no input changes nothing, and the
+    release hook drops the due restore and wakes the worker. Never raises
+    (ActionLock swallows it too)."""
+    global _restore_due
+    active = _hold_active()
+    if not (_chain_held or active):
         return
     if state.acquiring_slug() in HOLD_DECIDERS:
         return       # the hold's own drone / Chain decision (see HOLD_DECIDERS)
-    restore_for_hold("another feature took the action lock")
+    try:
+        from features import transmute_hold
+        if active:
+            transmute_hold.stop_pressing()
+    except Exception:
+        pass
+    _restore_due = (active,)
+
+
+def _before_input():
+    """core.tapper input hook: runs before every active input (tap, swipe,
+    path) of any thread. A restore marked due by the acquire hook runs here,
+    once, before the lock holder's first input (`restore_for_hold`'s
+    restore: drones while the hold was active, and a held Chain). Its own
+    taps do not re-enter (tapper guards the hook). Never raises."""
+    global _restore_due
+    due, _restore_due = _restore_due, None
+    if due is None or getattr(state, "automation_paused", False):
+        return
+    try:
+        resume_drones_for_leaving(why="another feature's first input", drones=due[0])
+    except Exception as exc:
+        bot_log(f"[FLOORS] restore before input failed: {type(exc).__name__}: {exc}", "FULL")
 
 
 _repause_pending = False   # the leave-mine resume switched the drones on; not paused again yet
@@ -1420,7 +1479,16 @@ def _release_hook():
     Owner 2026-12-13: "It is a distinct transitionary mechanism": the hook
     wakes the hold worker (transmute_hold.wake_resume), whose resume
     transition pauses the drones itself on its next frame; no floor check."""
-    global _repause_pending
+    global _repause_pending, _restore_due
+    dropped, _restore_due = _restore_due is not None, None
+    if dropped and not getattr(state, "automation_paused", False):
+        # the holder sent no input: nothing was put back, so the hold
+        # resumes at once (owner 2026-12-13: unobtrusive checks)
+        try:
+            from features import transmute_hold
+            transmute_hold.wake_resume()
+        except Exception:
+            pass
     if not _repause_pending or _drones_paused:
         return
     if getattr(state, "automation_paused", False):
@@ -1444,6 +1512,7 @@ def _leave_mine_hook(_x, _y):
 try:
     from core import tapper as _tapper
     _tapper.set_leave_mine_hook(_leave_mine_hook)
+    _tapper.set_input_hook(_before_input)
 except Exception:
     pass
 
@@ -1860,7 +1929,18 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         hold_force=transmute_hold_force(),
         exp_min_floor=exp_floor_min(), guess=guess,
         deep_choice=str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
+        # owner 2026-12-13: PLENTY_FIRST, read at call time, only where the order ranks Plenty
+        plenty_first=(str(getattr(s, "PLENTY_FIRST", "off")).strip().lower() == "on"
+                      and _ranks_plenty(record)),
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
+
+
+def _ranks_plenty(record):
+    try:
+        from features.policy import facts
+        return facts.plenty_ranked(record.bombs.order)
+    except Exception:
+        return False
 
 
 def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,

@@ -332,6 +332,7 @@ def send_input(*args) -> None:
 
     The command counts as active input: it may change what is on screen."""
     global _last_active_input_ts
+    _before_input()
     with _gate():
         result = "failed"
         try:
@@ -384,6 +385,35 @@ def set_leave_mine_hook(fn):
     _leave_hook = fn
 
 
+_input_hook = None
+_in_input_hook = threading.local()
+
+
+def set_input_hook(fn):
+    """fn() runs before every active input (send_input, path) of any thread,
+    outside the input gate (features/floors.py: a restore the action-lock
+    acquire hook marked due runs before the holder's first input); its own
+    inputs do not re-enter it. Passive taps and holds do not call it."""
+    global _input_hook
+    _input_hook = fn
+
+
+def _before_input():
+    hook = _input_hook
+    # not inside the leave-mine hook either: its routine is the same restore,
+    # and a second one would read the toggle before the first tap went out
+    # and tap it back (review P2, PR #32)
+    if hook is None or getattr(_in_input_hook, "on", False) or getattr(_in_leave_hook, "on", False):
+        return
+    _in_input_hook.on = True
+    try:
+        hook()
+    except Exception:
+        pass
+    finally:
+        _in_input_hook.on = False
+
+
 def leaves_mine(x, y) -> bool:
     return any(x1 <= x <= x2 and y1 <= y <= y2 for x1, y1, x2, y2 in LEAVE_MINE_BOXES)
 
@@ -407,7 +437,9 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
     position there. A tap that leaves the mine screen runs the leave hook
-    first (paused drones go back on)."""
+    first (paused drones go back on). The input hook runs before it, so a
+    restore due from the action lock happens once, first (review P2, PR #32)."""
+    _before_input()
     _before_tap(x, y)
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms))
@@ -434,6 +466,7 @@ def path(points, jitter: int = 4) -> bool:
         cmds.append(f"input motionevent {'DOWN' if i == 0 else 'MOVE'} {x} {y}")
         cmds.append(f"sleep {ms / 1000:.3f}")
     cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
+    _before_input()
     with _gate():
         if _input_sink is not None:
             _input_sink("path", pts)

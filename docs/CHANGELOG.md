@@ -60,6 +60,160 @@ Local, unversioned changes (`config/user_workflows.json`,
   Its other finding (a frozen guest's frame can look fresh between audits) is the documented gap: the
   emulator offers no per-frame freshness signal; the pending-audit change narrowed it.
 
+### The legacy reverse shadow knows `PLENTY_FIRST` (coordinator)
+
+Coordinator 2026-12-13: the legacy_bomb reverse shadow is the evidence R13 relies on, and
+`tools/arbiter_journal.py --ready` counts its differences; without the switch every deep tick where
+Plenty wins would be a false "differs".
+
+- `floors.legacy_obs` reads `PLENTY_FIRST` at call time into `Obs.plenty_first`, only where the
+  strategy's order ranks Plenty (`facts.plenty_ranked`), like the table.
+- `bomb_policy.deep_value(..., plenty_first=True)` moves the Veinmorpher to just after Plenty in the
+  flat deep order `deep_pick` reads for both stock levels, the same effect as `deep_order` per level.
+- `legacy_autofire._plenty_wins`: with the switch on, a deep run and Plenty in excess or available,
+  the Veinmorpher's star preference no longer sets the pick (the table's `_star_vein_row` gives way).
+
+Checks: `tests/test_plenty_first.py` `LegacyParityTest` (four situations, switch on and off, table
+and legacy agree; fails without the legacy change) and `LegacyObsTest`; `test_legacy_autofire`,
+`test_arbiter`, `test_arbiter_cutover`, `test_star_parity`, `test_policy_autofire`,
+`test_hold_stock_start`, `test_transmute_pulse`, `test_autoplay` pass.
+
+### Founders and notices look without the action lock (owner)
+
+Owner 2026-12-13: "What is taking a lock without making a tap? That should be considered a bug in all
+instances I can think of here. (There is a time for prospective locks ... seeing the first frame of
+a super star ... But watchers shouldn't.)" Founders took the action lock every 3 minutes and nearly
+always logged "not present"; notices took it every 5 minutes and usually found nothing. Each take
+stopped the transmute+pulse presses.
+
+- `founders._try_run_with_lock`: the first scan runs on the shared (or own) screenshot without the
+  lock. No bundle: it logs and returns. A bundle seen: it takes the lock, and the claim chain uses
+  that scan as its first one (`_run_claim_chain(first=...)`), so a cycle makes the same scans as
+  before. A follow-up after a claim goes straight to the chain.
+- `notices._cycle`: the first detection runs without the lock. No notice: it ends there. A notice
+  seen: it takes the lock and taps on that same frame. That is the cached frame, at most
+  `NOTICES_SCREEN_REUSE_AGE_S` old, which the lock-first version also used. Every later notice is
+  checked on a fresh frame.
+- Not changed: workflows that hold the lock through a check (floor_manager, part of target_upgrade).
+  They need the engine to take the lock at the first input, which needs the owner's agreement first.
+  `docs/ARCHITECTURE_REMAINING_PLAN.md` R8/R9 have status lines.
+
+Checks: `tests/test_founders.py` (a busy lock only postpones a seen bundle; a new no-lock case) and
+`tests/test_notices.py` (the same) pass. Unverified in game.
+
+### `PLENTY_FIRST`: the Bomb of Plenty before the Veinmorpher, one switch on the Home card (owner)
+
+Owner 2026-12-13 ~20:30: "Repriorioritise bop over veinmorpher. Make simple way to switch." At the
+time both stocks were in excess (Plenty 3602, Veinmorpher 2437) and the deep order's first entry,
+the Veinmorpher in excess, took the slot ("value order: veinmorph excess -> veinmorph").
+
+- New live setting `PLENTY_FIRST` (bombs section, `off` | `on`, default `off`), also on the dashboard
+  Home card "Run settings" as "Plenty before Veinmorpher". Deep runs only; a prestige order is
+  unchanged.
+- `on`: `bomb_policy.deep_order(..., plenty_first=True)` moves each Veinmorpher entry to just after
+  the Plenty entry of the same stock level (`plenty_before_vein`): Plenty in excess before the
+  Veinmorpher in excess, Plenty available before the Veinmorpher available. An excess Veinmorpher
+  still goes before a merely available Plenty.
+- `on`, while Plenty is at least available: the Veinmorpher's own rows give way - the star floor
+  preference row (`autofire._star_vein_row`), the vein-spend row (`_lower_rows`) and the vein-spend
+  claim (`activities.vein_spend`, no floor move for the veins). transmute+pulse pulses the bomb the
+  rows pick, so it pulses Plenty.
+- Only where the strategy's order ranks Plenty (`facts.plenty_ranked`; deep, delve_stars). A preset
+  without a Plenty entry (farm, and platinize with its generic `resource` rows) keeps its order and
+  the Veinmorpher's rows (review P2s: farm fired neither bomb). Target farming and Grainbow hunting
+  keep their own picks. The vein-spend claim checks Plenty's stock level only (it decides a floor
+  move before the floor's own eligibility is known); the auto-fire rows check the full pick.
+- The legacy reverse shadow (`legacy_autofire`) does not know the switch: with it on, its journal
+  rows differ where Plenty now wins.
+
+Checks: `tests/test_plenty_first.py` (new, 10), `test_policy_autofire`, `test_policy_activities`,
+`test_policy_facts`, `test_arbiter`, `test_arbiter_cutover`, `test_registry` (golden regenerated:
+the new key only), `test_settings_patch_api`, `test_settings_migration`, `test_strategy_replay`,
+`test_legacy_autofire`, `test_star_parity` and the JS tests pass. Unverified in game.
+
+### transmute+pulse: drones go back on at the interrupter's first input, not at its lock (owner)
+
+Owner 19:10: "Turning on drones sometimes appears to happen *after* the interruption activity", then
+"Definitely the broader one. workflows that do checks and often abort before taking actions share an
+implementation, but they are distinct in most practical implications. They should be as
+unobtrusive as possible." Log 19:00:06-19:00:17: event_collect ended, the worker paused the drones
+again, two postponed floor_manager runs sat in `workflows_waiting`, the worker gave way to them and
+switched the drones on itself, and floor_manager only retried 10 s later.
+
+- `floors._acquire_hook` only stops the presses and marks the restore due; `floors._before_input`
+  (new `core.tapper` input hook, before every `send_input` and `path`) runs it before the lock
+  holder's first active input. The release hook drops a restore that never ran and wakes the
+  worker (`transmute_hold.wake_resume`), so a check that ends without input leaves the drones
+  paused and the presses resume at once.
+- `transmute_hold.busy(waiters=False)` for the transmute+pulse presses (the step gate and the phase
+  scheduler's pre-press check): a waiting workflow no longer stops them, since a press never holds
+  the action lock. Setup and the re-pause still give way to waiters (`_repause` now checks `busy()`
+  first).
+- The worker no longer calls `_restore` on a yield; `transmute_hold.hold_active()` (pressing, or
+  given way and not resumed or ended, `_yield_open`) replaces `pressing_recently` in the acquire
+  hook and `restore_for_hold`, so the restore still covers a holder that arrives after the presses
+  stopped.
+- Star taps are unchanged: the star catcher never takes the action lock; its passive taps and the
+  presses drop each other when another input went out after their frame, and the next press
+  follows on a fresh frame 0.3 s later.
+
+- Review fixes: `tapper.tap` runs the input hook before the leave-mine hook, and the input hook
+  never runs inside the leave hook, so a holder whose first tap leaves the mine gets one restore
+  and one toggle tap (P2: both restores read the toggle paused and tapped it twice). The
+  given-way state expires `YIELD_OPEN_MAX_S` (30 s) after the last worker step that kept it (P3).
+- CodeRabbit fixes: `resume_drones_for_leaving` consumes the due restore when it covers it
+  (`restore_for_hold` via `_open_panel`, the leave hook), so the input hook cannot run a nested
+  second restore under its taps; a hold that ends while drones / Chain are still paused and the
+  wake is in its cooldown keeps `host.yielded`, so the retry fires once the cooldown has passed.
+- PR #31 review P3s (accepted trade-offs of the one-click drone toggle): a missed resume tap
+  right before leaving the mine, or a capture taken before the toggle redraws, is corrected on
+  the next mine frame.
+
+Checks: `tests/test_transmute_hold.py` (hook tests now drive `_before_input`; new no-input case;
+press checks: a waiting workflow does not stop presses), `tests/test_transmute_pulse.py`
+(yields do not restore; `InputHookTest` incl. a leave-box tap through `core.tapper` with a restore due, which fails on the first head; `YieldExpiryTest`), `test_hold_phase`, `test_inverted_hold`,
+`test_drone_pause`, `test_autoplay`, `test_workflow_engine`, `test_workflow_safety` pass.
+Unverified in game.
+
+### transmute+pulse gives way without ending; target_upgrade skips idle runs (owner)
+
+Owner 18:40, after "Transmute is on but pulse isn't applying. Why?": "this is intended to be an
+ongoing state that temporarily yields to an interrupt. Do 1 and 2." The log 18:32-18:37 showed
+29 presses in 5 min (of ~500 possible): every lock taker stopped the presses, and each stop
+queued an urgent `floor_manager` run (27 in an hour) that interrupted the hold once more;
+`target_upgrade` took the lock about once a minute although every target was done or waiting.
+
+- **Yield is not an end** (`features/transmute_hold.py` `step`). When the worker leaves pressing
+  because another feature has or wants the lock (`_YIELDS`), it no longer queues the floor check:
+  the lock taker's acquire hook puts drones and Chain back, and the release hook wakes the resume
+  transition. `host.step_why` keeps each step's reason (yields included; `_note` does not store
+  them in `host.reason`). A Transmuter that runs out during the interruption still queues the
+  check once when the worker next looks (`host.yielded`). Other stops are unchanged.
+- **Idle target runs skip the lock** (`features/workflows.py` `_targets_idle`,
+  `features/targets.py` `idle_reason`). A scheduled workflow made only of `target_upgrade` steps,
+  none of which would act (bad step, queued behind another, done and not holding, yielding the
+  floor while not holding it, a short veins/gems cost before its next look), returns `ok` before
+  it takes the action lock and logs "skipped without the action lock" once per change. A
+  challenge step, a held or armed target, or any other step type runs as before; a manual run
+  always runs. The step's config and queue checks moved into `_target_cfg` / `_target_skip`.
+- **Drone toggle: one click** (owner: "Remove the wait and recheck. If it failed it will be caught
+  later"). Each side of an interruption was one tap on the right toggle (bomb panel already open)
+  plus a 0.8 s settle and a verifying capture, median ~1 s. `drone_pause.TOGGLES["right"]` now has
+  `"verify": False`: `fix_toggle` taps and returns True at once (log "tapped"). The re-pause records
+  the look with `floors.note_drones_look` instead of a capture. A tap that did not land is caught on
+  the hold worker's next frame (`_step` now calls `floors._note_drones` on every mine frame, so the
+  drone gate re-pauses) or by the auto-fire check's fresh frame. The Chain and Cherry toggles still
+  verify.
+- Review P3s (PR #31): after a yield, if the hold has not resumed and drones / Chain are still
+  flagged paused (the lock holder's restore did not land), the floor check is queued once, as
+  before.
+
+Checks: `tests/test_transmute_pulse.py` (YieldNoWakeTest, 5 new; UnverifiedDroneTapTest, 3 new), `tests/test_targets.py`
+(IdleSkipTest, 6 new), `test_transmute_hold` (the busy-lock case now expects no wake; a setup test's toggle mock answers per toggle),
+`test_workflow_engine`, `test_workflow_safety`, `test_challenges`, `test_veinmorph`,
+`test_inverted_hold`, `test_hold_phase`, `test_hold_stock_start`, `test_drone_pause`,
+`test_autoplay` and `test_prestige_safety` pass. Unverified in game.
+
 ### Suits follow the transmute+pulse pulse slot; new suit protocol `stars_bars` (owner)
 
 Owner 17:35: "Make the switch honour whatever is in the pulse slot of a transmute+pulse build. Make

@@ -1551,10 +1551,8 @@ def _step_farm_pulse(step: dict, wf: dict) -> bool:
     return True
 
 
-def _step_target_upgrade(step: dict, wf: dict) -> bool:
-    """Targeted upgrade (features/targets.py): bank bomb charges, then hold
-    prestige and farm the bars of one Workshop / Construct Research row on
-    the best floor (features/ore_map.py) until it is bought. Never fails."""
+def _target_cfg(step: dict) -> dict:
+    """The target_upgrade step's settings as features/targets.py takes them."""
     from features import targets
 
     def _num(key, default, cast=int):
@@ -1564,7 +1562,7 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         except (TypeError, ValueError):
             return default
     tpl = str(step.get("row_template") or "")
-    cfg = {
+    return {
         "name": str(step.get("name") or tpl or "target"),
         "page": str(step.get("page") or "workshop"),
         "row_template": tpl if tpl.endswith(".png") else tpl + ".png",
@@ -1577,17 +1575,22 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
         # missing here until 2026-12-07, so neither ever ran from a workflow.
         "veins": str(step.get("veins") or ""),
     }
+
+
+def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
+    """Why this target step returns without touching the game: a bad step,
+    or it waits behind an armed or earlier target ("" when it goes on)."""
+    from features import targets
+    tpl = str(step.get("row_template") or "")
     if cfg["page"] != "challenge" and (cfg["page"] not in targets.LAYOUTS or not tpl):
-        _log_step(f"[WF] target_upgrade: bad page {cfg['page']!r} or no row_template", wf)
-        return True
+        return f"bad page {cfg['page']!r} or no row_template"
     # Several target steps run in order: wait while an earlier one is unfinished,
     # unless it only waits for a veins/gems cost (2026-12-04: the Gild waiting
     # for gems must not stall the next Research row). One target is armed at a
     # time (features/targets.py keeps one): the armed one keeps priority.
     armed = targets.armed_name()
     if armed and armed != cfg["name"] and targets.bought(cfg["name"]) < cfg["purchases"]:
-        _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {armed} (armed)", wf)
-        return True
+        return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:
         if other is step or armed == cfg["name"]:
             break
@@ -1602,8 +1605,45 @@ def _step_target_upgrade(step: dict, wf: dict) -> bool:
             # steps wait in order even while an earlier one waits for veins/gems.
             same_page = cfg["page"] == "construct_statues" and other.get("page") == "construct_statues"
             if targets.bought(oname) < owant and (same_page or not targets.waiting_nonbar(oname)):
-                _log_step(f"[WF] target_upgrade: {cfg['name']} queued behind {oname}", wf)
-                return True
+                return f"{cfg['name']} queued behind {oname}"
+    return ""
+
+
+def _targets_idle(steps) -> str:
+    """Owner 2026-12-13: a workflow made only of target_upgrade steps, none of
+    which would act in game now (bad, queued, done, yielding the floor or
+    waiting for a veins/gems cost), is skipped before it takes the action
+    lock: each run took the lock about once a minute for nothing and broke
+    the transmute+pulse presses and the drone pause. Returns a short summary
+    when idle, "" otherwise (also on any error: then it runs as before)."""
+    if not steps or any(st.get("type") != "target_upgrade" for st in steps):
+        return ""
+    wf = {"steps": steps}
+    counts = {}
+    try:
+        from features import targets
+        for st in steps:
+            cfg = _target_cfg(st)
+            why = _target_skip(st, wf, cfg) or targets.idle_reason(cfg)
+            if not why:
+                return ""
+            kind = why.split(" (")[0] if not why.startswith(cfg["name"]) else "queued"
+            counts[kind] = counts.get(kind, 0) + 1
+    except Exception:
+        return ""
+    return ", ".join(f"{n} {k}" for k, n in counts.items())
+
+
+def _step_target_upgrade(step: dict, wf: dict) -> bool:
+    """Targeted upgrade (features/targets.py): bank bomb charges, then hold
+    prestige and farm the bars of one Workshop / Construct Research row on
+    the best floor (features/ore_map.py) until it is bought. Never fails."""
+    from features import targets
+    cfg = _target_cfg(step)
+    skip = _target_skip(step, wf, cfg)
+    if skip:
+        _log_step(f"[WF] target_upgrade: {skip}", wf)
+        return True
     screen, tap_, sleep = _game_io()
     bought_before, armed_before = targets.bought(cfg["name"]), bool(getattr(targets, "_armed", False))
     result = targets.tick(screen, tap_, sleep, lambda m: _log_step(m, wf), cfg)
@@ -3012,6 +3052,9 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
     return "cancelled" if _cancel_evt.is_set() or _stop_evt.is_set() else "ok"
 
 
+_idle_logged = {}   # slug -> the last idle summary logged (logged on change only)
+
+
 def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so freebies/lootbug cannot interleave between steps.
@@ -3034,6 +3077,16 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     if not top_steps:
         _log(f"[WF:{slug}] no enabled steps -> skip", wf)
         return "ok"
+
+    if not manual and not _call_stack:
+        idle = _targets_idle(top_steps)
+        if idle:
+            # no lock, no "starting": nothing in this run would touch the game
+            if _idle_logged.get(slug) != idle:
+                _idle_logged[slug] = idle
+                _log(f"[WF:{slug}] skipped without the action lock: every target idle ({idle})", wf)
+            return "ok"
+        _idle_logged.pop(slug, None)
 
     lock = getattr(state, "ingame_action_lock", None)
     # Nested call_workflow path: the outer WF already holds the lock on this
