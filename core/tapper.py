@@ -337,8 +337,8 @@ def next_free_at() -> float:
     """When (time.monotonic) the next touch may go out without a pacing wait:
     the last lift + INPUT_MIN_GAP_MS over gRPC, else 0. For timed senders
     (the transmute phase press) that plan around the gap instead of queueing."""
-    if input_method() != "grpc":
-        return 0.0
+    if _input_sink is not None or input_method() != "grpc":
+        return 0.0                      # as _pace(): no pacing under the sink or over adb
     gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
     return _last_lift + gap if gap > 0 else 0.0
 

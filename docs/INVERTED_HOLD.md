@@ -917,6 +917,13 @@ acceptable time frame." So phase timing is split in two:
   interruptibly (`_phase_wait`): `stop_pressing()` (the action-lock acquire
   hook) disarms and wakes it at once, the stop event ends it, and it holds no
   lock while sleeping, so the restore-on-interrupt never waits behind it.
+  Busy input (2026-12-14, PR #47): a press due while another sender holds
+  or waits for the input gate (`tapper.input_busy()`), or that the gRPC
+  pacing gap (`tapper.next_free_at()`, `INPUT_MIN_GAP_MS`) would push past
+  `due + PHASE_TAP_LATE_S`, skips that landing (`press-skipped-busy`, "N
+  skipped for busy input" in the summary); a gap ending within the tolerance
+  is waited out first. Before, such a press queued behind the other touch
+  and both pacing waits and landed 0.16-0.29 s late (pr30b trace).
 - **Rainbows** (owner: "Stop fussing about rainbows. Just note them as a
   cause of more ore for that tick. Doesn't change operation."): no stop,
   skip or refusal anywhere in the phase path (`busy` / `blocked` / the frame

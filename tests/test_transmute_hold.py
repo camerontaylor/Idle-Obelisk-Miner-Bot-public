@@ -1619,13 +1619,21 @@ class PhaseTimingTest(unittest.TestCase):
         instant the landing is skipped; every press that goes out still lands
         in the 0-133 ms window."""
         sim = PhaseSim(capture=lambda rnd: 0.25)
-        sim.io.io["input_busy"] = lambda: int((sim.clock["t"] - 1000.0) / 1.2) % 2 == 1
+        busy = lambda: int((sim.clock["t"] - 1000.0) / 1.2) % 2 == 1
+        sim.io.io["input_busy"] = busy
         sim.io.io["free_at"] = lambda: 0.0
+        tap = sim.io.io["ptap"]
+
+        def queued_tap(x, y, since, ms):                    # a press sent while busy queues 0.3 s
+            if busy():
+                sim.clock["t"] += 0.3
+            return tap(x, y, since, ms)
+        sim.io.io["ptap"] = queued_tap
         with self.env() as env:
             host = sim.run(20.0, env=env)
-        self.assertGreater(host.phase_busy_skips, 5)
         offs = sim.offsets()[3:]
-        self.assertTrue(offs and all(0.0 <= o <= 0.133 for o in offs), offs)
+        self.assertTrue(offs and all(0.0 <= o <= 0.133 for o in offs), offs)   # the effect: none late
+        self.assertGreater(host.phase_busy_skips, 5)                           # the trigger
 
     def test_the_pacing_gap_waits_when_on_time_and_skips_when_late(self):
         """Another sender lifts every 0.77 s; the gap (INPUT_MIN_GAP_MS 120)
@@ -2052,6 +2060,17 @@ class PhaseTimingTest(unittest.TestCase):
         with self.env():
             th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
         self.assertIn("period 600 ms, frames imply 603 ms)", logs[-1])
+
+
+    def test_summary_reports_skips_when_no_phase_press_went_out(self):
+        # CodeRabbit (#47): every landing skipped for busy input still logs.
+        host, logs = th._Host(), []
+        with self.env():
+            th._phase_clock(host)
+            host.phase_busy_skips = 7
+            th._summary(host, host.summary_ts + th.SUMMARY_EVERY_S + 1, logs.append)
+        self.assertIn("(0 on phase, 0 clear(s) seen, 7 skipped for busy input; latency", logs[-1])
+        self.assertEqual(host.phase_busy_skips, 0)
 
 
 class LongHoldStopTest(unittest.TestCase):

@@ -24,9 +24,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   `PHASE_TAP_LATE_S` (40 ms), the landing is skipped (trace `press-skipped-busy`, summary
   "N skipped for busy input"); a gap that ends within the tolerance is waited out first, so the
   press itself never paces. adb input: `next_free_at` is 0, only a busy gate skips.
-- Verified: two `PhaseSim` cases in `tests/test_transmute_hold.py` (busy windows; a sender lifting
-  every 0.77 s): skips counted, every landing in the 0-133 ms window, no tap inside a gap. Not
-  verified live.
+- Verified: `PhaseSim` cases in `tests/test_transmute_hold.py`: busy windows with a tap that
+  queues 0.3 s when sent busy (every landing stays in the 0-133 ms window; fails, 0.36 s late,
+  when the scheduler ignores the busy gate), a sender lifting every 0.77 s (skips counted, no tap
+  inside a gap), and the gap check on the lateness-corrected `due`; the summary reports skips
+  even when no phase press went out; `next_free_at`/`input_busy` unit tests (gRPC, adb, gap off,
+  replay sink). Not verified live.
 
 ## 2026-12-13
 

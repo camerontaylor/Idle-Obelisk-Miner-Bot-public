@@ -428,6 +428,29 @@ class InputGapTests(unittest.TestCase):
     def gap_sleeps(self):
         return [round(x, 3) for x in self.sleeps if round(x, 3) not in (0.0, 0.1)]   # the press and path dwells
 
+    def test_next_free_at_matches_what_pace_would_wait(self):
+        self.tapper._last_lift = 1000.0
+        self.assertAlmostEqual(self.tapper.next_free_at(), 1000.12)     # gRPC
+        self.tapper.s.INPUT_MIN_GAP_MS = 0
+        self.assertEqual(self.tapper.next_free_at(), 0.0)               # gap off
+        self.tapper.s.INPUT_MIN_GAP_MS = 120
+        self.tapper._input_sink = lambda *a: None                        # replay / test sink: no pacing
+        self.assertEqual(self.tapper.next_free_at(), 0.0)
+        self.tapper._input_sink = None
+        self.tapper.s.INPUT_METHOD = "adb"
+        self.assertEqual(self.tapper.next_free_at(), 0.0)               # adb never paces
+
+    def test_input_busy_sees_the_gate_held_or_waited_for(self):
+        for method in ("grpc", "adb"):
+            with self.subTest(method=method):
+                self.tapper.s.INPUT_METHOD = method
+                self.assertFalse(self.tapper.input_busy())               # free
+                with self.tapper._input_lock:
+                    self.assertTrue(self.tapper.input_busy())            # held
+                self.tapper._waiters = 1
+                self.assertTrue(self.tapper.input_busy())                # queued
+                self.tapper._waiters = 0
+
     def test_back_to_back_taps_wait_out_the_gap(self):
         self.assertTrue(self.tapper.tap(10, 10, hold_ms=100))
         self.assertEqual(self.gap_sleeps(), [])

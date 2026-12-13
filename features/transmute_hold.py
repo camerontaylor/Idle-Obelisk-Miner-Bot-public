@@ -485,7 +485,8 @@ def _note(host, reason, log):
 def _summary(host, now, log):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
-    if host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped:
+    if (host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped
+            or host.phase_busy_skips):
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
         cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
@@ -501,7 +502,7 @@ def _summary(host, now, log):
                f"period {host.phase_clock.period * 1000:.0f} ms"
                + (f", frames imply {host.phase_clock.fit_period * 1000:.0f} ms"
                   if host.phase_clock.fit_period is not None else "") + ")"
-               if host.presses_phase and host.phase_clock is not None else "")
+               if (host.presses_phase or host.phase_busy_skips) and host.phase_clock is not None else "")
             + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
