@@ -2642,6 +2642,16 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Audit fixes B1-B5, B7, B8 (branch `fix/audit-bugs`, 2026-12-13, PR pending):
+  unit + named regression tests only, nothing observed live. On a fresh
+  process, B7 means the saved target hold is published by the first
+  `floor_auto.check_once`, not by the `_blocked()` predicate the arbiter
+  journal calls, so a journal entry taken between start and that check can
+  read the floor as free: check the first `[DECIDE]`/journal rows after the
+  next restart once this is deployed. B1 changes one live behaviour: on an
+  unknown floor the Exp bomb below the limit is no longer forced switched
+  (guard 1 keeps whatever the slot shows).
+
 - Gem policy (phase 5, owner decisions). Written once here instead of in the
   buy table (proposal 7.7):
   - **Automated:** the Lootbug worker's "Buy Checked" gem speed-up (with

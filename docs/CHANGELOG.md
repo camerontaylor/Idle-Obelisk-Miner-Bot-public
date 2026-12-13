@@ -12,6 +12,59 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Audit fixes B1-B8 on the phase redesign (branch `fix/audit-bugs`)
+
+An independent architecture audit of `saturn-autoplay` at `c9d9d02` found five behaviour defects and
+three structural ones in the merged phases; this PR fixes those eight (the audit's B6, the dead
+reverse shadows and the legacy star code, belongs to the separate cleanup PR). Each fix is its own
+commit with one test that fails on `c9d9d02` and passes after; nothing else changes and the prestige
+path is untouched.
+
+- **B1 (`57e8f04`), Exp floor after the guards.** `arbiter.decide` re-applied
+  `bp.exp_floor_block(..., unknown_blocks=True)` after the guard chain, so a decision the guards had
+  already resolved (a Transmuter on a depleted Exp, say) could be replaced by the buff row. The tail
+  is gone; `guards.exp_floor_limit(f)` is the one limit (`EXP_MIN_FLOOR` or the preset's
+  `bombs.exp.min_floor`) and guard 7 and the buff row use it. Decision (coordinator): on an unknown
+  floor the table's own rule stands (guard 1 keeps the applied bomb, no forced switch); the deleted
+  tail was the only place that guessed otherwise.
+- **B2 (`38a1ab0`), one suit decision per step.** `_step_exp_autofire` ran its own
+  `drone_suits.settle`/`protocol_decision` after `manage_autofire` had already decided, so a step
+  could settle twice and the interim pair could override the protocol. The step now only runs the
+  interim `manage_pair` while `SUIT_PROTOCOL_ACTUATE` is off; `manage_autofire`'s settle passes the
+  urgent flag (golden clear).
+- **B3 (`afdd241`), claim memory only after an applied claim.** `actuators.floor` wrote
+  `remember_claim` before the auto switch and `workflows._step_star_floor` / `arbiter.shadow_star`
+  remembered unconditionally, so a paused or resumed tick published a claim the floor never got.
+  The delve path remembers only after an accepted queue/standing hold; the two unconditional
+  writers are gone.
+- **B4 (`2e93c1a`), guard 7 before the hold rows.** With Exp picked below the floor limit,
+  `autofire._without_exp`/`_below_the_exp_floor` returned the row still naming Exp and the
+  transmute-hold and buff rows then fired on it. They now re-run `_lower_rows` on facts with the Exp
+  entries stripped before those two rows, and `hand()` re-picks the same way in inverted mode.
+  `guards.exp_floor_blocks(f, bomb)` is the shared trigger.
+- **B5 (`d6ceedc`), the suit facts see the farm pulse.** Plan 11.2 defines Plenty in use as the slot
+  read plus the farm pulse, and `facts.build` implemented that, but `facts.live` (the builder behind
+  the chain/drone/suit tables the floor check actuates) accepted only `applied == "plenty"`. During
+  a pulse the suit rows never saw Plenty. `facts.plenty_in_use` is the one definition; the floor
+  check passes `target_veins` with the target floor.
+- **B7 (`d5e7068`, `3db05d5`), `floor_auto._blocked` is a pure read.** The predicate published the
+  saved target hold as a floor claim through `targets.restore_after_restart()`; it ran three times
+  per check and once per arbiter journal entry, from whichever thread read it. The restore is now
+  `_restore_target_once()` from `check_once`, before the second predicate read and any tap, so the
+  first floor check still protects the floor (2026-12-03 21:25); a trip or the owner's pause defers
+  it. `test_targets`' restart test now calls the restore explicitly.
+- **B8 (`81b7bf6`), one source each for the delve hold and the prestige rule.** The 45 s hold was in
+  three places (the claim's expiry, `_queue_delve`'s `floor_hold_until` and its landed-jump
+  tolerance) while `Params.delve_hold_s` stopped at the claim. `Claim.hold_s` carries it (and
+  `to_json` keeps it), the actuator holds for that length and scales the tolerance, and
+  `beliefs.build` reads `activities.DEFAULT_DELVE_HOLD_S`. `facts.is_prestige` replaces
+  `Facts.prestige`'s `in (level, xp)` and `build`'s `!= never`; identical for every valid rule, but a
+  fourth rule would have split them.
+- Checks: the new tests in `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
+  `test_floor_actuator`, `test_floor_auto`, `test_inverted_hold`, `test_policy_activities`,
+  `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`), and 867 tests over 22
+  affected modules OK. Not deployed; no live behaviour observed yet.
+
 ### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
 
 - Problem: every cached read (`get_cached_screen`, `get_latest_cached_screen`,
