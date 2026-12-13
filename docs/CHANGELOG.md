@@ -12,6 +12,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Buy-only targets with `on_done` settings; Platinize Statue 1 on
+
+Owner 2026-12-13 ~23:10: the costs of Platinize Statue 1 are being gathered
+by the 2-7 star tracking (`STAR_PREFER_ZONE` `stone_2_7`); buy the statue
+automatically, then switch star tracking to the deepest floors and the bomb
+priority back to the Veinmorpher before Plenty. Similar plans will follow for
+the later statues.
+
+Change: target_upgrade steps take `farm: false` (buy only: no prestige or
+floor hold, no bomb bank, no queueing behind farming targets; the row is
+looked at every `check_every_s` and bought when lit) and `on_done` (live
+settings applied once after the purchase, through the dashboard's settings
+patch, so they are saved and live at once; applied after a restart too).
+`Platinize Statue 1 (Stone)` is no longer disabled: buy only, a look every
+900 s, `on_done` `STAR_PREFER_ZONE` deepest and `PLENTY_FIRST` off
+(the owner's "void bomb > plenty": Void is the Veinmorpher's drone suit; the
+Veinmorpher has no setting of its own beside `PLENTY_FIRST`).
+
+Verified: `tests/test_targets.py` (new `BuyOnlyTest`: looks without holds or
+charges and despite a star-buff yield, the check interval, off the mine, the
+missing-row back-off, on_done once / after a restart / after a failure,
+queueing, saving(), validation, the live step), `test_workflow_engine`,
+`validate_workflows` on the built-in definitions. Unverified until it buys
+in game: the Platinize Buy (one or two taps, no dialog expected; the layout
+was measured on a frame, the button never pressed). Costs at 19:45 on
+2026-12-11: Stone veins 100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
+Adamant 6.30e12 and 2500 gems.
+
 ### gRPC frames return before their PNG (deferred publication)
 
 - Owner 2026-12-13: "Can the conversion to png be deferred until the processing of the shot and

@@ -878,7 +878,17 @@ rationale is not documented:
     (floor Auto guard blocked; condition `target_farming` switches Craft +
     Buy to pickaxe-only, `floor_free` gates the contract floor tap); auto-fire uses the
     Transmuter (else Plenty) there. Progress in `temp/targets.json`, row
-    crops in `temp/targets/`.
+    crops in `temp/targets/`. `farm: false` (buy only, 2026-12-13): none of
+    that; the row is opened every `check_every_s` (on the mine HUD) and
+    bought when lit, while something else gathers the costs (a star
+    preference). It holds nothing, banks no charges, is not queued behind
+    the armed or earlier targets (only behind earlier steps on its own
+    Statues/Platinize page, which shows only the next row), and later steps
+    do not wait for it. `on_done` (`{section: {key: value}}` of live registry
+    settings, validated) is applied once after the wanted purchases through
+    `web.config_api.patch_settings` (saved and live, logged `[SETTINGS]`);
+    `_on_done:<name>` in `temp/targets.json` marks it applied, so a restart
+    between the purchase and the switch still applies it.
     `click_template` takes `verify_selected` (bomb panel: the tapped slot
     must show the gold selection frame, `features/bomb_select.py`; one more
     tap, then the step fails) so a Fire All never fires the previous

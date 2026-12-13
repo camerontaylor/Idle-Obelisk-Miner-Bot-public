@@ -416,6 +416,27 @@ def _resource_min(value, path):
     number(0, 100000, integer=True)(value, path)
 
 
+def _on_done(value, path):
+    """target_upgrade `on_done`: {section: {key: value}} of live registry
+    settings (config/registry.py LIVE_KEYS), applied once the target is bought."""
+    if not isinstance(value, dict):
+        _error(path, "expected {section: {key: value}}")
+    for section, vals in value.items():
+        if not isinstance(vals, dict) or not vals:
+            _error(f"{path}.{section}", "expected {key: value}")
+        for key, val in vals.items():
+            where = f"{path}.{section}.{key}"
+            setting = registry.by_key(key)
+            if setting is None or setting.section != section or key not in registry.LIVE_KEYS:
+                _error(where, "not a live setting of this section")
+            if setting.kind == "choice" and val not in setting.choices:
+                _error(where, f"expected one of {', '.join(map(str, setting.choices))}")
+            if setting.kind == "bool" and not isinstance(val, bool):
+                _error(where, "expected true or false")
+            if setting.kind in ("int", "float") and (isinstance(val, bool) or not isinstance(val, (int, float))):
+                _error(where, "expected a number")
+
+
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
@@ -483,6 +504,7 @@ STEPS = {
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
+                       "farm": boolean, "on_done": _on_done,
                        "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley"))},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
