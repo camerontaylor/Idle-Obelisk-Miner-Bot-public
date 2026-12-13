@@ -299,11 +299,13 @@ class CaptureTests(unittest.TestCase):
     def test_a_slightly_older_file_does_not_end_the_search_for_a_newer_slot(self):
         # A ranked pending frame was dropped; its file is 30 ms older than the
         # rank (inside the 50 ms clock tolerance), and slot B holds a newer frame.
-        a = self.write_cache("a_scr", age=0.08)
+        a = self.write_cache("a_scr", age=0.04)
         self.write_cache("b_scr", data=png(150), age=0.02)
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        ranked = a.stat().st_mtime + 0.03
+        ranked = a.stat().st_mtime + 0.03                        # A's dropped pending frame: newest
         self.cache._pending_wall = lambda path: ranked if path == a_path else None
+        self.assertEqual([slot for _, slot in self.cache._ranked_slots(["a_scr", "b_scr"])],
+                         ["a_scr", "b_scr"])                     # A is read first, finds its older file
         _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
         self.assertEqual(slot, "b_scr")
 
