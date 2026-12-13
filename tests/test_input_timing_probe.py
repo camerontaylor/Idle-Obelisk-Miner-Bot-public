@@ -133,6 +133,29 @@ class ProbeTest(unittest.TestCase):
             probe.press(Flaky(), (139, 1131), 50, clock=lambda: 0.0, sleep=lambda s: None)
         self.assertEqual(events, [True, False])
 
+    def test_main_sweeps_cycle_gaps_and_restores_the_selection(self):
+        from unittest import mock
+        from core import emu_grpc
+        game = FakeGame(min_press_ms=0, min_gap_ms=30, start="basic")
+        game.endpoint = "fake"
+        game.close = lambda: None
+        game.screenshot = game.shot
+        lines = []
+        with mock.patch.object(emu_grpc, "get_client", return_value=game), \
+                mock.patch.object(emu_grpc, "Client", return_value=game), \
+                mock.patch.object(emu_grpc, "_import_grpc", return_value=None), \
+                mock.patch.object(probe.time, "perf_counter", game.clock), \
+                mock.patch.object(probe.time, "sleep", game.sleep), \
+                mock.patch("builtins.print", lambda *a, **k: lines.append(" ".join(map(str, a)))):
+            rc = probe.main(["--phases", "cycle", "--press-ms", "33", "--rounds", "1",
+                             "--cycle-gaps", "8,50", "--cycle-reps", "3"])
+        self.assertEqual(rc, 0)
+        summary = [l for l in lines if l.startswith("=> cycle gap")]
+        self.assertIn("final right 0/3", summary[0])          # 8 ms < the simulated 30 ms
+        self.assertIn("final right 3/3", summary[1])
+        self.assertTrue(any("restored the original selection" in l for l in lines))
+        self.assertEqual(game.selected, probe.SLOTS["basic"])
+
     def test_threshold_needs_every_larger_value_to_pass(self):
         res = {0: (0, 4), 8: (4, 4), 16: (3, 4), 25: (4, 4), 33: (4, 4)}
         self.assertEqual(probe.threshold(res, lambda v: v[0] == v[1]), 25)

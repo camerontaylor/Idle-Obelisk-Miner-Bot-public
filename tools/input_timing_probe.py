@@ -34,6 +34,13 @@ Usage (saturn, the bot's venv):
   python tools/input_timing_probe.py --device emulator-5554 --out ~/scratch/obs/input_probe.jsonl
   python tools/input_timing_probe.py --phases press --reps 12
   python tools/input_timing_probe.py --phases cycle --press-ms 50 --gap-ms 33
+  python tools/input_timing_probe.py --phases cycle --press-ms 33 --rounds 1 \
+      --cycle-gaps 8,16,25,33,50,80,120 --cycle-reps 10
+
+A cycle's end state proves only its LAST tap; over many cycles the share
+ending wrong estimates the per-tap drop rate in a back-to-back sequence (the
+frame recorder's "seen" count is a lower bound: a short selection can fall
+between two recorded frames).
 """
 import argparse
 import json
@@ -262,6 +269,9 @@ def main(argv=None):
     ap.add_argument("--press-ms", type=int, default=None,
                     help="press for the gap and cycle phases (default: 1.5x the measured minimum, >= 33)")
     ap.add_argument("--gap-ms", type=int, default=None, help="gap for the cycle phase (default: measured)")
+    ap.add_argument("--cycle-gaps", default=None,
+                    help="comma list of gaps (ms) for the cycle phase, e.g. 8,16,25,33,50,80,120")
+    ap.add_argument("--cycle-reps", type=int, default=2, help="cycles per gap")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--out", default=None, help="JSON lines of every trial")
     args = ap.parse_args(argv)
@@ -270,7 +280,7 @@ def main(argv=None):
     client = emu_grpc.get_client(args.device)
     recorder = emu_grpc.Client(client.endpoint, emu_grpc._import_grpc())   # its own channel
     out = open(Path(args.out).expanduser(), "a") if args.out else None
-    probe = Probe(client, client.screenshot, out=out)
+    probe = Probe(client, client.screenshot, out=out, clock=time.perf_counter, sleep=time.sleep)
 
     first = probe.shot()
     centre = frame_centre(first)
@@ -297,9 +307,18 @@ def main(argv=None):
             gap_min = threshold(res, lambda v: v["second_ok"] == v["reps"])
             print(f"=> shortest reliable gap (press {press_ms} ms): {gap_min} ms")
         if "cycle" in phases:
-            gap = args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)
-            for _ in range(2):
-                probe.cycle_trial(press_ms, gap, args.rounds, recorder.screenshot)
+            if args.cycle_gaps:
+                gaps = [int(g) for g in args.cycle_gaps.split(",") if g.strip()]
+            else:
+                gaps = [args.gap_ms if args.gap_ms is not None else (gap_min if gap_min is not None else 120)]
+            for gap in gaps:
+                rows = [probe.cycle_trial(press_ms, gap, args.rounds, recorder.screenshot)
+                        for _ in range(args.cycle_reps)]
+                ok = sum(r["final_ok"] for r in rows)
+                seen = sum(len(r["observed"]) for r in rows)
+                taps = sum(len(r["sent"]) for r in rows)
+                print(f"=> cycle gap {gap:>4} ms (press {press_ms} ms): final right {ok}/{len(rows)}; "
+                      f"frames saw {seen} selections for {taps} taps (lower bound)")
     finally:
         # Restore the selection Fire uses (the transmute hold presses Fire).
         for _ in range(3):
@@ -310,7 +329,7 @@ def main(argv=None):
             if bomb_select.selected_at(img, *original)[0]:
                 print(f"restored the original selection at {original}")
                 break
-            press(client, original, RESTORE_PRESS_MS)
+            press(client, original, RESTORE_PRESS_MS, time.perf_counter, time.sleep)
             time.sleep(SETTLE_S)
         else:
             print(f"WARNING: could not verify the original selection at {original}; select it by hand")

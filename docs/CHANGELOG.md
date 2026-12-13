@@ -24,7 +24,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   second registered / second dropped / neither), `cycle` (the owner's example: tap through six slots back to
   back while a second gRPC channel records the selections seen). Restores and verifies the
   original selection (Fire fires it). Needs a window with no other input (via the automator).
-- Verified: `tests/test_input_timing_probe.py` recovers simulated thresholds. Not run in game yet.
+- First run (automator, owner go, 2026-12-14 10:44, head 5fd46c5, bot stopped): shortest press
+  16 ms (0 ms 2/10, 8 ms 6/10, 16-100 ms 10/10); two touches: 0 ms gap drops the second 10/10,
+  8-120 ms 10/10. A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
+  dropped in the sequence); that head's second cycle could not fail (fixed since). Follow-up:
+  `--cycle-gaps` / `--cycle-reps` sweep the sustained gap (share of cycles ending right).
+- Verified: `tests/test_input_timing_probe.py` recovers simulated thresholds, including the cycle
+  sweep through `main()`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
 
