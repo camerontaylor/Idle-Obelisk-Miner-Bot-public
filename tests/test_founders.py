@@ -185,6 +185,17 @@ class FeatureTests(unittest.TestCase):
         lock.acquire.assert_not_called()
         self.feature.tap.assert_not_called()
 
+    def test_a_pending_follow_up_goes_straight_to_the_chain_under_the_lock(self):
+        """After a claim the follow-up skips the lock-free look: the chain
+        makes its own scan, under the lock."""
+        self.state.founders_followup_pending = True
+        held = []
+        self.feature.find_template.side_effect = lambda *a, **k: (
+            held.append(self.state.ingame_action_lock.locked()) or {"found": False, "score": .1})
+        self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        self.assertEqual(held, [True])
+        self.feature.tap.assert_not_called()
+
     def test_pause_postpones_without_lock_capture_or_click(self):
         self.state.automation_paused = True
         self.assertEqual(self.feature._try_run_with_lock(), "busy")

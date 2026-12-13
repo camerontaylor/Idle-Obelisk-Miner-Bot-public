@@ -224,6 +224,11 @@ class WorkerTests(unittest.TestCase):
         self.feature.get_cached_screen.assert_not_called()
         self.feature.tap.assert_not_called()
 
+    def test_disabled_before_any_scan_writes_no_scan_time(self):
+        self.state.notices_enabled = False
+        self.assertEqual(self.feature._cycle(), "off")
+        self.assertEqual(self.state.notices_last_scan_ts, 0)
+
     def test_nothing_seen_never_takes_the_lock(self):
         self.feature.get_cached_screen.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
         lock = Mock(wraps=self.state.ingame_action_lock)

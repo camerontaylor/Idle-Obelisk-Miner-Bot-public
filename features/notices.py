@@ -53,6 +53,8 @@ def _cycle():
         return "retry"
     seen = _image()
     first = inspect(seen)
+    if not _active(generation):            # switched off during the scan: no status written
+        return "off"
     state.notices_last_score = first["score"]
     state.notices_last_scan_ts = time.time()
     if not first["found"]:
