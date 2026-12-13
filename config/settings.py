@@ -83,6 +83,7 @@ TAP_HOLD_MS = 100   # press duration; 0 or under 100 = the minimum effective pre
 TAP_HUMANIZE_ENABLED = True  # vary default hold duration; explicit workflow holds stay exact
 TAP_HOLD_VARIANCE_PCT = 30.0  # bounded +/- duration variation, concentrated near TAP_HOLD_MS
 INPUT_METHOD = "adb"  # adb: `adb shell input`; grpc: touches over the emulator gRPC API (docs/GRPC_MODE.md)
+INPUT_MIN_GAP_MS = 120  # least time from one finger lift to the next touch; the game drops a touch sent at once after another (gRPC)
 
 # ========= Game-running detection (game_state.py) =========
 RUNNING_TEMPLATE = "game_running.png"

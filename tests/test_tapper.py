@@ -21,7 +21,7 @@ class TapperTests(unittest.TestCase):
             self.tapper = load_module("isolated_tapper", "core/tapper.py")
         self.tapper.s = types.SimpleNamespace(
             TAP_JITTER_PX=4, TAP_HOLD_MS=100,
-            TAP_HUMANIZE_ENABLED=True, TAP_HOLD_VARIANCE_PCT=30)
+            TAP_HUMANIZE_ENABLED=True, TAP_HOLD_VARIANCE_PCT=30, INPUT_MIN_GAP_MS=0)
         self.tapper.random = random.Random(42)
         self.adb = adb_stub.adb
 
@@ -113,7 +113,7 @@ class GrpcInputTests(unittest.TestCase):
             self.tapper = load_module("isolated_tapper_grpc", "core/tapper.py")
         self.tapper.s = types.SimpleNamespace(
             TAP_JITTER_PX=0, TAP_HOLD_MS=100, TAP_HUMANIZE_ENABLED=False,
-            TAP_HOLD_VARIANCE_PCT=30, INPUT_METHOD="grpc")
+            TAP_HOLD_VARIANCE_PCT=30, INPUT_METHOD="grpc", INPUT_MIN_GAP_MS=0)
         self.tapper.GRPC_SWIPE_STEP_S = 0.001
         self.adb = adb_stub.adb
         self.client = FakeTouchClient()
@@ -141,7 +141,7 @@ class GrpcInputTests(unittest.TestCase):
 
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
-        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2])
+        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)
         self.tapper.time.monotonic = lambda: next(clock)
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
         ev = self.client.events
@@ -397,6 +397,66 @@ class GrpcInputTests(unittest.TestCase):
         self.emu.get_client.assert_not_called()
 
 
+class InputGapTests(unittest.TestCase):
+    """INPUT_MIN_GAP_MS: a touch waits out the gap since the last lift (the
+    game dropped a tap sent at once after the drone toggle, 2026-12-13)."""
+
+    def setUp(self):
+        GrpcInputTests.setUp(self)      # the gRPC fixture, without its tests
+        self.tapper.s.INPUT_MIN_GAP_MS = 120
+        self.clock = [1000.0]
+        self.tapper.time = types.SimpleNamespace(
+            time=__import__("time").time, monotonic=lambda: self.clock[0],
+            sleep=lambda s: (self.sleeps.append(s), self.clock.__setitem__(0, self.clock[0] + s)))
+        self.tapper._last_lift = 0.0
+
+    def gap_sleeps(self):
+        return [round(x, 3) for x in self.sleeps if round(x, 3) not in (0.0, 0.1)]   # the press and path dwells
+
+    def test_back_to_back_taps_wait_out_the_gap(self):
+        self.assertTrue(self.tapper.tap(10, 10, hold_ms=100))
+        self.assertEqual(self.gap_sleeps(), [])
+        self.assertTrue(self.tapper.tap(20, 20, hold_ms=100))
+        self.assertEqual(self.gap_sleeps(), [0.12])
+
+    def test_only_the_remainder_is_waited(self):
+        self.tapper.tap(10, 10, hold_ms=100)
+        self.clock[0] += 0.05
+        self.tapper.tap(20, 20, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [0.07])
+
+    def test_no_wait_after_the_gap_has_passed_or_when_off(self):
+        self.tapper.tap(10, 10, hold_ms=100)
+        self.clock[0] += 0.2
+        self.tapper.tap(20, 20, hold_ms=100)
+        self.tapper.s.INPUT_MIN_GAP_MS = 0
+        self.tapper.tap(30, 30, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [])
+
+    def test_passive_taps_paths_and_holds_are_paced_too(self):
+        self.tapper.tap(10, 10, hold_ms=100)
+        self.assertEqual(self.tapper.passive_tap(20, 20, since_ts=1e12, hold_ms=100), "tapped")
+        self.assertTrue(self.tapper.path([(30, 30, 0), (40, 40, 0)], jitter=0))
+        result, _, why = self.tapper.hold_until(50, 50, since_ts=1e12, stop=lambda: True, max_s=1)
+        self.assertEqual((result, why), ("held", "stop"))
+        self.tapper.tap(60, 60, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [0.12] * 4)
+
+    def test_a_failed_press_still_counts_as_a_lift(self):
+        self.tapper._send_input_command = Mock(side_effect=RuntimeError("down"))
+        self.assertFalse(self.tapper.tap(10, 10, hold_ms=100))
+        self.tapper._send_input_command = Mock()
+        self.tapper.tap(20, 20, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [0.12])
+
+    def test_the_replay_sink_is_never_paced(self):
+        self.tapper.set_input_sink(lambda kind, args: None)
+        self.addCleanup(self.tapper.set_input_sink, None)
+        for _ in range(3):
+            self.tapper.tap(10, 10, hold_ms=100)
+        self.assertEqual(self.sleeps, [])
+
+
 class TapSettingsTests(unittest.TestCase):
     def test_grpc_settings_validation(self):
         self.assertEqual(normalize_user_settings({"tapping": {"INPUT_METHOD": "grpc"}}),
@@ -413,7 +473,8 @@ class TapSettingsTests(unittest.TestCase):
                            ("TAP_HOLD_MS", 2001), ("TAP_HOLD_MS", 1.5),
                            ("TAP_HOLD_VARIANCE_PCT", 101),
                            ("TAP_HOLD_VARIANCE_PCT", float("nan")),
-                           ("TAP_JITTER_PX", -1), ("TAP_JITTER_PX", 101)):
+                           ("TAP_JITTER_PX", -1), ("TAP_JITTER_PX", 101),
+                           ("INPUT_MIN_GAP_MS", -1), ("INPUT_MIN_GAP_MS", 1001), ("INPUT_MIN_GAP_MS", 1.5)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 normalize_user_settings({"tapping": {key: value}})
 
@@ -434,7 +495,8 @@ class TapSettingsTests(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         values = dict(TAP_HUMANIZE_ENABLED=False, TAP_HOLD_MS=120,
-                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6, INPUT_METHOD="grpc")
+                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6, INPUT_METHOD="grpc",
+                      INPUT_MIN_GAP_MS=80)
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             (root / "config").mkdir()
