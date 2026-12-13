@@ -196,7 +196,7 @@ class CutoverTest(_Check, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "config"))
             save_strategy_section(Path(tmp), {"active": "deep",
-                                             "overrides": {"deep": {"chain.run_floor": 55}}})
+                                              "overrides": {"deep": {"chain.run_floor": 55}}})
             with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
                     mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
                 self.assertEqual(floors._chain_run_floor(), 55)
