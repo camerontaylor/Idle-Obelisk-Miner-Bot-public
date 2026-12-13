@@ -34,7 +34,8 @@ names the rows, top row wins):
 Protocol `stars_gold` (owner 2026-12-12: super stars and gold) has rows 1 and
 2; no row holding leaves the suits as they are. Protocol `stars_bars` (owner
 2026-12-13): Plenty in use (auto-fire or pulsed) -> Chain Bomber + Void,
-every other bomb -> Elixir + Starburst (row 4). `off` has no rows at all, the
+every other known slot (off included; an unknown slot leaves the suits)
+-> Elixir + Starburst (row 4). `off` has no rows at all, the
 golden clear included. The hold before a swap, the interval, the back-off and
 the retries are the actuator's (features/drone_suits.settle); the table does
 not know about time.
@@ -135,7 +136,10 @@ def _condition_holds(condition, f):
     if condition == "transmuter_in_use":
         return bool(f.transmuter_in_use)
     if condition == "always":
-        return True
+        # review P2 (PR #29): an unknown slot (an unsure icon after a restart
+        # or prestige) may be Plenty firing; "every other bomb" needs a known
+        # one ("off" counts as known)
+        return f.applied is not None
     return False
 
 

@@ -25,10 +25,12 @@ and star[burst] when no plenty."
   `facts.live(pulse_bomb=...)` from the auto-fire step's suit block, and the arbiter's table facts
   through the new belief `hold_pulse`. New `Facts.plenty_engaged` (`plenty_firing` or pulsed Plenty)
   and `veinmorph_engaged` (`veinmorph_in_use` or pulsed Veinmorpher) back the `plenty_in_use` and
-  `veinmorph_in_use` rows. Every protocol honours it. With `stars_gold`, a pulsed Veinmorpher now
+  `veinmorph_in_use` rows, so every protocol's Plenty and Veinmorpher rows honour it (no shipped
+  protocol has a `transmuter_in_use` row). With `stars_gold`, a pulsed Veinmorpher now
   wears Void + Elixir, and a pulsed Plenty wears Chain Bomber + Midas.
 - **`stars_bars`** in `strategies.SUIT_PROTOCOLS`: `plenty_in_use` -> Chain Bomber + Void, `always`
-  -> Elixir + Starburst. It is a new choice of the strategy field `drones.protocol`; no store version
+  -> Elixir + Starburst for any known slot (`off` included; an unknown slot leaves the suits, review
+  P2). It is a new choice of the strategy field `drones.protocol`; no store version
   change. A golden clear wears the Plenty pair (chain_clear).
 - Unchanged: the guards (paused, guessed floor, Grainbow hunting, `drones.switching` off), the
   75 s hold / 120 s interval / back-off in `drone_suits.settle`, the one suit decision per

@@ -272,8 +272,9 @@ FIELDS = (
           "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
           "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
           "are). stars_bars (owner 2026-12-13): Plenty in use, on auto-fire or pulsed by "
-          "transmute+pulse - Chain Bomber + Void; otherwise Elixir + Starburst. A bomb pulsed by "
-          "transmute+pulse counts as in use in every protocol. off: no suit changes. Replaces the 4c "
+          "transmute+pulse - Chain Bomber + Void; otherwise Elixir + Starburst (not while the slot is "
+          "unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
+          "Veinmorpher rows of every protocol. off: no suit changes. Replaces the 4c "
           "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not

@@ -69,6 +69,12 @@ class StarsBarsTest(unittest.TestCase):
             self.assertEqual(suit(applied=applied, pulse_bomb=pulse, strategy=BARS),
                              ("elixir", "starburst"), (applied, pulse))
 
+    def test_an_unknown_slot_leaves_the_suits(self):
+        """Review P2: an unsure slot icon may be Plenty firing."""
+        self.assertIsNone(suit(applied=None, strategy=BARS))
+        self.assertEqual(suit(applied=None, pulse_bomb="plenty", strategy=BARS), ("chain", "void"))
+        self.assertEqual(suit(applied="off", strategy=BARS), ("elixir", "starburst"))
+
     def test_guards_still_apply(self):
         self.assertIsNone(suit(applied="plenty", paused=True, strategy=BARS))
         self.assertIsNone(suit(applied="plenty", exact=False, strategy=BARS))

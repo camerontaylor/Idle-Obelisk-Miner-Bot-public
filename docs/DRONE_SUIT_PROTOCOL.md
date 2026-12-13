@@ -8,7 +8,8 @@
 >   the hold runs (at most 90 s old). The rows read `plenty_engaged` and
 >   `veinmorph_engaged`.
 > - **New protocol `stars_bars`.** Plenty in use (auto-fire or pulsed) gives
->   Chain Bomber + Void; every other bomb gives Elixir + Starburst. On
+>   Chain Bomber + Void; every other known slot (off included; an unknown
+>   slot leaves the suits) gives Elixir + Starburst. On
 >   2026-12-10 Starburst was not among the owned suits (F3 below); a locked
 >   suit fails the swap and backs off.
 
