@@ -12,6 +12,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### obelisk-bot: `stop` stops the bot only; `stop-emulator` (infra)
+
+- Owner 2026-12-14: "Make stop emulator a separate command. The original stop command can print the
+  emulator stop command after doing the reduced bot stop." Infra 4eb81e6 (pushed to infra main, live on
+  saturn). Cause: the automator used `obelisk-bot stop` for the input timing probe window (PR #49);
+  it also stopped the emulator, qemu hung after `reboot -p` and needed `kill -KILL`. The save survived.
+- Verified: `bash -n`; `stop` with an empty state directory prints "bot: not running" and the
+  `stop-emulator` hint, qemu kept running; usage lists the new command. AUTOPLAY.md updated.
+
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
 
 - Owner 2026-12-14 ~09:55, after a manual prestige into the prestige strategy: "Look into anything that
