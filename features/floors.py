@@ -377,6 +377,8 @@ _panel_read_ts = 0.0       # when the bomb counts were last read (record only, f
 # Phase 3c: the Decision whose bomb manage_autofire actuated in its last check
 # (None: the check did not decide, e.g. the farm pulse or a table error).
 # arbiter.shadow_check journals it with the trace of that check.
+_decision_check = 0            # manage_autofire calls so far
+_decision_published = -1       # the check whose decision `last_decision` holds
 last_decision = None           # (Decision, beliefs) or None
 last_decision_ts = 0.0         # when that decision was made (a consumer on
                                # its own thread waits on a stale one: features
@@ -1672,11 +1674,26 @@ def decide_line(decision, bomb):
     return f"{name} | {activity} floor {floor} | {bomb}" + (f" ({why})" if why else "")
 
 
+def _switch_why(want, floor, counts):
+    """The "(...)" of the "[FLOORS] auto-fire: <bomb>" switch line. `counts`
+    is read only for an "early" pick; for any other resource pick the line
+    shows the switched-to bomb's last-read count (was "charges None")."""
+    if want == "exp":
+        return (f"floor {floor}, Exp charges {_last_exp_count}"
+                + (", 3x Experience buff" if last_trace.get("exp_buff") else ""))
+    if want in DESTRUCT_BOMBS + ("founders",):
+        return f"floor {floor}, charges {_last_destruct}"
+    if want == "veinmorph":
+        return f"floor {floor}, Veinmorpher charges {_last_vein}"
+    return f"charges {counts if counts is not None else {want: _last_early.get(want)}}"
+
+
 def off_reason(floor, parked, hunting, resource_bombs, saving):
     """Why auto-fire goes off, for the log: the decision's own reason first
     (the table's row), then the older wording. Reads `last_trace`, not
-    `last_decision`, which this check has already cleared (review follow-up 1,
-    m6)."""
+    `last_decision` (review follow-up 1, m6): during a check that holds the
+    previous check's decision until this one replaces it (manage_autofire),
+    so only the trace is this check's own."""
     return ((last_trace.get("decision_because") or "")
             or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
                 else "resource bombs disabled" if not resource_bombs else saving))
@@ -1697,7 +1714,7 @@ def _settled(result):
     switch that did not take, so the trace must carry the actuated slot, not
     the request (the request lives in `last_decision` and the `[DECIDE]`
     line). A check without a decision records nothing."""
-    if last_decision is not None:
+    if last_decision is not None and _decision_published == _decision_check:
         last_trace["autofire"] = _applied
     return result
 
@@ -1736,9 +1753,12 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         if now - _arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
             _arbiter_fallback_logged = now
             log(f"[DECIDE] no bomb decision, slot kept: {type(exc).__name__}: {exc}")
+        last_decision, last_decision_ts = None, 0.0       # this check has no decision
         return None
-    last_decision = (decision, snap)
+    global _decision_published
+    last_decision = (decision, snap)                       # replaced in one assignment
     last_decision_ts = now
+    _decision_published = _decision_check
     if decision.hand:
         last_trace["hand"] = dict(decision.hand)
     if decision.bomb_because:
@@ -1820,6 +1840,25 @@ def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
                     force=None):
+    """One auto-fire check (`_manage_autofire`). The previous decision stays
+    readable while the check runs and is replaced when the new one is made
+    (2026-12-13: clearing it at the start left the inverted hold without a
+    decision for the ~2 s of every check, about 7 % of its pressing). A check
+    that ends without a decision of its own (an early return, a decide
+    failure, an exception) clears it, so no stale decision or timestamp
+    outlives a check (review follow-up 1, M3)."""
+    global _decision_check, last_decision, last_decision_ts
+    _decision_check += 1
+    try:
+        return _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
+                                resource_min=resource_min, force=force)
+    finally:
+        if _decision_published != _decision_check:
+            last_decision, last_decision_ts = None, 0.0
+
+
+def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
+                    force=None):
     """One check of the auto-fire slot; returns a short result. Observes the
     panel, the slot and the floor, asks the arbiter's bomb table
     (features/policy/autofire.py) and actuates its bomb. Also reads the
@@ -1829,10 +1868,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     PRESTIGE_TRANSMUTER), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
     last_trace.clear()
-    # Review follow-up 1 (M3): the timestamp goes with the decision, or a stale
-    # one keeps the worker's freshness gate open while this check has none.
-    last_decision = None
-    last_decision_ts = 0.0
+    # Review follow-up 1 (M3): a check without a decision of its own clears
+    # the decision and its timestamp - at its end (manage_autofire), not at its
+    # start, so the hold keeps the previous one while this check runs.
     img = screen()
     if img is None:
         return "no screenshot"
@@ -2125,11 +2163,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 pass
         if ok:
             _applied = want
-            why = (f"floor {floor}, Exp charges {_last_exp_count}"
-                   + (", 3x Experience buff" if last_trace.get("exp_buff") else "") if want == "exp"
-                   else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
-                   else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
-                   else f"charges {counts}")
+            why = _switch_why(want, floor, counts)
             if want == "plenty" and last_trace.get("transmute_hold"):
                 why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
