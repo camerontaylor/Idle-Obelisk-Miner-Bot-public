@@ -291,7 +291,7 @@ class CaptureTests(unittest.TestCase):
         self.write_cache("a_scr", age=3)
         self.write_cache("b_scr", data=png(150), age=1)
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        self.cache._pending_wall = lambda path: time.time() if path == a_path else None
+        self.cache._pending_wall = lambda path: time.time() if self.cache._key(path) == a_path else None
         img, _, _, slot, age = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
         self.assertEqual(slot, "b_scr")
         self.assertLess(age, 2)
@@ -307,7 +307,7 @@ class CaptureTests(unittest.TestCase):
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
         ranked = base - 0.01                                     # A's dropped pending frame: newest,
                                                                  # 30 ms after A's file, after B's
-        self.cache._pending_wall = lambda path: ranked if path == a_path else None
+        self.cache._pending_wall = lambda path: ranked if self.cache._key(path) == a_path else None
         self.assertEqual([slot for _, slot in self.cache._ranked_slots(["a_scr", "b_scr"])],
                          ["a_scr", "b_scr"])                     # A is read first, finds its older file
         _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
@@ -323,7 +323,7 @@ class CaptureTests(unittest.TestCase):
         os.utime(b, (base - 0.02, base - 0.02))
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
         ranked = base                                            # A ranked by a dropped pending frame
-        self.cache._pending_wall = lambda path: ranked if path == a_path else None
+        self.cache._pending_wall = lambda path: ranked if self.cache._key(path) == a_path else None
         decode = self.cache._decode
 
         def slow(data, color=False):
