@@ -76,6 +76,10 @@ class CodecTests(unittest.TestCase):
             eg.decode_status(eg._field_bytes(3, b"yes"))                 # booted as bytes
         with self.assertRaisesRegex(ValueError, "field 1 has the wrong wire type"):
             eg.decode_status(eg._field_varint(1, 37))                    # version as a varint
+        with self.assertRaisesRegex(ValueError, "field 1 has the wrong wire type"):
+            eg.decode_status(bytes([1 << 3 | 5]) + b"ABCD")              # version as fixed32
+        with self.assertRaisesRegex(ValueError, "field 8 has the wrong wire type"):
+            eg.decode_status(bytes([8 << 3 | 1]) + b"ABCDEFGH")          # platformConfig as fixed64
 
 
 class DiscoveryTests(unittest.TestCase):

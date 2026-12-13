@@ -94,9 +94,10 @@ def _read_varint(buf, pos):
             raise ValueError("varint too long")
 
 
-def parse_fields(buf) -> dict:
+def parse_fields(buf, wires=None) -> dict:
     """{field number: [values]}: varints as int, length-delimited as bytes,
-    fixed32/fixed64 as raw bytes. Groups (wire types 3, 4) are rejected."""
+    fixed32/fixed64 as raw bytes. Groups (wire types 3, 4) are rejected.
+    A `wires` dict collects {field number: set of wire types seen}."""
     buf = bytes(buf)
     fields, pos = {}, 0
     while pos < len(buf):
@@ -119,6 +120,8 @@ def parse_fields(buf) -> dict:
         else:
             raise ValueError(f"unsupported wire type {wire}")
         fields.setdefault(number, []).append(value)
+        if wires is not None:
+            wires.setdefault(number, set()).add(wire)
     return fields
 
 
@@ -162,9 +165,10 @@ def decode_status(data: bytes) -> dict:
     `hardware` merges the deprecated hardwareConfig (field 5, an EntryList;
     the only one filled on 37.3.10) and platformConfig (field 8, a map, whose
     entries have the same key/value layout), platformConfig winning."""
-    status = parse_fields(data)
-    for number, kind in ((1, bytes), (3, int), (5, bytes), (6, int), (8, bytes)):
-        if any(not isinstance(v, kind) for v in status.get(number, [])):
+    wires = {}
+    status = parse_fields(data, wires)
+    for number, wire in ((1, 2), (3, 0), (5, 2), (6, 0), (8, 2)):   # 0 varint, 2 length-delimited
+        if wires.get(number, {wire}) != {wire}:
             raise ValueError(f"EmulatorStatus field {number} has the wrong wire type")
     hardware = dict(_entry(e) for e in parse_fields(_last(status, 5, b"")).get(1, []))
     hardware.update(_entry(e) for e in status.get(8, []))
