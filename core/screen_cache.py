@@ -423,7 +423,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     _grpc_capture_disabled = True
                     _log(f"{context} gRPC capture failed"
                          + (" (adb audit: the guest did not compose a frame)" if audit else "")
-                         + " -> using exec_out for the rest of this process")
+                         + f" -> using {_capture_method()} for the rest of this process")
                     if not grpc_retry_granted:
                         grpc_retry_granted = True
                         attempts += 1   # the full adb capture the failed gRPC attempt owes

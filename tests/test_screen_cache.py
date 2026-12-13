@@ -253,6 +253,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(img)                                   # never a gRPC frame instead
         client.screenshot.assert_not_called()
         self.assertIn("adb audit", self.messages())
+        self.assertIn("-> using pull for the rest", self.messages())
         self.assertEqual(self.cache._capture_method(), "pull")   # exec_out failed too
 
     def test_grpc_failure_never_returns_an_old_frame(self):
