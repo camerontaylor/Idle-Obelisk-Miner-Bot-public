@@ -661,7 +661,7 @@ clears an unmarked set.
 phase), `TRANSMUTE_HOLD_PHASE_OFFSET_MS` (0-1500, 60) and
 `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (0-2000, 235) and
 `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (200-4000, 600; 2026-12-13) are registry
-rows in the `floors` section, so the dashboard's Settings -> Floors form shows them
+rows in the `transmute_hold` section (Tuning tier), so the dashboard's Settings form shows them
 with their hint, unit and range (generated from `/api/config/schema`), the
 settings API validates them, and they are live (`LIVE_KEYS`: read on
 every sync and press, so a change applies at the next press, no restart; a
