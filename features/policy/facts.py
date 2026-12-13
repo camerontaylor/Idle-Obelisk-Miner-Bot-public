@@ -30,7 +30,8 @@ The facts:
   sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags (phase 4 replaces this with the Activity objects). The
+  today's flags. `features/policy/activities.py` derives the same order from the
+  strategy (the two derivations coexist, audit A1). The
   Veinmorpher excess latch (`cfg["vein_excess"]` from
   `floors.vein_excess_peek()`) is preferred over the stock level so a latched
   excess below the count still pre-empts `delve` (owner 2026-12-12).
@@ -73,6 +74,16 @@ UNTRACKED = ("founders",)
 # The design's activity priority, highest first (section 6).
 ACTIVITY_ORDER = ("prestige", "target_farm", "rainbow", "star_park", "vein_spend",
                   "star_follow", "delve", "hold", "climb")
+# The rules that prestige (config/strategies.PRESTIGE_RULES without "never").
+PRESTIGE_RULES = ("level", "xp")
+
+
+def is_prestige(rule) -> bool:
+    """One definition of "this run prestiges" (audit B8). `Facts.prestige`
+    tested `rule in ("level", "xp")` while `build` passed `rule != "never"`
+    to `value_order`; both agree for every valid rule, but a fourth rule would
+    have split them."""
+    return str(rule or "never") in PRESTIGE_RULES
 
 
 def _v(beliefs, key, default=None):
@@ -213,7 +224,7 @@ class Facts:
 
     @property
     def prestige(self):
-        return (self.strategy.get("prestige") or {}).get("rule", "never") in ("level", "xp")
+        return is_prestige((self.strategy.get("prestige") or {}).get("rule", "never"))
 
     @property
     def rainbow(self):
@@ -305,6 +316,18 @@ def _counts(beliefs):
 
 def exp_buff_active(beliefs):
     return bool(_v(beliefs, "exp_buff", False))
+
+
+def plenty_in_use(cfg, applied, target_floor=None, target_veins=False):
+    """The Bomb of Plenty is in use: it is the auto-fire bomb, or the farm
+    pulse fires it (owner decision j / plan 11.2). A vein target pulses the
+    Veinmorpher, not Plenty (review follow-up 1, F3), so it does not count.
+    The one definition `build` and `live` share, so the actuated suit facts
+    and the shadow cannot drift (audit B5)."""
+    if applied == "plenty":
+        return True
+    return bool((cfg or {}).get("farm_pulse")) and bool(target_floor) \
+        and not bool(target_veins)
 
 
 def hunting(beliefs, strategy, cfg, now):
@@ -418,16 +441,16 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     exp = _mapping(bombs.get("exp"))
     target_floor = _v(beliefs, "target_floor")
     order = value_order(bomb_entries(bombs.get("order")), cfg, floor,
-                        prestige=(strategy.get("prestige") or {}).get("rule", "never") != "never")
+                        prestige=is_prestige((strategy.get("prestige") or {})
+                                             .get("rule", "never")))
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
         exp_buff=exp_buff_active(beliefs), hunting=hunted,
         # A vein target pulses the Veinmorpher, not Plenty
         # (review follow-up 1, F3).
-        plenty_firing=(applied == "plenty"
-                       or (bool(cfg.get("farm_pulse")) and bool(target_floor)
-                           and not bool(_v(beliefs, "target_veins", "")))),
+        plenty_firing=plenty_in_use(cfg, applied, target_floor,
+                                    _v(beliefs, "target_veins", "")),
         crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
         order=order,
@@ -460,7 +483,8 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         applied=applied, applied_exact=applied is not None,
         stocks=Stocks.from_cfg(cfg),
         hunting=hunting,
-        plenty_firing=((applied == "plenty") if plenty_firing is None else bool(plenty_firing)),
+        plenty_firing=(plenty_in_use(cfg, applied, target_floor, target_veins)
+                       if plenty_firing is None else bool(plenty_firing)),
         golden_clear=bool(golden_clear),
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),

@@ -2047,6 +2047,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
                                      target_floor=getattr(state, "target_floor", None),
+                                     target_veins=bool(getattr(state, "target_veins", "")),
                                      away=False,       # a floor check is not a leave
                                      hold_mode=hold_fact(exact, force))
             chain_want, chain_why = chain_policy.decide(table_facts)
@@ -2120,6 +2121,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                                 strategy=policy.current(), cfg=table_cfg,
                                 paused=bool(getattr(state, "automation_paused", False)),
                                 target_floor=getattr(state, "target_floor", None),
+                                target_veins=bool(getattr(state, "target_veins", "")),
                                 away=False,       # a floor check is not a leave
                                 hold_mode=hold_fact(exact, force))
         suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
@@ -2134,9 +2136,13 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         if suit_want and hunting is not True and not getattr(state, "automation_paused", False):
             # settle journals its own status ("shadow" while SUIT_PROTOCOL_ACTUATE
             # is off, when the interim is the one acting) and opens no menu then.
+            # This is the ONE suit decision per auto-fire step (audit B2): the
+            # call holds the floor and the hold fact, so guard 1 (a guessed
+            # floor keeps the suits) is honoured; the workflow step no longer
+            # settles a second time. `urgent` is the golden clear (no hold).
             # `force` is the prestige's forced bomb: a forced step never opens the
             # Drones menu, whatever the strategy's prestige rule says.
-            rec = drone_suits.settle(screen, tap, sleep, log, suit_want,
+            rec = drone_suits.settle(screen, tap, sleep, log, suit_want, urgent=bool(suit_urgent),
                                      blocked=("prestige" if force or prestige_runs() else ""))
             last_trace["suit_status"] = rec["status"]
             if "not back on the mine" in str(rec.get("why") or ""):

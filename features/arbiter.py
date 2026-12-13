@@ -2,19 +2,24 @@
 """One decision for the contested game resources.
 
 Since phase 3c the auto-fire bomb is the table's answer and it is actuated
-(`features/policy/autofire.judge`); the floor, the drone pause mode and the
-Chain toggle are still decided by the legacy if-chains, and this module
-records them next to the bomb so one journal line describes a check.
+(`features/policy/autofire.judge`); since 4a/4b the floor owner is the
+activity claim's (`features/policy/activities.py`, actuated by
+`features/actuators/floor.py`). The drone pause mode and the Chain toggle are
+still decided by the legacy if-chains, and this module records them next to the
+bomb and the claim so one journal line describes a check.
 
     decide(beliefs, intents, now) -> Decision
 
 - beliefs: features/beliefs.snapshot() (typed, with source, age, exact flag)
 - intents: floor claims (owner, floor, expiry), from intents_from()
-- the bomb: `autofire.judge`, guards last; a malformed strategy or a table
+- the bomb: `autofire.judge`, guards last. A malformed strategy or a table
   error leaves `bomb=None` and the caller keeps the applied bomb
-- explicit floor priorities (shadow, section 6 of the design): a Smart Craft
-  trip, then target farming > Grainbow hold > contract hold > star chase >
-  floor Auto
+- the floor owner: the activity claim (`activities.claims`), actuated by
+  `features/actuators/floor.py` from the star step; this module's own legacy
+  owner (`legacy_owner`, `floor_owner`) is the reverse shadow only
+- explicit floor priorities (the legacy reverse shadow, section 6 of the
+  design): a Smart Craft trip, then target farming > Grainbow hold >
+  contract hold > star chase > floor Auto
 - every branch appends a plain-language line to Decision.because
 
 Owner rule (2026-12-04): decisions on a guess may only fall back to safer
@@ -317,28 +322,16 @@ def decide(beliefs, intents, now, claim_memory=None):
     # error is journaled and leaves the bomb undecided (the slot keeps what
     # is firing), never raised.
     try:
-        (bomb, why_bomb), f = autofire.judge(
+        # `table_facts`, not `f`: `f` above is the read floor (None on a
+        # guess), and rebinding it here read as a floor that is really a
+        # `Facts` record (review nit under B8).
+        (bomb, why_bomb), table_facts = autofire.judge(
             beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
-        d.bomb, d.bomb_because, d.activity = bomb, why_bomb, f.activity
-        d.hand = autofire.hand(f, bomb)
+        d.bomb, d.bomb_because, d.activity = bomb, why_bomb, table_facts.activity
+        d.hand = autofire.hand(table_facts, bomb)
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
-        # A preset floor minimum (platinize) is the owner's rule, not the
-        # user's EXP_MIN_FLOOR: it replaces an Exp pick below the floor, and
-        # on an unknown floor too (the preset never wants Exp there). The
-        # base table keeps the buff gate; this is the same rule for any pick.
-        preset_min = max(int(st.get("exp_min_floor", 0) or 0),
-                         int(cfg.get("exp_min_floor", 0) or 0))
-        if preset_min and d.bomb == "exp":
-            d.bomb, reason = bp.exp_floor_block(
-                d.bomb, floor, preset_min, vein=autofire._vein_eligible(f, None),
-                early_ok=bool(cfg.get("resource_bombs", True)),
-                unknown_blocks=True,
-                resource=bp.resource_fallback(cfg.get("deep_resource_bombs", "")))
-            if reason:
-                d.bomb_because = reason
-                why.append(reason)
         if d.hand and d.hand.get("style") == "press" and hunt is False and d.chain != "paused":
             # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
             # bomb is the only clear; the Chain bomb would clear on its own.
@@ -673,7 +666,13 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         legacy = {**trace, "floor_guard": blocked}
         record = _finish("exp_autofire", now, result, legacy, decision, diffs, notes, intents, snap, evaluated, log,
                          mode)
-        claims_policy.remember(decision.claim, now)
+        # No `claims_policy.remember` here (audit B3, review follow-up N1):
+        # this journal pass runs after the star step in `floor_manager` and
+        # inside `contracts_delve`/`prestige`, and its decision is recomputed
+        # without the memory, so remembering here stored a delve claim the
+        # floor actuator never applied (a paused tick or a resume before the
+        # floor read) and kept the phantom hold above the star and target
+        # claims for up to 45 s. The floor actuator owns the claim memory.
         return record
     except Exception as exc:
         if log:
@@ -691,7 +690,9 @@ def shadow_star(pre, result="", log=None, now=None):
         diffs = compare_star(decision, result)
         record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, diffs, [], intents,
                          pre, ["star_move"], log)
-        claims_policy.remember(decision.claim, now)
+        # No `claims_policy.remember` here: the claim memory is the floor
+        # actuator's (audit B3). A journal pass remembers nothing, so it can
+        # neither store an unapplied claim nor extend one.
         return record
     except Exception as exc:
         if log:

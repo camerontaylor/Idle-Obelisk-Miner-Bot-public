@@ -307,24 +307,31 @@ def _set_saved(key, value):
         _save(data)
 
 
-def restore_after_restart():
+def restore_after_restart() -> bool:
     """Right after a bot restart the in-memory holds are empty: the floor
     Auto guard (15 s after start) switched Auto on and the miner climbed
     17 -> 32 before the target step's first tick (2026-12-03 21:25).
-    Restore the prestige and floor holds from temp/targets.json."""
+    Restore the prestige and floor holds from temp/targets.json.
+
+    Returns True when the restore is settled: the hold was published, or there
+    is nothing left to publish (the memory already holds a target, no target
+    is saved, or the saved target's step was switched off). Returns False when
+    another activity's claim owns the floor: nothing is published and the
+    caller has to try again on a later tick (CodeRabbit review 2026-12-13: a
+    one-time latch must not consume a skipped restore)."""
     if getattr(state, "target_floor", None):
-        return
+        return True
     if getattr(state, "floor_claim_hold", False):
         # Phase 4b: a star/delve/target claim owns the floor; do not publish a
         # saved target claim over it (the floor manager may have cleared
         # target_floor because another activity won).
-        return
+        return False
     name, farm = _armed_saved(), _load().get("_farm_floor")
     if name and not _step_active(name):
         # 2026-12-11: a step switched off (or done) while armed must not hold
         # the floor and the prestige after a restart.
         _set_armed_saved(None)
-        return
+        return True
     if name and farm:
         state.target_hold = name
         state.target_floor = int(farm)
@@ -334,6 +341,7 @@ def restore_after_restart():
                              "expires": None, "why": f"target {name} (restored)"}
         state.floor_claim_activity = "target_farm"
         state.floor_claim_hold = True
+    return True
 
 
 def _step_active(name):

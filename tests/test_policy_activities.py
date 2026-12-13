@@ -318,6 +318,15 @@ class DelveAndHoldTest(unittest.TestCase):
                         memory={"delve": {"floor": 35, "expires": NOW + 45}})
         self.assertEqual(expired.activity, "climb")
 
+    def test_the_claim_carries_the_hold_the_plan_asked_for(self):
+        """Audit B8: the actuator's hold must be the claim's own, so one
+        `delve_hold_s` sets both the expiry and `floor_hold_until`."""
+        b = make(floor=35, exact=True, cfg={"delve_hold_s": 90.0})
+        b["delve_live"] = belief(True)
+        c = claim(b, memory={})
+        self.assertEqual((c.expires, c.hold_s), (NOW + 90.0, 90.0))
+        self.assertEqual(c.to_json()["hold_s"], 90.0)      # the journal keeps it
+
     def test_an_excess_veinmorpher_pre_empts_deep_delve(self):
         b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
                  cfg={"vein_excess": True, "star_max_floor": 60})

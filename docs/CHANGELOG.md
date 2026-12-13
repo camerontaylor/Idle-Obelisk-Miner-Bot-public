@@ -12,6 +12,98 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Audit fixes B1-B8 on the phase redesign (branch `fix/audit-bugs`)
+
+An independent architecture audit of `saturn-autoplay` at `c9d9d02` found five behaviour defects and
+three structural ones in the merged phases; this PR fixes those eight (the audit's B6, the dead
+reverse shadows and the legacy star code, belongs to the separate cleanup PR). Each fix is its own
+commit with one test that fails on `c9d9d02` and passes after; nothing else changes and the prestige
+path is untouched.
+
+- **B1 (`57e8f04`), Exp floor after the guards.** `arbiter.decide` re-applied
+  `bp.exp_floor_block(..., unknown_blocks=True)` after the guard chain, so a decision the guards had
+  already resolved (a Transmuter on a depleted Exp, say) could be replaced by the buff row. The tail
+  is gone; `guards.exp_floor_limit(f)` is the one limit (`EXP_MIN_FLOOR` or the preset's
+  `bombs.exp.min_floor`) and guard 7 and the buff row use it. Decision (coordinator): on an unknown
+  floor the table's own rule stands (guard 1 keeps the applied bomb, no forced switch); the deleted
+  tail was the only place that guessed otherwise.
+- **B2 (`38a1ab0`), one suit decision per step.** `_step_exp_autofire` ran its own
+  `drone_suits.settle`/`protocol_decision` after `manage_autofire` had already decided, so a step
+  could settle twice and the interim pair could override the protocol. The step now only runs the
+  interim `manage_pair` while `SUIT_PROTOCOL_ACTUATE` is off; `manage_autofire`'s settle passes the
+  urgent flag (golden clear).
+- **B3 (`afdd241`, `REVIEW-N1`), claim memory only after an applied claim.** Three places wrote the
+  memory for a claim that was not applied: `actuators.floor` before the auto switch,
+  `workflows._step_star_floor`, and `arbiter.shadow_star`. The floor actuator is the only writer
+  now, and it remembers the delve claim only after an accepted queue or standing hold. The Opus
+  review found a third writer still live, `arbiter.shadow_check` (it runs after the star step and
+  recomputes the claims without the memory), which stored a delve claim on exactly the paused or
+  resumed tick B3 is about; that call is gone too, so a journal pass can neither store an unapplied
+  claim nor extend a contract hold.
+- **B4 (`2e93c1a`, corrected in `REVIEW-N3`), guard 7 before the hold rows.** With Exp picked below
+  the floor limit, the transmute-hold and buff rows fired on the Exp pick and guard 7's substitute
+  ran after them, so the inverted band lost its hand press. Guard 7's own substitute (Veinmorpher
+  when its row qualifies, else the resource bomb, else off - the owner's rule, unchanged) is now
+  computed before the hold rows, which then reshape it and `hand()` follows it.
+  `guards.exp_floor_blocks(f, bomb)` is the shared trigger and `guards.exp_floor_substitute` the one
+  substitute. The first version of this fix re-ran the order without the Exp entries instead, which
+  changed the substitute to `off` in the prestige presets (no live effect: the deep order drops Exp
+  below the limit itself); the review caught it and the parity test below pins every preset.
+- **B5 (`d6ceedc`), the suit facts see the farm pulse.** Plan 11.2 defines Plenty in use as the slot
+  read plus the farm pulse, and `facts.build` implemented that, but `facts.live` (the builder behind
+  the chain/drone/suit tables the floor check actuates) accepted only `applied == "plenty"`. During
+  a pulse the suit rows never saw Plenty. `facts.plenty_in_use` is the one definition; the floor
+  check passes `target_veins` with the target floor.
+- **B7 (`d5e7068`, `3db05d5`, corrected in `REVIEW-N2`), `floor_auto._blocked` is a pure read.** The
+  predicate published the saved target hold as a floor claim through
+  `targets.restore_after_restart()`; it ran three times per check and once per arbiter journal
+  entry, from whichever thread read it. The restore is now `restore_target_once()`, called from
+  `check_once` and, first of all, from the top of `workflows._step_star_floor` before its snapshot: a
+  fresh process reads `_blocked()` as "waiting for the first floor claim" for the whole
+  `BOOT_CLAIM_WAIT_S`, so `check_once` never reached its call and the first claim after a restart was
+  `climb` with Auto on (the 2026-12-03 21:25 symptom). A trip or the owner's pause defers it and does
+  not latch it. `test_targets`' restart test calls the restore explicitly, and its cold-start test
+  starts the start-up timer.
+- **B8 (`81b7bf6`), one source each for the delve hold and the prestige rule.** The 45 s hold was in
+  three places (the claim's expiry, `_queue_delve`'s `floor_hold_until` and its landed-jump
+  tolerance) while `Params.delve_hold_s` stopped at the claim. `Claim.hold_s` carries it (and
+  `to_json` keeps it), the actuator holds for that length and scales the tolerance, and
+  `beliefs.build` reads `activities.DEFAULT_DELVE_HOLD_S`. `facts.is_prestige` replaces
+  `Facts.prestige`'s `in (level, xp)` and `build`'s `!= never`; identical for every valid rule, but a
+  fourth rule would have split them.
+- **Review follow-up (N1-N4, Opus review of `5201801`).** N1: `arbiter.shadow_check` no longer
+  remembers the claim (`test_arbiter.ClaimMemoryTest.test_shadow_check_does_not_remember_in_either_mode`,
+  cutover and shadow mode). N2: the restart restore moved to the star step and the start-up path is
+  tested with `_started_ts` set
+  (`test_targets.TargetFlowTest.test_a_fresh_start_holds_the_target_before_the_first_claim`), and a
+  trip or pause no longer latches it (`test_floor_auto`). N3: guard 7's substitute is the owner's
+  rule again, moved only in position
+  (`test_policy_autofire.PresetGuard7ParityTest`: every preset against the base ordering, below and
+  above `EXP_MIN_FLOOR`, the resources-available / Plenty-in-excess / Veinmorpher / star-park cases),
+  and the inverted-band press
+  (`test_inverted_hold.TableInvertedTest.test_guard_7_substitute_runs_before_the_hold`). N4: the
+  claims above. B8 nits: the `f` rebinding in `arbiter.decide` is `table_facts`, and the stale module
+  docstrings of `activities`, `arbiter`, `actuators/floor` and `facts` (D11) are corrected.
+- **CodeRabbit review of `9c40d9a` (merge of `main`), three findings.** (1) The one-time restore
+  latched before `targets.restore_after_restart()` ran, and that function publishes nothing while
+  another activity's claim owns the floor, so a restart with a live star/delve claim lost the saved
+  target hold until the target step's own tick (`floor_auto.restore_target_once` returned True and
+  never retried; the base retried on every check). `restore_after_restart` now reports whether it
+  settled (published, or nothing to publish) and a claim-blocked restore stays pending; the latch is
+  taken only then (`test_targets.TargetFlowTest.test_a_restore_blocked_by_another_claim_is_retried`:
+  the first star step publishes nothing and latches nothing, the next one after the claim ends
+  publishes the `target_farm` hold). (2) The guard-7 parity test's star-park case passed
+  `star_floor_active`/`parked_floor` to a `make()` that ignores them, so it compared value order
+  twice; the beliefs are set after `make()` and the test asserts `facts.build` selects `star_park`
+  before comparing. (3) The open-items note named `check_once` as the first publisher of the
+  restored hold; it names the star step's restore before its snapshot and the boot-wait
+  `"blocked"` answer instead.
+- Checks: the new tests in `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
+  `test_floor_actuator`, `test_floor_auto`, `test_inverted_hold`, `test_policy_activities`,
+  `test_policy_autofire`, `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`),
+  and 1090 tests over 25 affected modules OK after merging `main`. Not deployed; no live behaviour
+  observed yet.
+
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 
 - Owner 2026-12-13: "Merge saturn autoplay into main and adjust any relevant documentation. Move to
