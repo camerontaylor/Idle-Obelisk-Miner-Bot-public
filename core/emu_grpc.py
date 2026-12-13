@@ -142,20 +142,31 @@ def encode_touch(x: int, y: int, pressure: int, identifier: int = 0) -> bytes:
     return _field_bytes(1, touch)
 
 
+def _fields(data, expected, what) -> dict:
+    """parse_fields, with each known field required on its wire type
+    (`expected`: {field: 0 varint | 2 length-delimited}); unknown fields pass."""
+    wires = {}
+    fields = parse_fields(data, wires)
+    for number, wire in expected.items():
+        if wires.get(number, {wire}) != {wire}:
+            raise ValueError(f"{what} field {number} has the wrong wire type")
+    return fields
+
+
 def decode_image(data: bytes) -> dict:
     """Image -> {width, height, rotation, format, pixels, timestamp_us}.
     Size and rotation come from Image.format (Image.width/height are
     deprecated and 0 on 37.3.10)."""
-    image = parse_fields(data)
-    fmt = parse_fields(_last(image, 1, b""))
-    rotation = parse_fields(_last(fmt, 2, b""))
+    image = _fields(data, {1: 2, 4: 2, 6: 0}, "Image")
+    fmt = _fields(_last(image, 1, b""), {1: 0, 2: 2, 3: 0, 4: 0}, "ImageFormat")
+    rotation = _fields(_last(fmt, 2, b""), {1: 0}, "Rotation")
     return {"format": _last(fmt, 1), "width": _last(fmt, 3), "height": _last(fmt, 4),
             "rotation": _last(rotation, 1), "pixels": _last(image, 4, b""),
             "timestamp_us": _last(image, 6)}
 
 
 def _entry(data) -> tuple:
-    kv = parse_fields(data)
+    kv = _fields(data, {1: 2, 2: 2}, "EmulatorStatus entry")
     return (_last(kv, 1, b"").decode("utf-8", "replace"),
             _last(kv, 2, b"").decode("utf-8", "replace"))
 
@@ -165,12 +176,8 @@ def decode_status(data: bytes) -> dict:
     `hardware` merges the deprecated hardwareConfig (field 5, an EntryList;
     the only one filled on 37.3.10) and platformConfig (field 8, a map, whose
     entries have the same key/value layout), platformConfig winning."""
-    wires = {}
-    status = parse_fields(data, wires)
-    for number, wire in ((1, 2), (3, 0), (5, 2), (6, 0), (8, 2)):   # 0 varint, 2 length-delimited
-        if wires.get(number, {wire}) != {wire}:
-            raise ValueError(f"EmulatorStatus field {number} has the wrong wire type")
-    hardware = dict(_entry(e) for e in parse_fields(_last(status, 5, b"")).get(1, []))
+    status = _fields(data, {1: 2, 3: 0, 5: 2, 6: 0, 8: 2}, "EmulatorStatus")
+    hardware = dict(_entry(e) for e in _fields(_last(status, 5, b""), {1: 2}, "EntryList").get(1, []))
     hardware.update(_entry(e) for e in status.get(8, []))
     return {"version": _last(status, 1, b"").decode("utf-8", "replace"),
             "booted": bool(_last(status, 3)), "heartbeat": _last(status, 6),
