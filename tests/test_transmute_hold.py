@@ -2369,12 +2369,30 @@ class ActionLockHookTest(unittest.TestCase):
             host = th._Host()
             th.step(host, io=_IO().io, log=lambda m: None, now=1000)
             env.lock.acquire()
-            with mock.patch.object(state, "workflows_running", "floor_manager"), \
+            with mock.patch.object(state, "workflow_lock_holder", "floor_manager", create=True), \
                     mock.patch.object(th, "_restore") as restore:
                 th.step(host, io=_IO().io, log=lambda m: None, now=1001)
             env.lock.release()
         restore.assert_not_called()
         self.assertTrue(th.pressing_recently())
+
+
+    def test_a_lock_free_auto_fire_check_does_not_count_as_holding_the_lock(self):
+        """Review P2 (PR #39): floor_manager runs its checks without the lock
+        (workflows_running is set, the holder is not); another feature's lock
+        must not make the worker ready."""
+        lock = threading.Lock()
+        lock.acquire()
+        try:
+            with mock.patch.object(state, "ingame_action_lock", lock), \
+                    mock.patch.object(state, "workflows_running", "floor_manager", create=True), \
+                    mock.patch.object(state, "workflow_lock_holder", "lootbug", create=True):
+                self.assertFalse(th._held_by_hold_decider())
+            with mock.patch.object(state, "ingame_action_lock", lock), \
+                    mock.patch.object(state, "workflow_lock_holder", "floor_manager", create=True):
+                self.assertTrue(th._held_by_hold_decider())
+        finally:
+            lock.release()
 
 
 class FloorMoveRestoreTest(unittest.TestCase):

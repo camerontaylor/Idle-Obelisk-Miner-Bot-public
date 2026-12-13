@@ -181,8 +181,14 @@ def flag_beliefs(r):
     out["star_buff"] = star_buff_belief(r.now)
     # Phase 4a: the prestige sequence owns the miner only while its workflow
     # runs (this phase never starts it).
+    # Only once a workflow holds the action lock: the run's lock-free checks
+    # before its first input do not own the miner yet (review P3, PR #39).
+    # workflows_running is the innermost run, so a prestige nested in
+    # auto_prestige (call_workflow, the outer run holds the lock) counts too
+    # (CodeRabbit).
     out["prestige_running"] = r.memory("prestige_running",
-                                       _get("workflows_running") == "prestige",
+                                       _get("workflows_running") == "prestige"
+                                       and _get("workflow_lock_holder") is not None,
                                        "state.workflows_running")
     # The target's prestige hold: armed and unfinished, independent of the
     # floor claim (coordinator 2026-12-12; targets.armed_name()).

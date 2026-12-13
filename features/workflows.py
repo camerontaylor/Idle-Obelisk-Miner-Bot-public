@@ -11,11 +11,19 @@ Scheduling rules:
       OFF => no auto-runs, no manual triggers.
     - Each WF has its own interval; +/- variance applied per cycle.
     - Multiple WFs due at the same time run sequentially (FIFO by next_due).
-    - WF execution holds `state.ingame_action_lock` for the ENTIRE workflow
-      — other features (freebies/lootbug) wait until the WF is fully done,
-      including between steps and across nested call_workflow. If another
-      feature already holds the lock when a WF wants to start, the WF retries
-      after WORKFLOWS_BUSY_RETRY_S seconds.
+    - A scheduled WF runs its checks WITHOUT `state.ingame_action_lock` and
+      takes it at its first input (owner 2026-12-13: "change the workflow
+      engine to lock at first tap"; core.tapper's lock hook). From then on
+      it holds the lock for the rest of the run - other features
+      (freebies/lootbug) wait until the WF is fully done, including between
+      steps and across nested call_workflow. A run that sends no input never
+      takes the lock. If the lock is busy at that first input, or already
+      when the WF wants to start, the WF retries after
+      WORKFLOWS_BUSY_RETRY_S seconds; if another input went out since the
+      run started (its checks may have seen an old screen), the run starts
+      over under the lock it now holds. Manual runs, reserved locks
+      (features/action_hold.py) and ignore_action_lock keep their old
+      behaviour (held from the start / never taken).
     - Manual trigger ("Run" button) is REJECTED with a toast if any WF is
       currently executing a step.
     - Master OFF cancels in-progress WFs cooperatively between steps.
@@ -3055,12 +3063,72 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
 _idle_logged = {}   # slug -> the last idle summary logged (logged on change only)
 
 
-def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
+class _LockAtInput(BaseException):
+    """Raised by the lock hook at a lock-free run's first input; ends the
+    run's step list. A BaseException so the steps' and features' own
+    `except Exception` handlers (tap() returns False on Exception) let it
+    through. `why`: "busy" (another feature has the lock), "rerun" (the lock
+    is now held, but another input went out since the run's checks began)
+    or "paused" (the dashboard pause came first: the run ends "paused" and is
+    retried like a busy run, without being listed as waiting)."""
+
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+_lazy = threading.local()   # .run: the lock-free run of this thread (dict) or None
+
+
+def _lock_at_input():
+    """core.tapper lock hook: a no-op except in the thread of a lock-free
+    workflow run that has not taken the lock yet. Takes it (named for the
+    run's workflow, so the floors acquire hook tells floor_manager apart)
+    or raises _LockAtInput. Runs before the floors input hook, so a restore
+    the acquire hook marks due still goes out before this first input."""
+    run = getattr(_lazy, "run", None)
+    if run is None or run["held"]:
+        return
+    if getattr(state, "automation_paused", False):
+        raise _LockAtInput("paused")
+    lock = run["lock"]
+    acquiring = getattr(state, "acquiring_for", None)
+    with (acquiring(run["slug"]) if acquiring else contextlib.nullcontext()):
+        taken = lock.acquire(blocking=False)
+    if not taken:
+        raise _LockAtInput("busy")
+    run["held"] = True
+    state.workflow_lock_holder = run["slug"]
+    if _active_inputs() != run["inputs"]:
+        raise _LockAtInput("rerun")
+
+
+def _active_inputs():
+    from core import tapper
+    counter = getattr(tapper, "active_inputs", None)
+    return counter() if counter else 0
+
+
+def _install_lock_hook():
+    from core import tapper
+    setter = getattr(tapper, "set_lock_hook", None)   # test stubs of core.tapper have none
+    if setter:
+        setter(_lock_at_input)
+
+
+_install_lock_hook()
+
+
+def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so freebies/lootbug cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
-    Returns: "ok" | "busy" | "no_game" | "cancelled" | "error"
-    ("yielded" only from a nested call: a yield_urgent run gave way)
+    Returns: "ok" | "busy" | "no_game" | "cancelled" | "error" | "paused"
+    ("yielded" only from a nested call: a yield_urgent run gave way;
+    "paused": the dashboard pause came before a lock-free run's first input)
+    `triggered`: a queued trigger run (manual=True on the queue); it runs
+    lock-free like a scheduled one. Only a dashboard click takes the lock at
+    the start.
     """
     # Phase 0 interlock (plan 2.2 item 2): no path runs the prestige workflow
     # while prestige_gate refuses, "Run now" included.
@@ -3096,6 +3164,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
     # WF can run concurrently with feature daemon threads (Freebies/Lootbug).
     # Intended for tiny defensive WFs only — see WF editor tooltip.
     owns_lock = False
+    lazy = None
     ignore_lock = bool(wf.get("ignore_action_lock", False))
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
@@ -3106,11 +3175,20 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
         action_hold.expire()
         acquiring = getattr(state, "acquiring_for", None)
         with (acquiring(slug) if acquiring else contextlib.nullcontext()):   # the lock hook tells floor_manager apart (PR #11)
-            taken = action_hold.take_reserved(slug) or lock.acquire(blocking=False)
-        if not taken:
+            taken = action_hold.take_reserved(slug)
+            if not taken and ((manual and not triggered) or lock.locked()):
+                taken = lock.acquire(blocking=False)
+        if taken:
+            owns_lock = True
+            state.workflow_lock_holder = slug
+        elif lock.locked():
             _log_busy(f"[WF:{slug}] postponed — another feature busy", wf)
             return "busy"
-        owns_lock = True
+        else:
+            # Owner 2026-12-13: checks run lock-free; the lock is taken at
+            # the first input (_lock_at_input).
+            lazy = {"slug": slug, "lock": lock, "held": False, "inputs": _active_inputs()}
+            _lazy.run = lazy
 
     _log(f"[WF:{slug}] starting ({len(top_steps)} step(s){', manual' if manual else ''})", wf)
     with state.workflows_lock:
@@ -3126,7 +3204,28 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
 
     try:
         last_ok_ref = [False]  # mutable ref shared with _run_step_list + branches
-        result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
+        try:
+            result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
+        except _LockAtInput as stop:
+            if lazy is None:
+                raise
+            _lazy.run = None
+            owns_lock = lazy["held"]
+            if stop.why != "rerun":
+                if stop.why == "busy":
+                    _log_busy(f"[WF:{slug}] postponed at its first input — another feature busy", wf)
+                    result = "busy"
+                else:
+                    _log(f"[WF:{slug}] automation paused before its first input -> stopped", wf)
+                    result = "paused"
+                return result
+            _log(f"[WF:{slug}] another input went out during its checks -> starting over under the lock", wf)
+            _step_runs.clear()
+            _run_abort[0] = False
+            _run_yield[0] = None
+            _reset_defer()      # no numbers, hits or defer from the abandoned pass (CodeRabbit)
+            last_ok_ref = [False]
+            result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "yielded" and top_level:
             _log(f"[WF:{slug}] ended early for {list(_run_yield[0] or ())}", wf)
             result = "ok"
@@ -3138,7 +3237,11 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False) -> str:
             stuck_guard.run_ended(slug, result)
         with state.workflows_lock:
             state.workflows_running = prev_running
+        if lazy is not None:
+            _lazy.run = None
+            owns_lock = owns_lock or lazy["held"]
         if owns_lock:
+            state.workflow_lock_holder = None
             lock.release()
 
 
@@ -3516,6 +3619,13 @@ def _requeue(slugs, clicks_too: bool = True):
         _manual_queue[:0] = [slug for slug in back if slug not in _manual_queue]
 
 
+def _is_trigger_run(slug):
+    """The queue run of `slug` is a trigger (not a dashboard click)."""
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        return entry is not None and entry.get("state") == "running"
+
+
 def _trigger_result(slug, result, started_ts=None):
     """After a queue run: retry a triggered run that could not start (lock
     busy, game not running); otherwise it is done. A trigger that arrived
@@ -3528,7 +3638,7 @@ def _trigger_result(slug, result, started_ts=None):
             return                       # a dashboard click: never retried
         entry["attempts"] += 1
         entry["last"] = result
-        if result in ("busy", "no_game"):
+        if result in ("busy", "no_game", "paused"):
             again = entry.get("again")
             if again is not None:        # coalesce: still one pending run
                 if again["priority"] == "urgent":
@@ -3537,7 +3647,7 @@ def _trigger_result(slug, result, started_ts=None):
                     entry["claim_token"] = again["claim_token"]
                 entry["again"] = None
             entry["state"] = "queued"
-            delay = float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0)) if result == "busy" \
+            delay = float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0)) if result in ("busy", "paused") \
                 else TRIGGER_NO_GAME_RETRY_S
             entry["retry_at"] = now + delay
             ran = False
@@ -3606,7 +3716,7 @@ def _run_queue() -> bool:
             # a retried claim cannot leave a stale token behind.
             state.delve_claim_token = claim_token
         try:
-            result = _run_workflow(slug, wf, manual=True)
+            result = _run_workflow(slug, wf, manual=True, triggered=_is_trigger_run(slug))
         finally:
             state.delve_claim_run = None
         if claim_token and result == "ok":
@@ -3696,7 +3806,7 @@ def _scheduler_tick():
                 state.workflows_waiting.pop(slug, None)
                 if since is not None:
                     since.pop(slug, None)
-            if result == "busy":
+            if result in ("busy", "paused"):
                 rt["next_due_ts"] = time.time() + float(getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0))
             elif result == "no_game":
                 rt["next_due_ts"] = time.time() + 30.0

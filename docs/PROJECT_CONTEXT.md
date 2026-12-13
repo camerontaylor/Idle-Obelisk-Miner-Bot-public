@@ -635,7 +635,14 @@ rationale is not documented:
   the new controls. Real-game registration of the varied holds is unverified.
 - Feature workers are daemon threads. Game actions normally coordinate through
   `state.ingame_action_lock`; pure detection does not need this lock. Freebies
-  waits for it; Workflows postpone if it is busy. Lootbug scans without the
+  waits for it; Workflows postpone if it is busy. A scheduled workflow runs
+  its checks without the lock and takes it at its first input (owner
+  2026-12-13; `core.tapper.set_lock_hook` -> `workflows._lock_at_input`): a
+  run that sends no input never holds it, a busy lock at that first input
+  postpones the run, and an input from elsewhere during its checks makes the
+  run start over under the lock. Dashboard runs and reserved locks
+  (`action_hold`) take it at the start; nested calls share the outer run's
+  lock. `state.workflow_lock_holder` names the workflow holding it. Lootbug scans without the
   lock and takes it only when a lootbug is visible, waiting up to
   `LOOTBUG_LOCK_WAIT_S` (listed in `state.workflows_waiting`, so Smart Craft
   yields) and re-detecting on a fresh frame after a wait.

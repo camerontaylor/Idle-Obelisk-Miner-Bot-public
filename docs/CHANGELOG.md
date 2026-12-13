@@ -12,6 +12,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Workflows take the action lock at their first input
+
+Owner 2026-12-13 ~21:35: "Yes, change the workflow engine to lock at first tap." Measured before
+(18:00-19:05): floor_manager took the lock 258 times and tapped in 37, target_upgrade 58 / 1. Each
+of those lock takes stopped the transmute pulse and the drone/Chain restore machinery for nothing.
+
+- `core/tapper.py`: `set_lock_hook(fn)` runs first before every active input (`tap`,
+  `send_input`, `path`), before the input and leave-mine hooks; its exceptions propagate (a
+  BaseException passes `tap()`'s `except Exception`). `active_inputs()` counts active inputs of
+  every thread.
+- `features/workflows.py` `_run_workflow`: a scheduled top-level run with the lock free starts
+  lock-free (`_lazy.run`). `_lock_at_input` (the hook) takes the lock at the run's first input,
+  named for the workflow (`acquiring_for`, so floor_manager stays a hold decider). Busy -> the
+  run ends "busy" without the input (retried as before, listed in `workflows_waiting`); paused ->
+  "paused" (retried like busy, not listed); another active input since the run started -> the run
+  starts over under the lock it now holds. A lock already held at the start still postpones at once.
+- `state.workflow_lock_holder`: the workflow that holds the lock now. `workflows_running` is set
+  during the lock-free checks too, so `transmute_hold._held_by_hold_decider` and the
+  `prestige_running` belief read the holder instead (review P2/P3); `prestige_running` is the
+  innermost run being `prestige` while any workflow holds the lock, so a prestige nested in
+  `auto_prestige` still counts (CodeRabbit).
+- A restart also clears the abandoned pass's `read_number` values, hits and defer
+  (`_reset_defer`, CodeRabbit).
+- Triggered queue runs (floor_manager wakes) run lock-free like scheduled ones; only a dashboard
+  click takes the lock at the start (review P3).
+- Unchanged: dashboard runs and reserved locks (`action_hold`) hold the lock from the start;
+  `ignore_action_lock` never takes it; nested `call_workflow` runs inherit the outer run's state.
+  Passive taps (transmute pulse, star catcher) are not counted as inputs.
+- Tests: `tests/test_lock_at_input.py` (16), `test_transmute_hold` (lock-free decider).
+- Unverified live: how often runs start over; the effect on pulse uptime.
+
 ### Star catch aim-ahead is a setting; the stream reports catch outcomes
 
 - Automator 2026-12-13, after the owner switched gRPC input on (21:37): the catch aim-ahead
