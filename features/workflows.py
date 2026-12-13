@@ -1582,6 +1582,10 @@ def _target_cfg(step: dict) -> dict:
         # The vein zone of the first cost (star preference, vein farming);
         # missing here until 2026-12-07, so neither ever ran from a workflow.
         "veins": str(step.get("veins") or ""),
+        # Buy only (features/targets.py): no holds or farming, `on_done`
+        # settings once bought (owner 2026-12-13, platinized statues).
+        "farm": step.get("farm", True) is not False,
+        "on_done": step.get("on_done") if isinstance(step.get("on_done"), dict) else {},
     }
 
 
@@ -1597,7 +1601,7 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
     # for gems must not stall the next Research row). One target is armed at a
     # time (features/targets.py keeps one): the armed one keeps priority.
     armed = targets.armed_name()
-    if armed and armed != cfg["name"] and targets.bought(cfg["name"]) < cfg["purchases"]:
+    if armed and armed != cfg["name"] and targets.bought(cfg["name"]) < cfg["purchases"] and cfg["farm"]:
         return f"{cfg['name']} queued behind {armed} (armed)"
     for other in (wf or {}).get("steps") or []:
         if other is step or armed == cfg["name"]:
@@ -1611,8 +1615,16 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
             # The Statues page shows only the next gild, so a later gild step
             # would see (and buy) this one's costs under its own name: statue
             # steps wait in order even while an earlier one waits for veins/gems.
-            same_page = cfg["page"] == "construct_statues" and other.get("page") == "construct_statues"
-            if targets.bought(oname) < owant and (same_page or not targets.waiting_nonbar(oname)):
+            # Likewise the platinize rows. A buy-only target (farm: false) holds
+            # nothing, so only a step on its own page waits behind it, and it
+            # waits behind nothing else.
+            # The gild and platinize rows share the Statues tab and its row
+            # template (CodeRabbit, PR #44): an unfinished Gild comes first.
+            statues = ("construct_statues", "construct_platinize")
+            same_page = cfg["page"] in statues and other.get("page") in statues
+            other_farms = other.get("farm", True) is not False
+            if targets.bought(oname) < owant and (same_page or (cfg["farm"] and other_farms
+                                                                and not targets.waiting_nonbar(oname))):
                 return f"{cfg['name']} queued behind {oname}"
     return ""
 

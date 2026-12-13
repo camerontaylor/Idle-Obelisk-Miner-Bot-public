@@ -23,6 +23,15 @@ text colour (grey = not enough yet, white = met), the farm floor re-picked,
 and a lit Buy is tapped. Once the wanted purchases are made every hold is
 released and the step idles ("done"); the count is kept in
 temp/targets.json under the target name.
+
+Buy only (step `farm: false`, owner 2026-12-13 for the platinized statues):
+none of the phases above. Something else gathers the costs (the star
+preference, say); the step only opens the row every `check_every_s` and
+buys it when lit. It never holds prestige or a floor and waits for no bomb
+charges or earlier targets. `on_done` ({section: {key: value}} of live
+settings) is applied once, after the wanted purchases, through the
+dashboard's settings patch (saved and live at once), so the next phase of
+a plan starts without anyone watching for it.
 """
 import json
 import os
@@ -103,6 +112,10 @@ _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
+_buy_only_next = {}    # name -> time of the next look of a buy-only target
+_on_done_retry = {}    # name -> time before which a failed on_done is not retried
+ON_DONE_RETRY_S = 300.0
+OFF_MINE_RETRY_S = 60.0
 _vein_farm = {}        # name -> (zone, floor): the target farms its own veins there
 
 
@@ -238,7 +251,7 @@ def saving():
     except Exception:
         return "target_upgrade on"
     for st in steps:
-        if st.get("type") == "target_upgrade" and not st.get("_disabled") \
+        if st.get("type") == "target_upgrade" and not st.get("_disabled") and st.get("farm", True) \
                 and int(progress.get(st.get("name", ""), 0)) < int(st.get("purchases", 1) or 1):
             return f"saving for {st.get('name')}"
     return ""
@@ -271,7 +284,13 @@ def idle_reason(cfg):
     saved = _armed_saved() == name
     if bought(name) >= cfg["purchases"]:
         tidy = holds or saved or name in _vein_short or name in _vein_farm
+        if not tidy and on_done_pending(cfg):
+            left = _on_done_retry.get(name, 0.0) - time.time()
+            return f"done ({name}; on_done retry in {int(left)} s)" if left > 0 else ""
         return "" if tidy else f"done ({name})"
+    if not cfg.get("farm", True):
+        left = _buy_only_next.get(name, 0.0) - time.time()
+        return f"buy only (next look in {int(left)} s)" if left > 0 else ""
     if cfg.get("page") == "challenge":
         return ""
     why = floors.target_yield()
@@ -282,6 +301,72 @@ def idle_reason(cfg):
     if time.time() < _blocked_until.get(name, 0.0):
         return "waiting for a non-bar cost (veins/gems)"
     return ""
+
+
+def _on_done_key(name):
+    return f"_on_done:{name}"
+
+
+def on_done_pending(cfg):
+    """The target is bought out and its `on_done` settings are not applied yet."""
+    return bool(cfg.get("on_done")) and bought(cfg["name"]) >= cfg["purchases"] \
+        and not _load().get(_on_done_key(cfg["name"]))
+
+
+def apply_on_done(cfg, log):
+    """Apply the bought-out target's `on_done` settings once (saved in
+    temp/targets.json, so a restart between the purchase and this applies
+    them then). Returns True once applied."""
+    if not on_done_pending(cfg) or time.time() < _on_done_retry.get(cfg["name"], 0.0):
+        return False
+    from web.config_api import patch_settings
+    try:
+        result = patch_settings(cfg["on_done"])
+    except Exception as exc:
+        # Retried after a back-off (review P3, PR #44): not on every run, each
+        # of which would take the action lock for nothing.
+        _on_done_retry[cfg["name"]] = time.time() + ON_DONE_RETRY_S
+        log(f"[TARGET] {cfg['name']}: on_done settings failed: {type(exc).__name__}: {exc}; "
+            f"retry in {int(ON_DONE_RETRY_S)} s")
+        return False
+    _set_saved(_on_done_key(cfg["name"]), True)
+    changed = [f"{c['key']} {c['old']} -> {c['new']}" for c in result.get("live", [])]
+    log(f"[TARGET] {cfg['name']}: bought; on_done applied ({', '.join(changed) or 'already set'})"
+        + (f"; restart needed for {', '.join(result['restart'])}" if result.get("restart") else ""))
+    return True
+
+
+def buy_only_tick(screen, tap, sleep, log, cfg):
+    """One look of a buy-only target (`farm: false`): open the row every
+    check_every_s and buy it when lit. No holds, no farm floor."""
+    name = cfg["name"]
+    left = _buy_only_next.get(name, 0.0) - time.time()
+    if left > 0:
+        return f"buy only (next look in {int(left)} s)"
+    # Off the mine (a menu, a dialog) the next look is a minute away, not the
+    # next run, so the lock is not taken every run meanwhile (review P3, PR #44).
+    _buy_only_next[name] = time.time() + OFF_MINE_RETRY_S
+    img = screen()
+    if img is None:
+        return "no screenshot"
+    if not floors.on_mine(_gray(img)):
+        return "skip (mine HUD not visible)"
+    _buy_only_next[name] = time.time() + cfg["check_every_s"]
+    result, row, done_now = check_page(screen, tap, sleep, log, cfg)
+    if row is not None:
+        marks = " ".join(f"{c or '-'}={'ok' if m else ('?' if m is None else 'short')}"
+                         for c, m in zip(cfg["costs"], row["met"]))
+        log(f"[TARGET] {name} (buy only): {result}; costs {marks}")
+    else:
+        log(f"[TARGET] {name} (buy only): {result}")
+        if result == "row not found on the page":
+            _buy_only_next[name] = time.time() + max(cfg["check_every_s"], MISSING_ROW_BACKOFF_S)
+    if done_now and bought(name) >= cfg["purchases"]:
+        apply_on_done(cfg, log)
+        return f"done ({name})"
+    if done_now:
+        _buy_only_next[name] = time.time() + RECHECK_AFTER_BUY_S
+    return f"buy only: {result}"
 
 
 def _load():
@@ -372,8 +457,9 @@ def restore_after_restart() -> bool:
 
 
 def _step_active(name):
-    """False when the target step `name` is `_disabled` or done; an unknown
-    name (a user workflow, a test) counts as active."""
+    """False when the target step `name` is `_disabled`, done or buy-only
+    (`farm: false` never holds a floor or prestige); an unknown name (a user
+    workflow, a test) counts as active."""
     try:
         from config import config_workflows as cfg_wf
         steps = (cfg_wf.WORKFLOWS.get("target_upgrade") or {}).get("steps") or []
@@ -381,7 +467,8 @@ def _step_active(name):
         return True
     for st in steps:
         if isinstance(st, dict) and st.get("type") == "target_upgrade" and st.get("name") == name:
-            return not st.get("_disabled") and bought(name) < int(st.get("purchases", 1) or 1)
+            return not st.get("_disabled") and st.get("farm", True) is not False \
+                and bought(name) < int(st.get("purchases", 1) or 1)
     return True
 
 
@@ -699,7 +786,10 @@ def tick(screen, tap, sleep, log, cfg):
         _vein_farm.pop(name, None)
         if getattr(state, "target_hold", "") == name or _armed_saved() == name:
             release(log, f"{name} done")   # only this target's own hold
+        apply_on_done(cfg, log)
         return f"done ({name})"
+    if not cfg.get("farm", True):
+        return buy_only_tick(screen, tap, sleep, log, cfg)
     why = floors.target_yield()
     if cfg.get("page") == "challenge":
         # CodeRabbit F9: the yield is decided first, so a challenge tick cannot
@@ -758,6 +848,7 @@ def tick(screen, tap, sleep, log, cfg):
         result, row, done_now = check_page(screen, tap, sleep, log, cfg)
         if done_now and bought(name) >= cfg["purchases"]:
             release(log, f"{name} bought")
+            apply_on_done(cfg, log)
             return f"done ({name})"
         if done_now:
             # More levels to buy: the bars may already cover the next one

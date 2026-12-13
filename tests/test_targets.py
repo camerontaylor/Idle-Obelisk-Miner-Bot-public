@@ -100,17 +100,19 @@ class TargetPageTest(unittest.TestCase):
         self.assertFalse(row["lit"])
         self.assertLess(abs(row["buy"][1] - 665), 6)
 
-    def test_platinize_step_is_disabled(self):
+    def test_platinize_step_is_buy_only(self):
         from config import config_workflows as cfg_wf
         steps = {st.get("name"): st for st in cfg_wf.WORKFLOWS["target_upgrade"]["steps"]}
-        self.assertTrue(steps["Platinize Statue 1 (Stone)"]["_disabled"])      # owner: "Add it disabled"
+        # owner 2026-12-11 "Add it disabled"; 2026-12-13: on, buy only (the star preference farms)
+        self.assertIs(steps["Platinize Statue 1 (Stone)"]["farm"], False)
         self.assertFalse(steps["Unlock Jungle Zone Veins"].get("_disabled"))     # owner 2026-12-12: floor 65 done
         self.assertEqual(targets.parse_costs(steps["Platinize Statue 1 (Stone)"]["costs"]),
                          [None, "Tin", "Copper", "Mithril", "Adamant", None])
 
     def test_restore_skips_a_disabled_step(self):
         # 2026-12-11: the Jungle step was switched off while armed; a restart must not
-        # restore its floor hold (now with the still-disabled Platinize step).
+        # restore its floor hold (now with the Platinize step, which is buy-only and
+        # never holds).
         data = {"_armed": "Platinize Statue 1 (Stone)", "_farm_floor": 8}
         with mock.patch.object(targets, "_load", return_value=data), \
                 mock.patch.object(targets, "_set_armed_saved") as cleared:
@@ -988,3 +990,200 @@ class IdleSkipTest(unittest.TestCase):
         self.assertEqual(workflows._targets_idle([self.STEP, {"type": "wait", "seconds": 1}]), "")
         challenge = dict(self.STEP, page="challenge", purchases=2)
         self.assertEqual(workflows._targets_idle([challenge]), "")
+
+
+class BuyOnlyTest(unittest.TestCase):
+    """Owner 2026-12-13: a buy-only target (farm: false, the platinized
+    statues) only opens its row and buys it; something else gathers the
+    costs. It holds nothing, waits behind nothing but its own page, and
+    applies its on_done settings once bought."""
+
+    STEP = {"type": "target_upgrade", "name": "Plat 1", "page": "construct_platinize",
+            "row_template": TPL, "costs": "-,Tin,Copper,Mithril,Adamant,-", "purchases": 1,
+            "check_every_s": 900, "farm": False,
+            "on_done": {"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"PLENTY_FIRST": "off"}}}
+    ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(targets, "_PROGRESS", Path(self.tmp.name) / "targets.json")
+        self.patch.start()
+        targets.release()
+        targets._buy_only_next.clear()
+        targets._on_done_retry.clear()
+        targets._blocked_until.clear()
+        self.cfg = workflows._target_cfg(self.STEP)
+        self.mine = _img("mine_bombs_1029.png")
+        self.logs = []
+        self.patched = []
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+        targets.release()
+        targets._buy_only_next.clear()
+
+    def tick(self, result=("not affordable yet", None, False), patches=None):
+        row = result[1] if result[1] is not None or result[0] != "not affordable yet" else self.ROW
+        page = mock.Mock(return_value=(result[0], row, result[2]))
+        with mock.patch.object(targets, "check_page", page), \
+                mock.patch.object(targets, "_read_charges") as charges, \
+                mock.patch.object(floors, "target_yield", return_value="the star buff is on"):
+            r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
+        charges.assert_not_called()                       # no bomb bank needed
+        return r, page.call_count
+
+    def test_cfg_reads_farm_and_on_done(self):
+        self.assertFalse(self.cfg["farm"])
+        self.assertEqual(self.cfg["on_done"], self.STEP["on_done"])
+        plain = workflows._target_cfg({"type": "target_upgrade", "name": "x", "row_template": TPL})
+        self.assertTrue(plain["farm"])
+        self.assertEqual(plain["on_done"], {})
+
+    def test_looks_every_check_without_holds_or_floors(self):
+        r, looks = self.tick()
+        self.assertEqual((r, looks), ("buy only: not affordable yet", 1))   # even with the star buff on
+        self.assertEqual(getattr(state, "target_hold", ""), "")
+        self.assertFalse(targets._armed)
+        self.assertEqual(targets._armed_saved(), None or targets._armed_saved())
+        self.assertNotEqual(targets._armed_saved(), "Plat 1")
+        self.assertIn("Tin=short", self.logs[-1])
+        r, looks = self.tick()
+        self.assertEqual(looks, 0)                                      # next look after check_every_s
+        self.assertTrue(r.startswith("buy only (next look in"))
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("buy only (next look in"))
+        targets._buy_only_next["Plat 1"] = 0
+        self.assertEqual(targets.idle_reason(self.cfg), "")
+
+    def test_off_the_mine_it_does_not_look(self):
+        with mock.patch.object(floors, "on_mine", return_value=False):
+            r, looks = self.tick()
+        self.assertEqual((r, looks), ("skip (mine HUD not visible)", 0))
+        left = targets._buy_only_next["Plat 1"] - __import__("time").time()
+        self.assertTrue(0 < left <= targets.OFF_MINE_RETRY_S, left)     # in a minute, not check_every_s
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("buy only (next look in"))
+        targets._buy_only_next["Plat 1"] = 0
+        self.assertEqual(targets.idle_reason(self.cfg), "")
+
+    def test_a_missing_row_backs_off(self):
+        r, _ = self.tick(("row not found on the page", None, False))
+        left = targets._buy_only_next["Plat 1"] - __import__("time").time()
+        self.assertGreater(left, targets.MISSING_ROW_BACKOFF_S - 5)
+
+    def test_bought_applies_on_done_once(self):
+        calls = []
+
+        def patch_settings(p):
+            calls.append(p)
+            return {"live": [{"key": "STAR_PREFER_ZONE", "old": "stone_2_7", "new": "deepest"}], "restart": []}
+
+        with mock.patch("web.config_api.patch_settings", side_effect=patch_settings):
+            def buy(*a):
+                targets._add_bought("Plat 1")
+                return "bought", self.ROW, True
+            with mock.patch.object(targets, "check_page", side_effect=buy), \
+                    mock.patch.object(floors, "target_yield", return_value=""):
+                r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
+            self.assertEqual(r, "done (Plat 1)")
+            self.assertEqual(calls, [self.STEP["on_done"]])
+            self.assertIn("on_done applied (STAR_PREFER_ZONE stone_2_7 -> deepest)", self.logs[-1])
+            self.assertFalse(targets.on_done_pending(self.cfg))
+            self.assertEqual(targets.idle_reason(self.cfg), "done (Plat 1)")
+            self.assertEqual(targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg), "done (Plat 1)")
+            self.assertEqual(len(calls), 1)
+
+    def test_on_done_after_a_restart_and_after_a_failure(self):
+        targets._add_bought("Plat 1")                  # bought, the bot restarted before on_done
+        self.assertTrue(targets.on_done_pending(self.cfg))
+        self.assertEqual(targets.idle_reason(self.cfg), "")              # the run must happen
+        with mock.patch("web.config_api.patch_settings", side_effect=ValueError("bad")):
+            targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
+        self.assertIn("on_done settings failed", self.logs[-1])
+        self.assertTrue(targets.on_done_pending(self.cfg))
+        # backed off: the workflow stays idle (no lock) and a run does not retry
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("done (Plat 1; on_done retry in"))
+        self.assertEqual(workflows._targets_idle([self.STEP]), "1 done")
+        with mock.patch("web.config_api.patch_settings") as again:
+            targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
+        again.assert_not_called()
+        targets._on_done_retry["Plat 1"] = 0                           # the back-off ran out
+        self.assertEqual(targets.idle_reason(self.cfg), "")
+        with mock.patch("web.config_api.patch_settings", return_value={"live": [], "restart": []}):
+            targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
+        self.assertFalse(targets.on_done_pending(self.cfg))
+
+    def test_queueing(self):
+        farm = {"type": "target_upgrade", "name": "Farm", "page": "workshop", "row_template": TPL,
+                "purchases": 1}
+        plat2 = dict(self.STEP, name="Plat 2", on_done={})
+        wf = {"steps": [farm, self.STEP, plat2]}
+        cfg2 = workflows._target_cfg(plat2)
+        with mock.patch.object(targets, "armed_name", return_value="Farm"):
+            self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")     # not behind the armed one
+        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")         # nor an earlier step
+        self.assertEqual(workflows._target_skip(plat2, wf, cfg2), "Plat 2 queued behind Plat 1")  # own page
+        later = {"type": "target_upgrade", "name": "Later", "page": "workshop", "row_template": TPL,
+                 "purchases": 1}
+        targets._add_bought("Farm")
+        wf2 = {"steps": [farm, self.STEP, later]}
+        self.assertEqual(workflows._target_skip(later, wf2, workflows._target_cfg(later)), "")  # not behind buy-only
+
+    def test_a_buy_only_target_banks_no_charges(self):
+        import config.app_state as st
+        old = getattr(st, "workflows", None)
+        try:
+            st.workflows = {"target_upgrade": {"enabled": True}}
+            names = {s_["name"]: 99 for s_ in targets_steps() if s_.get("farm", True)}
+            with mock.patch.object(targets, "armed_name", return_value=""), \
+                    mock.patch.object(targets, "_load", return_value=names):
+                self.assertEqual(targets.saving(), "")
+        finally:
+            st.workflows = old
+
+    def test_on_done_validation(self):
+        from config.validation import _on_done
+        _on_done(self.STEP["on_done"], "p")
+        for bad in ([], {"stars": {"STAR_PREFER_ZONE": "nope"}}, {"bombs": {"STAR_PREFER_ZONE": "deepest"}},
+                    {"tapping": {"TAP_HOLD_MS": 5}}, {"stars": {}}, {"stars": {"NOPE": 1}}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _on_done(bad, "p")
+
+    def test_on_done_numbers_keep_the_registry_bounds(self):
+        from config import registry
+        from config.validation import _on_done
+        num = next(s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "int"
+                   and s_.min is not None)
+        _on_done({num.section: {num.key: num.min}}, "p")
+        for bad in (num.min - 1, float("nan"), float("inf"), float("-inf"), True, "1"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _on_done({num.section: {num.key: bad}}, "p")
+        flt = next((s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "float"), None)
+        if flt is not None:                 # NaN passes every bound comparison: isfinite must catch it
+            for bad in (float("nan"), float("inf")):
+                with self.subTest(key=flt.key, bad=bad), self.assertRaises(ValueError):
+                    _on_done({flt.section: {flt.key: bad}}, "p")
+
+    def test_a_buy_only_challenge_is_rejected(self):
+        import copy
+        from config.config_workflows import WORKFLOWS
+        from config.validation import validate_workflows
+        data = copy.deepcopy(WORKFLOWS)
+        data["target_upgrade"]["steps"].append({"type": "target_upgrade", "name": "c", "page": "challenge",
+                                                "costs": "-", "farm": False})
+        with self.assertRaisesRegex(ValueError, "cannot be buy-only"):
+            validate_workflows(data)
+
+    def test_platinize_waits_behind_an_unfinished_gild(self):
+        gild = {"type": "target_upgrade", "name": "Gild 9", "page": "construct_statues", "row_template": TPL,
+                "purchases": 1}
+        wf = {"steps": [gild, self.STEP]}
+        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "Plat 1 queued behind Gild 9")
+        targets._add_bought("Gild 9")
+        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")
+
+    def test_the_live_platinize_step_is_buy_only(self):
+        step = next(s_ for s_ in targets_steps() if s_["name"] == "Platinize Statue 1 (Stone)")
+        self.assertFalse(step.get("_disabled", False))
+        self.assertIs(step["farm"], False)
+        self.assertEqual(step["on_done"], {"stars": {"STAR_PREFER_ZONE": "deepest"},
+                                           "bombs": {"PLENTY_FIRST": "off"}})

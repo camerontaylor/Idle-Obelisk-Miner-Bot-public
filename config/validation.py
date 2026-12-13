@@ -417,6 +417,33 @@ def _resource_min(value, path):
     number(0, 100000, integer=True)(value, path)
 
 
+def _on_done(value, path):
+    """target_upgrade `on_done`: {section: {key: value}} of live registry
+    settings (config/registry.py LIVE_KEYS), applied once the target is bought."""
+    if not isinstance(value, dict):
+        _error(path, "expected {section: {key: value}}")
+    for section, vals in value.items():
+        if not isinstance(vals, dict) or not vals:
+            _error(f"{path}.{section}", "expected {key: value}")
+        for key, val in vals.items():
+            where = f"{path}.{section}.{key}"
+            setting = registry.by_key(key)
+            if setting is None or setting.section != section or key not in registry.LIVE_KEYS:
+                _error(where, "not a live setting of this section")
+            if setting.kind == "choice" and val not in setting.choices:
+                _error(where, f"expected one of {', '.join(map(str, setting.choices))}")
+            if setting.kind == "bool" and not isinstance(val, bool):
+                _error(where, "expected true or false")
+            if setting.kind in ("int", "float"):
+                if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                    _error(where, "expected a number")
+                if setting.kind == "int" and val != int(val):
+                    _error(where, "expected an integer")
+                # the registry bounds, or patch_settings would refuse it after the purchase (CodeRabbit, PR #44)
+                if (setting.min is not None and val < setting.min) or (setting.max is not None and val > setting.max):
+                    _error(where, f"expected {setting.min} to {setting.max}")
+
+
 STEPS = {
     "tap_roi": {"roi": roi, "jitter": I, **REPEAT},
     "tap_xy": {"x": I, "y": I, **TAP, **REPEAT, **EXPECT},
@@ -484,6 +511,7 @@ STEPS = {
                        "costs": text, "purchases": optional(number(1, 1000, integer=True)),
                        "min_charges": optional(number(0, 100000, integer=True)), "check_every_s": optional(POS),
                        "label_dy": optional(number(-500, 500, integer=True)),
+                       "farm": boolean, "on_done": _on_done,
                        "veins": optional(choice("", "Stone", "Magma", "Virtual", "Space", "Cloud", "Atomic", "Deepsea", "Beach", "Valley"))},
     "star_floor": {"mode": optional(choice("immediate", "after_world1", "buff_only", "always", "off", "setting")),
                    "min_sign_floor": optional(number(1, 999, integer=True)),
@@ -593,6 +621,9 @@ def _validate_steps(steps, path, definitions, depth=0, inactive=False, max_if_de
             # malformed rectangles.
             step["area"] = None
         fields(step, {**COMMON, **STEPS[kind]}, sp)
+        if kind == "target_upgrade" and step.get("page") == "challenge" and step.get("farm") is False:
+            # a challenge has no row to buy (CodeRabbit, PR #44)
+            _error(f"{sp}.farm", "a challenge target cannot be buy-only")
         disabled = inactive or step.get("_disabled", False)
         if not disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),

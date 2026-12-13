@@ -808,10 +808,15 @@ WORKFLOWS = {
             # seen 19:45: Stone veins 37698/100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
             # Adamant 6.30e12, 2500 gems (wiki order; the statue is random, the cost row fixed).
             # Rows 2-9 follow the wiki table (docs/OBELISK_PLAN.md Stage D); add them when 1 is done.
+            # Owner 2026-12-13 ~23:10: the costs are gathered by the star preference
+            # (STAR_PREFER_ZONE stone_2_7), so the step only buys (farm: false, no holds);
+            # once bought, star tracking goes to the deepest floors and the Veinmorpher
+            # (its suits: Void + Elixir) goes back before Plenty.
             {'type': 'target_upgrade', 'name': 'Platinize Statue 1 (Stone)', 'page': 'construct_platinize',
              'row_template': 'workflows/targets/statues_gem_icon_tpl', 'veins': 'Stone',
              'costs': '-,Tin,Copper,Mithril,Adamant,-', 'purchases': 1, 'min_charges': 1700,
-             'check_every_s': 300, '_disabled': True},
+             'check_every_s': 900, 'farm': False,
+             'on_done': {'stars': {'STAR_PREFER_ZONE': 'deepest'}, 'bombs': {'PLENTY_FIRST': 'off'}}},
         ],
     },
     'catch_stars': {
