@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
+
+- One helper `_frame_age` for the freshness and future-timestamp check, used by both
+  `_read_cached` and `_cached_data` (it was duplicated; behaviour unchanged).
+- Comment on the cache's invariant: every slot write goes through `capture_screen`'s staging file
+  and `os.replace` (nothing else writes `temp/<slot>.png`, checked); an in-place rewrite keeping
+  inode, size and mtime_ns would be served the old decode.
+- Checks: test_screen_cache, test_screenshot_consumers (50 tests, including the timestamp tolerance
+  and expiry tests for both paths).
+
 ### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
 
 - Problem: every cached read (`get_cached_screen`, `get_latest_cached_screen`,
