@@ -193,8 +193,9 @@ def _step_tap_while_lit(step: dict, wf: dict) -> bool:
     interval = float(step.get("count_interval_s") or 0.3)
     taps = 0
     while taps < count and not _cancelled():
-        img = _wf_screen(force=True)
-        if img is None or not targets.buy_lit(img, x, y):
+        # BGR: a gray frame made buy_lit raise (live 2026-12-14, every run since d266701)
+        img = _wf_screen(force=True, color=True)
+        if img is None or img.ndim != 3 or not targets.buy_lit(img, x, y):
             break
         if not _step_tap(taps, x, y, jitter=j, hold_ms=None, name=f"tap_while_lit({x},{y})"):
             return False
@@ -291,10 +292,12 @@ def _step_swipe(step: dict, wf: dict) -> bool:
     return ok
 
 
-def _wf_screen(force: bool = False):
+def _wf_screen(force: bool = False, color: bool = False):
+    """The workflow's own frame, gray unless `color` (a step that reads
+    colours, such as tap_while_lit, needs BGR)."""
     slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
     age = float(getattr(s, "WORKFLOWS_SCREEN_REUSE_AGE_S", 2.0))
-    img, _, _ = get_screen(slot, max_age=(0.0 if force else age), force=force)
+    img, _, _ = get_screen(slot, max_age=(0.0 if force else age), force=force, color=color)
     return img
 
 

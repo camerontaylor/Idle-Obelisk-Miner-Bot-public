@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
+### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
+
+- Owner 2026-12-14 ~09:55, after a manual prestige into the prestige strategy: "Look into anything that
+  has become disabled in the prestige workflow ... the buying ... And exping priority."
+- Problem: `tap_while_lit` (Upgrade Pickaxe Buy only while lit, d266701, 2026-12-12) took the workflow's
+  default gray frame, and `targets.buy_lit` reshapes a BGR patch: `ValueError: cannot reshape array of
+  size 5000 into shape (3)` on every run (25 times 09:03-09:46). The step aborted `craft_and_buy` before
+  the pickaxe and Experience Gain purchases, so `exp_gain_rush` failed too and the stuck guard flagged
+  `step_abort_loop`. It went unnoticed during the deep run, which never reached that branch. The unit
+  test mocked the frame as BGR. Incident frame 09:46:44: the pickaxe Buy was lit (BGR 84,76,172), 406 -> 435.
+- Change: `_wf_screen(color=...)`; `tap_while_lit` asks for BGR and stops (no tap, no error) on a
+  frame without colour channels.
+- Verified: `TapWhileLitTest` (the step requests colour from `get_screen`; a gray frame ends the step
+  without a tap), `test_autoplay`, `test_policy_buy`, `test_targets`; `buy_lit` is True on the
+  incident frame. Not verified live yet.
+- Local setting (`config/user_settings.json`, bombs): `EXP_MIN_FLOOR` 1000 -> **60** (09:59:04, live).
+  1000 was the deep-run "no Exp Bomb while the goal is stars and gold" (2026-12-12); under the prestige
+  strategy guard 7 blocked every Exp pick (09:54 "no Exp Bomb below floor 1000 (floor 64)") while the
+  prestige buffer waited to 185 "while the Exp Bomb lasts" (3716 charges). 60 is the owner's earlier
+  limit ("disable exp bomb use below floor 60", 2026-12-12). Backup
+  `~/scratch/obs/user_settings.pre-expfloor60.*.json`.
+
 ### Transmute phase press: skip a landing instead of pressing late behind other input
 
 - Automator 2026-12-14 (pr30b phase trace, gRPC, latency 70, after `INPUT_MIN_GAP_MS` #43): 3.3 % of
