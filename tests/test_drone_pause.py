@@ -627,38 +627,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class DronesBelowFloorTest(unittest.TestCase):
-    """Owner 2026-12-12: drones paused below DRONE_PAUSE_BELOW_FLOOR unless
-    Grainbow is on (drones interfere with the auto bomber)."""
-
-    def want(self, floor, exact=True, setting=55, rainbow=False):
-        from unittest import mock
-        from features import floors
-        from features.policy import strategy
-        acts = frozenset({"rainbow"} if rainbow else set())
-        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", setting, create=True), \
-                mock.patch.object(floors.policy, "current",
-                                  return_value=mock.Mock(activities=acts)):
-            return floors.drones_wanted(floor, exact)
-
-    def test_rule(self):
-        self.assertEqual(self.want(30), "paused")
-        self.assertEqual(self.want(54), "paused")
-        self.assertEqual(self.want(55), "running")
-        self.assertEqual(self.want(62), "running")
-        self.assertIsNone(self.want(30, exact=None))              # guessed floor: leave it
-        self.assertEqual(self.want(30, rainbow=True), "running")  # Grainbow on
-        self.assertEqual(self.want(30, setting=0), "running")     # off: the old rule
-
-    def test_transmuter_on_auto_keeps_drones(self):
-        """Owner 2026-12-12: the Transmuter does no damage; with it on auto-fire
-        paused drones would clear nothing."""
-        from unittest import mock
-        from features import floors
-        with mock.patch.object(floors.s, "DRONE_PAUSE_BELOW_FLOOR", 55, create=True), \
-                mock.patch.object(floors.policy, "current", return_value=mock.Mock(activities=frozenset())):
-            self.assertEqual(floors.drones_wanted(30, True, "transmuter"), "running")
-            self.assertEqual(floors.drones_wanted(30, True, "plenty"), "paused")
+class FixTogglesTest(unittest.TestCase):
+    """The toggle helper taps only the toggle it was told to change."""
 
     def test_fix_toggles_pauses_the_right_toggle(self):
         from unittest import mock

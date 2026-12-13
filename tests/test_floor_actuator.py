@@ -353,10 +353,11 @@ class ReconcileTest(unittest.TestCase):
         state.floor_claim_hold = False
         self.assertEqual(floor_auto._blocked(), "")
 
-    def test_the_reverse_shadow_knows_every_claim_owner(self):
-        # Review follow-up 1 (Muse B2): "holding the floor for <activity>" used
-        # to read floor_auto for every held tick.
-        from features import arbiter, floor_auto
+    def test_the_replay_maps_every_claim_owner(self):
+        # The pre-4b reverse shadow's guard decoder now lives in the replay
+        # tool, the only reader of old journals (audit 2026-12-13, D6).
+        from features import floor_auto
+        from tools.strategy_replay import _owner_from_guard
         expected = {"star_park": "star", "star_follow": "star",
                     "hold": "floor_auto", "vein_spend": "star",
                     "target_farm": "target", "delve": "contract",
@@ -365,31 +366,29 @@ class ReconcileTest(unittest.TestCase):
             with self.subTest(activity=activity):
                 state.floor_claim_activity = activity
                 state.floor_claim_hold = True
-                self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), owner)
+                self.assertEqual(_owner_from_guard(floor_auto._blocked()), owner)
 
-    def test_claim_owner_maps_agree_with_the_replay(self):
-        # Review follow-up 2 (B2-residual): the reverse shadow and the replay
-        # tool must map a held claim to the same legacy owner.
-        from features import arbiter
+    def test_the_replay_map_covers_every_activity(self):
+        # A new activity must be given its pre-4b owner name, or an old
+        # journal with that claim in it reads as floor_auto.
+        from features.policy import activities
         from tools import strategy_replay
-        for activity in ("star_park", "star_follow", "hold", "vein_spend",
-                         "target_farm", "delve", "rainbow", "climb"):
-            with self.subTest(activity=activity):
-                self.assertEqual(arbiter._CLAIM_OWNER.get(activity, "floor_auto"),
-                                 strategy_replay.CLAIM_LEGACY_OWNER.get(activity, "floor_auto"))
+        self.assertEqual(set(activities.ACTIVITY_ORDER),
+                         set(strategy_replay.CLAIM_LEGACY_OWNER))
 
     def test_trip_and_pause_outrank_the_claim_hold(self):
         # Review follow-up 1 (Muse M4).
-        from features import arbiter, floor_auto
+        from features import floor_auto
+        from tools.strategy_replay import _owner_from_guard
         state.floor_claim_activity = "star_park"
         state.floor_claim_hold = True
         state.smart_craft_trip = "crafting"
         self.assertEqual(floor_auto._blocked(), "floor trip active")
-        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "smart_craft")
+        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "smart_craft")
         state.smart_craft_trip = None
         state.automation_paused = True
         self.assertEqual(floor_auto._blocked(), "automation paused")
-        self.assertEqual(arbiter.legacy_owner(floor_auto._blocked()), "paused")
+        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "paused")
 
 
 class ClaimMemoryTest(unittest.TestCase):

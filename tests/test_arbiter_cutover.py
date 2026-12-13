@@ -159,11 +159,10 @@ class CutoverTest(_Check, unittest.TestCase):
         # (review follow-up 2, F1) and the arbiter reports the difference.
         self.assertEqual(floors.last_trace.get("autofire"), "plenty")
         self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
-        # Phase 4c: the Chain table runs Chain by default (owner decision f)
-        # where the legacy path pauses it on this floor, so the reverse shadow
-        # reports that beside the bomb.
-        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp",
-                                          f"chain legacy=paused arbiter={floors.last_decision[0].chain}"])
+        # Audit 2026-12-13 (B6): the Chain reverse shadow is gone, so the bomb
+        # is the only difference the journal carries (the Chain table's own
+        # answer is recorded as `chain_table`).
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
     def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
@@ -181,9 +180,6 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
         expected = ([f"autofire table=exp legacy={rec['legacy_bomb']}"]
                     if rec["legacy_bomb"] != "exp" else [])
-        # Phase 4c: the Chain table's answer sits beside the legacy one (the
-        # table runs Chain by default, decision f, so it differs here).
-        expected.append(f"chain legacy=paused arbiter={rec['decision']['chain']}")
         self.assertEqual(rec["differs"], expected)
 
     def test_one_decide_line_per_changed_decision(self):
@@ -202,26 +198,6 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
 
-    def test_chain_floor_reads_the_strategy_row_in_the_table_fallback(self):
-        """Phase 6 P3: `chain_floor` reads `strategy.chain.run_floor`, not the
-        retired `CHAIN_RUN_FLOOR`. A table error falls back to that row: floor
-        40 is above 37 but below the old destruct-floor default, so the two
-        answers differ."""
-        from config.user_overrides import save_strategy_section
-        from features.policy import chain as chain_policy
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "config"))
-            save_strategy_section(Path(tmp), {"active": "deep",
-                                              "overrides": {"deep": {"chain.run_floor": 37}}})
-            with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
-                    mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
-                self.assertEqual(floors.chain_floor(), 37)
-                self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                           last_early={"plenty": 600, "transmuter": 200})
-        self.assertEqual(floors.last_trace.get("legacy_chain"), "running")
-        self.assertIn("table error", floors.last_trace.get("table_error", ""))
-
     def test_a_table_error_keeps_the_slot(self):
         """A raised table keeps the applied bomb and logs one line."""
         logs = []
@@ -232,6 +208,67 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual((taps, result), ([], "no bomb decision (slot kept)"))
         self.assertIsNone(floors.last_decision)
         self.assertTrue(any(m.startswith("[DECIDE] no bomb decision") for m in logs), logs)
+
+    def test_a_table_error_keeps_the_chain_run_floor_and_pause_off(self):
+        """Owner review of the cleanup (2026-12-13, P2): the fallback the
+        deleted `chain_floor()`/`drones_wanted()` reverse shadows fed stays, so
+        a raised Chain table does not freeze the Chain or the pause mode. The
+        Chain reads the strategy's `chain.run_floor` (not the retired
+        `CHAIN_RUN_FLOOR`), `chain.always_running` wins first (exact or guessed
+        floor), and the pause mode is forced off on a read floor, left alone on
+        a guess. All 16 rows of base 71ded8d: run_floor {0, 55} x
+        always_running x floor {40, 70} x exact/guessed."""
+        from config.user_overrides import save_strategy_section
+        from features.policy import chain as chain_policy
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "config"))
+            with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
+                    mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
+                for run_floor in (0, 55):
+                    for always in (False, True):
+                        fields = {}
+                        if run_floor:
+                            fields["chain.run_floor"] = run_floor
+                        if always:
+                            fields["chain.always_running"] = True
+                        save_strategy_section(Path(tmp), {"active": "deep",
+                                                          "overrides": {"deep": fields}})
+                        run_at = run_floor or floors.destruct_floor()
+                        self.assertEqual(floors._chain_run_floor(), run_at)
+                        for floor in (40, 70):
+                            for exact in (True, False):
+                                where = f"run_floor={run_floor} always={always} floor={floor} exact={exact}"
+                                self.check(frame("autofire_on_plenty"),
+                                           exact=floor if exact else None,
+                                           guess=None if exact else floor,
+                                           applied="plenty",
+                                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                           last_early={"plenty": 600, "transmuter": 200})
+                                self.assertIn("table error", floors.last_trace.get("table_error", ""), where)
+                                want = "running" if (always or (exact and floor >= run_at)) else (
+                                    "paused" if exact else None)
+                                self.assertEqual(floors.last_trace.get("chain"), want, where)
+                                # Grainbow hunting is off here, so the pause mode is
+                                # "off" whatever the floor read says (base row).
+                                self.assertEqual(floors.last_trace.get("drone_table"), "off", where)
+                    # Grainbow hunting on: True on a cheap read floor, None on a guess.
+                    for always, floor, exact, want in ((False, 20, True, ("running", "grainbow")),
+                                                       (False, 40, False, (None, None)),
+                                                       (True, 40, False, ("running", None))):
+                        where = f"rainbow always={always} floor={floor} exact={exact}"
+                        if always:
+                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
+                                "deep": {"activities.rainbow": True, "chain.always_running": True}}})
+                        else:
+                            save_strategy_section(Path(tmp), {"active": "deep", "overrides": {
+                                "deep": {"activities.rainbow": True}}})
+                        self.check(frame("autofire_on_plenty"), exact=floor if exact else None,
+                                   guess=None if exact else floor, applied="plenty",
+                                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                                   last_early={"plenty": 600, "transmuter": 200},
+                                   wf={"grainbow_fire": True})
+                        self.assertEqual((floors.last_trace.get("chain"),
+                                          floors.last_trace.get("drone_table")), want, where)
 
     def test_the_setting_is_gone(self):
         from config import registry, validation
@@ -517,6 +554,29 @@ class ReadyTest(unittest.TestCase):
         rec["beliefs"]["bombs.exp"] = {"value": 1200, "exact": False}
         self.assertEqual(aj.explain(rec, rec["differs"][0]), aj.EXPLANATIONS[1][1])
 
+    def test_new_records_name_their_claims_as_activity_strings(self):
+        """Review (CodeRabbit): after the 2026-12-13 cleanup a record carries
+        `claims` as activity names and no `intents`, so the checklist must read
+        those names or the contract jump, Grainbow and target farming events
+        never count (a journal-only readiness check could then never pass)."""
+        from tools import arbiter_journal as aj
+
+        def newrec(i, claims=(), **kw):
+            rec = self.rec(i, **kw)
+            del rec["intents"]
+            rec["claims"] = list(claims)
+            rec["claim"] = ({"activity": claims[0], "floor": 40} if claims else None)
+            return rec
+
+        recs = [newrec(i) for i in range(10)]
+        recs[1] = newrec(1, ["delve"])
+        recs[2] = newrec(2, ["rainbow"])
+        recs[3] = newrec(3, ["target_farm"], target_floor=29)
+        self.assertEqual(aj._owners(recs[1]), {"delve"})
+        self.assertEqual(aj._owners({"claims": [{"activity": "hold"}]}), {"hold"})   # a dict entry still reads
+        seen = aj.journal_events(recs)
+        self.assertEqual((seen["contract jump"], seen["Grainbow"], seen["target farming"]), (1, 1, 1))
+
     def test_slot_first_legacy_no_longer_excuses_slot_and_guess_classes(self):
         """After fix/legacy-guess-slot legacy reads the slot first: a slot vs
         memory or guessed-floor difference is unexplained again (a bug);
@@ -602,26 +662,6 @@ class ExpMinFloorGuessTest(_Check, unittest.TestCase):
             self.assertFalse(floors.exp_floor_blocked(None))
         with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
             self.assertFalse(floors.exp_floor_blocked(2))
-
-
-class StarReverseShadowTest(unittest.TestCase):
-    """The follower's parked shortcuts are holds the reverse shadow can see.
-
-    Live 01995ed guards them with floors._off_park(); without these strings a
-    legacy hold would journal no difference at all."""
-
-    def test_the_parked_shortcuts_are_held_results(self):
-        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
-        for result in ("following star floors: on a star floor",
-                       "still the deepest star floor (46)"):
-            with self.subTest(result):
-                self.assertEqual(
-                    arbiter.compare_star(decision, result),
-                    [f"star move legacy held ('{result}') arbiter=allowed"])
-
-    def test_a_move_after_the_read_floor_changed_agrees(self):
-        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
-        self.assertEqual(arbiter.compare_star(decision, "moved to floor 46"), [])
 
 
 if __name__ == "__main__":
