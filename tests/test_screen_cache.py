@@ -394,6 +394,81 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(len(self.adb.call_args_list), 3)
 
 
+    # --- decoded-frame cache (2026-12-13) ---
+
+    def counting_decode(self):
+        real = self.cache._decode
+        counter = Mock(side_effect=real)
+        return patch.object(self.cache, "_decode", counter), counter
+
+    def test_cached_reads_decode_an_unchanged_file_once_per_colour_mode(self):
+        self.write_cache("game_scr")
+        patcher, decode = self.counting_decode()
+        with patcher:
+            first, w, h = self.cache.get_cached_screen("game_scr")
+            second, _, _ = self.cache.get_cached_screen("game_scr")
+            self.assertEqual(decode.call_count, 1)
+            np.testing.assert_array_equal(first, second)
+            self.assertEqual((w, h), (12, 8))
+            color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+            self.cache.get_cached_screen("game_scr", color=True)
+            self.assertEqual(decode.call_count, 2)
+            self.assertEqual(color[0, 0].tolist(), [10, 40, 200])
+        self.adb.assert_not_called()
+
+    def test_capture_seeds_the_cache_for_its_colour_mode(self):
+        captured, _, _ = self.cache.get_screen("game_scr", force=True, color=True)
+        patcher, decode = self.counting_decode()
+        with patcher:
+            cached, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+            self.assertEqual(decode.call_count, 0)
+            np.testing.assert_array_equal(cached, captured)
+            self.cache.get_cached_screen("game_scr")          # gray: decoded once
+            self.assertEqual(decode.call_count, 1)
+
+    def test_a_new_file_is_never_served_from_the_old_decode(self):
+        self.write_cache("game_scr", png(80))
+        old, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(old[1, 1].tolist(), [80, 80, 80])
+        # In-place rewrite with the same size: the mtime differs.
+        path = self.write_cache("game_scr", png(81), age=1)
+        self.assertEqual(len(png(80)), len(png(81)))
+        new, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(new[1, 1].tolist(), [81, 81, 81])
+        # A new capture publishes a new file (atomic replace).
+        self.payload = png(90)
+        self.cache.get_screen("game_scr", force=True)
+        newest, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(newest[1, 1].tolist(), [90, 90, 90])
+        # Corruption after a cached decode is still detected.
+        path.write_bytes(b"broken")
+        self.assertEqual(self.cache.get_cached_screen("game_scr"), (None, 0, 0))
+
+    def test_callers_get_independent_copies(self):
+        captured, _, _ = self.cache.get_screen("game_scr", force=True)
+        captured[:] = 0                                  # a caller drawing on its frame
+        first, _, _ = self.cache.get_cached_screen("game_scr")
+        self.assertNotEqual(int(first.max()), 0)
+        first[:] = 255
+        second, _, _ = self.cache.get_cached_screen("game_scr")
+        np.testing.assert_array_equal(second, cv2.imdecode(np.frombuffer(self.payload, np.uint8),
+                                                           cv2.IMREAD_GRAYSCALE))
+
+    def test_age_limit_still_applies_to_a_cached_decode(self):
+        self.write_cache("game_scr")
+        self.assertIsNotNone(self.cache.get_cached_screen("game_scr", max_age=5)[0])
+        later = time.time() + 10
+        with patch.object(self.cache, "time", types.SimpleNamespace(time=lambda: later)):
+            self.assertEqual(self.cache.get_cached_screen("game_scr", max_age=5), (None, 0, 0))
+
+    def test_decoded_cache_is_bounded(self):
+        for i in range(self.cache.DECODED_CACHE_MAX + 5):
+            self.write_cache(f"slot{i}")
+            self.cache.get_cached_screen(f"slot{i}")
+        self.assertEqual(len(self.cache._decoded), self.cache.DECODED_CACHE_MAX)
+        self.cache.clear_decoded_cache()
+        self.assertEqual(len(self.cache._decoded), 0)
+
 class PinnedAdbTests(unittest.TestCase):
     def setUp(self):
         # subprocess.run is mocked in every test here, so lift the
