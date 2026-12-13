@@ -157,6 +157,7 @@ class _Host:
         self.phase_shadow = []    # trace only: open landing observations, one per press (_shadow_frame)
         self.phase_last = None    # trace only: (arrival, field, extras) of the last synced frame
         self.phase_seen = 0       # presses whose clear was seen (latency resync)
+        self.phase_busy_skips = 0  # phase landings skipped: input busy or the pacing gap too late
         self.tap_start = 0.0      # clock just before the last press's tap call
         self.tap_return = 0.0     # ... and right after it returned (trace: the call's duration)
         self.phase_late = 0.0     # how much earlier the scheduler calls a tap (integral of its lateness)
@@ -484,7 +485,8 @@ def _note(host, reason, log):
 def _summary(host, now, log):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
-    if host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped:
+    if (host.holds or host.taps or host.presses or host.mine_holds or host.setups or host.skipped
+            or host.phase_busy_skips):
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
                          for k in sorted(host.counts_first) if k in host.counts_last)
         cyc = (f", cycle {host.cycle_sum / host.cycle_n:.2f}s avg over {host.cycle_n}"
@@ -493,19 +495,21 @@ def _summary(host, now, log):
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
                if host.presses_mark or host.presses_fallback else "")
-            + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen; "
+            + (f" ({host.presses_phase} on phase, {host.phase_seen} clear(s) seen"
+               + (f", {host.phase_busy_skips} skipped for busy input" if host.phase_busy_skips else "")
+               + "; "
                f"latency {host.phase_clock.latency * 1000:.0f} ms, "
                f"period {host.phase_clock.period * 1000:.0f} ms"
                + (f", frames imply {host.phase_clock.fit_period * 1000:.0f} ms"
                   if host.phase_clock.fit_period is not None else "") + ")"
-               if host.presses_phase and host.phase_clock is not None else "")
+               if (host.presses_phase or host.phase_busy_skips) and host.phase_clock is not None else "")
             + (f" ({host.presses_rainbow} on a rainbow frame)" if host.presses_rainbow else "") + ", "
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, gave way {host.yields} time(s), "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
     host.holds = host.taps = host.presses = host.mine_holds = host.skipped = host.yields = host.setups = 0
     host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
-    host.presses_phase = host.phase_seen = 0
+    host.presses_phase = host.phase_seen = host.phase_busy_skips = 0
     host.held_s = 0.0
     host.cycle_sum, host.cycle_n = 0.0, 0
     host.counts_first, host.counts_last = {}, {}
@@ -619,7 +623,7 @@ def _default_io():
 
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
             "wait": _phase_wait, "mono": time.monotonic, "default": True,
-            "clock": time.time}
+            "clock": time.time, "input_busy": tapper.input_busy, "free_at": tapper.next_free_at}
 
 
 WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
@@ -1546,6 +1550,23 @@ def _sched_tick(host, io, log=None):
         if due - now > 0.002:
             return min(due - now, SCHED_MAX_SLEEP_S)
         kind = "phase"
+        # Automator 2026-12-14 (pr30b trace): behind another sender the press
+        # queued for its touch and both pacing waits (INPUT_MIN_GAP_MS) and
+        # landed 0.16-0.29 s late. A late press is worse than none: wait out
+        # the gap when that still lands within PHASE_TAP_LATE_S, else skip
+        # this landing (the next one is a period away).
+        # Measured against `due` (the call time after the lateness
+        # correction): the re-plan above keeps a landing while now <= due +
+        # PHASE_TAP_LATE_S, so a gap waited out within that is still pressed.
+        busy = io.get("input_busy")
+        free_at = (io.get("free_at") or (lambda: 0.0))()
+        if (busy is not None and busy()) or free_at - due > PHASE_TAP_LATE_S:
+            host.phase_busy_skips += 1
+            _trace(host, "press-skipped-busy", tap_at=target, due=due, free_at=free_at,
+                   busy=bool(busy and busy()))
+            return max(PHASE_TAP_LATE_S + 0.005, due + PHASE_TAP_LATE_S - now + 0.005)
+        if free_at > now:
+            return free_at - now                # the gap ends in time: press then (re-planned)
     pressed = host.presses
     _press(host, io, since, now, mono, tag, "pressing", kind)
     if host.presses == pressed:
@@ -1639,7 +1660,8 @@ def _trace(host, event, **fields):
     the frames imply and whether it is off the setting, field state, marks,
     bar rows), press (kind, planned tap, lateness, lateness control,
     rainbow, landing, tap call start / return / duration, field state),
-    press-skipped, landing (the clear observation of a press: bracket,
+    press-skipped, press-skipped-busy (planned tap, due, free_at, busy: a
+    landing skipped for busy input), landing (the clear observation of a press: bracket,
     marks, fields, bars), sched-blocked (reason, on change), refused (the
     frame gates' reasons, including the silent yields)."""
     path = os.environ.get("OBELISK_PHASE_TRACE")

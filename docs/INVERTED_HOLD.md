@@ -917,6 +917,13 @@ acceptable time frame." So phase timing is split in two:
   interruptibly (`_phase_wait`): `stop_pressing()` (the action-lock acquire
   hook) disarms and wakes it at once, the stop event ends it, and it holds no
   lock while sleeping, so the restore-on-interrupt never waits behind it.
+  Busy input (2026-12-14, PR #47): a press due while another sender holds
+  or waits for the input gate (`tapper.input_busy()`), or that the gRPC
+  pacing gap (`tapper.next_free_at()`, `INPUT_MIN_GAP_MS`) would push past
+  `due + PHASE_TAP_LATE_S`, skips that landing (`press-skipped-busy`, "N
+  skipped for busy input" in the summary); a gap ending within the tolerance
+  is waited out first. Before, such a press queued behind the other touch
+  and both pacing waits and landed 0.16-0.29 s late (pr30b trace).
 - **Rainbows** (owner: "Stop fussing about rainbows. Just note them as a
   cause of more ore for that tick. Doesn't change operation."): no stop,
   skip or refusal anywhere in the phase path (`busy` / `blocked` / the frame
@@ -1028,6 +1035,9 @@ event (every row also has `t`, wall clock, and `presses`, the press count):
   scheduler's clock right before the tap call and right after it returns)
   and `tap_dur`, `field` (the arming frame's field state);
 - `press-skipped`: `kind`, `tap_at`, `tap_start`, `tap_return`, `tap_dur`;
+- `press-skipped-busy` (PR #47): `tap_at` (the plan's tap time), `due` (after the lateness
+  correction), `free_at` (`tapper.next_free_at()`, monotonic; 0 when nothing paces), `busy`
+  (the input gate was held or waited for); the landing was skipped, no tap went out;
 - `landing` (the clear observation of one press, Stone floors): `outcome`
   (`clear`, `no-clear`: still fresh 0.45 s after the tap, `missed`: nothing
   within 1 s), `press` (ties it to the `press` row with that count),

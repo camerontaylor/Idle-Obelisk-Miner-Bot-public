@@ -10,6 +10,27 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-14
+
+### Transmute phase press: skip a landing instead of pressing late behind other input
+
+- Automator 2026-12-14 (pr30b phase trace, gRPC, latency 70, after `INPUT_MIN_GAP_MS` #43): 3.3 % of
+  phase presses took 0.3-0.65 s from the call (queued behind another sender's touch and both
+  pacing waits) and landed 0.16-0.29 s after the tap instead of ~0.07 s. A late hand bomb is worse
+  than none.
+- `core/tapper.py`: `next_free_at()` (last lift + `INPUT_MIN_GAP_MS` over gRPC, else 0) and
+  `input_busy()` (the gate is held or waited for). `features/transmute_hold._sched_tick`: when a
+  phase press is due and the gate is busy, or the pacing gap would delay it past
+  `PHASE_TAP_LATE_S` (40 ms), the landing is skipped (trace `press-skipped-busy`, summary
+  "N skipped for busy input"); a gap that ends within the tolerance is waited out first, so the
+  press itself never paces. adb input: `next_free_at` is 0, only a busy gate skips.
+- Verified: `PhaseSim` cases in `tests/test_transmute_hold.py`: busy windows with a tap that
+  queues 0.3 s when sent busy (every landing stays in the 0-133 ms window; fails, 0.36 s late,
+  when the scheduler ignores the busy gate), a sender lifting every 0.77 s (skips counted, no tap
+  inside a gap), and the gap check on the lateness-corrected `due`; the summary reports skips
+  even when no phase press went out; `next_free_at`/`input_busy` unit tests (gRPC, adb, gap off,
+  replay sink). Not verified live.
+
 ## 2026-12-13
 
 ### Buy-only targets with `on_done` settings; Platinize Statue 1 on
