@@ -239,11 +239,28 @@ class CaptureTests(unittest.TestCase):
         self.grpc_client()
         self.cache._grpc_last_audit = {}
         self.cache._exec_out_disabled = True                     # the audit goes over pull
-        self.cleanup_hook = lambda args, device: time.sleep(0.2)
-        before = time.monotonic()
+        clock = [1000.0]
+        self.cache.time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time,
+                                                sleep=time.sleep)
+
+        def slow_cleanup(args, device):
+            clock[0] += 50.0                                     # cleanup takes 50 s
+        self.cleanup_hook = slow_cleanup
         self.cache.get_screen("game_scr", force=True)
         self.assertIn("grpc_audit=1", self.messages())
-        self.assertLess(self.cache._grpc_last_audit[self.device] - before, 0.1)
+        self.assertEqual(self.cache._grpc_last_audit[self.device], 1000.0)
+
+    def test_an_audit_that_fails_at_pull_turns_grpc_capture_off(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._exec_out_disabled = True                     # the audit goes over pull
+        self.pull_hook = lambda args, device, data: (_ for _ in ()).throw(RuntimeError("pull failed"))
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("adb audit failed at pull", self.messages())
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        client.screenshot.assert_not_called()
 
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"

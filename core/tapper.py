@@ -212,22 +212,35 @@ def _send_input_command(args):
     adb("shell", "input", *[str(a) for a in args])
 
 
-def _touch(x, y, down):
-    """One touch down or up (hold_until). Raises on failure. An up goes to
-    the emulator its finger went down on, even if the active device changed
-    in between; only a new gesture resolves the device."""
-    if not down and _grpc_down is not None and input_method() == "grpc":
-        client = _grpc_down[0]
-    else:
-        client = _grpc_client()
+def _hold_target():
+    """(gRPC client or None, device serial or None) of a new hold, resolved
+    once before its DOWN: the DOWN, the UP and every UP retry go to that
+    backend and device, even if the active device changes or gRPC fails in
+    between (a failed DOWN may have landed and is lifted the same way)."""
+    client = _grpc_client()
     if client is not None:
+        return client, getattr(getattr(client, "endpoint", None), "device", None)
+    try:
+        from core.adb_helper import get_active_device
+        return None, get_active_device()
+    except Exception:
+        return None, None
+
+
+def _touch(x, y, down, target):
+    """One touch down or up of a hold (hold_until) on its `target`. Raises
+    on failure. After a gRPC failure the rest of the hold goes over adb,
+    pinned to the same device."""
+    client, device = target
+    if client is not None and input_method() == "grpc":
         try:
             _grpc_touch(client, x, y, down)
         except Exception as exc:
             _grpc_switch_to_adb(f"{type(exc).__name__}: {exc}")
             raise
         return
-    adb("shell", "input", "motionevent", "DOWN" if down else "UP", str(x), str(y))
+    pin = {"device": device} if device else {}
+    adb("shell", "input", "motionevent", "DOWN" if down else "UP", str(x), str(y), **pin)
 
 
 def last_active_input_ts() -> float:
@@ -440,14 +453,15 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
             return "skipped", 0.0, ""
         start = time.time()
         sink = _input_sink
+        target = _hold_target() if sink is None else (None, None)
         try:
             if sink is not None:
                 sink("hold_down", (tx, ty))
             else:
-                _touch(tx, ty, True)
+                _touch(tx, ty, True, target)
         except Exception:
             flight_recorder.note_input("hold", args, "failed")
-            _lift(tx, ty, sink)
+            _lift(tx, ty, sink, target)
             return "failed", 0.0, ""
         why = "max"
         try:
@@ -464,25 +478,27 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
                     break
                 time.sleep(poll_s)
         finally:
-            ok = _lift(tx, ty, sink)
+            ok = _lift(tx, ty, sink, target)
         held = time.time() - start
     flight_recorder.note_input("hold", args + (round(held, 2), why), "held" if ok else "failed")
     return ("held" if ok else "failed"), held, why
 
 
-def _lift(x, y, sink) -> bool:
-    """Lift the finger of hold_until (one retry: a finger left down would
-    block every other touch)."""
+def _lift(x, y, sink, target) -> bool:
+    """Lift the finger of hold_until on its target (one retry: a finger left
+    down would block every other touch)."""
     for _ in range(2):
         try:
             if sink is not None:
                 sink("hold_up", (x, y))
-            else:
-                _touch(x, y, False)
+                return True
+            _touch(x, y, False, target)
             # An adb UP after a failed gRPC lift ends the gesture on screen,
-            # but the emulator's gRPC slot may still hold the finger: that is
-            # no successful release.
-            return _grpc_down is None or sink is not None
+            # but the emulator's gRPC slot may still hold this hold's finger:
+            # that is no successful release. An adb hold is judged by its own
+            # DOWN and UP only (an earlier hold's stale finger is not its own).
+            client = target[0]
+            return client is None or _grpc_down is None or _grpc_down[0] is not client
         except Exception:
             time.sleep(0.1)
     return False

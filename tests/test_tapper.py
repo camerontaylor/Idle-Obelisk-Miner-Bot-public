@@ -233,6 +233,38 @@ class GrpcInputTests(unittest.TestCase):
         self.assertIn(("shell", "input", "motionevent", "UP", "300", "400"),
                       [c.args for c in self.adb.call_args_list])
 
+    def test_an_adb_hold_is_judged_by_its_own_down_and_up(self):
+        # CodeRabbit queue: a stale gRPC finger of an earlier hold (its lift
+        # failed 3x) must not make every later adb hold report "failed".
+        self.tapper._grpc_input_disabled = True
+        self.tapper._grpc_down = (FakeTouchClient(), 1, 2, "emulator-5554")
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "held")
+        self.assertEqual([(c.args[3], c.kwargs) for c in self.adb.call_args_list],
+                         [("DOWN", {"device": "emulator-5554"}), ("UP", {"device": "emulator-5554"})])
+
+    def test_every_release_retry_of_a_hold_targets_the_down_device(self):
+        # CodeRabbit queue: after the gRPC UP fails and the device changes,
+        # the adb UP retries still go to the emulator that got the DOWN.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+
+        class LiftFails(FakeTouchClient):
+            def touch(self, x, y, down):
+                self.events.append((x, y, down))
+                if not down:
+                    raise RuntimeError("UNAVAILABLE")
+        self.client = LiftFails()
+        self.adb.side_effect = [RuntimeError("offline"), None, None]   # switch's UP fails, retry lands
+
+        def stop():
+            self.adb_stub.get_active_device = lambda: "emulator-5556"
+            return True
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=5, jitter=0)
+        self.assertEqual(result, "failed")                       # the gRPC slot still holds it
+        ups = [c for c in self.adb.call_args_list if c.args[3:4] == ("UP",)]
+        self.assertGreaterEqual(len(ups), 2)
+        self.assertTrue(all(c.kwargs == {"device": "emulator-5554"} for c in ups))
+
     def test_a_retried_grpc_lift_that_succeeds_releases_the_hold(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
         self.client = FakeTouchClient(fail_on=1)                            # only the first UP fails

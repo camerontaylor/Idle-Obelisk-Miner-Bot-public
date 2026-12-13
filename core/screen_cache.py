@@ -422,10 +422,12 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     _exec_out_disabled = True
                     _log(f"{context} exec-out capture failed -> using screencap + pull "
                          "for the rest of this process")
-                if (method == "grpc" or audit) and phase in ("capture", "encode", "stage", "decode"):
+                # Any failed audit (whatever its phase, pull included) turns
+                # gRPC off; a gRPC capture only for failures of the frame itself.
+                if audit or (method == "grpc" and phase in ("capture", "encode", "stage", "decode")):
                     _grpc_capture_disabled = True
                     _log(f"{context} gRPC capture failed"
-                         + (" (adb audit: the guest did not compose a frame)" if audit else "")
+                         + (f" (adb audit failed at {phase}: the guest may not compose frames)" if audit else "")
                          + f" -> using {_capture_method()} for the rest of this process")
                     if not grpc_retry_granted:
                         grpc_retry_granted = True
