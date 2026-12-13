@@ -499,11 +499,15 @@ class TargetFlowTest(unittest.TestCase):
         targets._set_saved("_farm_floor", 17)
         state.target_hold, state.target_floor = "", None        # fresh process
         state.floor_claim_hold, state.floor_claim_activity = False, ""
+        floor_auto._target_restored = False
+        self.assertEqual(floor_auto._blocked(), "")             # a pure read (audit B7)
+        floor_auto._restore_target_once()                        # the first floor check
         self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
         self.assertEqual(state.target_hold, "t")
         targets.reset_after_prestige()                           # a prestige: floors must be reached again
         state.target_floor = None
         self.assertEqual(floor_auto._blocked(), "")
+        floor_auto._target_restored = False
 
     def test_prestige_check_held(self):
         state.target_hold = "t"
