@@ -449,6 +449,27 @@ class InputGapTests(unittest.TestCase):
         self.tapper.tap(20, 20, hold_ms=100)
         self.assertEqual(self.gap_sleeps(), [0.12])
 
+    def test_a_failed_hold_press_still_counts_as_a_lift(self):
+        real = self.tapper._touch
+
+        def failing_down(x, y, down, target):
+            if down:
+                raise RuntimeError("down")
+            return real(x, y, down, target)
+        with patch.object(self.tapper, "_touch", side_effect=failing_down):
+            result, _, _ = self.tapper.hold_until(50, 50, since_ts=1e12, stop=lambda: True, max_s=1)
+        self.assertEqual(result, "failed")
+        self.tapper.tap(20, 20, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [0.12])
+
+    def test_adb_input_is_never_paced(self):
+        self.tapper.s.INPUT_METHOD = "adb"
+        for _ in range(3):
+            self.tapper.tap(10, 10, hold_ms=100)
+        self.tapper.passive_tap(20, 20, since_ts=1e12, hold_ms=100)
+        self.assertEqual(self.gap_sleeps(), [])
+        self.assertEqual(self.adb.call_count, 4)
+
     def test_the_replay_sink_is_never_paced(self):
         self.tapper.set_input_sink(lambda kind, args: None)
         self.addCleanup(self.tapper.set_input_sink, None)

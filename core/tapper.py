@@ -316,9 +316,13 @@ def _pace():
     """Wait out INPUT_MIN_GAP_MS since the last finger lift (caller holds
     the gate). The game drops a touch that follows another at once: over
     gRPC the drone toggle and the next tap went out back to back and the
-    second was lost (craft_and_buy misses 2026-12-13). adb commands take
-    longer than the gap, so this rarely waits there."""
-    if _input_sink is not None:
+    second was lost (craft_and_buy misses 2026-12-13). gRPC input only: an
+    adb command's own start-up (~200 ms before its DOWN) already parts two
+    touches, and the lift is stamped after the command returns, so pacing
+    adb would add the whole gap to every tap (review P2, PR #43).
+    Trade-off: a time-critical touch (transmute pulse, star catch) queued
+    right behind another input goes out up to the gap later."""
+    if _input_sink is not None or input_method() != "grpc":
         return
     gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
     if gap <= 0:
@@ -617,6 +621,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
         except Exception:
             flight_recorder.note_input("hold", args, "failed")
             _lift(tx, ty, sink, target)
+            _lifted()          # the failed DOWN may have landed (review P3, PR #43)
             return "failed", 0.0, ""
         why = "max"
         try:

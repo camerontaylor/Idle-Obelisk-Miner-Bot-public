@@ -26,12 +26,17 @@ tap hit; 8 of 10 with it missed.
 
 Change: `core/tapper.py` waits out `INPUT_MIN_GAP_MS` (new, tapping section,
 default 120, 0 = off, restart required) from the last finger lift before any
-touch goes out: taps, swipes, paths, passive taps and holds, under the input
-gate. adb commands are slower than the gap, so it rarely waits there. The
-replay sink is never paced.
+touch goes out over gRPC: taps, swipes, paths, passive taps and holds, under
+the input gate. adb input is never paced: an adb command's start-up already
+parts two touches, and pacing it would add the whole gap to every tap (the
+lift is stamped after the command returns; review P2). A failed hold press
+counts as a lift. The replay sink is never paced. Trade-off: a time-critical
+press (transmute pulse, star catch) queued right behind another input goes
+out up to the gap later.
 
 Verified: `tests/test_tapper.py` (new `InputGapTests`: back-to-back taps, the
-remainder only, off, every sender, a failed press, the replay sink; settings
+remainder only, off, every sender, a failed press, a failed hold press, adb
+never paced, the replay sink; settings
 validation and API round trip), plus test_lock_at_input, test_transmute_hold,
 test_transmute_pulse, test_star_catcher, test_star_stream, test_mine_holds,
 test_verified_taps, test_settings_patch_api, test_settings_migration,
