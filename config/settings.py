@@ -50,6 +50,10 @@ ADB_SCAN_PORTS = [
 ]
 ADB_CONNECT_TIMEOUT = 5
 ADB_MAX_RETRIES = 2
+# Android Studio emulator gRPC (docs/GRPC_MODE.md): path of the launcher's copy
+# of the emulator's discovery file (pid_<pid>.ini); empty = search the
+# emulator's discovery directory. Used only by the grpc capture/input methods.
+EMULATOR_GRPC_DISCOVERY_FILE = ""
 
 # Legacy base path: captures use its directory with a unique slot/attempt name.
 REMOTE_SCREEN = "/sdcard/__scr.png"
@@ -57,7 +61,8 @@ LOCAL_SCREEN = str(TEMP_DIR / "__scr.png")
 
 # ========= Screenshot capture (all features, full-device PNGs) =========
 SCREENSHOT_CAPTURE_ATTEMPTS = 2       # complete captures, separate from ADB retries
-SCREENSHOT_CAPTURE_METHOD = "exec_out"  # exec_out: one ADB call (~0.22 s); pull: screencap to sdcard + pull + rm (~0.35 s)
+SCREENSHOT_CAPTURE_METHOD = "exec_out"  # exec_out: one ADB call (~0.22 s); pull: screencap to sdcard + pull + rm (~0.35 s);
+                                        # grpc: emulator gRPC raw frame + PNG encode (~0.04 s; Android Studio emulator only)
 SCREENSHOT_RETRY_DELAY_S = 0.2
 SCREENSHOT_LOG_LEVEL = "TXT"          # capture results, retries, phase errors
 SCREENSHOT_LOG_CACHE_HITS = False     # verbose diagnostics; enable temporarily
@@ -77,6 +82,7 @@ TAP_JITTER_PX = 4   # default +/- pixel jitter for tap()
 TAP_HOLD_MS = 100   # press duration; 0 or under 100 = the minimum effective press (core/tapper)
 TAP_HUMANIZE_ENABLED = True  # vary default hold duration; explicit workflow holds stay exact
 TAP_HOLD_VARIANCE_PCT = 30.0  # bounded +/- duration variation, concentrated near TAP_HOLD_MS
+INPUT_METHOD = "adb"  # adb: `adb shell input`; grpc: touches over the emulator gRPC API (docs/GRPC_MODE.md)
 
 # ========= Game-running detection (game_state.py) =========
 RUNNING_TEMPLATE = "game_running.png"

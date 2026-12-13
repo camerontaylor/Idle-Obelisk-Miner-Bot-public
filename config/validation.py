@@ -231,9 +231,11 @@ SETTINGS = {
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),
                 "TAP_HOLD_VARIANCE_PCT": PERCENT,
-                "TAP_JITTER_PX": number(0, 100, integer=True)},
+                "TAP_JITTER_PX": number(0, 100, integer=True),
+                "INPUT_METHOD": choice("adb", "grpc")},
     "adb": {"DEVICE": text, "ADB_AUTO_CONNECT": boolean, "ADB_CONNECT_TIMEOUT": POS,
-            "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports},
+            "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports,
+            "EMULATOR_GRPC_DISCOVERY_FILE": text},
     "startup_defaults": {key: boolean for key in (
         "FOUNDERS_ENABLED", "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
         "freebies_enabled", "lootbug_enabled", "workflows_enabled",
@@ -358,7 +360,7 @@ SETTINGS = {
     "screenshot_capture": {"SCREENSHOT_CAPTURE_ATTEMPTS": number(1, 5, integer=True),
         "SCREENSHOT_RETRY_DELAY_S": number(0, 10), "SCREENSHOT_LOG_LEVEL": LOG,
         "SCREENSHOT_LOG_CACHE_HITS": boolean,
-        "SCREENSHOT_CAPTURE_METHOD": choice("exec_out", "pull")},
+        "SCREENSHOT_CAPTURE_METHOD": choice("exec_out", "pull", "grpc")},
     "scroll": _schema(roi="SCROLL_DEFAULT_AREA", LOG="SCROLL_LOG_LEVEL",
         I="SCROLL_EDGE_PADDING_PX"),
 }

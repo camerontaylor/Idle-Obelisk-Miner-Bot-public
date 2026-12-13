@@ -1408,7 +1408,9 @@ Experiment branch `exp/dev-ergonomics` (not deployed). Dashboard card
   625 files under `images/`, 99 carry the chunk, 199 are color without it and
   327 are stored gray. Compare gray values only between images that took the
   same route; numbers and consequences in
-  [GRPC_MODE.md](GRPC_MODE.md), "Frame parity".
+  [GRPC_MODE.md](GRPC_MODE.md), "Frame parity". Inserting an `sRGB` chunk
+  into an OpenCV PNG restores the linear-light route exactly (127 recorded
+  frames, 100 % of pixels, 2026-12-13); the gRPC capture method relies on it.
 
 - Construct > Research (23:51, level 140): only two rows, no scrolling.
   Row 1 is "Unlock Deepsea Zone Veins" (Atomic veins 7550, Lapis 85.2m,

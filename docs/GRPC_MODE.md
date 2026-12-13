@@ -1,9 +1,93 @@
-# gRPC Mode (Brief, Not Built)
+# gRPC Mode
 
-Status: proposal, 2026-12-13; reviewed the same day against the emulator
-(second measurement pass, section "Verified Emulator Facts"). Nothing here is
-implemented. adb stays the default and the fallback; gRPC is an opt-in backend
-for the Android Studio emulator only.
+Status: built 2026-12-13 behind two settings whose defaults stay on adb
+(`SCREENSHOT_CAPTURE_METHOD=exec_out`, `INPUT_METHOD=adb`); not enabled on the
+live bot. Rollout steps 0 and 1 are done and the input backend (step 3 code)
+is built; the live emulator still runs without `-grpc` (step 2), and nothing
+has been tried in the game yet. Section "Implementation (2026-12-13)" lists
+what was built and where it differs from the brief below; the brief is kept
+as the design record. gRPC is an opt-in backend for the Android Studio
+emulator only.
+
+## Implementation (2026-12-13)
+
+| Part | Where |
+|---|---|
+| Client: discovery, loopback channel, token header, health check, frame and touch calls, wire codec | `core/emu_grpc.py` |
+| Capture `SCREENSHOT_CAPTURE_METHOD=grpc`, sRGB PNG, adb audit, fallback to `exec_out` | `core/screen_cache.py` (`capture_screen`, `encode_png_srgb`) |
+| Input `INPUT_METHOD=grpc` below `send_input`, `passive_tap`, `path`, `hold_until`, `_lift` | `core/tapper.py` (`_send_input_command`, `_touch`, `_grpc_*`) |
+| Settings `INPUT_METHOD` (tapping), `EMULATOR_GRPC_DISCOVERY_FILE` (adb), choice `grpc` | `config/settings.py`, `config/validation.py`, `config/user_overrides.py`, `web/config_api.py`, `web/static/js/dashboard-settings.js` |
+| Tests | `tests/test_emu_grpc.py`, `tests/test_screen_cache.py` (gRPC cases), `tests/test_tapper.py` (`GrpcInputTests`) |
+| Emulator flags and the discovery-file copy | infra `bin/obelisk-bot` (separate repo) |
+
+Decisions and deviations from the brief, each with its evidence:
+
+- One package, not two: `grpcio` only. The three messages the bot uses
+  (ImageFormat, Image, TouchEvent, plus EmulatorStatus) are encoded and parsed
+  by a small protobuf wire codec in `core/emu_grpc.py`, and calls go through
+  `channel.unary_unary(path)` with raw bytes. No `protobuf`, no vendored stubs:
+  stubs generated on saturn check `protobuf >= 7.35.1` and `grpcio >= 1.86.0`
+  at import, which ties the bot to the generating host's versions. The codec's
+  bytes were checked against the protoc-generated classes (requests identical;
+  Image and EmulatorStatus with every field set, including doubles and maps,
+  decode correctly).
+- Gray (rollout step 0) needs no new thresholds. A gRPC frame is published as
+  an OpenCV PNG with an `sRGB` chunk inserted after IHDR, and gray is the
+  `IMREAD_GRAYSCALE` decode of that PNG: libpng then converts in linear light
+  exactly like it does for screencap PNGs. On 127 recorded RGBA+sRGB frames
+  from `tests/data` the result equals today's gray on 100 % of pixels (both
+  PNG levels; cv2 5.1.0). Color is the raw frame (the PNG is lossless), and
+  both variants are seeded into the decoded cache at capture.
+- PNG level 1 (step 1): encode ~25 ms and ~200 KB for a mine frame, so the
+  flight recorder ring keeps about 120 frames as before. The default level is
+  ~11 ms but ~530 KB (a third of the frames). Gray decode adds ~10 ms.
+- No heartbeat check. On a booted Android 14 Play image the `getStatus`
+  heartbeat went from 6 to 8 in about 4 minutes, idle or with adb traffic,
+  although the proto comment says "around once a second" for "some guests".
+  A stall check would switch every healthy bot to adb. Instead, every
+  `GRPC_AUDIT_S` (30 s, and on the first gRPC capture) one capture goes over
+  `exec_out` (`grpc_audit=1` in its log line). screencap needs the guest to
+  compose a frame, so a frozen guest fails the audit, which turns gRPC capture
+  off for the process; later captures then fail loudly over adb as before.
+  Cost: one ~0.22 s adb capture per 30 s. `stuck_guard` stays the second line.
+- A gRPC capture failure (setup, call, validation, encode) logs, switches the
+  process to `exec_out` and grants one extra attempt, so even
+  `SCREENSHOT_CAPTURE_ATTEMPTS=1` ends with a full adb capture, never an old
+  frame.
+- Input: a press is touch down, sleep `hold_ms`, touch up (blocking, as the
+  timing model expects); a swipe sends a move about every 8 ms along the line,
+  a final move to the end and the up there (`input swipe` sends moves in a
+  tight loop and no final move); `path` sends down, moves and up with the
+  dwell sleeps; `hold_until` and `_lift` send single downs and ups. Every lift
+  is in a `finally`. Pressure 1 is a touch, 0 lifts; identifier 0.
+- gRPC that cannot be set up (grpcio missing, no discovery file, not an
+  `emulator-<port>` serial, failed health check) falls back to adb before
+  anything was sent, so that one press still goes out over adb. A failed or
+  timed-out gRPC call after a touch was sent reports failure, is never re-sent,
+  and switches the process to adb after a gRPC lift and an adb
+  `motionevent UP` at the last position. The start-up lift is gRPC only (it
+  frees the emulator's slot; an adb UP without a gesture does nothing useful).
+- `keyevent` and every other `input` command stay on adb.
+
+Verified on 2026-12-13 against a throwaway AVD on saturn (`grpcsmoke`, the
+live AVD's config, `-port 5582 -grpc 8582 -grpc-use-token`, emulator 37.3.10,
+grpcio 1.86.0 in a scratch `--target` dir; the AVD was deleted afterwards),
+through the bot's own modules:
+
+| Check | Result |
+|---|---|
+| Discovery, token, health check | endpoint found by `port.serial` 5582, `avd.name` from `hardwareConfig` matched, token not in any repr or log line |
+| `getScreenshot` | 900 x 1600 PORTRAIT, 10 to 35 ms on a loaded host |
+| `capture_screen` gray, `grpc` | median 47 ms (launcher app drawer, 214 KB PNG); 84 ms for a 1 MB wallpaper frame |
+| Parity with `adb exec-out screencap -p` of the same still screen | color identical on 100 % of pixels, gray identical on 100 % (cvtColor gray would differ on 7 to 81 %, up to 71 levels) |
+| tap (100 ms), swipe (300 ms), `hold_until` (0.3 s), `path` | all sent over gRPC, input method stayed `grpc`; the swipe up from y 1000 to 700 opened the launcher's app drawer (the guest saw a drag) |
+| adb audit | first capture went over `exec_out` with `grpc_audit=1`, later ones over gRPC |
+
+Still open, all in the game (rollout steps 2 and 3): the emulator relaunch
+with the flags, the parity pair from game screens, whether the game takes
+gRPC presses like the 100 ms swipe, the scroll distance of every preset, the
+Freebies strip at the left edge and the bottom bar (gesture navigation), and
+re-fitting the adb-fitted timings (section "Timing That Assumes adb").
 
 ## Why
 
@@ -53,7 +137,7 @@ on the throwaway AVD, so nothing here says how the game reacts.
 | Calls need the header `authorization: Bearer <token>` | no token and a wrong token both return `UNAUTHENTICATED` |
 | Discovery file: `~/Library/Caches/TemporaryItems/avd/running/pid_<pid>.ini`, mode 0600 | keys `port.serial`, `port.adb`, `avd.name`, `grpc.port`, `grpc.token`, `cmdline`; removed when the emulator exits (the help text names it `pid_%d_info.ini`, the log and the directory say `pid_<pid>.ini`) |
 | The discovery file of a long-running emulator can disappear | the live emulator (up since 2026-12-02) has none left; the directory was recreated by the bench run. Inference: macOS clears `TemporaryItems` |
-| `getStatus` cannot identify the serial | `hardwareConfig` has `avd.name` and `hw.lcd.*` but no console port; `platformConfig` is empty; `booted` and `heartbeat` (about +1 per second) work |
+| `getStatus` cannot identify the serial | `hardwareConfig` has `avd.name` and `hw.lcd.*` but no console port; `platformConfig` is empty; `booted` and `heartbeat` (about +1 per second) work. Second look the same day (fresh `grpcsmoke` AVD): the heartbeat went 6 -> 8 in about 4 min, so it is no liveness signal |
 
 Other platforms keep the discovery directory elsewhere
 (`emulator -help-grpc-use-token` prints the path); only macOS was checked.
@@ -143,12 +227,13 @@ BlueStacks, which has no such API).
   "unavailable" and adb is used. Without the option enabled nothing is
   imported, so Windows and real-device users need no new package.
 - Two packages, not one: `grpcio` and `protobuf` (the generated stubs import
-  `google.protobuf`).
+  `google.protobuf`). (Built differently: `grpcio` only, with a wire codec;
+  section "Implementation".)
 - Stubs come from `emulator_controller.proto`. Commit the generated
   `*_pb2*.py` under `core/vendor/` so no build step is needed. Record the
   emulator version (37.3.10) and the protobuf version that generated them:
   generated code refuses to load on an older protobuf runtime, so generate
-  with the oldest version to be supported.
+  with the oldest version to be supported. (Not built: see above.)
 - Endpoint and token come from the discovery file, not from a setting: take
   the pinned `DEVICE` (`emulator-5554` -> 5554), find the file whose
   `port.serial` matches, and read `grpc.port` and `grpc.token`. This is also
@@ -209,7 +294,8 @@ BlueStacks, which has no such API).
   different gray than the capture returned. Seed both the color and the gray
   image at capture.
 - Which gray function is an open decision (rollout step 0): plain
-  `cvtColor`, or an imitation of today's linear-light conversion.
+  `cvtColor`, or an imitation of today's linear-light conversion. (Settled:
+  the decode of the published PNG with an `sRGB` chunk is exact.)
 - Keep atomic publication, the device check after capture and the
   `flight_recorder` / `stuck_guard` notes.
 - Stale frames: `screencap` asks the guest for a new composition, so a frozen
@@ -217,7 +303,9 @@ BlueStacks, which has no such API).
   timestamp. To keep the rule "no old image after a failed capture", check
   `getStatus().heartbeat` every few seconds while gRPC capture is in use: a
   heartbeat that stops advancing switches the process to `exec_out`, which
-  then fails loudly. `stuck_guard` stays the second line.
+  then fails loudly. `stuck_guard` stays the second line. (Built as a
+  periodic adb audit capture instead: the heartbeat does not tick about once
+  a second on this image; section "Implementation".)
 - Failure: one gRPC error logs, switches this process to `exec_out` (same
   pattern as `_exec_out_disabled`) and retries with a full adb capture. It
   never returns an old frame.
@@ -337,9 +425,9 @@ its feature runs on gRPC:
 
 ## Open Decisions
 
-- Owner: the two new packages on saturn.
+- Owner: the new package (`grpcio` only) in the bot's venv on saturn.
 - Owner and automator: when to run the one emulator restart.
 - After step 0: the gray function, and with it whether thresholds or
-  templates change.
+  templates change. (Settled: exact reproduction, nothing changes.)
 - After step 1: the PNG compression level (capture time against recorder
-  coverage).
+  coverage). (Settled: level 1.)

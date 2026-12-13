@@ -9,15 +9,17 @@ import math
 import os
 import posixpath
 import re
+import struct
 import threading
 import time
 import uuid
+import zlib
 
 import cv2
 import numpy as np
 
 import config.settings as s
-from core import flight_recorder, stuck_guard
+from core import emu_grpc, flight_recorder, stuck_guard
 from core.adb_helper import adb, get_active_device
 from core.file_logger import bot_log
 
@@ -240,10 +242,58 @@ def latest_cached_png(filenames):
 
 
 _exec_out_disabled = False  # set after an exec-out failure: use pull for this process
+_grpc_capture_disabled = False  # set after a gRPC capture failure: use exec_out for this process
+# gRPC returns the host's last frame even when the guest is frozen (screencap
+# fails then, because it asks the guest for a new composition), and the
+# emulator's status heartbeat does not tick on this image (6 -> 8 in ~4 min,
+# saturn 2026-12-13). So every GRPC_AUDIT_S one capture goes over adb: a
+# failed audit switches gRPC capture off for the process, and later captures
+# fail loudly over adb as before.
+GRPC_AUDIT_S = 30.0
+_grpc_last_audit = None         # monotonic time of the last adb audit capture
+_grpc_audit_lock = threading.Lock()
+
+# gRPC frames (docs/GRPC_MODE.md) are published as PNG like every other frame:
+# the slot file is the cache, the flight recorder keeps PNG bytes and the
+# dashboard serves them. Level 1: encode ~25 ms, ~200 KB (the default level is
+# ~11 ms but ~530 KB, a third of the recorder's frames; saturn 2026-12-13).
+GRPC_PNG_COMPRESSION = 1
+# One gray definition for every frame: gray is the IMREAD_GRAYSCALE decode of
+# the published PNG. screencap PNGs carry an sRGB chunk, so libpng converts
+# them to gray in linear light (cvtColor differs on most pixels, by up to ~48
+# levels). The same chunk in OpenCV's PNG makes the decode of a gRPC frame
+# identical to today's gray (127 recorded frames, 100 % of pixels, 2026-12-13).
+_SRGB_CHUNK = (struct.pack(">I", 1) + b"sRGB\x00"
+               + struct.pack(">I", zlib.crc32(b"sRGB\x00") & 0xFFFFFFFF))
+_IHDR_END = 33   # 8-byte signature + IHDR (4 length + 4 type + 13 data + 4 CRC)
+
+
+def encode_png_srgb(img) -> bytes:
+    """PNG bytes of a BGR frame with an sRGB chunk right after IHDR."""
+    ok, encoded = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, GRPC_PNG_COMPRESSION])
+    data = encoded.tobytes() if ok else b""
+    if not data.startswith(_PNG_SIGNATURE) or data[8:16] != b"\x00\x00\x00\x0dIHDR":
+        raise ValueError("PNG encode failed")
+    return data[:_IHDR_END] + _SRGB_CHUNK + data[_IHDR_END:]
+
+
+def _grpc_audit_due() -> bool:
+    """True for one caller every GRPC_AUDIT_S (and for the first gRPC capture)."""
+    global _grpc_last_audit
+    now = time.monotonic()
+    with _grpc_audit_lock:
+        if _grpc_last_audit is not None and now - _grpc_last_audit < GRPC_AUDIT_S:
+            return False
+        _grpc_last_audit = now
+        return True
 
 
 def _capture_method() -> str:
     method = str(getattr(s, "SCREENSHOT_CAPTURE_METHOD", "exec_out"))
+    if method == "grpc":
+        if not _grpc_capture_disabled:
+            return "grpc"
+        method = "exec_out"
     if method == "exec_out" and _exec_out_disabled:
         return "pull"
     return method if method in ("exec_out", "pull") else "exec_out"
@@ -255,10 +305,12 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
     Each attempt owns its local staging file (and, with the `pull` method, its
     remote file). `exec_out` streams the PNG in one ADB call; after an
     exec-out failure the process switches to `pull` (a full new capture, never
-    an old image). Failed cleanup does not invalidate a successful capture.
-    No stale fallback is allowed.
+    an old image). `grpc` reads raw pixels from the emulator and publishes
+    them as PNG; after a gRPC failure the process switches to `exec_out` and
+    the failed attempt is retried once more over adb. Failed cleanup does not
+    invalidate a successful capture. No stale fallback is allowed.
     """
-    global _exec_out_disabled
+    global _exec_out_disabled, _grpc_capture_disabled
     _validate_slot(slot)
     if _frame_source is not None:
         return _replay_frame(color)
@@ -269,20 +321,28 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
         raise ValueError("SCREENSHOT_RETRY_DELAY_S must be between 0 and 10")
     request_id = uuid.uuid4().hex
     started = time.monotonic()
+    grpc_retry_granted = False
     with _path_lock(path):
-        for attempt in range(1, attempts + 1):
+        attempt = 0
+        while attempt < attempts:
+            attempt += 1
             capture_id = uuid.uuid4().hex
             device = get_active_device()
             remote_dir = posixpath.dirname(getattr(s, "REMOTE_SCREEN", "/sdcard/__scr.png"))
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
             staging = f"{path}.{capture_id}.part"
             method = _capture_method()
+            audit = method == "grpc" and _grpc_audit_due()
+            if audit:
+                method = "pull" if _exec_out_disabled else "exec_out"
             context = (f"slot={slot} request={request_id} capture={capture_id} "
-                       f"device={device} attempt={attempt}/{attempts} method={method} "
-                       f"thread={threading.current_thread().name}"
+                       f"device={device} attempt={attempt}/{attempts} method={method}"
+                       + (" grpc_audit=1" if audit else "")
+                       + f" thread={threading.current_thread().name}"
                        + (f" remote={remote}" if method == "pull" else ""))
             phase = "prepare"
             img = None
+            grpc_color = None
 
             def adb_log(message):
                 _log(f"{context} phase={phase} {message}")
@@ -297,6 +357,14 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     phase = "stage"
                     with open(staging, "wb") as stream:
                         stream.write(data)
+                elif method == "grpc":
+                    client = emu_grpc.get_client(device)
+                    grpc_color = client.screenshot()
+                    phase = "encode"
+                    data = encode_png_srgb(grpc_color)
+                    phase = "stage"
+                    with open(staging, "wb") as stream:
+                        stream.write(data)
                 else:
                     adb("shell", "screencap", "-p", remote, device=device, log_fn=adb_log)
                     phase = "pull"
@@ -304,7 +372,9 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     with open(staging, "rb") as stream:
                         data = stream.read()
                 phase = "decode"
-                img = _decode(data, color)
+                # gRPC color is the raw frame (the PNG is lossless); gray is
+                # the decode of the published PNG, as on a cache miss.
+                img = grpc_color if (color and grpc_color is not None) else _decode(data, color)
                 phase = "device_check"
                 if get_active_device() != device:
                     raise RuntimeError(f"active device changed to {get_active_device()}")
@@ -316,6 +386,8 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 identity = _file_identity(os.stat(staging))
                 os.replace(staging, path)
                 _decoded_put(path, color, identity, img)
+                if grpc_color is not None and not color:
+                    _decoded_put(path, True, identity, grpc_color)   # seed both variants
                 h, w = img.shape[:2]
                 flight_recorder.note_frame(slot, data, w, h)
                 stuck_guard.note_frame(img)
@@ -330,6 +402,14 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     _exec_out_disabled = True
                     _log(f"{context} exec-out capture failed -> using screencap + pull "
                          "for the rest of this process")
+                if (method == "grpc" or audit) and phase in ("capture", "encode", "stage", "decode"):
+                    _grpc_capture_disabled = True
+                    _log(f"{context} gRPC capture failed"
+                         + (" (adb audit: the guest did not compose a frame)" if audit else "")
+                         + " -> using exec_out for the rest of this process")
+                    if not grpc_retry_granted:
+                        grpc_retry_granted = True
+                        attempts += 1   # the full adb capture the failed gRPC attempt owes
             finally:
                 if method == "pull":
                     phase = "remote_cleanup"

@@ -88,6 +88,115 @@ class TapperTests(unittest.TestCase):
         self.assertFalse(self.tapper.tap(10, 20))
 
 
+class FakeTouchClient:
+    def __init__(self, fail_on=None):
+        self.events = []          # (x, y, down)
+        self.fail_on = fail_on    # index of the touch call that raises
+        self.endpoint = "fake"
+
+    def touch(self, x, y, down):
+        if self.fail_on is not None and len(self.events) == self.fail_on:
+            self.events.append(("fail", x, y, down))
+            raise RuntimeError("DEADLINE_EXCEEDED")
+        self.events.append((x, y, down))
+
+
+class GrpcInputTests(unittest.TestCase):
+    """INPUT_METHOD=grpc: presses, swipes, paths and holds as touch events."""
+
+    def setUp(self):
+        adb_stub = types.ModuleType("core.adb_helper")
+        adb_stub.adb = Mock()
+        adb_stub.get_active_device = lambda: "emulator-5554"
+        self.adb_stub = adb_stub
+        with patch.dict(sys.modules, {"core.adb_helper": adb_stub}):
+            self.tapper = load_module("isolated_tapper_grpc", "core/tapper.py")
+        self.tapper.s = types.SimpleNamespace(
+            TAP_JITTER_PX=0, TAP_HOLD_MS=100, TAP_HUMANIZE_ENABLED=False,
+            TAP_HOLD_VARIANCE_PCT=30, INPUT_METHOD="grpc")
+        self.tapper.GRPC_SWIPE_STEP_S = 0.001
+        self.adb = adb_stub.adb
+        self.client = FakeTouchClient()
+        self.emu = types.SimpleNamespace(get_client=Mock(side_effect=lambda device: self.client))
+        self.tapper.emu_grpc = self.emu
+        patcher = patch.dict(sys.modules, {"core.adb_helper": adb_stub})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sleeps = []
+        self.tapper.time = types.SimpleNamespace(
+            time=__import__("time").time, monotonic=__import__("time").monotonic,
+            sleep=lambda s: self.sleeps.append(s))
+
+    def test_a_tap_is_down_hold_up_after_the_start_up_lift(self):
+        self.assertTrue(self.tapper.tap(100, 200, hold_ms=150))
+        self.assertEqual(self.client.events, [(450, 800, False), (100, 200, True), (100, 200, False)])
+        self.assertIn(0.15, self.sleeps)
+        self.adb.assert_not_called()
+        self.client.events.clear()
+        self.assertTrue(self.tapper.tap(1, 2))                       # no second start-up lift
+        self.assertEqual(self.client.events, [(1, 2, True), (1, 2, False)])
+
+    def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
+        self.tapper._grpc_input_started = True
+        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2])
+        self.tapper.time.monotonic = lambda: next(clock)
+        self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
+        ev = self.client.events
+        self.assertEqual(ev[0], (450, 1000, True))
+        self.assertEqual(ev[1:4], [(450, 1000, True), (450, 900, True), (450, 800, True)])
+        self.assertEqual(ev[-2:], [(450, 600, True), (450, 600, False)])
+        self.adb.assert_not_called()
+
+    def test_keyevents_stay_on_adb(self):
+        self.tapper.send_input("keyevent", "4")
+        self.adb.assert_called_once_with("shell", "input", "keyevent", "4")
+        self.assertEqual(self.client.events, [])
+
+    def test_a_failed_press_is_lifted_reported_and_never_resent_over_adb(self):
+        self.tapper._grpc_input_started = True
+        self.client.fail_on = 1                                     # the lift fails
+        self.assertFalse(self.tapper.tap(100, 200))
+        self.assertEqual(self.client.events[:2], [(100, 200, True), ("fail", 100, 200, False)])
+        self.assertEqual(self.client.events[-1], (100, 200, False))  # the switch's gRPC lift
+        self.assertEqual([c.args for c in self.adb.call_args_list],
+                         [("shell", "input", "motionevent", "UP", "100", "200")])
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.adb.reset_mock()
+        self.assertTrue(self.tapper.tap(5, 6))                      # later presses use adb
+        self.assertEqual(self.adb.call_args.args[:3], ("shell", "input", "swipe"))
+
+    def test_unavailable_grpc_falls_back_to_adb_before_anything_was_sent(self):
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200", "100")
+        self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_passive_tap_and_path_use_grpc(self):
+        self.tapper._grpc_input_started = True
+        self.assertEqual(self.tapper.passive_tap(5, 6, 1e12, jitter=0), "tapped")
+        self.assertEqual(self.client.events, [(5, 6, True), (5, 6, False)])
+        self.client.events.clear()
+        self.assertTrue(self.tapper.path([(10, 10, 50), (20, 30, 0), (40, 50, 20)], jitter=0))
+        self.assertEqual(self.client.events, [(10, 10, True), (20, 30, True), (40, 50, True),
+                                              (40, 50, False)])
+        self.adb.assert_not_called()
+
+    def test_hold_until_presses_and_lifts_over_grpc(self):
+        self.tapper._grpc_input_started = True
+        result, _, why = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual((result, why), ("held", "stop"))
+        self.assertEqual(self.client.events, [(300, 400, True), (300, 400, False)])
+        self.adb.assert_not_called()
+
+    def test_the_replay_sink_stays_ahead_of_the_backend(self):
+        sink = Mock()
+        self.tapper.set_input_sink(sink)
+        self.addCleanup(self.tapper.set_input_sink, None)
+        self.assertTrue(self.tapper.tap(1, 2))
+        sink.assert_called_once()
+        self.emu.get_client.assert_not_called()
+
+
 class TapSettingsTests(unittest.TestCase):
     def test_invalid_values_rejected(self):
         for key, value in (("TAP_HUMANIZE_ENABLED", 1), ("TAP_HOLD_MS", -1),
@@ -115,7 +224,7 @@ class TapSettingsTests(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         values = dict(TAP_HUMANIZE_ENABLED=False, TAP_HOLD_MS=120,
-                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6)
+                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6, INPUT_METHOD="grpc")
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             (root / "config").mkdir()

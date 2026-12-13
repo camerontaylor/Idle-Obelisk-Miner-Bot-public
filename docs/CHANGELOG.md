@@ -12,6 +12,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Emulator gRPC mode for screenshots and input (opt-in, not enabled)
+
+- Owner 2026-12-13: "Implement docs/GRPC_MODE.md." New `core/emu_grpc.py` (optional package
+  `grpcio`, no `protobuf`: a small wire codec for the four messages used), a third capture method
+  `SCREENSHOT_CAPTURE_METHOD=grpc` in `core/screen_cache.py`, and a new setting
+  `INPUT_METHOD` = `adb` (default) | `grpc` below every input primitive of `core/tapper.py`. New
+  setting `EMULATOR_GRPC_DISCOVERY_FILE` (adb section; empty = search the emulator's discovery
+  directory). All three need a restart; WebUI help text added. Defaults are unchanged, so the live
+  bot behaves as before.
+- Gray stays identical: a gRPC frame is published as a PNG with an `sRGB` chunk, whose gray decode
+  equals today's screencap gray on 100 % of pixels (127 recorded frames). PNG level 1 (~25 ms,
+  ~200 KB). The brief's heartbeat check was replaced by an `exec_out` audit capture every 30 s:
+  the heartbeat moved 6 -> 8 in ~4 min on this image. Failures fall back to `exec_out` / adb for
+  the rest of the process; a failed gRPC press is never re-sent.
+- Verified: `tests/test_emu_grpc.py` (new), gRPC cases in `tests/test_screen_cache.py` and
+  `tests/test_tapper.py` (`GrpcInputTests`), plus test_screenshot_consumers, test_registry,
+  test_config_safety, test_settings_patch_api (139 tests, saturn, `tools/run_tests.sh`). Codec
+  bytes checked against protoc-generated classes. End to end against a throwaway AVD on saturn
+  (`grpcsmoke`, `-grpc 8582 -grpc-use-token`, deleted afterwards): discovery, health check,
+  capture (median 47 ms), color and gray identical to `adb exec-out screencap -p`, tap, swipe
+  (opened the launcher's app drawer), `hold_until` and `path` over gRPC. Details in
+  [GRPC_MODE.md](GRPC_MODE.md), "Implementation (2026-12-13)".
+- Not verified: anything in the game (touch acceptance, scroll distances, edge and bottom-bar
+  touches, the adb-fitted timings). Not done: `grpcio` in the bot's venv (owner decision), and the
+  emulator relaunch with `-grpc 8554 -grpc-use-token` (infra `obelisk-bot`, coordinated with the
+  automator).
+
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 
 - Owner 2026-12-13: "Merge saturn autoplay into main and adjust any relevant documentation. Move to
