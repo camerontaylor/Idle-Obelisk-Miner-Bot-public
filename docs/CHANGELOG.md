@@ -24,8 +24,11 @@ other bomb needs to begin. The owner asked that the hold respect it.
 - `hold_bands.stocked(count, start, running)`: a hold bomb needs `start` charges to begin, any
   charge while the hold runs. That matches `facts.stock_level`'s "available" level, so a running
   hold still spends its stock down to 0.
-- "Runs" is the new belief `hold_running` (`beliefs.hold_running()`): the previous published
-  decision carried a hold hand. Review P3 on the first version: the slot bomb alone is no proof,
+- "Runs" is the new belief `hold_running` (`floors.hold_running()`): the last published decision
+  carried a hold hand, at most 90 s ago (`HOLD_RUNNING_MAX_AGE_S`, the worker's `HAND_MAX_AGE_S`).
+  It is its own record (`floors._hold_seen`), set only when a decision is published and cleared by
+  a prestige, so one check that publishes no decision (which clears `last_decision`) does not end
+  a hold running below `stocks.start` (review round 2 P3). Review P3 on the first version: the slot bomb alone is no proof,
   because Plenty in the slot is also the ordinary resource bomb, so the long modes could have begun
   on a short Transmuter. `Facts.hold_running` carries it to the table.
 - `inverted_hand` checks the Transmuter and the hand bomb with it (`start` and `running` default to
@@ -33,13 +36,14 @@ other bomb needs to begin. The owner asked that the hold respect it.
   (`policy/autofire.py`) passes `f.stocks.start` and `f.hold_running`, and `_hold_applies` checks
   both stocks the same way for the Plenty-slot modes.
 - The legacy chain's row (`bomb_policy.transmute_hold_pick`, the reverse shadow) gets the same
-  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`) and `Obs.hold_running` (from
-  `floors.last_decision`, read before this check decides, as the snapshot is), so the journal keeps
+  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`) and `Obs.hold_running` (the same
+  `floors.hold_running()`, read before this check decides, as the snapshot is), so the journal keeps
   agreeing.
 
-Checks: `tests/test_hold_stock_start.py` (new, 10 cases: the live case, begin from start, keep
+Checks: `tests/test_hold_stock_start.py` (new, 14 cases: the live case, begin from start, keep
 running below it, the hand bomb, the long modes, the slot bomb alone is not "running", the legacy
-row) and `test_inverted_hold`,
+row, and `floors`' own record through `_decide_bomb`: set by a hold decision, kept over a skipped
+check up to the age limit, ended by a decision without a hand and by a prestige) and `test_inverted_hold`,
 `test_transmute_hold`, `test_policy_autofire`, `test_arbiter`, `test_arbiter_cutover`,
 `test_prestige_safety`, `test_autoplay` pass. Unverified in game until deployed.
 

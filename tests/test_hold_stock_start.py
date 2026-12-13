@@ -7,9 +7,11 @@ now needs `stocks.start` charges to begin, and any charge once the hold runs
 every other firing bomb. Review P3 (PR #27): the slot bomb alone is no proof,
 Plenty in the slot is also the ordinary resource bomb.
 """
+import types
 import unittest
+from unittest import mock
 
-from features import bomb_policy as bp
+from features import beliefs, bomb_policy as bp, floors
 from features.policy import hold_bands
 
 from tests.test_policy_autofire import belief, make, run, hand
@@ -104,6 +106,47 @@ class LegacyTest(unittest.TestCase):
         self.assertEqual(self.pick("transmuter", "plenty", 40, 1200, mode="long")[0], "plenty")
         self.assertEqual(self.pick("plenty", "plenty", 40, 1200, mode="long", running=False),
                          ("plenty", ""))
+
+
+class FloorsRecordTest(unittest.TestCase):
+    """features/floors.py's record of the hold, the source of the
+    `hold_running` belief and the legacy Obs (review P3s, PR #27)."""
+
+    def setUp(self):
+        saved = (floors._hold_seen, floors.last_decision, floors.last_decision_ts)
+        self.addCleanup(lambda: setattr(floors, "_hold_seen", saved[0]))
+        self.addCleanup(lambda: setattr(floors, "last_decision", saved[1]))
+        self.addCleanup(lambda: setattr(floors, "last_decision_ts", saved[2]))
+
+    def publish(self, hand, now):
+        from features import arbiter
+        decision = types.SimpleNamespace(bomb="transmuter", hand=hand, bomb_because="")
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=decision), \
+                mock.patch.object(arbiter, "intents_from", return_value=()):
+            return floors._decide_bomb(5, None, None, "", (), True, None, None, lambda *_: None, now=now)
+
+    def test_a_published_hold_hand_counts_as_running(self):
+        self.assertEqual(self.publish({"bomb": "veinmorph", "style": "press"}, 1000.0), "transmuter")
+        self.assertTrue(floors.hold_running(1001.0))
+        self.assertTrue(beliefs.hold_running(1001.0))
+
+    def test_a_skipped_check_keeps_it_until_the_age_limit(self):
+        self.publish({"bomb": "veinmorph", "style": "press"}, 1000.0)
+        floors.last_decision, floors.last_decision_ts = None, 0.0   # a check with no decision
+        self.assertTrue(floors.hold_running(1000.0 + floors.HOLD_RUNNING_MAX_AGE_S))
+        self.assertFalse(floors.hold_running(1001.0 + floors.HOLD_RUNNING_MAX_AGE_S))
+
+    def test_a_decision_without_a_hand_ends_it(self):
+        self.publish({"bomb": "veinmorph", "style": "press"}, 1000.0)
+        self.publish(None, 1010.0)
+        self.assertFalse(floors.hold_running(1011.0))
+
+    def test_prestige_reset_clears_it(self):
+        self.publish({"bomb": "veinmorph", "style": "press"}, 1000.0)
+        with mock.patch.object(floors, "state"):
+            floors.reset_after_prestige()
+        self.assertFalse(floors.hold_running(1001.0))
 
 
 if __name__ == "__main__":

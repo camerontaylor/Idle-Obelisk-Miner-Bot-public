@@ -135,7 +135,7 @@ def floor_beliefs(r):
     # The transmute hold already runs when the previous decision carried its
     # hand (owner 2026-12-13): its bombs then spend down to 0; to begin, each
     # needs stocks.start (hold_bands.stocked).
-    out["hold_running"] = Belief(hold_running(), "the previous auto-fire decision", None, True)
+    out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -145,15 +145,14 @@ def floor_beliefs(r):
     return out
 
 
-def hold_running():
-    """Whether the last published auto-fire decision carried a hold hand."""
+def hold_running(now=None):
+    """floors.hold_running(): the last published decision carried a hold
+    hand, recently (a skipped check does not clear it)."""
     try:
         from features import floors
+        return floors.hold_running(now)
     except Exception:
         return False
-    last = getattr(floors, "last_decision", None)
-    decision = last[0] if last else None
-    return bool(getattr(decision, "hand", None)) if decision is not None else False
 
 
 def flag_beliefs(r):
