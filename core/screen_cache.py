@@ -228,20 +228,21 @@ def get_latest_cached_screen(slots, max_age: float, color: bool = False):
     # A slot is ranked by its pending frame; if that frame was dropped before
     # the read (backlog, failed write), the read returns the older file, so
     # a slot ranked lower may hold the newest frame after all.
-    best = None
+    best = None                                 # (capture time, img, w, h, age, slot)
     for ranked_at, slot in _ranked_slots(slots):
-        if best is not None and ranked_at <= time.time() - best[3]:
+        if best is not None and ranked_at <= best[0]:
             break                               # nothing left can be newer than best
         img, w, h, age = _read_cached(slot, max_age, color)
         if img is None:
             continue
-        if best is None or age < best[3]:
-            best = (img, w, h, age, slot)
-        if time.time() - age >= ranked_at - _FUTURE_MTIME_TOLERANCE_S:
-            break                               # read as ranked: the newest there is
+        captured = time.time() - age            # absolute: comparable across reads
+        if best is None or captured > best[0]:
+            best = (captured, img, w, h, age, slot)
+        if captured >= ranked_at - 0.001:       # read as ranked (mtime rounding only)
+            break
     if best is None:
         return None, 0, 0, None, None
-    img, w, h, age, slot = best
+    _, img, w, h, age, slot = best
     return img, w, h, slot, age
 
 

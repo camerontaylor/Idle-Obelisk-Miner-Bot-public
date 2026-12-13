@@ -296,6 +296,17 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(slot, "b_scr")
         self.assertLess(age, 2)
 
+    def test_a_slightly_older_file_does_not_end_the_search_for_a_newer_slot(self):
+        # A ranked pending frame was dropped; its file is 30 ms older than the
+        # rank (inside the 50 ms clock tolerance), and slot B holds a newer frame.
+        a = self.write_cache("a_scr", age=0.08)
+        self.write_cache("b_scr", data=png(150), age=0.02)
+        a_path = self.cache._key(self.cache.screen_path("a_scr"))
+        ranked = a.stat().st_mtime + 0.03
+        self.cache._pending_wall = lambda path: ranked if path == a_path else None
+        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
+        self.assertEqual(slot, "b_scr")
+
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
@@ -985,6 +996,16 @@ class FlightRecorderOrderTests(unittest.TestCase):
             fr.note_frame("late", b"3", at=now - 0.01)             # published after b
             self.assertEqual([f[1] for f in fr._frames], ["late", "b"])   # oldest capture dropped
             self.assertEqual(fr._frames[0][0], now - 0.01)
+
+    def test_an_expired_late_frame_into_an_empty_ring_does_not_raise(self):
+        from core import flight_recorder as fr
+        settings = types.SimpleNamespace(FLIGHT_RECORDER_ENABLED=True, FLIGHT_RECORDER_SECONDS=90.0,
+                                         FLIGHT_RECORDER_MAX_FRAMES=120, FLIGHT_RECORDER_MAX_MB=24.0)
+        with patch.object(fr, "s", settings), patch.object(fr, "_coverage_logged", False):
+            fr.clear()
+            self.addCleanup(fr.clear)
+            fr.note_frame("late", b"1", at=time.time() - 1000)       # beyond the 90 s window
+            self.assertEqual(len(fr._frames), 0)
 
 if __name__ == "__main__":
     unittest.main()

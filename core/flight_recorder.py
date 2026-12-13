@@ -134,7 +134,9 @@ def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0, at: float = None,
         _frames.insert(i, entry)
         _frame_bytes += len(data)
         limit = _trim(now)
-        first_full = limit is not None and not _coverage_logged
+        # A late frame older than the window is inserted and trimmed at once,
+        # which can leave the ring empty: no coverage to report then.
+        first_full = limit is not None and not _coverage_logged and bool(_frames)
         if first_full:
             _coverage_logged = True
             covered = now - _frames[0][0]
