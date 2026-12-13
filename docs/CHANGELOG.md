@@ -12,6 +12,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Phase trace: a landing event for every press, inferred where frames are too sparse (logging only)
+
+- **Problem:** at about 0.4 s between frames, the trace's `landing` events
+  were almost all `no-clear` / `missed`, with no bracket, marks or bars (live
+  part (b), 2026-12-13: 90 events for 511 presses, none `clear`).
+- **Change:** the trace observes each press itself (`_shadow_press`,
+  `_shadow_frame`, `_shadow_close` in `features/transmute_hold.py`):
+  - `clear` (observed bracket);
+  - `clear-inferred` (`inferred` true, with a bracket from the set's return);
+  - `no-clear` (only with a proving frame);
+  - `unseen`;
+  - `missed`.
+
+  `marks` and `bars_lo` come from the last frame before the landing. The
+  refill gate and the presses are unchanged (`phase_pending` drives them; a
+  simulator test checks the presses with and without the trace).
+- **Tests:** in `tests/test_transmute_hold.py`:
+  - slow frames infer every clear inside the bracket, one event per press;
+  - fast frames keep `clear`;
+  - an empty field infers nothing;
+  - the previous clear is never inferred;
+  - `no-clear` needs proof;
+  - the presses are identical with and without the trace.
+
 ### Star detector: blob hue from a table over blob pixels only (speed, same results)
 
 - Problem: profiling on saturn (real star-stream frame) showed `catcher._blob_list` at 12.7 ms per
