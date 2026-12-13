@@ -160,43 +160,47 @@ def clear_decoded_cache():
 
 
 def _read_cached(slot, max_age, color=False):
+    """(img, w, h, age, captured): `captured` is the frame's capture time as
+    sampled with it (the pending frame's time or the file's mtime), so
+    frames read at different moments compare exactly."""
     path = screen_path(slot)
     with _path_lock(path):
         try:
-            handled, img, age = _pending_frame(path, max_age, color)
+            handled, img, age, captured = _pending_frame(path, max_age, color)
             if handled:
                 if img is None:
-                    return None, 0, 0, age
+                    return None, 0, 0, age, None
                 if getattr(s, "SCREENSHOT_LOG_CACHE_HITS", False):
                     _log(f"slot={slot} cache_hit age={age:.3f}s color={color} pending=1")
                 h, w = img.shape[:2]
-                return img, w, h, age
+                return img, w, h, age, captured
             with open(path, "rb") as stream:
                 st = os.fstat(stream.fileno())
                 fresh, age = _frame_age(st, max_age)
+                captured = st.st_mtime
                 if not fresh:
-                    return None, 0, 0, age
+                    return None, 0, 0, age, None
                 identity = _file_identity(st)
                 img = _decoded_get(path, color, identity)
                 if img is None:
                     img = _decode(stream.read(), color)
                     _decoded_put(path, color, identity, img)
         except FileNotFoundError:
-            return None, 0, 0, None
+            return None, 0, 0, None, None
         except (OSError, ValueError, cv2.error) as exc:
             _log(f"slot={slot} phase=cache_read failed: {type(exc).__name__}: {exc}")
-            return None, 0, 0, None
+            return None, 0, 0, None, None
     if getattr(s, "SCREENSHOT_LOG_CACHE_HITS", False):
         _log(f"slot={slot} cache_hit age={age:.3f}s color={color}")
     h, w = img.shape[:2]
-    return img, w, h, age
+    return img, w, h, age, captured
 
 
 def get_cached_screen(slot: str, max_age: float = 5.0, color: bool = False):
     """Only read a fresh, valid local frame. Never capture or return stale data."""
     if _frame_source is not None:
         return _replay_frame(color, advance=False)
-    img, w, h, _ = _read_cached(slot, max_age, color)
+    img, w, h, _, _ = _read_cached(slot, max_age, color)
     return img, w, h
 
 
@@ -232,10 +236,9 @@ def get_latest_cached_screen(slots, max_age: float, color: bool = False):
     for ranked_at, slot in _ranked_slots(slots):
         if best is not None and ranked_at <= best[0]:
             break                               # nothing left can be newer than best
-        img, w, h, age = _read_cached(slot, max_age, color)
+        img, w, h, age, captured = _read_cached(slot, max_age, color)
         if img is None:
             continue
-        captured = time.time() - age            # absolute: comparable across reads
         if best is None or captured > best[0]:
             best = (captured, img, w, h, age, slot)
         if captured >= ranked_at - 0.001:       # read as ranked (mtime rounding only)
@@ -405,26 +408,26 @@ def _next_seq(path):
 
 
 def _pending_frame(path, max_age, color):
-    """(handled, img, age) from the slot's pending frame. handled is False when
-    there is none (read the file). Caller holds the path lock."""
+    """(handled, img, age, captured) from the slot's pending frame. handled is
+    False when there is none (read the file). Caller holds the path lock."""
     with _publish_cond:
         frame = _pending.get(_key(path))
         if frame is None:
-            return False, None, None
+            return False, None, None, None
         age = time.time() - frame.wall
         if age < -_FUTURE_MTIME_TOLERANCE_S:
-            return True, None, age
+            return True, None, age, None
         age = max(0.0, age)
         if age >= max_age:
-            return True, None, age          # the file is older still
+            return True, None, age, None    # the file is older still
         if color:
-            return True, frame.color.copy(), age
+            return True, frame.color.copy(), age, frame.wall
         gray = frame.gray
     if gray is None:
         gray = srgb_gray(frame.color)
         with _publish_cond:
             frame.gray = gray
-    return True, gray.copy(), age
+    return True, gray.copy(), age, frame.wall
 
 
 def _defer_publish(path, slot, color_img, gray_img, context):

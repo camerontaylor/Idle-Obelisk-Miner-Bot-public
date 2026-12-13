@@ -307,6 +307,24 @@ class CaptureTests(unittest.TestCase):
         _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
         self.assertEqual(slot, "b_scr")
 
+    def test_a_slow_decode_does_not_make_an_older_frame_look_newer(self):
+        # CodeRabbit queue: capture times come with the read, not now - age
+        # after decoding (a 50 ms decode once made A look newer than B).
+        a = self.write_cache("a_scr", age=0.04)
+        self.write_cache("b_scr", data=png(150), age=0.02)
+        a_path = self.cache._key(self.cache.screen_path("a_scr"))
+        ranked = time.time()                                     # A ranked by a dropped pending frame
+        self.cache._pending_wall = lambda path: ranked if path == a_path else None
+        decode = self.cache._decode
+
+        def slow(data, color=False):
+            time.sleep(0.05)
+            return decode(data, color)
+        self.cache._decode = slow
+        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["a_scr", "b_scr"], 10.0)
+        self.assertEqual(slot, "b_scr")
+        self.assertLess(a.stat().st_mtime, ranked)
+
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
