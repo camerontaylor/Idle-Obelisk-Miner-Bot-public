@@ -1,7 +1,6 @@
 """Arbiter experiment (features/arbiter.py, features/beliefs.py): table-driven
 tests for decide() covering the scenarios of tests/test_autoplay.py,
-tests/test_targets.py and tests/test_drone_pause.py, a parity grid against
-the legacy floors.wanted_bomb(), and the shadow journal."""
+tests/test_targets.py and tests/test_drone_pause.py, and the shadow journal."""
 import itertools
 import json
 import os
@@ -72,7 +71,7 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
 
 
 def run(b):
-    return arbiter.decide(b, arbiter.intents_from(b, NOW), NOW)
+    return arbiter.decide(b, NOW)
 
 
 EX = {"cfg": {"resource_min": "excess"}}
@@ -120,25 +119,6 @@ class BombDecisionTest(unittest.TestCase):
 class JournalFindingsTest(unittest.TestCase):
     """Fixes from the first live shadow journal (2026-12-05, 322 checks)."""
 
-    def test_every_owner_maps_to_its_guard(self):
-        cases = {
-            "smart_craft": dict(floor=12, trip=True),
-            "target": dict(floor=40, target_floor=40, target_hold="G"),
-            "grainbow": dict(floor=40, drone_mode="grainbow", rainbow=5.0),
-            "contract": dict(floor=10, hold_until=NOW + 30),
-            "star": dict(floor=22, star=True, parked=22),
-            "floor_auto": dict(floor=12),
-        }
-        for owner, kwargs in cases.items():
-            with self.subTest(owner):
-                d = run(make(**kwargs))
-                self.assertEqual(d.floor_owner, owner)
-                held = owner != "floor_auto"
-                self.assertEqual(d.floor_guard, "suspended" if held else "on")
-                self.assertEqual(d.desired_floor == arbiter.FREE, not held)
-        d = run(make(floor=None, exact=False, guess=30, drone_mode="rainbow", rainbow=5.0))
-        self.assertEqual((d.floor_owner, d.desired_floor, d.floor_guard), ("grainbow", arbiter.HOLD, "suspended"))
-
     def test_restart_keeps_the_bomb_on_the_slot(self):
         """02:40:05: after a restart (no memory) the slot showed Mega; legacy
         switched to Infinity (more charges), the arbiter keeps Mega."""
@@ -154,20 +134,11 @@ class JournalFindingsTest(unittest.TestCase):
         d = run(make(floor=20, wf={"grainbow_fire": True}))
         self.assertEqual(d.drone_mode, "grainbow")
         trace = {"drone": "grainbow", "drone_set_ts": NOW - 1}
-        self.assertEqual(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0], [])
+        self.assertEqual(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0], [])
         trace["drone_set_ts"] = NOW - 10
-        self.assertEqual(len(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0]), 1)
+        self.assertEqual(len(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0]), 1)
         del trace["drone_set_ts"]
-        self.assertEqual(len(arbiter.compare(d, trace, None, None, observed_drone="golden", now=NOW)[0]), 1)
-
-    def test_contract_vs_star_is_one_constant(self):
-        b = make(floor=10, star=True, parked=22, hold_until=NOW + 30)
-        d = run(b)
-        self.assertEqual((d.floor_owner, d.star_move), ("star", "allowed"))   # owner 2026-12-05
-        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
-            d = run(b)
-        self.assertEqual((d.floor_owner, d.star_move), ("contract", "blocked"))
-        self.assertTrue(any("outranks the star chase" in line for line in d.because))
+        self.assertEqual(len(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0]), 1)
 
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
@@ -222,7 +193,7 @@ class LegacyAgreementTest(unittest.TestCase):
                 rec = arbiter.shadow_check(pre, {}, "", logs.append)
             self.assertEqual(rec["decision"]["bomb"], "plenty")
             self.assertTrue(rec["beliefs"]["applied"]["exact"])                 # read from the slot
-            self.assertEqual([d for d in rec["differs"] if not d.startswith("floor guard")], [], rec["differs"])
+            self.assertEqual(rec["differs"], [])
         finally:
             floors.reset_after_prestige()
             floors.last_trace.clear()
@@ -237,14 +208,14 @@ class ShadowTest(unittest.TestCase):
 
     def test_compare_and_journal(self):
         d = run(make(floor=64, exact=False, guess=64, applied="exp", exp=500))
-        diffs, notes = arbiter.compare(d, {"autofire": "exp", "chain": None, "drone": "off"}, "", "exp")
+        diffs, notes = arbiter.compare(d, {"autofire": "exp", "chain": None, "drone": "off"}, "exp")
         self.assertEqual(diffs, [])
-        diffs, _ = arbiter.compare(d, {"autofire": "mega"}, "staying on a star floor (Auto-catch)", "exp")
-        self.assertEqual(len(diffs), 2)   # auto-fire and floor guard
-        diffs, _ = arbiter.compare(d, {"drone": "off"}, "", "exp", observed_drone="grainbow")
+        diffs, _ = arbiter.compare(d, {"autofire": "mega"}, "exp")
+        self.assertEqual(len(diffs), 1)   # the auto-fire slot only: no floor guard since 4b
+        diffs, _ = arbiter.compare(d, {"drone": "off"}, "exp", observed_drone="grainbow")
         self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
         d = run(make(floor=30, exp=100, applied="plenty"))     # "early" = the applied resource bomb
-        self.assertEqual(arbiter.compare(d, {"autofire": "plenty"}, "", "plenty")[0], [])
+        self.assertEqual(arbiter.compare(d, {"autofire": "plenty"}, "plenty")[0], [])
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "decisions.jsonl")
             with mock.patch.object(arbiter, "JOURNAL_MAX_BYTES", 300):
@@ -254,22 +225,6 @@ class ShadowTest(unittest.TestCase):
             self.assertFalse(os.path.exists(path + f".{arbiter.JOURNAL_KEEP + 1}"))
             with open(path, encoding="utf-8") as fh:
                 self.assertEqual(json.loads(fh.readlines()[-1])["i"], 5)
-
-    def test_star_moves(self):
-        d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
-        self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])       # owner 2026-12-05: allowed
-        with mock.patch.object(arbiter, "CONTRACT_HOLD_BEATS_STAR", True):
-            d = run(make(floor=10, star=True, parked=22, hold_until=NOW + 30))
-        self.assertEqual(len(arbiter.compare_star(d, "moved to floor 22")), 1)    # off the contract floor
-        d = run(make(floor=22, star=True, parked=22))
-        self.assertEqual(arbiter.compare_star(d, "moved to floor 22"), [])
-        self.assertEqual(arbiter.compare_star(d, "on floor 22"), [])
-        self.assertEqual(len(arbiter.compare_star(d, "floor Auto off")), 1)   # allowed: held anyway
-        self.assertEqual(len(arbiter.compare_star(d, "paused after current")), 1)
-        self.assertEqual(len(arbiter.compare_star(d, "contract floor hold, 30s left")), 1)
-        d = run(make(floor=12, drone_mode="grainbow", rainbow=5.0))
-        self.assertEqual(arbiter.compare_star(d, "floor Auto off"), [])       # blocked: held is right
-        self.assertEqual(len(arbiter.compare_star(d, "floor Auto on")), 1)    # blocked but Auto on
 
     def test_shadow_logs_only_changes(self):
         from features import floors

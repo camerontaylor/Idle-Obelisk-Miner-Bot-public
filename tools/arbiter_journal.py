@@ -123,15 +123,30 @@ def _belief(rec, key):
     return ((rec.get("beliefs") or {}).get(key) or {}).get("value")
 
 
+def _owners(rec):
+    """The names that claim the floor in a record: the claim activities the
+    phase 4b journals record, plus the legacy `intents` owners of older
+    records (the arbiter stopped computing them in the 2026-12-13 cleanup)."""
+    out = set()
+    for claim in rec.get("claims") or []:
+        if isinstance(claim, dict) and claim.get("activity"):
+            out.add(str(claim["activity"]))
+    for intent in rec.get("intents") or []:
+        if isinstance(intent, dict) and intent.get("owner"):
+            out.add(str(intent["owner"]))
+    return out
+
+
 def journal_events(records):
     """{event: count} seen in the journal records (in time order)."""
     seen = dict.fromkeys(EVENTS, 0)
     prev_max = prev_floor = None
     for rec in records:
-        owners = {i.get("owner") for i in rec.get("intents") or []}
-        seen["contract jump"] += "contract" in owners
-        seen["Grainbow"] += "grainbow" in owners
-        seen["target farming"] += bool(_belief(rec, "target_floor")) or "target" in owners
+        owners = _owners(rec)
+        seen["contract jump"] += "contract" in owners or "delve" in owners
+        seen["Grainbow"] += "grainbow" in owners or "rainbow" in owners
+        seen["target farming"] += bool(_belief(rec, "target_floor")) \
+            or "target" in owners or "target_farm" in owners
         # A prestige puts the miner back on floor 1: the deepest floor reached
         # drops to a few floors (a restart only empties it; a World 2 read can
         # lower it, 64 -> 42 on 2026-12-05), or the read floor falls to the top.

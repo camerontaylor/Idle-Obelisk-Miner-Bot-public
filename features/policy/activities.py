@@ -1,9 +1,8 @@
 # features/policy/activities.py - who owns the miner (design section 6)
 """The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
-Phase 4a runs them in shadow only: `arbiter.decide` journals the winning
-claim next to the arbiter's own floor owner; nothing actuates from it (the
-floor cutover is phase 4b).
+Phase 4b actuates them: `arbiter.decide` journals the winning claim and
+`features/actuators/floor.py` applies it to the floor.
 
 The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
@@ -74,11 +73,10 @@ from features.policy import facts
 
 HOLD = "hold"          # Claim.floor: stay where the miner is
 FREE = "free"          # Claim.floor: floor Auto descends
-GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
+GRAINBOW_HOLD_S = 120.0   # the rainbow activity's hold after the clear
 DEFAULT_DELVE_HOLD_S = 45.0   # contracts_delve click_template hold_floor_s
-# New shadow state only: no live path reads this key (invariant, review
-# follow-up 1 m1). Phase 4b's actuator never reads it; it reads the claim
-# memory only through arbiter.decide.
+# The claim memory's run-state key. Phase 4b's actuator never reads it; it
+# reads the claim memory only through arbiter.decide.
 MEMORY_KEY = "policy_claims"
 
 
@@ -166,9 +164,9 @@ def _star_active(beliefs):
 def _on_park(beliefs):
     """The read (exact) floor still matches the remembered star floor.
 
-    Live `floors._off_park()` (saturn 01995ed): an external move can leave
-    the miner elsewhere while the parked flag still names the star floor. A
-    guessed or unknown floor cannot disprove the park."""
+    The old star step's `_off_park()` guard (saturn 01995ed): an external
+    move can leave the miner elsewhere while the parked flag still names the
+    star floor. A guessed or unknown floor cannot disprove the park."""
     parked = _parked_floor(beliefs)
     here = _exact_floor(beliefs)
     return not (parked is not None and here is not None and parked != here)
@@ -312,7 +310,7 @@ def star_park(beliefs, p):
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
     if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
-        # Live `_star_buff_park`: a buff park stays put; a deeper sign does
+        # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
                      f"star buff: keeping the park on floor {parked}", buff_park=True)
@@ -553,8 +551,8 @@ def decide(beliefs, params):
 # ------------------------------------------------------------- claim memory
 
 def memory():
-    """The run state's claim memory (a plain dict in config.app_state). This
-    is new state for the shadow; no live path reads it."""
+    """The run state's claim memory (a plain dict in config.app_state). Only
+    arbiter.decide reads it; the actuator reads the claim it returns."""
     held = getattr(state, MEMORY_KEY, None)
     if not isinstance(held, dict):
         held = {}

@@ -158,7 +158,7 @@ class StarStepRefreshTest(unittest.TestCase):
          floors._sign_looked, state.policy_claims) = self._saved
 
     @staticmethod
-    def _decide(beliefs, intents, now, claim_memory=None):
+    def _decide(beliefs, now, claim_memory=None):
         params = activities.params_from(beliefs["strategy"].value, beliefs, now=now,
                                         memory=claim_memory)
         return mock.Mock(claim=activities.decide(beliefs, params))
@@ -182,7 +182,6 @@ class StarStepRefreshTest(unittest.TestCase):
         with mock.patch.object(workflows, "_game_io",
                                return_value=(lambda: object(), lambda *a: None, lambda s: None)), \
                 mock.patch("features.beliefs.snapshot", side_effect=[pre, post]), \
-                mock.patch.object(arbiter, "intents_from", return_value=[]), \
                 mock.patch.object(arbiter, "decide", side_effect=self._decide), \
                 mock.patch.object(floors, "refresh_sign_floors", return_value=(46, 55)) as refresh, \
                 mock.patch.object(arbiter, "shadow_star"), \
@@ -198,7 +197,6 @@ class StarStepRefreshTest(unittest.TestCase):
         with mock.patch.object(workflows, "_game_io",
                                return_value=(lambda: object(), lambda *a: None, lambda s: None)), \
                 mock.patch("features.beliefs.snapshot", return_value=pre), \
-                mock.patch.object(arbiter, "intents_from", return_value=[]), \
                 mock.patch.object(arbiter, "decide", side_effect=self._decide), \
                 mock.patch.object(floors, "refresh_sign_floors") as refresh, \
                 mock.patch.object(arbiter, "shadow_star"), \
@@ -218,7 +216,6 @@ class StarStepRefreshTest(unittest.TestCase):
                                                      lambda *xy: taps.append(xy),
                                                      lambda s: None)), \
                         mock.patch("features.beliefs.snapshot", return_value=pre), \
-                        mock.patch.object(arbiter, "intents_from", return_value=[]), \
                         mock.patch.object(arbiter, "decide", return_value=decision), \
                         mock.patch.object(floors, "on_mine", return_value=True), \
                         mock.patch.object(drone_pause, "_last_mode", None), \
@@ -355,7 +352,7 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
         return b
 
     @staticmethod
-    def _decide(beliefs, intents, now, claim_memory=None):
+    def _decide(beliefs, now, claim_memory=None):
         params = activities.params_from(beliefs["strategy"].value, beliefs, now=now,
                                         memory=claim_memory)
         return mock.Mock(claim=activities.decide(beliefs, params))
@@ -424,8 +421,7 @@ class _ColdStartBase:
         self._missing = object()
         self._saved_floors = {name: getattr(floors, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",
-                               "_max_floor", "_parked_floor", "_parked_final",
-                               "_tele_misses", "_sign_prefer")}
+                               "_max_floor", "_parked_floor", "_parked_final")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
                              ("star_floor_active", "policy_claims", "current_floor",
                               "current_floor_stale", "current_floor_ts",
@@ -449,8 +445,6 @@ class _ColdStartBase:
         floors._max_floor = 60
         floors._parked_floor = None
         floors._parked_final = False
-        floors._tele_misses = 0
-        floors._sign_prefer = None
         state.star_floor_active = False
         state.policy_claims = {}
         state.current_floor = 48
@@ -467,8 +461,8 @@ class _ColdStartBase:
 
 
 class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
-    """The first pass must read the panel and claim `star_follow`, like live
-    `manage_star_floor` on a restart."""
+    """The first pass must read the panel and claim `star_follow`, like the old
+    star step on a restart."""
 
     def test_the_first_pass_reads_the_signs_and_claims_star_follow(self):
         strategy = self._strategy()
@@ -527,57 +521,13 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                     self.assertEqual(floors._sign_floors, ())
 
 
-class ColdStartParityTest(_ColdStartBase, unittest.TestCase):
-    """Legacy and the new step read the signs at the same moments."""
-
-    def _legacy_pass(self, logs):
-        taps = []
-        with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
-                mock.patch.object(floors, "_note_panel"), \
-                mock.patch.object(floors, "on_mine", return_value=True), \
-                mock.patch.object(drone_pause, "_last_mode", None), \
-                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
-                mock.patch.object(floors, "_world2_signs", return_value=[]):
-            first = floors.manage_star_floor(_mine_frame, lambda *xy: taps.append(xy),
-                                             lambda _seconds: None, logs.append, mode="always")
-            second = floors.manage_star_floor(_mine_frame, lambda *xy: taps.append(xy),
-                                              lambda _seconds: None, logs.append, mode="always")
-        return opened.call_count, first, second
-
-    def test_both_paths_read_on_the_first_pass_and_not_the_second(self):
-        legacy_opens, first, _second = self._legacy_pass([])
-        self.assertEqual(legacy_opens, 1)
-        self.assertTrue(first.startswith("moved to floor 55"), first)
-        self.assertEqual(floors._sign_floors, (46, 55))
-
-        self._cold()
-        pre, post = self._beliefs(()), self._beliefs((46, 55))
-        with mock.patch.object(workflows, "_game_io",
-                               return_value=(_mine_frame, lambda *a: None,
-                                             lambda _seconds: None)), \
-                mock.patch("features.beliefs.snapshot", side_effect=[pre, post, post]), \
-                mock.patch.object(arbiter, "shadow_star"), \
-                mock.patch.object(floors, "active_priority", return_value="stars"), \
-                mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
-                mock.patch.object(floors, "_note_panel"), \
-                mock.patch.object(floors, "on_mine", return_value=True), \
-                mock.patch.object(drone_pause, "_last_mode", None), \
-                mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
-                mock.patch.object(floors, "_world2_signs", return_value=[]), \
-                mock.patch("features.actuators.floor.reconcile",
-                           return_value="moved to floor 55"):
-            workflows._step_star_floor({"type": "star_floor"}, {})
-            workflows._step_star_floor({"type": "star_floor"}, {})
-        self.assertEqual(opened.call_count, 1)
-        self.assertEqual(floors._sign_floors, (46, 55))
-
-
 class StarLabelTest(unittest.TestCase):
-    def test_the_legacy_owner_maps_both_star_activities_to_star(self):
-        self.assertEqual(arbiter.legacy_owner("holding the floor for star_park"), "star")
-        self.assertEqual(arbiter.legacy_owner("holding the floor for star_follow"), "star")
+    def test_the_replay_maps_both_star_activities_to_the_old_owner(self):
+        """The pre-4b owner names now live in tools/strategy_replay.py, the
+        only reader of old journals (audit 2026-12-13, D6)."""
+        from tools.strategy_replay import _owner_from_guard
+        self.assertEqual(_owner_from_guard("holding the floor for star_park"), "star")
+        self.assertEqual(_owner_from_guard("holding the floor for star_follow"), "star")
 
     def test_a_stars_priority_claim_is_not_a_buff_park(self):
         b = make(floor=46, star_floors=(46, 55), max_floor=60,

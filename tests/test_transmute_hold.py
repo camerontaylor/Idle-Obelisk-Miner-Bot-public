@@ -944,7 +944,7 @@ class InvertedGuaranteeTest(unittest.TestCase):
         with _InvEnv(chain_paused=False, view={"selected": False}) as env, \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
                 mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: next(looks)), \
-                mock.patch.object(floors, "chain_wanted", return_value="paused"), \
+                mock.patch.object(floors, "hold_table_wants", return_value=("paused", "paused")), \
                 mock.patch.object(floors, "note_chain_look", side_effect=recorded.append):
             io = _IO()
             orig_tap = io.io["tap"]
@@ -961,7 +961,7 @@ class InvertedGuaranteeTest(unittest.TestCase):
         self.assertIn("Chain bomb paused", " ".join(logs))
         self.assertEqual(_fire_inputs(sent), [])
 
-    def test_a_chain_wanted_running_never_makes_the_worker_ready(self):
+    def test_a_chain_table_running_never_makes_the_worker_ready(self):
         """Review (PR #12): where the Chain table keeps the Chain running (a
         crit floor), the worker does not mark itself ready, so hold_fact
         never reads "inverted" and the drone rows never pause the drones for

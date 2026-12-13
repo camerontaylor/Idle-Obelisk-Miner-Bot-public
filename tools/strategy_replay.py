@@ -71,13 +71,31 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 DEFAULT = ROOT / "temp" / "decisions.jsonl"
 ADOPTED = ("long", "off")
-# The activity that claims the floor -> today's floor owner
-# (features.arbiter.legacy_owner's names). A yield clears the floor claim but
-# leaves the target's prestige hold alone (targets.yield_floor).
+# The activity that claims the floor -> the floor owner name the pre-4b
+# reverse shadow used. A yield clears the floor claim but leaves the target's
+# prestige hold alone (targets.yield_floor).
 CLAIM_LEGACY_OWNER = {"prestige": None, "rainbow": "grainbow",
                       "star_park": "star", "target_farm": "target",
                       "vein_spend": "star", "star_follow": "star",
                       "delve": "contract", "hold": "floor_auto", "climb": "floor_auto"}
+
+
+def _owner_from_guard(blocked):
+    """A pre-4b `floor_auto._blocked()` text -> the legacy floor owner name.
+
+    Only old journal records need this: from phase 4b on the guard names the
+    activity claim itself, so the arbiter stopped writing a separate owner
+    (audit 2026-12-13, D6, deleted `arbiter.legacy_owner`)."""
+    blocked = str(blocked or "")
+    if blocked.startswith("holding the floor for "):
+        name = blocked[len("holding the floor for "):].strip()
+        return CLAIM_LEGACY_OWNER.get(name, "floor_auto")
+    for prefix, owner in (("floor trip", "smart_craft"), ("automation paused", "paused"),
+                          ("staying on a star", "star"), ("holding the contract", "contract"),
+                          ("farming floor", "target")):
+        if blocked.startswith(prefix):
+            return owner
+    return "floor_auto"
 
 
 def read(paths, opened=None):
@@ -284,8 +302,7 @@ def replay_one(record, memory=None):
     if legacy_owner is None:
         blocked = (record.get("legacy") or {}).get("floor_guard")
         if blocked is not None:
-            from features.arbiter import legacy_owner as owner_from_blocked
-            legacy_owner = owner_from_blocked(blocked)
+            legacy_owner = _owner_from_guard(blocked)
     paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value)
                   or (beliefs.get("smart_craft_trip") and beliefs["smart_craft_trip"].value))
     owner_agree = None

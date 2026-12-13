@@ -135,11 +135,10 @@ class CutoverTest(_Check, unittest.TestCase):
         # (review follow-up 2, F1) and the arbiter reports the difference.
         self.assertEqual(floors.last_trace.get("autofire"), "plenty")
         self.assertIn(result, ("switched to exp", "switch not confirmed", "Auto button not found"))
-        # Phase 4c: the Chain table runs Chain by default (owner decision f)
-        # where the legacy path pauses it on this floor, so the reverse shadow
-        # reports that beside the bomb.
-        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp",
-                                          f"chain legacy=paused arbiter={floors.last_decision[0].chain}"])
+        # Audit 2026-12-13 (B6): the Chain reverse shadow is gone, so the bomb
+        # is the only difference the journal carries (the Chain table's own
+        # answer is recorded as `chain_table`).
+        self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
 
     def test_the_decision_is_journaled_next_to_the_legacy_answer(self):
@@ -157,9 +156,6 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual(rec["legacy_bomb"], floors.last_trace["legacy_bomb"])
         expected = ([f"autofire table=exp legacy={rec['legacy_bomb']}"]
                     if rec["legacy_bomb"] != "exp" else [])
-        # Phase 4c: the Chain table's answer sits beside the legacy one (the
-        # table runs Chain by default, decision f, so it differs here).
-        expected.append(f"chain legacy=paused arbiter={rec['decision']['chain']}")
         self.assertEqual(rec["differs"], expected)
 
     def test_one_decide_line_per_changed_decision(self):
@@ -177,26 +173,6 @@ class CutoverTest(_Check, unittest.TestCase):
                    last_early={"plenty": 600, "transmuter": 200}, logs=logs, reset=False)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
-
-    def test_chain_floor_reads_the_strategy_row_in_the_table_fallback(self):
-        """Phase 6 P3: `chain_floor` reads `strategy.chain.run_floor`, not the
-        retired `CHAIN_RUN_FLOOR`. A table error falls back to that row: floor
-        40 is above 37 but below the old destruct-floor default, so the two
-        answers differ."""
-        from config.user_overrides import save_strategy_section
-        from features.policy import chain as chain_policy
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "config"))
-            save_strategy_section(Path(tmp), {"active": "deep",
-                                              "overrides": {"deep": {"chain.run_floor": 37}}})
-            with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
-                    mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
-                self.assertEqual(floors.chain_floor(), 37)
-                self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
-                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
-                           last_early={"plenty": 600, "transmuter": 200})
-        self.assertEqual(floors.last_trace.get("legacy_chain"), "running")
-        self.assertIn("table error", floors.last_trace.get("table_error", ""))
 
     def test_a_table_error_keeps_the_slot(self):
         """A raised table keeps the applied bomb and logs one line."""
@@ -523,26 +499,6 @@ class ExpMinFloorGuessTest(_Check, unittest.TestCase):
             self.assertFalse(floors.exp_floor_blocked(None))
         with mock.patch.object(floors.s, "EXP_MIN_FLOOR", 0, create=True):
             self.assertFalse(floors.exp_floor_blocked(2))
-
-
-class StarReverseShadowTest(unittest.TestCase):
-    """The follower's parked shortcuts are holds the reverse shadow can see.
-
-    Live 01995ed guards them with floors._off_park(); without these strings a
-    legacy hold would journal no difference at all."""
-
-    def test_the_parked_shortcuts_are_held_results(self):
-        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
-        for result in ("following star floors: on a star floor",
-                       "still the deepest star floor (46)"):
-            with self.subTest(result):
-                self.assertEqual(
-                    arbiter.compare_star(decision, result),
-                    [f"star move legacy held ('{result}') arbiter=allowed"])
-
-    def test_a_move_after_the_read_floor_changed_agrees(self):
-        decision = arbiter.Decision(floor_owner="star", star_move="allowed")
-        self.assertEqual(arbiter.compare_star(decision, "moved to floor 46"), [])
 
 
 if __name__ == "__main__":

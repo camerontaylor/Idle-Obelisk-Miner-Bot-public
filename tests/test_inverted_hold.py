@@ -323,61 +323,47 @@ class _FloorsEnv:
             p.stop()
 
 
-class DronesAndChainTest(unittest.TestCase):
+class InvertedHoldFactTest(unittest.TestCase):
     """docs/INVERTED_HOLD.md 6: on an inverted floor the hand bomb is the only
-    clear, so drones and the Chain bomb stay paused."""
+    clear, so the Chain and drone tables pause. `inverted_hold_here` is the
+    fact they read; the old drones_wanted/chain_wanted mirrors of it are
+    deleted (audit 2026-12-13, B6), and the table answers they reproduced are
+    pinned in tests/test_policy_chain_drones.py."""
 
-    def test_drones_stay_paused_under_the_transmuter_on_an_inverted_floor(self):
+    def test_the_hold_needs_its_band_and_charges(self):
         with _FloorsEnv() as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+            self.assertTrue(floors.inverted_hold_here(2))
         with _FloorsEnv(hold="off") as floors:            # band off: the Transmuter rule
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+            self.assertFalse(floors.inverted_hold_here(2))
         with _FloorsEnv(bands="60:long") as floors:       # no inverted band on floor 2
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+            self.assertFalse(floors.inverted_hold_here(2))
         with _FloorsEnv(plenty=0) as floors:              # no hand bomb charges: nothing would clear
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
+            self.assertFalse(floors.inverted_hold_here(2))
+        with _FloorsEnv(bands="1:inverted") as floors:    # inverted all the way down
+            self.assertTrue(floors.inverted_hold_here(65))
+        with _FloorsEnv() as floors:                      # a guessed floor is never a hold
+            self.assertFalse(floors.inverted_hold_here(None))
 
-    def test_drones_paused_whichever_hand_bomb(self):
+    def test_every_hand_bomb_choice_works_from_its_own_stock(self):
         with _FloorsEnv(hand_bomb="veinmorph", plenty=0) as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+            self.assertTrue(floors.inverted_hold_here(2))
         with _FloorsEnv(hand_bomb="auto", plenty=0) as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
+            self.assertTrue(floors.inverted_hold_here(2))
         with _FloorsEnv(hand_bomb="veinmorph", vein=0) as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
-
-    def test_chain_paused_on_an_inverted_floor(self):
-        with _FloorsEnv(bands="1:inverted") as floors:
-            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
-            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")    # deep but inverted
-            self.assertEqual(floors.chain_wanted(2, 2, True), "running")     # Grainbow hunting
-            self.assertIsNone(floors.chain_wanted(None, None, None))         # guessed: leave it
-        with _FloorsEnv(bands="60:long,1:inverted") as floors:
-            self.assertEqual(floors.chain_wanted(65, 65, False), "running")  # long band, deep
-        with _FloorsEnv(hold="off") as floors:
-            self.assertEqual(floors.chain_wanted(65, 65, False), "running")
-            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
-        with _FloorsEnv(bands="1:inverted", always=True) as floors:
-            # coordinator 2026-12-12: the inverted pause beats the deferred
-            # no-upgrades challenge; Grainbow hunting still beats both
-            self.assertEqual(floors.chain_wanted(2, 2, False), "paused")
-            self.assertEqual(floors.chain_wanted(2, 2, True), "running")
-        with _FloorsEnv(bands="60:long", always=True) as floors:            # no inverted band
-            self.assertEqual(floors.chain_wanted(2, 2, False), "running")
+            self.assertFalse(floors.inverted_hold_here(2))
 
     def test_no_pause_unless_the_worker_presses(self):
         """CodeRabbit F1 (PR #11): an idle or blocked worker means no hand
         clear, so the normal rules come back and something clears."""
         with _FloorsEnv(bands="1:inverted", pressing=False) as floors:
             self.assertFalse(floors.inverted_hold_here(2))
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
-            self.assertEqual(floors.chain_wanted(65, 65, False), "running")
+            self.assertEqual(floors.hold_fact(2), "off")
         with _FloorsEnv(bands="1:inverted", pressing=True) as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
-            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")
+            self.assertEqual(floors.hold_fact(2), "inverted")
 
     def test_the_worker_readiness_feeds_the_floor_rules(self):
         """Start-up without a deadlock, through the real accessor: the
-        worker's ready mark makes the floor want drones paused."""
+        worker's ready mark makes the hold fact read inverted."""
         from features import transmute_hold as th
         saved = th._ready_ts
         self.addCleanup(setattr, th, "_ready_ts", saved)
@@ -390,11 +376,11 @@ class DronesAndChainTest(unittest.TestCase):
                 mock.patch.object(fl.policy, "current", return_value=mock.Mock(
                     activities=frozenset(), chain=mock.Mock(always_running=False))):
             th._ready_ts = 0.0
-            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "running")   # worker idle
+            self.assertEqual(fl.hold_fact(2), "off")                              # worker idle
             th._mark_ready()
-            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "paused")    # worker ready
+            self.assertEqual(fl.hold_fact(2), "inverted")                         # worker ready
             th._ready_ts -= 60.0
-            self.assertEqual(fl.drones_wanted(2, True, "transmuter"), "running")   # gone stale
+            self.assertEqual(fl.hold_fact(2), "off")                              # gone stale
 
     def test_the_chain_look_is_recorded(self):
         from features import floors
@@ -409,24 +395,15 @@ class DronesAndChainTest(unittest.TestCase):
         floors.note_chain_look("running")
         self.assertFalse(floors.chain_paused())
 
-    def test_grainbow_hunting_wins_over_the_inverted_drone_pause(self):
-        """Grainbow on: drones run (its own rule) even under the Transmuter
-        on an inverted floor."""
-        with _FloorsEnv() as floors, mock.patch.object(
-                floors.policy, "current", return_value=mock.Mock(activities=frozenset({"rainbow"}),
-                                                                 chain=mock.Mock(always_running=False))):
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "running")
-
     def test_the_prestige_forced_bomb_keeps_the_normal_rules(self):
         """Coordinator 2026-12-12: while the prestige's forced bomb decides,
         the inverted band does not apply to drones or Chain, so something
         always clears (the table names no hand then)."""
         with _FloorsEnv(bands="1:inverted") as floors:
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter", forced="transmuter"), "running")
-            self.assertEqual(floors.drones_wanted(2, True, "transmuter"), "paused")
-            self.assertEqual(floors.chain_wanted(65, 65, False, forced="transmuter"), "running")
-            self.assertEqual(floors.chain_wanted(65, 65, False), "paused")
             self.assertFalse(floors.inverted_hold_here(2, forced="transmuter"))
+            self.assertEqual(floors.hold_fact(2, forced="transmuter"), "off")
+            self.assertTrue(floors.inverted_hold_here(2))
+            self.assertEqual(floors.hold_fact(2), "inverted")
 
 
 class TableAgreementTest(unittest.TestCase):
@@ -462,8 +439,6 @@ class TableAgreementTest(unittest.TestCase):
         import inspect
         from features import transmute_hold as th
         src = inspect.getsource(th)
-        self.assertNotIn("floors.chain_wanted(", src)
-        self.assertNotIn("floors.drones_wanted(", src)
         self.assertEqual(src.count("floors.hold_table_wants("), 3)   # readiness precheck, setup, drone gate
 
     def test_assume_ready_answers_as_if_pressing(self):
@@ -522,7 +497,7 @@ class ArbiterPrecedenceTest(unittest.TestCase):
         from tests.test_arbiter import NOW as ANOW
         b = self.beliefs()
         b["forced"] = Belief("transmuter", "workflow step (forced bomb)", ANOW, True)
-        d = arbiter.decide(b, arbiter.intents_from(b, ANOW), ANOW)
+        d = arbiter.decide(b, ANOW)
         self.assertEqual(d.bomb, "transmuter", d.because)
         self.assertIsNone(d.hand)
         self.assertEqual(d.chain, "running", d.because)                  # deep (chain_floor 20)

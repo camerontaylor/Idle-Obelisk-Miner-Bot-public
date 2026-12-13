@@ -12,6 +12,72 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Audit cleanup: dead shadows, the old star step and the legacy floor owner deleted (behaviour-neutral)
+
+- Problem: the 2026-12-13 architecture audit (triton
+  `~/scratch/obelisk-arch-audit-20261213.md`) found code that no live path reads
+  or that can never agree with the actuated tables, so reading it misleads and
+  every change pays to keep it passing:
+  - **B6, reverse shadows that cannot agree.** The 4c Chain and drone mirrors
+    (`floors.drones_wanted`, `chain_wanted`, `chain_floor`, the
+    `_sign_checked_floor`/`_tele_misses` block of `manage_autofire`) read a
+    retired setting or predate owner decision f, so they journaled a difference
+    on every check.
+  - **D5, the old star step.** `floors.manage_star_floor` and its helpers
+    (`_star_buff_park`, `_hold_floor`, `_move_to_deepest_sign`, `_off_park`,
+    `deep_run`, `pets_mode`, `happybot_mode`, `chain_kept_running`,
+    `_resource_rest`) had no production caller since phase 4b, which moved the
+    floor decision to activity claims and `features/actuators/floor.py`.
+  - **D6, the arbiter's legacy floor-owner model.** `intents_from`, `priority`,
+    `PRIORITY`, `CONTRACT_HOLD_BEATS_STAR`, `GUARD_SUSPENDERS`,
+    `STAR_BLOCKERS`, `compare_star`, the `STAR_HELD`/`STAR_AUTO` labels,
+    `Decision.floor_owner/desired_floor/floor_guard/star_move` and
+    `legacy_owner`/`_CLAIM_OWNER`. Its guard label compared the claim with
+    itself, so it agreed by construction and nothing outside the journal read
+    it.
+  - **D11, stale descriptions.** Phase 4a/4b-era docstrings in
+    `features/policy/activities.py`, `features/policy/facts.py`,
+    `features/actuators/floor.py`, `features/arbiter.py` and
+    `features/transmute_hold.py` described the old shadow; the status table's
+    phase rows now carry the real merge dates.
+- Change: one behaviour-neutral cleanup. `arbiter.decide(beliefs, now,
+  claim_memory=None)` journals only what is actuated or measured: the bomb and
+  its background hand, the Chain, drone mode, suit pair, right toggle and
+  mine-hold answers, the activity `claim`/`claims`/`claim_error` and the
+  reverse-shadow `legacy_bomb`/`legacy_bomb_in`/`legacy_because` (kept: only a
+  prestige run can judge it). `compare()` diffs against the applied answers
+  only. The reverse-shadow owner map, the star-move permission and the
+  contract-vs-star arbitration are gone. `_step_star_floor` calls `decide`
+  directly. The dashboard "Why?" card shows the claim (activity, floor,
+  expiry) instead of a floor owner and an intents list. `features/floors.py`
+  2936 -> 2560 lines, `features/arbiter.py` 720 -> 518; the D4 file split
+  itself is still open (out of scope here).
+- Old journals still replay: `tools/strategy_replay.py` keeps a private
+  `_owner_from_guard()` (the deleted `legacy_owner` mapping) and
+  `CLAIM_LEGACY_OWNER`, and `tools/arbiter_journal.py` reads both the new
+  `claims` list and the old `intents`. `features/report.py` keeps the
+  `_DIFF_KIND` names for records written before this change.
+- Kept on purpose: the prestige reverse shadow (`features/policy/
+  legacy_autofire.py`, `buy.legacy_buy`), the prestige gate and interlock, the
+  workflow condition `pets_mode` (a saved-workflow condition kind, now read
+  from the strategy's `buy.craft_buy_before_prestige`) and the actuator's
+  legacy flag views (A3/A4 stay as the audit's remaining items). The review
+  date for whatever still cannot be judged is 2027-01-15
+  ([ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
+  section 11.8).
+- Checks: two batches over the modules that import the touched code: 26
+  modules, 720 tests OK, then `test_econ`, `test_buff_zone`,
+  `test_arbiter_cutover`, `test_arbiter`, `test_challenges`, `test_autoplay`,
+  `test_config_safety`, `test_policy_autofire`, `test_prestige_hold`,
+  `test_mine_holds`, `test_veinmorph`, `test_zodiac`, `test_smart_craft`,
+  `test_policy_buy`, `test_star_catcher`, `test_prestige_safety`,
+  `test_screenshot_consumers`, `test_strategy_adapter`, `test_items`,
+  `test_verified_taps`, `test_floor_actuator`, `test_emulator_restart`,
+  `test_detect_floor`, `test_inverted_hold` (872 tests OK, 1 skipped), each
+  single-module run as needed while fixing (all OK). CI on the exact head is
+  the authority. Nothing here was run in the live bot, and the branch is not
+  deployed on its own.
+
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 
 - One helper `_frame_age` for the freshness and future-timestamp check, used by both

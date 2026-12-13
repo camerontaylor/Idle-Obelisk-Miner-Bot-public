@@ -1649,10 +1649,10 @@ def _claim_floor(claim):
 
 
 def _star_following_now(floors) -> bool:
-    """The legacy `following` test before `manage_star_floor` reads the panel:
-    `always` for stars/platinize, `after_world1` only after the climb floor,
-    and the resolved veinmorph/delve_stars modes through `active_priority`.
-    A mode that never follows stars (leveling, contracts without an excess
+    """The star step's `following` test before it reads the panel: `always`
+    for stars/platinize, `after_world1` only after the climb floor, and the
+    resolved veinmorph/delve_stars modes through `active_priority`. A mode
+    that never follows stars (leveling, contracts without an excess
     Veinmorpher) must not open the panel on a free floor."""
     try:
         mode = floors.active_priority()
@@ -1688,7 +1688,7 @@ def _star_signs_due(decision, now) -> bool:
         # the floor: opening the panel would tap over it (review follow-up 3).
         # `climb` is the free-floor fallback, not an owner: on a cold start
         # (empty list, no star known yet) the first pass must still read the
-        # signs, exactly like live `manage_star_floor` on restart.
+        # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
     if not star_claim and getattr(floors, "_sign_floors", ()):
@@ -1731,8 +1731,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
     try:
-        intents = arbiter.intents_from(pre, now)
-        decision = arbiter.decide(pre, intents, now, claim_memory=activities.memory())
+        decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         # Phase 4b parity: the live star step re-read the floor panel every
         # SIGN_RECHECK_S while following. The claim path must do the same, or
         # a deeper star floor is never learned after the last look.
@@ -1745,8 +1744,7 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
             if refreshed is not None:
                 pre = beliefs.snapshot()
                 now = time.time()
-                intents = arbiter.intents_from(pre, now)
-                decision = arbiter.decide(pre, intents, now,
+                decision = arbiter.decide(pre, now,
                                           claim_memory=activities.memory())
                 _log_step(f"[WF] star floor signs refreshed: {refreshed}", wf)
         claim = decision.claim

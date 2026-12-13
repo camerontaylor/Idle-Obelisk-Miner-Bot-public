@@ -237,13 +237,22 @@ class StarFollowTest(unittest.TestCase):
         self.assertIsNone(called("star_park", b))
         self.assertEqual(claim(b).activity, "star_follow")
 
+    def test_star_floors_past_the_cap_are_ignored(self):
+        """Owner 2026-12-06 (STAR_MAX_FLOOR): a sign floor past the cap is
+        skipped; the deepest floor at or below it is the pick."""
+        b = make(floor=46, star_floors=(46, 55, 60), max_floor=60,
+                 cfg={"star_max_floor": 60})
+        self.assertEqual(called("star_follow", b).floor, 60)
+        b["cfg"] = belief({**CFG, "star_max_floor": 55})
+        self.assertEqual(called("star_follow", b).floor, 55)
+
 
 class OffParkTest(unittest.TestCase):
     """A star park/follow holds only while the read floor is the parked floor.
 
-    Live `floors._off_park()` (saturn 01995ed): an external move (a test
-    session left the miner on floor 2 while the flag still said 46) must not
-    keep the follower on the wrong floor."""
+    The old star step's `_off_park()` guard (saturn 01995ed, deleted with the
+    step): an external move (a test session left the miner on floor 2 while
+    the flag still said 46) must not keep the follower on the wrong floor."""
 
     @staticmethod
     def _parked(floor=2, exact=True, buff=False, star_floors=(46,)):
@@ -286,20 +295,6 @@ class OffParkTest(unittest.TestCase):
         self.assertEqual(called("star_follow", self._parked(floor=46,
                                                             star_floors=())).floor,
                          activities.HOLD)
-
-    def test_the_rule_matches_the_live_off_park_guard(self):
-        from features import floors
-        saved = floors._parked_floor
-        try:
-            floors._parked_floor = 46
-            for here, exact in ((2, True), (46, True), (None, False)):
-                b = self._parked(floor=here if exact else 2, exact=exact)
-                with mock.patch("features.detect_floor.known_floor",
-                                return_value=here if exact else None):
-                    self.assertEqual(floors._off_park(),
-                                     not activities._on_park(b), (here, exact))
-        finally:
-            floors._parked_floor = saved
 
 
 class DelveAndHoldTest(unittest.TestCase):
@@ -626,6 +621,17 @@ class StarParkModeParityTest(unittest.TestCase):
         self.assertIsNone(called("star_park", b))
         self.assertIsNone(called("star_follow", b))
         self.assertEqual(claim(b).activity, "climb")
+
+    def test_a_buff_park_needs_floor_19_and_a_sign_floor_from_it(self):
+        """Owner 2026-12-08: a buff park starts at sign floor 19; below it the
+        miner stays on the climb (the old step's "no floor >= 19" rule)."""
+        b = make(floor=12, star_floors=(3, 9), max_floor=12,
+                 strategy=deep({"star_park"}, floor_mode="contracts"))
+        b["star_buff"] = belief(True)
+        self.assertIsNone(called("star_park", b))
+        b["max_floor"] = belief(20)
+        b["star_floors"] = belief((9, 19, 29))
+        self.assertEqual(called("star_park", b).floor, 29)
 
 
 class PresetActivityDataTest(unittest.TestCase):

@@ -12,8 +12,8 @@ The activity claim is the wanted floor. This module reconciles it:
 It is the only caller of `targets.move_to` from the live path: the target and
 star steps set their beliefs, this module moves the miner. The legacy flags
 (`star_floor_active`, `_parked_final`, `_buff_parked`, `floor_hold_until`,
-`target_floor`) stay as views for the dashboard and the legacy auto-fire
-chain; `state.floor_claim_hold` is what the floor Auto guard reads.
+`target_floor`) stay as views for the dashboard and the auto-fire facts;
+`state.floor_claim_hold` is what the floor Auto guard reads.
 
 The caller holds `state.ingame_action_lock` (a workflow step), as with every
 other workflow action; the module does not acquire it again.
@@ -81,7 +81,7 @@ def _remember(claim, action):
 
 
 def _sync_legacy(claim, action, beliefs):
-    """Keep the legacy views the bomb chain and the dashboard still read.
+    """Keep the legacy views the auto-fire facts and the dashboard still read.
 
     These are views of the claim, not decision inputs: `star_floor_active`
     (and the floors park flags) say whether the claim parks on a star floor,
@@ -90,7 +90,7 @@ def _sync_legacy(claim, action, beliefs):
     """
     if claim is None:
         # No claim: the stale star/park views must not keep the auto-fire
-        # chain thinking the miner is parked.
+        # facts thinking the miner is parked.
         state.star_floor_active = False
         try:
             from features import floors

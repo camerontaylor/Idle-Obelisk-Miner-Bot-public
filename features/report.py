@@ -47,6 +47,9 @@ _FIRE = re.compile(r"^\[FLOORS\] auto-fire: (\w+)")
 _WORLD_REACHED = re.compile(r"^\[FLOORS\] World (\d+) floor (\d+) reached \(([\d.]+) min")
 _EXC_LINE = re.compile(r"^(?:[\w.]+\.)?\w*(?:Error|Exception)\b[:\s]")
 _ERROR_TAG = re.compile(r"\[(?:ERROR|CRITICAL|EXCEPTION)\]|Traceback \(most recent call last\)")
+# The legacy kinds (floor guard, star move, chain, drone, owner) only occur in
+# journal files written before the 2026-12-13 cleanup stopped computing them;
+# they stay so an old journal still classifies.
 _DIFF_KIND = re.compile(r"^(drone state|floor guard|star move|autofire|chain|drone|owner)")
 
 

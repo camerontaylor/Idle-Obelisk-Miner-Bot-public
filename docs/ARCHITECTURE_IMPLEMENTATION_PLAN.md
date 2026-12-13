@@ -1058,6 +1058,60 @@ without a sign read after a restart and was rolled back 17 minutes later; the
 automator's live window caught that gap and the later Floor Auto cold-start
 gap (`d56af7b`). #14 passed the cold-start check.
 
+### 11.8 Audit cleanup (2026-12-13/14)
+
+The 2026-12-13 architecture audit (triton
+`~/scratch/obelisk-arch-audit-20261213.md`) found dead code and reverse
+shadows that can never agree. One behaviour-neutral PR (branch
+`chore/audit-cleanup`, no merge or deploy by its author) deletes them.
+
+- **B6, the reverse shadows that cannot agree.** The 4c Chain and drone
+  mirrors (`floors.drones_wanted`, `chain_wanted`, the `legacy_right` shadow)
+  read a retired setting (`DRONE_PAUSE_BELOW_FLOOR`) or predate owner decision
+  f, so they journaled a difference on every check. Deleted with the matching
+  arbiter fields and `compare` branches; the tables are the only answer.
+- **D5, the old star step.** `floors.manage_star_floor` and its helpers
+  (`_star_buff_park`, `_hold_floor`, `_move_to_deepest_sign`, `_off_park`,
+  `deep_run`, `pets_mode`, `happybot_mode`, `chain_kept_running`,
+  `_resource_rest`) had no production caller since 4b. Deleted with the tests
+  that only drove them; the owner rules they pinned stay in
+  `test_policy_activities` (park from floor 19, the buff park, the star cap
+  and pick, the mode parity) and `test_star_parity` (cold start, sign refresh,
+  resume after an external move).
+- **D6, the arbiter's legacy floor-owner model.** `intents_from`,
+  `priority()`, `PRIORITY`, `CONTRACT_HOLD_BEATS_STAR`, `GUARD_SUSPENDERS`,
+  `STAR_BLOCKERS`, `compare_star`, `STAR_HELD`,
+  `Decision.floor_owner/desired_floor/floor_guard/star_move`, and
+  `legacy_owner`/`_CLAIM_OWNER`. The journal keeps `claim`/`claims`/
+  `claim_error` and the tables' own answers; the "why" panel shows the claim
+  instead of a floor owner. `tools/strategy_replay.py` keeps a private
+  `_owner_from_guard` for old journals, and `tools/arbiter_journal.py` reads
+  the new `claims` list as well as the old `intents`.
+- **D11, module docstrings and the status table.** `activities.py`,
+  `facts.py`, `actuators/floor.py` and `arbiter.py` describe the actuated
+  tables; the status table carries the real merge dates for phases 5 and 6.
+
+**The split rule for a reverse shadow** (it governs every remaining one):
+
+- A shadow that only tests a post-prestige behaviour (judging it needs a
+  prestige run's journal) stays, but as a small pure function beside the
+  table, journaled next to the answer, never as a second live decision path:
+  today `features/policy/legacy_autofire.py` (`legacy_bomb`,
+  `legacy_because`), `buy.legacy_buy` and the prestige shadow.
+- A shadow whose difference is knowable without a prestige run (a retired
+  setting, an owner decision that already changed the rule) is dead weight:
+  review its journal, then delete it in the same way as this PR, with the
+  tests that only drove it.
+- Backstop: review the kept prestige shadows on **2027-01-15**. If no
+  prestige run has happened by then, delete what still cannot be judged, or
+  record why it has to wait.
+
+**Dated phase 6b (audit D9):** once the phase 6 release is accepted (the
+owner has run it for one release cycle and wants no rollback), drop the MOVED
+and RETIRED keys that `config/user_settings.json` still carries. Back up the
+file first, keep the migration's read path, and do not combine it with a
+behaviour change.
+
 ---
 
 ## Implementation status
@@ -1083,6 +1137,7 @@ detailed status table is kept below in a collapsed block.
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
 | star detector | [`#18`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/18) `perf/blob-list-lut` | 2026-12-13 11:30 `2af1ec5` | 2026-12-13 11:39:14 | Blob hue from a table, 12.7 -> 2 ms per frame; parity test. |
 | 6 | [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17) `arch/p6-settings-tiers` | 2026-12-13 11:15 `017049d` | 2026-12-13 11:39:14 | Settings tiers (Account, Strategy, Tuning, System), `game/`, one floor belief, migration of 41 moved and 15 retired keys with one `phase6` backup; live attribute diff: only the 15 retired gone and `BOMB_EXCESS_START`/`BOMB_EXCESS_OVERRIDES` added, strategy identical. Old keys stay in the file for one release (rollback). |
+| audit cleanup | `chore/audit-cleanup` | open (this PR) | not deployed alone | Behaviour-neutral: deletes the B6 reverse shadows, the D5 old star step, the D6 legacy floor owner and the D11 stale docstrings (section 11.8). No live path changes; the kept prestige shadows are unchanged, with a 2027-01-15 review. |
 
 <details>
 <summary>Earlier detailed status table (superseded)</summary>

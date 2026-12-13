@@ -4,8 +4,9 @@ sections 4 and 7): one place that turns the beliefs and the strategy record
 into the facts every row conditions on, so a new condition is a new fact
 rather than a new mode check.
 
-Phase 3a builds the auto-fire table in shadow. This module is pure: it reads
-only `beliefs` (features/beliefs.py) and the strategy record (a dict as
+The auto-fire table has actuated since phase 3c, and the Chain, drone, suit
+and mine-hold tables since phase 4c. This module is pure: it reads only
+`beliefs` (features/beliefs.py) and the strategy record (a dict as
 `features/policy/strategy.Strategy.as_dict()` returns it, or the record
 itself). It never reads settings, never taps and keeps no memory. The stock
 level hysteresis is seeded from the bomb that is firing (`applied`), which the
@@ -30,8 +31,9 @@ The facts:
   sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags (phase 4 replaces this with the Activity objects). The
-  Veinmorpher excess latch (`cfg["vein_excess"]` from
+  today's flags (the floor actuator writes those flags back as views; the
+  activities' own claim is the floor decision). The Veinmorpher excess latch
+  (`cfg["vein_excess"]` from
   `floors.vein_excess_peek()`) is preferred over the stock level so a latched
   excess below the count still pre-empts `delve` (owner 2026-12-12).
 - `order`, `park`, `exp`: the strategy's bomb data. `order` is what the

@@ -249,7 +249,7 @@ class VeinmorphPriorityTest(unittest.TestCase):
                                       create=True):
                 now = time.time()
                 snap = beliefs.snapshot(now, remember=False)
-                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                claim = arbiter.decide(snap, now,
                                        claim_memory={}).claim
                 self.assertEqual(floors.active_priority(log=lambda m: None), mode)
             self.assertEqual((claim or {}).get("activity") == "delve", mode == "contracts")
@@ -340,7 +340,6 @@ class DelveStarsPriorityTest(unittest.TestCase):
 
     def test_star_buff_yields_in_every_mode(self):
         import config.app_state as state
-        from features import targets
         saved = getattr(state, "star_buff_seen_ts", 0.0)
         try:
             state.star_buff_seen_ts = time.time()
@@ -350,16 +349,6 @@ class DelveStarsPriorityTest(unittest.TestCase):
             state.star_buff_seen_ts = 0.0
             with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
                 self.assertEqual(floors.target_yield(), "")
-            # manage_star_floor releases a held target while the buff runs
-            state.star_buff_seen_ts = time.time()
-            state.target_hold, state.target_floor = "T", 62
-            logs = []
-            with mock.patch.object(targets, "_armed_saved", return_value="T"), \
-                    mock.patch.object(targets, "_set_armed_saved"), mock.patch.object(targets, "_set_saved"):
-                floors.manage_star_floor(lambda: None, None, None, logs.append, mode="buff_only")
-                self.assertEqual(targets.armed_name(), "T")   # still armed
-            self.assertEqual((state.target_hold, state.target_floor), ("", None))
-            self.assertTrue(any("star buff is on" in m for m in logs))
         finally:
             state.star_buff_seen_ts = saved
             state.target_hold, state.target_floor = "", None
@@ -380,7 +369,7 @@ class DelveStarsPriorityTest(unittest.TestCase):
                 now = time.time()
                 snap = beliefs.snapshot(now, remember=False)
                 snap["floor"] = snap["floor"].__class__(30, "test", now, True)
-                claim = arbiter.decide(snap, arbiter.intents_from(snap, now), now,
+                claim = arbiter.decide(snap, now,
                                        claim_memory={}).claim
             self.assertEqual((claim or {}).get("activity") == "delve", live)
 
@@ -824,19 +813,3 @@ class ExpBuffTest(unittest.TestCase):
                  cfg={"resource_min": "excess"})
         b["exp_buff"] = buff
         self.assertNotEqual(run(b).bomb, "exp")                      # Grainbow hunting (floor <= 30)
-
-class OffParkTest(unittest.TestCase):
-    """2026-12-12 20:21: parked on 46 in memory, the floor reads 2 -> not parked."""
-
-    def test_off_park(self):
-        kept = floors._parked_floor
-        try:
-            floors._parked_floor = 46
-            with mock.patch("features.detect_floor.known_floor", return_value=2):
-                self.assertTrue(floors._off_park())
-            with mock.patch("features.detect_floor.known_floor", return_value=46):
-                self.assertFalse(floors._off_park())
-            with mock.patch("features.detect_floor.known_floor", return_value=None):
-                self.assertFalse(floors._off_park())
-        finally:
-            floors._parked_floor = kept
