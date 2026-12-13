@@ -1,4 +1,4 @@
-# Remaining Architecture Work: Implementation Plan (2026-12-13, draft)
+# Remaining Architecture Work: Implementation Plan (2026-12-13; R0 and R1 done)
 
 A proposal for the work left after the phase 0-6 build and PR #22. It follows the style of docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md: one PR per phase, a behaviour statement, ordered by risk and dependency, shadow before control wherever behaviour could change, and a cold-start/transition check on every cutover. Nothing here is built. Draft for the owner's decisions (section on owner decisions); phases are dispatched only when the owner says so.
 
@@ -26,6 +26,8 @@ These are unchanged from plan sections 1 and 2.
 ---
 
 ## 1. Ordering at a glance
+
+**Status (2026-12-13, local time, saturn).** R0 done: PR #22 merged `452b341` (attested auditor PASS after four rounds), live 16:19:19; the N2 restore was not exercised (no target armed). R1 done: PR #23 merged `fb5f7ef` (attested Sonnet PASS), live 16:52:17 together with #27; cold-start checks clean, `arbiter_journal --ready` 233 bomb checks with 0 table/legacy differences. Since then the live branch is `main` (saturn-autoplay retired) and the inverted hold is being renamed "transmute+pulse" (PR #28). R2-R13 wait for the owner to dispatch them.
 
 | Phase | Scope (audit ids) | Behaviour | Depends on | Waits for |
 |---|---|---|---|---|
