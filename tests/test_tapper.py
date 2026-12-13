@@ -347,6 +347,11 @@ class GrpcInputTests(unittest.TestCase):
         self.assertIsNone(self.tapper._int_args([10**100]))          # an int coordinate too
         self.assertEqual(self.tapper._int_args([str(-2**31)]), [-2**31])
 
+    def test_a_float_duration_goes_to_adb_like_input_swipe_parses_it(self):
+        self.tapper.send_input("swipe", 450.0, 1000, 450, 600, 100.0)   # integral coordinates are fine
+        self.adb.assert_called_once_with("shell", "input", "swipe", "450.0", "1000", "450", "600", "100.0")
+        self.assertEqual(self.client.events, [])
+
     def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
         self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)
         self.adb.assert_called_once_with("shell", "input", "swipe", "450.5", "1000", "450", "600", "200")
