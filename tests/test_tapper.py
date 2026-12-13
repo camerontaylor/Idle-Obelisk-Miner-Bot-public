@@ -341,9 +341,11 @@ class GrpcInputTests(unittest.TestCase):
 
     def test_integer_strings_follow_javas_parse_int(self):
         self.assertEqual(self.tapper._int_args(["+5", "-3", "200"]), [5, -3, 200])
-        for bad in (" 200", "1_000", "2e2", "200.0", ""):
-            with self.subTest(value=bad):
+        for bad in (" 200", "1_000", "2e2", "200.0", "", "9" * 100, "9" * 5000, str(2**31)):
+            with self.subTest(value=bad[:20]):
                 self.assertIsNone(self.tapper._int_args([bad]))
+        self.assertIsNone(self.tapper._int_args([10**100]))          # an int coordinate too
+        self.assertEqual(self.tapper._int_args([str(-2**31)]), [-2**31])
 
     def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
         self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)

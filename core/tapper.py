@@ -215,7 +215,8 @@ def _grpc_path(client, pts):
 
 def _int_args(values):
     """The values as ints if each is an integer (int, integral float or an
-    integer string), else None: such a swipe goes to adb unchanged."""
+    integer string as Java parses it) within Java's int range, else None:
+    such a swipe goes to adb unchanged."""
     out = []
     for value in values:
         if isinstance(value, bool):
@@ -229,9 +230,14 @@ def _int_args(values):
             # so both backends agree on which swipes are valid.
             if not re.fullmatch(r"[+-]?[0-9]+", value):
                 return None
-            out.append(int(value))
+            try:
+                out.append(int(value))
+            except ValueError:          # beyond Python's digit limit
+                return None
         else:
             return None
+    if any(not -2**31 <= v < 2**31 for v in out):
+        return None                     # outside Java's int: `input` decides
     return out
 
 
@@ -239,8 +245,6 @@ def _send_input_command(args):
     """One `input` command over the configured backend (caller holds the
     gate). Raises on failure; a failed gRPC press is never re-sent."""
     numbers = _int_args(args[1:]) if args[:1] == ("swipe",) and len(args) == 6 else None
-    if numbers is not None and not -2**31 <= numbers[4] < 2**31:
-        numbers = None              # outside `input swipe`'s duration range: adb decides
     if numbers is not None:
         client = _grpc_client()
         if client is not None:
