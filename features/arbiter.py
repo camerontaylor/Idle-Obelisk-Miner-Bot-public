@@ -324,21 +324,6 @@ def decide(beliefs, intents, now, claim_memory=None):
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
-        # A preset floor minimum (platinize) is the owner's rule, not the
-        # user's EXP_MIN_FLOOR: it replaces an Exp pick below the floor, and
-        # on an unknown floor too (the preset never wants Exp there). The
-        # base table keeps the buff gate; this is the same rule for any pick.
-        preset_min = max(int(st.get("exp_min_floor", 0) or 0),
-                         int(cfg.get("exp_min_floor", 0) or 0))
-        if preset_min and d.bomb == "exp":
-            d.bomb, reason = bp.exp_floor_block(
-                d.bomb, floor, preset_min, vein=autofire._vein_eligible(f, None),
-                early_ok=bool(cfg.get("resource_bombs", True)),
-                unknown_blocks=True,
-                resource=bp.resource_fallback(cfg.get("deep_resource_bombs", "")))
-            if reason:
-                d.bomb_because = reason
-                why.append(reason)
         if d.hand and d.hand.get("style") == "press" and hunt is False and d.chain != "paused":
             # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
             # bomb is the only clear; the Chain bomb would clear on its own.
