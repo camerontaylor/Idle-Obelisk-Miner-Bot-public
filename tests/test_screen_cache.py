@@ -299,10 +299,14 @@ class CaptureTests(unittest.TestCase):
     def test_a_slightly_older_file_does_not_end_the_search_for_a_newer_slot(self):
         # A ranked pending frame was dropped; its file is 30 ms older than the
         # rank (inside the 50 ms clock tolerance), and slot B holds a newer frame.
-        a = self.write_cache("a_scr", age=0.04)
-        self.write_cache("b_scr", data=png(150), age=0.02)
+        a = self.write_cache("a_scr")
+        b = self.write_cache("b_scr", data=png(150))
+        base = time.time()                                       # one clock reading for every time
+        os.utime(a, (base - 0.04, base - 0.04))
+        os.utime(b, (base - 0.02, base - 0.02))
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        ranked = a.stat().st_mtime + 0.03                        # A's dropped pending frame: newest
+        ranked = base - 0.01                                     # A's dropped pending frame: newest,
+                                                                 # 30 ms after A's file, after B's
         self.cache._pending_wall = lambda path: ranked if path == a_path else None
         self.assertEqual([slot for _, slot in self.cache._ranked_slots(["a_scr", "b_scr"])],
                          ["a_scr", "b_scr"])                     # A is read first, finds its older file
@@ -312,10 +316,13 @@ class CaptureTests(unittest.TestCase):
     def test_a_slow_decode_does_not_make_an_older_frame_look_newer(self):
         # CodeRabbit queue: capture times come with the read, not now - age
         # after decoding (a 50 ms decode once made A look newer than B).
-        a = self.write_cache("a_scr", age=0.04)
-        self.write_cache("b_scr", data=png(150), age=0.02)
+        a = self.write_cache("a_scr")
+        b = self.write_cache("b_scr", data=png(150))
+        base = time.time()                                       # one clock reading for every time
+        os.utime(a, (base - 0.04, base - 0.04))
+        os.utime(b, (base - 0.02, base - 0.02))
         a_path = self.cache._key(self.cache.screen_path("a_scr"))
-        ranked = time.time()                                     # A ranked by a dropped pending frame
+        ranked = base                                            # A ranked by a dropped pending frame
         self.cache._pending_wall = lambda path: ranked if path == a_path else None
         decode = self.cache._decode
 
