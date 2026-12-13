@@ -2522,12 +2522,15 @@ def pick_sign(usable, prefer=None):
 
     STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
     scorpio") comes first: a usable floor with that sign wins (the deepest
-    of them), whatever the zone; when no usable floor has it, the rules
-    above pick as before."""
+    of them), whatever the zone - except outside a strict preference; when
+    no usable floor has it, the rules above pick as before."""
     from features import zodiac
     sign = zodiac.wanted()
     if sign:
         mine = sign_floors_of(sign, usable)
+        if strict_prefer(prefer):
+            # A strict range (stone_2_6) holds for the sign too (review P3).
+            mine = [f for f in mine if bp.in_prefer(prefer, f)]
         if mine:
             return mine[-1]
     if prefer:

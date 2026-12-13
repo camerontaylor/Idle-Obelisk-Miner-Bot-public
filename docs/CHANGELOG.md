@@ -24,6 +24,9 @@ Owner 2026-12-13 ~21:35: "Add a star tracker target limited to 2-6 within stone 
   not returned to). Other choices keep their parks as before.
 - Like the other explicit zones, it overrides `auto`'s target-vein zone; platinize keeps its own
   lowest-Stone preference.
+- The strict range also holds for `STAR_SIGN`: a wanted sign outside 2-6 is not picked (review P3).
+  A released park's views (`star_floor_active`, park flags) are cleared by
+  `actuators/floor._sync_legacy` once a non-star claim wins.
 - Tests: `tests/test_policy_activities.py` `StoneTwoToSixTest`.
 - Local setting: `STAR_PREFER_ZONE` `stone` -> `stone_2_6` after the deploy.
 
