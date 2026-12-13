@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Founders and notices look without the action lock (owner)
+
+Owner 2026-12-13: "What is taking a lock without making a tap? That should be considered a bug in all
+instances I can think of here. (There is a time for prospective locks ... seeing the first frame of
+a super star ... But watchers shouldn't.)" Founders took the action lock every 3 minutes and nearly
+always logged "not present"; notices took it every 5 minutes and usually found nothing. Each take
+stopped the transmute+pulse presses.
+
+- `founders._try_run_with_lock`: the first scan runs on the shared (or own) screenshot without the
+  lock. No bundle: it logs and returns. A bundle seen: it takes the lock, and the claim chain uses
+  that scan as its first one (`_run_claim_chain(first=...)`), so a cycle makes the same scans as
+  before. A follow-up after a claim goes straight to the chain.
+- `notices._cycle`: the first detection runs without the lock. No notice: it ends there. A notice
+  seen: it takes the lock and taps on that same frame. That is the cached frame, at most
+  `NOTICES_SCREEN_REUSE_AGE_S` old, which the lock-first version also used. Every later notice is
+  checked on a fresh frame.
+- Not changed: workflows that hold the lock through a check (floor_manager, part of target_upgrade).
+  They need the engine to take the lock at the first input, which needs the owner's agreement first.
+  `docs/ARCHITECTURE_REMAINING_PLAN.md` R8/R9 have status lines.
+
+Checks: `tests/test_founders.py` (a busy lock only postpones a seen bundle; a new no-lock case) and
+`tests/test_notices.py` (the same) pass. Unverified in game.
+
 ### `PLENTY_FIRST`: the Bomb of Plenty before the Veinmorpher, one switch on the Home card (owner)
 
 Owner 2026-12-13 ~20:30: "Repriorioritise bop over veinmorpher. Make simple way to switch." At the

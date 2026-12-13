@@ -186,12 +186,14 @@ def _run_scan_cycle(match=None, cancelled=lambda: False) -> bool:
     return True
 
 
-def _run_claim_chain(manual=False, cancelled=lambda: False):
-    """Caller owns the action lock; every sent tap gets a fresh follow-up scan."""
+def _run_claim_chain(manual=False, cancelled=lambda: False, first=None):
+    """Caller owns the action lock; every sent tap gets a fresh follow-up scan.
+    `first`: the scan already made without the lock (_try_run_with_lock),
+    used as this chain's first scan."""
     state.founders_followup_pending = False
     generation = _activation_generation
     limit = int(getattr(s, "FOUNDERS_MAX_CLAIMS_PER_CYCLE", 3))
-    match = _find_bundle(force_fresh=True) if manual else None
+    match = _find_bundle(force_fresh=True) if manual else first
     if manual and match is None:
         return
     for claimed in range(limit):
@@ -256,12 +258,28 @@ def _try_run_with_lock() -> str:
     if getattr(state, "automation_paused", False):
         _log("[FOUNDERS] automation paused -> postponing", "FOUNDERS_LOG_LEVEL_BUSY")
         return "busy"
+    match = None
+    if not getattr(state, "founders_followup_pending", False):
+        # Owner 2026-12-13: the action lock is only for acting. Look first on
+        # the shared (or own) screenshot without it - the scan the chain made
+        # first under the lock before; nearly every cycle finds nothing, logs
+        # it and ends without the lock. A follow-up after a claim goes
+        # straight to the chain (its own scan).
+        generation = _activation_generation
+        match = _find_bundle()
+        if generation != _activation_generation:
+            return "ok"                     # toggled during the scan: the woken worker rescans (CodeRabbit)
+        if match is None:                   # no screenshot (logged): as the old chain did
+            return "ok"
+        if not match["found"]:
+            _run_scan_cycle(match)          # no bundle: logs and resets the mode; no tap
+            return "ok"
     if not lock.acquire(blocking=False):
         _log("[FOUNDERS] another feature is busy -> postponing",
              "FOUNDERS_LOG_LEVEL_BUSY")
         return "busy"
     try:
-        _run_claim_chain()
+        _run_claim_chain(first=match)
     finally:
         lock.release()
     return "pending" if state.founders_followup_pending else "ok"
