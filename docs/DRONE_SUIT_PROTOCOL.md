@@ -1,5 +1,18 @@
 # Drone suit protocol (design; phase 4d implementation, shadow by default)
 
+> **Update 2026-12-13 (owner):**
+> - **The pulse slot counts.** On a transmute+pulse floor (the Transmuter on
+>   auto-fire, a bomb pulsed by hand), the pulsed bomb counts as "in use" for
+>   the suit rows, like the auto-fire bomb: `Facts.pulse_bomb` from
+>   `floors.hold_pulse()`, the press hand of the last published decision while
+>   the hold runs (at most 90 s old). The rows read `plenty_engaged` and
+>   `veinmorph_engaged`.
+> - **New protocol `stars_bars`.** Plenty in use (auto-fire or pulsed) gives
+>   Chain Bomber + Void; every other known slot (off included; an unknown
+>   slot leaves the suits) gives Elixir + Starburst. On
+>   2026-12-10 Starburst was not among the owned suits (F3 below); a locked
+>   suit fails the swap and backs off.
+
 Owner requests, 2026-12-12:
 
 1. First: "When BoP is active in auto or in our manual fire mode then switch

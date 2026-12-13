@@ -136,6 +136,8 @@ def floor_beliefs(r):
     # hand (owner 2026-12-13): its bombs then spend down to 0; to begin, each
     # needs stocks.start (hold_bands.stocked).
     out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
+    # the bomb transmute+pulse pulses by hand (the suit rows count it as in use)
+    out["hold_pulse"] = Belief(hold_pulse(now), "the previous auto-fire decision's hand", None, True)
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -153,6 +155,15 @@ def hold_running(now=None):
         return floors.hold_running(now)
     except Exception:
         return False
+
+
+def hold_pulse(now=None):
+    """floors.hold_pulse(): the bomb the running transmute+pulse hold pulses, or None."""
+    try:
+        from features import floors
+        return floors.hold_pulse(now)
+    except Exception:
+        return None
 
 
 def flag_beliefs(r):
