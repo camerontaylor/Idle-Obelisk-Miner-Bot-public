@@ -87,6 +87,15 @@ class CodecTests(unittest.TestCase):
             eg.decode_image(eg._field_varint(4, 7))                      # pixels as a varint
         with self.assertRaisesRegex(ValueError, "ImageFormat field 3 has the wrong wire type"):
             eg.decode_image(eg._field_bytes(1, eg._field_bytes(3, b"900")))
+        rotation_as_varint = eg._field_bytes(1, eg._field_varint(2, 1))    # ImageFormat.rotation
+        with self.assertRaisesRegex(ValueError, "ImageFormat field 2 has the wrong wire type"):
+            eg.decode_image(rotation_as_varint)
+        rotation = eg._field_bytes(1, eg._field_bytes(2, eg._field_bytes(1, b"P")))
+        with self.assertRaisesRegex(ValueError, "Rotation field 1 has the wrong wire type"):
+            eg.decode_image(rotation)                                       # Rotation.rotation as bytes
+        entry_list = eg._field_bytes(5, eg._field_varint(1, 3))             # EntryList.entry as a varint
+        with self.assertRaisesRegex(ValueError, "EntryList field 1 has the wrong wire type"):
+            eg.decode_status(eg._field_varint(3, 1) + entry_list)
         entry = eg._field_varint(1, 5) + eg._field_bytes(2, b"x")           # key as a varint
         with self.assertRaisesRegex(ValueError, "entry field 1 has the wrong wire type"):
             eg.decode_status(eg._field_varint(3, 1) + eg._field_bytes(8, entry))
