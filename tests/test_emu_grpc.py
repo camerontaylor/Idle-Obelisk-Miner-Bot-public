@@ -199,7 +199,7 @@ class ClientTests(unittest.TestCase):
         self.grpc = FakeGrpc({"getStatus": lambda req: self.status,
                               "getScreenshot": lambda req: self.frame,
                               "sendTouch": lambda req: b""})
-        env = mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""})
+        env = mock.patch.object(eg, "_blocked", return_value=False)
         env.start()
         self.addCleanup(env.stop)
         self.client = eg.Client(self.endpoint, self.grpc)
@@ -277,7 +277,7 @@ class NoDeviceTests(unittest.TestCase):
         self.assertEqual(grpc.calls, [])
 
     def test_failed_setup_disables_grpc_for_the_process(self):
-        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""}), \
+        with mock.patch.object(eg, "_blocked", return_value=False), \
                 mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
                 mock.patch.object(eg, "find_endpoint",
                                   side_effect=eg.GrpcUnavailable("no discovery file")) as find:
@@ -307,7 +307,7 @@ class NoDeviceTests(unittest.TestCase):
             def close(self):
                 self.closed = True
         test = self
-        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""}), \
+        with mock.patch.object(eg, "_blocked", return_value=False), \
                 mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
                 mock.patch.object(eg, "find_endpoint", return_value=endpoint), \
                 mock.patch.object(eg, "Client", Candidate):
@@ -333,7 +333,7 @@ class NoDeviceTests(unittest.TestCase):
 
             def close(self):
                 pass
-        with mock.patch.dict(os.environ, {"OBELISK_NO_DEVICE": ""}), \
+        with mock.patch.object(eg, "_blocked", return_value=False), \
                 mock.patch.object(eg, "_import_grpc", return_value=FakeGrpc({})), \
                 mock.patch.object(eg, "find_endpoint", return_value=endpoint), \
                 mock.patch.object(eg, "Client", Candidate):

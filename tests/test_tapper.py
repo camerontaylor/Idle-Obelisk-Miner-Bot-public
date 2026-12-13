@@ -334,6 +334,17 @@ class GrpcInputTests(unittest.TestCase):
         self.adb.assert_called_once_with("shell", "input", "swipe", "1", "2", "3", "4", str(2**31))
         self.assertEqual(self.client.events, [])
 
+    def test_a_zero_duration_swipe_lifts_at_the_end_without_an_extra_move(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.tapper.send_input("swipe", 450, 1000, 450, 600, 0)
+        self.assertEqual(self.client.events, [(450, 1000, True), (450, 600, False)])
+
+    def test_integer_strings_follow_javas_parse_int(self):
+        self.assertEqual(self.tapper._int_args(["+5", "-3", "200"]), [5, -3, 200])
+        for bad in (" 200", "1_000", "2e2", "200.0", ""):
+            with self.subTest(value=bad):
+                self.assertIsNone(self.tapper._int_args([bad]))
+
     def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
         self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)
         self.adb.assert_called_once_with("shell", "input", "swipe", "450.5", "1000", "450", "600", "200")

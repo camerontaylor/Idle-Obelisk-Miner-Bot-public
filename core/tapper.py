@@ -48,6 +48,7 @@ Backend (INPUT_METHOD, docs/GRPC_MODE.md):
 """
 import contextlib
 import random
+import re
 import threading
 import time
 
@@ -195,7 +196,8 @@ def _grpc_swipe(client, x1, y1, x2, y2, ms):
                 alpha = elapsed / duration
                 _grpc_touch(client, round(x1 + (x2 - x1) * alpha), round(y1 + (y2 - y1) * alpha), True)
                 time.sleep(GRPC_SWIPE_STEP_S)
-            _grpc_touch(client, x2, y2, True)
+            if duration > 0:
+                _grpc_touch(client, x2, y2, True)   # a zero-duration swipe jumps with its UP
     finally:
         _grpc_touch(client, x2, y2, False)
 
@@ -223,10 +225,11 @@ def _int_args(values):
         elif isinstance(value, float) and value.is_integer():
             out.append(int(value))
         elif isinstance(value, str):
-            try:
-                out.append(int(value.strip()))
-            except ValueError:
+            # Only what Java's Integer.parseInt accepts (no spaces or "_"),
+            # so both backends agree on which swipes are valid.
+            if not re.fullmatch(r"[+-]?[0-9]+", value):
                 return None
+            out.append(int(value))
         else:
             return None
     return out
