@@ -24,18 +24,34 @@ _FONTS = {"hud": (17, 24), "cnt": (14, 17), "xp": (12, 24), "floor": (17, 24)}  
 _cache = {}
 
 
-def _templates(font):
+def _templates(font, yellow=False):
     """{char: [binary template, ...]}; "6_box.png" is a second template for
-    "6" (the contract level boxes draw the same font one pixel smaller)."""
-    if font not in _cache:
+    "6" (the contract level boxes draw the same font one pixel smaller).
+    "<d>_yellow.png" are the cnt font's capped (yellow) digits, whose shaded
+    top-left edge is orange and drops out of the ink (2026-12-13: a capped
+    Transmuter 3457 read as None, which kept the inverted hold off); they are
+    used only for a yellow glyph run, never for white or green counts (the
+    yellow 3 would take a white 5)."""
+    key = (font, bool(yellow))
+    if key not in _cache:
         tpls = {}
         for p in sorted((_DIR / font).glob("*.png")):
+            if p.stem.endswith("_yellow") and not yellow:
+                continue
             img = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
             if img is not None:
                 ch = {"slash": "/", "dot": "."}.get(p.stem.split("_")[0], p.stem.split("_")[0])
                 tpls.setdefault(ch, []).append((img > 127).astype(np.uint8))
-        _cache[font] = tpls
-    return _cache[font]
+        _cache[key] = tpls
+    return _cache[key]
+
+
+def _mostly_yellow(area):
+    """The count's ink is mostly the capped yellow (cnt font)."""
+    b, g, r = (area[..., i].astype(int) for i in range(3))
+    yellow = (r >= 110) & (g >= 110) & (np.abs(r - g) < 30) & (b * 2 < r)
+    white = (np.minimum(np.minimum(b, g), r) >= 105) & (np.maximum(np.maximum(b, g), r) - np.minimum(np.minimum(b, g), r) < 50)
+    return int(yellow.sum()) > 2 * int(white.sum()) and int(yellow.sum()) >= 20
 
 
 def _ink(area, font):
@@ -126,7 +142,7 @@ def read_text(img_bgr, roi, font="hud", min_score=0.8):
     if area.size == 0:
         return None
     lo, hi = _FONTS[font]
-    tpls = _templates(font)
+    tpls = _templates(font, yellow=(font == "cnt" and _mostly_yellow(area)))
     text = ""
     for glyph in _glyphs(_ink(area, font), lo, hi, band=(font == "cnt")):
         ch, score = _classify(glyph, tpls)

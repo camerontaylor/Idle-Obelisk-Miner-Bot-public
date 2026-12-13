@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Bomb counts: capped (yellow) counts read again; the inverted hold engages
+
+- Problem: part (b) of the hold trial (11:00-11:04) never engaged: the decision's Transmuter count
+  was None (`bombs.transmuter` unread since ~10:46), and `hold_bands.inverted_hand` needs it. The
+  Transmuter, Exp and Mega stocks sit at the cap, 3457, drawn in yellow whose shaded top-left edges
+  are orange (RGB 177,130,38) and drop out of the ink, so "3" and "5" no longer matched the white
+  templates.
+- Change: yellow variants `images/digits/cnt/{3,4,5,7}_yellow.png` from the live frame, used only
+  when a count's ink is mostly yellow (`digit_reader._mostly_yellow`), so white and green counts keep
+  their old templates (the yellow 3 would otherwise take a white 5). Digits 0-2, 6, 8, 9 have no yellow
+  variant yet.
+- Checks: test_autoplay (new `test_capped_yellow_3457_reads_on_every_capped_bomb`, frame
+  `tests/data/targets/bomb_panel_yellow_cap_3457.png`), test_arbiter_cutover, test_arbiter,
+  test_drone_pause, test_econ, test_targets, test_transmute_hold.
+
 ### Dashboard: "Star sign" on the Home card's Run settings
 
 - Owner asked where the tracked-star setting is: `STAR_SIGN` was only in the full Settings form

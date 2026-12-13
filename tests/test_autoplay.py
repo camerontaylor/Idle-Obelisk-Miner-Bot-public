@@ -1286,6 +1286,17 @@ class DigitReaderTest(unittest.TestCase):
             cx, cy = workflows._BOMB_SLOTS[name]
             self.assertEqual(read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt"), value, name)
 
+    def test_capped_yellow_3457_reads_on_every_capped_bomb(self):
+        """2026-12-13: a capped Transmuter 3457 (yellow, orange-shaded top-left
+        edges) read as None, so the inverted hold never engaged; the white
+        Plenty count beside it must still read normally."""
+        from features import floors
+        img = cv2.imread(str(DATA / "targets/bomb_panel_yellow_cap_3457.png"))
+        expected = {"plenty": 3420, "transmuter": 3457, "exp": 3457, "mega": 3457, "infinity": 73,
+                    "veinmorph": 2297}
+        for name, value in expected.items():
+            self.assertEqual(floors._bomb_count(img, name), value, name)
+
     def test_maxed_yellow_counts(self):
         """Basic and Chain at the cap (yellow, shaded) read as None before 2026-12-04."""
         from core.digit_reader import read_int
