@@ -19,7 +19,9 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Comment on the cache's invariant: every slot write goes through `capture_screen`'s staging file
   and `os.replace` (nothing else writes `temp/<slot>.png`, checked); an in-place rewrite keeping
   inode, size and mtime_ns would be served the old decode.
-- Checks: test_screen_cache, test_screenshot_consumers (50 tests, including the timestamp tolerance
+- Checks: new direct test `test_frame_age_boundaries` (just inside and beyond the 0.05 s future
+  tolerance, age == max_age, max_age 0, clamped negative age; fails if expiry becomes `<=` or the
+  tolerance widens); test_screen_cache, test_screenshot_consumers (51 tests, including the timestamp tolerance
   and expiry tests for both paths).
 
 ### Screenshots: decoded-frame cache for cached reads; gRPC mode brief
