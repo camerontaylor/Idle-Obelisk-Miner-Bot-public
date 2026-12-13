@@ -470,7 +470,7 @@ HUD_GLYPH_DX = (20, 54)     # glyph box x offsets from the telescope match centr
 HUD_GLYPH_DY = (-14, 12)    # ... and y offsets
 HUD_GLYPH_SAME = 0.7        # TM_CCOEFF_NORMED to the remembered glyph: at least this = the same sign
 ROTATION_FRAMES = 2
-_hud_sign = {"floor": None, "ref": None, "misses": 0, "frame_ts": 0.0, "rotated": False}
+_hud_sign = {"floor": None, "ref": None, "cand": None, "misses": 0, "frame_ts": 0.0, "rotated": False}
 
 
 def hud_sign_crop(img_bgr, gray=None):
@@ -496,7 +496,7 @@ def note_hud_sign(img_bgr, floor, ts):
     if img_bgr is None or floor is None:
         return False
     if st["floor"] != floor:
-        st.update(floor=floor, ref=None, misses=0, frame_ts=0.0, rotated=False)
+        st.update(floor=floor, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
     if ts <= st["frame_ts"]:
         return st["rotated"]
     st["frame_ts"] = ts
@@ -505,24 +505,51 @@ def note_hud_sign(img_bgr, floor, ts):
         return st["rotated"]
     crop = hud_sign_crop(img_bgr, gray)
     if st["ref"] is None:
-        if crop is not None:
-            st["ref"] = crop.copy()
+        # Two frames in a row must agree before the glyph becomes the
+        # reference, so an overlay on one frame cannot set a wrong one.
+        if crop is not None and st["cand"] is not None and _same_glyph(crop, st["cand"]):
+            st["ref"] = st["cand"]
+        st["cand"] = crop.copy() if crop is not None else None
         return st["rotated"]
-    same = False
-    if crop is not None and crop.shape == st["ref"].shape:
-        same = float(cv2.matchTemplate(crop, st["ref"], cv2.TM_CCOEFF_NORMED)[0][0]) >= HUD_GLYPH_SAME
+    same = crop is not None and _same_glyph(crop, st["ref"])
     st["misses"] = 0 if same else st["misses"] + 1
     if st["misses"] >= ROTATION_FRAMES:
         st["rotated"] = True
     return st["rotated"]
 
 
-def sign_rotation_seen(clear=True):
-    """A sign rotation was seen on the parked floor since the last read."""
-    seen = bool(_hud_sign["rotated"])
-    if clear and seen:
-        _hud_sign.update(ref=None, misses=0, rotated=False)
-    return seen
+def _same_glyph(a, b):
+    return a.shape == b.shape and float(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0][0]) >= HUD_GLYPH_SAME
+
+
+def sign_rotation_seen():
+    """A sign rotation was seen on the parked floor since the last panel
+    read (a successful read clears it, `_read_sign_panel`; a read blocked by
+    a pause or a floor trip leaves it set, so it happens when it can)."""
+    return bool(_hud_sign["rotated"])
+
+
+def offer_hud_frame(img_bgr, ts):
+    """Star stream frames (every ~0.43 s, features/star_stream.py): while
+    parked on an exactly read star floor, watch its HUD sign box; on the
+    first frame that marks a rotation queue an urgent floor check, whose
+    sign read is then due (workflows._star_signs_due). Never raises."""
+    try:
+        if not getattr(state, "star_floor_active", False) or _parked_floor is None:
+            return
+        from features import detect_floor
+        here = detect_floor.known_floor()
+        if here is None or int(here) != int(_parked_floor):
+            return
+        was = _hud_sign["rotated"]
+        if note_hud_sign(img_bgr, int(_parked_floor), float(ts)) and not was:
+            bot_log(f"[FLOORS] the sign on floor {_parked_floor} changed (rotation seen on the HUD) "
+                    "-> floor check queued to read the signs", "TXT")
+            from features import workflows
+            workflows.queue_run("floor_manager", priority="urgent", expires_s=60,
+                                source="a star sign rotation")
+    except Exception:
+        pass
 
 
 def _found(gray, tpl, roi, thr):
@@ -2585,7 +2612,7 @@ def _read_sign_panel(screen, tap, sleep):
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
     _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
-    _hud_sign.update(floor=None, ref=None, misses=0, rotated=False)   # a fresh read: start over
+    _hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 
 

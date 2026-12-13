@@ -38,8 +38,15 @@ def no_box(img):
 
 class HudSignTest(unittest.TestCase):
     def setUp(self):
-        floors._hud_sign.update(floor=None, ref=None, misses=0, frame_ts=0.0, rotated=False)
-        self.addCleanup(floors._hud_sign.update, floor=None, ref=None, misses=0, frame_ts=0.0, rotated=False)
+        floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
+        self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
+                        rotated=False)
+
+    def ref(self, img, floor=12, ts=1.0):
+        """Two agreeing frames set the reference."""
+        floors.note_hud_sign(img, floor, ts)
+        floors.note_hud_sign(img, floor, ts + 0.5)
+        self.assertIsNotNone(floors._hud_sign["ref"])
 
     def test_the_glyph_is_found_beside_the_telescope(self):
         crop = floors.hud_sign_crop(frame())
@@ -54,15 +61,15 @@ class HudSignTest(unittest.TestCase):
 
     def test_a_changed_glyph_on_two_frames_marks_it(self):
         img, changed = frame(), other_glyph(frame())
-        floors.note_hud_sign(img, 12, 1.0)
+        self.ref(img)
         self.assertFalse(floors.note_hud_sign(changed, 12, 2.0))      # one frame is not enough
         self.assertTrue(floors.note_hud_sign(changed, 12, 3.0))
         self.assertTrue(floors.sign_rotation_seen())
-        self.assertFalse(floors.sign_rotation_seen())                 # read clears it
+        self.assertTrue(floors.sign_rotation_seen())                  # only a panel read clears it
 
     def test_the_box_gone_marks_it_and_one_glitch_does_not(self):
         img, gone = frame(), no_box(frame())
-        floors.note_hud_sign(img, 12, 1.0)
+        self.ref(img)
         floors.note_hud_sign(gone, 12, 2.0)
         floors.note_hud_sign(img, 12, 3.0)                            # back: the miss count resets
         self.assertFalse(floors.note_hud_sign(gone, 12, 4.0))
@@ -70,16 +77,62 @@ class HudSignTest(unittest.TestCase):
 
     def test_the_same_frame_twice_counts_once(self):
         img, changed = frame(), other_glyph(frame())
-        floors.note_hud_sign(img, 12, 1.0)
+        self.ref(img)
         floors.note_hud_sign(changed, 12, 2.0)
         self.assertFalse(floors.note_hud_sign(changed, 12, 2.0))
 
+    def test_one_overlaid_frame_cannot_become_the_reference(self):
+        img, changed = frame(), other_glyph(frame())
+        floors.note_hud_sign(changed, 12, 1.0)                        # an overlay on the first frame
+        floors.note_hud_sign(img, 12, 2.0)
+        self.assertIsNone(floors._hud_sign["ref"])
+        floors.note_hud_sign(img, 12, 3.0)
+        self.assertIsNotNone(floors._hud_sign["ref"])
+        self.assertFalse(floors.note_hud_sign(img, 12, 4.0))
+
     def test_a_new_floor_starts_over(self):
         img, changed = frame(), other_glyph(frame())
-        floors.note_hud_sign(img, 12, 1.0)
+        self.ref(img)
         floors.note_hud_sign(changed, 12, 2.0)
         self.assertFalse(floors.note_hud_sign(changed, 58, 3.0))     # new floor: new reference
         self.assertFalse(floors.note_hud_sign(img, 58, 4.0))
+
+
+class StreamFeedTest(unittest.TestCase):
+    """floors.offer_hud_frame (star stream frames) queues one floor check on a
+    rotation; workflows._sign_rotation_on_park makes the read due."""
+
+    def setUp(self):
+        from features import workflows, detect_floor
+        import config.app_state as state
+        floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
+        self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
+                        rotated=False)
+        self.queued = []
+        for target, name, value in ((floors, "_parked_floor", 12), (state, "star_floor_active", True)):
+            p = mock.patch.object(target, name, value, create=True)
+            p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(detect_floor, "known_floor", return_value=12)
+        p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(workflows, "queue_run", side_effect=lambda slug, **kw: self.queued.append(slug))
+        p.start(); self.addCleanup(p.stop)
+        self.workflows = workflows
+
+    def test_one_queue_per_rotation_and_the_read_is_due(self):
+        img, changed = frame(), other_glyph(frame())
+        for i, f in enumerate((img, img, img, changed, changed, changed, changed)):
+            floors.offer_hud_frame(f, 1.0 + i)
+        self.assertEqual(self.queued, ["floor_manager"])
+        self.assertTrue(self.workflows._sign_rotation_on_park(floors))
+
+    def test_off_the_parked_floor_nothing_happens(self):
+        from features import detect_floor
+        img, changed = frame(), other_glyph(frame())
+        with mock.patch.object(detect_floor, "known_floor", return_value=13):
+            for i, f in enumerate((img, img, changed, changed, changed)):
+                floors.offer_hud_frame(f, 1.0 + i)
+            self.assertFalse(self.workflows._sign_rotation_on_park(floors))
+        self.assertEqual(self.queued, [])
 
 
 class SignsDueTest(unittest.TestCase):

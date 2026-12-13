@@ -24,8 +24,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   glyph (TM_CCOEFF_NORMED < 0.7). `workflows._star_signs_due` feeds it the shared `game_scr` frame (no
   capture) while a star claim holds the parked floor, and makes the panel read due at once (at least
   SIGN_ROTATION_MIN_S 30 s after the last look). A fresh panel read restarts the memory.
-- Checks: new tests/test_sign_rotation.py (7; frame `tests/data/targets/mine_hud_virgo_floor12.png`),
-  test_star_parity, test_zodiac, test_autoplay.
+- Review r1 (Sonnet, PASS with P3s; `game_scr` refreshes only every 15-45 s): the star stream now
+  feeds every frame (~0.43 s) to `floors.offer_hud_frame`, which queues an urgent floor check on the
+  first frame that marks a rotation; two agreeing frames set the reference (an overlay cannot); only a
+  successful panel read clears the mark (a read blocked by a pause happens later).
+- Unverified in game: that the box disappears or changes glyph at a rotation rests on one frame of
+  the box (12:36) and the panel reads; the first live rotation confirms it (look for "rotation seen
+  on the HUD" followed by a panel read).
+- Checks: new tests/test_sign_rotation.py (frame `tests/data/targets/mine_hud_virgo_floor12.png`),
+  test_star_parity, test_zodiac, test_autoplay, test_star_stream.
 
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 

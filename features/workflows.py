@@ -1714,38 +1714,24 @@ SIGN_ROTATION_MIN_S = 30.0   # a seen rotation re-reads at most this soon after 
 
 
 def _sign_rotation_on_park(floors):
-    """Owner 2026-12-13: re-read the signs right after a rotation. Feeds the
-    latest shared mine frame (game_scr, no capture) to floors.note_hud_sign
-    while parked on an exactly read star floor; True (and cleared) once a
-    rotation was seen."""
-    if not hasattr(floors, "note_hud_sign"):
+    """Owner 2026-12-13: re-read the signs right after a rotation. The star
+    stream feeds the parked floor's HUD sign box to floors.offer_hud_frame
+    (every ~0.43 s) and queues this check when it changes; here: a rotation
+    was seen and the miner is still on the parked floor."""
+    if not hasattr(floors, "sign_rotation_seen"):
         return False
     try:
         from features import detect_floor
-        from core.screen_cache import get_cached_screen
         parked = getattr(floors, "_parked_floor", None)
         here = detect_floor.known_floor()
         if parked is None or here is None or int(here) != int(parked):
             return False
-        img, _w, _h = get_cached_screen("game_scr", max_age=10.0, color=True)
-        if img is None:
-            return floors.sign_rotation_seen()
-        floors.note_hud_sign(img, int(parked), _cached_ts("game_scr"))
         if floors.sign_rotation_seen():
             _log("[FLOORS] the parked floor's sign changed (rotation seen on the HUD): reading the signs now")
             return True
     except Exception:
         return False
     return False
-
-
-def _cached_ts(slot):
-    """The shared slot file's mtime (its capture time), 0.0 when unknown."""
-    try:
-        import config.settings as cs
-        return (cs.TEMP_DIR / f"{slot}.png").stat().st_mtime
-    except Exception:
-        return 0.0
 
 
 def _step_star_floor(step: dict, wf: dict) -> bool:
