@@ -12,6 +12,16 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Archaeology at level 36 with all three cards gilded (docs and tools only)
+
+- `tools/arch_optimizer.py` profile updated from the owner's screenshots: level 36, highest stage 8,
+  build 11/0/14/0/11, upgrade rows, all three cards gilded (new default), Axolotl rank 3 and gem row 5
+  at level 1 (inferred from fragment gain 1.77x and loot mod chance 6.45%, not read in game).
+- `docs/ARCHAEOLOGY.md`, new section "Level 36, All Three Cards Gilded": the current build stays (most
+  XP and epic; best rare split +10% rare for -17% XP), per-upgrade values and the order (Flat Damage +2
+  with a Str respec per level, Loot Mod Gain, then Max Stamina and Enrage; Enrage is small, not zero).
+- Verified: `check` matches the game except crit damage (2.31x vs 2.29x); finalists at 20,000 runs.
+
 ### Bomb counts: capped (yellow) counts read again; the inverted hold engages
 
 - Problem: part (b) of the hold trial (11:00-11:04) never engaged: the decision's Transmuter count

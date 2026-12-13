@@ -20,25 +20,25 @@ import time
 from multiprocessing import Pool
 
 # --- Account profile: update from the game screens before every run -----------
-READ_ON = "2026-12-12"
-ARCH_LEVEL = 34        # Digsite: small number left of the XP bar (= total stat points)
-MAX_FLOOR = 7          # Digsite: small number left of "Stage:" (highest stage)
+READ_ON = "2026-12-13"
+ARCH_LEVEL = 36        # Digsite: small number left of the XP bar (= total stat points)
+MAX_FLOOR = 8          # Digsite: small number left of "Stage:" (highest stage)
 # Upgrade rows (engine numbering, core/player.py UPGRADE_DEF) -> level on the Upgrades tab.
 UPGRADES = {
-    3: 0, 4: 0, 5: 0,  # gem rows: Max Stamina, Exp Gain, Fragment Gain
+    3: 0, 4: 0, 5: 1,  # gem rows: Max Stamina, Exp Gain, Fragment Gain
     8: 3,              # Unlock New Ability (3/3)
     9: 25,             # Flat Damage +1 (common; hidden once maxed at 25)
     10: 11,            # Armor Penetration +1
-    11: 22,            # Archaeology Exp Gain +2%
-    13: 16,            # Crit Chance +0.25% / Crit Damage +1%
+    11: 23,            # Archaeology Exp Gain +2%
+    13: 21,            # Crit Chance +0.25% / Crit Damage +1%
     14: 9,             # Max Stamina +2 / Stamina Mod Chance
-    15: 5,             # Flat Damage +2 (rare)
-    16: 4,             # Loot Mod Gain
-    18: 1,             # Enrage Damage / Cooldown
+    15: 13,            # Flat Damage +2 (rare)
+    16: 8,             # Loot Mod Gain
+    18: 3,             # Enrage Damage / Cooldown
 }
-AXOLOTL = 2           # Axolotl quest skin rank, -1 = not owned (rank 2 read 2026-12-12; Fragment Gain 1.35x = 1.24 x 1.09)
-CARDS = {'dirt1': 1, 'com1': 1, 'rare1': 1}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome
-CURRENT = {'Str': 27, 'Agi': 0, 'Per': 6, 'Int': 0, 'Luck': 1}
+AXOLOTL = 3           # Axolotl quest skin rank, -1 = not owned (2026-12-13: Fragment Gain 1.77x = (1.56 + 0.02) x 1.12 with gem row 5 at 1)
+CARDS = {'dirt1': 2, 'com1': 2, 'rare1': 2}   # block cards: 1 = owned, 2 = gilded, 3 = polychrome (all gilded 2026-12-13)
+CURRENT = {'Str': 11, 'Agi': 0, 'Per': 14, 'Int': 0, 'Luck': 11}
 # ------------------------------------------------------------------------------
 
 STATS = ('Str', 'Agi', 'Per', 'Int', 'Luck')

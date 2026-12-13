@@ -377,6 +377,57 @@ Recommended order (2026-12-12, after the owner's answers):
    `--card dirt1=2` / `--set 15=10` for what-ifs (scratch scripts
    `~/scratch/arch/sim/upg_roi.py`, `pkg.py`, `mid.py`).
 
+### Level 36, All Three Cards Gilded (2026-12-13)
+
+Owner screenshots: level 36, highest stage 8, build 11/0/14/0/11, damage 80,
+max stamina 118, armor pen 39, crit 27%, crit damage 2.29x (engine 2.31x),
+fragment gain 1.77x, exp gain 1.46x, loot mod chance 6.45%; rows Exp 23,
+Crit 21, Max Stamina 9, Flat Damage +2 13, Loot Mod Gain 8, Enrage 3; all
+three Archaeology cards gilded (owner). Fragment gain and loot mod chance
+only match with Axolotl rank 3 and gem row 5 (Fragment Gain) at level 1:
+(1.56 + 0.02) x 1.12 = 1.77 and 4.20% + 2.20% + 0.05% = 6.45%. This is an
+inference, not read in game. With Minos done, rare fragments are no longer
+the only goal: the account develops until the gem upgrades are bought (their
+caps scale with the Archaeology level, so XP counts), and the banked seconds
+stay paused.
+
+Finalists of a rare search (88,387 splits), 20,000 runs, per minute:
+
+| Build | Rare | Common | Epic | XP |
+| --- | --- | --- | --- | --- |
+| **11/0/14/0/11 (current)** | 0.1304 | 0.2308 | 0.00930 | **8.07** |
+| 11/1/22/0/2 (best rare) | 0.1433 (+10%) | 0.2630 | 0.00529 (-43%) | 6.68 (-17%) |
+| 11/2/22/0/1 | 0.1426 (+9%) | 0.2562 | 0.00754 (-19%) | 6.71 (-17%) |
+| 11/2/19/0/4 | 0.1365 (+5%) | 0.2412 | 0.00964 | 7.17 (-11%) |
+
+Keep the current build: it has the most XP and epic of the finalists. Str 11
+is exactly the gilded-dirt one-shot (80 damage) at Flat Damage +2 level 13.
+
+Next level of each upgrade at 11/0/14/0/11 (20,000 runs; under about 1% is
+noise):
+
+| Upgrade | Cost | Effect |
+| --- | --- | --- |
+| **Flat Damage +2** (13 -> 14), then respec Str 11 -> 10 | 32.10 rare | into Luck (10/0/14/0/12): rare +2%, epic +12%, XP +2%; into Per (10/0/15/0/11): rare +6%, common +5%, XP 0 |
+| Loot Mod Gain (8 -> 9, max 10) | 19.35 rare | rare, common and epic +1.6% |
+| Enrage (3 -> 4) | 10.37 rare | rare +0.5%, epic +4%, XP +0.5% |
+| Max Stamina +2 (9 -> 10) | 10.32 rare | epic +14%, common -1.5% |
+| Exp Gain (23 -> 24, max 25) | 66.25 common | XP +1.3% |
+| Crit (21 -> 22) | 92.01 common | epic +1.5%, else nothing |
+
+Enrage is 5 boosted hits every 60 s (+20% damage, +100% crit damage; each
+level +2% to both and -1 s cooldown). At about one attack per second that is
+under a tenth of all hits, and the dirt one-shot never needs it, so each
+level is worth little; it is not useless, just last.
+
+Minimum Str for the gilded-dirt one-shot by Flat Damage +2 level: 13 -> 11,
+14 -> 10, 15 -> 9, 16 -> 8, 17 -> 6, 18 -> 5, 19 -> 4, 20 -> 3.
+
+Order (2026-12-13): rare on Flat Damage +2, one Str fewer after each level
+(the freed point into Luck while XP and epic matter, into Perception for
+rare), Loot Mod Gain to 10, then Max Stamina (epic) and Enrage. Commons on
+Exp Gain to 25, then Crit.
+
 ### How Reliable the Simulations Are (measured 2026-12-09)
 
 `variance.py`: 20 independent batches of 5,000 runs per build.
