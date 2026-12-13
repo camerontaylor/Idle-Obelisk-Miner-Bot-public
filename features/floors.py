@@ -380,6 +380,11 @@ _panel_read_ts = 0.0       # when the bomb counts were last read (record only, f
 _decision_check = 0            # manage_autofire calls so far
 _decision_published = -1       # the check whose decision `last_decision` holds
 last_decision = None           # (Decision, beliefs) or None
+last_decision_ts = 0.0         # when that decision was made (a consumer on
+                               # its own thread waits on a stale one: features
+                               # /transmute_hold.py's HAND_MAX_AGE_S)
+ARBITER_FALLBACK_LOG_S = 600.0
+_arbiter_fallback_logged = 0.0
 _hold_seen = (False, 0.0)       # (the last published decision carried a hold hand, when)
 HOLD_RUNNING_MAX_AGE_S = 90.0   # = transmute_hold.HAND_MAX_AGE_S: older counts as not running
 
@@ -393,11 +398,6 @@ def hold_running(now=None):
     running, ts = _hold_seen
     now = time.time() if now is None else now
     return bool(running) and now - ts <= HOLD_RUNNING_MAX_AGE_S
-last_decision_ts = 0.0         # when that decision was made (a consumer on
-                               # its own thread waits on a stale one: features
-                               # /transmute_hold.py's HAND_MAX_AGE_S)
-ARBITER_FALLBACK_LOG_S = 600.0
-_arbiter_fallback_logged = 0.0
 
 
 DELVE_WORKFLOW = "contracts_delve"
