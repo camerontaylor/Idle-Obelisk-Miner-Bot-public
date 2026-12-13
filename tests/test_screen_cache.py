@@ -464,9 +464,9 @@ class CaptureTests(unittest.TestCase):
         attempts = []                                            # monotonic time of each attempt
         publish = self.cache._publish_deferred
         self.cache._publish_deferred = lambda frame: attempts.append(time.monotonic()) or publish(frame)
-        started_at = time.monotonic()
         release.set()
-        time.sleep(0.3)
+        started_at = time.monotonic()                            # after the release: a stall before
+        time.sleep(0.3)                                          # it cannot empty the window
         in_window = [a for a in attempts if a - started_at <= 0.3]   # a late wake-up adds no count
         self.assertLess(len(in_window), 60)                      # ~2 per 20 ms pass, not thousands
         let_go.set()
