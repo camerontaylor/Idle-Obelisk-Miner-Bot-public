@@ -1708,11 +1708,17 @@ class PhaseTimingTest(unittest.TestCase):
             host = th._Host()
             clk = th._phase_clock(host)
             host.phase_pending, host.phase_obs = (10.0, 10.0, False), {"press": 7}
+            host.presses = 7
+            th._shadow_press(host, clk, 10.0, [])    # the trace's own observation of this press
+            ex = {"marks": "marked", "bars": None}
             with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}), \
                     mock.patch("features.transmute_marks.mark_state", return_value="marked"):
                 th._phase_resync(host, clk, fresh, 10.15, 2)
+                th._shadow_frame(host, clk, 10.15, None, "fresh", ex, None, 2)
                 th._phase_resync(host, clk, cleared, 10.30, 2)
-            rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
+                th._shadow_frame(host, clk, 10.30, None, "cleared", ex, None, 2)
+            with open(path, encoding="utf-8") as fh:
+                rows = [_json.loads(x) for x in fh]
         self.assertEqual(host.phase_seen, 1)
         self.assertEqual(clk.latency, 0.45)
         self.assertIsNone(host.phase_pending)
@@ -1844,6 +1850,121 @@ class PhaseTimingTest(unittest.TestCase):
         # the sim's landing is true_latency - IMG_BEFORE_ARRIVAL after the tap on the image clock,
         # i.e. true_latency on the arrival clock: inside the bracket
         self.assertTrue(all(r["inside"] for r in lands), [(r["lo_rel"], r["hi_rel"]) for r in lands])
+
+    def _sim_trace(self, capture, field=True, trace=True, seed=3):
+        import json as _json
+        import os as _os
+        import tempfile
+        sim = PhaseSim(capture=lambda rnd: capture, seed=seed, field=field)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _os.path.join(tmp, "trace.jsonl")
+            with self.env() as env, mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
+                if not trace:
+                    _os.environ.pop("OBELISK_PHASE_TRACE")
+                sim.run(12.0, env=env)
+            rows = []
+            if _os.path.exists(path):
+                with open(path, encoding="utf-8") as fh:
+                    rows = [_json.loads(x) for x in fh]
+        return sim, rows
+
+    def test_slow_frames_infer_the_landings(self):
+        """Logging fix 2026-12-13 (live part b: 0.4 s between frames, one
+        press per tick; 421 of 511 presses had no landing event and none was
+        "clear"): every press gets one landing event; the clears the frames
+        cannot bracket are "clear-inferred" (inferred True) with the true
+        latency inside the bracket and the before frame's marks."""
+        sim, rows = self._sim_trace(0.40)
+        presses = [r for r in rows if r["event"] == "press"]
+        lands = [r for r in rows if r["event"] == "landing"]
+        inferred = [r for r in lands if r["outcome"] == "clear-inferred"]
+        self.assertGreaterEqual(len(lands), len(presses) - th.SHADOW_MAX)
+        self.assertEqual(len({r["press"] for r in lands}), len(lands))       # one event per press
+        self.assertGreater(len(inferred), 3)
+        self.assertNotIn("no-clear", {r["outcome"] for r in lands})          # every press lands in the sim
+        for r in inferred:
+            self.assertTrue(r["inferred"])
+            self.assertTrue(r["inside"], (r["lo_rel"], r["hi_rel"]))
+            self.assertIsNotNone(r["marks"])
+            self.assertIn(r["lo_source"], ("frame", "model"))
+
+    def test_the_trace_observer_never_changes_the_presses(self):
+        for capture in (0.12, 0.40):
+            off, _ = self._sim_trace(capture, trace=False)
+            on, _ = self._sim_trace(capture, trace=True)
+            self.assertEqual(on.taps, off.taps, capture)
+
+    def test_fast_frames_keep_the_observed_clear(self):
+        _sim, rows = self._sim_trace(0.12)
+        lands = [r for r in rows if r["event"] == "landing"]
+        self.assertTrue(lands)
+        self.assertEqual({r["outcome"] for r in lands}, {"clear"})
+        self.assertFalse(any(r["inferred"] for r in lands))
+
+    def test_a_field_that_never_shows_the_set_infers_nothing(self):
+        _sim, rows = self._sim_trace(0.40, field=False)
+        self.assertNotIn("clear-inferred", {r["outcome"] for r in rows if r["event"] == "landing"})
+
+    def _shadow(self, frames, ready, pre=None, latency=0.235):
+        """One press at 10.0; frames [(arrival, capture start, look)]; returns the landing rows."""
+        host, out = th._Host(), []
+        with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=int(latency * 1000)):
+            clk = th._phase_clock(host)
+            host.phase_set_ready, host.phase_last = ready, pre
+            th._shadow_press(host, clk, 10.0, [])
+            for ts, started, look in frames:
+                th._shadow_frame(host, clk, ts, started, look, {"marks": "marked", "bars": None}, out, 2)
+        return out
+
+    def test_the_previous_clear_is_never_inferred(self):
+        """A cleared frame whose capture began before the set was back from
+        the previous clear (ready 10.35) can show that clear: skipped."""
+        out = self._shadow([(10.39, 10.30, "cleared"), (10.84, 10.74, "fresh")], ready=10.35,
+                           pre=(9.98, "fresh", {"marks": "marked", "bars": None}))
+        self.assertEqual([r["outcome"] for r in out], ["unseen"])
+
+    def test_an_inferred_clear_brackets_from_the_return(self):
+        out = self._shadow([(10.39, 10.30, "cleared")], ready=9.95,
+                           pre=(9.98, "fresh", {"marks": "marked", "bars": None}))
+        (r,) = out
+        self.assertEqual((r["outcome"], r["inferred"], r["marks"], r["lo_source"]),
+                         ("clear-inferred", True, "marked", "model"))
+        self.assertAlmostEqual(r["lo_rel"], 0.0, places=6)
+        self.assertAlmostEqual(r["hi_rel"], 0.39, places=6)
+        self.assertTrue(r["inside"])
+
+    def test_no_trace_write_while_the_phase_lock_is_held(self):
+        """Review PR #21 (P3): the trace file is never written under
+        _phase_lock (the press path holds it); landing rows from the
+        shadow observer, overflow closes included, go out after it."""
+        real = th._trace
+        writes = []
+
+        def guarded(host, event, **fields):
+            self.assertFalse(th._phase_lock.locked(), f"trace write under the phase lock: {event}")
+            writes.append(event)
+            return real(host, event, **fields)
+        with mock.patch.object(th, "SHADOW_MAX", 1), mock.patch.object(th, "_trace", guarded):
+            _sim, rows = self._sim_trace(0.40)
+        self.assertIn("landing", writes)
+        self.assertIn("missed", {r["outcome"] for r in rows if r["event"] == "landing"})   # overflow closes ran
+
+    def test_the_inferred_bracket_starts_at_the_before_frames_capture(self):
+        """Review PR #21 (P3): the before frame was imaged between its
+        capture start and arrival, so the bracket's low end is its capture
+        start (both are recorded)."""
+        out = self._shadow([(10.20, 10.10, None), (10.62, 10.52, "cleared")], ready=9.95)
+        (r,) = out
+        self.assertEqual((r["outcome"], r["lo_source"]), ("clear-inferred", "frame"))
+        self.assertAlmostEqual(r["lo_rel"], 0.10, places=6)
+        self.assertAlmostEqual(r["pre_start"], 10.10, places=6)
+        self.assertAlmostEqual(r["pre_arrival"], 10.20, places=6)
+
+    def test_no_clear_needs_proof(self):
+        """A fresh frame imaged after the predicted landing (+ margin) and
+        before a clear there could have refilled proves "no-clear"."""
+        out = self._shadow([(10.40, 10.36, "fresh")], ready=9.95)
+        self.assertEqual([r["outcome"] for r in out], ["no-clear"])
 
     def test_summary_counts_phase_presses(self):
         host, logs = th._Host(), []

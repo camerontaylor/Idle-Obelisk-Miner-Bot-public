@@ -639,6 +639,25 @@ constant screenshot age is folded in. Only on the Stone zone (as the mark
 detector); the bar itself reads the same on every zone, so
 `effective_timing` is `phase` everywhere.
 
+**The trace's landing events (logging fix, 2026-12-13).** At about 0.4 s
+between frames and one press per 0.6 s tick, the fresh-then-cleared pair is
+rarely caught, and the next press replaced the observation before any frame
+came. In live part (b), 421 of 511 presses had no landing event, and none
+was "clear". The trace now keeps its own observation per press
+(`_shadow_press` / `_shadow_frame`, trace only). The refill gate above still
+uses `phase_pending` alone, so the presses are unchanged.
+
+| Outcome | When |
+|---|---|
+| `clear` | A fresh frame and then a cleared frame after the tap: the observed bracket. |
+| `clear-inferred` | A cleared frame whose capture began after the set was back from the previous clear, arriving after the predicted landing, with a frame showing the set back within a tick. Has `inferred` true, a bracket from the return, and `lo_source` frame or model. |
+| `no-clear` | Only when a fresh frame proves it: imaged after the predicted landing plus 0.1 s, before a clear there could refill. |
+| `unseen` | The set came back and no frame caught it cleared. |
+| `missed` | The observation timed out. |
+
+`marks` and `bars_lo` come from the last frame before the landing that did
+not show the set cleared.
+
 **The worker** - superseded 2026-12-13 by the clock-driven design below
 ("Clock-driven pressing" and "Exception: phase pressing"). Until then each
 press needed its own fresh frame, captured for it and gated, with the tap
