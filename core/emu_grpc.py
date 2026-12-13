@@ -421,7 +421,9 @@ def get_client(device) -> Client:
 
 
 def reset(device=None):
-    """Drop cached clients (tests; or after an emulator restart)."""
+    """Drop cached clients. Tests only: the bot never calls it (a client of
+    a restarted emulator fails its next call, which switches the process to
+    adb), so it does not coordinate with a get_client setup in flight."""
     global _disabled
     with _lock:
         for key in list(_clients) if device is None else [device]:
