@@ -69,32 +69,43 @@ def _read(img):
     return _reader()._auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
 
 
-def _restore_target_once():
-    """Publish a saved target hold as a claim once, before the guard can act.
+def restore_target_once() -> bool:
+    """Publish a saved target hold as a claim once, before the first floor
+    decision of a fresh process.
 
     The in-memory holds are empty right after a restart, and the guard used to
     switch Auto on 15 s in, so the miner climbed 17 -> 32 before the target
-    step's first tick (2026-12-03 21:25). This is called from `check_once`,
-    never from the `_blocked` predicate (audit B7): the restore writes the
-    claim state, and `_blocked` is also read by the arbiter's journal and ran
-    three times per check, so a predicate could briefly publish a hold the
-    policy had not chosen. A trip or the owner's pause outranks the restore,
-    as before.
+    step's first tick (2026-12-03 21:25). Called by `check_once` and, first of
+    all, by the top of `workflows._step_star_floor` before its snapshot (audit
+    N2): after a start `check_once` reads `_blocked()` as "waiting for the
+    first floor claim" for the whole `BOOT_CLAIM_WAIT_S`, so it never reached
+    this call, and the first claim on a restart was `climb` with Auto on.
+    Never called from the `_blocked` predicate (audit B7): the restore writes
+    the claim state, and `_blocked` is also read by the arbiter's journal, so
+    a predicate could briefly publish a hold the policy had not chosen.
+
+    Returns True when the restore ran. A trip or the owner's pause outranks it
+    (as before) and is not latched, so a later tick still restores the hold.
     """
     global _target_restored
     if _target_restored:
-        return
+        return False
+    if getattr(state, "smart_craft_trip", None) \
+            or getattr(state, "automation_paused", False):
+        return False
     _target_restored = True
     try:
         from features import targets
         targets.restore_after_restart()
     except Exception:
         pass
+    return True
 
 
 def _blocked() -> str:
     # Pure read (audit B7): the saved target is restored by
-    # `_restore_target_once` from `check_once`, not from this predicate.
+    # `restore_target_once`, from `check_once` and the star step, not from
+    # this predicate.
     # Review follow-up 1 (Muse M4): trip and pause outrank the claim hold, so
     # the reverse shadow sees the real reason and never reports a trip/pause
     # as a floor claim.
@@ -122,7 +133,7 @@ def check_once() -> str:
         return "no_game"
     if _blocked() and not getattr(state, "star_floor_active", False):
         return "blocked"
-    _restore_target_once()
+    restore_target_once()
     img = None
     if time.time() >= _urgent_until:   # woken: a cached frame may predate the park
         img, _w, _h = get_cached_screen("game_scr", max_age=float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 30.0)),

@@ -1700,10 +1700,19 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     keeps validating; the claim (not the step mode) decides the floor now.
     Never fails."""
     import time
-    from features import arbiter, beliefs, floors
+    from features import arbiter, beliefs, floor_auto, floors
     from features.actuators import floor as floor_actuator
     from features.policy import activities
     screen, tap_, sleep = _game_io()
+    # Audit N2: on a fresh process `_blocked()` reads "waiting for the first
+    # floor claim after the start" for the whole BOOT_CLAIM_WAIT_S, so
+    # `floor_auto.check_once` never reaches its own restore. This step is the
+    # first floor decision after a start, so the saved target hold is
+    # published here, before the snapshot and before any claim is computed; a
+    # trip or the owner's pause defers it (unlatched) as before. Without it
+    # the first claim on a restart is `climb`, which switches Auto on and lets
+    # the miner climb off a target floor (2026-12-03 21:25).
+    floor_auto.restore_target_once()
     # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
     # unbound when the claim path runs. There is no strategy or cfg without
     # it, so the step leaves the floor exactly as it is and says why.

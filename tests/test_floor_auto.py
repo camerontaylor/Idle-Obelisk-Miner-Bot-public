@@ -126,11 +126,20 @@ class FloorAutoTests(unittest.TestCase):
         restore.assert_called_once()
 
     def test_a_trip_or_pause_defers_the_restore(self):
-        self.state.smart_craft_trip = {"origin": 19, "floor": 11}
+        """The star step calls `restore_target_once` unconditionally, so a trip
+        or the owner's pause must defer it, and the deferral must not latch it
+        (review follow-up N2's latch nit): a later tick still restores."""
         with patch("features.targets.restore_after_restart") as restore:
-            self.reads(False)
-            self.assertEqual(self.f.check_once(), "blocked")
-            restore.assert_not_called()
+            trip = {"origin": 19, "floor": 11}
+            for flag, value in (("smart_craft_trip", trip), ("automation_paused", True)):
+                self.f._target_restored = False
+                self.state.smart_craft_trip, self.state.automation_paused = None, False
+                setattr(self.state, flag, value)
+                self.assertFalse(self.f.restore_target_once(), flag)
+                restore.assert_not_called()
+            self.state.smart_craft_trip, self.state.automation_paused = None, False
+            self.assertTrue(self.f.restore_target_once())
+        restore.assert_called_once()
 
     def test_trip_started_while_looking_is_respected_under_the_lock(self):
         def start_trip(img):

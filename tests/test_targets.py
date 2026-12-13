@@ -501,13 +501,66 @@ class TargetFlowTest(unittest.TestCase):
         state.floor_claim_hold, state.floor_claim_activity = False, ""
         floor_auto._target_restored = False
         self.assertEqual(floor_auto._blocked(), "")             # a pure read (audit B7)
-        floor_auto._restore_target_once()                        # the first floor check
+        floor_auto.restore_target_once()                         # the first floor tick
         self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
         self.assertEqual(state.target_hold, "t")
         targets.reset_after_prestige()                           # a prestige: floors must be reached again
         state.target_floor = None
         self.assertEqual(floor_auto._blocked(), "")
         floor_auto._target_restored = False
+
+    def test_a_fresh_start_holds_the_target_before_the_first_claim(self):
+        """Review follow-up N2 (B7 regression): `_blocked()` is pure now, so on
+        a fresh process `check_once` reads "waiting for the first floor claim"
+        for the whole BOOT_CLAIM_WAIT_S and never reaches its restore. The star
+        step is the first floor decision, so it restores the saved hold before
+        computing the claim; otherwise the first claim after a restart is
+        `climb`, which switches Auto on and climbs off the target floor (the
+        2026-12-03 21:25 symptom). The start-up timer is started here, which
+        the earlier harness never did."""
+        import time
+        from tests.test_policy_activities import make as make_beliefs
+        saved = (floor_auto._started_ts, floor_auto._target_restored,
+                 getattr(state, "policy_claims", None),
+                 getattr(state, "floor_claim_published", None))
+        targets._set_armed_saved("t")
+        targets._set_saved("_farm_floor", 17)
+        state.target_hold, state.target_floor = "", None          # fresh process
+        state.floor_claim_hold, state.floor_claim_activity = False, ""
+        state.floor_claim_published = False
+        state.policy_claims = {}
+        floor_auto._started_ts = time.time()                      # the worker started
+        floor_auto._target_restored = False
+        seen = []
+        try:
+            self.assertEqual(floor_auto._blocked(),
+                             "waiting for the first floor claim after the start")
+            self.assertEqual(state.target_floor, None)            # nothing restored yet
+            with mock.patch("features.beliefs.snapshot",
+                            side_effect=lambda *a, **k: make_beliefs(
+                                floor=17, target_floor=getattr(state, "target_floor", None),
+                                target_hold=getattr(state, "target_hold", ""))), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
+                    mock.patch.object(workflows, "_log_step"), \
+                    mock.patch("features.arbiter.shadow_star"), \
+                    mock.patch("features.actuators.floor.reconcile",
+                               side_effect=lambda claim, *a, **k: seen.append(claim) or "ok"):
+                self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+            self.assertEqual(len(seen), 1, seen)
+            self.assertEqual(seen[0]["activity"], "target_farm")
+            self.assertEqual(seen[0]["floor"], 17)
+            self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
+        finally:
+            (floor_auto._started_ts, floor_auto._target_restored,
+             claims, published) = saved
+            state.policy_claims = claims or {}
+            if published is None:
+                try:
+                    del state.floor_claim_published
+                except AttributeError:
+                    pass
+            else:
+                state.floor_claim_published = published
 
     def test_prestige_check_held(self):
         state.target_hold = "t"
