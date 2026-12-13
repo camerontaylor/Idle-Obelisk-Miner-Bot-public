@@ -38,6 +38,7 @@ class FloorAutoTests(unittest.TestCase):
         module.state, module.s = self.state, self.settings
         module.get_cached_screen, module.get_screen, module.tap = self.cached, self.fresh, self.tap
         self.f = module
+        self.f._target_restored = False
 
     def reads(self, *values):
         it = iter(values)
@@ -106,6 +107,30 @@ class FloorAutoTests(unittest.TestCase):
         with self.state.ingame_action_lock:
             self.assertEqual(self.f.check_once(), "busy")
         self.tap.assert_not_called()
+
+    def test_the_blocked_predicate_has_no_side_effects(self):
+        """Audit B7: `_blocked()` published the saved target claim, and it is
+        read three times per check and by the arbiter's journal, so a brief
+        target hold could appear that the policy had not chosen."""
+        with patch("features.targets.restore_after_restart") as restore:
+            self.f._blocked()
+        restore.assert_not_called()
+
+    def test_the_saved_target_is_restored_once_by_the_first_check(self):
+        with patch("features.targets.restore_after_restart") as restore:
+            self.reads(False, False, True)
+            self.assertEqual(self.f.check_once(), "restored")
+            restore.assert_called_once()
+            self.reads(False, False, True)
+            self.assertEqual(self.f.check_once(), "restored")
+        restore.assert_called_once()
+
+    def test_a_trip_or_pause_defers_the_restore(self):
+        self.state.smart_craft_trip = {"origin": 19, "floor": 11}
+        with patch("features.targets.restore_after_restart") as restore:
+            self.reads(False)
+            self.assertEqual(self.f.check_once(), "blocked")
+            restore.assert_not_called()
 
     def test_trip_started_while_looking_is_respected_under_the_lock(self):
         def start_trip(img):
