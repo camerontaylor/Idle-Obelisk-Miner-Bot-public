@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Star detector: blob hue from a table over blob pixels only (speed, same results)
+
+- Problem: profiling on saturn (real star-stream frame) showed `catcher._blob_list` at 12.7 ms per
+  frame, about 41 ms per star-stream step (3 frames), the largest processing cost after the adb
+  capture itself (~205 ms) and the PNG decode (~16 ms). The time went to numpy `sin`/`cos` and a
+  multiply over the whole ~580k px field, although only the few thousand blob pixels carry weight.
+- Change: the hue sums use only the pixels inside the dilated mask, and the sine/cosine of the
+  integer OpenCV hue come from a 256-entry float32 table built with the same operations as before
+  (non-integer hue falls back to computing them). Same per-pixel values and summation order, so the
+  results are identical. 13.2 -> 2.0 ms per frame; `moving_targets` on 3 frames ~41 -> 7 ms. Also
+  speeds up the event snowflake detector (`event_collect`), which calls `_blob_list` too.
+- Checks: new `tests/test_blob_list_parity.py` (exact equality with the old implementation on all
+  labelled star sets for STAR, SUPER and SUPER_STAR, static-drop masks, 40 synthetic frames, the
+  float-hue fallback; a 1e-6 change to the table makes it fail); test_star_dataset, test_star_holdout,
+  test_star_parity, test_star_stream, test_super_star, test_star_catcher, test_detect_floor,
+  test_mine_holds, test_transmute_hold. Not yet observed in the live bot.
+
 ### Archaeology at level 36 with all three cards gilded (docs and tools only)
 
 - `tools/arch_optimizer.py` profile updated from the owner's screenshots: level 36, highest stage 8,

@@ -137,6 +137,11 @@ def _colour_mask(img, spec):
     return mask & field, h, ox, oy
 
 
+_HUE_LUT_SIZE = 256          # covers any uint8 hue; OpenCV hue is 0-179
+_HUE_ANG = np.arange(_HUE_LUT_SIZE, dtype=np.float32) * (np.pi / 90.0)
+_HUE_SIN, _HUE_COS = np.sin(_HUE_ANG), np.cos(_HUE_ANG)
+
+
 def _blob_list(img, spec, colour=None):
     """[(x, y, area, hue, core)] of the blobs of the spec's colour and size
     in its field; hue is the blob's circular mean OpenCV hue (0-179), core
@@ -154,12 +159,22 @@ def _blob_list(img, spec, colour=None):
     mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))  # join a sprite split by its symbol
     count, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
     a_lo, a_hi = spec["area"]
-    ang = h.astype(np.float32) * (np.pi / 90.0)
-    lab = labels.ravel()
-    sin = np.bincount(lab, weights=(np.sin(ang) * mask).ravel(), minlength=count)
-    cos = np.bincount(lab, weights=(np.cos(ang) * mask).ravel(), minlength=count)
+    # Only pixels inside a blob carry weight (a few thousand of ~580k in the
+    # star field), and the hue is an integer 0-179, so the sine/cosine come
+    # from a table: 12.7 -> 1.5 ms per frame on saturn (2026-12-13), same
+    # per-pixel float32 values and summation order as the whole-field sums.
+    nz = np.flatnonzero(mask)
+    lab = labels.ravel()[nz]
+    hh = np.asarray(h).ravel()[nz]
+    if hh.dtype.kind in "iu" and (hh.size == 0 or (hh.min() >= 0 and hh.max() < _HUE_LUT_SIZE)):
+        s_w, c_w = _HUE_SIN[hh], _HUE_COS[hh]
+    else:
+        ang = hh.astype(np.float32) * (np.pi / 90.0)
+        s_w, c_w = np.sin(ang), np.cos(ang)
+    sin = np.bincount(lab, weights=s_w, minlength=count)
+    cos = np.bincount(lab, weights=c_w, minlength=count)
     hues = (np.degrees(np.arctan2(sin, cos)) % 360.0) / 2.0
-    cores = (np.bincount(lab, weights=core_px.ravel(), minlength=count) if core_px is not None
+    cores = (np.bincount(lab, weights=core_px.ravel()[nz], minlength=count) if core_px is not None
              else np.zeros(count))
     parts = [(float(cents[i][0]) + ox, float(cents[i][1]) + oy, int(stats[i][4]), float(hues[i]), int(cores[i]))
              for i in range(1, count)]
