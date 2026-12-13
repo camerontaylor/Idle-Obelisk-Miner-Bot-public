@@ -80,8 +80,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   single-module run as needed while fixing (all OK). CI on the exact head is
   the authority. JS: the whole dashboard suite, 78 tests (new:
   `test_dashboard_shell.cjs` renders the Why? panel for a settled claim, a
-  free open-ended claim and no claim). Nothing here was run in the live bot,
-  and the branch is not deployed on its own.
+  free open-ended claim and no claim). Old-journal path on a real copy
+  (`~/obelisk-journal/2026-12-12c`, 402 records, 2026-12-12 pre-cleanup
+  shape): `tools/arbiter_journal.py` summarises it (402 checks, 88 with a
+  difference) and `tools/strategy_replay.py` replays 227 auto-fire records
+  (217 table == arbiter) and keeps the `legacy_owner` comparison (226 claims,
+  164 agree). Nothing here was run in the live bot, and the branch is not
+  deployed on its own.
 
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 
