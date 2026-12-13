@@ -394,9 +394,9 @@ its feature runs on gRPC:
 
 | Where | Value today | Affected by |
 |---|---|---|
-| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (`features/transmute_hold.py`, `features/hold_phase.py`) | 235 ms from the tap call to the landing | input |
+| `TRANSMUTE_HOLD_PHASE_LATENCY_MS` (`features/transmute_hold.py`, `features/hold_phase.py`) | 235 ms from the tap call to the landing (adb fit); set live to 40 ms when gRPC input went on (automator, 2026-12-13 21:40), re-fit from the phase trace | input |
 | `features/event_collect.py` `CAPTURE_S` | 0.22 s per capture | capture |
-| `features/catcher.py` aim-ahead | screencap ~180 ms, tap ~50 ms | capture and input |
+| `STAR_CATCH_LEAD_MS` (`features/catcher.lead_s`, used by the Stars bursts, the star stream and event flakes) | 200 ms (adb fit); a live setting since 2026-12-13, tuned with the `[STREAM] catches` summary (caught = not seen after the last tap) | capture and input |
 | Loops paced only by the capture time | a capture takes ~0.2 s today | capture: check that each worker has its own interval; otherwise detection runs several times as often on the Mac that also runs the emulator |
 
 ## Rollout

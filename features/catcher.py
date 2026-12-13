@@ -85,7 +85,16 @@ STAR_EXCLUDE = [(0, 480, 150, 1000),      # buff column, notices
                 (60, 955, 180, 1060),     # bomb cauldron icon, Auto toggle
                 (60, 1025, 745, 1060)]    # bomb panel tab row (panel open)
 DT = 0.25          # seconds between the two frames
-LEAD = 0.20        # seconds to aim ahead (frame age at the tap)
+LEAD = 0.20        # seconds to aim ahead (frame age at the tap): the adb default of STAR_CATCH_LEAD_MS
+
+
+def lead_s() -> float:
+    """The aim-ahead for the capture + tap latency, read at call time
+    (STAR_CATCH_LEAD_MS; ~0.20 s over adb, less over gRPC input)."""
+    try:
+        return max(0.0, float(getattr(s, "STAR_CATCH_LEAD_MS", LEAD * 1000.0))) / 1000.0
+    except (TypeError, ValueError):
+        return LEAD
 MIN_MOVE, MAX_MOVE = 6, 140  # px: "same place" radius; near-miss logging range
 MIN_SPEED, MAX_SPEED = 40.0, 600.0  # px/s (stars ~75 px/s, faster on scrolling space floors)
 STATIC_PX = 12                # a blob this close to one in another frame has not moved
@@ -388,7 +397,7 @@ def observe(screen, sleep, spec, exclude=(), first=None):
         stamps.append(time.time())
     dt = max(0.05, (stamps[2] - stamps[0]) / 2)
     # Aim ahead by the capture/tap latency plus the time since the last frame.
-    lead = LEAD + max(0.0, time.time() - stamps[2])
+    lead = lead_s() + max(0.0, time.time() - stamps[2])
     _remember(frames, stamps)
     if not burst_on_mine(frames):
         bot_log("[CATCH] burst discarded: not every frame shows the mine screen", "TXT")
