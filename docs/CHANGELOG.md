@@ -29,10 +29,15 @@ the Veinmorpher in excess, took the slot ("value order: veinmorph excess -> vein
   preference row (`autofire._star_vein_row`), the vein-spend row (`_lower_rows`) and the vein-spend
   claim (`activities.vein_spend`, no floor move for the veins). transmute+pulse pulses the bomb the
   rows pick, so it pulses Plenty.
+- Only where the strategy's order ranks Plenty (`facts.plenty_ranked`; deep, delve_stars). A preset
+  without a Plenty entry (farm, and platinize with its generic `resource` rows) keeps its order and
+  the Veinmorpher's rows (review P2s: farm fired neither bomb). Target farming and Grainbow hunting
+  keep their own picks. The vein-spend claim checks Plenty's stock level only (it decides a floor
+  move before the floor's own eligibility is known); the auto-fire rows check the full pick.
 - The legacy reverse shadow (`legacy_autofire`) does not know the switch: with it on, its journal
   rows differ where Plenty now wins.
 
-Checks: `tests/test_plenty_first.py` (new, 8), `test_policy_autofire`, `test_policy_activities`,
+Checks: `tests/test_plenty_first.py` (new, 10), `test_policy_autofire`, `test_policy_activities`,
 `test_policy_facts`, `test_arbiter`, `test_arbiter_cutover`, `test_registry` (golden regenerated:
 the new key only), `test_settings_patch_api`, `test_settings_migration`, `test_strategy_replay`,
 `test_legacy_autofire`, `test_star_parity` and the JS tests pass. Unverified in game.

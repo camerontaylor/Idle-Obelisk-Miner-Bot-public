@@ -309,6 +309,13 @@ def _deep_exp(cfg, floor):
     return int(floor) >= limit
 
 
+def plenty_ranked(order):
+    """The order has a Bomb of Plenty entry (PLENTY_FIRST applies only then:
+    owner 2026-12-13; a preset without one, e.g. farm or platinize with its
+    generic `resource` rows, keeps its own order)."""
+    return any(entry(item)[0] == "plenty" for item in bomb_entries(order or ()))
+
+
 def value_order(order, cfg, floor, prestige=False):
     """The value rows' order: the strategy's `bombs.order` with the
     DEEP_RESOURCE_BOMBS choice applied to a run that does not prestige (live

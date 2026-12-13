@@ -66,6 +66,20 @@ class TableTest(unittest.TestCase):
                  cfg={**self.CFG, "plenty_first": True})
         self.assertEqual(run(b, no_delve())[0], "veinmorph")
 
+    def test_presets_without_a_plenty_entry_keep_their_order(self):
+        """Review P2s (PR #33): farm (no Plenty entry) and platinize (generic
+        `resource` rows) are unchanged by the switch; before, farm fired
+        neither bomb at floor 46."""
+        cfg = {**self.CFG, "star_prefer": [[1, 8], [45, 50]]}
+        for name in ("farm", "platinize"):
+            order = strategies.bomb_entries(strategies.preset(name)["bombs.order"])
+            record = ps.Strategy(activities=frozenset({"vein_spend"}),
+                                 bombs=ps.Bombs(order=order, park=(), exp=ps.Exp()))
+            on = make(floor=46, applied="plenty", veinmorph=1867, plenty=600,
+                      cfg={**cfg, "plenty_first": True})
+            off = make(floor=46, applied="plenty", veinmorph=1867, plenty=600, cfg=cfg)
+            self.assertEqual(run(on, record)[0], run(off, record)[0], name)
+
     def test_prestige_runs_are_unchanged(self):
         b = make(floor=30, applied="veinmorph", veinmorph=2437, plenty=3602,
                  cfg={**self.CFG, "plenty_first": True})
@@ -79,6 +93,15 @@ class VeinSpendTest(unittest.TestCase):
         b = tpa.make(floor=62, star_floors=(55, 59), veinmorph=2600, plenty=plenty,
                      cfg={"vein_excess": True, "star_max_floor": 60, "plenty_first": plenty_first})
         return tpa.called("vein_spend", b)
+
+    def test_an_order_without_plenty_keeps_the_move(self):
+        from tests import test_policy_activities as tpa
+        b = tpa.make(floor=62, star_floors=(55, 59), veinmorph=2600, plenty=600,
+                     cfg={"vein_excess": True, "star_max_floor": 60, "plenty_first": True})
+        record = ps.Strategy(activities=frozenset({"vein_spend"}),
+                             bombs=ps.Bombs(order=(("veinmorph", None), ("resource", "excess"))))
+        b["strategy"] = tpa.belief(record.as_dict())
+        self.assertIsNotNone(tpa.called("vein_spend", b))
 
     def test_no_move_for_the_veins_while_plenty_can_fire(self):
         self.assertIsNotNone(self.claim(600, False))

@@ -297,8 +297,11 @@ def _excess_pick(f):
 
 def _plenty_first(f):
     """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty can
-    fire, so the Veinmorpher's own rows give way to the value order."""
-    return (bool(f.cfg.get("plenty_first")) and not f.prestige
+    fire and the value order ranks it, so the Veinmorpher's own rows give way
+    to the value order (review P2, PR #33: a preset whose order has no Plenty
+    entry keeps them, or neither bomb would fire). Target farming and
+    Grainbow hunting keep their own picks."""
+    return (bool(f.cfg.get("plenty_first")) and not f.prestige and facts.plenty_ranked(f.order)
             and _entry_pick(f, ("plenty", facts.AVAILABLE)) == "plenty")
 
 
