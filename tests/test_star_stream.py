@@ -449,7 +449,8 @@ class SettingTest(unittest.TestCase):
         self.assertEqual((row.section, row.default, row.kind, row.min, row.max),
                          ("star_stream", 200, "int", 0, 1000))
         self.assertIn("STAR_CATCH_LEAD_MS", registry.LIVE_KEYS)
-        self.assertEqual(catcher.lead_s(), 0.2)
+        with patch.object(s, "STAR_CATCH_LEAD_MS", 200, create=True):    # not the local value
+            self.assertEqual(catcher.lead_s(), 0.2)
         with patch.object(s, "STAR_CATCH_LEAD_MS", 40, create=True):
             self.assertAlmostEqual(catcher.lead_s(), 0.04)
         with self.assertRaises(ValueError):
@@ -460,6 +461,9 @@ class CatchOutcomeTest(unittest.TestCase):
     """Automator 2026-12-13: a real catch metric for re-fitting the lead."""
 
     def setUp(self):
+        patcher = patch.object(s, "STAR_CATCH_LEAD_MS", 200, create=True)   # not the local value
+        patcher.start()
+        self.addCleanup(patcher.stop)
         star_stream._catch_counts.clear()
         star_stream._catch_summary_ts = 0.0
         self.logs = []
@@ -491,6 +495,18 @@ class CatchOutcomeTest(unittest.TestCase):
         self.assertEqual(records[0]["outcome"], "cut")
         self.assertIn("1 tap(s), cut (shadow)", self.logs[-1])
         self.assertEqual(sum(star_stream._catch_counts.values()), 0)      # shadow tracks are not counted
+
+    def test_an_off_mine_frame_cuts_a_tapped_track(self):
+        stream = star_stream.Stream()
+        tr = self.track(6, [10.0], tap_at=10.1)
+        stream.tracks.append(tr)
+        with patch("features.floors.on_mine", return_value=False):
+            r = stream.push(frame(), 11.0, 11.0, now=11.0)
+        self.assertFalse(r["on_mine"])
+        self.assertEqual(r["ended"], [tr])
+        star_stream._end_tracks(r["ended"], live=True, natural=r.get("on_mine", True))
+        self.assertIn("1 tap(s), cut", self.logs[-1])
+        self.assertEqual(star_stream._catch_counts["caught"], 0)
 
     def test_counts_and_the_five_minute_summary(self):
         with patch.object(star_stream.time, "time", return_value=1000.0):

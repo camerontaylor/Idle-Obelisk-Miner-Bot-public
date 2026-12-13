@@ -139,10 +139,12 @@ class Track:
         return x + self.vx * (ts - t0), y + self.vy * (ts - t0)
 
     def outcome(self):
-        """"caught": tapped and not seen after its last tap (gone); "missed":
-        still seen after its last tap (escaped or left the field after up to
-        MAX_TAPS taps); "untapped". A star whose catch animation is still
-        detected on the next set counts as missed (a proxy, like the retaps)."""
+        """"caught": tapped and not seen in any set after its last tap;
+        "missed": still seen after its last tap (it outlived up to MAX_TAPS
+        taps); "untapped". A proxy both ways: a star that leaves the field
+        right after its last tap is never seen again and counts as caught (so
+        the rate is an upper bound), and a catch animation still detected on
+        the next set counts as missed."""
         if not self.taps:
             return "untapped"
         return "missed" if self.last_ts > self.last_tap_ts else "caught"
@@ -553,7 +555,7 @@ def step(host, screen=None, tap=None):
     if r.get("on_mine", True):
         from features import floors
         floors.offer_hud_frame(img, ts)     # sign rotation on the parked floor (never raises)
-    _end_tracks(r["ended"], live)
+    _end_tracks(r["ended"], live, natural=r.get("on_mine", True))   # off the mine: a reset (cut)
     fast = _hold_step(host, r, img)
     if r["rainbow"] and not live:
         _record_rainbow(stream, r)
