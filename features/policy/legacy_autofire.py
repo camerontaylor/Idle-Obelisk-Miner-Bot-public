@@ -178,9 +178,13 @@ def _deep_value(obs, floor):
 def _plenty_wins(obs):
     """PLENTY_FIRST on a deep run: Plenty can fire, so the Veinmorpher's star
     preference gives way (the table's `autofire._plenty_first`)."""
-    if not obs.plenty_first or _prestige(obs):
+    # the table's resource eligibility, as far as the shadow observes it
+    # (review P3s, PR #35): resource bombs on, an exact floor, no target saving
+    if not obs.plenty_first or _prestige(obs) or not obs.resource_bombs or not obs.exact or obs.saving:
         return False
     plenty = obs.early.get("plenty")
+    if plenty is None:
+        return obs.applied == "plenty"       # an unread count keeps the applied bomb, like the table
     return bp.deep_category(plenty, obs.applied == "plenty", obs.ex, obs.ex_range) in ("excess", "available")
 
 
@@ -351,7 +355,8 @@ def decide(obs):
     # the substitute is Plenty alone under DEEP_RESOURCE_BOMBS `plenty`
     # (live `5bd9c50`).
     want, why = bp.exp_floor_block(want, obs.exact or obs.guess, obs.exp_min_floor,
-                                   vein=bool(vein), early_ok=_exp_floor_early_ok(obs),
+                                   vein=bool(vein) and not _plenty_wins(obs),
+                                   early_ok=_exp_floor_early_ok(obs),
                                    resource=bp.resource_fallback(obs.deep_choice))
     if why:
         reasons.append(why)

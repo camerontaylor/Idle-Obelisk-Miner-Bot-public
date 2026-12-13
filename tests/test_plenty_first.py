@@ -109,7 +109,6 @@ class VeinSpendTest(unittest.TestCase):
         self.assertIsNotNone(self.claim(0, True))          # Plenty empty: the move stays
 
 
-
 class LegacyParityTest(unittest.TestCase):
     """Coordinator 2026-12-13: the legacy reverse shadow must know the switch,
     or every deep tick where Plenty wins is a false "differs" in the journal
@@ -146,6 +145,23 @@ class LegacyParityTest(unittest.TestCase):
                 with self.subTest(name, on=on):
                     self.assertEqual(self.legacy(floor, prefer, plenty, vein, on),
                                      self.table(floor, prefer, plenty, vein, on))
+
+    def test_eligibility_and_unread_counts(self):
+        """Review P3s (PR #35): the shadow's step-aside follows the table's
+        resource eligibility and keeps an applied Plenty whose count is unread."""
+        from features.policy import legacy_autofire as legacy
+        from tests.test_legacy_autofire import deep as legacy_deep
+        base = dict(floor=46, exact=46, exp=0, exp_mem=0, applied="plenty",
+                    early={"plenty": 600, "transmuter": 0}, vein=1867, destruct={},
+                    world1_done=True, hunting=False, tiers=None, resource_min=None,
+                    ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
+                    prefer=[[1, 8], [45, 50]], star_cap=60, plenty_first=True)
+        self.assertTrue(legacy._plenty_wins(legacy.Obs(**base)))
+        self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "resource_bombs": False})))
+        self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**base, "exact": None})))
+        unread = {**base, "early": {"plenty": None, "transmuter": 0}}
+        self.assertTrue(legacy._plenty_wins(legacy.Obs(**unread)))
+        self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**unread, "applied": "veinmorph"})))
 
     def test_the_switch_changes_the_live_case_on_both_sides(self):
         self.assertEqual(self.legacy(41, None, 3600, 2400, False), "veinmorph")
