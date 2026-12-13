@@ -26,12 +26,17 @@ of those lock takes stopped the transmute pulse and the drone/Chain restore mach
   lock-free (`_lazy.run`). `_lock_at_input` (the hook) takes the lock at the run's first input,
   named for the workflow (`acquiring_for`, so floor_manager stays a hold decider). Busy -> the
   run ends "busy" without the input (retried as before, listed in `workflows_waiting`); paused ->
-  "cancelled"; another active input since the run started -> the run starts over under the lock it
-  now holds. A lock already held at the start still postpones at once.
-- Unchanged: manual runs and reserved locks (`action_hold`) hold the lock from the start;
+  "paused" (retried like busy, not listed); another active input since the run started -> the run
+  starts over under the lock it now holds. A lock already held at the start still postpones at once.
+- `state.workflow_lock_holder`: the workflow that holds the lock now. `workflows_running` is set
+  during the lock-free checks too, so `transmute_hold._held_by_hold_decider` and the
+  `prestige_running` belief read the holder instead (review P2/P3).
+- Triggered queue runs (floor_manager wakes) run lock-free like scheduled ones; only a dashboard
+  click takes the lock at the start (review P3).
+- Unchanged: dashboard runs and reserved locks (`action_hold`) hold the lock from the start;
   `ignore_action_lock` never takes it; nested `call_workflow` runs inherit the outer run's state.
   Passive taps (transmute pulse, star catcher) are not counted as inputs.
-- Tests: `tests/test_lock_at_input.py` (12).
+- Tests: `tests/test_lock_at_input.py` (14), `test_transmute_hold` (lock-free decider).
 - Unverified live: how often runs start over; the effect on pulse uptime.
 
 ### `STAR_PREFER_ZONE` `stone_2_6`: star tracking limited to floors 2-6

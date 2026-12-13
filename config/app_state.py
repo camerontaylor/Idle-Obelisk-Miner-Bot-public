@@ -154,6 +154,10 @@ floor_claim_published = False      # the actuator published a claim (or none) si
 workflows = {}
 # Slug of the workflow currently executing a step (None if idle).
 workflows_running = None
+# The workflow that holds ingame_action_lock now (features/workflows.py), None
+# otherwise. Since the lock is taken at a run's first input (owner 2026-12-13),
+# workflows_running alone no longer says who holds the lock.
+workflow_lock_holder = None
 # Auto workflows whose last attempt found the action lock busy:
 # slug -> time of that attempt. Long lock holders (Smart Craft) pause for them.
 workflows_waiting = {}

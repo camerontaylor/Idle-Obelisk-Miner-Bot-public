@@ -94,7 +94,7 @@ class LockAtInputTest(unittest.TestCase):
             return (object(), 900, 1600)
 
         self.w.get_screen.side_effect = screen
-        self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}), "cancelled")
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}), "paused")
         self.assertEqual(self.sent, [])
         self.assertFalse(self.lock.locked())
 
@@ -114,6 +114,30 @@ class LockAtInputTest(unittest.TestCase):
         finally:
             done.set()
         self.assertEqual(self.seen, [])
+
+    def test_the_lock_holder_is_published_only_while_the_lock_is_held(self):
+        holders = []
+
+        def screen(*_a, **_k):
+            holders.append(("look", getattr(self.w.state, "workflow_lock_holder", None)))
+            return (object(), 900, 1600)
+
+        tap = self.w.tap.side_effect
+
+        def tap_and_note(*a, **k):
+            ok = tap(*a, **k)
+            holders.append(("tap", self.w.state.workflow_lock_holder))
+            return ok
+
+        self.w.get_screen.side_effect = screen
+        self.w.tap.side_effect = tap_and_note
+        self.assertEqual(self.w._run_workflow("floor_manager", {"steps": [CLICK]}), "ok")
+        self.assertEqual(holders, [("look", None), ("tap", "floor_manager")])
+        self.assertIsNone(self.w.state.workflow_lock_holder)
+
+    def test_a_triggered_queue_run_is_lock_free_too(self):
+        self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}, manual=True, triggered=True), "ok")
+        self.assertEqual(self.seen, [("look", False), ("tap", True)])
 
     def test_a_manual_run_holds_the_lock_from_the_start(self):
         self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}, manual=True), "ok")

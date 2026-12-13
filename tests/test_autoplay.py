@@ -1244,7 +1244,7 @@ class QueueRunTest(unittest.TestCase):
                 patch.object(workflows, "_apply_defer"), \
                 patch.object(workflows, "_automation_paused", return_value=False):
             workflows.queue_run("contracts_delve", claim_token="tok")
-            def _run(slug, wf, manual=True):
+            def _run(slug, wf, manual=True, triggered=False):
                 seen.append(getattr(state, "delve_claim_run", None))
                 return "ok"
             with patch.object(workflows, "_run_workflow", side_effect=_run):

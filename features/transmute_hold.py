@@ -754,7 +754,9 @@ def _held_by_hold_decider():
     drones and Chain for the hold (floors.HOLD_DECIDERS)."""
     from features import floors
     lock = state.ingame_action_lock
-    return bool(lock.locked()) and getattr(state, "workflows_running", None) in floors.HOLD_DECIDERS
+    # workflow_lock_holder, not workflows_running: a run checks without the
+    # lock until its first input (review P2, PR #39)
+    return bool(lock.locked()) and getattr(state, "workflow_lock_holder", None) in floors.HOLD_DECIDERS
 
 
 def _clear_ready():
