@@ -1087,27 +1087,37 @@ class PresetGuard7ParityTest(unittest.TestCase):
         return guards.apply(f, pick, why)
 
     def _cases(self):
+        """(label, kwargs for `make`, beliefs to set afterwards). `make()`
+        always starts with the star beliefs off, so the star park is set on
+        the built beliefs (CodeRabbit review 2026-12-13)."""
         stocks = dict(exp=2900, plenty=700, transmuter=700)
         return [
             ("value order, resources available, below the limit",
-             dict(floor=40, applied="exp", **stocks)),
+             dict(floor=40, applied="exp", **stocks), {}),
             ("value order, resources available, above the limit",
-             dict(floor=70, applied="exp", **stocks)),
+             dict(floor=70, applied="exp", **stocks), {}),
             ("value order, Plenty in excess",
-             dict(floor=40, applied="exp", exp=2900, plenty=1500, transmuter=700)),
+             dict(floor=40, applied="exp", exp=2900, plenty=1500, transmuter=700), {}),
             ("the Veinmorpher row qualifies",
-             dict(floor=40, applied="exp", exp=2900, veinmorph=1200)),
+             dict(floor=40, applied="exp", exp=2900, veinmorph=1200), {}),
             ("the star park",
-             dict(floor=40, applied="exp", star_floor_active=True, parked_floor=40, **stocks)),
+             dict(floor=40, applied="exp", **stocks),
+             {"star_floor_active": True, "parked_floor": 40}),
         ]
 
     def test_every_preset_gives_the_base_answer(self):
         for name in strategies.PRESET_NAMES:
             record = preset_record(name)
-            for label, kw in self._cases():
+            for label, kw, parked in self._cases():
                 cfg = {"exp_min_floor": self.MIN_FLOOR}
                 b = make(cfg=cfg, **kw)
+                for key, value in parked.items():
+                    b[key] = belief(value)
                 f = facts.build(b, record, now=NOW)
+                if parked:
+                    # The park really reached the facts: without this the case
+                    # silently repeated a value-order comparison.
+                    self.assertEqual(f.activity, "star_park", f"{name}: {label}")
                 base, base_why = self._base(f)
                 head, head_why = autofire.table(b, record, now=NOW)
                 self.assertEqual(head, base, f"{name}: {label}: base {base} ({base_why}) "
