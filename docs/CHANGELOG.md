@@ -12,6 +12,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
+
+- Owner 2026-12-13: "Merge saturn autoplay into main and adjust any relevant documentation. Move to
+  main." `fork/main` was an ancestor of `fork/saturn-autoplay` (945 commits behind), so `main` was
+  fast-forwarded to it; no merge commit. The live checkout `~/repos/Idle-Obelisk-Miner-Bot` now runs
+  local branch `main` tracking `fork/main` (it was `smart-craft-early-game` tracking
+  `fork/saturn-autoplay`). Open PRs #22 and #23 were retargeted to `main`. `saturn-autoplay` is kept
+  as it was (not deleted) and is no longer pushed to.
+- Docs: AGENTS.md (the push branch), docs/AUTOPLAY.md ("Where the code lives", the watcher),
+  docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (branch base, deploy note) and
+  docs/ARCHITECTURE_REMAINING_PLAN.md. Historical mentions of `saturn-autoplay` stay as they are.
+
 ### Stars: re-read the signs right after a rotation, seen on the HUD
 
 - Owner 2026-12-13 ("Implement your suggestion"): the game rotates the zodiac signs every ~10 min
