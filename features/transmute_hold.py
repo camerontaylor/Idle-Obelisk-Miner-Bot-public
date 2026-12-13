@@ -1554,13 +1554,16 @@ def _sched_tick(host, io, log=None):
         # landed 0.16-0.29 s late. A late press is worse than none: wait out
         # the gap when that still lands within PHASE_TAP_LATE_S, else skip
         # this landing (the next one is a period away).
+        # Measured against `due` (the call time after the lateness
+        # correction): the re-plan above keeps a landing while now <= due +
+        # PHASE_TAP_LATE_S, so a gap waited out within that is still pressed.
         busy = io.get("input_busy")
         free_at = (io.get("free_at") or (lambda: 0.0))()
-        if (busy is not None and busy()) or free_at - target > PHASE_TAP_LATE_S:
+        if (busy is not None and busy()) or free_at - due > PHASE_TAP_LATE_S:
             host.phase_busy_skips += 1
-            _trace(host, "press-skipped-busy", tap_at=target, free_at=free_at,
+            _trace(host, "press-skipped-busy", tap_at=target, due=due, free_at=free_at,
                    busy=bool(busy and busy()))
-            return max(PHASE_TAP_LATE_S + 0.005, target + PHASE_TAP_LATE_S - now + 0.005)
+            return max(PHASE_TAP_LATE_S + 0.005, due + PHASE_TAP_LATE_S - now + 0.005)
         if free_at > now:
             return free_at - now                # the gap ends in time: press then (re-planned)
     pressed = host.presses

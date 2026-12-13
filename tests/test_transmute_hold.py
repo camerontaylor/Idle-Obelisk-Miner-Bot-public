@@ -1644,6 +1644,30 @@ class PhaseTimingTest(unittest.TestCase):
             lift = 1000.0 + 0.77 * int((tap - 1000.0) / 0.77)
             self.assertFalse(lift <= tap < lift + 0.12 - 1e-6, (tap, lift))
 
+    def test_the_gap_check_uses_the_lateness_corrected_call_time(self):
+        """CodeRabbit queue (#47): with a positive lateness correction (a slow
+        scheduler wake-up) the re-plan keeps a landing only while now <= due +
+        PHASE_TAP_LATE_S. A gap ending 20 ms after the plan's tap time, with
+        ~30 ms of correction, is 50 ms after `due`: it must be skipped and
+        counted, not waited out and then silently re-planned away."""
+        sim = PhaseSim(capture=lambda rnd: 0.25, sched_delay=0.03)
+        host = th._Host()
+        offset = th._phase_offset_ms() / 1000.0
+
+        def free_at():
+            clk = host.phase_clock
+            if clk is None or host.phase_late < 0.02:
+                return 0.0                                  # until the correction has built up
+            p = clk.plan(sim.clock["t"] - th.PHASE_TAP_LATE_S + host.phase_late, offset,
+                         host.phase_set_ready)
+            return p[0] + 0.02 if p else 0.0
+        sim.io.io["input_busy"] = lambda: False
+        sim.io.io["free_at"] = free_at
+        with self.env() as env:
+            sim.run(20.0, host=host, env=env)
+        self.assertGreater(host.phase_late, 0.02)
+        self.assertGreater(host.phase_busy_skips, 10)              # skipped and counted
+
     def test_the_refill_gate_skips_a_tick_whose_set_is_not_back(self):
         """At a 150 ms offset the refill of a clear comes after the next auto
         landing: that tick is skipped, never pressed into an unrefilled field."""
