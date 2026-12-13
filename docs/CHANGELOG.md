@@ -12,6 +12,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `transmute+pulse`: the inverted hold's new name, and auto-fire of the pulsed bomb when the Transmuter runs out (owner)
+
+Owner 16:55: "rename the inverted pulse mode (transmute auto + pulsed bop/vein) to transmute+pulse.
+Also, that mode should immediately switch to auto of the pulsed bomb when transmute runs out."
+Before, the worker logged `stopped: Transmuter empty` and the slot stayed on the empty Transmuter
+until the next scheduled floor check happened to pick another bomb (16:24:54 -> 16:25:05 on
+floor 5, 11 s with nothing auto-firing).
+
+- **Name.** `hold_bands.LABELS` / `ALIASES` with `canon()` (settings -> internal id) and `label()`
+  (id -> name). The code keeps the id `inverted`; `parse`, `effective`, `floors.transmute_hold_on`
+  and `transmute_hold.mode` accept both names. The registry choice for `TRANSMUTE_HOLD` and the hints
+  of `TRANSMUTE_HOLD_BANDS`, `_HAND_BOMB` and `_HAND_TIMING` say `transmute+pulse`.
+  `user_overrides.normalize_user_settings` rewrites a saved `inverted` (master or band text) to the
+  new name; without it, validation would drop the master to off. Visible text renamed: the
+  `[DECIDE]` reason (`transmute+pulse: the Transmuter on auto-fire, ...`), the
+  `[TRANSMUTE_HOLD] transmute+pulse: ...` lines, the status tag (`transmute+pulse:plenty@phase+60`)
+  and the Chain reasons. Anything that greps the old log text must use the new one.
+- **Pulsed bomb on auto-fire.** New table row `autofire._pulsed_on_auto` inside the hold rows: on
+  a transmute+pulse floor where the Transmuter is known and short (`hold_bands.stocked`: below
+  `stocks.start`, any charge while the hold runs), the bomb the hold pulses
+  (`hold_bands.pulsed_bomb`, split out of `inverted_hand`) goes on auto-fire, reason
+  `transmute+pulse: the Transmuter is short (N charges), <bomb> on auto-fire (picked <pick>)`. When
+  the rows already picked that bomb, their reason stays. An unread Transmuter changes nothing. The
+  legacy shadow's row (`bomb_policy.transmute_hold_pick`) does the same.
+- **At once.** The worker's leave-pressing edge with `host.reason == "Transmuter empty"` queues the
+  urgent floor_manager check every time, also when it put drones back itself and inside
+  `WAKE_COOLDOWN_S` (log: `... queued (the Transmuter is empty: the pulsed bomb goes on
+  auto-fire)`). Once per edge: the switch takes the Transmuter off the slot, so pressing cannot
+  resume until the Transmuter has `stocks.start` again.
+
+Checks: `tests/test_transmute_pulse.py` (new, 17 cases: names, load rewrite, the table and legacy
+rows, the worker wake) and the renamed expectations in `test_inverted_hold`, `test_transmute_hold`,
+`test_hold_stock_start` and `test_settings_patch_api`. `test_policy_autofire`, `test_arbiter`,
+`test_arbiter_cutover`, `test_autoplay`, `test_prestige_safety`, `test_registry`, `test_hold_phase`,
+`test_settings_migration`, `test_drone_pause`, `test_legacy_autofire` and `test_strategy_replay`
+pass. Unverified in game until deployed; the live `TRANSMUTE_HOLD_BANDS` (`60:long,1:inverted`) is
+rewritten to `60:long,1:transmute+pulse` on the first load.
+
 ### The transmute hold respects `stocks.start` (owner)
 
 Live 16:25 on floor 5 (band `1:inverted`, hand bomb auto): right after `[TRANSMUTE_HOLD] stopped:

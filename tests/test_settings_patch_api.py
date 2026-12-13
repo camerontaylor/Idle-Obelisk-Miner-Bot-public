@@ -167,10 +167,11 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(body["restart"], [])
         self.assertEqual((s.TRANSMUTE_HOLD_BANDS, s.TRANSMUTE_HOLD, s.TRANSMUTE_HOLD_HAND_BOMB,
                           s.TRANSMUTE_HOLD_HAND_EVERY_MS),
-                         ("60:long,1:inverted", "inverted", "auto", 1250))
+                         # the old name "inverted" is accepted and saved as transmute+pulse (owner 2026-12-13)
+                         ("60:long,1:transmute+pulse", "transmute+pulse", "auto", 1250))
         self.assertEqual((s.TRANSMUTE_HOLD_HAND_TIMING, s.TRANSMUTE_HOLD_PHASE_OFFSET_MS,
                           s.TRANSMUTE_HOLD_PHASE_LATENCY_MS, s.TRANSMUTE_HOLD_PHASE_PERIOD_MS), ("phase", 90, 450, 582))
-        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:inverted")
+        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:transmute+pulse")
 
     def test_a_full_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},

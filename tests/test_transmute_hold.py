@@ -748,15 +748,15 @@ class InvertedPressTest(unittest.TestCase):
         self.assertEqual(host.presses, 1)
         self.assertEqual(env.read_bombs, ["plenty"])          # selection read on Plenty's slot
         self.assertAlmostEqual(wait, 0.75, delta=0.05)
-        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
-        self.assertIn("inverted: pressing Plenty", logs[0])
+        self.assertEqual(th.status(), "transmute+pulse:plenty@750:pressing")
+        self.assertIn("transmute+pulse: pressing Plenty", logs[0])
 
     def test_press_length_and_interval_settings(self):
         with _InvEnv(TRANSMUTE_HOLD_HAND_EVERY_MS=1250, TRANSMUTE_HOLD_HAND_PRESS_MS=300):
             wait, sent, _logs, _host = _run()
         self.assertEqual(sent, [("ptap", *th.FIRE, 300)])
         self.assertAlmostEqual(wait, 1.25, delta=0.05)
-        self.assertEqual(th.status(), "inverted:plenty@1250:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@1250:pressing")
 
     def test_every_press_has_a_fresh_frame(self):
         """No frame reuse: each press is checked against the frame captured
@@ -824,10 +824,10 @@ class InvertedPressTest(unittest.TestCase):
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
         # coordinator 2026-12-12: those presses are marked in the panel tag
-        self.assertEqual(th.status(), "inverted:plenty@750:pressing:drones-running")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@750:pressing:drones-running")
         with _InvEnv(drones=("paused", True)):
             _run()
-        self.assertEqual(th.status(), "inverted:plenty@750:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@750:pressing")
 
     def test_a_hold_hand_on_an_inverted_band_waits(self):
         with _InvEnv(hand=HAND):
@@ -845,7 +845,7 @@ class InvertedPressTest(unittest.TestCase):
             _wait, sent, _logs, _ = _run()
         self.assertEqual(sent, [("ptap", *th.FIRE, 100)])
         self.assertEqual(env.read_bombs, ["veinmorph"])
-        self.assertEqual(th.status(), "inverted:veinmorph@750:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:veinmorph@750:pressing")
         for fm in ("unknown", "rapid", "fireall"):
             with _InvEnv(hand=hand, view={"fire_mode": fm}):
                 _wait, sent, _logs, _ = _run()
@@ -1175,7 +1175,7 @@ class MarkTimingTest(unittest.TestCase):
         self.assertEqual((host.presses, host.presses_mark, host.presses_fallback), (1, 1, 0))
         self.assertEqual(host.last_press_kind, "mark")
         self.assertTrue(all(w <= th.MARK_POLL_S for w in waits))
-        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@mark:pressing")
 
     def test_fallback_after_the_timeout_without_a_mark(self):
         with self.env():
@@ -1212,7 +1212,7 @@ class MarkTimingTest(unittest.TestCase):
             io, clock, shots, sinces = self.io(["marked_once"])
             th.step(th._Host(), io=io.io, log=lambda m: None)
         self.assertEqual(len(sinces), 1)                      # pressed on the mark at once
-        self.assertEqual(th.status(), "inverted:plenty@mark:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@mark:pressing")
 
     def test_an_uncalibrated_zone_uses_interval_timing(self):
         """Floor 66 (Jungle): the detector answers "unknown", the worker
@@ -1226,7 +1226,7 @@ class MarkTimingTest(unittest.TestCase):
         self.assertEqual((host.presses_mark, host.presses_fallback), (0, 0))
         self.assertEqual(host.last_press_kind, "interval")
         self.assertAlmostEqual(wait, 1.0, delta=0.05)          # 1.2 s gap from the step start, 0.2 s capture inside it
-        self.assertEqual(th.status(), "inverted:plenty@interval(uncalibrated):pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@interval(uncalibrated):pressing")
 
     def test_an_unknown_floor_is_uncalibrated(self):
         with self.env():
@@ -1257,7 +1257,7 @@ class MarkTimingTest(unittest.TestCase):
     def test_interval_tag(self):
         with _InvEnv(TRANSMUTE_HOLD_HAND_TIMING="interval", TRANSMUTE_HOLD_HAND_EVERY_MS=1200):
             _run()
-        self.assertEqual(th.status(), "inverted:plenty@1200:pressing")
+        self.assertEqual(th.status(), "transmute+pulse:plenty@1200:pressing")
 
 
 class PhaseSim:
@@ -1807,7 +1807,7 @@ class PhaseTimingTest(unittest.TestCase):
                     sim.run(1.0, env=env)
                 with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}):
                     sim.run(3.0, env=env)
-                self.assertEqual(th.status(), "inverted:plenty@phase+60:pressing")
+                self.assertEqual(th.status(), "transmute+pulse:plenty@phase+60:pressing")
             rows = [_json.loads(x) for x in open(path, encoding="utf-8")]
         events = {r["event"] for r in rows}
         self.assertTrue({"sync", "press"} <= events, events)

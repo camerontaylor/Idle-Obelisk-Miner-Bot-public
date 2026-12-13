@@ -48,14 +48,14 @@ class TableTest(unittest.TestCase):
         # the live case: Veinmorpher in the slot, 30 Transmuter charges
         b = make(floor=5, applied="veinmorph", transmuter=30, veinmorph=2300, plenty=0, cfg=INV)
         bomb, why = run(b)
-        self.assertNotIn("transmute hold inverted", why)
+        self.assertNotIn("transmute+pulse", why)
         self.assertNotEqual(bomb, "transmuter")
 
     def test_inverted_begins_from_start(self):
         b = make(floor=5, applied="veinmorph", transmuter=300, veinmorph=2300, plenty=0, cfg=INV)
         bomb, why = run(b)
         self.assertEqual(bomb, "transmuter")
-        self.assertIn("transmute hold inverted", why)
+        self.assertIn("transmute+pulse", why)
 
     def test_inverted_keeps_running_below_start(self):
         b = running(make(floor=5, applied="transmuter", transmuter=30, veinmorph=2300, plenty=0, cfg=INV))
@@ -64,7 +64,7 @@ class TableTest(unittest.TestCase):
     def test_inverted_hand_bomb_needs_start_too(self):
         b = make(floor=5, applied="plenty", transmuter=1200, veinmorph=0, plenty=40,
                  cfg={**INV, "transmute_hold_hand_bomb": "plenty"})
-        self.assertNotIn("transmute hold inverted", run(b)[1])
+        self.assertNotIn("transmute+pulse", run(b)[1])
 
     def test_long_needs_start_on_both_stocks(self):
         short = make(floor=40, applied="transmuter", plenty=1200, transmuter=40, cfg=LONG)
@@ -81,7 +81,7 @@ class TableTest(unittest.TestCase):
         b = make(floor=40, applied="plenty", plenty=1200, transmuter=40, cfg=LONG)
         self.assertEqual(hand(b), ("plenty", None))
         inv = make(floor=5, applied="transmuter", transmuter=30, veinmorph=2300, plenty=0, cfg=INV)
-        self.assertNotIn("transmute hold inverted", run(inv)[1])
+        self.assertNotIn("transmute+pulse", run(inv)[1])
 
 
 class LegacyTest(unittest.TestCase):

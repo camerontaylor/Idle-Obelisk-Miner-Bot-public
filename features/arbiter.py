@@ -211,7 +211,7 @@ def decide(beliefs, now, claim_memory=None):
             # deferred no-upgrades challenge (coordinator 2026-12-12); the
             # prestige's forced bomb names no hand, so the normal rule stays.
             d.chain = "paused"
-            why.append("Chain paused (inverted transmute hold: the hand bomb clears)")
+            why.append("Chain paused (transmute+pulse: the hand bomb clears)")
     except Exception as exc:
         d.bomb, d.bomb_because, d.hand = None, f"table error: {type(exc).__name__}: {exc}", None
         why.append(d.bomb_because)

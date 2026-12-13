@@ -48,7 +48,7 @@ def decide(f):
     if f.hunting is True:
         return RUNNING, f"Grainbow hunting on floor {f.floor}: Chain runs"
     if f.hold_mode == "inverted" and f.hunting is False:
-        return PAUSED, f"inverted hold presses on floor {f.floor}: Chain paused (the hand bomb clears)"
+        return PAUSED, f"transmute+pulse presses on floor {f.floor}: Chain paused (the hand bomb clears)"
     chain = facts._mapping(f.strategy.get("chain"))
     if chain.get("always_running") is True:
         return RUNNING, "strategy row: Chain always running (buying coupling removed)"

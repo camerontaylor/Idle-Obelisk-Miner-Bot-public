@@ -436,6 +436,24 @@ def _inverted_hand(f, pick, force):
         start=f.stocks.start, running=f.hold_running)
 
 
+def _pulsed_on_auto(f, pick, reason, force):
+    """Owner 2026-12-13: on a transmute+pulse floor whose Transmuter is short
+    (below stocks.start, or out while the hold ran), the bomb the hold pulses
+    goes on auto-fire at once instead of waiting for another row to pick it.
+    Unchanged when the Transmuter has its charges (the hold row decides) or
+    the pulsed bomb is short too."""
+    trans = f.count("transmuter")
+    if trans is None or hold_bands.stocked(trans, f.stocks.start, f.hold_running):
+        return pick, reason
+    bomb = hold_bands.pulsed_bomb(
+        pick, choice=f.cfg.get("transmute_hold_hand_bomb", "plenty"), plenty=f.count("plenty"),
+        vein=f.count("veinmorph"), forced=force, start=f.stocks.start, running=f.hold_running)
+    if bomb is None or bomb == pick:
+        return pick, reason
+    return bomb, (f"transmute+pulse: the Transmuter is short ({trans} charges), "
+                  f"{bomb} on auto-fire (picked {pick})")
+
+
 def _transmute_hold(f, pick, reason):
     """The hold rows, by the floor's band mode. long / pulse / alternate:
     wherever a resource bomb is the pick and both stocks have charges, Plenty
@@ -452,9 +470,11 @@ def _transmute_hold(f, pick, reason):
         return pick, reason
     if mode == "inverted":
         bomb = _inverted_hand(f, pick, force)
-        if bomb is None or pick == "transmuter":
+        if bomb is None:
+            return _pulsed_on_auto(f, pick, reason, force)
+        if pick == "transmuter":
             return pick, reason
-        return "transmuter", (f"transmute hold inverted: the Transmuter on auto-fire, "
+        return "transmuter", (f"transmute+pulse: the Transmuter on auto-fire, "
                               f"{bomb} pressed (picked {pick}; {f.count('transmuter')} / "
                               f"{f.count(bomb)} charges)")
     if not force and pick not in RESOURCE_PICKS:

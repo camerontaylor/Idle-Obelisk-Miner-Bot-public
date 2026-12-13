@@ -3,7 +3,7 @@
 coordinator 2026-12-12). Pure: no settings import, no state, no I/O.
 
 `TRANSMUTE_HOLD` stays the master switch (off turns every band off).
-`TRANSMUTE_HOLD_BANDS` is text "from:mode,...", e.g. "60:long,1:inverted":
+`TRANSMUTE_HOLD_BANDS` is text "from:mode,...", e.g. "60:long,1:transmute+pulse":
 per read floor the band with the highest from-floor <= floor wins; below
 every band the hold is off. With no bands set the legacy pair applies:
 `TRANSMUTE_HOLD` from `TRANSMUTE_HOLD_MIN_FLOOR` (a deprecated alias; 0 means
@@ -16,11 +16,51 @@ resolve to exactly "60:long".
 and Chain rows and the worker all ask it.
 """
 
-MODES = ("long", "pulse", "alternate", "inverted")   # TRANSMUTE_HOLD choices except off
+MODES = ("long", "pulse", "alternate", "inverted")   # internal mode ids (TRANSMUTE_HOLD except off)
+# Owner 2026-12-13: the mode with the Transmuter on auto-fire and the hand bomb
+# pulsed is called "transmute+pulse" wherever the owner sees it (settings, the
+# bands text, logs, the dashboard). The code keeps the id "inverted"; the old
+# name stays accepted as input.
+LABELS = {"inverted": "transmute+pulse"}
+ALIASES = {label: mode for mode, label in LABELS.items()}
 OFF = "off"
 FLOOR_MIN, FLOOR_MAX = 1, 999
 # The bomb each mode puts on the auto-fire slot (the other one is the hand).
 SLOT_BOMB = {"long": "plenty", "pulse": "plenty", "alternate": "plenty", "inverted": "transmuter"}
+
+
+def canon(mode):
+    """A mode as written in the settings -> its internal id ("transmute+pulse"
+    -> "inverted"); anything else lower-cased and stripped."""
+    value = str(mode or "").strip().lower()
+    return ALIASES.get(value, value)
+
+
+def label(mode):
+    """The owner's name for an internal mode id ("inverted" -> "transmute+pulse")."""
+    return LABELS.get(mode, mode)
+
+
+def rename_text(text):
+    """TRANSMUTE_HOLD_BANDS with each old mode name replaced by the owner's
+    name (a saved "60:long,1:inverted" -> "60:long,1:transmute+pulse").
+    Only those tokens change: order, spacing and every other band stay as
+    written. Text that does not parse comes back unchanged, for validation
+    to report."""
+    if not isinstance(text, str):
+        return text
+    try:
+        parse(text)
+    except ValueError:
+        return text
+    parts = []
+    for part in text.split(","):
+        floor_s, sep, mode = part.partition(":")
+        name = mode.strip().lower()
+        if sep and name in LABELS:
+            mode = mode.replace(mode.strip(), LABELS[name])
+        parts.append(floor_s + sep + mode)
+    return ",".join(parts)
 
 
 def parse(text):
@@ -30,7 +70,7 @@ def parse(text):
     if text is None:
         return ()
     if not isinstance(text, str):
-        raise ValueError("expected text like '60:long,1:inverted'")
+        raise ValueError("expected text like '60:long,1:transmute+pulse'")
     bands, seen = [], set()
     for part in text.split(","):
         part = part.strip()
@@ -39,7 +79,7 @@ def parse(text):
         floor_s, sep, mode = part.partition(":")
         if not sep:
             raise ValueError(f"band {part!r}: expected from:mode")
-        floor_s, mode = floor_s.strip(), mode.strip().lower()
+        floor_s, mode = floor_s.strip(), canon(mode)
         try:
             floor = int(floor_s)
         except ValueError:
@@ -47,7 +87,7 @@ def parse(text):
         if not FLOOR_MIN <= floor <= FLOOR_MAX:
             raise ValueError(f"band {part!r}: from-floor must be {FLOOR_MIN}..{FLOOR_MAX}")
         if mode not in MODES:
-            raise ValueError(f"band {part!r}: mode must be one of {', '.join(MODES)}")
+            raise ValueError(f"band {part!r}: mode must be one of {', '.join(label(m) for m in MODES)}")
         if floor in seen:
             raise ValueError(f"band {part!r}: from-floor {floor} appears twice")
         seen.add(floor)
@@ -67,7 +107,7 @@ def effective(cfg):
     "transmute_hold_min_floor"}, the beliefs cfg keys). Master switch off or
     unknown: none. A malformed band text (validation keeps it out; a hand
     edit may not) fails closed: none."""
-    master = str(cfg.get("transmute_hold", OFF) or OFF).strip().lower()
+    master = canon(cfg.get("transmute_hold", OFF) or OFF)
     if master not in MODES:
         return ()
     text = str(cfg.get("transmute_hold_bands", "") or "").strip()
@@ -146,11 +186,20 @@ def inverted_hand(pick, *, choice, plenty, transmuter, vein, forced=False, start
       2026-12-13), any while the hold runs (`running`, the Transmuter is the
       applied auto-fire bomb).
     """
+    if not stocked(transmuter, start, running):
+        return None
+    return pulsed_bomb(pick, choice=choice, plenty=plenty, vein=vein, forced=forced,
+                       start=start, running=running)
+
+
+def pulsed_bomb(pick, *, choice, plenty, vein, forced=False, start=0, running=False):
+    """The bomb transmute+pulse pulses for this pick, whatever the Transmuter
+    holds, or None: `inverted_hand` without its Transmuter check. Owner
+    2026-12-13: when the Transmuter runs out, this bomb goes on auto-fire at
+    once (features/policy/autofire.py `_transmute_hold`)."""
     def ok(count):
         return stocked(count, start, running)
 
-    if not ok(transmuter):
-        return None
     choice = hand_choice(choice)
     if pick == "veinmorph" and choice in ("veinmorph", "auto"):
         return "veinmorph" if ok(vein) else None
