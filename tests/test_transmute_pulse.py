@@ -274,6 +274,54 @@ class InputHookTest(unittest.TestCase):
         self.assertEqual([k for k, _a in sent], ["input", "input", "input", "path"])
 
 
+    def test_a_leave_tap_with_a_restore_due_toggles_once(self):
+        """Review P2 (PR #32): the holder's first input is a tap that leaves
+        the mine; the due restore runs once, before the leave hook, which
+        then finds nothing to do. One toggle tap, drones on."""
+        from core import tapper
+        from features import floors
+        sent, calls = [], []
+        saved_sink = tapper._input_sink
+        self.addCleanup(tapper.set_input_sink, saved_sink)
+        for name in ("_drones_paused", "_restore_due"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        tapper.set_input_sink(lambda kind, args: sent.append(args))
+        toggle = (681, 1073)
+
+        def resume(*a, **k):                    # like the real one: read, tap, flag
+            calls.append(floors._drones_paused)
+            if floors._drones_paused:
+                tapper.tap(*toggle, jitter=0, name="drones on")
+                floors._drones_paused = False
+            return True
+        floors._drones_paused, floors._restore_due = True, (True,)
+        x1, y1, x2, y2 = tapper.LEAVE_MINE_BOXES[0]
+        with mock.patch.object(floors, "resume_drones_for_leaving", side_effect=resume), \
+                mock.patch.object(floors.state, "automation_paused", False, create=True):
+            tapper.tap((x1 + x2) // 2, (y1 + y2) // 2, jitter=0, name="leave")
+        toggles = [a for a in sent if tuple(a[1:3]) == tuple(str(v) for v in toggle)
+                   or tuple(a[1:3]) == toggle]
+        self.assertEqual(len(toggles), 1, sent)
+        self.assertEqual(calls[0], True)
+        self.assertIsNone(floors._restore_due)
+        self.assertFalse(floors._drones_paused)
+
+
+class YieldExpiryTest(unittest.TestCase):
+    """Review P3 (PR #32): the given-way state expires when the worker stops
+    stepping, so later lock takers do not restore for a hold that is gone."""
+
+    def test_expires(self):
+        self.addCleanup(th._set_yield_open, False)
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        th._ready_ts = 0.0
+        th._set_yield_open(True)
+        now = th._yield_open_ts
+        self.assertTrue(th.hold_active(now + 1))
+        self.assertFalse(th.hold_active(now + th.YIELD_OPEN_MAX_S + 1))
+
+
 if __name__ == "__main__":
     unittest.main()
 

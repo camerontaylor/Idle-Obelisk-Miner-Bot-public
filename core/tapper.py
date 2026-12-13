@@ -157,7 +157,10 @@ def set_input_hook(fn):
 
 def _before_input():
     hook = _input_hook
-    if hook is None or getattr(_in_input_hook, "on", False):
+    # not inside the leave-mine hook either: its routine is the same restore,
+    # and a second one would read the toggle before the first tap went out
+    # and tap it back (review P2, PR #32)
+    if hook is None or getattr(_in_input_hook, "on", False) or getattr(_in_leave_hook, "on", False):
         return
     _in_input_hook.on = True
     try:
@@ -191,7 +194,9 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
     position there. A tap that leaves the mine screen runs the leave hook
-    first (paused drones go back on)."""
+    first (paused drones go back on). The input hook runs before it, so a
+    restore due from the action lock happens once, first (review P2, PR #32)."""
+    _before_input()
     _before_tap(x, y)
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms))

@@ -38,9 +38,17 @@ switched the drones on itself, and floor_manager only retried 10 s later.
   presses drop each other when another input went out after their frame, and the next press
   follows on a fresh frame 0.3 s later.
 
+- Review fixes: `tapper.tap` runs the input hook before the leave-mine hook, and the input hook
+  never runs inside the leave hook, so a holder whose first tap leaves the mine gets one restore
+  and one toggle tap (P2: both restores read the toggle paused and tapped it twice). The
+  given-way state expires `YIELD_OPEN_MAX_S` (30 s) after the last worker step that kept it (P3).
+- PR #31 review P3s (accepted trade-offs of the one-click drone toggle): a missed resume tap
+  right before leaving the mine, or a capture taken before the toggle redraws, is corrected on
+  the next mine frame.
+
 Checks: `tests/test_transmute_hold.py` (hook tests now drive `_before_input`; new no-input case;
 press checks: a waiting workflow does not stop presses), `tests/test_transmute_pulse.py`
-(yields do not restore; `InputHookTest`), `test_hold_phase`, `test_inverted_hold`,
+(yields do not restore; `InputHookTest` incl. a leave-box tap through `core.tapper` with a restore due, which fails on the first head; `YieldExpiryTest`), `test_hold_phase`, `test_inverted_hold`,
 `test_drone_pause`, `test_autoplay`, `test_workflow_engine`, `test_workflow_safety` pass.
 Unverified in game.
 

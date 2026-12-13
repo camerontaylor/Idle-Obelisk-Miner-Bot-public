@@ -282,12 +282,19 @@ def _mark_ready():
 
 
 _yield_open = False                # the hold gave way to another feature and has not resumed or ended
+_yield_open_ts = 0.0               # the last worker step that kept it open
+YIELD_OPEN_MAX_S = 30.0            # steps run at most IDLE_S apart: older means the worker stopped stepping
 
 
 def hold_active(now=None):
     """Pressing now, or given way to another feature and not resumed or
-    ended yet (floors: the acquire hook marks the restore due for either)."""
-    return _yield_open or pressing_recently(now)
+    ended yet (floors: the acquire hook marks the restore due for either).
+    The given-way state expires YIELD_OPEN_MAX_S after the last worker step
+    that kept it (review P3, PR #32: a worker that stopped stepping)."""
+    now = time.time() if now is None else now
+    if _yield_open and now - _yield_open_ts <= YIELD_OPEN_MAX_S:
+        return True
+    return pressing_recently(now)
 
 
 def pressing_recently(now=None):
@@ -720,8 +727,9 @@ def step(host, io=None, log=None, now=None):
 
 
 def _set_yield_open(on):
-    global _yield_open
+    global _yield_open, _yield_open_ts
     _yield_open = bool(on)
+    _yield_open_ts = time.time() if on else 0.0
 
 
 def _hold_ended(why):
