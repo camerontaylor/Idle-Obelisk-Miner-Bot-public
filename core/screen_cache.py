@@ -375,6 +375,7 @@ def srgb_gray(bgr):
 # of a slot takes the next sequence number; a deferred write lands only if no
 # later capture of that slot published or queued, so an older frame never
 # replaces a newer file. The flight recorder keeps every frame regardless.
+PUBLISH_BUSY_RETRY_S = 0.005   # a lone frame whose slot is busy: wait this long before the retry
 PUBLISH_BACKLOG_MAX = 8         # queued gRPC frames (~5.7 MB each); the oldest is dropped
 _publish_cond = threading.Condition()
 _publish_seq = {}               # key -> sequence number of the slot's latest publication
@@ -385,11 +386,12 @@ _publish_busy = False
 
 
 class _Pending:
-    __slots__ = ("path", "slot", "seq", "wall", "color", "gray", "thread", "context")
+    __slots__ = ("path", "slot", "seq", "wall", "color", "gray", "thread", "context", "data")
 
     def __init__(self, path, slot, seq, wall, color, gray, thread, context):
         self.path, self.slot, self.seq, self.wall = path, slot, seq, wall
         self.color, self.gray, self.thread, self.context = color, gray, thread, context
+        self.data = None                    # the PNG, once encoded (kept across a busy-slot retry)
 
 
 def _key(path):
@@ -430,14 +432,15 @@ def _pending_frame(path, max_age, color):
     return True, gray.copy(), age, frame.wall
 
 
-def _defer_publish(path, slot, color_img, gray_img, context):
-    """Queue a validated gRPC frame for publication. Caller holds the path lock."""
+def _defer_publish(path, slot, color_img, gray_img, context, captured):
+    """Queue a validated gRPC frame for publication. Caller holds the path
+    lock. `captured`: the wall time the frame arrived from the emulator."""
     global _publisher
     key = _key(path)
     with _publish_cond:
         seq = _publish_seq.get(key, 0) + 1
         _publish_seq[key] = seq
-        frame = _Pending(path, slot, seq, time.time(), color_img, gray_img,
+        frame = _Pending(path, slot, seq, captured, color_img, gray_img,
                          threading.current_thread().name, context)
         _pending[key] = frame
         _publish_queue.append(frame)
@@ -483,24 +486,47 @@ def _publish_worker():
                 return
             frame = _publish_queue.popleft()
             _publish_busy = True
+        done = True
         try:
-            _publish_deferred(frame)
+            done = _publish_deferred(frame)
         except Exception as exc:
             _log(f"{frame.context} phase=deferred_publish failed: {type(exc).__name__}: {exc}")
             _drop_pending(frame)
         with _publish_cond:
             _publish_busy = False
+            if not done:
+                # Its slot is busy (a capture of it holds the path lock): the
+                # other slots go first; alone, wait a moment before the retry.
+                _publish_queue.append(frame)
+                if len(_publish_queue) == 1:
+                    _publish_cond.wait(PUBLISH_BUSY_RETRY_S)
             _publish_cond.notify_all()
 
 
 def _publish_deferred(frame):
-    data = encode_png_srgb(frame.color)
-    h, w = frame.color.shape[:2]
-    flight_recorder.note_frame(frame.slot, data, w, h, at=frame.wall, thread=frame.thread)
+    """Write one queued frame. False: its slot's path lock is held (a
+    capture of that slot is running); the worker retries it later instead
+    of blocking every other slot behind it."""
+    if frame.data is None:
+        frame.data = encode_png_srgb(frame.color)
+        h, w = frame.color.shape[:2]
+        flight_recorder.note_frame(frame.slot, frame.data, w, h, at=frame.wall, thread=frame.thread)
+    data = frame.data
     key = _key(frame.path)
     with _publish_cond:
         if _publish_seq.get(key) != frame.seq:
-            return                          # a later capture of this slot published or queued
+            return True                     # a later capture of this slot published or queued
+    lock = _path_lock(frame.path)
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        return _write_deferred(frame, data, key)
+    finally:
+        lock.release()
+
+
+def _write_deferred(frame, data, key):
+    """Stage, recheck the sequence and rename. Caller holds the path lock."""
     staging = f"{frame.path}.{uuid.uuid4().hex}.part"
     try:
         with open(staging, "wb") as stream:
@@ -508,15 +534,15 @@ def _publish_deferred(frame):
         wall_ns = int(frame.wall * 1e9)
         os.utime(staging, ns=(wall_ns, wall_ns))     # age counts from the capture
         gray = frame.gray if frame.gray is not None else srgb_gray(frame.color)
-        with _path_lock(frame.path):
-            with _publish_cond:
-                if _publish_seq.get(key) != frame.seq:
-                    return
-            identity = _file_identity(os.stat(staging))
-            os.replace(staging, frame.path)
-            _decoded_put(frame.path, True, identity, frame.color)
-            _decoded_put(frame.path, False, identity, gray)
-            _drop_pending(frame)
+        with _publish_cond:
+            if _publish_seq.get(key) != frame.seq:
+                return True
+        identity = _file_identity(os.stat(staging))
+        os.replace(staging, frame.path)
+        _decoded_put(frame.path, True, identity, frame.color)
+        _decoded_put(frame.path, False, identity, gray)
+        _drop_pending(frame)
+        return True
     finally:
         try:
             os.remove(staging)
@@ -657,6 +683,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 elif method == "grpc":
                     client = emu_grpc.get_client(device)
                     grpc_color = client.screenshot()
+                    grpc_wall = time.time()     # the frame's capture time (deferred publication)
                     # With the gray table the PNG is made after the return
                     # (deferred publication); without it, before, as on adb.
                     deferred = _srgb_gray_lut() is not None
@@ -689,7 +716,7 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                         if _grpc_capture_disabled:
                             phase = "grpc_check"
                             raise RuntimeError("gRPC capture was turned off during this capture")
-                        _defer_publish(path, slot, grpc_color, None if color else img, context)
+                        _defer_publish(path, slot, grpc_color, None if color else img, context, grpc_wall)
                     img = img.copy()        # the pending frame keeps the original
                     h, w = img.shape[:2]
                     stuck_guard.note_frame(img)

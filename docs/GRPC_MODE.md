@@ -61,7 +61,11 @@ Decisions and deviations from the brief, each with its evidence:
   write lands only if no later capture of that slot published or queued
   (the adb audit publishes at once), so an older frame never replaces a newer
   file; the flight recorder still keeps every frame, with its capture time and
-  thread. At most `PUBLISH_BACKLOG_MAX` (8) frames wait; beyond that the
+  thread. The capture time is taken when the frame arrives from the
+  emulator. A frame whose slot is busy (a capture of that slot holds its
+  path lock, e.g. the ~0.2 s adb audit) waits at the back of the queue, so
+  other slots are written meanwhile; its PNG is encoded and recorded once.
+  At most `PUBLISH_BACKLOG_MAX` (8) frames wait; beyond that the
   oldest is dropped from the file and recorder (logged). If the table cannot
   be built, gRPC frames are published before the return, as before.
 - PNG level 1 (step 1): encode ~25 ms and ~200 KB for a mine frame, so the

@@ -327,6 +327,54 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(slot, "b_scr")
         self.assertLess(a.stat().st_mtime, ranked)
 
+    def test_the_capture_time_is_taken_when_the_frame_arrives(self):
+        # CodeRabbit queue: not after the gray conversion or the checks.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        to_gray = self.cache.srgb_gray
+
+        def slow(bgr):
+            time.sleep(0.05)
+            return to_gray(bgr)
+        self.cache.srgb_gray = slow
+        release, _ = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)
+        done = time.time()
+        self.assertLess(self.cache.slot_time("game_scr"), done - 0.04)
+        release.set()
+
+    def test_a_busy_slot_does_not_hold_up_the_other_slots(self):
+        # CodeRabbit queue: a capture holding slot A's path lock (an adb audit
+        # takes ~0.2 s) must not block slot B's deferred write behind it.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        release, started = self.gate_encode()
+        self.cache.get_screen("a_scr", force=True)              # A's encode is held
+        self.assertTrue(started.wait(5))
+        holding, let_go = threading.Event(), threading.Event()
+
+        def hold_a():
+            with self.cache._path_lock(self.cache.screen_path("a_scr")):
+                holding.set()
+                let_go.wait(5)
+        holder = threading.Thread(target=hold_a)
+        holder.start()
+        self.addCleanup(holder.join)
+        self.addCleanup(let_go.set)
+        self.assertTrue(holding.wait(5))
+        self.cache.get_screen("b_scr", force=True)
+        release.set()
+        b, a = Path(self.cache.screen_path("b_scr")), Path(self.cache.screen_path("a_scr"))
+        deadline = time.time() + 3
+        while not b.exists() and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(b.exists())                              # B written while A is busy
+        self.assertFalse(a.exists())
+        let_go.set()
+        self.assertTrue(self.cache.flush_publications())
+        self.assertTrue(a.exists())                              # then A
+        self.assertEqual(self.cache.flight_recorder.note_frame.call_count, 2)   # each recorded once
+
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
