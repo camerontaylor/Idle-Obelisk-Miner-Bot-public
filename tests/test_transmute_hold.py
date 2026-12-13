@@ -1709,7 +1709,7 @@ class PhaseTimingTest(unittest.TestCase):
             clk = th._phase_clock(host)
             host.phase_pending, host.phase_obs = (10.0, 10.0, False), {"press": 7}
             host.presses = 7
-            th._shadow_press(host, clk, 10.0)        # the trace's own observation of this press
+            th._shadow_press(host, clk, 10.0, [])    # the trace's own observation of this press
             ex = {"marks": "marked", "bars": None}
             with mock.patch.dict(_os.environ, {"OBELISK_PHASE_TRACE": path}), \
                     mock.patch("features.transmute_marks.mark_state", return_value="marked"):
@@ -1911,7 +1911,7 @@ class PhaseTimingTest(unittest.TestCase):
         with self.env(TRANSMUTE_HOLD_PHASE_LATENCY_MS=int(latency * 1000)):
             clk = th._phase_clock(host)
             host.phase_set_ready, host.phase_last = ready, pre
-            th._shadow_press(host, clk, 10.0)
+            th._shadow_press(host, clk, 10.0, [])
             for ts, started, look in frames:
                 th._shadow_frame(host, clk, ts, started, look, {"marks": "marked", "bars": None}, out, 2)
         return out
@@ -1932,6 +1932,33 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertAlmostEqual(r["lo_rel"], 0.0, places=6)
         self.assertAlmostEqual(r["hi_rel"], 0.39, places=6)
         self.assertTrue(r["inside"])
+
+    def test_no_trace_write_while_the_phase_lock_is_held(self):
+        """Review PR #21 (P3): the trace file is never written under
+        _phase_lock (the press path holds it); landing rows from the
+        shadow observer, overflow closes included, go out after it."""
+        real = th._trace
+        writes = []
+
+        def guarded(host, event, **fields):
+            self.assertFalse(th._phase_lock.locked(), f"trace write under the phase lock: {event}")
+            writes.append(event)
+            return real(host, event, **fields)
+        with mock.patch.object(th, "SHADOW_MAX", 1), mock.patch.object(th, "_trace", guarded):
+            _sim, rows = self._sim_trace(0.40)
+        self.assertIn("landing", writes)
+        self.assertIn("missed", {r["outcome"] for r in rows if r["event"] == "landing"})   # overflow closes ran
+
+    def test_the_inferred_bracket_starts_at_the_before_frames_capture(self):
+        """Review PR #21 (P3): the before frame was imaged between its
+        capture start and arrival, so the bracket's low end is its capture
+        start (both are recorded)."""
+        out = self._shadow([(10.20, 10.10, None), (10.62, 10.52, "cleared")], ready=9.95)
+        (r,) = out
+        self.assertEqual((r["outcome"], r["lo_source"]), ("clear-inferred", "frame"))
+        self.assertAlmostEqual(r["lo_rel"], 0.10, places=6)
+        self.assertAlmostEqual(r["pre_start"], 10.10, places=6)
+        self.assertAlmostEqual(r["pre_arrival"], 10.20, places=6)
 
     def test_no_clear_needs_proof(self):
         """A fresh frame imaged after the predicted landing (+ margin) and

@@ -1136,7 +1136,7 @@ SHADOW_MAX = 4   # open shadow observations kept (one per press; the oldest clos
 SHADOW_LATE_S = 0.1   # a "no-clear" frame must be imaged this long after the predicted landing
 
 
-def _shadow_press(host, clk, tap):
+def _shadow_press(host, clk, tap, out):
     """Trace only (logging fix 2026-12-13, live part b: at ~0.4 s between
     frames and one press per 0.6 s tick, the next press replaced the
     observation before any frame came, so 421 of 511 presses had no landing
@@ -1146,12 +1146,15 @@ def _shadow_press(host, clk, tap):
     refill gate before this press); the last synced frame that did not show
     the set cleared is its "before" frame. No timing input reads this."""
     last = getattr(host, "phase_last", None)
-    pre = (last[0], last[2].get("marks"), last[2].get("bars")) if last and last[1] != "cleared" else None
+    # (arrival, marks, bars, capture start): the frame was imaged in between
+    pre = ((last[0], last[2].get("marks"), last[2].get("bars"), last[3] if len(last) > 3 else None)
+           if last and last[1] != "cleared" else None)
     host.phase_shadow.append({"press": host.presses, "tap": tap, "ready": host.phase_set_ready,
                               "landing": tap + clk.latency, "pre": pre, "fresh": None,
                               "fields": []})
     while len(host.phase_shadow) > SHADOW_MAX:
-        _shadow_close(host, clk, host.phase_shadow.pop(0), "missed", None, None, None)
+        # into `out`: the caller holds the phase lock and writes after it
+        _shadow_close(host, clk, host.phase_shadow.pop(0), "missed", None, None, out)
 
 
 def _shadow_frame(host, clk, ts, started, look, extras, out, floor):
@@ -1177,7 +1180,7 @@ def _shadow_frame(host, clk, ts, started, look, extras, out, floor):
         tap = o["tap"]
         if start < tap:
             if look != "cleared" and (o["pre"] is None or ts > o["pre"][0]):
-                o["pre"] = (ts, extras.get("marks"), extras.get("bars"))
+                o["pre"] = (ts, extras.get("marks"), extras.get("bars"), started)
             keep.append(o)
             continue
         o["fields"].append([round(ts - tap, 4), look])
@@ -1199,7 +1202,7 @@ def _shadow_frame(host, clk, ts, started, look, extras, out, floor):
             # (an empty field, an unread one) infers nothing
             seen_back = o["pre"] is not None and o["pre"][0] >= tap - clk.period
             if back and seen_back and ts >= o["landing"]:
-                lo = max(tap, o["ready"] or tap, o["pre"][0] if o["pre"] else tap)
+                lo = max(tap, o["ready"] or tap, _pre_start(o["pre"]) if o["pre"] else tap)
                 _shadow_close(host, clk, o, "clear-inferred", lo, (ts, extras.get("bars")), out)
                 continue
             keep.append(o)                    # the previous clear still showing
@@ -1219,9 +1222,14 @@ def _shadow_frame(host, clk, ts, started, look, extras, out, floor):
         if look == "fresh":
             o["fresh"] = (ts, extras.get("marks"), extras.get("bars"))
         if start < o["landing"] and look != "cleared":
-            o["pre"] = (ts, extras.get("marks"), extras.get("bars"))
+            o["pre"] = (ts, extras.get("marks"), extras.get("bars"), started)
         keep.append(o)
     host.phase_shadow = keep
+
+
+def _pre_start(pre):
+    """A before frame's capture start (its arrival when unknown)."""
+    return pre[3] if len(pre) > 3 and pre[3] is not None else pre[0]
 
 
 def _shadow_close(host, clk, o, outcome, lo, hi, out):
@@ -1243,7 +1251,12 @@ def _shadow_close(host, clk, o, outcome, lo, hi, out):
         row["inside"] = lo - tap <= clk.latency <= hi_ts - tap
         row["bars_gained"] = _bars_gained(row["bars_lo"], bars_hi)
     if outcome == "clear-inferred":
-        row["lo_source"] = "frame" if o["pre"] and lo == o["pre"][0] else "model"
+        # the before frame was imaged between its capture start and arrival:
+        # the bracket's low end is its capture start (review PR #21: the
+        # arrival could sit after the true landing); both are recorded
+        row["lo_source"] = "frame" if o["pre"] and lo == _pre_start(o["pre"]) else "model"
+        if o["pre"]:
+            row["pre_arrival"], row["pre_start"] = o["pre"][0], _pre_start(o["pre"])
     if out is not None:
         out.append(row)
     else:
@@ -1322,7 +1335,7 @@ def _phase_sync(host, io, img, ts, floor, view):
         if extras is not None:
             look = hold_phase.field_state(img)
             _shadow_frame(host, clk, arrived, started, look, extras, landings, floor)
-            host.phase_last = (arrived, look, extras)
+            host.phase_last = (arrived, look, extras, started)
         if clk.observe(arrived, fill):
             host.phase_bar_at = arrived
         host.phase_gate_until = arrived + GATE_VALID_S
@@ -1439,8 +1452,11 @@ def _sched_tick(host, io, log=None):
         rainbow = rainbow or catcher.rainbow_lasting() > 0
     except Exception:
         pass
+    landings = []
     with _phase_lock:
-        _after_phase_press(host, host.phase_clock, host.phase_fresh)
+        _after_phase_press(host, host.phase_clock, host.phase_fresh, landings)
+    for row in landings:                   # written after the lock (no file I/O on the press path's lock)
+        _trace(host, "landing", **row)
     _trace(host, "press", kind=kind, tap_at=target, late=host.tap_start - target, late_ctl=host.phase_late,
            rainbow=rainbow, landing=plan[1] if plan else None, tap_start=host.tap_start,
            tap_return=host.tap_return, tap_dur=host.tap_return - host.tap_start,
@@ -1529,7 +1545,7 @@ def _trace(host, event, **fields):
         pass
 
 
-def _after_phase_press(host, clk, fresh):
+def _after_phase_press(host, clk, fresh, landings=None):
     """After a press under phase timing (a timed one or the unreadable-bar
     fallback): start the clear observation and set the refill gate.
     `fresh`: the last synced frame showed the set fresh."""
@@ -1539,7 +1555,11 @@ def _after_phase_press(host, clk, fresh):
     host.phase_pending = (tap, tap, False)
     host.phase_obs = {"press": host.presses}     # trace: ties the landing event to this press
     if _trace_on():
-        _shadow_press(host, clk, tap)
+        out = landings if landings is not None else []
+        _shadow_press(host, clk, tap, out)
+        if landings is None:               # a caller without a list: written here
+            for row in out:
+                _trace(host, "landing", **row)
     # until the clear is seen: the set is back one refill after the predicted landing
     host.phase_set_ready = clk.refill_at(tap + clk.latency) + PHASE_REFILL_MARGIN_S
 

@@ -35,6 +35,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   - the previous clear is never inferred;
   - `no-clear` needs proof;
   - the presses are identical with and without the trace.
+- **Review (Sonnet, two P3):**
+  - no trace write happens under `_phase_lock`: the overflow closes from the
+    press path are written after the lock (test: any write under the lock
+    fails);
+  - the inferred bracket's low end is the before frame's capture start, not
+    its arrival (`pre_start` and `pre_arrival` are both recorded).
 
 ### Star detector: blob hue from a table over blob pixels only (speed, same results)
 
