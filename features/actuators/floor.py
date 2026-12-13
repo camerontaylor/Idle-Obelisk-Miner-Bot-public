@@ -177,22 +177,29 @@ def _exact_floor(beliefs):
     return floor.value if floor.exact and floor.value is not None else None
 
 
-def _queue_delve(now, log, prior_hold=0.0):
+def _queue_delve(now, log, prior_hold=0.0, hold_s=None):
     """The claim is delve: ask for the jump and hold Auto off after it.
 
     `prior_hold` is the hold before this tick. A live hold returns early
     unless no jump landed for it and no claim-owned run is still pending: a
     duplicate-dropped queue must not leave the hold with nothing to retry.
     The queue token is bound to the trigger entry (workflows.queue_run), so
-    only the run this claim owns passes the `delve_active` gate."""
+    only the run this claim owns passes the `delve_active` gate.
+
+    `hold_s` is the hold the claim asked for (`Claim.hold_s`, from the plan's
+    `delve_hold_s`); the 45 s default was written here a second time (audit
+    B8). The landed-jump tolerance scales with it, so a longer hold still
+    accepts a jump that landed early in it."""
     from features import workflows
+    from features.policy.activities import DEFAULT_DELVE_HOLD_S
+    hold = float(hold_s) if hold_s else DEFAULT_DELVE_HOLD_S
     until = float(prior_hold or 0.0)
     if until > now:
         token = getattr(state, "delve_claim_token", None)
         if token and workflows.claim_token_pending("contracts_delve", token):
             return f"contract floor hold, {until - now:.0f}s left"
         landed = float(getattr(state, "delve_claim_landed", 0.0) or 0.0)
-        if landed >= until - 45.0:
+        if landed >= until - hold:
             return f"contract floor hold, {until - now:.0f}s left"
         # The hold is live but this claim never landed a jump (queue dropped,
         # expired, or reloaded). Queue again instead of waiting out the hold.
@@ -207,7 +214,7 @@ def _queue_delve(now, log, prior_hold=0.0):
     if not queued:
         return "Deep Delve trigger refused"
     state.delve_claim_token = token
-    state.floor_hold_until = now + 45.0
+    state.floor_hold_until = now + hold
     log("[FLOOR] Deep Delve jump requested by the delve claim")
     return "Deep Delve jump requested"
 
@@ -244,7 +251,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         # Review follow-up 2 (M5): queue first and leave the floor Auto as it
         # was when the queue is refused; do not publish a hold that cannot be
         # acted on. Only an accepted queue owns the claim and turns Auto off.
-        result = _queue_delve(now, log, prior_hold)
+        result = _queue_delve(now, log, prior_hold, _read(claim, "hold_s", None))
         if result in ("Deep Delve trigger refused", "Deep Delve queue failed"):
             return result
         _remember(claim, action)

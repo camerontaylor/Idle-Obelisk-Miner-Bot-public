@@ -199,6 +199,25 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn("contract floor hold", result)
         queue2.assert_not_called()
 
+    def test_the_hold_length_comes_from_the_claim(self):
+        """Audit B8: 45 s was written in three places (the claim's expiry in
+        `activities`, `_queue_delve`'s hold and its landed-jump tolerance). A
+        120 s hold must hold for 120 s and still accept a jump that landed
+        60 s into it."""
+        state.floor_hold_until = 0.0
+        claim = Claim("delve", 55, expires=1120.0, hold_s=120.0)
+        with mock.patch.object(floors, "delve_on", return_value=True), \
+                mock.patch("features.workflows.queue_run", return_value=True):
+            result, _auto = self._reconcile(claim, now=1000.0)
+        self.assertIn("requested", result)
+        self.assertEqual(state.floor_hold_until, 1120.0)        # not 1045
+        state.delve_claim_landed = 1060.0                       # landed 60 s in
+        with mock.patch("features.workflows.claim_token_pending", return_value=False), \
+                mock.patch("features.workflows.queue_run") as queue:
+            result, _auto = self._reconcile(claim, now=1080.0)
+        queue.assert_not_called()
+        self.assertIn("contract floor hold", result)
+
     def test_the_queued_delve_run_passes_the_gate_then_the_hold_blocks_it(self):
         # Review follow-up 2 (B1-cycle): the token is bound to the queued run.
         # `_run_queue` marks `delve_claim_run` for that run only; an inner

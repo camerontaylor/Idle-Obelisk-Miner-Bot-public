@@ -73,6 +73,16 @@ UNTRACKED = ("founders",)
 # The design's activity priority, highest first (section 6).
 ACTIVITY_ORDER = ("prestige", "target_farm", "rainbow", "star_park", "vein_spend",
                   "star_follow", "delve", "hold", "climb")
+# The rules that prestige (config/strategies.PRESTIGE_RULES without "never").
+PRESTIGE_RULES = ("level", "xp")
+
+
+def is_prestige(rule) -> bool:
+    """One definition of "this run prestiges" (audit B8). `Facts.prestige`
+    tested `rule in ("level", "xp")` while `build` passed `rule != "never"`
+    to `value_order`; both agree for every valid rule, but a fourth rule would
+    have split them."""
+    return str(rule or "never") in PRESTIGE_RULES
 
 
 def _v(beliefs, key, default=None):
@@ -213,7 +223,7 @@ class Facts:
 
     @property
     def prestige(self):
-        return (self.strategy.get("prestige") or {}).get("rule", "never") in ("level", "xp")
+        return is_prestige((self.strategy.get("prestige") or {}).get("rule", "never"))
 
     @property
     def rainbow(self):
@@ -430,7 +440,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     exp = _mapping(bombs.get("exp"))
     target_floor = _v(beliefs, "target_floor")
     order = value_order(bomb_entries(bombs.get("order")), cfg, floor,
-                        prestige=(strategy.get("prestige") or {}).get("rule", "never") != "never")
+                        prestige=is_prestige((strategy.get("prestige") or {})
+                                             .get("rule", "never")))
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,

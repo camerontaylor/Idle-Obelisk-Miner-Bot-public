@@ -95,11 +95,15 @@ class Claim:
     # publish the legacy `_buff_parked` view for it. None keeps old journal
     # records (and hand-written test claims) reading as a park.
     buff_park: object = None
+    # The hold length this claim asked for (Plan.delve_hold_s), so the actuator
+    # holds for exactly the time the claim's expiry promised (audit B8). None on
+    # old journal records and hand-written claims: the actuator's default.
+    hold_s: object = None
 
     def to_json(self):
         return {"activity": self.activity, "floor": self.floor,
                 "expires": self.expires, "why": self.why,
-                "buff_park": self.buff_park}
+                "buff_park": self.buff_park, "hold_s": self.hold_s}
 
 
 @dataclass(frozen=True)
@@ -482,7 +486,8 @@ def delve(beliefs, p):
         return None
     floor = _exact_floor(beliefs)
     return Claim("delve", floor if floor is not None else HOLD, p.now + p.delve_hold_s,
-                 "Deep Delve: the resource bombs are in excess, a contract floor is offered")
+                 "Deep Delve: the resource bombs are in excess, a contract floor is offered",
+                 hold_s=p.delve_hold_s)
 
 
 def hold(beliefs, p):
