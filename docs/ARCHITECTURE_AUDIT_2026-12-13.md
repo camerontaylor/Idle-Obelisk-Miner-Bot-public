@@ -359,3 +359,40 @@ PR #22 "Audit fixes: B1-B8" (DeepSeek), base `saturn-autoplay` `fa1fe92`. Since 
 ### Corrected recommendation for B4
 
 Replace the B4 fix suggestion in section 1 with: "Guard 7 keeps its substitute rule (Veinmorpher, else the resource fallback when the resource rule fires, else off). Compute that substitute before the transmute hold rows and pass it through them, so the hold reshapes and the hand follows the substitute." The original text is kept above for the record.
+
+### Re-check at PR #22 head `1948199184ee4db54129fa4a70d7192a0c2d5429` (round 2, 2026-12-13)
+
+Delta `5201801..1948199`: `22efca6` (N1), `602a628` (N2), `5167dc6` (N3), `1948199` (docs, N4, D11 docstrings).
+
+**Verdict posted with cq-review-post (attested as `cq-review[bot]`): PASS `1948199184ee4db54129fa4a70d7192a0c2d5429`.** https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/22#issuecomment-7663820133
+
+**Method.**
+- Probes 3-5 plus a new `probe6.py` (Happy-Bot guessed floor; inverted band below the limit), run against base `fa1fe92` and the head.
+- The head's tests run against an export of the previous head `5201801`: the three new behaviour tests fail there (N1 `test_shadow_check_does_not_remember_in_either_mode`, N2 `test_a_fresh_start_holds_the_target_before_the_first_claim`, N3 `PresetGuard7ParityTest.test_every_preset_gives_the_base_answer`), plus four errors from the renamed API.
+- 1079 tests over 23 named modules pass on the head. CI is green on 3.10, 3.13 and 3.14.
+
+**Updated status (supersedes the round-1 rows for these findings):**
+
+| Finding | Status at `1948199` | Evidence |
+|---|---|---|
+| B3 / N1 | **fixed** | `shadow_check` no longer remembers; the floor actuator is the only writer. `probe4.py`: head `{}` (base `{'delve': ...}`) |
+| B4 / N3 | **fixed, owner rule preserved** | Guard 7's own substitute (`guards.exp_floor_substitute`) now runs before the hold rows. `probe3.py` head = base (`early` in all three cases). `probe6.py`: inverted band gives Transmuter + Plenty press (B4 holds); Happy-Bot on a guessed floor is identical to base for applied plenty, transmuter, exp and veinmorph |
+| B7 / N2 | **fixed** | `floor_auto.restore_target_once()` runs at the top of `workflows._step_star_floor`, before the snapshot; a trip or pause defers it without latching. The new test sets `_started_ts` and drives the real step: the first claim is `target_farm`. (`probe5.py` still shows no restore from `floor_auto.check_once` during the boot wait. That is expected: that call is now only a fallback, and the star step owns the cold start) |
+| N4 | **fixed** | The PR body names all four claim-memory writers, labels the first B4 version as wrong, and states the cold start |
+| B8 | **fixed** (the `f` rebinding is now `table_facts`; `_exp_gate` "unknown opens" kept by design) | `arbiter.py` decide |
+| D11 docs | **partly fixed, further** | Module docstrings of `activities.py`, `arbiter.py`, `actuators/floor.py` and `facts.py` now describe the post-4b state and name A1/A3 as open; plan 11.6/11.7 and CHANGELOG updated. Remaining: the plan's "Implementation status" table (phases 5/6) as of this check |
+| B1, B2, B5 | fixed (unchanged since round 1) | |
+| B6, A1-A9, D1-D10, I2-I8 | unchanged (open; B6 is in the cleanup PR #23) | |
+| I1 | partly (unchanged since round 1); the Exp-floor substitute now has one implementation (`exp_floor_substitute`) used both before the hold and as the post-guard net | |
+
+**New nits (round 2, non-blocking):**
+- `floor_auto.restore_target_once` is check-then-set on `_target_restored` without a lock, and is callable from the floor_auto thread and the workflow thread. `restore_after_restart` is idempotent, so the worst case is a duplicate publish.
+- The `check_once` call is unreachable during the boot wait (harmless).
+- `activities.py:79`: the comment says `claims_delve`; it should say `contracts_delve`.
+
+**Still unverified in game:**
+- B1's unknown-floor case;
+- B5 during a real farm pulse;
+- N2 on a real restart with an armed target (needs the next live restart).
+
+**Effect on the remaining-work plan** (`~/scratch/obelisk-arch-remaining-plan-20261213.md`): R0 is done once PR #22 merges. R1 is PR #23 (`chore/audit-cleanup`).
