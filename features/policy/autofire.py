@@ -37,9 +37,10 @@ and their rank (`plenty` never fires the Transmuter), and below
 EXP_MIN_FLOOR the Exp entries drop out so an Exp stock in excess cannot
 outrank an available resource bomb (`facts.value_order`). A row that still
 picks Exp below the limit (a prestige order keeps its Exp row, and the
-preset's own minimum is higher than the setting) makes the rows pick again
-without the Exp entries, before the hold rows (`_below_the_exp_floor`, audit
-B4), so the hold and its hand see the real pick. Owner decisions
+preset's own minimum is higher than the setting) takes guard 7's substitute
+(the Veinmorpher, else the resource bomb, else off) before the hold rows
+(`_below_the_exp_floor`, audit B4, corrected by review follow-up N3), so the
+hold and its hand reshape and follow the substitute. Owner decisions
 encoded here: a (a hold floor is not a star park; the order fires there,
 Veinmorpher first), b (Exp only from its start floor, star parks use `park`),
 c (the contract row; an excess Veinmorpher pre-empts it through the
@@ -60,7 +61,6 @@ off by default) puts the Transmuter on auto-fire for those picks and names
 the pressed hand bomb (Plenty, or the Veinmorpher per
 TRANSMUTE_HOLD_HAND_BOMB, also for a Veinmorpher pick).
 """
-from dataclasses import replace
 
 from features import bomb_policy as bp
 from features.policy import facts, guards, hold_bands
@@ -464,14 +464,17 @@ def _transmute_hold(f, pick, reason):
 
 
 def _pick_before_hold(f):
-    """The rows' pick before the hold rows, or None where the hold does not
-    reshape the pick (prestige's forced bomb, Grainbow hunting). Pure; `hand`
-    re-asks it so the hand follows the pick that the hold reshaped."""
+    """The rows' pick before the hold rows, with guard 7's substitute already
+    applied, or None where the hold does not reshape the pick (prestige's
+    forced bomb, Grainbow hunting). Pure; `hand` re-asks it so the hand follows
+    the pick that the hold reshaped."""
     if f.activity == "prestige" or (f.activity == "rainbow" and f.hunting is True):
         return None
     if f.activity == "target_farm":
-        return _farm_row(f)[0]
-    return _lower_rows(f)[0]
+        pick = _farm_row(f)[0]
+    else:
+        pick = _lower_rows(f)[0]
+    return _guard7_pick(f, pick)
 
 
 def hand(f, bomb):
@@ -489,14 +492,12 @@ def hand(f, bomb):
     if mode not in hold_bands.MODES or bomb != hold_bands.SLOT_BOMB[mode] or not _hold_applies(f, mode):
         return None
     if mode == "inverted":
+        # `_pick_before_hold` already carries guard 7's substitute (audit N3),
+        # so the hand follows the substitute the hold reshaped, also when the
+        # caller hands in facts that still name Exp.
         pick = _pick_before_hold(f)
         if pick is None:
             return None
-        if guards.exp_floor_blocks(f, pick):
-            # Guard 7's re-pick (audit B4): the rows would pick again without
-            # the Exp entries below the limit, so the hand follows that pick
-            # even when the caller hands in facts that still carry Exp.
-            pick = _pick_before_hold(_without_exp(f))
         hand_bomb = _inverted_hand(f, pick, _forced_hold(f))
         return {"bomb": hand_bomb, "style": "press"} if hand_bomb else None
     return {"bomb": "transmuter", "style": "hold"}
@@ -541,31 +542,30 @@ def _prestige_row(f):
     return OFF, "prestige in progress: no before_prestige bomb"
 
 
-def _without_exp(f):
-    """The same facts with every Exp entry removed from the value and park
-    orders: guard 7's re-pick (audit B4)."""
-    def drop(items):
-        return tuple(item for item in items if facts.entry(item)[0] != "exp")
-    return replace(f, order=drop(f.order), park=drop(f.park))
+def _guard7_pick(f, pick):
+    """Guard 7's substitute for `pick`, or `pick` itself: the owner's rule
+    (`guards.exp_floor_substitute`), applied *before* the transmute hold rows
+    so the hold reshapes the substitute and `hand` follows it (audit B4,
+    corrected by review follow-up N3). This is the same answer the post-hold
+    guard produced on `fa1fe92`; only its position moved. Returns the pick
+    only: the caller adds the reason."""
+    if not guards.exp_floor_blocks(f, pick):
+        return pick
+    return guards.exp_floor_substitute(f, pick, "")[0]
 
 
 def _below_the_exp_floor(f, bomb, reason):
-    """Guard 7's re-pick (audit B4): an Exp pick below the limit is picked
-    again from the rows without the Exp entries, *before* the transmute hold
-    rows, instead of being replaced by a named substitute after them. So a
-    resource pick below EXP_MIN_FLOOR gets the hold's own answer and hand
-    (an inverted band keeps its press), which the post-hold substitute lost.
-
-    Returns (bomb, reason, facts); the facts carry the stripped order so
-    `hand` re-asks the same rows. Guard 7 in `guards` stays as the net for a
-    caller that applies the guards directly."""
+    """Guard 7 before the hold rows (audit B4): an Exp pick below the limit
+    becomes guard 7's own substitute (the Veinmorpher when its row qualifies,
+    else the resource bomb, else off) *before* the transmute hold rows, so a
+    resource substitute gets the hold's answer and hand (an inverted band
+    keeps its press) instead of the post-hold substitute overriding the hold.
+    The substitute rule is the owner's, unchanged (`guards.exp_floor_substitute`);
+    it is not a re-pick from the order (review follow-up N3). Guard 7 in
+    `guards` stays as the net for a caller that applies the guards directly."""
     if not guards.exp_floor_blocks(f, bomb):
-        return bomb, reason, f
-    stripped = _without_exp(f)
-    pick, why = _lower_rows(stripped)
-    limit = guards.exp_floor_limit(f)
-    return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
-                  f"(floor {int(f.floor)}), picked again without Exp: {why}"), stripped
+        return bomb, reason
+    return guards.exp_floor_substitute(f, bomb, f"{reason} (before the hold rows)")
 
 
 def judge(beliefs, strategy=None, now=None, forced=None):
@@ -590,7 +590,7 @@ def judge(beliefs, strategy=None, now=None, forced=None):
         bomb, reason = _hunt_row(f)
     else:
         bomb, reason = _lower_rows(f)
-        bomb, reason, f = _below_the_exp_floor(f, bomb, reason)
+        bomb, reason = _below_the_exp_floor(f, bomb, reason)
         bomb, reason = _transmute_hold(f, bomb, reason)
         bomb, reason = _buff_row(f, bomb, reason)
     return guards.apply(f, bomb, reason), f

@@ -129,20 +129,26 @@ class TableInvertedTest(unittest.TestCase):
         without = make(floor=30, applied="plenty", plenty=1200, transmuter=400)
         self.assertEqual(run(without)[0], "plenty")         # the same counts with the hold off
 
-    def test_guard_7_repicks_without_exp_before_the_hold(self):
-        """Audit B4: below EXP_MIN_FLOOR the rows picked Exp, guard 7 named a
-        substitute after the hold rows, and the inverted band lost its hand
-        press. The rows now pick again without the Exp entries first, so the
-        hold puts the Transmuter on the slot and presses Plenty."""
+    def test_guard_7_substitute_runs_before_the_hold(self):
+        """Audit B4, corrected by review follow-up N3: below EXP_MIN_FLOOR the
+        rows pick Exp. Guard 7's own substitute (the owner's rule: the
+        Veinmorpher when its row qualifies, else the resource bomb, here the
+        prestige order's "early" category) is now computed *before* the
+        inverted hold rows, so the hold puts the Transmuter in the slot and
+        the hand presses the substitute, instead of the post-hold substitute
+        overriding the hold (which lost the press)."""
         c = {**INV, "exp_min_floor": 60}
         b = make(floor=50, applied="exp", exp=2900, plenty=1500, transmuter=2000, cfg=c)
-        bomb, why = run(b, prestige())
-        self.assertEqual(bomb, "transmuter")
+        f = facts.build(b, prestige())
+        self.assertEqual(autofire._lower_rows(f)[0], "exp")         # the rows pick Exp
+        bomb, why = autofire._below_the_exp_floor(f, "exp", "rows")
+        self.assertEqual(bomb, "early")                              # guard 7's own substitute
         self.assertIn("guard 7 (Exp floor)", why)
-        self.assertIn("without Exp", why)
+        bomb, _why = run(b, prestige())
+        self.assertEqual(bomb, "transmuter")
         self.assertEqual(hand(b, prestige()),
                          ("transmuter", {"bomb": "plenty", "style": "press"}))
-        # the facts judge returns carry the stripped order (the arbiter's path)
+        # the arbiter's path: judge returns the facts `hand` re-asks
         (bomb2, _why2), f2 = autofire.judge(b, prestige(), now=NOW)
         self.assertEqual(bomb2, "transmuter")
         self.assertEqual(autofire.hand(f2, bomb2), {"bomb": "plenty", "style": "press"})

@@ -1048,3 +1048,82 @@ class ExpFloorFallbackTest(unittest.TestCase):
         b = make(floor=20, applied="exp", exp=4000, transmuter=100,
                  cfg={"resource_min": 500})
         self.assertFalse(guards._fallback_ok(facts.build(b, deep(), now=NOW)))
+
+
+def preset_record(name):
+    """The nested strategy record of one preset, from its own fields (the
+    parity test's input; the store's builder is not part of the policy)."""
+    fields = strategies.preset(name)
+    return {
+        "prestige": {"rule": fields["prestige.rule"]},
+        "floor_mode": "contracts",
+        "activities": ["target_farm", "star_park", "star_follow", "delve", "vein_spend"],
+        "bombs": {"order": [list(e) for e in fields.get("bombs.order") or ()],
+                  "park": [list(e) for e in fields.get("bombs.park") or ()],
+                  "exp": {"after_exp_gain": 24, "from_floor": 44,
+                          "excess_from_floor": 38, "min_floor": 0}},
+        "buy": {"before_prestige": []},
+    }
+
+
+class PresetGuard7ParityTest(unittest.TestCase):
+    """Review follow-up N3: B4 moved guard 7's substitute *before* the hold
+    rows, it did not change the substitute. With the hold off (no band) every
+    preset must give exactly the base answer on floors below and above
+    EXP_MIN_FLOOR; the base order is rows, hold, buff row, then the guards.
+
+    The cases are the audit's three (value order with the resources available,
+    Plenty in excess, the star park) plus the Veinmorpher row, over every
+    preset that has an Exp entry in its order."""
+
+    MIN_FLOOR = 60
+
+    @staticmethod
+    def _base(f):
+        """The base ordering (`fa1fe92`): guard 7 last."""
+        pick, why = autofire._lower_rows(f)
+        pick, why = autofire._transmute_hold(f, pick, why)
+        pick, why = autofire._buff_row(f, pick, why)
+        return guards.apply(f, pick, why)
+
+    def _cases(self):
+        stocks = dict(exp=2900, plenty=700, transmuter=700)
+        return [
+            ("value order, resources available, below the limit",
+             dict(floor=40, applied="exp", **stocks)),
+            ("value order, resources available, above the limit",
+             dict(floor=70, applied="exp", **stocks)),
+            ("value order, Plenty in excess",
+             dict(floor=40, applied="exp", exp=2900, plenty=1500, transmuter=700)),
+            ("the Veinmorpher row qualifies",
+             dict(floor=40, applied="exp", exp=2900, veinmorph=1200)),
+            ("the star park",
+             dict(floor=40, applied="exp", star_floor_active=True, parked_floor=40, **stocks)),
+        ]
+
+    def test_every_preset_gives_the_base_answer(self):
+        for name in strategies.PRESET_NAMES:
+            record = preset_record(name)
+            for label, kw in self._cases():
+                cfg = {"exp_min_floor": self.MIN_FLOOR}
+                b = make(cfg=cfg, **kw)
+                f = facts.build(b, record, now=NOW)
+                base, base_why = self._base(f)
+                head, head_why = autofire.table(b, record, now=NOW)
+                self.assertEqual(head, base, f"{name}: {label}: base {base} ({base_why}) "
+                                             f"!= head {head} ({head_why})")
+
+    def test_the_blocked_pick_is_guard_7_and_still_names_it(self):
+        # A below-limit Exp pick really is guard 7's case here (the parity
+        # above is only meaningful if it fires): the substitute is the owner's
+        # resource bomb, not a re-pick from the order.
+        record = preset_record("prestige")
+        b = make(floor=40, applied="exp", exp=2900, plenty=700, transmuter=700,
+                 cfg={"exp_min_floor": self.MIN_FLOOR})
+        f = facts.build(b, record, now=NOW)
+        self.assertEqual(autofire._lower_rows(f)[0], "exp")
+        self.assertEqual(autofire._below_the_exp_floor(f, "exp", "rows")[0],
+                         guards.exp_floor_substitute(f, "exp", "")[0])
+        bomb, why = autofire.table(b, record, now=NOW)
+        self.assertEqual(bomb, "early")
+        self.assertIn("guard 7 (Exp floor)", why)

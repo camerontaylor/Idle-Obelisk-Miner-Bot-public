@@ -117,6 +117,28 @@ def exp_floor_blocks(f, bomb):
     return f.floor is not None and int(f.floor) < limit
 
 
+def exp_floor_substitute(f, bomb, reason):
+    """Guard 7's own answer for a blocked pick: the Veinmorpher when its row
+    qualifies, else the resource bomb (`_exp_floor_pick`), else off - the
+    owner's rule, unchanged (`bomb_policy.exp_floor_block`). It is public so
+    the auto-fire table can run it *before* the transmute hold rows (audit B4,
+    corrected by review follow-up N3), where the hold reshapes the substitute
+    and `hand` follows it. A substitute whose stock was not read keeps the
+    applied bomb (guard 3's rule)."""
+    limit = exp_floor_limit(f)
+    pick = _exp_floor_pick(f)
+    unread = _unread_stock(f, pick)
+    if unread:
+        # Guard 3's rule for the substitute: never name a bomb whose stock was
+        # not read. The actuation would keep the slot, so the journal must say
+        # so too instead of naming the unread pick.
+        keep = _keep(f)
+        return keep, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
+                      f"(floor {int(f.floor)}), {unread}, kept {keep or 'as is'}")
+    return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
+                  f"(floor {int(f.floor)}), {pick}")
+
+
 def _exp_floor(f, bomb, reason):
     """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
     `EXP_MIN_FLOOR` or the preset's own minimum (0 = no limit). The pick
@@ -126,22 +148,12 @@ def _exp_floor(f, bomb, reason):
     it is exempt; a guessed floor uses the guess (the owner's rule), which is
     why this runs after guard 1 and wins over its "kept as is". An unknown
     floor keeps the table's answer: that is guard 1's rule, and the arbiter no
-    longer overrides it (`unknown_blocks`)."""
-    limit = exp_floor_limit(f)
+    longer overrides it (`unknown_blocks`). This is the net for a caller that
+    applies the guards directly; the auto-fire table runs the same substitute
+    before its hold rows (`exp_floor_substitute`)."""
     if not exp_floor_blocks(f, bomb):
         return bomb, reason
-    floor = f.floor          # the exact floor, else the guess (owner's rule)
-    pick = _exp_floor_pick(f)
-    unread = _unread_stock(f, pick)
-    if unread:
-        # Guard 3's rule for the substitute: never name a bomb whose stock was
-        # not read. The actuation would keep the slot, so the journal must say
-        # so too instead of naming the unread pick.
-        keep = _keep(f)
-        return keep, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
-                      f"(floor {int(floor)}), {unread}, kept {keep or 'as is'}")
-    return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
-                  f"(floor {int(floor)}), {pick}")
+    return exp_floor_substitute(f, bomb, reason)
 
 
 def _exp_floor_pick(f):
