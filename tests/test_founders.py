@@ -162,14 +162,27 @@ class FeatureTests(unittest.TestCase):
         self.feature.get_screen.assert_called_once_with("founders_scr", max_age=0.0, force=True, color=True)
 
     def test_busy_lock_and_absent_game_do_not_capture_or_click(self):
+        """Owner 2026-12-13: the look comes first, on the shared frame and
+        without the lock; a busy lock only postpones a bundle that was seen."""
+        self.feature.find_template.return_value = {"found": True, "score": .99, "cx": 21, "cy": 22}
         self.state.ingame_action_lock.acquire()
         try:
             self.assertEqual(self.feature._try_run_with_lock(), "busy")
+            self.feature.find_template.return_value = {"found": False, "score": .1}
+            self.assertEqual(self.feature._try_run_with_lock(), "ok")     # nothing seen: no lock needed
         finally:
             self.state.ingame_action_lock.release()
         self.feature.is_game_running.return_value = False
         self.assertEqual(self.feature._try_run_with_lock(), "no_game")
         self.feature.get_screen.assert_not_called()
+        self.feature.tap.assert_not_called()
+
+    def test_nothing_seen_never_takes_the_lock(self):
+        self.feature.find_template.return_value = {"found": False, "score": .1}
+        lock = Mock(wraps=self.state.ingame_action_lock)
+        self.state.ingame_action_lock = lock
+        self.assertEqual(self.feature._try_run_with_lock(), "ok")
+        lock.acquire.assert_not_called()
         self.feature.tap.assert_not_called()
 
     def test_pause_postpones_without_lock_capture_or_click(self):

@@ -209,15 +209,28 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(self.feature._wake.is_set())
         self.assertTrue(self.feature.toggle())
 
-    def test_busy_and_disabled_do_not_capture(self):
+    def test_busy_and_disabled_do_not_tap(self):
+        """Owner 2026-12-13: look without the lock first. A busy lock only
+        matters when a notice is seen (then retry, no tap)."""
         self.state.ingame_action_lock.acquire()
-        self.assertEqual(self.feature._cycle(), "retry")
+        self.assertEqual(self.feature._cycle(), "retry")           # the cached frame shows a notice
+        self.feature.tap.assert_not_called()
+        self.feature.get_cached_screen.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
+        self.assertEqual(self.feature._cycle(), "ok")              # nothing seen: no lock needed
         self.state.ingame_action_lock.release()
+        self.feature.get_cached_screen.reset_mock()
         self.state.notices_enabled = False
         self.assertEqual(self.feature._cycle(), "off")
         self.feature.get_cached_screen.assert_not_called()
         self.feature.tap.assert_not_called()
-        self.assertEqual(self.state.notices_last_scan_ts, 0)
+
+    def test_nothing_seen_never_takes_the_lock(self):
+        self.feature.get_cached_screen.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
+        lock = Mock(wraps=self.state.ingame_action_lock)
+        self.state.ingame_action_lock = lock
+        self.assertEqual(self.feature._cycle(), "ok")
+        lock.acquire.assert_not_called()
+        self.assertEqual(self.state.notices_status, "No notices found")
 
     def test_pause_takes_no_lock_and_does_not_capture(self):
         self.state.automation_paused = True

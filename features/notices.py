@@ -43,6 +43,22 @@ def _cycle():
     if getattr(state, "automation_paused", False):
         state.notices_status = "Paused"
         return "retry"
+    # Owner 2026-12-13: the action lock is only for acting. Look first on a
+    # lock-free screenshot (read-only); most cycles find nothing and then
+    # never take the lock, which would stop the transmute+pulse presses.
+    if not _active(generation):
+        return "off"
+    if not is_game_running():
+        state.notices_status = "Waiting for game"
+        return "retry"
+    seen = _image()
+    first = inspect(seen)
+    state.notices_last_score = first["score"]
+    state.notices_last_scan_ts = time.time()
+    if not first["found"]:
+        archive.clear_pending()
+        state.notices_status = "No notices found"
+        return "ok"
     if not state.ingame_action_lock.acquire(blocking=False):
         state.notices_status = "Waiting for another feature"
         return "retry"
@@ -52,8 +68,10 @@ def _cycle():
         if not is_game_running():
             state.notices_status = "Waiting for game"
             return "retry"
-        # Acquire action lock before checking cache age, never before a long wait.
-        image = _image()
+        # The frame the notice was seen on: the same cached frame (at most
+        # NOTICES_SCREEN_REUSE_AGE_S old) the lock-first version tapped on;
+        # every later notice is checked on a fresh frame.
+        image = seen
         count = 0
         while _active(generation):
             match = inspect(image)
