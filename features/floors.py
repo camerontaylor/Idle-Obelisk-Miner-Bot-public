@@ -1674,11 +1674,26 @@ def decide_line(decision, bomb):
     return f"{name} | {activity} floor {floor} | {bomb}" + (f" ({why})" if why else "")
 
 
+def _switch_why(want, floor, counts):
+    """The "(...)" of the "[FLOORS] auto-fire: <bomb>" switch line. `counts`
+    is read only for an "early" pick; for any other resource pick the line
+    shows the switched-to bomb's last-read count (was "charges None")."""
+    if want == "exp":
+        return (f"floor {floor}, Exp charges {_last_exp_count}"
+                + (", 3x Experience buff" if last_trace.get("exp_buff") else ""))
+    if want in DESTRUCT_BOMBS + ("founders",):
+        return f"floor {floor}, charges {_last_destruct}"
+    if want == "veinmorph":
+        return f"floor {floor}, Veinmorpher charges {_last_vein}"
+    return f"charges {counts if counts is not None else {want: _last_early.get(want)}}"
+
+
 def off_reason(floor, parked, hunting, resource_bombs, saving):
     """Why auto-fire goes off, for the log: the decision's own reason first
     (the table's row), then the older wording. Reads `last_trace`, not
-    `last_decision`, which this check has already cleared (review follow-up 1,
-    m6)."""
+    `last_decision` (review follow-up 1, m6): during a check that holds the
+    previous check's decision until this one replaces it (manage_autofire),
+    so only the trace is this check's own."""
     return ((last_trace.get("decision_because") or "")
             or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
                 else "resource bombs disabled" if not resource_bombs else saving))
@@ -2148,13 +2163,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                 pass
         if ok:
             _applied = want
-            why = (f"floor {floor}, Exp charges {_last_exp_count}"
-                   + (", 3x Experience buff" if last_trace.get("exp_buff") else "") if want == "exp"
-                   else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
-                   else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
-                   # (counts is read only for "early"; otherwise the last-read
-                   # count of the bomb switched to - was "charges None")
-                   else f"charges {counts if counts is not None else {want: _last_early.get(want)}}")
+            why = _switch_why(want, floor, counts)
             if want == "plenty" and last_trace.get("transmute_hold"):
                 why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")

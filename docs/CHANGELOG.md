@@ -34,6 +34,11 @@ Local, unversioned changes (`config/user_workflows.json`,
     check without one (fails on the old code);
   - an exception clears it;
   - the M3 test is unchanged and passes.
+- **Review (Sonnet, three P3):**
+  - the `off_reason` docstring now describes the kept decision;
+  - the switch line's text is built by `_switch_why`, with a test of the
+    last-read count;
+  - a test that `_settled` records only this check's decision.
 
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 
