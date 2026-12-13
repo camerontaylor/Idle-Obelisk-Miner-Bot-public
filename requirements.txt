@@ -6,6 +6,8 @@ flask-socketio>=5.3
 pystray
 pillow
 pywin32
+# optional: grpcio, only for the Android Studio emulator gRPC mode
+# (SCREENSHOT_CAPTURE_METHOD / INPUT_METHOD = grpc, docs/GRPC_MODE.md)
 
 # py -m pip install "flask>=3.0" "flask-socketio>=5.3" pystray pillow pywin32 opencv-python
 #

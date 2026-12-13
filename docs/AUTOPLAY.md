@@ -88,7 +88,14 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 - `obelisk-bot restart-all`: bot and emulator. Before `adb emu kill` it sends
   the game to the background (HOME, 8 s wait) so the game writes its save,
   then relaunches the game after boot. `stop`, `window` and `headless` do the
-  same backgrounding. Not yet exercised live.
+  same backgrounding. First live run 2026-12-13 16:41: the emulator (up 10
+  days) accepted `emu kill` and kept running, a guest `reboot -p` powered
+  Android off but left qemu hung at 100 % CPU, and only `kill -KILL` ended it;
+  the save survived (game backgrounded, guest powered off first). Infra PR #17
+  makes `stop_emulator` wait for the qemu process, fall back to `reboot -p`
+  and refuse to start a second emulator, and `launch_game` bring a running
+  game to the front. Since then the emulator also starts with
+  `-grpc 8554 -grpc-use-token` ([GRPC_MODE.md](GRPC_MODE.md)).
 - After any emulator start the game may show an Agreement dialog and an
   Offline Gains dialog; the bot does not handle them (tap them via
   `obelisk-bot screen`).

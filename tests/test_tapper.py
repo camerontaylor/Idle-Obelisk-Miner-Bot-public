@@ -88,7 +88,326 @@ class TapperTests(unittest.TestCase):
         self.assertFalse(self.tapper.tap(10, 20))
 
 
+class FakeTouchClient:
+    def __init__(self, fail_on=None):
+        self.events = []          # (x, y, down)
+        self.fail_on = fail_on    # index of the touch call that raises
+        self.endpoint = types.SimpleNamespace(device="emulator-5554")
+
+    def touch(self, x, y, down):
+        if self.fail_on is not None and len(self.events) == self.fail_on:
+            self.events.append(("fail", x, y, down))
+            raise RuntimeError("DEADLINE_EXCEEDED")
+        self.events.append((x, y, down))
+
+
+class GrpcInputTests(unittest.TestCase):
+    """INPUT_METHOD=grpc: presses, swipes, paths and holds as touch events."""
+
+    def setUp(self):
+        adb_stub = types.ModuleType("core.adb_helper")
+        adb_stub.adb = Mock()
+        adb_stub.get_active_device = lambda: "emulator-5554"
+        self.adb_stub = adb_stub
+        with patch.dict(sys.modules, {"core.adb_helper": adb_stub}):
+            self.tapper = load_module("isolated_tapper_grpc", "core/tapper.py")
+        self.tapper.s = types.SimpleNamespace(
+            TAP_JITTER_PX=0, TAP_HOLD_MS=100, TAP_HUMANIZE_ENABLED=False,
+            TAP_HOLD_VARIANCE_PCT=30, INPUT_METHOD="grpc")
+        self.tapper.GRPC_SWIPE_STEP_S = 0.001
+        self.adb = adb_stub.adb
+        self.client = FakeTouchClient()
+        self.emu = types.SimpleNamespace(get_client=Mock(side_effect=lambda device: self.client))
+        self.tapper.emu_grpc = self.emu
+        patcher = patch.dict(sys.modules, {"core.adb_helper": adb_stub})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sleeps = []
+        self.tapper.time = types.SimpleNamespace(
+            time=__import__("time").time, monotonic=__import__("time").monotonic,
+            sleep=lambda s: self.sleeps.append(s))
+
+    def test_a_tap_is_down_hold_up_after_the_start_up_lift(self):
+        self.tapper.time.sleep = lambda s: self.client.events.append(("sleep", s))   # one timeline
+        self.assertTrue(self.tapper.tap(100, 200, hold_ms=150))
+        self.assertEqual([e for e in self.client.events if e[0] != "sleep" or e[1] == 0.15],
+                         [(450, 800, False), (100, 200, True), ("sleep", 0.15), (100, 200, False)])
+        self.tapper.time.sleep = lambda s: self.sleeps.append(s)
+        self.client.events[:] = [e for e in self.client.events if e[0] != "sleep"]
+        self.adb.assert_not_called()
+        self.client.events.clear()
+        self.assertTrue(self.tapper.tap(1, 2))                       # no second start-up lift
+        self.assertEqual(self.client.events, [(1, 2, True), (1, 2, False)])
+
+    def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2])
+        self.tapper.time.monotonic = lambda: next(clock)
+        self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
+        ev = self.client.events
+        self.assertEqual(ev[0], (450, 1000, True))
+        self.assertEqual(ev[1:4], [(450, 1000, True), (450, 900, True), (450, 800, True)])
+        self.assertEqual(ev[-2:], [(450, 600, True), (450, 600, False)])
+        self.adb.assert_not_called()
+
+    def test_a_newly_active_device_gets_its_own_start_up_lift(self):
+        self.assertTrue(self.tapper.tap(1, 2))
+        self.assertTrue(self.tapper.tap(1, 2))                       # same device: one lift only
+        self.assertEqual(self.client.events.count((450, 800, False)), 1)
+        self.adb_stub.get_active_device = lambda: "emulator-5556"
+        self.client.events.clear()
+        self.assertTrue(self.tapper.tap(3, 4))
+        self.assertEqual(self.client.events[0], (1, 2, False))      # lift at the last position
+        self.assertEqual(self.client.events[1:], [(3, 4, True), (3, 4, False)])
+
+    def test_a_device_switch_mid_hold_still_lifts_the_first_finger(self):
+        # Reviews: DOWN on A, then the active device becomes B; the UP still
+        # goes to A, and B is not touched (only a new gesture resolves B).
+        a, b = FakeTouchClient(), FakeTouchClient()
+        clients = {"emulator-5554": a, "emulator-5556": b}
+        self.emu.get_client.side_effect = lambda device: clients[device]
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        device = ["emulator-5554"]
+        self.adb_stub.get_active_device = lambda: device[0]
+
+        def stop():
+            device[0] = "emulator-5556"                         # switch while A's finger is down
+            return True
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=5, jitter=0)
+        self.assertEqual(a.events, [(300, 400, True), (300, 400, False)])   # lifted on A
+        self.assertEqual(result, "held")
+        self.assertEqual(b.events, [])
+        self.adb.assert_not_called()
+        self.assertTrue(self.tapper.tap(5, 6))                             # the next gesture uses B
+        self.assertEqual(b.events, [(300, 400, False), (5, 6, True), (5, 6, False)])
+
+    def test_keyevents_stay_on_adb(self):
+        self.tapper.send_input("keyevent", "4")
+        self.adb.assert_called_once_with("shell", "input", "keyevent", "4")
+        self.assertEqual(self.client.events, [])
+
+    def test_a_failed_press_is_lifted_reported_and_never_resent_over_adb(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client.fail_on = 1                                     # the lift fails
+        self.assertFalse(self.tapper.tap(100, 200))
+        self.assertEqual(self.client.events[:2], [(100, 200, True), ("fail", 100, 200, False)])
+        self.assertEqual(self.client.events[-1], (100, 200, False))  # the switch's gRPC lift
+        self.assertEqual([c.args for c in self.adb.call_args_list],
+                         [("shell", "input", "motionevent", "UP", "100", "200")])
+        self.assertEqual(self.adb.call_args.kwargs, {"device": "emulator-5554"})   # the DOWN's emulator
+        self.assertEqual(self.tapper.input_method(), "adb")
+        self.adb.reset_mock()
+        self.assertTrue(self.tapper.tap(5, 6))                      # later presses use adb
+        self.assertEqual(self.adb.call_args.args[:3], ("shell", "input", "swipe"))
+
+    def test_a_failed_first_down_is_lifted_both_ways_and_never_resent(self):
+        # The DOWN call failed but may have landed: lift it, report, stay off gRPC.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client.fail_on = 0
+        self.assertFalse(self.tapper.tap(100, 200))
+        self.assertEqual(self.client.events, [("fail", 100, 200, True), (100, 200, False)])
+        self.assertEqual([c.args for c in self.adb.call_args_list],
+                         [("shell", "input", "motionevent", "UP", "100", "200")])
+        self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_a_failed_gesture_gets_the_adb_up_even_after_its_grpc_lift(self):
+        # CodeRabbit queue: a move fails mid-swipe, the swipe's own gRPC lift
+        # succeeds; the gesture still ends with the documented adb UP there.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client.fail_on = 1                                     # the first move fails
+        with self.assertRaises(RuntimeError):
+            self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
+        self.assertIsNone(self.tapper._grpc_down)                   # the finally lift worked
+        x, y = self.tapper._grpc_last_xy
+        self.assertEqual([(c.args, c.kwargs) for c in self.adb.call_args_list],   # the UP only,
+                         [(("shell", "input", "motionevent", "UP", str(x), str(y)),  # no replay
+                           {"device": "emulator-5554"})])
+
+    def test_a_setup_failure_sends_no_adb_up(self):
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.tapper._grpc_client()
+        self.adb.assert_not_called()
+
+    def test_hold_time_starts_after_the_target_on_the_monotonic_clock(self):
+        clock = [100.0]
+        self.tapper.time.monotonic = lambda: clock[0]
+
+        touch = self.client.touch
+
+        def slow_start_up_lift(x, y, down):
+            if (x, y, down) == (450, 800, False):
+                clock[0] += 3.0                                      # the start-up lift takes 3 s
+            touch(x, y, down)                                        # the DOWN does not move it
+        self.client.touch = slow_start_up_lift
+
+        def stop():
+            clock[0] += 1.0
+            return True
+        result, held, why = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=2, jitter=0)
+        self.assertEqual((result, why), ("held", "stop"))           # not "max": setup is no hold time
+        self.assertEqual(held, 1.0)
+
+    def test_a_switch_without_a_finger_down_sends_no_lift(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.assertTrue(self.tapper.tap(1, 2))                       # pressed and lifted
+        self.adb.reset_mock()
+        self.client.events.clear()
+        self.tapper._grpc_switch_to_adb("test")
+        self.assertEqual(self.client.events, [])
+        self.adb.assert_not_called()
+
+    def test_a_hold_whose_grpc_lift_keeps_failing_reports_failure(self):
+        # CodeRabbit: an adb UP does not free the emulator's gRPC touch slot.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+
+        class LiftFails(FakeTouchClient):
+            def touch(self, x, y, down):
+                self.events.append((x, y, down))
+                if not down:
+                    raise RuntimeError("UNAVAILABLE")
+        self.client = LiftFails()
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "failed")
+        lifts = [e for e in self.client.events if e == (300, 400, False)]
+        # the UP, the switch's retries, then _lift's retry through the same client
+        self.assertEqual(len(lifts), 1 + self.tapper.GRPC_LIFT_ATTEMPTS + 1)
+        self.assertIn(("shell", "input", "motionevent", "UP", "300", "400"),
+                      [c.args for c in self.adb.call_args_list])
+
+    def test_an_adb_hold_is_judged_by_its_own_down_and_up(self):
+        # CodeRabbit queue: a stale gRPC finger of an earlier hold (its lift
+        # failed 3x) must not make every later adb hold report "failed".
+        self.tapper._grpc_input_disabled = True
+        self.tapper._grpc_down = (FakeTouchClient(), 1, 2, "emulator-5554")
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "held")
+        self.assertEqual([(c.args[3], c.kwargs) for c in self.adb.call_args_list],
+                         [("DOWN", {"device": "emulator-5554"}), ("UP", {"device": "emulator-5554"})])
+
+    def test_every_release_retry_of_a_hold_targets_the_down_device(self):
+        # CodeRabbit queue: after the gRPC UP fails and the device changes,
+        # the adb UP retries still go to the emulator that got the DOWN.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+
+        class LiftFails(FakeTouchClient):
+            def touch(self, x, y, down):
+                self.events.append((x, y, down))
+                if not down:
+                    raise RuntimeError("UNAVAILABLE")
+        self.client = LiftFails()
+        self.adb.side_effect = [RuntimeError("offline"), None, None]   # switch's UP fails, retry lands
+
+        def stop():
+            self.adb_stub.get_active_device = lambda: "emulator-5556"
+            return True
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=5, jitter=0)
+        self.assertEqual(result, "failed")                       # the gRPC slot still holds it
+        ups = [c for c in self.adb.call_args_list if c.args[3:4] == ("UP",)]
+        self.assertGreaterEqual(len(ups), 2)
+        self.assertTrue(all(c.kwargs == {"device": "emulator-5554"} for c in ups))
+
+    def test_a_hold_retry_lifts_through_its_grpc_client_after_the_switch(self):
+        # CodeRabbit queue: the gRPC UP and the switch's retries fail, then
+        # _lift's retry goes through the hold's own client again and works.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+
+        class LiftWorksLater(FakeTouchClient):
+            def touch(self, x, y, down):
+                self.events.append((x, y, down))
+                lifts = sum(1 for e in self.events if e == (x, y, False))
+                if not down and lifts <= 1 + 3:
+                    raise RuntimeError("UNAVAILABLE")
+        self.client = LiftWorksLater()
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "held")
+        self.assertIsNone(self.tapper._grpc_down)
+        self.assertEqual(self.tapper.input_method(), "adb")            # new gestures stay on adb
+        self.assertEqual(self.client.events.count((300, 400, True)), 1)  # the DOWN is never replayed
+
+    def test_a_negative_swipe_duration_is_300_ms_like_input_swipe(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.tapper.send_input("swipe", 450, 1000, 450, 1000, -1)
+        self.assertIn(0.3, self.sleeps)
+
+    def test_a_swipe_duration_outside_int32_goes_to_adb(self):
+        self.tapper.send_input("swipe", 1, 2, 3, 4, 2**31)
+        self.adb.assert_called_once_with("shell", "input", "swipe", "1", "2", "3", "4", str(2**31))
+        self.assertEqual(self.client.events, [])
+
+    def test_a_zero_duration_swipe_lifts_at_the_end_without_an_extra_move(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.tapper.send_input("swipe", 450, 1000, 450, 600, 0)
+        self.assertEqual(self.client.events, [(450, 1000, True), (450, 600, False)])
+
+    def test_integer_strings_follow_javas_parse_int(self):
+        self.assertEqual(self.tapper._int_args(["+5", "-3", "200"]), [5, -3, 200])
+        for bad in (" 200", "1_000", "2e2", "200.0", "", "9" * 100, "9" * 5000, str(2**31)):
+            with self.subTest(value=bad[:20]):
+                self.assertIsNone(self.tapper._int_args([bad]))
+        self.assertIsNone(self.tapper._int_args([10**100]))          # an int coordinate too
+        self.assertEqual(self.tapper._int_args([str(-2**31)]), [-2**31])
+
+    def test_a_float_duration_goes_to_adb_like_input_swipe_parses_it(self):
+        self.tapper.send_input("swipe", 450.0, 1000, 450, 600, 100.0)   # integral coordinates are fine
+        self.adb.assert_called_once_with("shell", "input", "swipe", "450.0", "1000", "450", "600", "100.0")
+        self.assertEqual(self.client.events, [])
+
+    def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
+        self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)
+        self.adb.assert_called_once_with("shell", "input", "swipe", "450.5", "1000", "450", "600", "200")
+        self.assertEqual(self.client.events, [])                        # no gRPC setup, no UP
+        self.assertEqual(self.tapper.input_method(), "grpc")
+
+    def test_a_retried_grpc_lift_that_succeeds_releases_the_hold(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client = FakeTouchClient(fail_on=1)                            # only the first UP fails
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(result, "held")
+        self.assertIsNone(self.tapper._grpc_down)
+
+    def test_unavailable_grpc_falls_back_to_adb_before_anything_was_sent(self):
+        self.emu.get_client.side_effect = RuntimeError("no discovery file")
+        self.assertTrue(self.tapper.tap(100, 200))
+        self.adb.assert_called_once_with("shell", "input", "swipe", "100", "200", "100", "200", "100")
+        self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_passive_tap_and_path_use_grpc(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.assertEqual(self.tapper.passive_tap(5, 6, 1e12, jitter=0), "tapped")
+        self.assertEqual(self.client.events, [(5, 6, True), (5, 6, False)])
+        self.client.events.clear()
+        self.assertTrue(self.tapper.path([(10, 10, 50), (20, 30, 0), (40, 50, 20)], jitter=0))
+        self.assertEqual(self.client.events, [(10, 10, True), (20, 30, True), (40, 50, True),
+                                              (40, 50, False)])
+        self.adb.assert_not_called()
+
+    def test_hold_until_presses_and_lifts_over_grpc(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        result, _, why = self.tapper.hold_until(300, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual((result, why), ("held", "stop"))
+        self.assertEqual(self.client.events, [(300, 400, True), (300, 400, False)])
+        self.adb.assert_not_called()
+
+    def test_the_replay_sink_stays_ahead_of_the_backend(self):
+        sink = Mock()
+        self.tapper.set_input_sink(sink)
+        self.addCleanup(self.tapper.set_input_sink, None)
+        self.assertTrue(self.tapper.tap(1, 2))
+        sink.assert_called_once()
+        self.emu.get_client.assert_not_called()
+
+
 class TapSettingsTests(unittest.TestCase):
+    def test_grpc_settings_validation(self):
+        self.assertEqual(normalize_user_settings({"tapping": {"INPUT_METHOD": "grpc"}}),
+                         {"tapping": {"INPUT_METHOD": "grpc"}})
+        for section, key, value in (("tapping", "INPUT_METHOD", "fast"),
+                                    ("adb", "EMULATOR_GRPC_DISCOVERY_FILE", "a\x00b"),
+                                    ("adb", "EMULATOR_GRPC_DISCOVERY_FILE", 5),
+                                    ("screenshot_capture", "SCREENSHOT_CAPTURE_METHOD", "ftp")):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                normalize_user_settings({section: {key: value}})
+
     def test_invalid_values_rejected(self):
         for key, value in (("TAP_HUMANIZE_ENABLED", 1), ("TAP_HOLD_MS", -1),
                            ("TAP_HOLD_MS", 2001), ("TAP_HOLD_MS", 1.5),
@@ -115,7 +434,7 @@ class TapSettingsTests(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         values = dict(TAP_HUMANIZE_ENABLED=False, TAP_HOLD_MS=120,
-                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6)
+                      TAP_HOLD_VARIANCE_PCT=25, TAP_JITTER_PX=6, INPUT_METHOD="grpc")
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             root = Path(folder)
             (root / "config").mkdir()

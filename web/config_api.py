@@ -35,6 +35,7 @@ def settings_defaults():
             "TAP_HOLD_MS": s.TAP_HOLD_MS,
             "TAP_HOLD_VARIANCE_PCT": s.TAP_HOLD_VARIANCE_PCT,
             "TAP_JITTER_PX": s.TAP_JITTER_PX,
+            "INPUT_METHOD": getattr(s, "INPUT_METHOD", "adb"),
         },
         "adb": {
             "DEVICE": s.DEVICE,
@@ -42,6 +43,7 @@ def settings_defaults():
             "ADB_CONNECT_TIMEOUT": s.ADB_CONNECT_TIMEOUT,
             "ADB_MAX_RETRIES": s.ADB_MAX_RETRIES,
             "ADB_SCAN_PORTS": s.ADB_SCAN_PORTS,
+            "EMULATOR_GRPC_DISCOVERY_FILE": getattr(s, "EMULATOR_GRPC_DISCOVERY_FILE", ""),
         },
         "startup_defaults": {
             "gem_statistics_enabled": s.GEM_STATISTICS_ENABLED_DEFAULT,
