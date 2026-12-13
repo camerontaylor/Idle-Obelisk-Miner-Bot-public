@@ -281,6 +281,22 @@ def _mark_ready():
     _ready_seq += 1
 
 
+_yield_open = False                # the hold gave way to another feature and has not resumed or ended
+_yield_open_ts = 0.0               # the last worker step that kept it open
+YIELD_OPEN_MAX_S = 30.0            # steps run at most IDLE_S apart: older means the worker stopped stepping
+
+
+def hold_active(now=None):
+    """Pressing now, or given way to another feature and not resumed or
+    ended yet (floors: the acquire hook marks the restore due for either).
+    The given-way state expires YIELD_OPEN_MAX_S after the last worker step
+    that kept it (review P3, PR #32: a worker that stopped stepping)."""
+    now = time.time() if now is None else now
+    if _yield_open and now - _yield_open_ts <= YIELD_OPEN_MAX_S:
+        return True
+    return pressing_recently(now)
+
+
 def pressing_recently(now=None):
     """The inverted worker pressed, or passed every frame gate and waits only
     for the drone / Chain pause, within max(2 x TRANSMUTE_HOLD_HAND_EVERY_MS,
@@ -292,16 +308,21 @@ def pressing_recently(now=None):
     return bool(_ready_ts) and now - _ready_ts <= max(2 * _every_s(), READY_MIN_S)
 
 
-def busy(ignore_rainbow=False):
+def busy(ignore_rainbow=False, waiters=True):
     """Another feature has or wants the game. A rainbow is never a reason
     (owner 2026-12-12: it only means more ore that tick, logged per press);
-    `ignore_rainbow` is kept for the phase path's callers and changes nothing."""
+    `ignore_rainbow` is kept for the phase path's callers and changes nothing.
+    `waiters` False (the transmute+pulse presses, owner 2026-12-13): a
+    workflow waiting for the lock is no reason, because a press holds only
+    the input gate, never the action lock; the waiter takes the lock on its
+    retry and the acquire hook stops the presses then. Lock takes of the
+    worker's own (setup, re-pause) still give way to waiters."""
     if getattr(state, "automation_paused", False):
         return "paused"
     lock = state.ingame_action_lock
     if lock.locked():
         return "action lock busy"
-    if getattr(state, "workflows_waiting", None):
+    if waiters and getattr(state, "workflows_waiting", None):
         return "a workflow waits for the lock"
     return ""
 
@@ -332,7 +353,7 @@ def blocked(floor=None):
     style = "press" if fm == "inverted" else "hold"
     if hand.get("style") != style:
         return f"hand {hand.get('style')} {hand.get('bomb')} does not fit the {fm} band"
-    return busy(ignore_rainbow=style == "press" and timing() == "phase")
+    return busy(ignore_rainbow=style == "press" and timing() == "phase", waiters=style != "press")
 
 
 # (bomb, style) pairs this worker actuates: the held Transmuter (long / pulse /
@@ -668,34 +689,58 @@ def step(host, io=None, log=None, now=None):
         host.wake_ts = at
         host.wakes += 1
         _wake_floor_manager(log, why="drones / Chain still paused after the interruption")
+    elif host.yielded and not host.in_pressing and _hold_ended(host.step_why) and not _left_held():
+        # the decision ended the hold meanwhile and nothing it paused is
+        # left; with something left, the retry above fires once the cooldown
+        # has passed (CodeRabbit, PR #32)
+        host.yielded = False
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
-        done = _restore(host, io or _default_io(), log)
         if host.step_why in _YIELDS:
             # Owner 2026-12-13: transmute+pulse is an ongoing state that only
-            # gives way to an interruption. Another feature has or wants the
-            # lock; its acquire hook puts drones and Chain back, and the
-            # release hook wakes the resume transition. A floor check queued
-            # here only interrupted the hold once more (27 in an hour).
+            # gives way to an interruption, and checks that take the lock must
+            # be unobtrusive. Another feature has or wants the lock: no floor
+            # check is queued (it only interrupted the hold again, 27 in an
+            # hour) and nothing is put back here. Drones and a held Chain go
+            # back on right before the lock holder's first input
+            # (floors._before_input); a holder that sends none changes
+            # nothing, and its release wakes the worker.
             host.yielded = True
-        elif host.reason == EMPTY_WAKE_REASON:
-            # owner 2026-12-13: when the Transmuter runs out, the pulsed bomb
-            # goes on auto-fire at once (autofire._pulsed_on_auto): the check
-            # that switches it is queued now, whatever the drones did and
-            # without the cooldown. Once per edge; the switch takes the
-            # Transmuter off the slot, so pressing cannot resume until it has
-            # stocks.start again.
-            host.wake_ts = at
-            host.wakes += 1
-            _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
-        elif not done and at - host.wake_ts >= WAKE_COOLDOWN_S:
-            # not put back now: the auto-fire check puts drones (normal rules)
-            # and a held Chain (its flag) back; queue it at once
-            host.wake_ts = at
-            host.wakes += 1
-            _wake_floor_manager(log)
+        else:
+            done = _restore(host, io or _default_io(), log)
+            if host.reason == EMPTY_WAKE_REASON:
+                # owner 2026-12-13: when the Transmuter runs out, the pulsed bomb
+                # goes on auto-fire at once (autofire._pulsed_on_auto): the check
+                # that switches it is queued now, whatever the drones did and
+                # without the cooldown. Once per edge; the switch takes the
+                # Transmuter off the slot, so pressing cannot resume until it has
+                # stocks.start again.
+                host.wake_ts = at
+                host.wakes += 1
+                _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
+            elif not done and at - host.wake_ts >= WAKE_COOLDOWN_S:
+                # not put back now: the auto-fire check puts drones (normal rules)
+                # and a held Chain (its flag) back; queue it at once
+                host.wake_ts = at
+                host.wakes += 1
+                _wake_floor_manager(log)
+    _set_yield_open(host.yielded)
     host.in_pressing = ready
     return wait
+
+
+def _set_yield_open(on):
+    global _yield_open, _yield_open_ts
+    _yield_open = bool(on)
+    _yield_open_ts = time.time() if on else 0.0
+
+
+def _hold_ended(why):
+    """A step reason from `blocked` that means the decision ended the hold
+    (not a pause in it): mode off, no hand, a hand or floor band that does
+    not fit."""
+    return (why in ("off", "no background input in the decision")
+            or why.startswith("hand ") or (why.startswith("floor ") and why != "floor unknown"))
 
 
 def _left_held():
@@ -991,6 +1036,10 @@ def _repause(host, io, img, log, now):
         return False
     host.repause_ts = now
     if drone_pause.right_state(img) != "running":
+        return False
+    if busy():
+        # a waiting workflow comes first: pausing now would only be undone by
+        # its first input
         return False
     lock = state.ingame_action_lock
     with state.action_lock_hook_suppressed():
@@ -1435,7 +1484,7 @@ def _sched_block(host, now):
         return "off"
     if getattr(state, "emulator_restarting", False) or not getattr(state, "game_running", False):
         return "game not available"
-    why = busy(ignore_rainbow=True)
+    why = busy(ignore_rainbow=True, waiters=False)   # a press takes no action lock
     if why:
         return why
     hand = _hand()

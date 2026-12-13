@@ -267,7 +267,20 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   verified, selecting back the slot's bomb. Nothing held: one flag check, no
   capture; it never raises; the worker's own lock takes
   (`action_lock_hook_suppressed`) and the hook's own work do not re-enter
-  it. The auto-fire check workflow (`floor_manager`, `floors.HOLD_DECIDERS`)
+  it. **Update 2026-12-13 (owner: checks that take the lock and often end
+  without acting must be unobtrusive):** the hook now only stops the presses
+  and marks the restore due (`floors._restore_due`); drones and the held
+  Chain go back on right before the holder's first active input
+  (`core.tapper.set_input_hook` -> `floors._before_input`, before
+  `send_input` and `path`). A holder that sends no input changes nothing:
+  the release hook drops the due restore and wakes the worker, which presses
+  again on its next fresh frame. "Hold active" for the hook is
+  `transmute_hold.hold_active()`: pressing, or given way and not resumed or
+  ended. The worker never restores on a yield itself, and a workflow only
+  waiting for the lock no longer stops the transmute+pulse presses (a press
+  holds the input gate, never the action lock); the worker's own lock takes
+  (setup, re-pause) still give way to waiters.
+  The auto-fire check workflow (`floor_manager`, `floors.HOLD_DECIDERS`)
   is exempt: it makes the hold's own drone / Chain decision, and the worker
   stays ready while it holds the lock (otherwise every check would undo the
   pause and the hold could never press). Its floor moves still restore

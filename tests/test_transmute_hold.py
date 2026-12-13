@@ -1563,7 +1563,6 @@ class PhaseTimingTest(unittest.TestCase):
             "master switch off": lambda env: mock.patch.object(s, "TRANSMUTE_HOLD", "off", create=True),
             "owner pause": lambda env: mock.patch.object(state, "automation_paused", True),
             "action lock": lock_taken,
-            "a workflow waits": lambda env: mock.patch.object(state, "workflows_waiting", ["x"], create=True),
             "emulator restarting": lambda env: mock.patch.object(state, "emulator_restarting", True, create=True),
             "hand expired": lambda env: mock.patch.object(th, "_hand", return_value=None),
             "hand changed": lambda env: mock.patch.object(th, "_hand",
@@ -1581,6 +1580,20 @@ class PhaseTimingTest(unittest.TestCase):
                         sim.clock["t"] += 0.025
                         th._sched_tick(host, sim.io.io)
                     self.assertEqual(len(sim.taps), n, name)
+
+    def test_a_waiting_workflow_does_not_stop_the_presses(self):
+        """Owner 2026-12-13: a press holds only the input gate, never the
+        action lock, so a workflow waiting for the lock is no reason to stop;
+        it takes the lock on its retry and the acquire hook stops the presses."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        with self.env() as env:
+            host = sim.run(4.0, env=env)
+            with mock.patch.object(state, "workflows_waiting", {"craft_and_buy": 1.0}, create=True):
+                n = len(sim.taps)
+                for _ in range(40):
+                    sim.clock["t"] += 0.025
+                    th._sched_tick(host, sim.io.io)
+                self.assertGreater(len(sim.taps), n)
 
     def test_rainbows_do_not_stop_pressing_and_are_logged(self):
         """Owner 2026-12-12: a rainbow is more ore that tick, not a stop."""
@@ -2198,7 +2211,7 @@ class ActionLockHookTest(unittest.TestCase):
     def setUp(self):
         from features import floors
         self.floors = floors
-        for name in ("_drones_paused", "_chain_held"):
+        for name in ("_drones_paused", "_chain_held", "_restore_due"):
             self.addCleanup(setattr, floors, name, getattr(floors, name))
         saved = th._ready_ts
         self.addCleanup(setattr, th, "_ready_ts", saved)
@@ -2266,7 +2279,10 @@ class ActionLockHookTest(unittest.TestCase):
                 mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
             lock = self.lock()
             with state.acquiring_for("craft_and_buy"), lock:
+                self.assertEqual(events, [])                 # owner 2026-12-13: not at the take
+                self.floors._before_input()                  # core.tapper, before the first input
                 events.append("first tap")
+                self.floors._before_input()                  # once only
         self.assertEqual(events, [("restore", True), "first tap"])
         self.assertFalse(th.pressing_recently())             # the worker was stopped
 
@@ -2277,8 +2293,28 @@ class ActionLockHookTest(unittest.TestCase):
                 mock.patch.object(state, "automation_paused", False), \
                 mock.patch("features.catcher.rainbow_lasting", return_value=0.0):
             with self.lock():
-                pass
+                self.floors._before_input()
         self.assertEqual(restore.call_args.kwargs.get("drones"), False)
+
+    def test_a_holder_without_input_changes_nothing_and_wakes_the_worker(self):
+        """Owner 2026-12-13: a check that takes the lock and ends without an
+        input is unobtrusive: no restore, the due restore is dropped at the
+        release, and the worker is woken to press again at once."""
+        self.floors._drones_paused, self.floors._chain_held = True, False
+        th._mark_ready()
+        th._resume_wake.clear()
+        self.addCleanup(th._resume_wake.clear)
+        lock = self.lock()
+        lock.set_release_hook(self.floors._release_hook)
+        with mock.patch.object(self.floors, "resume_drones_for_leaving") as restore, \
+                mock.patch.object(state, "automation_paused", False):
+            with state.acquiring_for("notices"), lock:
+                pass
+            self.floors._before_input()                     # a later input: nothing due
+        restore.assert_not_called()
+        self.assertIsNone(self.floors._restore_due)
+        self.assertTrue(th._resume_wake.is_set())
+        self.assertTrue(self.floors._drones_paused)
 
     def test_the_auto_fire_check_does_not_stop_the_hold(self):
         th._mark_ready()
@@ -2309,7 +2345,7 @@ class ActionLockHookTest(unittest.TestCase):
                 mock.patch.object(state, "automation_paused", False), \
                 mock.patch("features.catcher.rainbow_lasting", return_value=3.0):
             with self.lock():
-                pass
+                self.floors._before_input()
         restore.assert_called_once()
         self.assertFalse(th.pressing_recently())
 
@@ -2351,7 +2387,7 @@ class FloorMoveRestoreTest(unittest.TestCase):
     def setUp(self):
         from features import floors
         self.floors = floors
-        for name in ("_drones_paused", "_chain_held"):
+        for name in ("_drones_paused", "_chain_held", "_restore_due"):
             self.addCleanup(setattr, floors, name, getattr(floors, name))
         saved = th._ready_ts
         self.addCleanup(setattr, th, "_ready_ts", saved)

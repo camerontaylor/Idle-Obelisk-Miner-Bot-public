@@ -143,6 +143,7 @@ class EmptyWakeTest(unittest.TestCase):
     def run_steps(self, plan, restored=True):
         calls, logs = [], []
         host = th._Host()
+        self.addCleanup(th._set_yield_open, False)
         with mock.patch("features.workflows.queue_run",
                         side_effect=lambda *a, **k: calls.append((a, k)) or True), \
                 mock.patch.object(th, "_restore", return_value=restored):
@@ -192,9 +193,10 @@ class YieldNoWakeTest(unittest.TestCase):
     def run_steps(self, plan, restored=False):
         calls, logs = [], []
         host = th._Host()
+        self.addCleanup(th._set_yield_open, False)
         with mock.patch("features.workflows.queue_run",
                         side_effect=lambda *a, **k: calls.append((a, k)) or True), \
-                mock.patch.object(th, "_restore", return_value=restored):
+                mock.patch.object(th, "_restore", return_value=restored) as self.restore:
             for now, view in plan:
                 busy = view if isinstance(view, str) and view != self.BUSY else (
                     "action lock busy" if view == self.BUSY else "")
@@ -208,6 +210,10 @@ class YieldNoWakeTest(unittest.TestCase):
             calls, host, _logs = self.run_steps([(1000, None), (1001, why), (1002, why)])
             self.assertEqual((calls, host.wakes), ([], 0), why)
             self.assertTrue(host.yielded, why)
+            # owner 2026-12-13: nothing is put back on a yield (the holder's
+            # first input does it); the hold stays active for the hooks
+            self.restore.assert_not_called()
+            self.assertTrue(th.hold_active(), why)
 
     def test_resuming_clears_the_yield(self):
         calls, host, _logs = self.run_steps([(1000, None), (1001, self.BUSY), (1002, None)])
@@ -243,6 +249,120 @@ class YieldNoWakeTest(unittest.TestCase):
         calls, host, _logs = self.run_steps([(1000, None), (1001, {"on_mine": False})])
         self.assertEqual(len(calls), 1)
         self.assertFalse(host.yielded)
+
+
+
+class InputHookTest(unittest.TestCase):
+    """core.tapper runs the input hook before every active input, outside
+    the input gate, and not for its own inputs."""
+
+    def test_before_send_input_and_path_not_reentrant(self):
+        from core import tapper
+        calls, sent = [], []
+        saved_hook, saved_sink = tapper._input_hook, tapper._input_sink
+        self.addCleanup(tapper.set_input_hook, saved_hook)
+        self.addCleanup(tapper.set_input_sink, saved_sink)
+
+        def hook():
+            calls.append(len(sent))
+            tapper.send_input("tap", 1, 1)      # the restore's own tap: no re-entry
+        tapper.set_input_hook(hook)
+        tapper.set_input_sink(lambda kind, args: sent.append((kind, args)))
+        tapper.send_input("tap", 5, 5)
+        tapper.path([(1, 1, 0), (2, 2, 0)])
+        self.assertEqual(calls, [0, 2])
+        self.assertEqual([k for k, _a in sent], ["input", "input", "input", "path"])
+
+
+    def test_a_leave_tap_with_a_restore_due_toggles_once(self):
+        """Review P2 (PR #32): the holder's first input is a tap that leaves
+        the mine; the due restore runs once, before the leave hook, which
+        then finds nothing to do. One toggle tap, drones on."""
+        from core import tapper
+        from features import floors
+        sent, calls = [], []
+        saved_sink = tapper._input_sink
+        self.addCleanup(tapper.set_input_sink, saved_sink)
+        for name in ("_drones_paused", "_restore_due"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        tapper.set_input_sink(lambda kind, args: sent.append(args))
+        toggle = (681, 1073)
+
+        def resume(*a, **k):                    # like the real one: read, tap, flag
+            calls.append(floors._drones_paused)
+            if floors._drones_paused:
+                tapper.tap(*toggle, jitter=0, name="drones on")
+                floors._drones_paused = False
+            return True
+        floors._drones_paused, floors._restore_due = True, (True,)
+        x1, y1, x2, y2 = tapper.LEAVE_MINE_BOXES[0]
+        with mock.patch.object(floors, "resume_drones_for_leaving", side_effect=resume), \
+                mock.patch.object(floors.state, "automation_paused", False, create=True):
+            tapper.tap((x1 + x2) // 2, (y1 + y2) // 2, jitter=0, name="leave")
+        toggles = [a for a in sent if tuple(a[1:3]) == tuple(str(v) for v in toggle)
+                   or tuple(a[1:3]) == toggle]
+        self.assertEqual(len(toggles), 1, sent)
+        self.assertEqual(calls[0], True)
+        self.assertIsNone(floors._restore_due)
+        self.assertFalse(floors._drones_paused)
+
+
+    def test_a_restore_call_consumes_the_due_restore(self):
+        """CodeRabbit (PR #32): restore_for_hold / the leave hook run the
+        restore themselves; the input hook must not run it again under their
+        taps. A Chain-only call leaves a due drone restore in place."""
+        from features import floors
+        for name in ("_drones_paused", "_restore_due", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        floors._drones_paused, floors._chain_held = False, False
+        floors._restore_due = (True,)
+        floors.resume_drones_for_leaving(drones=False)
+        self.assertEqual(floors._restore_due, (True,))
+        floors.resume_drones_for_leaving(drones=True)
+        self.assertIsNone(floors._restore_due)
+        floors._restore_due = (False,)
+        floors.resume_drones_for_leaving(drones=False)
+        self.assertIsNone(floors._restore_due)
+
+
+class EndedInCooldownTest(unittest.TestCase):
+    """CodeRabbit (PR #32): a hold that ends while drones / Chain are still
+    paused and the wake is in its cooldown keeps the retry pending."""
+
+    def test_retry_after_the_cooldown(self):
+        calls = []
+        host = th._Host()
+        host.yielded, host.in_pressing, host.wake_ts = True, False, 1000.0
+        self.addCleanup(th._set_yield_open, False)
+
+        def ended(h, io, log, now):
+            h.step_why = "off"
+            return th.IDLE_S
+        with mock.patch.object(th, "_step", side_effect=ended), \
+                mock.patch.object(th, "_left_held", return_value=True), \
+                mock.patch("features.workflows.queue_run",
+                           side_effect=lambda *a, **k: calls.append(a) or True):
+            th.step(host, io={}, log=lambda m: None, now=1010.0)        # in the cooldown
+            self.assertTrue(host.yielded)
+            self.assertEqual(calls, [])
+            th.step(host, io={}, log=lambda m: None, now=1031.0)        # cooldown over
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(host.yielded)
+
+
+class YieldExpiryTest(unittest.TestCase):
+    """Review P3 (PR #32): the given-way state expires when the worker stops
+    stepping, so later lock takers do not restore for a hold that is gone."""
+
+    def test_expires(self):
+        self.addCleanup(th._set_yield_open, False)
+        saved = th._ready_ts
+        self.addCleanup(setattr, th, "_ready_ts", saved)
+        th._ready_ts = 0.0
+        th._set_yield_open(True)
+        now = th._yield_open_ts
+        self.assertTrue(th.hold_active(now + 1))
+        self.assertFalse(th.hold_active(now + th.YIELD_OPEN_MAX_S + 1))
 
 
 if __name__ == "__main__":
