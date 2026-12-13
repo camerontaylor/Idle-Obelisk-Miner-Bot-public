@@ -431,6 +431,72 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(Path(self.cache.screen_path("game_scr")).exists())  # the pending frame lands
         self.assertIs(self.cache.os.replace, real_replace)
 
+    def hold_path_locks(self, *slots):
+        """Hold the path locks of `slots` on another thread until the
+        returned event is set (a capture of those slots in progress)."""
+        holding, let_go = threading.Event(), threading.Event()
+
+        def hold():
+            locks = [self.cache._path_lock(self.cache.screen_path(s)) for s in slots]
+            for lock in locks:
+                lock.acquire()
+            holding.set()
+            let_go.wait(5)
+            for lock in reversed(locks):
+                lock.release()
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.addCleanup(holder.join)
+        self.addCleanup(let_go.set)
+        self.assertTrue(holding.wait(5))
+        return let_go
+
+    def test_every_queued_slot_busy_waits_instead_of_spinning(self):
+        # DeepSeek P3 on #30: two queued frames, both slots busy.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache.PUBLISH_BUSY_RETRY_S = 0.02
+        release, started = self.gate_encode()
+        self.cache.get_screen("a_scr", force=True)
+        self.assertTrue(started.wait(5))
+        self.cache.get_screen("b_scr", force=True)
+        let_go = self.hold_path_locks("a_scr", "b_scr")
+        attempts = []                                            # monotonic time of each attempt
+        publish = self.cache._publish_deferred
+        self.cache._publish_deferred = lambda frame: attempts.append(time.monotonic()) or publish(frame)
+        release.set()
+        started_at = time.monotonic()                            # after the release: a stall before
+        time.sleep(0.3)                                          # it cannot empty the window
+        in_window = [a for a in attempts if a - started_at <= 0.3]   # a late wake-up adds no count
+        self.assertLess(len(in_window), 60)                      # ~2 per 20 ms pass, not thousands
+        let_go.set()
+        self.assertTrue(self.cache.flush_publications())
+        self.assertTrue(Path(self.cache.screen_path("a_scr")).exists())
+        self.assertTrue(Path(self.cache.screen_path("b_scr")).exists())
+
+    def test_a_requeued_busy_frame_keeps_the_backlog_cap(self):
+        # DeepSeek P3 on #30: the requeue drops (and logs) the oldest queued frame.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache.PUBLISH_BACKLOG_MAX = 1
+        release, started = self.gate_encode()
+        self.cache.get_screen("a_scr", force=True)              # taken by the worker, encode held
+        self.assertTrue(started.wait(5))
+        self.cache.get_screen("b_scr", force=True)              # queued: the backlog is full
+        let_go = self.hold_path_locks("a_scr")
+        release.set()                                            # A busy -> requeued -> B dropped
+        b_key = self.cache._key(self.cache.screen_path("b_scr"))
+        deadline = time.time() + 3
+        # The worker logs the drop, then removes B's pending entry: wait for both.
+        while (("backlog full" not in self.messages() or b_key in self.cache._pending)
+               and time.time() < deadline):
+            time.sleep(0.01)
+        self.assertIn("slot=b_scr phase=deferred_publish backlog full (1)", self.messages())
+        self.assertNotIn(b_key, self.cache._pending)
+        let_go.set()
+        self.assertTrue(self.cache.flush_publications())
+        self.assertTrue(Path(self.cache.screen_path("a_scr")).exists())
+
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1

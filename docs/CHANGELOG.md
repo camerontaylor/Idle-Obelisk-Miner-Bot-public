@@ -44,6 +44,48 @@ was measured on a frame, the button never pressed). Costs at 19:45 on
 2026-12-11: Stone veins 100e3, Tin 18.0e12, Copper 10.8e12, Mithril 7.20e12,
 Adamant 6.30e12 and 2500 gems.
 
+### Inputs keep a least gap (`INPUT_MIN_GAP_MS`): Craft All misses under gRPC
+
+Problem (watcher flag, 21:51-22:56): `craft_and_buy` missed Craft All at
+step 4 eight times, always with the same score (0.349): the Craft pin tap at
+step 3 had not opened the panel. All eight misses came after gRPC input went
+on (21:37), and each followed the drone-toggle restore (the leave-mine or
+first-input hook), which taps immediately before the caller's tap. Over adb
+every command takes about 200 ms, so two taps were never closer than that;
+over gRPC the pin's DOWN followed the toggle's UP at once and the game
+dropped it. Of the 14 craft runs since 21:37, every run without the toggle
+tap hit; 8 of 10 with it missed.
+
+Change: `core/tapper.py` waits out `INPUT_MIN_GAP_MS` (new, tapping section,
+default 120, 0 = off, restart required) from the last finger lift before any
+touch goes out over gRPC: taps, swipes, paths, passive taps and holds, under
+the input gate. adb input is never paced: an adb command's start-up already
+parts two touches, and pacing it would add the whole gap to every tap (the
+lift is stamped after the command returns; review P2). A failed hold press
+counts as a lift. The replay sink is never paced. Trade-off: a time-critical
+press (transmute pulse, star catch) queued right behind another input goes
+out up to the gap later.
+
+Verified: `tests/test_tapper.py` (new `InputGapTests`: back-to-back taps, the
+remainder only, off, every sender, a failed press, a failed hold press, adb
+never paced, the replay sink; settings
+validation and API round trip), plus test_lock_at_input, test_transmute_hold,
+test_transmute_pulse, test_star_catcher, test_star_stream, test_mine_holds,
+test_verified_taps, test_settings_patch_api, test_settings_migration,
+test_registry, test_emu_grpc, test_workflow_engine, test_floor_auto. Unverified
+until deployed: Craft All hits after a drone-toggle restore.
+
+### gRPC hardening: wire types of the screenshot reply, int32 paths and holds
+
+- Follow-up to #26/#30 (CodeRabbit queue findings answered there as out of scope). `core/emu_grpc.py`:
+  the Image, ImageFormat, Rotation, EntryList and config-entry fields the bot reads must have
+  their protobuf wire types (like EmulatorStatus since #26); a wrong one is a failed call, so the
+  process falls back to adb. `core/tapper.py`: a path with any point, or a hold at a point, outside
+  Java's int goes to adb whole (protobuf int32 would wrap; no partial gRPC gesture), like swipes.
+- Tests for both, and the two publisher tests the #30 review asked for (every queued slot busy waits
+  instead of spinning; a requeued busy frame keeps the backlog cap). Not reachable from the bot's
+  own inputs; no behaviour change on normal frames and coordinates.
+
 ### gRPC frames return before their PNG (deferred publication)
 
 - Owner 2026-12-13: "Can the conversion to png be deferred until the processing of the shot and
