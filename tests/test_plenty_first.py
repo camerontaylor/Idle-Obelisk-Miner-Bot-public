@@ -163,6 +163,19 @@ class LegacyParityTest(unittest.TestCase):
         self.assertTrue(legacy._plenty_wins(legacy.Obs(**unread)))
         self.assertFalse(legacy._plenty_wins(legacy.Obs(**{**unread, "applied": "veinmorph"})))
 
+    def test_resource_bombs_off_keeps_the_old_order(self):
+        """CodeRabbit (PR #35): with resource bombs off the table rejects
+        Plenty, so the shadow's deep order must not put it first."""
+        from features.policy import legacy_autofire as legacy
+        from tests.test_legacy_autofire import deep as legacy_deep
+        o = legacy.Obs(floor=41, exact=41, exp=0, exp_mem=0, applied="veinmorph",
+                       early={"plenty": 3600, "transmuter": 0}, vein=2400, destruct={},
+                       world1_done=True, hunting=False, tiers=None, resource_min=None,
+                       ex=2000, ex_range=100, strategy=legacy_deep(), deep_choice="plenty",
+                       star_cap=60, plenty_first=True, resource_bombs=False)
+        self.assertEqual(legacy.decide(o)[0], "veinmorph")
+        self.assertEqual(legacy._deep_value(o, 41)[0], "veinmorph")
+
     def test_the_switch_changes_the_live_case_on_both_sides(self):
         self.assertEqual(self.legacy(41, None, 3600, 2400, False), "veinmorph")
         self.assertEqual(self.legacy(41, None, 3600, 2400, True), "plenty")

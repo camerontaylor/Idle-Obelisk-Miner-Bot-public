@@ -172,7 +172,14 @@ def _deep_value(obs, floor):
     the DEEP_RESOURCE_BOMBS choice, with no Exp Bomb in it below
     EXP_MIN_FLOOR (a floor None, i.e. unknown, keeps it)."""
     exp = floor is None or int(floor) >= int(obs.exp_min_floor or 0)
-    return bp.deep_value(obs.deep_choice, exp=exp, plenty_first=obs.plenty_first)
+    return bp.deep_value(obs.deep_choice, exp=exp, plenty_first=_plenty_first_ok(obs))
+
+
+def _plenty_first_ok(obs):
+    """PLENTY_FIRST applies and Plenty is eligible at all (resource bombs on,
+    no target saving): `deep_pick` checks no resource eligibility, so the
+    reorder alone would pick a Plenty the table rejects (CodeRabbit, PR #35)."""
+    return bool(obs.plenty_first) and not _prestige(obs) and obs.resource_bombs and not obs.saving
 
 
 def _plenty_wins(obs):
@@ -180,7 +187,7 @@ def _plenty_wins(obs):
     preference gives way (the table's `autofire._plenty_first`)."""
     # the table's resource eligibility, as far as the shadow observes it
     # (review P3s, PR #35): resource bombs on, an exact floor, no target saving
-    if not obs.plenty_first or _prestige(obs) or not obs.resource_bombs or not obs.exact or obs.saving:
+    if not _plenty_first_ok(obs) or not obs.exact:
         return False
     plenty = obs.early.get("plenty")
     if plenty is None:
