@@ -12,6 +12,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### The transmute hold respects `stocks.start` (owner)
+
+Live 16:25 on floor 5 (band `1:inverted`, hand bomb auto): right after `[TRANSMUTE_HOLD] stopped:
+Transmuter empty`, the next decision re-armed the inverted hold with 11 Transmuter charges ("picked
+veinmorph; 11 / 2319 charges"), and the owner saw it start on 30. The hold rows checked only "has
+charges" (`inverted_hand` and `_hold_applies` for long / pulse / alternate), so a bomb refilling
+from 0 re-armed the hold at once, although `stocks.start` (300 since 16:23) is the threshold every
+other bomb needs to begin. The owner asked that the hold respect it.
+
+- `hold_bands.stocked(count, start, running)`: a hold bomb needs `start` charges to begin, any
+  charge while the hold runs (the slot shows the mode's slot bomb: the Transmuter for inverted,
+  Plenty for long / pulse / alternate). That matches `facts.stock_level`'s "available" level, so a
+  running hold still spends its stock down to 0.
+- `inverted_hand` checks the Transmuter and the hand bomb with it (`start` and `running` default to
+  0 and False, so the old any-charge answer stays for callers without them); the live table
+  (`policy/autofire.py`) passes `f.stocks.start` and `applied == "transmuter"`, and `_hold_applies`
+  checks both stocks the same way for the Plenty-slot modes.
+- The legacy chain's row (`bomb_policy.transmute_hold_pick`, the reverse shadow) gets the same
+  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`), so the journal keeps agreeing.
+
+Checks: `tests/test_hold_stock_start.py` (new, 9 cases: the live case, begin from start, keep
+running below it, the hand bomb, the long modes, the legacy row) and `test_inverted_hold`,
+`test_transmute_hold`, `test_policy_autofire`, `test_arbiter`, `test_arbiter_cutover`,
+`test_prestige_safety`, `test_autoplay` pass. Unverified in game until deployed.
+
 ### Bomb stock buffers set to 300 (owner, local config only)
 
 The owner asked (16:23) for 300 as the buffer on both bomb-count thresholds: below 300 a bomb counts

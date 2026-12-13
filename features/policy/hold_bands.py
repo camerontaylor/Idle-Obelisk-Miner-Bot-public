@@ -122,7 +122,15 @@ def hand_choice(value):
     return value if value in HAND_CHOICES else "plenty"
 
 
-def inverted_hand(pick, *, choice, plenty, transmuter, vein, forced=False):
+def stocked(count, start=0, running=False):
+    """A hold bomb has enough charges (owner 2026-12-13): from `start`
+    (stocks.start, the "available" threshold) to begin, any charge once the
+    hold already runs (the stock is then spent down to 0, like any firing
+    bomb). Unread counts as none."""
+    return bool(count) and (running or count >= start)
+
+
+def inverted_hand(pick, *, choice, plenty, transmuter, vein, forced=False, start=0, running=False):
     """The bomb pressed by hand on an inverted floor for this pick, or None
     (the inverted hold does not reshape the pick). The Transmuter goes on
     auto-fire wherever this answers a bomb (docs/INVERTED_HOLD.md 5; owner
@@ -134,15 +142,20 @@ def inverted_hand(pick, *, choice, plenty, transmuter, vein, forced=False):
     - a resource pick ("early", Plenty, the Transmuter) or a forced one:
       the Veinmorpher with choice veinmorph, else Plenty (auto included);
     - the Transmuter and the hand bomb both need charges (unread counts as
-      none), else None.
+      none), else None: `start` of each to begin (stocks.start, owner
+      2026-12-13), any while the hold runs (`running`, the Transmuter is the
+      applied auto-fire bomb).
     """
-    if not transmuter:
+    def ok(count):
+        return stocked(count, start, running)
+
+    if not ok(transmuter):
         return None
     choice = hand_choice(choice)
     if pick == "veinmorph" and choice in ("veinmorph", "auto"):
-        return "veinmorph" if vein else None
+        return "veinmorph" if ok(vein) else None
     if pick in RESOURCE_PICKS or (forced and pick not in (None, "pulse")):
         if choice == "veinmorph":
-            return "veinmorph" if vein else None
-        return "plenty" if plenty else None
+            return "veinmorph" if ok(vein) else None
+        return "plenty" if ok(plenty) else None
     return None

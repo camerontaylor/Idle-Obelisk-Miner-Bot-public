@@ -60,6 +60,7 @@ class Obs:
     delve: bool = False            # Deep Delve live (the latch, peeked)
     ex: int = 1050                 # BOMB_EXCESS
     ex_range: int = 100            # BOMB_EXCESS_RANGE
+    stocks_start: int = 0          # BOMB_EXCESS_START (the transmute hold's start)
     # the settings
     tiers: tuple = ()
     resource_bombs: bool = True
@@ -319,7 +320,8 @@ def decide(obs):
     hold_force = _transmute_force_here(obs)
     want, why = bp.transmute_hold_pick(want, obs.early, on=obs.hold_on, hunting=hunting is not False,
                                        exact=bool(obs.exact), applied=applied, force=hold_force,
-                                       mode=obs.hold_mode, vein=obs.vein, hand_bomb=obs.hold_hand)
+                                       mode=obs.hold_mode, vein=obs.vein, hand_bomb=obs.hold_hand,
+                                       start=obs.stocks_start)
     if why:
         reasons.append(why)
     if obs.exp_buff:

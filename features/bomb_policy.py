@@ -302,7 +302,7 @@ def farm_bomb(early, applied, ex, ex_range, ore=False):
 
 
 def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False, mode="long",
-                        vein=None, hand_bomb="plenty"):
+                        vein=None, hand_bomb="plenty", start=0):
     """Owner 2026-12-11: with the transmute hold on (TRANSMUTE_HOLD,
     features/transmute_hold.py), wherever the policy picks a resource bomb
     ("early", Plenty or the Transmuter) and neither stock is empty, Bomb of
@@ -322,7 +322,10 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
     floor only"): the caller found the miner on the deep hold floor, not
     parked or farming, so any pick (Exp, Veinmorpher, destructive bombs)
     becomes the mode's slot bomb too; not an unknown pick (None) or the farm
-    pulse. Returns (want, reason); reason "" when nothing changed."""
+    pulse. `start` (stocks.start, owner 2026-12-13): each hold bomb needs that
+    many charges to begin, any while the hold runs (the slot shows the mode's
+    slot bomb; hold_bands.stocked). Returns (want, reason); reason "" when
+    nothing changed."""
     from features.policy import hold_bands
     slot = hold_bands.SLOT_BOMB.get(mode)
     forced = bool(force) and want not in (None, "pulse")
@@ -333,14 +336,17 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
         return want, ""
     if mode == "inverted":
         bomb = hold_bands.inverted_hand(want, choice=hand_bomb, plenty=plenty, transmuter=trans,
-                                        vein=vein, forced=forced)
+                                        vein=vein, forced=forced, start=start,
+                                        running=applied == slot)
         if bomb is None or want == slot:
             return want, ""
         return slot, (f"transmute hold inverted: the Transmuter on auto-fire, {bomb} pressed "
                       f"(picked {want}; {trans} / {vein if bomb == 'veinmorph' else plenty} charges)")
     if not (forced or want in ("early", "plenty", "transmuter")):
         return want, ""
-    if not plenty or not trans:          # empty or unread: the normal rule
+    running = applied == slot
+    if not (hold_bands.stocked(plenty, start, running)
+            and hold_bands.stocked(trans, start, running)):   # empty, short or unread: the normal rule
         return want, ""
     if want == slot:
         return want, ""
