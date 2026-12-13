@@ -40,6 +40,9 @@ class FakeGame:
         self.down_at = None
         self.last_lift = -1.0
         self.gap_ok = True
+        self.panel = True              # the bomb panel is on screen
+        self.hidden = set()            # slots whose frame the reader cannot see
+        self.touches = 0
 
     def clock(self):
         self.t += 1e-6                                       # time passes while the probe spins
@@ -50,6 +53,7 @@ class FakeGame:
 
     def touch(self, x, y, down):
         self.t += 0.0002                                     # one gRPC call
+        self.touches += 1
         if down:
             self.down_at = self.t
             self.gap_ok = self.t - self.last_lift >= self.min_gap - 1e-9
@@ -60,13 +64,14 @@ class FakeGame:
             self.down_at = None
 
     def shot(self):
-        return panel_frame(self.selected)
+        return panel_frame(None if self.selected in self.hidden else self.selected)
 
 
 class ProbeTest(unittest.TestCase):
     def make(self, min_press, min_gap):
         game = FakeGame(min_press, min_gap)
-        p = probe.Probe(game, game.shot, log=lambda m: None, clock=game.clock, sleep=game.sleep)
+        p = probe.Probe(game, game.shot, log=lambda m: None, clock=game.clock, sleep=game.sleep,
+                        is_open=lambda img: game.panel)
         return game, p
 
     def test_reading_the_selected_slot(self):
@@ -78,7 +83,7 @@ class ProbeTest(unittest.TestCase):
         _game, p = self.make(min_press=25, min_gap=0)
         res = p.press_trials(probe.PRESS_MS, reps=4)
         self.assertEqual(probe.threshold(res, lambda v: v[0] == v[1]), 25)
-        self.assertEqual(res[16], (0, 4))
+        self.assertEqual(res[16], (0, 4, 0))
 
     def test_the_gap_phase_finds_the_shortest_gap_and_names_the_dropped_touch(self):
         _game, p = self.make(min_press=0, min_gap=33)
@@ -103,12 +108,87 @@ class ProbeTest(unittest.TestCase):
         _game, p = self.make(min_press=100, min_gap=0)
         self.assertFalse(p.cycle_trial(50, 120, rounds=2)["final_ok"])
 
-    def test_ensure_raises_when_the_panel_is_gone(self):
+    def test_ensure_raises_when_no_frame_appears(self):
         game, p = self.make(min_press=0, min_gap=0)
         game.shot = lambda: panel_frame(None)
         p.shot = game.shot
         with self.assertRaises(RuntimeError):
             p.ensure("cherry")
+
+    def test_a_closed_panel_stops_before_any_touch(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        game.panel = False
+        with self.assertRaises(probe.PanelGone):
+            p.ensure("cherry")
+        with self.assertRaises(probe.PanelGone):
+            p.press_trials((50,), reps=1)
+        self.assertEqual(game.touches, 0)
+
+    def test_panel_open_needs_the_bomb_panel_not_just_a_gold_blob(self):
+        data = os.path.join(ROOT, "tests", "data")
+        for rel, want in (("targets/floor_panel_on_29.png", False),     # gold theme label passes the blob
+                          ("items/bag_qty_1x.png", False),              # gold card border passes the blob
+                          ("metrics/bomb_panel_counts.png", True),
+                          ("transmute_hold/plenty_auto_chain_selected.png", True)):
+            img = cv2.imread(os.path.join(data, rel))
+            self.assertIsNotNone(img, rel)
+            self.assertEqual(probe.panel_open(img), want, rel)
+        self.assertIsNotNone(probe.frame_centre(cv2.imread(os.path.join(data, "items/bag_qty_1x.png"))))
+
+    def test_an_unreadable_end_is_not_counted_as_a_drop(self):
+        game, p = self.make(min_press=0, min_gap=300)        # < SETTLE_S: only a back-to-back second drops
+        game.hidden = {probe.SLOTS["cherry"]}                 # gem -> cherry lands, but reads as None
+        self.assertEqual(p.press_trials((50,), reps=1)[50], (0, 1, 1))
+        game.selected = probe.SLOTS["gem"]
+        res = p.gap_trials((0,), reps=1, press_ms=50)          # second dropped, end on cherry
+        self.assertEqual((res[0]["unreadable"], res[0]["second_dropped"]), (1, 0))
+
+    def test_a_dead_recorder_is_reported_not_counted(self):
+        _game, p = self.make(min_press=0, min_gap=0)
+
+        def broken():
+            raise TimeoutError("deadline")
+        row = p.cycle_trial(50, 50, rounds=1, recorder_shot=broken)
+        self.assertIn("TimeoutError", row["recorder_error"])
+        self.assertIsNone(row["missing"])
+        self.assertTrue(row["final_ok"])
+
+    def test_every_trial_starts_after_a_settle(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        downs = []
+        real = game.touch
+
+        def touch(x, y, down):
+            if down:
+                downs.append(game.t)
+            real(x, y, down)
+        game.touch = touch
+        t0 = game.t
+        p.gap_trials((0,), reps=1, press_ms=50)
+        self.assertGreaterEqual(downs[0] - t0, probe.SETTLE_S)     # the first touch of a run
+
+    def test_restore_retries_a_failed_capture_and_verifies(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        original = probe.SLOTS["basic"]
+        fails = [TimeoutError("capture")]
+
+        def shot():
+            if fails:
+                raise fails.pop()
+            return game.shot()
+        p.shot = shot
+        lines = []
+        self.assertTrue(probe.restore(p, original, log=lines.append))
+        self.assertEqual(game.selected, original)
+        self.assertIn("capture failed", lines[0])
+
+    def test_restore_never_taps_when_the_panel_is_gone(self):
+        game, p = self.make(min_press=0, min_gap=0)
+        game.panel = False
+        lines = []
+        self.assertFalse(probe.restore(p, probe.SLOTS["basic"], log=lines.append))
+        self.assertEqual(game.touches, 0)
+        self.assertIn("NOT restored", lines[0])
 
     def test_a_press_always_lifts_even_when_the_wait_fails(self):
         game = FakeGame(0, 0)
@@ -133,23 +213,54 @@ class ProbeTest(unittest.TestCase):
             probe.press(Flaky(), (139, 1131), 50, clock=lambda: 0.0, sleep=lambda s: None)
         self.assertEqual(events, [True, False])
 
-    def test_main_sweeps_cycle_gaps_and_restores_the_selection(self):
+    def run_main(self, game, argv):
         from unittest import mock
         from core import emu_grpc
-        game = FakeGame(min_press_ms=0, min_gap_ms=30, start="basic")
         game.endpoint = "fake"
-        game.close = lambda: None
-        game.screenshot = game.shot
+        game.closed = 0
+        game.close = lambda: setattr(game, "closed", game.closed + 1)
+        game.screenshot = lambda: game.shot()
         lines = []
         with mock.patch.object(emu_grpc, "get_client", return_value=game), \
                 mock.patch.object(emu_grpc, "Client", return_value=game), \
                 mock.patch.object(emu_grpc, "_import_grpc", return_value=None), \
+                mock.patch.object(probe, "panel_open", lambda img: game.panel), \
                 mock.patch.object(probe.time, "perf_counter", game.clock), \
                 mock.patch.object(probe.time, "sleep", game.sleep), \
                 mock.patch("builtins.print", lambda *a, **k: lines.append(" ".join(map(str, a)))):
-            rc = probe.main(["--phases", "cycle", "--press-ms", "33", "--rounds", "1",
-                             "--cycle-gaps", "8,50", "--cycle-reps", "3"])
+            rc = probe.main(argv)
+        return rc, lines
+
+    def test_main_aborts_without_a_touch_when_the_panel_is_not_open(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        game.panel = False                                    # a gold frame is still drawn
+        rc, lines = self.run_main(game, ["--phases", "press"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(game.touches, 0)
+        self.assertEqual(game.closed, 1)
+        self.assertTrue(lines[0].startswith("ABORT"))
+
+    def test_main_stops_when_the_panel_closes_mid_run(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=0, start="basic")
+        real = game.touch
+
+        def touch(x, y, down):
+            real(x, y, down)
+            if game.touches >= 6:
+                game.panel = False                            # e.g. a popup took the screen
+        game.touch = touch
+        rc, lines = self.run_main(game, ["--phases", "press", "--reps", "5"])
+        self.assertEqual(rc, 3)
+        self.assertEqual(game.touches, 6)                     # nothing after the panel went
+        self.assertTrue(any("NOT restored" in l for l in lines))
+        self.assertEqual(game.closed, 1)
+
+    def test_main_sweeps_cycle_gaps_and_restores_the_selection(self):
+        game = FakeGame(min_press_ms=0, min_gap_ms=30, start="basic")
+        rc, lines = self.run_main(game, ["--phases", "cycle", "--press-ms", "33", "--rounds", "1",
+                                         "--cycle-gaps", "8,50", "--cycle-reps", "3"])
         self.assertEqual(rc, 0)
+        self.assertEqual(sum(l.startswith("cycle press") for l in lines), 6)   # Probe logs go through print
         summary = [l for l in lines if l.startswith("=> cycle gap")]
         self.assertIn("final right 0/3", summary[0])          # 8 ms < the simulated 30 ms
         self.assertIn("final right 3/3", summary[1])

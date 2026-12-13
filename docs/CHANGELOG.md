@@ -12,7 +12,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-14
 
-### Input timing probe: shortest gRPC press and gap (tool, not run yet)
+### Input timing probe: shortest gRPC press and gap (tool; first run done, cycle sweep pending)
 
 - Owner 2026-12-14: "Test both how long the press must be and how long the gap between must be. For
   example by selecting through bombs in a cycle and seeing whether all selections occur."
@@ -29,8 +29,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   8-120 ms 10/10. A back-to-back cycle at 33 ms / 8 ms ended on the wrong slot once (a tap
   dropped in the sequence); that head's second cycle could not fail (fixed since). Follow-up:
   `--cycle-gaps` / `--cycle-reps` sweep the sustained gap (share of cycles ending right).
-- Verified: `tests/test_input_timing_probe.py` recovers simulated thresholds, including the cycle
-  sweep through `main()`.
+- Guards (review of 20de570): the run starts only on the bomb panel (`panel_open`: the open bomb
+  toggle `floors.BOMB_OPENED` and no Floor Select title; the gold frame alone also matched the
+  floor panel's theme label and the bag's card borders), every read re-checks it and a closed
+  panel stops the run before the next touch (exit 3); an unreadable end state is its own outcome;
+  a failed recorder is reported; every trial starts >= 0.4 s after the probe's last lift; the
+  restore retries a failed capture and never taps without the panel. Measured facts:
+  [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md#how-to-click-settled-2026-12-12).
+- Verified: `tests/test_input_timing_probe.py` (21 tests) recovers simulated thresholds, the cycle
+  sweep through `main()`, the guard paths, and `panel_open` on real frames from `tests/data`.
 
 ### craft_and_buy: the lit-only pickaxe Buy reads a colour frame (it crashed on every run)
 

@@ -85,6 +85,14 @@ Measured at 900 x 1600, English UI. Coordinates are full-resolution pixels.
 - Judge whether a bomb fired by the field (the set clears), not by the
   charge count: charges recharge about 1 per second, and free bombs spend none.
 - Longer holds and drags (motionevent) are separate.
+- Over gRPC (`INPUT_METHOD=grpc`, `tools/input_timing_probe.py`, first run
+  2026-12-14 10:44, head 5fd46c5, bot stopped, bomb-slot selection): the
+  shortest press that always registered was 16 ms (0 ms 2/10, 8 ms 6/10,
+  16-100 ms 10/10). Two touches with no gap: the second was dropped 10/10;
+  8-120 ms gaps 10/10. A six-slot back-to-back cycle at 33 ms press / 8 ms
+  gap ended on the wrong slot once, so isolated pairs overstate what a
+  sequence tolerates. Open: the sustained gap (`--cycle-gaps` sweep) before
+  changing `INPUT_MIN_GAP_MS` (120) or the gRPC minimum press (100 ms).
 
 ### Core timings (2026-12-12)
 

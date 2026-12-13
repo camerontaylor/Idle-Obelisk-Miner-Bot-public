@@ -18,14 +18,16 @@ from the end state, which does not depend on the game's frame rate:
   gap    from X, tap Y, wait G ms after its lift, tap Z. The end state only
          proves: Z = the second registered (second_ok), Y = the first did and
          the second did not (second_dropped), X = neither changed anything
-         (neither). The first touch follows a >= SETTLE_S idle at >= 1.5x the
-         measured shortest press, so it is the press phase's reliable case.
+         (neither). Both touches use the phase's press (default: 1.5x the
+         press phase's minimum, >= 33 ms, else 100 ms; --press-ms overrides)
+         and every trial starts >= SETTLE_S after the probe's last lift.
   cycle  tap through the slots back to back at one press/gap while a second
          gRPC channel records frames; reports the observed sequence and the
          final state (owner's example).
 
 Preconditions (checked where possible, abort otherwise): the bomb panel is
-open (gold selection frame visible in bomb_select.PANEL), and NOTHING else
+open (panel_open: the bomb toggle in its open state, no Floor Select overlay,
+and a gold selection frame in bomb_select.PANEL), and NOTHING else
 sends input: run it in a window the automator provides with the bot stopped
 or every input sender idle. Touches go straight to the emulator over gRPC
 (identifier 0, the bot's own finger), never through core/tapper.
@@ -53,7 +55,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from features import bomb_select  # noqa: E402  (after the path fix)
+from features import bomb_select, floors  # noqa: E402  (after the path fix)
 
 # Bomb panel slot centres (features/workflows._BOMB_SLOTS): selectable, far from
 # Fire (658, 1413) and the fire-mode button (658, 1328).
@@ -84,6 +86,21 @@ def frame_centre(img):
     if area < bomb_select.MIN_AREA:
         return None
     return float(cents[best][0] + x1), float(cents[best][1] + y1), area
+
+
+def panel_open(img):
+    """The bomb panel is on screen: its toggle shows the open state and the
+    Floor Select panel does not cover it. The gold frame alone is not enough:
+    the floor panel's theme label and the bag's card borders pass it."""
+    if img is None or img.ndim != 3:
+        return False
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return (floors._found(gray, floors.BOMB_OPENED, floors.BOMB_TOGGLE_ROI, 0.85)["found"]
+            and not floors._found(gray, floors.PANEL_TITLE, floors.PANEL_TITLE_ROI, 0.85)["found"])
+
+
+class PanelGone(RuntimeError):
+    """The bomb panel is no longer on screen: stop before any further touch."""
 
 
 def slot_of(centre, slots=SLOTS):
@@ -125,10 +142,25 @@ class Probe:
     """The trials, on an injectable io (tests: a simulated game)."""
 
     def __init__(self, client, shot, log=print, out=None, slots=SLOTS,
-                 clock=time.perf_counter, sleep=time.sleep):
+                 clock=time.perf_counter, sleep=time.sleep, is_open=None):
         self.client, self.shot, self.log, self.out = client, shot, log, out
         self.slots, self.clock, self.sleep = slots, clock, sleep
+        self.is_open = is_open or (lambda img: panel_open(img))   # looked up at call time
         self.names = list(slots)
+        self.last_lift = None            # the probe's last UP (None: no touch yet)
+
+    def tap(self, name, press_ms):
+        self.last_lift = press(self.client, self.slots[name], press_ms, self.clock, self.sleep)
+        return self.last_lift
+
+    def idle(self):
+        """Start a trial >= SETTLE_S after the probe's last lift (or after a full
+        SETTLE_S when it has not touched yet: other input may have just ended)."""
+        if self.last_lift is None:
+            self.sleep(SETTLE_S)
+            self.last_lift = self.clock()
+        else:
+            wait_until(self.last_lift + SETTLE_S, self.clock, self.sleep)
 
     def record(self, row):
         if self.out is not None:
@@ -136,8 +168,12 @@ class Probe:
             self.out.flush()
 
     def selected(self):
-        """The selected slot name (None: no frame / an unknown slot)."""
-        return slot_of(frame_centre(self.shot()), self.slots)
+        """The selected slot name (None: no frame / an unknown slot); raises
+        PanelGone when the bomb panel is not on screen."""
+        img = self.shot()
+        if not self.is_open(img):
+            raise PanelGone("bomb panel not on screen")
+        return slot_of(frame_centre(img), self.slots)
 
     def settle(self):
         self.sleep(SETTLE_S)
@@ -148,7 +184,7 @@ class Probe:
         for _ in range(3):
             if self.selected() == name:
                 return
-            press(self.client, self.slots[name], SAFE_PRESS_MS, self.clock, self.sleep)
+            self.tap(name, SAFE_PRESS_MS)
             if self.settle() == name:
                 return
         raise RuntimeError(f"could not select {name} with {SAFE_PRESS_MS} ms presses (panel closed?)")
@@ -161,46 +197,46 @@ class Probe:
     def press_trials(self, press_ms_list, reps):
         results = {}
         for p in press_ms_list:
-            ok = 0
+            ok = unreadable = 0
             for r in range(reps):
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 target = self.others(start, 1)[0]
-                press(self.client, self.slots[target], p, self.clock, self.sleep)
+                self.idle()
+                self.tap(target, p)
                 end = self.settle()
                 hit = end == target
                 ok += hit
+                unreadable += end is None        # panel open, no frame on a listed slot
                 self.record({"phase": "press", "press_ms": p, "rep": r, "from": start,
-                             "target": target, "end": end, "ok": hit})
-            results[p] = (ok, reps)
-            self.log(f"press {p:>4} ms: {ok}/{reps}")
+                             "target": target, "end": end, "ok": hit,
+                             "outcome": "ok" if hit else "unreadable" if end is None else "missed"})
+            results[p] = (ok, reps, unreadable)
+            self.log(f"press {p:>4} ms: {ok}/{reps}" + (f" ({unreadable} unreadable)" if unreadable else ""))
         return results
 
     def gap_trials(self, gap_ms_list, reps, press_ms):
         results = {}
         for g in gap_ms_list:
-            second_ok = second_dropped = neither = other = 0
+            counts = dict.fromkeys(("second_ok", "second_dropped", "neither", "unreadable", "other"), 0)
             for r in range(reps):
                 start = self.selected() or self.names[0]
                 self.ensure(start)
                 y, z = self.others(start, 2)
-                lift = press(self.client, self.slots[y], press_ms, self.clock, self.sleep)
+                self.idle()
+                lift = self.tap(y, press_ms)
                 wait_until(lift + g / 1000.0, self.clock, self.sleep)
-                press(self.client, self.slots[z], press_ms, self.clock, self.sleep)
+                self.tap(z, press_ms)
                 end = self.settle()
                 outcome = ("second_ok" if end == z else "second_dropped" if end == y
-                           else "neither" if end == start else "other")
-                second_ok += outcome == "second_ok"
-                second_dropped += outcome == "second_dropped"
-                neither += outcome == "neither"
-                other += outcome == "other"
+                           else "neither" if end == start else "unreadable" if end is None else "other")
+                counts[outcome] += 1
                 self.record({"phase": "gap", "gap_ms": g, "press_ms": press_ms, "rep": r,
                              "from": start, "first": y, "second": z, "end": end, "outcome": outcome})
-            results[g] = {"second_ok": second_ok, "second_dropped": second_dropped,
-                          "neither": neither, "other": other, "reps": reps}
-            self.log(f"gap {g:>4} ms (press {press_ms} ms): {second_ok}/{reps} second registered"
-                     f", {second_dropped} second dropped, {neither} neither"
-                     + (f", {other} other" if other else ""))
+            results[g] = dict(counts, reps=reps)
+            self.log(f"gap {g:>4} ms (press {press_ms} ms): {counts['second_ok']}/{reps} second registered"
+                     f", {counts['second_dropped']} second dropped, {counts['neither']} neither"
+                     + "".join(f", {counts[k]} {k}" for k in ("unreadable", "other") if counts[k]))
         return results
 
     def cycle_trial(self, press_ms, gap_ms, rounds, recorder_shot=None):
@@ -212,15 +248,20 @@ class Probe:
         # differ from the start, so an all-dropped cycle cannot pass.
         order = [n for _ in range(rounds) for n in self.others(start, len(self.names))]
         order += self.others(start, 2)
-        seen, stop = [], threading.Event()
+        seen, stop, rec_error = [], threading.Event(), []
 
         def record_frames():
             while not stop.is_set():
-                name = slot_of(frame_centre(recorder_shot()), self.slots)
+                try:
+                    name = slot_of(frame_centre(recorder_shot()), self.slots)
+                except Exception as e:          # a dead recorder must not pass as "frames saw"
+                    rec_error.append(repr(e))
+                    return
                 if not seen or seen[-1][1] != name:
                     seen.append((self.clock(), name))
 
         rec = threading.Thread(target=record_frames, daemon=True) if recorder_shot else None
+        self.idle()
         if rec:
             rec.start()
             self.sleep(0.1)
@@ -231,21 +272,24 @@ class Probe:
                 if lift is not None:
                     wait_until(lift + gap_ms / 1000.0, self.clock, self.sleep)
                 sent.append((self.clock(), name))
-                lift = press(self.client, self.slots[name], press_ms, self.clock, self.sleep)
+                lift = self.tap(name, press_ms)
             end = self.settle()
         finally:
             if rec:
                 stop.set()
                 rec.join(2)
         observed = [n for _t, n in seen if n is not None]
-        missing = [n for n in order if n not in observed] if rec else None
+        missing = [n for n in order if n not in observed] if rec and not rec_error else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
                "sent": [n for _t, n in sent], "observed": observed, "missing": missing, "end": end,
-               "final_ok": end == order[-1]}
+               "final_ok": end == order[-1], "unreadable": end is None,
+               "recorder_error": rec_error[0] if rec_error else None}
         self.record(row)
-        self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final {'ok' if end == order[-1] else 'WRONG'}"
+        self.log(f"cycle press {press_ms} ms gap {gap_ms} ms: final "
+                 f"{'ok' if end == order[-1] else 'UNREADABLE' if end is None else 'WRONG'}"
                  f" ({end} vs {order[-1]})"
-                 + (f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else "")
+                 + (f"; recorder died ({rec_error[0]}), frame counts incomplete" if rec_error
+                    else f"; frames saw {len(observed)} selections for {len(order)} taps" if rec else "")
                  + (f"; never seen: {sorted(set(missing))}" if missing else ""))
         return row
 
@@ -259,6 +303,32 @@ def threshold(results, passed):
             break
         best = k
     return best
+
+
+def restore(probe, original, log=print):
+    """Reselect the original slot (Fire fires the selection; the transmute hold
+    presses Fire). Never taps without a fresh frame that shows the bomb panel;
+    a failed capture or press is retried, never raised. True when verified."""
+    for _ in range(3):
+        try:
+            img = probe.shot()
+        except Exception as e:
+            log(f"restore: capture failed ({e!r}); retrying")
+            probe.sleep(SETTLE_S)
+            continue
+        if not probe.is_open(img):
+            log(f"WARNING: bomb panel not visible; original selection at {original} NOT restored")
+            return False
+        if bomb_select.selected_at(img, *original)[0]:
+            log(f"restored the original selection at {original}")
+            return True
+        try:
+            press(probe.client, original, RESTORE_PRESS_MS, probe.clock, probe.sleep)
+        except Exception as e:
+            log(f"restore: press failed ({e!r})")
+        probe.sleep(SETTLE_S)
+    log(f"WARNING: could not verify the original selection at {original}; select it by hand")
+    return False
 
 
 def main(argv=None):
@@ -280,12 +350,23 @@ def main(argv=None):
     client = emu_grpc.get_client(args.device)
     recorder = emu_grpc.Client(client.endpoint, emu_grpc._import_grpc())   # its own channel
     out = open(Path(args.out).expanduser(), "a") if args.out else None
-    probe = Probe(client, client.screenshot, out=out, clock=time.perf_counter, sleep=time.sleep)
+    probe = Probe(client, client.screenshot, log=lambda m: print(m), out=out,
+                  clock=time.perf_counter, sleep=time.sleep)
 
-    first = probe.shot()
+    def close():
+        recorder.close()
+        if out:
+            out.close()
+
+    try:
+        first = probe.shot()
+    except BaseException:
+        close()
+        raise
     centre = frame_centre(first)
-    if centre is None:
-        print("ABORT: no gold selection frame in the bomb panel (open the bomb panel first)")
+    if not panel_open(first) or centre is None:
+        print("ABORT: the bomb panel is not open with a selection (open it and select a bomb first)")
+        close()
         return 2
     original = (round(centre[0]), round(centre[1]))
     print(f"bomb panel open; current selection frame at {original} ({slot_of(centre) or 'unlisted slot'})")
@@ -319,23 +400,14 @@ def main(argv=None):
                 taps = sum(len(r["sent"]) for r in rows)
                 print(f"=> cycle gap {gap:>4} ms (press {press_ms} ms): final right {ok}/{len(rows)}; "
                       f"frames saw {seen} selections for {taps} taps (lower bound)")
+    except PanelGone as e:
+        print(f"STOPPED: {e}; no further touches")
+        return 3
     finally:
-        # Restore the selection Fire uses (the transmute hold presses Fire).
-        for _ in range(3):
-            img = probe.shot()
-            if frame_centre(img) is None:          # the panel is gone: never tap blind
-                print(f"WARNING: bomb panel not visible; original selection at {original} NOT restored")
-                break
-            if bomb_select.selected_at(img, *original)[0]:
-                print(f"restored the original selection at {original}")
-                break
-            press(client, original, RESTORE_PRESS_MS, time.perf_counter, time.sleep)
-            time.sleep(SETTLE_S)
-        else:
-            print(f"WARNING: could not verify the original selection at {original}; select it by hand")
-        recorder.close()
-        if out:
-            out.close()
+        try:
+            restore(probe, original, log=lambda m: print(m))
+        finally:
+            close()
     return 0
 
 
