@@ -33,12 +33,20 @@ queued an urgent `floor_manager` run (27 in an hour) that interrupted the hold o
   it takes the action lock and logs "skipped without the action lock" once per change. A
   challenge step, a held or armed target, or any other step type runs as before; a manual run
   always runs. The step's config and queue checks moved into `_target_cfg` / `_target_skip`.
-- Drone toggles (looked at, not changed): each side of an interruption is one tap on the right
-  toggle with the bomb panel already open, a 0.8 s settle and a verifying capture (about 1-1.5 s);
-  no menu or selection.
+- **Drone toggle: one click** (owner: "Remove the wait and recheck. If it failed it will be caught
+  later"). Each side of an interruption was one tap on the right toggle (bomb panel already open)
+  plus a 0.8 s settle and a verifying capture, median ~1 s. `drone_pause.TOGGLES["right"]` now has
+  `"verify": False`: `fix_toggle` taps and returns True at once (log "tapped"). The re-pause records
+  the look with `floors.note_drones_look` instead of a capture. A tap that did not land is caught on
+  the hold worker's next frame (`_step` now calls `floors._note_drones` on every mine frame, so the
+  drone gate re-pauses) or by the auto-fire check's fresh frame. The Chain and Cherry toggles still
+  verify.
+- Review P3s (PR #31): after a yield, if the hold has not resumed and drones / Chain are still
+  flagged paused (the lock holder's restore did not land), the floor check is queued once, as
+  before.
 
-Checks: `tests/test_transmute_pulse.py` (YieldNoWakeTest, 4 new), `tests/test_targets.py`
-(IdleSkipTest, 6 new), `test_transmute_hold` (the busy-lock case now expects no wake),
+Checks: `tests/test_transmute_pulse.py` (YieldNoWakeTest, 5 new; UnverifiedDroneTapTest, 3 new), `tests/test_targets.py`
+(IdleSkipTest, 6 new), `test_transmute_hold` (the busy-lock case now expects no wake; a setup test's toggle mock answers per toggle),
 `test_workflow_engine`, `test_workflow_safety`, `test_challenges`, `test_veinmorph`,
 `test_inverted_hold`, `test_hold_phase`, `test_hold_stock_start`, `test_drone_pause`,
 `test_autoplay` and `test_prestige_safety` pass. Unverified in game.

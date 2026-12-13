@@ -659,6 +659,15 @@ def step(host, io=None, log=None, now=None):
         host.wake_ts = at
         host.wakes += 1
         _wake_floor_manager(log, why="the Transmuter is empty: the pulsed bomb goes on auto-fire")
+    elif (host.yielded and not host.in_pressing and host.step_why and host.step_why not in _YIELDS
+          and _left_held() and at - host.wake_ts >= WAKE_COOLDOWN_S):
+        # review P3 (PR #31): the lock holder's restore did not put drones /
+        # Chain back and the hold has not resumed: the old retry, the floor
+        # check, once
+        host.yielded = False
+        host.wake_ts = at
+        host.wakes += 1
+        _wake_floor_manager(log, why="drones / Chain still paused after the interruption")
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
         done = _restore(host, io or _default_io(), log)
@@ -687,6 +696,12 @@ def step(host, io=None, log=None, now=None):
             _wake_floor_manager(log)
     host.in_pressing = ready
     return wait
+
+
+def _left_held():
+    """Drones or a Chain the hold paused are still flagged paused."""
+    from features import floors
+    return bool(floors._drones_paused or floors.chain_held())
 
 
 def _held_by_hold_decider():
@@ -791,6 +806,11 @@ def _step(host, io, log, now):
         host.frame_capture_s = clock() - ts
         host.frame_source = "own"
     view = read(img, bomb)
+    if img is not None and view["on_mine"]:
+        # the right drone toggle's real look on this frame: an unverified
+        # toggle tap (drone_pause "verify": False) that did not land shows here
+        from features import floors as _floors
+        _floors._note_drones(img)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n
@@ -980,7 +1000,10 @@ def _repause(host, io, img, log, now):
         screen = lambda: io["screen"]()[0]  # noqa: E731
         ok = drone_pause.fix_toggle("right", screen, lambda x, y: io["tap"](x, y, "re-pause after an interruption"),
                                     io["sleep"], img, log, want="paused")
-        floors._note_drones(screen())
+        if ok:
+            # owner 2026-12-13: one click, trusted; this worker's next frame
+            # (_note_drones in _step) corrects it if the tap did not land
+            floors.note_drones_look("paused")
     finally:
         lock.release()
     if ok and floors.drones_paused():

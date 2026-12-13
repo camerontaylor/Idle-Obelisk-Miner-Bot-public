@@ -943,7 +943,8 @@ class InvertedGuaranteeTest(unittest.TestCase):
         recorded = []
         with _InvEnv(chain_paused=False, view={"selected": False}) as env, \
                 mock.patch("features.bomb_select.selected_at", return_value=(True, "")), \
-                mock.patch.object(drone_pause, "toggle_state", side_effect=lambda name, img: next(looks)), \
+                mock.patch.object(drone_pause, "toggle_state",
+                                  side_effect=lambda name, img: next(looks) if name == "chain" else "paused"), \
                 mock.patch.object(floors, "hold_table_wants", return_value=("paused", "paused")), \
                 mock.patch.object(floors, "note_chain_look", side_effect=recorded.append):
             io = _IO()

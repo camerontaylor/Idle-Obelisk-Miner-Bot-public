@@ -226,6 +226,19 @@ class YieldNoWakeTest(unittest.TestCase):
             [(1000, None), (1001, self.BUSY), (1002, self.EMPTY), (1003, self.EMPTY)])
         self.assertEqual(len(calls), 1)
 
+    def test_left_paused_after_a_yield_wakes_once(self):
+        """Review P3 (PR #31): the lock holder did not put drones / Chain back
+        and the hold does not resume: the floor check is queued once."""
+        plan = [(1000, None), (1001, self.BUSY), (1002, {"on_mine": False}), (1003, {"on_mine": False})]
+        with mock.patch.object(th, "_left_held", return_value=True):
+            calls, host, logs = self.run_steps(plan)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(host.yielded)
+        self.assertTrue(any("still paused after the interruption" in m for m in logs), logs)
+        with mock.patch.object(th, "_left_held", return_value=False):   # put back: nothing to do
+            calls, host, _logs = self.run_steps(plan)
+        self.assertEqual(calls, [])
+
     def test_a_real_stop_not_put_back_still_wakes(self):
         calls, host, _logs = self.run_steps([(1000, None), (1001, {"on_mine": False})])
         self.assertEqual(len(calls), 1)
@@ -234,3 +247,38 @@ class YieldNoWakeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnverifiedDroneTapTest(unittest.TestCase):
+    """Owner 2026-12-13: the drone toggle is one click; no settle wait and no
+    verifying capture. A tap that did not land shows on the next frame."""
+
+    def test_right_toggle_taps_once_without_wait_or_capture(self):
+        from features import drone_pause
+        taps, sleeps, shots = [], [], []
+        with mock.patch.object(drone_pause, "toggle_state", return_value="running"):
+            ok = drone_pause.fix_toggle("right", lambda: shots.append(1), lambda x, y: taps.append((x, y)),
+                                        sleeps.append, object(), log=lambda m: None, want="paused")
+        self.assertTrue(ok)
+        self.assertEqual(taps, [drone_pause.TOGGLES["right"]["button"]])
+        self.assertEqual((sleeps, shots), ([], []))
+
+    def test_chain_toggle_still_verifies(self):
+        from features import drone_pause
+        sleeps, shots = [], []
+        looks = iter(["paused", "running"])
+        with mock.patch.object(drone_pause, "toggle_state", side_effect=lambda n, i: next(looks)):
+            ok = drone_pause.fix_toggle("chain", lambda: shots.append(1), lambda x, y: None,
+                                        sleeps.append, object(), log=lambda m: None, want="running")
+        self.assertTrue(ok)
+        self.assertEqual((sleeps, len(shots)), ([0.8], 1))
+
+    def test_the_next_frame_corrects_a_missed_tap(self):
+        from features import floors, drone_pause
+        self.addCleanup(setattr, floors, "_drones_paused", floors._drones_paused)
+        self.addCleanup(setattr, floors, "_repause_pending", floors._repause_pending)
+        floors.note_drones_look("paused")
+        self.assertTrue(floors.drones_paused())
+        with mock.patch.object(drone_pause, "right_state", return_value="running"):
+            floors._note_drones(object())
+        self.assertFalse(floors.drones_paused())
