@@ -22,18 +22,24 @@ from 0 re-armed the hold at once, although `stocks.start` (300 since 16:23) is t
 other bomb needs to begin. The owner asked that the hold respect it.
 
 - `hold_bands.stocked(count, start, running)`: a hold bomb needs `start` charges to begin, any
-  charge while the hold runs (the slot shows the mode's slot bomb: the Transmuter for inverted,
-  Plenty for long / pulse / alternate). That matches `facts.stock_level`'s "available" level, so a
-  running hold still spends its stock down to 0.
+  charge while the hold runs. That matches `facts.stock_level`'s "available" level, so a running
+  hold still spends its stock down to 0.
+- "Runs" is the new belief `hold_running` (`beliefs.hold_running()`): the previous published
+  decision carried a hold hand. Review P3 on the first version: the slot bomb alone is no proof,
+  because Plenty in the slot is also the ordinary resource bomb, so the long modes could have begun
+  on a short Transmuter. `Facts.hold_running` carries it to the table.
 - `inverted_hand` checks the Transmuter and the hand bomb with it (`start` and `running` default to
   0 and False, so the old any-charge answer stays for callers without them); the live table
-  (`policy/autofire.py`) passes `f.stocks.start` and `applied == "transmuter"`, and `_hold_applies`
-  checks both stocks the same way for the Plenty-slot modes.
+  (`policy/autofire.py`) passes `f.stocks.start` and `f.hold_running`, and `_hold_applies` checks
+  both stocks the same way for the Plenty-slot modes.
 - The legacy chain's row (`bomb_policy.transmute_hold_pick`, the reverse shadow) gets the same
-  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`), so the journal keeps agreeing.
+  check through `Obs.stocks_start` (from `BOMB_EXCESS_START`) and `Obs.hold_running` (from
+  `floors.last_decision`, read before this check decides, as the snapshot is), so the journal keeps
+  agreeing.
 
-Checks: `tests/test_hold_stock_start.py` (new, 9 cases: the live case, begin from start, keep
-running below it, the hand bomb, the long modes, the legacy row) and `test_inverted_hold`,
+Checks: `tests/test_hold_stock_start.py` (new, 10 cases: the live case, begin from start, keep
+running below it, the hand bomb, the long modes, the slot bomb alone is not "running", the legacy
+row) and `test_inverted_hold`,
 `test_transmute_hold`, `test_policy_autofire`, `test_arbiter`, `test_arbiter_cutover`,
 `test_prestige_safety`, `test_autoplay` pass. Unverified in game until deployed.
 

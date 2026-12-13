@@ -61,6 +61,7 @@ class Obs:
     ex: int = 1050                 # BOMB_EXCESS
     ex_range: int = 100            # BOMB_EXCESS_RANGE
     stocks_start: int = 0          # BOMB_EXCESS_START (the transmute hold's start)
+    hold_running: bool = False     # the previous decision carried a hold hand
     # the settings
     tiers: tuple = ()
     resource_bombs: bool = True
@@ -321,7 +322,7 @@ def decide(obs):
     want, why = bp.transmute_hold_pick(want, obs.early, on=obs.hold_on, hunting=hunting is not False,
                                        exact=bool(obs.exact), applied=applied, force=hold_force,
                                        mode=obs.hold_mode, vein=obs.vein, hand_bomb=obs.hold_hand,
-                                       start=obs.stocks_start)
+                                       start=obs.stocks_start, running=obs.hold_running)
     if why:
         reasons.append(why)
     if obs.exp_buff:

@@ -1893,6 +1893,7 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         target_ore=bool(getattr(state, "target_ore", False)), hunting=hunting,
         saving=saving, held=held, delve=delve, ex=ex, ex_range=ex_range,
         stocks_start=int(getattr(s, "BOMB_EXCESS_START", ex_range) or 0),
+        hold_running=bool(getattr(last_decision[0], "hand", None)) if last_decision else False,
         tiers=tuple(tiers), resource_bombs=resource_bombs, resource_min=resource_min,
         gate=exp_gate_open(exact or None, record),
         # live skips the 3x buff below EXP_MIN_FLOOR (`exp_floor_blocked`, the

@@ -418,10 +418,9 @@ def _hold_applies(f, mode=None):
     if f.hunting is not False:
         return False
     if mode != "inverted":
-        running = f.applied == hold_bands.SLOT_BOMB[mode]
         start = f.stocks.start
-        if not (hold_bands.stocked(f.count("plenty"), start, running)
-                and hold_bands.stocked(f.count("transmuter"), start, running)):
+        if not (hold_bands.stocked(f.count("plenty"), start, f.hold_running)
+                and hold_bands.stocked(f.count("transmuter"), start, f.hold_running)):
             return False
     if not f.floor_exact and f.applied != hold_bands.SLOT_BOMB[mode]:
         return False
@@ -434,7 +433,7 @@ def _inverted_hand(f, pick, force):
     return hold_bands.inverted_hand(
         pick, choice=f.cfg.get("transmute_hold_hand_bomb", "plenty"), plenty=f.count("plenty"),
         transmuter=f.count("transmuter"), vein=f.count("veinmorph"), forced=force,
-        start=f.stocks.start, running=f.applied == "transmuter")
+        start=f.stocks.start, running=f.hold_running)
 
 
 def _transmute_hold(f, pick, reason):
