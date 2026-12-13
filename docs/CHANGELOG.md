@@ -12,6 +12,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
+
+- The owner reported Virgo on floor 58; the 12:21 panel read saved its icon as unknown
+  (`temp/zodiac_unknown/f058_*`, a brown "m" whose last stroke curls back left), now
+  `images/floors/signs/virgo.png`. It is distinct from the Scorpio crop (dark, tail down-right), which
+  confirms the 07:03 Scorpio label. 11 of 12 signs are labelled (Pisces is not seen yet). STAR_SIGN set
+  to virgo (owner).
+
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 
 - One helper `_frame_age` for the freshness and future-timestamp check, used by both
