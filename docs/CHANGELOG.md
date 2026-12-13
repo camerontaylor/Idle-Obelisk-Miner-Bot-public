@@ -12,6 +12,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### transmute+pulse: drones go back on at the interrupter's first input, not at its lock (owner)
+
+Owner 19:10: "Turning on drones sometimes appears to happen *after* the interruption activity", then
+"Definitely the broader one. workflows that do checks and often abort before taking actions share an
+implementation, but they are distinct in most practical implications. They should be as
+unobtrusive as possible." Log 19:00:06-19:00:17: event_collect ended, the worker paused the drones
+again, two postponed floor_manager runs sat in `workflows_waiting`, the worker gave way to them and
+switched the drones on itself, and floor_manager only retried 10 s later.
+
+- `floors._acquire_hook` only stops the presses and marks the restore due; `floors._before_input`
+  (new `core.tapper` input hook, before every `send_input` and `path`) runs it before the lock
+  holder's first active input. The release hook drops a restore that never ran and wakes the
+  worker (`transmute_hold.wake_resume`), so a check that ends without input leaves the drones
+  paused and the presses resume at once.
+- `transmute_hold.busy(waiters=False)` for the transmute+pulse presses (the step gate and the phase
+  scheduler's pre-press check): a waiting workflow no longer stops them, since a press never holds
+  the action lock. Setup and the re-pause still give way to waiters (`_repause` now checks `busy()`
+  first).
+- The worker no longer calls `_restore` on a yield; `transmute_hold.hold_active()` (pressing, or
+  given way and not resumed or ended, `_yield_open`) replaces `pressing_recently` in the acquire
+  hook and `restore_for_hold`, so the restore still covers a holder that arrives after the presses
+  stopped.
+- Star taps are unchanged: the star catcher never takes the action lock; its passive taps and the
+  presses drop each other when another input went out after their frame, and the next press
+  follows on a fresh frame 0.3 s later.
+
+Checks: `tests/test_transmute_hold.py` (hook tests now drive `_before_input`; new no-input case;
+press checks: a waiting workflow does not stop presses), `tests/test_transmute_pulse.py`
+(yields do not restore; `InputHookTest`), `test_hold_phase`, `test_inverted_hold`,
+`test_drone_pause`, `test_autoplay`, `test_workflow_engine`, `test_workflow_safety` pass.
+Unverified in game.
+
 ### transmute+pulse gives way without ending; target_upgrade skips idle runs (owner)
 
 Owner 18:40, after "Transmute is on but pulse isn't applying. Why?": "this is intended to be an

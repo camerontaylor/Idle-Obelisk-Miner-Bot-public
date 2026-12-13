@@ -143,6 +143,7 @@ class EmptyWakeTest(unittest.TestCase):
     def run_steps(self, plan, restored=True):
         calls, logs = [], []
         host = th._Host()
+        self.addCleanup(th._set_yield_open, False)
         with mock.patch("features.workflows.queue_run",
                         side_effect=lambda *a, **k: calls.append((a, k)) or True), \
                 mock.patch.object(th, "_restore", return_value=restored):
@@ -192,9 +193,10 @@ class YieldNoWakeTest(unittest.TestCase):
     def run_steps(self, plan, restored=False):
         calls, logs = [], []
         host = th._Host()
+        self.addCleanup(th._set_yield_open, False)
         with mock.patch("features.workflows.queue_run",
                         side_effect=lambda *a, **k: calls.append((a, k)) or True), \
-                mock.patch.object(th, "_restore", return_value=restored):
+                mock.patch.object(th, "_restore", return_value=restored) as self.restore:
             for now, view in plan:
                 busy = view if isinstance(view, str) and view != self.BUSY else (
                     "action lock busy" if view == self.BUSY else "")
@@ -208,6 +210,10 @@ class YieldNoWakeTest(unittest.TestCase):
             calls, host, _logs = self.run_steps([(1000, None), (1001, why), (1002, why)])
             self.assertEqual((calls, host.wakes), ([], 0), why)
             self.assertTrue(host.yielded, why)
+            # owner 2026-12-13: nothing is put back on a yield (the holder's
+            # first input does it); the hold stays active for the hooks
+            self.restore.assert_not_called()
+            self.assertTrue(th.hold_active(), why)
 
     def test_resuming_clears_the_yield(self):
         calls, host, _logs = self.run_steps([(1000, None), (1001, self.BUSY), (1002, None)])
@@ -243,6 +249,29 @@ class YieldNoWakeTest(unittest.TestCase):
         calls, host, _logs = self.run_steps([(1000, None), (1001, {"on_mine": False})])
         self.assertEqual(len(calls), 1)
         self.assertFalse(host.yielded)
+
+
+
+class InputHookTest(unittest.TestCase):
+    """core.tapper runs the input hook before every active input, outside
+    the input gate, and not for its own inputs."""
+
+    def test_before_send_input_and_path_not_reentrant(self):
+        from core import tapper
+        calls, sent = [], []
+        saved_hook, saved_sink = tapper._input_hook, tapper._input_sink
+        self.addCleanup(tapper.set_input_hook, saved_hook)
+        self.addCleanup(tapper.set_input_sink, saved_sink)
+
+        def hook():
+            calls.append(len(sent))
+            tapper.send_input("tap", 1, 1)      # the restore's own tap: no re-entry
+        tapper.set_input_hook(hook)
+        tapper.set_input_sink(lambda kind, args: sent.append((kind, args)))
+        tapper.send_input("tap", 5, 5)
+        tapper.path([(1, 1, 0), (2, 2, 0)])
+        self.assertEqual(calls, [0, 2])
+        self.assertEqual([k for k, _a in sent], ["input", "input", "input", "path"])
 
 
 if __name__ == "__main__":
