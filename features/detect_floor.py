@@ -589,12 +589,14 @@ def _accept_slots():
 
 
 def _newest_mtime(slots):
-    from core.screen_cache import screen_path
+    """Capture time of the newest frame in `slots`, including a gRPC frame
+    whose slot file is still being written (core/screen_cache.slot_time)."""
+    from core.screen_cache import slot_time
     newest = 0.0
     for slot in slots:
         try:
-            newest = max(newest, os.path.getmtime(screen_path(slot)))
-        except OSError:
+            newest = max(newest, slot_time(slot))
+        except (OSError, ValueError):
             continue
     return newest
 

@@ -29,6 +29,16 @@ def load(name, relative):
     return module
 
 
+_SHARED_GRAY_LUT = []
+
+
+def shared_gray_lut(cache):
+    """The sRGB gray table (built once for the whole test run, ~0.4 s)."""
+    if not _SHARED_GRAY_LUT:
+        _SHARED_GRAY_LUT.append(cache._build_gray_lut())
+    return _SHARED_GRAY_LUT[0]
+
+
 def png(value=80):
     image = np.full((8, 12, 3), value, dtype=np.uint8)
     image[0, 0] = (10, 40, 200)
@@ -151,7 +161,25 @@ class CaptureTests(unittest.TestCase):
             client.screenshot.return_value = frame if frame is not None else self.grpc_frame()
         self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client))
         self.cache._grpc_last_audit = {self.device: time.monotonic()}   # the adb audit is not due
+        if self.cache._gray_lut is None:
+            self.cache._gray_lut = shared_gray_lut(self.cache)
+        self.cache.flight_recorder = Mock()
+        self.addCleanup(self.cache.flush_publications)
         return client
+
+    def gate_encode(self):
+        """Hold the publisher's PNG encode until the returned event is set."""
+        release = threading.Event()
+        started = threading.Event()
+        encode = self.cache.encode_png_srgb
+
+        def gated(img):
+            started.set()
+            self.assertTrue(release.wait(5))
+            return encode(img)
+        self.cache.encode_png_srgb = gated
+        self.addCleanup(release.set)
+        return release, started
 
     @staticmethod
     def grpc_frame():
@@ -167,14 +195,119 @@ class CaptureTests(unittest.TestCase):
         self.cache.emu_grpc.get_client.assert_called_once_with(self.device)
         client.screenshot.assert_called_once()
         self.adb.assert_not_called()
+        self.assertTrue(self.cache.flush_publications())
         data = Path(self.cache.screen_path("game_scr")).read_bytes()
         self.assertEqual(data[33:46], b"\x00\x00\x00\x01sRGB\x00\xae\xce\x1c\xe9")
         self.assertEqual(gray.tolist(), self.cache._decode(data, False).tolist())
+        self.cache._decode = Mock(side_effect=AssertionError("seeded variants need no decode"))
         color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
         self.assertEqual(color[0, 0].tolist(), [10, 40, 200])
         self.assertEqual(color.tolist(), cv2.imdecode(np.frombuffer(data, np.uint8),
                                                       cv2.IMREAD_COLOR).tolist())
+        self.assertEqual(self.cache.get_cached_screen("game_scr")[0].tolist(), gray.tolist())
         self.assertIn("method=grpc", self.messages())
+        self.cache.flight_recorder.note_frame.assert_called_once()
+        args, kwargs = self.cache.flight_recorder.note_frame.call_args
+        self.assertEqual((args[0], args[1], args[2], args[3]), ("game_scr", data, 12, 8))
+        self.assertEqual(kwargs["thread"], threading.current_thread().name)
+
+    def test_grpc_frame_returns_before_its_png_and_reads_serve_it_meanwhile(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        old = self.write_cache("game_scr", age=1)
+        release, started = self.gate_encode()
+        before = time.time()
+        gray, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertTrue(started.wait(5))                         # the encode runs after the return
+        self.assertEqual(old.read_bytes(), self.payload)         # the file is not replaced yet
+        self.assertGreaterEqual(self.cache.slot_time("game_scr"), before)
+        pending, _, _ = self.cache.get_cached_screen("game_scr")
+        self.assertEqual(pending.tolist(), gray.tolist())
+        color, _, _ = self.cache.get_cached_screen("game_scr", color=True)
+        self.assertEqual(color.tolist(), self.grpc_frame().tolist())
+        _, _, _, slot, _ = self.cache.get_latest_cached_screen(["other_scr", "game_scr"], 5.0)
+        self.assertEqual(slot, "game_scr")
+        gray[:] = 0                                              # the caller owns its copy
+        self.assertNotEqual(self.cache.get_cached_screen("game_scr")[0].tolist(), gray.tolist())
+        wall = self.cache.slot_time("game_scr")
+        release.set()
+        self.assertTrue(self.cache.flush_publications())
+        published = Path(self.cache.screen_path("game_scr"))
+        self.assertNotEqual(published.read_bytes(), self.payload)
+        self.assertAlmostEqual(published.stat().st_mtime, wall, delta=0.01)   # age from the capture
+        self.assertEqual(self.cache._pending, {})
+        self.assertFalse(list(Path(self.folder.name).rglob("*.part")))
+
+    def test_a_pending_frame_older_than_max_age_is_not_served(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.write_cache("game_scr", age=0)                      # fresh, but older than the frame
+        release, _ = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)
+        time.sleep(0.05)
+        img, _, _ = self.cache.get_cached_screen("game_scr", max_age=0.01)
+        self.assertIsNone(img)
+        release.set()
+
+    def test_an_adb_capture_after_a_queued_grpc_frame_keeps_the_file(self):
+        # The audit (or an adb fallback) publishes while the gRPC frame of the
+        # same slot is still queued: the older gRPC PNG must not replace it.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        release, started = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)            # gRPC, queued
+        self.assertTrue(started.wait(5))
+        self.cache._grpc_last_audit = {}
+        adb_gray, _, _ = self.cache.get_screen("game_scr", force=True)   # the audit, published now
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+        self.assertEqual(self.cache.get_cached_screen("game_scr")[0].tolist(), adb_gray.tolist())
+        release.set()
+        self.assertTrue(self.cache.flush_publications())
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+        calls = self.cache.flight_recorder.note_frame.call_args_list
+        self.assertEqual([sorted(c.kwargs) for c in calls],        # adb frame, then the gRPC frame:
+                         [[], ["at", "thread"]])                  # the recorder keeps both
+
+    def test_a_newer_grpc_frame_wins_over_an_older_queued_one(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        release, started = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)
+        self.assertTrue(started.wait(5))
+        newer = self.grpc_frame()
+        newer[:] = 200
+        client.screenshot.return_value = newer
+        self.cache.get_screen("game_scr", force=True)
+        release.set()
+        self.assertTrue(self.cache.flush_publications())
+        data = Path(self.cache.screen_path("game_scr")).read_bytes()
+        self.assertEqual(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR).tolist(),
+                         newer.tolist())
+        self.assertEqual(self.cache.flight_recorder.note_frame.call_count, 2)
+
+    def test_without_the_gray_table_grpc_frames_publish_before_the_return(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.grpc_client()
+        self.cache._gray_lut = False                             # the table build failed
+        gray, _, _ = self.cache.get_screen("game_scr", force=True)
+        data = Path(self.cache.screen_path("game_scr")).read_bytes()   # no flush needed
+        self.assertEqual(gray.tolist(), self.cache._decode(data, False).tolist())
+        self.assertEqual(self.cache._pending, {})
+
+    def test_srgb_gray_matches_screencap_gray_on_recorded_frames(self):
+        # The table is libpng's own conversion: equal to the gray of the
+        # original screencap PNG (which carries the sRGB chunk) on every pixel.
+        self.cache._gray_lut = shared_gray_lut(self.cache)
+        for name in ("metrics/stats_pages_1.png", "metrics/contracts_exp_gain_6_6.png"):
+            with self.subTest(frame=name):
+                original = (ROOT / "tests" / "data" / name).read_bytes()
+                color = cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_COLOR)
+                gray = cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_GRAYSCALE)
+                self.assertEqual(self.cache.srgb_gray(color).tolist(), gray.tolist())
+        rng = np.random.default_rng(7)
+        noise = rng.integers(0, 256, size=(64, 96, 3), dtype=np.uint8)
+        expected = self.cache._decode(self.cache.encode_png_srgb(noise), False)
+        self.assertEqual(self.cache.srgb_gray(noise).tolist(), expected.tolist())
 
     def test_srgb_png_of_a_recorded_frame_decodes_to_the_same_gray(self):
         # docs/GRPC_MODE.md "Frame parity": screencap PNGs (RGBA + sRGB chunk)

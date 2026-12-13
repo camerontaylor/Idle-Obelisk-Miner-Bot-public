@@ -113,15 +113,18 @@ def _trim(now: float):
     return limit
 
 
-def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0) -> None:
-    """Keep one validated capture (raw PNG bytes, shared, not copied)."""
+def note_frame(slot: str, data: bytes, w: int = 0, h: int = 0, at: float = None,
+               thread: str = None) -> None:
+    """Keep one validated capture (raw PNG bytes, shared, not copied). `at`
+    and `thread` name the capture when it is published later (gRPC frames are
+    encoded on core/screen_cache's publisher thread)."""
     if not enabled():
         return
     global _frame_bytes
-    now = time.time()
+    now = time.time() if at is None else float(at)
     global _coverage_logged
     with _lock:
-        _frames.append((now, slot, threading.current_thread().name, int(w), int(h), data))
+        _frames.append((now, slot, thread or threading.current_thread().name, int(w), int(h), data))
         _frame_bytes += len(data)
         limit = _trim(now)
         first_full = limit is not None and not _coverage_logged

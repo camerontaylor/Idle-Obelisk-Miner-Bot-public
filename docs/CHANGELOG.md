@@ -12,6 +12,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### gRPC frames return before their PNG (deferred publication)
+
+- Owner 2026-12-13: "Can the conversion to png be deferred until the processing of the shot and
+  reaction has been processed? This can be the difference between reactive actions being viable
+  or not." With `SCREENSHOT_CAPTURE_METHOD=grpc`, `capture_screen` now returns the frame as soon
+  as it has the image; the PNG encode, slot file and flight recorder entry follow on a background
+  thread. Gray comes from a libpng-built sRGB table (`srgb_gray`), identical to the decode of the
+  published PNG. Cache reads, `get_latest_cached_screen` and `detect_floor` see the pending frame
+  at once; a later adb capture of the same slot always wins over a queued gRPC frame. Details:
+  [GRPC_MODE.md](GRPC_MODE.md) "Deferred publication".
+- Measured on saturn, real 900 x 1600 frames, gRPC call excluded: gray 35.2 -> 5.6 ms, color
+  25.2 -> 1.0 ms per capture (medians); the table builds in ~0.4 s once per process.
+- Verified: new cases in `tests/test_screen_cache.py` (pending reads, ordering against adb and
+  newer gRPC frames, max age, caller copies, table fallback, table parity on recorded frames and
+  noise), plus the 687 tests of every file touching the screen cache, recorder and floor
+  detection. Not verified live: gRPC capture is still off on the live bot.
+
 ### Local settings: gRPC on, re-fitted timings, star target 2-7 (no code change)
 
 Owner 2026-12-13 ~21:35: "Switch grpc on", and the star target (#37, then #40). Applied by the
