@@ -1705,7 +1705,33 @@ def _star_signs_due(decision, now) -> bool:
         age = float(now) - last
     except (TypeError, ValueError):
         return True
+    if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
+        return True        # the parked floor's sign moved: read the panel now
     return age >= floors.SIGN_RECHECK_S
+
+
+SIGN_ROTATION_MIN_S = 30.0   # a seen rotation re-reads at most this soon after the last look
+
+
+def _sign_rotation_on_park(floors):
+    """Owner 2026-12-13: re-read the signs right after a rotation. The star
+    stream feeds the parked floor's HUD sign box to floors.offer_hud_frame
+    (every ~0.43 s) and queues this check when it changes; here: a rotation
+    was seen and the miner is still on the parked floor."""
+    if not hasattr(floors, "sign_rotation_seen"):
+        return False
+    try:
+        from features import detect_floor
+        parked = getattr(floors, "_parked_floor", None)
+        here = detect_floor.known_floor()
+        if parked is None or here is None or int(here) != int(parked):
+            return False
+        if floors.sign_rotation_seen():
+            _log("[FLOORS] the parked floor's sign changed (rotation seen on the HUD): reading the signs now")
+            return True
+    except Exception:
+        return False
+    return False
 
 
 def _step_star_floor(step: dict, wf: dict) -> bool:

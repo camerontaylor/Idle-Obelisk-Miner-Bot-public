@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Stars: re-read the signs right after a rotation, seen on the HUD
+
+- Owner 2026-12-13 ("Implement your suggestion"): the game rotates the zodiac signs every ~10 min
+  ("Next Online Star Rotation" in the Stars menu), and the bot re-read the panel only every
+  SIGN_RECHECK_S (600 s), so it could sit up to 10 min on a floor that no longer had the wanted sign
+  (12:21-12:32 on floor 39 while Virgo was on 58/12).
+- Change, passive (no menu visit, owner preference): parked on an exactly read star floor, the HUD
+  box beside the telescope shows that floor's sign glyph. `floors.note_hud_sign` remembers it after
+  parking and marks a rotation once ROTATION_FRAMES (2) distinct frames show the box gone or another
+  glyph (TM_CCOEFF_NORMED < 0.7). `workflows._star_signs_due` feeds it the shared `game_scr` frame (no
+  capture) while a star claim holds the parked floor, and makes the panel read due at once (at least
+  SIGN_ROTATION_MIN_S 30 s after the last look). A fresh panel read restarts the memory.
+- Review r1 (Sonnet, PASS with P3s; `game_scr` refreshes only every 15-45 s): the star stream now
+  feeds every frame (~0.43 s) to `floors.offer_hud_frame`, which queues an urgent floor check on the
+  first frame that marks a rotation; two agreeing frames set the reference (an overlay cannot); only a
+  successful panel read clears the mark (a read blocked by a pause happens later).
+- Unverified in game: that the box disappears or changes glyph at a rotation rests on one frame of
+  the box (12:36) and the panel reads; the first live rotation confirms it (look for "rotation seen
+  on the HUD" followed by a panel read).
+- Checks: new tests/test_sign_rotation.py (frame `tests/data/targets/mine_hud_virgo_floor12.png`),
+  test_star_parity, test_zodiac, test_autoplay, test_star_stream.
+
 ### Auto-fire check: the previous decision stays readable while a check runs
 
 - **Problem:** the inverted hold logged "stopped: the decision names no
