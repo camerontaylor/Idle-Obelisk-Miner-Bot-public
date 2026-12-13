@@ -452,6 +452,7 @@ def _defer_publish(path, slot, color_img, gray_img, context):
                     _publish_queue.pop()
                 if _pending.get(key) is frame:
                     del _pending[key]
+                _publish_cond.notify_all()      # a flush waiter sees the queue without it
                 raise
             _publisher = worker
         _publish_cond.notify_all()

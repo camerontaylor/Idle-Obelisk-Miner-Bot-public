@@ -79,8 +79,10 @@ Decisions and deviations from the brief, each with its evidence:
   successful audit restarts the interval, and while one runs every other
   capture of that device goes over adb too (`grpc_audit=pending`). Any failed
   audit (whatever its phase) turns gRPC capture off, and a gRPC frame that
-  was in flight when that happened is not published (`phase=grpc_check`;
-  the attempt is retried over adb). Known
+  was in flight when that happened, and had not yet passed the off-check at
+  its publication (the rename, or the queueing of a deferred frame), is not
+  published (`phase=grpc_check`; the attempt is retried over adb). A frame
+  already queued stays the slot's pending frame and is written. Known
   gap: between two audits a frozen guest goes unseen, so for up to
   `GRPC_AUDIT_S` its last frame can be published as fresh; this is outside the
   "no old image after a failed capture" rule (nothing failed), and

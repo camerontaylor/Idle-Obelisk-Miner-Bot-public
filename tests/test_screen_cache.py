@@ -325,6 +325,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(img)
         self.assertEqual((self.cache._pending, list(self.cache._publish_queue), self.cache._publisher),
                          ({}, [], None))
+        started = time.monotonic()
+        self.assertTrue(self.cache.flush_publications(timeout=5.0))   # nothing left to wait for
+        self.assertLess(time.monotonic() - started, 1.0)
         self.cache.threading = real                              # a later capture starts one
         img, _, _ = self.cache.get_screen("game_scr", force=True)
         self.assertIsNotNone(img)
