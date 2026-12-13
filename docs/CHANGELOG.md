@@ -12,6 +12,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Stars: re-read the signs right after a rotation, seen on the HUD
+
+- Owner 2026-12-13 ("Implement your suggestion"): the game rotates the zodiac signs every ~10 min
+  ("Next Online Star Rotation" in the Stars menu), and the bot re-read the panel only every
+  SIGN_RECHECK_S (600 s), so it could sit up to 10 min on a floor that no longer had the wanted sign
+  (12:21-12:32 on floor 39 while Virgo was on 58/12).
+- Change, passive (no menu visit, owner preference): parked on an exactly read star floor, the HUD
+  box beside the telescope shows that floor's sign glyph. `floors.note_hud_sign` remembers it after
+  parking and marks a rotation once ROTATION_FRAMES (2) distinct frames show the box gone or another
+  glyph (TM_CCOEFF_NORMED < 0.7). `workflows._star_signs_due` feeds it the shared `game_scr` frame (no
+  capture) while a star claim holds the parked floor, and makes the panel read due at once (at least
+  SIGN_ROTATION_MIN_S 30 s after the last look). A fresh panel read restarts the memory.
+- Checks: new tests/test_sign_rotation.py (7; frame `tests/data/targets/mine_hud_virgo_floor12.png`),
+  test_star_parity, test_zodiac, test_autoplay.
+
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 
 - The owner reported Virgo on floor 58; the 12:21 panel read saved its icon as unknown

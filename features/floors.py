@@ -457,6 +457,74 @@ def on_star_floor(gray):
     return _found(gray, TELESCOPE, TELESCOPE_ROI, 0.85)["found"]
 
 
+# Sign rotation seen on the mine (owner 2026-12-13: "Implement your
+# suggestion" - read the signs right after a rotation instead of up to
+# SIGN_RECHECK_S later). The game moves the zodiac signs every ~10 min ("Next
+# Online Star Rotation" in the Stars menu). Passive, no menu visit (owner
+# preference): parked on a star floor, the HUD box beside the telescope shows
+# that floor's sign glyph (2026-12-13 frame: telescope at (28, 540), glyph at
+# x 48-82, y 526-552). After a rotation the box is gone (no sign there any
+# more) or shows another glyph. ROTATION_FRAMES distinct frames in a row
+# saying so mark the rotation; the next floor check re-reads the panel.
+HUD_GLYPH_DX = (20, 54)     # glyph box x offsets from the telescope match centre
+HUD_GLYPH_DY = (-14, 12)    # ... and y offsets
+HUD_GLYPH_SAME = 0.7        # TM_CCOEFF_NORMED to the remembered glyph: at least this = the same sign
+ROTATION_FRAMES = 2
+_hud_sign = {"floor": None, "ref": None, "misses": 0, "frame_ts": 0.0, "rotated": False}
+
+
+def hud_sign_crop(img_bgr, gray=None):
+    """The sign glyph beside the HUD telescope, or None (no telescope box)."""
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY) if gray is None else gray
+    hit = _found(gray, TELESCOPE, TELESCOPE_ROI, 0.85)
+    if not hit["found"]:
+        return None
+    cx, cy = int(hit["cx"]), int(hit["cy"])
+    x1, x2 = max(0, cx + HUD_GLYPH_DX[0]), cx + HUD_GLYPH_DX[1]
+    y1, y2 = max(0, cy + HUD_GLYPH_DY[0]), cy + HUD_GLYPH_DY[1]
+    crop = img_bgr[y1:y2, x1:x2]
+    return crop if crop.size else None
+
+
+def note_hud_sign(img_bgr, floor, ts):
+    """Feed one mine frame taken while parked on star floor `floor` (exact).
+    Returns True once ROTATION_FRAMES frames in a row (distinct capture
+    times) show the box gone or another glyph than the one remembered after
+    parking. A new floor restarts the memory; `sign_rotation_seen()` reads
+    and clears the result."""
+    st = _hud_sign
+    if img_bgr is None or floor is None:
+        return False
+    if st["floor"] != floor:
+        st.update(floor=floor, ref=None, misses=0, frame_ts=0.0, rotated=False)
+    if ts <= st["frame_ts"]:
+        return st["rotated"]
+    st["frame_ts"] = ts
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return st["rotated"]
+    crop = hud_sign_crop(img_bgr, gray)
+    if st["ref"] is None:
+        if crop is not None:
+            st["ref"] = crop.copy()
+        return st["rotated"]
+    same = False
+    if crop is not None and crop.shape == st["ref"].shape:
+        same = float(cv2.matchTemplate(crop, st["ref"], cv2.TM_CCOEFF_NORMED)[0][0]) >= HUD_GLYPH_SAME
+    st["misses"] = 0 if same else st["misses"] + 1
+    if st["misses"] >= ROTATION_FRAMES:
+        st["rotated"] = True
+    return st["rotated"]
+
+
+def sign_rotation_seen(clear=True):
+    """A sign rotation was seen on the parked floor since the last read."""
+    seen = bool(_hud_sign["rotated"])
+    if clear and seen:
+        _hud_sign.update(ref=None, misses=0, rotated=False)
+    return seen
+
+
 def _found(gray, tpl, roi, thr):
     return find_template(gray, tpl, roi=roi, threshold=thr)
 
@@ -2517,6 +2585,7 @@ def _read_sign_panel(screen, tap, sleep):
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
     _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
+    _hud_sign.update(floor=None, ref=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 
 
