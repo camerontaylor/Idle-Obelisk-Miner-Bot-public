@@ -323,8 +323,9 @@ SETTINGS = (
     Setting("STAR_PREFER_ZONE", "stars", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
                  'zone a waiting target is short of, else the deepest; deepest: no zone, the '
-                 'deepest star floor up to veins_unlocked_to; stone_lowest: the LOWEST Stone floor (1-8)',
-            choices=("auto", "deepest", "stone", "stone_lowest", "magma", "virtual", "space", "cloud", "atomic",
+                 'deepest star floor up to veins_unlocked_to; stone_lowest: the LOWEST Stone floor (1-8); '
+                 'stone_2_6: the deepest star floor 2-6 only, never one outside (no star floor there = no star tracking)',
+            choices=("auto", "deepest", "stone", "stone_lowest", "stone_2_6", "magma", "virtual", "space", "cloud", "atomic",
                      "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-13: "Change star chasing to a new mode that chases a
     # particular star. In this case scorpio." features/zodiac.py reads the sign.

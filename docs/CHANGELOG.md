@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `STAR_PREFER_ZONE` `stone_2_6`: star tracking limited to floors 2-6
+
+Owner 2026-12-13 ~21:35: "Add a star tracker target limited to 2-6 within stone and set it on."
+
+- New choice `stone_2_6`: `floors.star_prefer` returns `StarPrefer((2, 6), strict=True)`. Inside
+  2-6 the deepest star floor wins (as the plain zone choices do); a strict preference has no
+  fallback, so `floors.pick_sign` answers None when no star floor is in 2-6 and the star claims
+  (`star_park`, `star_follow`, `vein_spend`) step aside.
+- `activities._park_allowed`: a remembered park outside a strict range is released (not kept,
+  not returned to). Other choices keep their parks as before.
+- Like the other explicit zones, it overrides `auto`'s target-vein zone; platinize keeps its own
+  lowest-Stone preference.
+- The strict range also holds for `STAR_SIGN`: a wanted sign outside 2-6 is not picked (review P3).
+  A released park's views (`star_floor_active`, park flags) are cleared by
+  `actuators/floor._sync_legacy` once a non-star claim wins.
+- Tests: `tests/test_policy_activities.py` `StoneTwoToSixTest`.
+- Local setting: `STAR_PREFER_ZONE` `stone` -> `stone_2_6` after the deploy.
+
 ### `PLENTY_FIRST`: the table's own vein-spend claim gives way too (live fix)
 
 Live 2026-12-13 20:59, after #35: floor 60, Plenty 3629 and the Veinmorpher 3532 both in excess,

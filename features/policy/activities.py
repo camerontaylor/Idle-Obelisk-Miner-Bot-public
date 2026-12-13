@@ -248,6 +248,18 @@ def _pick_star(p, min_floor, prefer=None):
     return pick_sign(usable, p.star_zone if prefer is None else prefer)
 
 
+def _park_allowed(p, parked):
+    """A remembered star park the floor owner may keep or return to: any
+    park, except outside a strict star preference (owner 2026-12-13,
+    STAR_PREFER_ZONE stone_2_6: "limited to 2-6"), which releases it."""
+    if not parked:
+        return False
+    zone = p.star_zone
+    if getattr(zone, "strict", False):
+        return bp.in_prefer(zone, _int(parked, 0))
+    return True
+
+
 def _buff_only(p):
     """The floor mode parks on a star floor only while the buff runs (min sign
     floor 19), as opposed to following star floors from floor 1."""
@@ -317,7 +329,7 @@ def star_park(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
-    if buff_park and _star_active(beliefs) and parked and _on_park(beliefs):
+    if buff_park and _star_active(beliefs) and _park_allowed(p, parked) and _on_park(beliefs):
         # The old buff park's rule: a buff park stays put; a deeper sign does
         # not move it. The park is released when the buff ends.
         return Claim("star_park", HOLD, None,
@@ -328,7 +340,7 @@ def star_park(beliefs, p):
     target = _pick_star(p, min_floor)
     label = "keeping the park" if buff_park else "following"
     if target is None:
-        if _star_active(beliefs) and parked:
+        if _star_active(beliefs) and _park_allowed(p, parked):
             if _on_park(beliefs):
                 return Claim("star_park", HOLD, None,
                              f"star buff: {label} on the star floor {parked}",
@@ -434,7 +446,7 @@ def star_follow(beliefs, p):
             return None
     target = _pick_star(p, 1)
     if target is None:
-        if _star_active(beliefs) and _parked_floor(beliefs) and _on_park(beliefs):
+        if _star_active(beliefs) and _park_allowed(p, _parked_floor(beliefs)) and _on_park(beliefs):
             return Claim("star_follow", HOLD, None,
                          f"following stars: parked on floor {_parked_floor(beliefs)}")
         return None
