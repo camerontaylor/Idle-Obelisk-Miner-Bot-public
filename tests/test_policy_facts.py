@@ -45,6 +45,61 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None, **kw):
     return b
 
 
+class PrestigeRuleTest(unittest.TestCase):
+    """Audit B8: `Facts.prestige` and `build`'s `value_order` call tested the
+    prestige rule two ways. They agree for every valid rule, but a new one
+    would have split them."""
+
+    def test_one_definition(self):
+        self.assertFalse(facts.is_prestige("never"))
+        self.assertFalse(facts.is_prestige(None))
+        for rule in ("level", "xp"):
+            self.assertTrue(facts.is_prestige(rule))
+        self.assertEqual(set(facts.PRESTIGE_RULES) | {"never"},
+                         set(strategies.PRESTIGE_RULES))
+
+    def test_the_facts_and_the_order_agree(self):
+        for rule in strategies.PRESTIGE_RULES:
+            s = ps.Strategy(activities=frozenset({"delve"}),
+                            prestige=ps.Prestige(rule=rule),
+                            bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER))
+            built = facts.build(make(floor=40), s, now=NOW)
+            expected = facts.value_order(facts.bomb_entries(
+                s.as_dict()["bombs"]["order"]), {**CFG, "deepest_floor": 40}, 40,
+                prestige=facts.is_prestige(rule))
+            self.assertEqual(built.prestige, rule in ("level", "xp"), rule)
+            self.assertEqual(built.order, expected, rule)
+
+
+class PlentyInUseTest(unittest.TestCase):
+    """Plan 11.2 / audit B5: Plenty in use is the slot read *plus* the farm
+    pulse (owner decision j); a vein target pulses the Veinmorpher instead.
+    `build` and `live` share one definition, so the shadow and the actuated
+    suit facts cannot drift."""
+
+    def test_the_build_and_the_live_builder_agree(self):
+        b = make(floor=40, applied="pulse", cfg={"farm_pulse": True})
+        b["target_floor"] = belief(40)
+        built = facts.build(b, deep(), now=NOW)
+        live = facts.live(floor=40, exact=True, applied="pulse",
+                          cfg={**CFG, "farm_pulse": True}, target_floor=40)
+        self.assertTrue(built.plenty_firing)
+        self.assertTrue(live.plenty_firing)
+
+    def test_a_vein_target_pulses_the_veinmorpher(self):
+        live = facts.live(floor=40, exact=True, applied="pulse",
+                          cfg={**CFG, "farm_pulse": True}, target_floor=40, target_veins=True)
+        self.assertFalse(live.plenty_firing)
+
+    def test_the_slot_read_and_the_pulse_setting_are_the_only_sources(self):
+        self.assertTrue(facts.live(floor=40, exact=True, applied="plenty",
+                                   cfg={**CFG, "farm_pulse": True}).plenty_firing)
+        self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
+                                    cfg={**CFG, "farm_pulse": True}).plenty_firing)   # no target
+        self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
+                                    cfg=CFG, target_floor=40).plenty_firing)         # pulse off
+
+
 class StockLevelTest(unittest.TestCase):
     def setUp(self):
         self.stocks = facts.Stocks.from_cfg(CFG)

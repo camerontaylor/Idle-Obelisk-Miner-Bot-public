@@ -278,8 +278,12 @@ def config_belief(step=None):
     except Exception:
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
         cfg["star_zone"], cfg["vein_excess"] = None, None
-    # contracts_delve's click_template hold_floor_s (config/config_workflows.py).
-    cfg["delve_hold_s"] = 45.0
+    # The Deep Delve hold: one source for the claim's expiry, the actuator's
+    # `floor_hold_until` and its landed-jump tolerance (audit B8). Phase 4b
+    # removed the click_template `hold_floor_s` side effect, so the workflow
+    # option no longer sets this; `activities` owns the default.
+    from features.policy.activities import DEFAULT_DELVE_HOLD_S
+    cfg["delve_hold_s"] = DEFAULT_DELVE_HOLD_S
     try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
         # econ.exp_gain_ready() lazily loads the per-run metrics file once
         # (`_loaded`); that is an idempotent load of this process's own state

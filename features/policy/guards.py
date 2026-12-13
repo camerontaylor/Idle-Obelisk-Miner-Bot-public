@@ -23,17 +23,20 @@ the reason the journal records:
    remembered count.
 6. Paused: nothing actuates, so the applied bomb stays.
 7. Exp floor (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
-   `EXP_MIN_FLOOR` (0 = no limit), after every row that can pick it (the 3x
-   buff, the star and value rows). An Exp pick below the floor becomes the
-   Veinmorpher when its row qualifies, else the resource bomb when the
-   resource rule itself would fire one (live `exp_floor_early_ok`,
+   `EXP_MIN_FLOOR` (0 = no limit) or the preset's own `bombs.exp.min_floor`
+   (platinize), whichever is higher (`exp_floor_limit`; live's
+   `floors.exp_floor_min()` uses the same max), after every row that can pick
+   it (the 3x buff, the star and value rows). An Exp pick below the floor
+   becomes the Veinmorpher when its row qualifies, else the resource bomb
+   when the resource rule itself would fire one (live `exp_floor_early_ok`,
    `0d58b78` + `dbcab11`: not while a target saves, not below the charge
    threshold; parking is no reason), else off. Under DEEP_RESOURCE_BOMBS
    `plenty` the fallback is Plenty alone (live `bp.resource_fallback`).
-   The prestige's forced bomb is exempt (row 1 is an input). It runs last
-   and therefore wins over guard 1's "guessed floor keeps applied": it only
-   ever moves *away* from Exp, and the owner's rule says a guessed floor
-   uses the guess.
+   The prestige's forced bomb is exempt (row 1 is an input). It runs last and
+   therefore wins over guard 1's "guessed floor keeps applied": it only ever
+   moves *away* from Exp, and the owner's rule says a guessed floor uses the
+   guess. An *unknown* floor (no read and no guess) keeps the table's answer,
+   which is guard 1's own rule: the arbiter no longer overrides it (audit B1).
 
 The guard list does not change a bomb for a bomb's own reason; it only keeps
 or switches off, as the design says (guard 7 is the owner's exception: it
@@ -92,20 +95,37 @@ def _keep_or_off(f, bomb, reason):
     return bomb, reason
 
 
-def _exp_floor(f, bomb, reason):
-    """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
-    `EXP_MIN_FLOOR` (0 = no limit). The pick becomes the Veinmorpher when its
-    row qualifies, else the resource bomb (`_exp_floor_pick`), else off - the
-    same shape as `bomb_policy.exp_floor_block`. The prestige's forced bomb is
-    an input, so it is exempt; a guessed floor uses the guess (the owner's
-    rule), which is why this runs after guard 1 and wins over its "kept
-    as is"."""
-    limit = facts._int(f.cfg.get("exp_min_floor"), 0)
-    if bomb != "exp" or not limit or f.forced or f.paused:
-        return bomb, reason
-    floor = f.floor          # the exact floor, else the guess (owner's rule)
-    if floor is None or int(floor) >= limit:
-        return bomb, reason
+def exp_floor_limit(f):
+    """Guard 7's limit: the owner's `EXP_MIN_FLOOR` (`cfg`) and the preset's
+    own `bombs.exp.min_floor` (platinize), whichever is higher. The arbiter
+    folds it here rather than patching the table's answer afterwards (audit
+    B1): live's `floors.exp_floor_min()` uses the same max."""
+    return max(facts._int(f.cfg.get("exp_min_floor"), 0),
+               facts._int(f.exp.get("min_floor"), 0))
+
+
+def exp_floor_blocks(f, bomb):
+    """Guard 7's trigger: an Exp pick below `exp_floor_limit` on a known
+    floor (a guess counts: the owner's rule; an unknown floor keeps the
+    table's answer, guard 1). The prestige's forced bomb is an input and a
+    paused bot changes nothing, so both are exempt."""
+    if bomb != "exp" or f.forced or f.paused:
+        return False
+    limit = exp_floor_limit(f)
+    if not limit:
+        return False
+    return f.floor is not None and int(f.floor) < limit
+
+
+def exp_floor_substitute(f, bomb, reason):
+    """Guard 7's own answer for a blocked pick: the Veinmorpher when its row
+    qualifies, else the resource bomb (`_exp_floor_pick`), else off - the
+    owner's rule, unchanged (`bomb_policy.exp_floor_block`). It is public so
+    the auto-fire table can run it *before* the transmute hold rows (audit B4,
+    corrected by review follow-up N3), where the hold reshapes the substitute
+    and `hand` follows it. A substitute whose stock was not read keeps the
+    applied bomb (guard 3's rule)."""
+    limit = exp_floor_limit(f)
     pick = _exp_floor_pick(f)
     unread = _unread_stock(f, pick)
     if unread:
@@ -114,9 +134,26 @@ def _exp_floor(f, bomb, reason):
         # so too instead of naming the unread pick.
         keep = _keep(f)
         return keep, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
-                      f"(floor {int(floor)}), {unread}, kept {keep or 'as is'}")
+                      f"(floor {int(f.floor)}), {unread}, kept {keep or 'as is'}")
     return pick, (f"guard 7 (Exp floor): no Exp Bomb below floor {limit} "
-                  f"(floor {int(floor)}), {pick}")
+                  f"(floor {int(f.floor)}), {pick}")
+
+
+def _exp_floor(f, bomb, reason):
+    """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
+    `EXP_MIN_FLOOR` or the preset's own minimum (0 = no limit). The pick
+    becomes the Veinmorpher when its row qualifies, else the resource bomb
+    (`_exp_floor_pick`), else off - the same shape as
+    `bomb_policy.exp_floor_block`. The prestige's forced bomb is an input, so
+    it is exempt; a guessed floor uses the guess (the owner's rule), which is
+    why this runs after guard 1 and wins over its "kept as is". An unknown
+    floor keeps the table's answer: that is guard 1's rule, and the arbiter no
+    longer overrides it (`unknown_blocks`). This is the net for a caller that
+    applies the guards directly; the auto-fire table runs the same substitute
+    before its hold rows (`exp_floor_substitute`)."""
+    if not exp_floor_blocks(f, bomb):
+        return bomb, reason
+    return exp_floor_substitute(f, bomb, reason)
 
 
 def _exp_floor_pick(f):

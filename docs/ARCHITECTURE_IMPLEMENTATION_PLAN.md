@@ -1027,6 +1027,26 @@ After the phases merged, the automator landed these directly on
 - [`#18`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/18)
   `2af1ec5` (deployed 11:39:14 with phase 6): star detector blob hue from a
   table over blob pixels only, 12.7 -> 2 ms per frame, parity test.
+- `fix/audit-bugs` (PR pending, base `c9d9d02`): the independent architecture
+  audit's B1, B2, B3, B4, B5, B7 and B8, one commit each with a test that
+  fails on `c9d9d02`. B1 removes the Exp-floor tail after the guards (on an
+  unknown floor the table's own rule stands); B2 leaves one suit decision per
+  step; B3 remembers a claim only when it was applied; B4 makes guard 7 hold
+  before the transmute-hold and buff rows; B5 gives `facts.live` the
+  `build` definition of Plenty in use (slot plus farm pulse); B7 makes
+  `floor_auto._blocked` a pure read with one restore from `check_once`; B8
+  puts the delve hold on `Claim.hold_s` and the prestige test on
+  `facts.is_prestige`. B6 (dead reverse shadows, legacy star code) is the
+  separate cleanup PR. Details in `docs/CHANGELOG.md`.
+- `fix/audit-bugs` review follow-ups (Opus review of `5201801`, ITERATE):
+  N1 `arbiter.shadow_check` no longer writes the claim memory (the third
+  writer of B3); N2 the restart restore runs at the top of the star step, so
+  a fresh process still holds the saved target before its first claim (B7
+  had moved the restore behind the 180 s boot wait); N3 guard 7's substitute
+  is the owner's rule again (Veinmorpher, else the resource bomb, else off)
+  and only its position moved, before the transmute hold rows, with a parity
+  test over every preset; N4 the PR body states the B3/B4/cold-start
+  changes exactly. Also the B8 `f`-rebinding nit and the D11 docstrings.
 
 **Live trials (2026-12-13, floor 2, held by the hold claim, 10 min each,
 settings restored and checked against the backup after each):**
@@ -1122,6 +1142,18 @@ owner has run it for one release cycle and wants no rollback), drop the MOVED
 and RETIRED keys that `config/user_settings.json` still carries. Back up the
 file first, keep the migration's read path, and do not combine it with a
 behaviour change.
+
+### 11.9 The audit's seams (2026-12-13, PR #22)
+
+The 2026-12-13 audit of the merged phases found that per-decision review tests
+missed the seams between decisions: two Exp-floor rules (B1), two writers of
+the suit settle (B2), a claim written before it was applied (B3), a guard
+applied after the rows it should precede (B4), two fact builders that had
+drifted (B5), a predicate with a side effect (B7) and a constant written three
+times (B8). Each was reachable only where two owners met, so a phase test that
+checked one decision inside its own module could not see it. When a phase adds
+a second writer or a second copy of a rule, the parity test between them belongs
+in the same PR.
 
 ---
 

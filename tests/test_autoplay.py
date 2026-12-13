@@ -1776,6 +1776,28 @@ class AutofireAndXpTest(unittest.TestCase):
                                         "prefer_floors": "19-24"}, {})
         self.assertEqual(seen, [claim])
 
+    def test_a_paused_star_step_remembers_no_claim(self):
+        """Audit B3: the step remembered every claim it reconciled, so a paused
+        tick (like a resume without a read floor or a refused queue) stored a
+        phantom 45 s contract hold, which then outranked the star and target
+        claims. The actuator writes the claim memory now, and only on apply."""
+        from features import arbiter, beliefs, workflows
+        from features.actuators import floor as actuator
+        from features.policy import activities
+        from features.policy.activities import Claim
+        claim = Claim("delve", 55, expires=time.time() + 45, why="Deep Delve")
+        memory = {}
+        with mock.patch.object(beliefs, "snapshot", return_value={}), \
+                mock.patch.object(arbiter, "decide", return_value=mock.Mock(claim=claim)), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(activities, "memory", return_value=memory), \
+                mock.patch.object(actuator, "reconcile", return_value="paused after current"), \
+                mock.patch.object(state, "automation_paused", True, create=True), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(workflows, "_game_io", return_value=(None, None, None)):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertNotIn("delve", memory)
+
     def test_star_step_leaves_the_floor_when_beliefs_are_unavailable(self):
         # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
         # unbound, and the step leaves the floor untouched.
@@ -2368,16 +2390,18 @@ class TapWhileLitTest(unittest.TestCase):
 
 
 class SuitActuatorExclusivityTest(unittest.TestCase):
-    """Phase 4d: the interim pair switcher (SUIT_SWITCH, live) and the protocol's
-    settle() never both act. SUIT_PROTOCOL_ACTUATE off: the interim acts and the
-    protocol journals its decision beside it; on: settle acts and the interim is
-    skipped. The step runs under the workflow's action lock, so only the pause
-    guard matters here."""
+    """Phase 4d: one suit decision per auto-fire step (audit B2).
+
+    The protocol is settled by `floors.manage_autofire`, the check that holds
+    the floor and the hold fact, so its guard 1 (a guessed floor keeps the
+    suits) is never bypassed; the workflow step adds no second decision. With
+    SUIT_PROTOCOL_ACTUATE on the step touches the suits not at all; off, it
+    runs the live interim pair switcher (SUIT_SWITCH). The step runs under the
+    workflow's action lock, so only the pause guard matters here."""
 
     def run_step(self, actuate, switch, interim="holding (10/75 s)", paused=False):
         from features import floors
         logs = []
-        rec = {"status": "switched", "want": ("chain", "midas"), "hold_s": 0.0, "fails": 0, "why": ""}
         with mock.patch.object(workflows, "_game_io",
                                return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
                 mock.patch.object(workflows, "_log_step",
@@ -2387,104 +2411,48 @@ class SuitActuatorExclusivityTest(unittest.TestCase):
                 mock.patch.object(floors, "_applied", "plenty"), \
                 mock.patch.object(floors, "prestige_runs", return_value=False), \
                 mock.patch.object(state, "automation_paused", paused, create=True), \
-                mock.patch("features.policy.drones.suit",
-                           return_value=(("chain", "midas"), False, "plenty_in_use")), \
                 mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=actuate), \
                 mock.patch("features.drone_suits.switch_enabled", return_value=switch), \
-                mock.patch("features.drone_suits.settle", return_value=rec) as settle, \
+                mock.patch("features.drone_suits.settle") as settle, \
                 mock.patch("features.drone_suits.manage_pair", return_value=interim) as manage, \
                 mock.patch("features.drone_suits.queue_when_due", return_value=66.0) as queue, \
                 mock.patch.object(workflows, "queue_run") as queued:
             self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
         return settle, manage, queue, queued, logs
 
-    def test_actuate_off_runs_the_interim_and_journals_the_protocol(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=True)
-        settle.assert_called_once()                     # shadow: journals, opens no menu
-        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
+    def test_the_step_never_settles_the_protocol_a_second_time(self):
+        """Audit B2: the workflow's second settle passed no floor, so guard 1
+        (a guessed floor keeps the suits) was bypassed once
+        SUIT_PROTOCOL_ACTUATE was on, and two different wants could restart
+        the pair's hold clock on one step."""
+        for actuate, switch in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(actuate=actuate, switch=switch):
+                settle, _manage, _queue, _queued, _logs = self.run_step(actuate=actuate, switch=switch)
+                settle.assert_not_called()
+
+    def test_protocol_actuating_leaves_the_interim_out(self):
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=True, switch=True)
+        manage.assert_not_called()                      # never both
+        queue.assert_not_called()
+        self.assertFalse(any("suits" in m for m in logs), logs)
+
+    def test_interim_off_runs_the_pair_switcher(self):
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=True)
         manage.assert_called_once()
         self.assertEqual(manage.call_args.args[0], "plenty")
         self.assertEqual(manage.call_args.kwargs["blocked"], "")
         queue.assert_called_once()                      # the interim's floor_manager queue
         self.assertEqual(queue.call_args.args[0].__class__.__name__, "function")
-        self.assertTrue(any("protocol shadow chain+midas (plenty_in_use); interim holding" in m
-                            for m in logs), logs)
-
-    def test_actuate_on_runs_settle_and_skips_the_interim(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=True, switch=True)
-        settle.assert_called_once()
-        self.assertEqual(settle.call_args.args[4], ("chain", "midas"))
-        self.assertEqual(settle.call_args.kwargs["blocked"], "")
-        manage.assert_not_called()                      # never both
-        queue.assert_not_called()
-        self.assertTrue(any("protocol switched chain+midas" in m for m in logs), logs)
-
-    def test_the_workflow_step_reads_the_hunting_state(self):
-        """CodeRabbit F8 on PR #13: the workflow's facts carry the same hunting
-        value as the floor check, so a Grainbow run owns the suits there too."""
-        from features import floors
-        seen = {}
-
-        def live(**kw):
-            seen.update(kw)
-            return mock.MagicMock()
-        with mock.patch.object(workflows, "_game_io",
-                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
-                mock.patch.object(workflows, "_log_step"), \
-                mock.patch("features.beliefs.snapshot", return_value=None), \
-                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
-                mock.patch.object(floors, "_applied", "plenty"), \
-                mock.patch.object(floors, "grainbow_hunting", return_value=True), \
-                mock.patch.object(floors, "prestige_runs", return_value=False), \
-                mock.patch.object(state, "automation_paused", False, create=True), \
-                mock.patch("features.policy.facts.live", side_effect=live), \
-                mock.patch("features.policy.drones.suit",
-                           return_value=(None, False, "rainbow activity")), \
-                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
-                mock.patch("features.drone_suits.switch_enabled", return_value=False), \
-                mock.patch("features.drone_suits.settle"):
-            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
-        self.assertIs(seen["hunting"], True)
+        self.assertTrue(any("interim holding" in m for m in logs), logs)
 
     def test_both_off_touches_no_menu(self):
-        settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)
-        settle.assert_called_once()                     # shadow only
+        _settle, manage, queue, _queued, logs = self.run_step(actuate=False, switch=False)
         manage.assert_not_called()
         queue.assert_not_called()
         self.assertTrue(any("interim off" in m for m in logs), logs)
 
-    def test_a_raising_shadow_still_lets_the_interim_run(self):
-        """Sonnet on PR #13: the shadow decision shares the step with the live
-        interim, so it runs last in its own try. A strategy or fact surprise
-        must cost the journal line, never the live switch."""
-        from features import floors
-        logs = []
-        with mock.patch.object(workflows, "_game_io",
-                               return_value=(lambda: None, lambda x, y: None, lambda s: None)), \
-                mock.patch.object(workflows, "_log_step",
-                                  side_effect=lambda m, w=None: logs.append(m)), \
-                mock.patch("features.beliefs.snapshot", return_value=None), \
-                mock.patch.object(floors, "manage_autofire", return_value="unchanged"), \
-                mock.patch.object(floors, "_applied", "plenty"), \
-                mock.patch.object(floors, "prestige_runs", return_value=False), \
-                mock.patch.object(state, "automation_paused", False, create=True), \
-                mock.patch("features.policy.drones.suit", side_effect=KeyError("no protocol row")), \
-                mock.patch("features.drone_suits.protocol_actuate_enabled", return_value=False), \
-                mock.patch("features.drone_suits.switch_enabled", return_value=True), \
-                mock.patch("features.drone_suits.settle") as settle, \
-                mock.patch("features.drone_suits.manage_pair", return_value="switched") as manage, \
-                mock.patch("features.drone_suits.queue_when_due") as queue:
-            self.assertTrue(workflows._step_exp_autofire({}, {"name": "t", "steps": []}))
-        manage.assert_called_once()                     # the live interim still switched
-        settle.assert_not_called()                      # the shadow never got that far
-        queue.assert_not_called()                       # "switched" needs no follow-up
-        self.assertTrue(any("shadow error" in m and "interim switched" in m for m in logs), logs)
-
-    def test_pause_blocks_both(self):
-        """The owner's pause: the interim is blocked and settle gets the block."""
-        settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)
+    def test_pause_blocks_the_interim(self):
+        """The owner's pause: the interim gets the block (the protocol's own
+        settle already skips it inside the floor check)."""
+        _settle, manage, _queue, _queued, _logs = self.run_step(actuate=False, switch=True, paused=True)
         self.assertEqual(manage.call_args.kwargs["blocked"], "paused")
-        settle.assert_called_once()
-        settle, manage, _queue, _queued, _logs = self.run_step(actuate=True, switch=True, paused=True)
-        self.assertEqual(settle.call_args.kwargs["blocked"], "paused")
-        manage.assert_not_called()

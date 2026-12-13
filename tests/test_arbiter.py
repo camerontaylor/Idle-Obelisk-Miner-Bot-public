@@ -366,3 +366,92 @@ class PresetExpMinimumTest(unittest.TestCase):
         b["exp_buff"] = Belief(True, "buff watcher", NOW)
         b["strategy"] = self.strategy(0)
         self.assertEqual(run(b).bomb, "exp")
+
+
+class ExpFloorAfterGuardsTest(unittest.TestCase):
+    """Audit B1: the Exp floor is guard 7's rule only. The arbiter used to
+    re-apply `bp.exp_floor_block` after the guards with `unknown_blocks=True`,
+    so an applied Exp Bomb was switched away on a floor that is neither read
+    nor guessed, against guard 1 (which keeps what is applied) and against
+    live's `floors.exp_floor_blocked(None)` (False). The preset's own minimum
+    is folded into guard 7 instead (`guards.exp_floor_limit`)."""
+
+    def test_an_unknown_floor_keeps_the_exp_bomb(self):
+        # No read and no guess: `floor_guess` is None, so guard 7 has no floor
+        # to compare and guard 1's 3x-buff exception keeps Exp.
+        b = make(floor=None, exact=False, applied="exp", exp=500,
+                 wf={"auto_prestige": False}, cfg={"exp_min_floor": 60})
+        b["exp_buff"] = Belief(True, "buff watcher", NOW)
+        d = run(b)
+        self.assertEqual(d.bomb, "exp")
+        self.assertNotIn("Exp Bomb held", " ".join(d.because))
+
+    def test_the_arbiter_adds_nothing_after_the_guards(self):
+        """Parity grid: the arbiter's bomb is the table's answer in every Exp
+        floor case (unknown, guessed, below/at/above the limit, a preset
+        minimum, deep and prestige orders)."""
+        from features.policy import autofire
+        cases = [
+            dict(floor=None, exact=False, applied="exp", exp=500,
+                 wf={"auto_prestige": False}, cfg={"exp_min_floor": 60}, buff=True),
+            dict(floor=30, exact=False, guess=30, applied="exp", exp=2900,
+                 cfg={"exp_min_floor": 60}, buff=True),
+            dict(floor=59, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
+            dict(floor=60, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
+            dict(floor=70, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
+            dict(floor=40, applied="exp", exp=2900, wf={"auto_prestige": True}),
+            dict(floor=2, applied="plenty", exp=500, wf={"auto_prestige": False},
+                 buff=True, preset=60),
+        ]
+        for kw in cases:
+            with self.subTest(**kw):
+                buff, preset = kw.pop("buff", False), kw.pop("preset", None)
+                b = make(**kw)
+                if buff:
+                    b["exp_buff"] = Belief(True, "buff watcher", NOW)
+                if preset is not None:
+                    b["strategy"] = Belief(
+                        {"prestige": {"rule": "never", "first": False}, "activities": [],
+                         "bombs": {"exp": {"min_floor": preset, "first": False}}, "chain": {}},
+                        "test", NOW)
+                table = autofire.table(b, arbiter._v(b, "strategy"), now=NOW)[0]
+                self.assertEqual(run(b).bomb, table)
+
+
+class ClaimMemoryTest(unittest.TestCase):
+    """Audit B3: the claim memory belongs to the floor actuator. The journal
+    pass remembers nothing, so it can neither store a claim it did not apply
+    nor extend a contract hold."""
+
+    def test_shadow_star_does_not_remember(self):
+        from features.policy import activities
+        memory = {}
+        pre = make(floor=30, delve_live=True, hold_until=NOW + 100,
+                   wf={"contracts_delve": True, "auto_prestige": False})
+        with mock.patch.object(activities, "memory", return_value=memory), \
+                mock.patch.object(arbiter, "_finish", return_value={}):
+            arbiter.shadow_star(pre, "contract floor hold", now=NOW)
+        self.assertNotIn("delve", memory)
+
+    def test_shadow_check_does_not_remember(self):
+        """Review follow-up N1: `shadow_check` runs after `star_floor` in
+        `floor_manager` and recomputes the claims without the memory, so its
+        own `remember` stored a delve claim on exactly the tick B3 is about (a
+        paused tick, a resume before the floor read) and the star step's
+        silence was undone."""
+        from features import floors
+        from features.policy import activities
+        saved = floors.last_decision
+        try:
+            memory = {}
+            pre = make(floor=30, delve_live=True, hold_until=NOW + 100,
+                       wf={"contracts_delve": True, "auto_prestige": False})
+            floors.last_decision = (arbiter.decide(pre, NOW), pre)
+            with mock.patch("features.beliefs.snapshot", return_value=pre), \
+                    mock.patch.object(floors, "last_trace", {}), \
+                    mock.patch.object(activities, "memory", return_value=memory), \
+                    mock.patch.object(arbiter, "_finish", return_value={}):
+                self.assertIsNotNone(arbiter.shadow_check(pre, now=NOW))
+            self.assertNotIn("delve", memory)
+        finally:
+            floors.last_decision = saved

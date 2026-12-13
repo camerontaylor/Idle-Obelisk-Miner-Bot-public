@@ -123,6 +123,30 @@ class _Check:
 
 class CutoverTest(_Check, unittest.TestCase):
 
+    def test_the_suit_facts_carry_the_farm_pulse(self):
+        """Audit B5 (plan 11.2): the actuated suit facts must define Plenty in
+        use as the slot read plus the farm pulse, the same rule the shadow's
+        fact builder uses. The floor check passed the slot only, so the suit
+        rows never saw a pulse."""
+        from features.policy import facts as policy_facts
+        seen = []
+        real = policy_facts.live
+
+        def record(**kw):
+            found = real(**kw)
+            seen.append(found)
+            return found
+        with mock.patch.object(floors.s, "BOMB_FARM_PULSE", True, create=True), \
+                mock.patch.object(state, "target_veins", "", create=True), \
+                mock.patch.object(floors, "farm_pulse", return_value="pulse"), \
+                mock.patch("features.policy.facts.live", side_effect=record):
+            self.check(frame("autofire_on_plenty"), exact=40, applied="pulse",
+                       counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                       last_early={"plenty": 600, "transmuter": 200},
+                       target_floor=40)
+        self.assertEqual(len(seen), 2, seen)             # Chain/drone and suit facts
+        self.assertTrue(all(f.plenty_firing for f in seen), seen)
+
     def test_the_table_actuates_the_bomb(self):
         """Floor 40 and Exp in stock: the table says Exp, the tap is Exp."""
         taps, result, logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",

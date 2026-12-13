@@ -194,28 +194,16 @@ def decide(beliefs, now, claim_memory=None):
     # beliefs. A table error is journaled and leaves the bomb undecided (the
     # slot keeps what is firing), never raised.
     try:
-        (bomb, why_bomb), f = autofire.judge(
+        # `table_facts`, not `f`: `f` above is the read floor (None on a
+        # guess), and rebinding it here read as a floor that is really a
+        # `Facts` record (review nit under B8).
+        (bomb, why_bomb), table_facts = autofire.judge(
             beliefs, _v(beliefs, "strategy"), now=now, forced=_v(beliefs, "forced"))
-        d.bomb, d.bomb_because, d.activity = bomb, why_bomb, f.activity
-        d.hand = autofire.hand(f, bomb)
+        d.bomb, d.bomb_because, d.activity = bomb, why_bomb, table_facts.activity
+        d.hand = autofire.hand(table_facts, bomb)
         why.append(f"bomb table: {why_bomb}")
         if d.hand:
             why.append(f"hand: {d.hand['style']} {d.hand['bomb']}")
-        # A preset floor minimum (platinize) is the owner's rule, not the
-        # user's EXP_MIN_FLOOR: it replaces an Exp pick below the floor, and
-        # on an unknown floor too (the preset never wants Exp there). The
-        # base table keeps the buff gate; this is the same rule for any pick.
-        preset_min = max(int(st.get("exp_min_floor", 0) or 0),
-                         int(cfg.get("exp_min_floor", 0) or 0))
-        if preset_min and d.bomb == "exp":
-            d.bomb, reason = bp.exp_floor_block(
-                d.bomb, floor, preset_min, vein=autofire._vein_eligible(f, None),
-                early_ok=bool(cfg.get("resource_bombs", True)),
-                unknown_blocks=True,
-                resource=bp.resource_fallback(cfg.get("deep_resource_bombs", "")))
-            if reason:
-                d.bomb_because = reason
-                why.append(reason)
         if d.hand and d.hand.get("style") == "press" and hunt is False and d.chain != "paused":
             # docs/INVERTED_HOLD.md 6: on an inverted-hold floor the pressed
             # bomb is the only clear; the Chain bomb would clear on its own.
@@ -482,7 +470,13 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         evaluated = [k for k in ("autofire", "chain", "drone") if k in trace]
         record = _finish("exp_autofire", now, result, trace, decision, diffs, notes, snap, evaluated, log,
                          mode)
-        claims_policy.remember(decision.claim, now)
+        # No `claims_policy.remember` here (audit B3, review follow-up N1):
+        # this journal pass runs after the star step in `floor_manager` and
+        # inside `contracts_delve`/`prestige`, and its decision is recomputed
+        # without the memory, so remembering here stored a delve claim the
+        # floor actuator never applied (a paused tick or a resume before the
+        # floor read) and kept the phantom hold above the star and target
+        # claims for up to 45 s. The floor actuator owns the claim memory.
         return record
     except Exception as exc:
         if log:
@@ -498,7 +492,9 @@ def shadow_star(pre, result="", log=None, now=None):
         decision = decide(pre, now, claim_memory=claims_policy.memory())
         record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, [], [],
                          pre, ["claim"], log)
-        claims_policy.remember(decision.claim, now)
+        # No `claims_policy.remember` here: the claim memory is the floor
+        # actuator's (audit B3, review follow-up N1). A journal pass remembers
+        # nothing, so it can neither store an unapplied claim nor extend one.
         return record
     except Exception as exc:
         if log:

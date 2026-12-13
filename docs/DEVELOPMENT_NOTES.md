@@ -2654,6 +2654,21 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Audit fixes B1-B5, B7, B8 (branch `fix/audit-bugs`, 2026-12-13, PR pending):
+  unit + named regression tests only, nothing observed live. On a fresh
+  process, B7 means the saved target hold is published by
+  `floor_auto.restore_target_once`, which the star step calls before its
+  `beliefs.snapshot()`, not by the `_blocked()` predicate the arbiter journal
+  calls. `floor_auto.check_once` keeps the same call as a fallback, but during
+  `BOOT_CLAIM_WAIT_S` it answers "blocked" before reaching it (unless
+  `state.star_floor_active` is set), and a restore that another activity's
+  claim blocks stays pending rather than being consumed. A journal entry taken
+  between start and that restore can read the floor as free: after the next
+  restart, check the `[DECIDE]`/journal rows from the first star step's
+  restore on, not the first `check_once` rows. B1 changes one live behaviour:
+  on an unknown floor the Exp bomb below the limit is no longer forced
+  switched (guard 1 keeps whatever the slot shows).
+
 - Gem policy (phase 5, owner decisions). Written once here instead of in the
   buy table (proposal 7.7):
   - **Automated:** the Lootbug worker's "Buy Checked" gem speed-up (with

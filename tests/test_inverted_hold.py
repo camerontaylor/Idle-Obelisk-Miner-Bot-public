@@ -14,7 +14,7 @@ from features.policy import autofire, facts, hold_bands
 from features.policy import legacy_autofire as legacy
 from features.policy import strategy as ps
 
-from tests.test_policy_autofire import NOW, make, run, hand, belief
+from tests.test_policy_autofire import NOW, make, prestige, run, hand, belief
 
 
 def cfg(hold="long", bands="", min_floor=0, hand_bomb="plenty"):
@@ -128,6 +128,30 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
         without = make(floor=30, applied="plenty", plenty=1200, transmuter=400)
         self.assertEqual(run(without)[0], "plenty")         # the same counts with the hold off
+
+    def test_guard_7_substitute_runs_before_the_hold(self):
+        """Audit B4, corrected by review follow-up N3: below EXP_MIN_FLOOR the
+        rows pick Exp. Guard 7's own substitute (the owner's rule: the
+        Veinmorpher when its row qualifies, else the resource bomb, here the
+        prestige order's "early" category) is now computed *before* the
+        inverted hold rows, so the hold puts the Transmuter in the slot and
+        the hand presses the substitute, instead of the post-hold substitute
+        overriding the hold (which lost the press)."""
+        c = {**INV, "exp_min_floor": 60}
+        b = make(floor=50, applied="exp", exp=2900, plenty=1500, transmuter=2000, cfg=c)
+        f = facts.build(b, prestige())
+        self.assertEqual(autofire._lower_rows(f)[0], "exp")         # the rows pick Exp
+        bomb, why = autofire._below_the_exp_floor(f, "exp", "rows")
+        self.assertEqual(bomb, "early")                              # guard 7's own substitute
+        self.assertIn("guard 7 (Exp floor)", why)
+        bomb, _why = run(b, prestige())
+        self.assertEqual(bomb, "transmuter")
+        self.assertEqual(hand(b, prestige()),
+                         ("transmuter", {"bomb": "plenty", "style": "press"}))
+        # the arbiter's path: judge returns the facts `hand` re-asks
+        (bomb2, _why2), f2 = autofire.judge(b, prestige(), now=NOW)
+        self.assertEqual(bomb2, "transmuter")
+        self.assertEqual(autofire.hand(f2, bomb2), {"bomb": "plenty", "style": "press"})
 
     def test_long_band_unchanged(self):
         inv = {"transmute_hold": "long", "transmute_hold_bands": "50:long,1:inverted"}
