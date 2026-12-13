@@ -12,6 +12,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Local settings: gRPC on, re-fitted timings, star target 2-7 (no code change)
+
+Owner 2026-12-13 ~21:35: "Switch grpc on", and the star target (#37, then #40). Applied by the
+automator through `/api/config/settings/patch`. The timings were re-fitted with the gRPC coordinator.
+
+| File | Key | Old | New |
+|---|---|---|---|
+| `config/user_settings.json` | `screenshot_capture.SCREENSHOT_CAPTURE_METHOD` | `exec_out` | `grpc` (patched 21:37:41, restart 21:37:50) |
+| `config/user_settings.json` | `tapping.INPUT_METHOD` | `adb` | `grpc` (patched 21:37:41, restart 21:37:50) |
+| `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 235 | 40 (21:40), then **85** (22:38) |
+| `config/user_settings.json` | `star_stream.STAR_CATCH_LEAD_MS` | 200 (default) | **70** (22:30) |
+| `config/user_settings.json` | `stars.STAR_PREFER_ZONE` | `stone` | `stone_2_6` (21:52:53), then **`stone_2_7`** (22:36, the #40 load-time migration of the saved `stone_2_6`; no `[SETTINGS]` line) |
+
+- gRPC: captures 30-40 ms (adb ~200 ms). Taps verified on a live screenshot: Plenty marks and the
+  drone toggle took effect.
+- Latency 85: an `OBELISK_PHASE_TRACE` run (22:25-22:37, setting 40) bracketed the landing at
+  43-129 ms after the tap call over 120 brackets (the frame-sourced lows give 43; the first
+  cleared frame gives 129); 85 is the midpoint. The value includes the frame age at arrival, so re-read
+  the brackets after PR #30 (deferred PNG, ~25 ms sooner) deploys. `OBELISK_PHASE_TRACE` is a
+  file path (the run used `=1`, a file named `1` in the bot directory).
+- Catch lead 70: 5-minute windows at 200 and 70 ms both caught 100% (20/20, 33/33). The metric
+  saturates (an upper bound), so the choice follows the gRPC latency.
+- Rollback: `~/scratch/obs/user_settings.pre-grpc.2137.json`, `user_settings.pre-latency.2140.json`;
+  the later values are in the table (the deploy backups `~/scratch/obs/deploy-20261213-*/` hold the
+  file as of each restart).
+
 ### `STAR_PREFER_ZONE` `stone_2_7` replaces the strict `stone_2_6`
 
 Owner 2026-12-13 ~22:30: "Please change the 2-6 stone target to 2-7. Remove the 'strict'. Outside of
