@@ -3223,6 +3223,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
             _step_runs.clear()
             _run_abort[0] = False
             _run_yield[0] = None
+            _reset_defer()      # no numbers, hits or defer from the abandoned pass (CodeRabbit)
             last_ok_ref = [False]
             result = _run_step_list(slug, wf, top_steps, depth=0, last_ok_ref=last_ok_ref)
         if result == "yielded" and top_level:

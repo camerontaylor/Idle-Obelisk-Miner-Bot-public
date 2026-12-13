@@ -174,6 +174,41 @@ class LockAtInputTest(unittest.TestCase):
         self.assertEqual(names, ["floor_manager", "floor_manager"])   # start check, then the tap
 
 
+    def test_a_restart_forgets_the_abandoned_pass_numbers(self):
+        """CodeRabbit (PR #39): a read_number value from the abandoned pass
+        must not be the baseline of the second one."""
+        cleared = []
+        real = self.w._reset_defer
+
+        def screen(*_a, **_k):
+            self.seen.append(("look", self.lock.locked()))
+            if len(self.seen) == 1:
+                self.w._numbers["gold"] = 100
+                self.inputs[0] += 1
+            else:
+                cleared.append(dict(self.w._numbers))
+            return (object(), 900, 1600)
+
+        self.w.get_screen.side_effect = screen
+        with patch.object(self.w, "_reset_defer", side_effect=real):
+            self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}), "ok")
+        self.assertEqual(cleared, [{}])
+
+    def test_prestige_running_needs_the_lock_and_counts_a_nested_prestige(self):
+        from features import beliefs
+        import config.app_state as app_state
+        reader = beliefs._Reader(1000.0, remember=False)
+        cases = (("prestige", None, False),            # lock-free checks
+                 ("prestige", "prestige", True),
+                 ("prestige", "auto_prestige", True),  # nested in auto_prestige
+                 ("auto_prestige", "auto_prestige", False))
+        for running, holder, expected in cases:
+            with self.subTest(running=running, holder=holder), \
+                    patch.object(app_state, "workflows_running", running, create=True), \
+                    patch.object(app_state, "workflow_lock_holder", holder, create=True):
+                self.assertIs(beliefs.flag_beliefs(reader)["prestige_running"].value, expected)
+
+
 class TapperLockHookTest(unittest.TestCase):
     def setUp(self):
         from core import tapper
