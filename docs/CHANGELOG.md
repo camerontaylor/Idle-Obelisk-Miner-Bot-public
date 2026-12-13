@@ -12,6 +12,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Auto-fire check: the previous decision stays readable while a check runs
+
+- **Problem:** the inverted hold logged "stopped: the decision names no
+  auto-fire slot" at every floor check (offset sweep, 2026-12-13, about every
+  30 s, ~2 s each, ~7 % of pressing). `manage_autofire` cleared
+  `last_decision` at its start (review follow-up 1, M3) and published the new
+  one ~2 s later, after the screenshot and panel reads.
+- **Change:**
+  - `manage_autofire` keeps the previous decision during the check (now
+    `_manage_autofire`) and replaces it in one assignment.
+  - A check that ends without a decision of its own (an early return, a
+    decide failure, an exception) clears it at its end, so M3's guarantee
+    holds: no stale decision or timestamp outlives a check.
+  - `_settled` records only this check's decision.
+  - The switch log's "charges None" for a non-"early" pick now shows the
+    switched-to bomb's last-read count. Counts are read only for "early";
+    this was not a read failure.
+- **Tests:** in `test_arbiter_cutover`:
+  - the previous decision is readable mid-check, and cleared at the end of a
+    check without one (fails on the old code);
+  - an exception clears it;
+  - the M3 test is unchanged and passes.
+
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 
 - The owner reported Virgo on floor 58; the 12:21 panel read saved its icon as unknown

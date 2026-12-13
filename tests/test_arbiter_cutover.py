@@ -226,6 +226,35 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIsNone(floors.last_decision)
         self.assertEqual(floors.last_decision_ts, 0.0)
 
+    def test_the_previous_decision_stays_readable_during_a_check(self):
+        """2026-12-13 (offset sweep): the check cleared the decision at its
+        start, so the inverted hold saw no decision ("names no auto-fire
+        slot") for the ~2 s of every check. The previous one now stays
+        until this check's own replaces it or the check ends without one."""
+        floors.last_decision = ("previous", {})
+        floors.last_decision_ts = 1234.0
+        seen = []
+
+        def screen():
+            seen.append((floors.last_decision, floors.last_decision_ts))
+            return None
+        self.assertEqual(floors.manage_autofire(screen, lambda *a: None, lambda *_a: None,
+                                                lambda *a: None), "no screenshot")
+        self.assertEqual(seen, [(("previous", {}), 1234.0)])     # readable mid-check
+        self.assertIsNone(floors.last_decision)                  # cleared at the end: none of its own
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def test_an_exception_in_the_check_clears_the_decision(self):
+        floors.last_decision = ("previous", {})
+        floors.last_decision_ts = 1234.0
+
+        def screen():
+            raise RuntimeError("capture failed")
+        with self.assertRaises(RuntimeError):
+            floors.manage_autofire(screen, lambda *a: None, lambda *_a: None, lambda *a: None)
+        self.assertIsNone(floors.last_decision)
+        self.assertEqual(floors.last_decision_ts, 0.0)
+
     def test_the_resource_counts_refresh_without_a_resource_min(self):
         """Review follow-up 2 (F2): "early" compares the two stocks, and the
         table picks it with resource_min None too, so the counts must be read
