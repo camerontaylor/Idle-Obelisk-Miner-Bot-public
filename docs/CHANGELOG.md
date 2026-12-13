@@ -49,7 +49,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   only. The reverse-shadow owner map, the star-move permission and the
   contract-vs-star arbitration are gone. `_step_star_floor` calls `decide`
   directly. The dashboard "Why?" card shows the claim (activity, floor,
-  expiry) instead of a floor owner and an intents list. `features/floors.py`
+  expiry) instead of a floor owner and an intents list; `decision.claims` is a
+  list of activity names and only the winning `decision.claim` carries a
+  floor, an expiry and a reason, so the winner renders these and the other
+  claiming activities are listed by name. `features/floors.py`
   2936 -> 2560 lines, `features/arbiter.py` 720 -> 518; the D4 file split
   itself is still open (out of scope here).
 - Old journals still replay: `tools/strategy_replay.py` keeps a private
@@ -75,8 +78,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_verified_taps`, `test_floor_actuator`, `test_emulator_restart`,
   `test_detect_floor`, `test_inverted_hold` (872 tests OK, 1 skipped), each
   single-module run as needed while fixing (all OK). CI on the exact head is
-  the authority. Nothing here was run in the live bot, and the branch is not
-  deployed on its own.
+  the authority. JS: the whole dashboard suite, 78 tests (new:
+  `test_dashboard_shell.cjs` renders the Why? panel for a settled claim, a
+  free open-ended claim and no claim). Nothing here was run in the live bot,
+  and the branch is not deployed on its own.
 
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 
