@@ -338,9 +338,20 @@ def transmute_hold_pick(want, early, *, on, hunting, exact, applied, force=False
         bomb = hold_bands.inverted_hand(want, choice=hand_bomb, plenty=plenty, transmuter=trans,
                                         vein=vein, forced=forced, start=start,
                                         running=running)
-        if bomb is None or want == slot:
+        if bomb is None:
+            # owner 2026-12-13: a short Transmuter puts the pulsed bomb on
+            # auto-fire at once (the table's `_pulsed_on_auto`)
+            if trans is None or hold_bands.stocked(trans, start, running):
+                return want, ""
+            pulsed = hold_bands.pulsed_bomb(want, choice=hand_bomb, plenty=plenty, vein=vein,
+                                            forced=forced, start=start, running=running)
+            if pulsed is None or pulsed == want:
+                return want, ""
+            return pulsed, (f"transmute+pulse: the Transmuter is short ({trans} charges), "
+                            f"{pulsed} on auto-fire (picked {want})")
+        if want == slot:
             return want, ""
-        return slot, (f"transmute hold inverted: the Transmuter on auto-fire, {bomb} pressed "
+        return slot, (f"transmute+pulse: the Transmuter on auto-fire, {bomb} pressed "
                       f"(picked {want}; {trans} / {vein if bomb == 'veinmorph' else plenty} charges)")
     if not (forced or want in ("early", "plenty", "transmuter")):
         return want, ""

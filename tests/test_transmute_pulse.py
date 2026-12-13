@@ -1,0 +1,173 @@
+"""transmute+pulse (owner 2026-12-13): the hold mode that puts the Transmuter
+on auto-fire and pulses the hand bomb, called "inverted" in the code.
+
+1. The name: "transmute+pulse" in settings, the bands text, logs and the
+   dashboard; the old name "inverted" stays accepted and a saved one is
+   rewritten on load (it would otherwise be dropped to "off").
+2. When the Transmuter runs out, the pulsed bomb goes on auto-fire at once:
+   the table row `_pulsed_on_auto` (and the legacy shadow's twin), and the
+   worker queues the floor check on the "Transmuter empty" edge without the
+   wake cooldown.
+"""
+import unittest
+from unittest import mock
+
+from config import user_overrides
+from features import bomb_policy as bp
+from features import transmute_hold as th
+from features.policy import hold_bands
+
+from tests.test_policy_autofire import belief, make, run, hand
+from tests.test_transmute_hold import _InvEnv, _IO
+
+INV = {"transmute_hold": "long", "transmute_hold_bands": "60:long,1:transmute+pulse",
+       "transmute_hold_hand_bomb": "auto", "stocks_start": 300, "excess_range": 300,
+       "excess": 2000}
+
+
+def running(b):
+    b["hold_running"] = belief(True)
+    return b
+
+
+class NameTest(unittest.TestCase):
+    def test_canon_label_and_parse(self):
+        self.assertEqual(hold_bands.canon("Transmute+Pulse"), "inverted")
+        self.assertEqual(hold_bands.canon("inverted"), "inverted")
+        self.assertEqual(hold_bands.label("inverted"), "transmute+pulse")
+        self.assertEqual(hold_bands.label("long"), "long")
+        self.assertEqual(hold_bands.parse("60:long,1:transmute+pulse"),
+                         hold_bands.parse("60:long,1:inverted"))
+        self.assertEqual(hold_bands.mode_at(5, hold_bands.parse("60:long,1:transmute+pulse")), "inverted")
+
+    def test_the_master_switch_accepts_either_name(self):
+        for name in ("transmute+pulse", "inverted"):
+            cfg = {"transmute_hold": name, "transmute_hold_min_floor": 1}
+            self.assertEqual(hold_bands.effective(cfg), ((1, "inverted"),), name)
+
+    def test_errors_name_the_new_mode(self):
+        with self.assertRaises(ValueError) as caught:
+            hold_bands.parse("1:sideways")
+        self.assertIn("transmute+pulse", str(caught.exception))
+        self.assertNotIn("inverted", str(caught.exception))
+
+    def test_rename_text(self):
+        self.assertEqual(hold_bands.rename_text("60:long,1:inverted"), "60:long,1:transmute+pulse")
+        self.assertEqual(hold_bands.rename_text(""), "")
+        self.assertEqual(hold_bands.rename_text("0:bad"), "0:bad")      # left for validation
+
+    def test_a_saved_old_name_is_rewritten_not_dropped(self):
+        out = user_overrides.normalize_user_settings(
+            {"transmute_hold": {"TRANSMUTE_HOLD": "inverted",
+                                "TRANSMUTE_HOLD_BANDS": "60:long,1:inverted"}})
+        self.assertEqual(out["transmute_hold"]["TRANSMUTE_HOLD"], "transmute+pulse")
+        self.assertEqual(out["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:long,1:transmute+pulse")
+
+    def test_the_worker_reads_either_name(self):
+        with mock.patch.object(th.s, "TRANSMUTE_HOLD", "transmute+pulse", create=True):
+            self.assertEqual(th.mode(), "inverted")
+
+
+class PulsedOnAutoTest(unittest.TestCase):
+    """features/policy/autofire.py `_pulsed_on_auto`, the live table."""
+
+    def test_out_while_running_puts_the_pulsed_bomb_on_auto(self):
+        # the hold ran (Veinmorpher pulsed); the Transmuter is now out
+        b = running(make(floor=5, applied="transmuter", transmuter=0, veinmorph=2200, plenty=0, cfg=INV))
+        bomb, _why = run(b)
+        self.assertEqual(bomb, "veinmorph")            # the rows picked it already: their reason stays
+        self.assertEqual(hand(b), ("veinmorph", None))
+
+    def test_the_row_swaps_when_the_rows_picked_another_bomb(self):
+        # hand bomb Veinmorpher (available, not excess) while the rows pick Plenty
+        b = running(make(floor=5, applied="transmuter", transmuter=0, veinmorph=500, plenty=900,
+                         cfg={**INV, "transmute_hold_hand_bomb": "veinmorph"}))
+        bomb, why = run(b)
+        self.assertEqual(bomb, "veinmorph")
+        self.assertIn("transmute+pulse: the Transmuter is short (0 charges), veinmorph on auto-fire "
+                      "(picked plenty)", why)
+        self.assertEqual(hand(b), ("veinmorph", None))
+
+    def test_short_after_the_hold_puts_the_pulsed_bomb_on_auto_too(self):
+        # 30 charges back, the hold not running: below stocks.start, so the
+        # pulsed bomb keeps auto-fire (no flip back to the hold)
+        b = make(floor=5, applied="veinmorph", transmuter=30, veinmorph=2200, plenty=0, cfg=INV)
+        self.assertEqual(run(b)[0], "veinmorph")
+
+    def test_plenty_as_the_pulsed_bomb(self):
+        b = running(make(floor=5, applied="transmuter", transmuter=0, plenty=900,
+                         cfg={**INV, "transmute_hold_hand_bomb": "plenty"}))
+        self.assertEqual(run(b)[0], "plenty")
+
+    def test_a_stocked_transmuter_keeps_the_hold(self):
+        b = make(floor=5, applied="veinmorph", transmuter=300, veinmorph=2200, plenty=0, cfg=INV)
+        bomb, why = run(b)
+        self.assertEqual(bomb, "transmuter")
+        self.assertIn("transmute+pulse: the Transmuter on auto-fire", why)
+
+    def test_an_unread_transmuter_changes_nothing(self):
+        b = make(floor=5, applied="transmuter", transmuter=None, veinmorph=2200, plenty=0, cfg=INV)
+        self.assertNotIn("the Transmuter is short", run(b)[1])
+
+    def test_other_bands_are_unchanged(self):
+        b = make(floor=40, applied="plenty", plenty=1200, transmuter=0,
+                 cfg={**INV, "transmute_hold_bands": "1:long"})
+        self.assertNotIn("transmute+pulse", run(b)[1])
+
+
+class LegacyTwinTest(unittest.TestCase):
+    """features/bomb_policy.py's row, the reverse shadow, agrees."""
+
+    def pick(self, want, trans, other, running, hand_bomb="auto"):
+        return bp.transmute_hold_pick(
+            want, {"plenty": other, "transmuter": trans}, on=True, hunting=False, exact=True,
+            applied="transmuter", mode="inverted", vein=other, hand_bomb=hand_bomb,
+            start=300, running=running)
+
+    def test_out_and_short(self):
+        self.assertEqual(self.pick("veinmorph", 0, 2200, True)[0], "veinmorph")      # pick unchanged
+        bomb, why = self.pick("early", 0, 900, True, hand_bomb="plenty")
+        self.assertEqual(bomb, "plenty")
+        self.assertIn("the Transmuter is short", why)
+        self.assertEqual(self.pick("early", None, 900, True, hand_bomb="plenty"), ("early", ""))
+        self.assertEqual(self.pick("early", 400, 900, False, hand_bomb="plenty")[0], "transmuter")
+
+
+class EmptyWakeTest(unittest.TestCase):
+    """The worker queues the floor check at once on the "Transmuter empty"
+    edge, also when it put the drones back itself and inside the cooldown."""
+
+    def run_steps(self, plan, restored=True):
+        calls, logs = [], []
+        host = th._Host()
+        with mock.patch("features.workflows.queue_run",
+                        side_effect=lambda *a, **k: calls.append((a, k)) or True), \
+                mock.patch.object(th, "_restore", return_value=restored):
+            for now, view in plan:
+                with _InvEnv(view=view):
+                    th.step(host, io=_IO().io, log=logs.append, now=now)
+        return calls, host, logs
+
+    EMPTY = {"counts": {"transmuter": 0, "plenty": 800}}
+
+    def test_the_empty_edge_wakes_at_once(self):
+        calls, host, logs = self.run_steps([(1000, None), (1001, self.EMPTY)])
+        self.assertEqual(host.reason, th.EMPTY_WAKE_REASON)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], ("floor_manager",))
+        self.assertEqual(calls[0][1]["priority"], "urgent")
+        self.assertTrue(any("the pulsed bomb goes on auto-fire" in m for m in logs), logs)
+
+    def test_inside_the_cooldown_too(self):
+        calls, _host, _logs = self.run_steps([
+            (1000, None), (1001, {"on_mine": False}),        # an ordinary edge (restored: no wake)
+            (1002, None), (1003, self.EMPTY)])                # the empty edge 2 s later: wake
+        self.assertEqual(len(calls), 1)
+
+    def test_other_stops_keep_the_old_rule(self):
+        calls, _host, _logs = self.run_steps([(1000, None), (1001, {"on_mine": False})])
+        self.assertEqual(calls, [])                           # restored itself: no wake
+
+
+if __name__ == "__main__":
+    unittest.main()

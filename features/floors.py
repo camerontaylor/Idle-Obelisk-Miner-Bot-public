@@ -1492,7 +1492,7 @@ def transmute_hold_on():
     """Settings TRANSMUTE_HOLD is not off (features/transmute_hold.py): the
     master switch of every band."""
     from features.policy import hold_bands
-    return str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower() in hold_bands.MODES
+    return hold_bands.canon(getattr(s, "TRANSMUTE_HOLD", "off")) in hold_bands.MODES
 
 
 def transmute_hold_mode(exact):
@@ -1532,7 +1532,7 @@ def chain_held():
     return bool(_chain_held)
 
 
-def restore_held_chain(screen, tap, sleep, log=None, why="the inverted hold stopped"):
+def restore_held_chain(screen, tap, sleep, log=None, why="the transmute+pulse hold stopped"):
     """Put a Chain the inverted hold paused back to running, verified. Its
     toggle shows only with the Chain bomb selected: select it (232,1231),
     read the toggle, switch it to running, check it on a fresh frame. The

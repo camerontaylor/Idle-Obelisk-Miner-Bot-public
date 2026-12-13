@@ -363,26 +363,27 @@ SETTINGS = (
                  'not Grainbow hunting): long / pulse / alternate = Bomb of Plenty on auto-fire and the '
                  'Transmuter fired in the panel\'s slow mode (long = hold Fire until anything else needs the '
                  'screen; pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; alternate = tap Fire, then hold '
-                 'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); inverted = the '
-                 'Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pressed in slow mode every '
-                 'TRANSMUTE_HOLD_HAND_EVERY_MS '
-                 '(low floors; drones and Chain stay paused there). Leave MINE_HOLDS off with it',
-            choices=("off", "long", "pulse", "alternate", "inverted")),
+                 'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); transmute+pulse '
+                 '(was "inverted") = the Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pulsed in slow '
+                 'mode every TRANSMUTE_HOLD_HAND_EVERY_MS (low floors; drones and Chain stay paused there); '
+                 'when the Transmuter runs out the pulsed bomb goes on auto-fire at once. Leave MINE_HOLDS off '
+                 'with it',
+            choices=("off", "long", "pulse", "alternate", "transmute+pulse")),
     # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md section 4): the floor picks the mode.
     Setting("TRANSMUTE_HOLD_BANDS", "transmute_hold", "", "text",
-            hint='per-floor hold modes as from:mode,... e.g. 60:long,1:inverted: on a read floor the band '
-                 'with the highest from-floor at or below it wins; below every band: off. Modes: long, pulse, '
-                 'alternate, inverted; from-floors 1-999, each once. Empty (default): TRANSMUTE_HOLD from '
+            hint='per-floor hold modes as from:mode,... e.g. 60:long,1:transmute+pulse: on a read floor the '
+                 'band with the highest from-floor at or below it wins; below every band: off. Modes: long, '
+                 'pulse, alternate, transmute+pulse; from-floors 1-999, each once. Empty (default): TRANSMUTE_HOLD from '
                  'TRANSMUTE_HOLD_MIN_FLOOR. TRANSMUTE_HOLD off still turns every band off'),
     Setting("TRANSMUTE_HOLD_HAND_BOMB", "transmute_hold", "plenty", "choice",
-            hint='inverted: the bomb pressed by hand while the Transmuter auto-fires. plenty: Plenty wherever '
+            hint='transmute+pulse: the bomb pulsed by hand while the Transmuter auto-fires. plenty: Plenty wherever '
                  'a resource bomb is picked (a Veinmorpher pick stays on auto-fire); veinmorph: the Veinmorpher '
                  'for resource and Veinmorpher picks; auto: the Veinmorpher where its row picks it, else Plenty',
             choices=("auto", "plenty", "veinmorph")),
     # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md 10): pressing on the
     # Transmuter mark gave every set its mark; fixed gaps under ~1 s did not.
     Setting("TRANSMUTE_HOLD_HAND_TIMING", "transmute_hold", "mark", "choice",
-            hint='inverted: when the hand bomb is pressed. mark (default): as soon as the press frame shows the '
+            hint='transmute+pulse: when the hand bomb is pressed. mark (default): as soon as the press frame shows the '
                  'rock set Transmuter-marked (features/transmute_marks.py), or once TRANSMUTE_HOLD_HAND_EVERY_MS '
                  'has passed since the last press without a mark (fallback); interval: one press every '
                  'TRANSMUTE_HOLD_HAND_EVERY_MS, marked or not; phase: timed from the auto-fire timer bar so the '

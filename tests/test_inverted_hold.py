@@ -121,7 +121,7 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(run(b, no_delve())[0], "transmuter")
         bomb, why = run(b)
         self.assertEqual(bomb, "transmuter")
-        self.assertIn("transmute hold inverted", why)
+        self.assertIn("transmute+pulse", why)
         self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
         # the Transmuter picked by the rows: the same answer, the rows' reason
         b = make(floor=30, applied="transmuter", plenty=300, transmuter=400, cfg=INV)
@@ -276,7 +276,7 @@ class LegacyParityTest(unittest.TestCase):
         for want in ("early", "plenty"):
             got, why = self.pick(want)
             self.assertEqual(got, "transmuter")
-            self.assertIn("inverted", why)
+            self.assertIn("transmute+pulse", why)
         self.assertEqual(self.pick("transmuter"), ("transmuter", ""))
         self.assertEqual(self.pick("veinmorph"), ("veinmorph", ""))
         self.assertEqual(self.pick("veinmorph", hand_bomb="auto")[0], "transmuter")
@@ -295,7 +295,7 @@ class LegacyParityTest(unittest.TestCase):
                 resource_min=None, hold_on=True, hold_mode="inverted")
         bomb, reasons = legacy.decide(o)
         self.assertEqual(bomb, "transmuter")
-        self.assertTrue(any("inverted" in r for r in reasons), reasons)
+        self.assertTrue(any("transmute+pulse" in r for r in reasons), reasons)
         bomb, _ = legacy.decide(obs(floor=30, exact=30, applied="plenty", exp=0, resource_min=None,
                                     early={"plenty": 300, "transmuter": 400}, hold_on=True, hold_mode="long"))
         self.assertEqual(bomb, "plenty")
@@ -551,7 +551,7 @@ class RegistryTest(unittest.TestCase):
             self.assertIn(key, registry.LIVE_KEYS)
             self.assertFalse(setting.restart_required)
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD").choices,
-                         ("off", "long", "pulse", "alternate", "inverted"))
+                         ("off", "long", "pulse", "alternate", "transmute+pulse"))
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").choices, ("auto", "plenty", "veinmorph"))
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_HAND_BOMB").default, "plenty")
         every = registry.by_key("TRANSMUTE_HOLD_HAND_EVERY_MS")
