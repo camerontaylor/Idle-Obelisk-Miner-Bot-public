@@ -55,6 +55,9 @@ class NameTest(unittest.TestCase):
         self.assertEqual(hold_bands.rename_text("60:long,1:inverted"), "60:long,1:transmute+pulse")
         self.assertEqual(hold_bands.rename_text(""), "")
         self.assertEqual(hold_bands.rename_text("0:bad"), "0:bad")      # left for validation
+        # review P3: only the old names change; order and spacing stay as written
+        self.assertEqual(hold_bands.rename_text("1:inverted, 60:long"), "1:transmute+pulse, 60:long")
+        self.assertEqual(hold_bands.rename_text("1:long,60:pulse"), "1:long,60:pulse")
 
     def test_a_saved_old_name_is_rewritten_not_dropped(self):
         out = user_overrides.normalize_user_settings(

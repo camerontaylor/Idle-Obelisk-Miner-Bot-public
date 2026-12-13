@@ -42,16 +42,25 @@ def label(mode):
 
 
 def rename_text(text):
-    """TRANSMUTE_HOLD_BANDS rewritten with the owner's names (a saved
-    "60:long,1:inverted" -> "60:long,1:transmute+pulse"). Text that does not
-    parse comes back unchanged, for validation to report."""
+    """TRANSMUTE_HOLD_BANDS with each old mode name replaced by the owner's
+    name (a saved "60:long,1:inverted" -> "60:long,1:transmute+pulse").
+    Only those tokens change: order, spacing and every other band stay as
+    written. Text that does not parse comes back unchanged, for validation
+    to report."""
+    if not isinstance(text, str):
+        return text
     try:
-        bands = parse(text)
+        parse(text)
     except ValueError:
         return text
-    if not bands:
-        return text
-    return ",".join(f"{floor}:{label(mode)}" for floor, mode in bands)
+    parts = []
+    for part in text.split(","):
+        floor_s, sep, mode = part.partition(":")
+        name = mode.strip().lower()
+        if sep and name in LABELS:
+            mode = mode.replace(mode.strip(), LABELS[name])
+        parts.append(floor_s + sep + mode)
+    return ",".join(parts)
 
 
 def parse(text):
