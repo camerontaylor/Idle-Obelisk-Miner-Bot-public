@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### The legacy reverse shadow knows `PLENTY_FIRST` (coordinator)
+
+Coordinator 2026-12-13: the legacy_bomb reverse shadow is the evidence R13 relies on, and
+`tools/arbiter_journal.py --ready` counts its differences; without the switch every deep tick where
+Plenty wins would be a false "differs".
+
+- `floors.legacy_obs` reads `PLENTY_FIRST` at call time into `Obs.plenty_first`, only where the
+  strategy's order ranks Plenty (`facts.plenty_ranked`), like the table.
+- `bomb_policy.deep_value(..., plenty_first=True)` moves the Veinmorpher to just after Plenty in the
+  flat deep order `deep_pick` reads for both stock levels, the same effect as `deep_order` per level.
+- `legacy_autofire._plenty_wins`: with the switch on, a deep run and Plenty in excess or available,
+  the Veinmorpher's star preference no longer sets the pick (the table's `_star_vein_row` gives way).
+
+Checks: `tests/test_plenty_first.py` `LegacyParityTest` (four situations, switch on and off, table
+and legacy agree; fails without the legacy change) and `LegacyObsTest`; `test_legacy_autofire`,
+`test_arbiter`, `test_arbiter_cutover`, `test_star_parity`, `test_policy_autofire`,
+`test_hold_stock_start`, `test_transmute_pulse`, `test_autoplay` pass.
+
 ### Founders and notices look without the action lock (owner)
 
 Owner 2026-12-13: "What is taking a lock without making a tap? That should be considered a bug in all

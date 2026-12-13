@@ -1929,7 +1929,18 @@ def legacy_obs(exact, guess, exp_count, saving, tiers, resource_bombs, resource_
         hold_force=transmute_hold_force(),
         exp_min_floor=exp_floor_min(), guess=guess,
         deep_choice=str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
+        # owner 2026-12-13: PLENTY_FIRST, read at call time, only where the order ranks Plenty
+        plenty_first=(str(getattr(s, "PLENTY_FIRST", "off")).strip().lower() == "on"
+                      and _ranks_plenty(record)),
         farm_pulse=bool(getattr(s, "BOMB_FARM_PULSE", False)), strategy=record)
+
+
+def _ranks_plenty(record):
+    try:
+        from features.policy import facts
+        return facts.plenty_ranked(record.bombs.order)
+    except Exception:
+        return False
 
 
 def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource_min, hunting,

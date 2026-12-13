@@ -84,6 +84,7 @@ class Obs:
     hold_force: bool = False       # TRANSMUTE_HOLD_FORCE == hold_floor
     exp_min_floor: int = 0         # EXP_MIN_FLOOR (owner 2026-12-12, live 68ce27a)
     deep_choice: str = "transmuter+plenty"   # DEEP_RESOURCE_BOMBS (live 5bd9c50)
+    plenty_first: bool = False     # PLENTY_FIRST on and the strategy's order ranks Plenty (owner 2026-12-13)
     guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
     farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
@@ -171,7 +172,28 @@ def _deep_value(obs, floor):
     the DEEP_RESOURCE_BOMBS choice, with no Exp Bomb in it below
     EXP_MIN_FLOOR (a floor None, i.e. unknown, keeps it)."""
     exp = floor is None or int(floor) >= int(obs.exp_min_floor or 0)
-    return bp.deep_value(obs.deep_choice, exp=exp)
+    return bp.deep_value(obs.deep_choice, exp=exp, plenty_first=_plenty_first_ok(obs))
+
+
+def _plenty_first_ok(obs):
+    """PLENTY_FIRST applies and Plenty is eligible at all (resource bombs on,
+    no "target ..." saving, as autofire._resource_eligible): `deep_pick` checks no resource eligibility, so the
+    reorder alone would pick a Plenty the table rejects (CodeRabbit, PR #35)."""
+    return (bool(obs.plenty_first) and not _prestige(obs) and obs.resource_bombs
+            and not str(obs.saving or "").startswith("target "))   # the table's _resource_eligible rule
+
+
+def _plenty_wins(obs):
+    """PLENTY_FIRST on a deep run: Plenty can fire, so the Veinmorpher's star
+    preference gives way (the table's `autofire._plenty_first`)."""
+    # the table's resource eligibility, as far as the shadow observes it
+    # (review P3s, PR #35): resource bombs on, an exact floor, no target saving
+    if not _plenty_first_ok(obs) or not obs.exact:
+        return False
+    plenty = obs.early.get("plenty")
+    if plenty is None:
+        return obs.applied == "plenty"       # an unread count keeps the applied bomb, like the table
+    return bp.deep_category(plenty, obs.applied == "plenty", obs.ex, obs.ex_range) in ("excess", "available")
 
 
 def _star_park_bomb(obs, want):
@@ -273,7 +295,7 @@ def decide(obs):
     vein = _veinmorph_wanted(obs) if not obs.farming else False
     if vein and _exp_first(obs) and bp.exp_over_vein(obs.exp, obs.vein, applied, obs.ex, obs.ex_range):
         want = "exp"
-    elif vein:
+    elif vein and not _plenty_wins(obs):
         want = "veinmorph"
     elif vein is None and applied == "veinmorph" and not obs.farming:
         want = applied
@@ -341,7 +363,8 @@ def decide(obs):
     # the substitute is Plenty alone under DEEP_RESOURCE_BOMBS `plenty`
     # (live `5bd9c50`).
     want, why = bp.exp_floor_block(want, obs.exact or obs.guess, obs.exp_min_floor,
-                                   vein=bool(vein), early_ok=_exp_floor_early_ok(obs),
+                                   vein=bool(vein) and not _plenty_wins(obs),
+                                   early_ok=_exp_floor_early_ok(obs),
                                    resource=bp.resource_fallback(obs.deep_choice))
     if why:
         reasons.append(why)
