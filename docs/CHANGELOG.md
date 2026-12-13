@@ -43,6 +43,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   Bot down 16:44-16:51. A read-only gRPC status and frame call against the live emulator worked.
 - CodeRabbit queue review (request 29647461, head 1d4827f, 3 minor): the audit interval and the
   start-up lift are now per device, and the doc names the stale-frame window between audits.
+- DeepSeek review (PASS at 6c82999, four P3s, all fixed): `decode_status` also reads
+  `platformConfig`; the switch to adb lifts only a finger that may be down, on the emulator it went
+  down on; a test for a failed first DOWN; GRPC_MODE.md "Risks" no longer names the heartbeat or
+  `protobuf`.
 
 ### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
 

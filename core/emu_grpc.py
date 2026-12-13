@@ -150,14 +150,20 @@ def decode_image(data: bytes) -> dict:
             "timestamp_us": _last(image, 6)}
 
 
+def _entry(data) -> tuple:
+    kv = parse_fields(data)
+    return (_last(kv, 1, b"").decode("utf-8", "replace"),
+            _last(kv, 2, b"").decode("utf-8", "replace"))
+
+
 def decode_status(data: bytes) -> dict:
-    """EmulatorStatus -> {version, booted, heartbeat, hardware: {key: value}}."""
+    """EmulatorStatus -> {version, booted, heartbeat, hardware: {key: value}}.
+    `hardware` merges the deprecated hardwareConfig (field 5, an EntryList;
+    the only one filled on 37.3.10) and platformConfig (field 8, a map, whose
+    entries have the same key/value layout), platformConfig winning."""
     status = parse_fields(data)
-    hardware = {}
-    for entry in parse_fields(_last(status, 5, b"")).get(1, []):
-        kv = parse_fields(entry)
-        hardware[_last(kv, 1, b"").decode("utf-8", "replace")] = \
-            _last(kv, 2, b"").decode("utf-8", "replace")
+    hardware = dict(_entry(e) for e in parse_fields(_last(status, 5, b"")).get(1, []))
+    hardware.update(_entry(e) for e in status.get(8, []))
     return {"version": _last(status, 1, b"").decode("utf-8", "replace"),
             "booted": bool(_last(status, 3)), "heartbeat": _last(status, 6),
             "hardware": hardware}

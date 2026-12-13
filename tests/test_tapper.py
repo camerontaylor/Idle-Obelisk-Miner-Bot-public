@@ -175,6 +175,25 @@ class GrpcInputTests(unittest.TestCase):
         self.assertTrue(self.tapper.tap(5, 6))                      # later presses use adb
         self.assertEqual(self.adb.call_args.args[:3], ("shell", "input", "swipe"))
 
+    def test_a_failed_first_down_is_lifted_both_ways_and_never_resent(self):
+        # The DOWN call failed but may have landed: lift it, report, stay off gRPC.
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.client.fail_on = 0
+        self.assertFalse(self.tapper.tap(100, 200))
+        self.assertEqual(self.client.events, [("fail", 100, 200, True), (100, 200, False)])
+        self.assertEqual([c.args for c in self.adb.call_args_list],
+                         [("shell", "input", "motionevent", "UP", "100", "200")])
+        self.assertEqual(self.tapper.input_method(), "adb")
+
+    def test_a_switch_without_a_finger_down_sends_no_lift(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.assertTrue(self.tapper.tap(1, 2))                       # pressed and lifted
+        self.adb.reset_mock()
+        self.client.events.clear()
+        self.tapper._grpc_switch_to_adb("test")
+        self.assertEqual(self.client.events, [])
+        self.adb.assert_not_called()
+
     def test_unavailable_grpc_falls_back_to_adb_before_anything_was_sent(self):
         self.emu.get_client.side_effect = RuntimeError("no discovery file")
         self.assertTrue(self.tapper.tap(100, 200))

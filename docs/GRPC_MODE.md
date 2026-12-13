@@ -422,13 +422,17 @@ its feature runs on gRPC:
 - Game-side touch acceptance (unverified).
 - Detection on gRPC frames: gray changes by up to 32 levels unless it is
   imitated, and color is not bit-identical.
-- A frozen guest yields an old frame that looks fresh (heartbeat check above).
+- A frozen guest yields an old frame that looks fresh. Built: an `exec_out`
+  audit capture every 30 s per device (the heartbeat does not tick on this
+  image), so the window is up to `GRPC_AUDIT_S`; `stuck_guard` is the second
+  line (section "Implementation").
 - Phase-timing and aim-ahead constants were fitted to adb latency and must be
   re-measured.
 - A failed gRPC press cannot be retried safely.
 - Losing the token while the emulator runs (launcher copy above).
-- New dependencies (`grpcio`, ~10 MB wheel, and `protobuf`) on saturn only.
-  They need owner agreement per AGENTS.md ("avoid additional dependencies").
+- New dependency `grpcio` (~10 MB wheel; no `protobuf`, the codec is built
+  in) on saturn only. The owner agreed on 2026-12-13; it is installed in the
+  bot's `.venv` and imported only by the gRPC methods.
 - The emulator gRPC API is versioned with the emulator, and `sendTouch` is
   already deprecated. Pin the version and re-check after emulator updates.
 

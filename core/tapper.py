@@ -75,7 +75,8 @@ GRPC_SWIPE_STEP_S = 0.008       # move events about every 8 ms during a swipe
 _GRPC_NEUTRAL_LIFT = (450, 800)  # lift position when no gRPC touch was sent yet
 _grpc_input_disabled = False     # set after a gRPC failure: adb for the rest of this process
 _grpc_lifted_devices = set()     # devices that got the start-up lift
-_grpc_last_xy = None             # last gRPC touch position (where a lift goes)
+_grpc_last_xy = None             # last gRPC touch position (where a start-up lift goes)
+_grpc_down = None                # (client, x, y) while a gRPC finger may be down
 
 
 def _log(message):
@@ -94,9 +95,15 @@ def input_method() -> str:
 
 
 def _grpc_touch(client, x, y, down):
-    global _grpc_last_xy
+    """One touch event. A down (or move) counts as a finger down before the
+    call (a failed call may have landed); only a lift that returned clears it."""
+    global _grpc_last_xy, _grpc_down
     _grpc_last_xy = (int(x), int(y))
+    if down:
+        _grpc_down = (client, int(x), int(y))
     client.touch(int(x), int(y), down)
+    if not down:
+        _grpc_down = None
 
 
 def _grpc_switch_to_adb(reason):
@@ -108,12 +115,11 @@ def _grpc_switch_to_adb(reason):
         return
     _grpc_input_disabled = True
     _log(f"gRPC input failed -> using adb for the rest of this process: {reason}")
-    if _grpc_last_xy is None:
-        return   # no gRPC touch was ever sent: nothing to lift
-    x, y = _grpc_last_xy
+    if _grpc_down is None:
+        return   # no finger may be down: nothing to lift
+    client, x, y = _grpc_down
     try:
-        from core.adb_helper import get_active_device
-        emu_grpc.get_client(get_active_device()).touch(x, y, False)
+        client.touch(x, y, False)   # the same emulator the finger went down on
     except Exception:
         pass
     try:

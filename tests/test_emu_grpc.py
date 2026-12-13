@@ -64,6 +64,12 @@ class CodecTests(unittest.TestCase):
         self.assertEqual(status["hardware"]["avd.name"], "obelisk")
         self.assertEqual(status["version"], "37.3.10")
 
+    def test_platform_config_fills_in_for_the_deprecated_hardware_config(self):
+        # A later emulator may fill only platformConfig (field 8, map<string, string>).
+        entry = eg._field_bytes(1, b"avd.name") + eg._field_bytes(2, b"obelisk")
+        status = eg.decode_status(eg._field_varint(3, 1) + eg._field_bytes(8, entry))
+        self.assertEqual(status["hardware"], {"avd.name": "obelisk"})
+
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
