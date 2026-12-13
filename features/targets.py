@@ -113,6 +113,9 @@ _unmet = None          # unmet bar names from the last page check
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
 _vein_short = {}       # name -> vein zone, while that target's veins cost is short
 _buy_only_next = {}    # name -> time of the next look of a buy-only target
+_on_done_retry = {}    # name -> time before which a failed on_done is not retried
+ON_DONE_RETRY_S = 300.0
+OFF_MINE_RETRY_S = 60.0
 _vein_farm = {}        # name -> (zone, floor): the target farms its own veins there
 
 
@@ -281,7 +284,10 @@ def idle_reason(cfg):
     saved = _armed_saved() == name
     if bought(name) >= cfg["purchases"]:
         tidy = holds or saved or name in _vein_short or name in _vein_farm
-        return "" if tidy or on_done_pending(cfg) else f"done ({name})"
+        if not tidy and on_done_pending(cfg):
+            left = _on_done_retry.get(name, 0.0) - time.time()
+            return f"done ({name}; on_done retry in {int(left)} s)" if left > 0 else ""
+        return "" if tidy else f"done ({name})"
     if not cfg.get("farm", True):
         left = _buy_only_next.get(name, 0.0) - time.time()
         return f"buy only (next look in {int(left)} s)" if left > 0 else ""
@@ -311,13 +317,17 @@ def apply_on_done(cfg, log):
     """Apply the bought-out target's `on_done` settings once (saved in
     temp/targets.json, so a restart between the purchase and this applies
     them then). Returns True once applied."""
-    if not on_done_pending(cfg):
+    if not on_done_pending(cfg) or time.time() < _on_done_retry.get(cfg["name"], 0.0):
         return False
     from web.config_api import patch_settings
     try:
         result = patch_settings(cfg["on_done"])
     except Exception as exc:
-        log(f"[TARGET] {cfg['name']}: on_done settings failed: {type(exc).__name__}: {exc}")
+        # Retried after a back-off (review P3, PR #44): not on every run, each
+        # of which would take the action lock for nothing.
+        _on_done_retry[cfg["name"]] = time.time() + ON_DONE_RETRY_S
+        log(f"[TARGET] {cfg['name']}: on_done settings failed: {type(exc).__name__}: {exc}; "
+            f"retry in {int(ON_DONE_RETRY_S)} s")
         return False
     _set_saved(_on_done_key(cfg["name"]), True)
     changed = [f"{c['key']} {c['old']} -> {c['new']}" for c in result.get("live", [])]
@@ -333,6 +343,9 @@ def buy_only_tick(screen, tap, sleep, log, cfg):
     left = _buy_only_next.get(name, 0.0) - time.time()
     if left > 0:
         return f"buy only (next look in {int(left)} s)"
+    # Off the mine (a menu, a dialog) the next look is a minute away, not the
+    # next run, so the lock is not taken every run meanwhile (review P3, PR #44).
+    _buy_only_next[name] = time.time() + OFF_MINE_RETRY_S
     img = screen()
     if img is None:
         return "no screenshot"

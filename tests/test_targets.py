@@ -1010,6 +1010,7 @@ class BuyOnlyTest(unittest.TestCase):
         self.patch.start()
         targets.release()
         targets._buy_only_next.clear()
+        targets._on_done_retry.clear()
         targets._blocked_until.clear()
         self.cfg = workflows._target_cfg(self.STEP)
         self.mine = _img("mine_bombs_1029.png")
@@ -1058,7 +1059,9 @@ class BuyOnlyTest(unittest.TestCase):
         with mock.patch.object(floors, "on_mine", return_value=False):
             r, looks = self.tick()
         self.assertEqual((r, looks), ("skip (mine HUD not visible)", 0))
-        self.assertEqual(targets.idle_reason(self.cfg), "")            # looks again next run
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("buy only (next look in 5"))  # in a minute
+        targets._buy_only_next["Plat 1"] = 0
+        self.assertEqual(targets.idle_reason(self.cfg), "")
 
     def test_a_missing_row_backs_off(self):
         r, _ = self.tick(("row not found on the page", None, False))
@@ -1094,7 +1097,15 @@ class BuyOnlyTest(unittest.TestCase):
         with mock.patch("web.config_api.patch_settings", side_effect=ValueError("bad")):
             targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
         self.assertIn("on_done settings failed", self.logs[-1])
-        self.assertTrue(targets.on_done_pending(self.cfg))             # tried again next run
+        self.assertTrue(targets.on_done_pending(self.cfg))
+        # backed off: the workflow stays idle (no lock) and a run does not retry
+        self.assertTrue(targets.idle_reason(self.cfg).startswith("done (Plat 1; on_done retry in"))
+        self.assertEqual(workflows._targets_idle([self.STEP]), "1 done")
+        with mock.patch("web.config_api.patch_settings") as again:
+            targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
+        again.assert_not_called()
+        targets._on_done_retry["Plat 1"] = 0                           # the back-off ran out
+        self.assertEqual(targets.idle_reason(self.cfg), "")
         with mock.patch("web.config_api.patch_settings", return_value={"live": [], "restart": []}):
             targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg)
         self.assertFalse(targets.on_done_pending(self.cfg))
