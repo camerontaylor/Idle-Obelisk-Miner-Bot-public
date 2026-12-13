@@ -38,8 +38,9 @@ owner sees change and when.
   saturn.** Saturn runs the live bot and its emulator; nothing in this
   plan needs it.
 - **Branch:** `arch/p<N>-<slug>` (for example `arch/p0-safety`), created
-  from the latest `fork/saturn-autoplay`. One branch and one PR per phase,
-  with `saturn-autoplay` as the base. Phases with letters (3a, 3b) get one
+  from the latest `fork/main` (`fork/saturn-autoplay` until 2026-12-13, now
+  merged into `main`). One branch and one PR per phase, with `main` as the
+  base. Phases with letters (3a, 3b) get one
   PR each.
 - **Push** the branch to `fork`. Open the PR. **Do not merge, deploy,
   restart the bot or message the automator.** The coordinator does those.
@@ -838,14 +839,14 @@ JavaScript tests) and a 390x844 screenshot through
 `tools/dashboard_preview.py`.
 
 **Deploy note (coordinator / automator; not run by the phase 6 branch).**
-After the PR merges into `saturn-autoplay`, on saturn:
+After the PR merges into `saturn-autoplay` (now `main`), on saturn:
 
 ```sh
 cd ~/repos/Idle-Obelisk-Miner-Bot
 git status --short                        # must be clean
 cp -p config/user_settings.json config/user_settings.json.pre-phase6
 git fetch fork
-git merge --ff-only fork/saturn-autoplay
+git merge --ff-only fork/main               # fork/saturn-autoplay before 2026-12-13
 obelisk-bot restart
 ```
 

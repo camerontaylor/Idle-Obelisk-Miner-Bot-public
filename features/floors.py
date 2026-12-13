@@ -377,6 +377,8 @@ _panel_read_ts = 0.0       # when the bomb counts were last read (record only, f
 # Phase 3c: the Decision whose bomb manage_autofire actuated in its last check
 # (None: the check did not decide, e.g. the farm pulse or a table error).
 # arbiter.shadow_check journals it with the trace of that check.
+_decision_check = 0            # manage_autofire calls so far
+_decision_published = -1       # the check whose decision `last_decision` holds
 last_decision = None           # (Decision, beliefs) or None
 last_decision_ts = 0.0         # when that decision was made (a consumer on
                                # its own thread waits on a stale one: features
@@ -455,6 +457,101 @@ def final_stretch():
 def on_star_floor(gray):
     """The HUD shows the telescope + sign box (only on a zodiac floor)."""
     return _found(gray, TELESCOPE, TELESCOPE_ROI, 0.85)["found"]
+
+
+# Sign rotation seen on the mine (owner 2026-12-13: "Implement your
+# suggestion" - read the signs right after a rotation instead of up to
+# SIGN_RECHECK_S later). The game moves the zodiac signs every ~10 min ("Next
+# Online Star Rotation" in the Stars menu). Passive, no menu visit (owner
+# preference): parked on a star floor, the HUD box beside the telescope shows
+# that floor's sign glyph (2026-12-13 frame: telescope at (28, 540), glyph at
+# x 48-82, y 526-552). After a rotation the box is gone (no sign there any
+# more) or shows another glyph. ROTATION_FRAMES distinct frames in a row
+# saying so mark the rotation; the next floor check re-reads the panel.
+HUD_GLYPH_DX = (20, 54)     # glyph box x offsets from the telescope match centre
+HUD_GLYPH_DY = (-14, 12)    # ... and y offsets
+HUD_GLYPH_SAME = 0.7        # TM_CCOEFF_NORMED to the remembered glyph: at least this = the same sign
+ROTATION_FRAMES = 2
+_hud_sign = {"floor": None, "ref": None, "cand": None, "misses": 0, "frame_ts": 0.0, "rotated": False}
+
+
+def hud_sign_crop(img_bgr, gray=None):
+    """The sign glyph beside the HUD telescope, or None (no telescope box)."""
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY) if gray is None else gray
+    hit = _found(gray, TELESCOPE, TELESCOPE_ROI, 0.85)
+    if not hit["found"]:
+        return None
+    cx, cy = int(hit["cx"]), int(hit["cy"])
+    x1, x2 = max(0, cx + HUD_GLYPH_DX[0]), cx + HUD_GLYPH_DX[1]
+    y1, y2 = max(0, cy + HUD_GLYPH_DY[0]), cy + HUD_GLYPH_DY[1]
+    crop = img_bgr[y1:y2, x1:x2]
+    return crop if crop.size else None
+
+
+def note_hud_sign(img_bgr, floor, ts):
+    """Feed one mine frame taken while parked on star floor `floor` (exact).
+    Returns True once ROTATION_FRAMES frames in a row (distinct capture
+    times) show the box gone or another glyph than the one remembered after
+    parking. A new floor restarts the memory; `sign_rotation_seen()` reads
+    and clears the result."""
+    st = _hud_sign
+    if img_bgr is None or floor is None:
+        return False
+    if st["floor"] != floor:
+        st.update(floor=floor, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
+    if ts <= st["frame_ts"]:
+        return st["rotated"]
+    st["frame_ts"] = ts
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    if not on_mine(gray):
+        return st["rotated"]
+    crop = hud_sign_crop(img_bgr, gray)
+    if st["ref"] is None:
+        # Two frames in a row must agree before the glyph becomes the
+        # reference, so an overlay on one frame cannot set a wrong one.
+        if crop is not None and st["cand"] is not None and _same_glyph(crop, st["cand"]):
+            st["ref"] = st["cand"]
+        st["cand"] = crop.copy() if crop is not None else None
+        return st["rotated"]
+    same = crop is not None and _same_glyph(crop, st["ref"])
+    st["misses"] = 0 if same else st["misses"] + 1
+    if st["misses"] >= ROTATION_FRAMES:
+        st["rotated"] = True
+    return st["rotated"]
+
+
+def _same_glyph(a, b):
+    return a.shape == b.shape and float(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0][0]) >= HUD_GLYPH_SAME
+
+
+def sign_rotation_seen():
+    """A sign rotation was seen on the parked floor since the last panel
+    read (a successful read clears it, `_read_sign_panel`; a read blocked by
+    a pause or a floor trip leaves it set, so it happens when it can)."""
+    return bool(_hud_sign["rotated"])
+
+
+def offer_hud_frame(img_bgr, ts):
+    """Star stream frames (every ~0.43 s, features/star_stream.py): while
+    parked on an exactly read star floor, watch its HUD sign box; on the
+    first frame that marks a rotation queue an urgent floor check, whose
+    sign read is then due (workflows._star_signs_due). Never raises."""
+    try:
+        if not getattr(state, "star_floor_active", False) or _parked_floor is None:
+            return
+        from features import detect_floor
+        here = detect_floor.known_floor()
+        if here is None or int(here) != int(_parked_floor):
+            return
+        was = _hud_sign["rotated"]
+        if note_hud_sign(img_bgr, int(_parked_floor), float(ts)) and not was:
+            bot_log(f"[FLOORS] the sign on floor {_parked_floor} changed (rotation seen on the HUD) "
+                    "-> floor check queued to read the signs", "TXT")
+            from features import workflows
+            workflows.queue_run("floor_manager", priority="urgent", expires_s=60,
+                                source="a star sign rotation")
+    except Exception:
+        pass
 
 
 def _found(gray, tpl, roi, thr):
@@ -1672,11 +1769,26 @@ def decide_line(decision, bomb):
     return f"{name} | {activity} floor {floor} | {bomb}" + (f" ({why})" if why else "")
 
 
+def _switch_why(want, floor, counts):
+    """The "(...)" of the "[FLOORS] auto-fire: <bomb>" switch line. `counts`
+    is read only for an "early" pick; for any other resource pick the line
+    shows the switched-to bomb's last-read count (was "charges None")."""
+    if want == "exp":
+        return (f"floor {floor}, Exp charges {_last_exp_count}"
+                + (", 3x Experience buff" if last_trace.get("exp_buff") else ""))
+    if want in DESTRUCT_BOMBS + ("founders",):
+        return f"floor {floor}, charges {_last_destruct}"
+    if want == "veinmorph":
+        return f"floor {floor}, Veinmorpher charges {_last_vein}"
+    return f"charges {counts if counts is not None else {want: _last_early.get(want)}}"
+
+
 def off_reason(floor, parked, hunting, resource_bombs, saving):
     """Why auto-fire goes off, for the log: the decision's own reason first
     (the table's row), then the older wording. Reads `last_trace`, not
-    `last_decision`, which this check has already cleared (review follow-up 1,
-    m6)."""
+    `last_decision` (review follow-up 1, m6): during a check that holds the
+    previous check's decision until this one replaces it (manage_autofire),
+    so only the trace is this check's own."""
     return ((last_trace.get("decision_because") or "")
             or (f"parked on floor {floor}" if parked else "grainbow hunting" if hunting
                 else "resource bombs disabled" if not resource_bombs else saving))
@@ -1697,7 +1809,7 @@ def _settled(result):
     switch that did not take, so the trace must carry the actuated slot, not
     the request (the request lives in `last_decision` and the `[DECIDE]`
     line). A check without a decision records nothing."""
-    if last_decision is not None:
+    if last_decision is not None and _decision_published == _decision_check:
         last_trace["autofire"] = _applied
     return result
 
@@ -1736,9 +1848,12 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         if now - _arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
             _arbiter_fallback_logged = now
             log(f"[DECIDE] no bomb decision, slot kept: {type(exc).__name__}: {exc}")
+        last_decision, last_decision_ts = None, 0.0       # this check has no decision
         return None
-    last_decision = (decision, snap)
+    global _decision_published
+    last_decision = (decision, snap)                       # replaced in one assignment
     last_decision_ts = now
+    _decision_published = _decision_check
     if decision.hand:
         last_trace["hand"] = dict(decision.hand)
     if decision.bomb_because:
@@ -1820,6 +1935,25 @@ def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource
 
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
                     force=None):
+    """One auto-fire check (`_manage_autofire`). The previous decision stays
+    readable while the check runs and is replaced when the new one is made
+    (2026-12-13: clearing it at the start left the inverted hold without a
+    decision for the ~2 s of every check, about 7 % of its pressing). A check
+    that ends without a decision of its own (an early return, a decide
+    failure, an exception) clears it, so no stale decision or timestamp
+    outlives a check (review follow-up 1, M3)."""
+    global _decision_check, last_decision, last_decision_ts
+    _decision_check += 1
+    try:
+        return _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
+                                resource_min=resource_min, force=force)
+    finally:
+        if _decision_published != _decision_check:
+            last_decision, last_decision_ts = None, 0.0
+
+
+def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
+                    force=None):
     """One check of the auto-fire slot; returns a short result. Observes the
     panel, the slot and the floor, asks the arbiter's bomb table
     (features/policy/autofire.py) and actuates its bomb. Also reads the
@@ -1829,10 +1963,9 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     PRESTIGE_TRANSMUTER), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
     last_trace.clear()
-    # Review follow-up 1 (M3): the timestamp goes with the decision, or a stale
-    # one keeps the worker's freshness gate open while this check has none.
-    last_decision = None
-    last_decision_ts = 0.0
+    # Review follow-up 1 (M3): a check without a decision of its own clears
+    # the decision and its timestamp - at its end (manage_autofire), not at its
+    # start, so the hold keeps the previous one while this check runs.
     img = screen()
     if img is None:
         return "no screenshot"
@@ -2131,11 +2264,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
                 pass
         if ok:
             _applied = want
-            why = (f"floor {floor}, Exp charges {_last_exp_count}"
-                   + (", 3x Experience buff" if last_trace.get("exp_buff") else "") if want == "exp"
-                   else f"floor {floor}, charges {_last_destruct}" if want in DESTRUCT_BOMBS + ("founders",)
-                   else f"floor {floor}, Veinmorpher charges {_last_vein}" if want == "veinmorph"
-                   else f"charges {counts}")
+            why = _switch_why(want, floor, counts)
             if want == "plenty" and last_trace.get("transmute_hold"):
                 why += ", " + last_trace["transmute_hold"]
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({why})")
@@ -2523,6 +2652,7 @@ def _read_sign_panel(screen, tap, sleep):
     _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
     _sign_floors_ts = time.time()
     _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
+    _hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 
 

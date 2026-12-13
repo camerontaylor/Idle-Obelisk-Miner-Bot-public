@@ -99,10 +99,12 @@ emulator kill (the old `restart`) brought it back as a fresh level-1 save.
 ### Where the code lives
 
 - Owner's fork: <https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public>,
-  branch `saturn-autoplay` (remote `fork`). Upstream: `origin` =
+  branch `main` (remote `fork`; the working branch was `saturn-autoplay` until
+  2026-12-13, when the owner had it merged into `main`). Upstream: `origin` =
   AidanP771's fork (read-only), itself a fork of CookieStealer90's repo.
 - saturn's checkout `~/repos/Idle-Obelisk-Miner-Bot` runs the bot; it is
-  fast-forwarded to `saturn-autoplay` and restarted to deploy.
+  on its local branch `main`, which tracks `fork/main`; it is fast-forwarded
+  to `fork/main` and restarted to deploy.
 
 ### Recovering a lost save
 
@@ -595,7 +597,7 @@ A Paseo agent watches the bot: **"Obelisk bot watcher (saturn, every 3 h)"**
 (Claude Sonnet 5.5, labels `cq.role=monitor`, `cq.task=obelisk-bot`, in the Paseo
 workspace of this worktree). A heartbeat on itself (`0 * * * *`, hourly since 2026-12-03 at the owner's request,
 Australia/Sydney) runs this checklist; it may fix workflows, templates and
-code (commit, push to `fork/saturn-autoplay`, fast-forward the live
+code (commit, push to `fork/main`, fast-forward the live
 checkout, `obelisk-bot restart`), resumes an owner pause only after 3 hours,
 and never stops the emulator, touches cloud saves or spends gems. Its
 reports stay in that session. (Codex cannot run it on saturn: its ChatGPT

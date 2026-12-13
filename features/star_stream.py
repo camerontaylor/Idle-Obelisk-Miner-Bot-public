@@ -514,6 +514,9 @@ def step(host, screen=None, tap=None):
         detect_floor.offer_frame(img, ts, on_mine=r.get("on_mine"))
     except Exception:
         pass
+    if r.get("on_mine", True):
+        from features import floors
+        floors.offer_hud_frame(img, ts)     # sign rotation on the parked floor (never raises)
     _end_tracks(r["ended"], live)
     fast = _hold_step(host, r, img)
     if r["rainbow"] and not live:

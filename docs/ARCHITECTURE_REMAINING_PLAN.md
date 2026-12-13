@@ -381,4 +381,4 @@ Each difference is listed for the owner before the cutover.
 - **R3 and R6 move the most behaviour-relevant code.** Both have parity or replay checks, and R3 has an explicit owner review of the differences. Deploy each only while the live strategy never prestiges.
 - **R5 removes an independent safety net (the guard's own tap).** The R5a shadow must show the urgent-run path restores Auto within the same window before R5b.
 - **Concurrency changes (R9) are the hardest to test offline.** They need a live inverted-hold window with the automator. The owner's fast-test protocol (plan 11.4) applies.
-- **Large mechanical moves (R11) collide with live follow-ups.** Schedule them when the automator has no open hold or timing work, and merge `saturn-autoplay` in last.
+- **Large mechanical moves (R11) collide with live follow-ups.** Schedule them when the automator has no open hold or timing work, and merge `main` in last (`saturn-autoplay` was merged into `main` on 2026-12-13).
