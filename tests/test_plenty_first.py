@@ -104,8 +104,10 @@ class VeinSpendTest(unittest.TestCase):
         self.assertIsNotNone(tpa.called("vein_spend", b))
 
     def test_no_move_for_the_veins_while_plenty_can_fire(self):
-        self.assertIsNotNone(self.claim(600, False))
-        self.assertIsNone(self.claim(600, True))
+        # floor 62 is past the destruct floor: only Plenty in excess fires there
+        self.assertIsNotNone(self.claim(3000, False))
+        self.assertIsNone(self.claim(3000, True))
+        self.assertIsNotNone(self.claim(600, True))        # available only: cannot fire here (review P3)
         self.assertIsNotNone(self.claim(0, True))          # Plenty empty: the move stays
 
 
@@ -204,6 +206,18 @@ class LegacyParityTest(unittest.TestCase):
                  cfg={"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
                       "plenty_first": True})
         self.assertTrue(autofire._plenty_first(facts.build(b, no_delve(), now=NOW)))
+
+    def test_available_plenty_past_the_destruct_floor_keeps_the_claim(self):
+        """Review P3 (PR #36): Plenty merely available cannot fire at or past
+        the destruct floor, so the excess Veinmorpher still claims its move."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60, "plenty_first": True, "destruct_floor": 60}
+        b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=600, cfg=cfg)
+        self.assertIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
+        b = make(floor=41, applied="veinmorph", veinmorph=3532, plenty=600, cfg=cfg)
+        self.assertNotIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
 
     def test_the_live_floor_60_case_picks_plenty(self):
         self.assertEqual(self.table(60, None, 3629, 3532, True), "plenty")

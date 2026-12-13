@@ -372,11 +372,12 @@ def _plenty_first(beliefs, p):
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     if not cfg.get("plenty_first") or facts.is_prestige(p.prestige_rule) or not p.plenty_ranked:
         return False
-    # the stock level only: this decides a floor move, before the floor's own
-    # eligibility is known (autofire._plenty_first checks the full pick)
+    # the stock level and the floor the miner is on (excess fires anywhere,
+    # available only below the destruct floor); autofire._plenty_first
+    # checks the full pick
     level = facts.stock_level(_fresh(beliefs, "bombs.plenty"), _v(beliefs, "applied") == "plenty",
                               facts.Stocks.from_cfg(cfg), "plenty")
-    return level in (facts.EXCESS, facts.AVAILABLE)
+    return facts.plenty_fires_here(level, _exact_floor(beliefs), cfg)
 
 
 def vein_spend(beliefs, p):

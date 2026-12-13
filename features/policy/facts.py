@@ -408,7 +408,7 @@ def _switch_on(strategy, name):
     return name in activities
 
 
-def _plenty_first_claims(strategy, cfg, levels):
+def _plenty_first_claims(strategy, cfg, levels, floor=None):
     """PLENTY_FIRST (owner 2026-12-13): Plenty is at least available on a deep
     run whose order ranks it, so an excess Veinmorpher claims nothing (the
     table's twin of `activities._plenty_first`; live 2026-12-13 20:59 floor 60
@@ -420,7 +420,24 @@ def _plenty_first_claims(strategy, cfg, levels):
         return False
     if not plenty_ranked((view.get("bombs") or {}).get("order")):
         return False
-    return levels.get("plenty") in (EXCESS, AVAILABLE)
+    return plenty_fires_here(levels.get("plenty"), floor, cfg)
+
+
+def _exact_claim_floor(beliefs):
+    b = beliefs.get("floor")
+    if b is None or not getattr(b, "exact", False) or b.value is None:
+        return None
+    return _int(b.value, 0) or None
+
+
+def plenty_fires_here(level, floor, cfg):
+    """Plenty at this stock level can fire on `floor` (exact or None): in
+    excess on any floor; merely available only below the destruct floor (the
+    available rows stop there; review P3, PR #36)."""
+    if level == EXCESS:
+        return True
+    return (level == AVAILABLE and floor is not None
+            and int(floor) < _int(cfg.get("destruct_floor"), 60))
 
 
 def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
@@ -448,7 +465,7 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
         vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
             and "rainbow" not in out and "star_park" not in out and "star_follow" not in out \
-            and not _plenty_first_claims(strategy, cfg, levels):
+            and not _plenty_first_claims(strategy, cfg, levels, _exact_claim_floor(beliefs)):
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
         # pre-empts the next contract hold and does not fire inside one
         # (owner c), so `delve` below is skipped while it is in excess.
