@@ -1,9 +1,9 @@
 # features/policy/activities.py - who owns the miner (design section 6)
 """The nine activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
-Phase 4a runs them in shadow only: `arbiter.decide` journals the winning
-claim next to the arbiter's own floor owner; nothing actuates from it (the
-floor cutover is phase 4b).
+Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
+it to `features/actuators/floor.py`, and `arbiter.decide` journals it next to
+the arbiter's own floor owner.
 
 The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
@@ -64,7 +64,8 @@ Owner decisions encoded here:
 Pure: every function reads only the beliefs and `Params`. Nothing here reads
 settings, taps, or writes a module global. The one mutable thing is the claim
 memory (`app_state.policy_claims`), which `remember()` updates once per tick
-after a decision; it is read only by this module and is not a live input.
+after a claim was actually applied (the floor actuator is the only writer);
+`claims` reads it through `Params.memory`, so it is a live input.
 """
 from dataclasses import dataclass, field
 
@@ -75,10 +76,10 @@ from features.policy import facts
 HOLD = "hold"          # Claim.floor: stay where the miner is
 FREE = "free"          # Claim.floor: floor Auto descends
 GRAINBOW_HOLD_S = 120.0   # same as features/arbiter.GRAINBOW_HOLD_S
-DEFAULT_DELVE_HOLD_S = 45.0   # contracts_delve click_template hold_floor_s
-# New shadow state only: no live path reads this key (invariant, review
-# follow-up 1 m1). Phase 4b's actuator never reads it; it reads the claim
-# memory only through arbiter.decide.
+DEFAULT_DELVE_HOLD_S = 45.0   # the Deep Delve hold (claims_delve hold_floor_s) before phase 4b
+# The claim memory's key in config.app_state. Since phase 4b it is live state:
+# the floor actuator writes a claim it applied, and `claims` reads it through
+# `Params.memory` (audit B3). It is a plain dict so a restart starts empty.
 MEMORY_KEY = "policy_claims"
 
 

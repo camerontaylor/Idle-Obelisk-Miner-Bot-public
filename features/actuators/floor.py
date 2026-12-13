@@ -12,8 +12,9 @@ The activity claim is the wanted floor. This module reconciles it:
 It is the only caller of `targets.move_to` from the live path: the target and
 star steps set their beliefs, this module moves the miner. The legacy flags
 (`star_floor_active`, `_parked_final`, `_buff_parked`, `floor_hold_until`,
-`target_floor`) stay as views for the dashboard and the legacy auto-fire
-chain; `state.floor_claim_hold` is what the floor Auto guard reads.
+`target_floor`) stay as views for the dashboard and the legacy auto-fire chain;
+some are still read as inputs by the floor manager and the legacy chain (audit
+A3). `state.floor_claim_hold` is what the floor Auto guard reads.
 
 The caller holds `state.ingame_action_lock` (a workflow step), as with every
 other workflow action; the module does not acquire it again.

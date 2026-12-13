@@ -30,7 +30,8 @@ The facts:
   sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags (phase 4 replaces this with the Activity objects). The
+  today's flags. `features/policy/activities.py` derives the same order from the
+  strategy (the two derivations coexist, audit A1). The
   Veinmorpher excess latch (`cfg["vein_excess"]` from
   `floors.vein_excess_peek()`) is preferred over the stock level so a latched
   excess below the count still pre-empts `delve` (owner 2026-12-12).

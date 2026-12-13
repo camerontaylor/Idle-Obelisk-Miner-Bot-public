@@ -32,27 +32,38 @@ path is untouched.
   could settle twice and the interim pair could override the protocol. The step now only runs the
   interim `manage_pair` while `SUIT_PROTOCOL_ACTUATE` is off; `manage_autofire`'s settle passes the
   urgent flag (golden clear).
-- **B3 (`afdd241`), claim memory only after an applied claim.** `actuators.floor` wrote
-  `remember_claim` before the auto switch and `workflows._step_star_floor` / `arbiter.shadow_star`
-  remembered unconditionally, so a paused or resumed tick published a claim the floor never got.
-  The delve path remembers only after an accepted queue/standing hold; the two unconditional
-  writers are gone.
-- **B4 (`2e93c1a`), guard 7 before the hold rows.** With Exp picked below the floor limit,
-  `autofire._without_exp`/`_below_the_exp_floor` returned the row still naming Exp and the
-  transmute-hold and buff rows then fired on it. They now re-run `_lower_rows` on facts with the Exp
-  entries stripped before those two rows, and `hand()` re-picks the same way in inverted mode.
-  `guards.exp_floor_blocks(f, bomb)` is the shared trigger.
+- **B3 (`afdd241`, `REVIEW-N1`), claim memory only after an applied claim.** Three places wrote the
+  memory for a claim that was not applied: `actuators.floor` before the auto switch,
+  `workflows._step_star_floor`, and `arbiter.shadow_star`. The floor actuator is the only writer
+  now, and it remembers the delve claim only after an accepted queue or standing hold. The Opus
+  review found a third writer still live, `arbiter.shadow_check` (it runs after the star step and
+  recomputes the claims without the memory), which stored a delve claim on exactly the paused or
+  resumed tick B3 is about; that call is gone too, so a journal pass can neither store an unapplied
+  claim nor extend a contract hold.
+- **B4 (`2e93c1a`, corrected in `REVIEW-N3`), guard 7 before the hold rows.** With Exp picked below
+  the floor limit, the transmute-hold and buff rows fired on the Exp pick and guard 7's substitute
+  ran after them, so the inverted band lost its hand press. Guard 7's own substitute (Veinmorpher
+  when its row qualifies, else the resource bomb, else off - the owner's rule, unchanged) is now
+  computed before the hold rows, which then reshape it and `hand()` follows it.
+  `guards.exp_floor_blocks(f, bomb)` is the shared trigger and `guards.exp_floor_substitute` the one
+  substitute. The first version of this fix re-ran the order without the Exp entries instead, which
+  changed the substitute to `off` in the prestige presets (no live effect: the deep order drops Exp
+  below the limit itself); the review caught it and the parity test below pins every preset.
 - **B5 (`d6ceedc`), the suit facts see the farm pulse.** Plan 11.2 defines Plenty in use as the slot
   read plus the farm pulse, and `facts.build` implemented that, but `facts.live` (the builder behind
   the chain/drone/suit tables the floor check actuates) accepted only `applied == "plenty"`. During
   a pulse the suit rows never saw Plenty. `facts.plenty_in_use` is the one definition; the floor
   check passes `target_veins` with the target floor.
-- **B7 (`d5e7068`, `3db05d5`), `floor_auto._blocked` is a pure read.** The predicate published the
-  saved target hold as a floor claim through `targets.restore_after_restart()`; it ran three times
-  per check and once per arbiter journal entry, from whichever thread read it. The restore is now
-  `_restore_target_once()` from `check_once`, before the second predicate read and any tap, so the
-  first floor check still protects the floor (2026-12-03 21:25); a trip or the owner's pause defers
-  it. `test_targets`' restart test now calls the restore explicitly.
+- **B7 (`d5e7068`, `3db05d5`, corrected in `REVIEW-N2`), `floor_auto._blocked` is a pure read.** The
+  predicate published the saved target hold as a floor claim through
+  `targets.restore_after_restart()`; it ran three times per check and once per arbiter journal
+  entry, from whichever thread read it. The restore is now `restore_target_once()`, called from
+  `check_once` and, first of all, from the top of `workflows._step_star_floor` before its snapshot: a
+  fresh process reads `_blocked()` as "waiting for the first floor claim" for the whole
+  `BOOT_CLAIM_WAIT_S`, so `check_once` never reached its call and the first claim after a restart was
+  `climb` with Auto on (the 2026-12-03 21:25 symptom). A trip or the owner's pause defers it and does
+  not latch it. `test_targets`' restart test calls the restore explicitly, and its cold-start test
+  starts the start-up timer.
 - **B8 (`81b7bf6`), one source each for the delve hold and the prestige rule.** The 45 s hold was in
   three places (the claim's expiry, `_queue_delve`'s `floor_hold_until` and its landed-jump
   tolerance) while `Params.delve_hold_s` stopped at the claim. `Claim.hold_s` carries it (and
@@ -60,10 +71,23 @@ path is untouched.
   `beliefs.build` reads `activities.DEFAULT_DELVE_HOLD_S`. `facts.is_prestige` replaces
   `Facts.prestige`'s `in (level, xp)` and `build`'s `!= never`; identical for every valid rule, but a
   fourth rule would have split them.
+- **Review follow-up (N1-N4, Opus review of `5201801`).** N1: `arbiter.shadow_check` no longer
+  remembers the claim (`test_arbiter.ClaimMemoryTest.test_shadow_check_does_not_remember_in_either_mode`,
+  cutover and shadow mode). N2: the restart restore moved to the star step and the start-up path is
+  tested with `_started_ts` set
+  (`test_targets.TargetFlowTest.test_a_fresh_start_holds_the_target_before_the_first_claim`), and a
+  trip or pause no longer latches it (`test_floor_auto`). N3: guard 7's substitute is the owner's
+  rule again, moved only in position
+  (`test_policy_autofire.PresetGuard7ParityTest`: every preset against the base ordering, below and
+  above `EXP_MIN_FLOOR`, the resources-available / Plenty-in-excess / Veinmorpher / star-park cases),
+  and the inverted-band press
+  (`test_inverted_hold.TableInvertedTest.test_guard_7_substitute_runs_before_the_hold`). N4: the
+  claims above. B8 nits: the `f` rebinding in `arbiter.decide` is `table_facts`, and the stale module
+  docstrings of `activities`, `arbiter`, `actuators/floor` and `facts` (D11) are corrected.
 - Checks: the new tests in `test_arbiter`, `test_arbiter_cutover`, `test_autoplay`,
   `test_floor_actuator`, `test_floor_auto`, `test_inverted_hold`, `test_policy_activities`,
-  `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`), and 867 tests over 22
-  affected modules OK. Not deployed; no live behaviour observed yet.
+  `test_policy_autofire`, `test_policy_facts` and `test_targets` (each verified failing on `c9d9d02`),
+  and 1032 tests over 23 affected modules OK. Not deployed; no live behaviour observed yet.
 
 ### Screenshots: review follow-ups for the decoded-frame cache (PR #19)
 

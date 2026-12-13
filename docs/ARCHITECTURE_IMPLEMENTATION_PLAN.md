@@ -1037,6 +1037,15 @@ After the phases merged, the automator landed these directly on
   puts the delve hold on `Claim.hold_s` and the prestige test on
   `facts.is_prestige`. B6 (dead reverse shadows, legacy star code) is the
   separate cleanup PR. Details in `docs/CHANGELOG.md`.
+- `fix/audit-bugs` review follow-ups (Opus review of `5201801`, ITERATE):
+  N1 `arbiter.shadow_check` no longer writes the claim memory (the third
+  writer of B3); N2 the restart restore runs at the top of the star step, so
+  a fresh process still holds the saved target before its first claim (B7
+  had moved the restore behind the 180 s boot wait); N3 guard 7's substitute
+  is the owner's rule again (Veinmorpher, else the resource bomb, else off)
+  and only its position moved, before the transmute hold rows, with a parity
+  test over every preset; N4 the PR body states the B3/B4/cold-start
+  changes exactly. Also the B8 `f`-rebinding nit and the D11 docstrings.
 
 **Live trials (2026-12-13, floor 2, held by the hold claim, 10 min each,
 settings restored and checked against the backup after each):**
