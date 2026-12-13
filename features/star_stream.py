@@ -404,9 +404,9 @@ def _end_tracks(ended, live, natural=True):
     track has no outcome."""
     global _catch_summary_ts
     for tr in ended:
-        if not live:
-            record({"src": "stream", "kind": "track_end", **tr.summary()})
         outcome = tr.outcome() if natural else ("cut" if tr.taps else "untapped")
+        if not live:
+            record({"src": "stream", "kind": "track_end", **tr.summary(), "outcome": outcome})
         if live and tr.taps:
             _catch_counts[outcome] += 1
             if outcome == "caught" and tr.taps == 1:

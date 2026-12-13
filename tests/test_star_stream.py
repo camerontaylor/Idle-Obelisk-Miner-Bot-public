@@ -484,6 +484,14 @@ class CatchOutcomeTest(unittest.TestCase):
         self.assertEqual([t.outcome() for t in (caught, missed, untapped)], ["caught", "missed", "untapped"])
         self.assertEqual(caught.summary()["outcome"], "caught")
 
+    def test_the_shadow_journal_and_the_log_agree_on_a_cut_track(self):
+        records = []
+        with patch.object(star_stream, "record", lambda ev, **kw: records.append(ev)):
+            star_stream._end_tracks([self.track(5, [10.0], tap_at=10.1)], live=False, natural=False)
+        self.assertEqual(records[0]["outcome"], "cut")
+        self.assertIn("1 tap(s), cut (shadow)", self.logs[-1])
+        self.assertEqual(sum(star_stream._catch_counts.values()), 0)      # shadow tracks are not counted
+
     def test_counts_and_the_five_minute_summary(self):
         with patch.object(star_stream.time, "time", return_value=1000.0):
             star_stream._end_tracks([self.track(1, [10.0], tap_at=10.1)], live=True)
