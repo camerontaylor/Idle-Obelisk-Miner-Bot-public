@@ -34,6 +34,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Checks: new tests/test_sign_rotation.py (frame `tests/data/targets/mine_hud_virgo_floor12.png`),
   test_star_parity, test_zodiac, test_autoplay, test_star_stream.
 
+### Live settings: the inverted transmute hold is on again (owner request)
+
+- Owner 2026-12-13 14:15: "Switch on the mode that does the auto bomb and manual
+  click with a transmute and bop/vein pulse and the 60ms after auto target." That is the
+  inverted hold (`docs/INVERTED_HOLD.md`) with phase timing.
+- Local `config/user_settings.json` `transmute_hold`, applied live through
+  `/api/config/settings/patch` and saved: `TRANSMUTE_HOLD_BANDS` "" -> **60:long,1:inverted**,
+  `TRANSMUTE_HOLD_HAND_BOMB` plenty -> **auto** (the Veinmorpher where its row picks it, else
+  Plenty), `TRANSMUTE_HOLD_HAND_TIMING` mark -> **phase**. `TRANSMUTE_HOLD_PHASE_OFFSET_MS` stays
+  **60**, period 600 ms, latency 235 ms. `TRANSMUTE_HOLD` stays `long`: it is the master switch
+  and the bands pick the mode per floor (long from 60, inverted from 1), so the deep behaviour is
+  unchanged and the low floors get the hand pulse. No restart (all are `LIVE_KEYS`); the bot kept
+  running.
+- Verified in `bot.log`: the three `[SETTINGS]` lines at 14:18:25; `[DECIDE] ... transmute hold
+  inverted: the Transmuter on auto-fire, plenty pressed`; `[TRANSMUTE_HOLD] inverted: pressing
+  Plenty (slow) while the Transmuter auto-fires` at 14:19:10. Current floor 4 (star follow), so the
+  hand bomb is Plenty there; the Veinmorpher hand needs a Veinmorpher pick.
+- Verified further: the 14:23:34 5-minute summary has 159 hand presses, **all 159 on phase**, 2 clears
+  seen, latency 235 ms, period 600 ms, cycle 0.65 s average; counts plenty 3379 -> 3436, transmuter
+  3491 -> 3195. (The summary line still prints the master switch name `long:`; the presses are the
+  inverted band's.)
+- Not yet verified: the phase bar read across a whole run and the Veinmorpher hand path.
+
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 
 - The owner reported Virgo on floor 58; the 12:21 panel read saved its icon as unknown
