@@ -12,6 +12,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### `PLENTY_FIRST`: the table's own vein-spend claim gives way too (live fix)
+
+Live 2026-12-13 20:59, after #35: floor 60, Plenty 3629 and the Veinmorpher 3532 both in excess,
+the switch on, and the table still answered "vein spend: the Veinmorpher is in excess" (the shadow
+answered Plenty). #33 taught `activities.vein_spend` the switch, but the table builds its claims in
+`facts._claims`, whose vein-spend placeholder did not know it; and `autofire._plenty_first` asked
+only the available row, which stops at the destruct floor.
+
+- `facts._plenty_first_claims`: with the switch on, a deep run whose order ranks Plenty and Plenty
+  in excess or available, an excess Veinmorpher claims nothing (the delve claim can follow).
+- `autofire._plenty_first` also counts Plenty in excess (excess rows fire on any floor).
+- Both claims (`facts._plenty_first_claims`, `activities._plenty_first`) use
+  `facts.plenty_fires_here`: Plenty in excess fires on any floor, merely available only below the
+  destruct floor on an exact floor (or past it with mine holds and MINE_HOLDS_BOMB_MIN charges),
+  never with resource bombs off or a "target ..." saving - the table's `_resource_eligible`;
+  otherwise the excess Veinmorpher keeps its move (review P3, CodeRabbit).
+
+Checks: `tests/test_plenty_first.py` (the floor-60 parity case, `test_no_vein_spend_claim_while_plenty_can_fire`
+which fails without the claim fix, and an excess-past-the-destruct-floor case).
+
 ### Emulator gRPC mode for screenshots and input (opt-in, not enabled)
 
 - Owner 2026-12-13: "Implement docs/GRPC_MODE.md." New `core/emu_grpc.py` (optional package

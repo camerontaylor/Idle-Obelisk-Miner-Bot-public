@@ -104,8 +104,10 @@ class VeinSpendTest(unittest.TestCase):
         self.assertIsNotNone(tpa.called("vein_spend", b))
 
     def test_no_move_for_the_veins_while_plenty_can_fire(self):
-        self.assertIsNotNone(self.claim(600, False))
-        self.assertIsNone(self.claim(600, True))
+        # floor 62 is past the destruct floor: only Plenty in excess fires there
+        self.assertIsNotNone(self.claim(3000, False))
+        self.assertIsNone(self.claim(3000, True))
+        self.assertIsNotNone(self.claim(600, True))        # available only: cannot fire here (review P3)
         self.assertIsNotNone(self.claim(0, True))          # Plenty empty: the move stays
 
 
@@ -121,6 +123,9 @@ class LegacyParityTest(unittest.TestCase):
         ("plenty available, vein below excess in the star preference", 46, [[1, 8], [45, 50]], 600, 1867),
         ("plenty available, vein in excess", 41, None, 600, 2400),
         ("plenty empty, vein in the star preference", 46, [[1, 8], [45, 50]], 0, 1867),
+        # live 2026-12-13 20:59: the destruct floor, both in excess; the table's
+        # vein-spend claim still fired before the fix
+        ("destruct floor, both in excess", 60, None, 3629, 3532),
     )
 
     def legacy(self, floor, prefer, plenty, vein, on):
@@ -178,6 +183,66 @@ class LegacyParityTest(unittest.TestCase):
                        star_cap=60, plenty_first=True, resource_bombs=False)
         self.assertEqual(legacy.decide(o)[0], "veinmorph")
         self.assertEqual(legacy._deep_value(o, 41)[0], "veinmorph")
+
+    def test_no_vein_spend_claim_while_plenty_can_fire(self):
+        """The table's own claim (facts._claims), not only the activity: a
+        vein-spend claim also moves the miner to a vein floor."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60}
+        for on, want in ((False, "vein_spend"), (True, None)):
+            b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=3629,
+                     cfg={**cfg, "plenty_first": on})
+            claims = facts.build(b, no_delve(), now=NOW).claims
+            self.assertEqual("vein_spend" in claims, want is not None, on)
+
+    def test_plenty_in_excess_counts_past_the_destruct_floor(self):
+        """Excess rows fire on any floor; only the available rows stop at the
+        destruct floor, so `_plenty_first` asks both."""
+        from features.policy import autofire, facts
+        from tests.test_policy_autofire import NOW
+        b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=3629,
+                 cfg={"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+                      "plenty_first": True})
+        self.assertTrue(autofire._plenty_first(facts.build(b, no_delve(), now=NOW)))
+
+    def test_available_plenty_past_the_destruct_floor_keeps_the_claim(self):
+        """Review P3 (PR #36): Plenty merely available cannot fire at or past
+        the destruct floor, so the excess Veinmorpher still claims its move."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60, "plenty_first": True, "destruct_floor": 60}
+        b = make(floor=60, applied="veinmorph", veinmorph=3532, plenty=600, cfg=cfg)
+        self.assertIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
+        b = make(floor=41, applied="veinmorph", veinmorph=3532, plenty=600, cfg=cfg)
+        self.assertNotIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
+
+    def test_the_claim_follows_the_tables_resource_eligibility(self):
+        """CodeRabbit (PR #36): resource bombs off or a target saving keep the
+        claim; past the destruct floor, mine holds let available Plenty fire."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60, "plenty_first": True, "destruct_floor": 60}
+
+        def claims(floor, plenty, **extra):
+            b = make(floor=floor, applied="veinmorph", veinmorph=3532, plenty=plenty,
+                     cfg={**cfg, **extra.pop("cfg", {})})
+            for k, v in extra.items():
+                b[k] = b["floor"].__class__(v, "test", NOW, True)
+            return facts.build(b, no_delve(), now=NOW).claims
+        self.assertNotIn("vein_spend", claims(41, 3629))
+        self.assertIn("vein_spend", claims(41, 3629, cfg={"resource_bombs": False}))
+        self.assertIn("vein_spend", claims(41, 3629, saving="target Gild armed"))
+        self.assertIn("vein_spend", claims(62, 600))
+        self.assertNotIn("vein_spend", claims(62, 600, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))
+        self.assertIn("vein_spend", claims(62, 200, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))
+
+    def test_the_live_floor_60_case_picks_plenty(self):
+        self.assertEqual(self.table(60, None, 3629, 3532, True), "plenty")
+        self.assertEqual(self.legacy(60, None, 3629, 3532, True), "plenty")
 
     def test_the_switch_changes_the_live_case_on_both_sides(self):
         self.assertEqual(self.legacy(41, None, 3600, 2400, False), "veinmorph")

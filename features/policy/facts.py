@@ -408,6 +408,46 @@ def _switch_on(strategy, name):
     return name in activities
 
 
+def _plenty_first_claims(strategy, cfg, levels, floor=None, count=None, saving=""):
+    """PLENTY_FIRST (owner 2026-12-13): Plenty is at least available on a deep
+    run whose order ranks it, so an excess Veinmorpher claims nothing (the
+    table's twin of `activities._plenty_first`; live 2026-12-13 20:59 floor 60
+    still claimed vein spend with Plenty 3629 in excess)."""
+    if not cfg.get("plenty_first"):
+        return False
+    view = strategy or {}
+    if is_prestige((view.get("prestige") or {}).get("rule", "never")):
+        return False
+    if not plenty_ranked((view.get("bombs") or {}).get("order")):
+        return False
+    return plenty_fires_here(levels.get("plenty"), floor, cfg, count, saving)
+
+
+def _exact_claim_floor(beliefs):
+    b = beliefs.get("floor")
+    if b is None or not getattr(b, "exact", False) or b.value is None:
+        return None
+    return _int(b.value, 0) or None
+
+
+def plenty_fires_here(level, floor, cfg, count=None, saving=""):
+    """Plenty at this stock level can fire on `floor` (exact or None), as the
+    table's `autofire._resource_eligible` decides (review P3 and CodeRabbit,
+    PR #36): never with resource bombs off or a "target ..." saving; in
+    excess on any floor; merely available below the destruct floor, or past
+    it with mine holds on and at least MINE_HOLDS_BOMB_MIN charges."""
+    if cfg.get("resource_bombs", True) is False or str(saving or "").startswith("target "):
+        return False
+    if level == EXCESS:
+        return True
+    if level != AVAILABLE or floor is None:
+        return False
+    if int(floor) < _int(cfg.get("destruct_floor"), 60):
+        return True
+    return (bool(cfg.get("mine_holds", False)) and count is not None
+            and count >= _int(cfg.get("mine_holds_bomb_min"), 300))
+
+
 def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     """The activities that claim the miner, highest priority first (design 6)."""
     out = []
@@ -432,7 +472,10 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     if vein_excess is None:
         vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
-            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out:
+            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out \
+            and not _plenty_first_claims(strategy, cfg, levels, _exact_claim_floor(beliefs),
+                                         _fresh(beliefs, "bombs.plenty"),
+                                         str(_v(beliefs, "saving", "") or "")):
         # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
         # pre-empts the next contract hold and does not fire inside one
         # (owner c), so `delve` below is skipped while it is in excess.

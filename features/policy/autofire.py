@@ -302,7 +302,8 @@ def _plenty_first(f):
     entry keeps them, or neither bomb would fire). Target farming and
     Grainbow hunting keep their own picks."""
     return (bool(f.cfg.get("plenty_first")) and not f.prestige and facts.plenty_ranked(f.order)
-            and _entry_pick(f, ("plenty", facts.AVAILABLE)) == "plenty")
+            and "plenty" in (_entry_pick(f, ("plenty", facts.EXCESS)),
+                             _entry_pick(f, ("plenty", facts.AVAILABLE))))   # excess fires on any floor
 
 
 def _star_vein_row(f):
