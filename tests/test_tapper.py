@@ -352,6 +352,21 @@ class GrpcInputTests(unittest.TestCase):
         self.adb.assert_called_once_with("shell", "input", "swipe", "450.0", "1000", "450", "600", "100.0")
         self.assertEqual(self.client.events, [])
 
+    def test_a_path_with_a_point_outside_int32_goes_to_adb_whole(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.tapper.path([(10, 20, 50), (2**31, 20, 50)], jitter=0)
+        self.assertEqual(self.client.events, [])                        # no partial gRPC gesture
+        script = " ".join(str(a) for a in self.adb.call_args_list[0].args)
+        self.assertIn("motionevent DOWN 10 20", script)                  # the whole path over adb
+        self.assertIn(f"motionevent UP {2**31} 20", script)
+        self.assertEqual(self.tapper.input_method(), "grpc")
+
+    def test_a_hold_outside_int32_goes_to_adb(self):
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        self.tapper.hold_until(2**31, 400, 1e12, stop=lambda: True, max_s=5, jitter=0)
+        self.assertEqual(self.client.events, [])
+        self.assertEqual([c.args[3] for c in self.adb.call_args_list], ["DOWN", "UP"])
+
     def test_a_fractional_swipe_goes_to_adb_unchanged_and_keeps_grpc(self):
         self.tapper.send_input("swipe", "450.5", 1000, 450, 600, 200)
         self.adb.assert_called_once_with("shell", "input", "swipe", "450.5", "1000", "450", "600", "200")

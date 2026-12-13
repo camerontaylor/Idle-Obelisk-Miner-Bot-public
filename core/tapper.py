@@ -261,12 +261,13 @@ def _send_input_command(args):
     adb("shell", "input", *[str(a) for a in args])
 
 
-def _hold_target():
+def _hold_target(x, y):
     """(gRPC client or None, device serial or None) of a new hold, resolved
     once before its DOWN: the DOWN, the UP and every UP retry go to that
     backend and device, even if the active device changes or gRPC fails in
-    between (a failed DOWN may have landed and is lifted the same way)."""
-    client = _grpc_client()
+    between (a failed DOWN may have landed and is lifted the same way).
+    A point outside Java's int goes to adb (protobuf int32 would wrap)."""
+    client = _grpc_client() if _int_args([x, y]) is not None else None
     if client is not None:
         return client, getattr(getattr(client, "endpoint", None), "device", None)
     try:
@@ -534,7 +535,10 @@ def path(points, jitter: int = 4) -> bool:
             _input_sink("path", pts)
             _last_active_input_ts = time.time()
             return True
-        client = _grpc_client()
+        # Every point within Java's int, or the whole path goes to adb (no
+        # partial gesture over gRPC; protobuf int32 would wrap).
+        on_grpc = _int_args([c for x, y, _ms in pts for c in (x, y)]) is not None
+        client = _grpc_client() if on_grpc else None
         if client is not None:
             try:
                 _grpc_path(client, pts)
@@ -611,7 +615,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
             return "skipped", 0.0, ""
         sink = _input_sink
         _pace()
-        target = _hold_target() if sink is None else (None, None)
+        target = _hold_target(tx, ty) if sink is None else (None, None)
         start = time.monotonic()       # after the target: its setup is no hold time
         try:
             if sink is not None:
