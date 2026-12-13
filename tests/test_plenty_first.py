@@ -219,6 +219,27 @@ class LegacyParityTest(unittest.TestCase):
         b = make(floor=41, applied="veinmorph", veinmorph=3532, plenty=600, cfg=cfg)
         self.assertNotIn("vein_spend", facts.build(b, no_delve(), now=NOW).claims)
 
+    def test_the_claim_follows_the_tables_resource_eligibility(self):
+        """CodeRabbit (PR #36): resource bombs off or a target saving keep the
+        claim; past the destruct floor, mine holds let available Plenty fire."""
+        from features.policy import facts
+        from tests.test_policy_autofire import NOW
+        cfg = {"excess": 2000, "excess_range": 100, "deep_resource_bombs": "plenty",
+               "star_max_floor": 60, "plenty_first": True, "destruct_floor": 60}
+
+        def claims(floor, plenty, **extra):
+            b = make(floor=floor, applied="veinmorph", veinmorph=3532, plenty=plenty,
+                     cfg={**cfg, **extra.pop("cfg", {})})
+            for k, v in extra.items():
+                b[k] = b["floor"].__class__(v, "test", NOW, True)
+            return facts.build(b, no_delve(), now=NOW).claims
+        self.assertNotIn("vein_spend", claims(41, 3629))
+        self.assertIn("vein_spend", claims(41, 3629, cfg={"resource_bombs": False}))
+        self.assertIn("vein_spend", claims(41, 3629, saving="target Gild armed"))
+        self.assertIn("vein_spend", claims(62, 600))
+        self.assertNotIn("vein_spend", claims(62, 600, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))
+        self.assertIn("vein_spend", claims(62, 200, cfg={"mine_holds": True, "mine_holds_bomb_min": 300}))
+
     def test_the_live_floor_60_case_picks_plenty(self):
         self.assertEqual(self.table(60, None, 3629, 3532, True), "plenty")
         self.assertEqual(self.legacy(60, None, 3629, 3532, True), "plenty")

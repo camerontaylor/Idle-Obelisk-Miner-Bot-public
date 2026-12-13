@@ -377,7 +377,8 @@ def _plenty_first(beliefs, p):
     # checks the full pick
     level = facts.stock_level(_fresh(beliefs, "bombs.plenty"), _v(beliefs, "applied") == "plenty",
                               facts.Stocks.from_cfg(cfg), "plenty")
-    return facts.plenty_fires_here(level, _exact_floor(beliefs), cfg)
+    return facts.plenty_fires_here(level, _exact_floor(beliefs), cfg, _fresh(beliefs, "bombs.plenty"),
+                                   str(_v(beliefs, "saving", "") or ""))
 
 
 def vein_spend(beliefs, p):

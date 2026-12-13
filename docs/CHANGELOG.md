@@ -25,7 +25,9 @@ only the available row, which stops at the destruct floor.
 - `autofire._plenty_first` also counts Plenty in excess (excess rows fire on any floor).
 - Both claims (`facts._plenty_first_claims`, `activities._plenty_first`) use
   `facts.plenty_fires_here`: Plenty in excess fires on any floor, merely available only below the
-  destruct floor on an exact floor; otherwise the excess Veinmorpher keeps its move (review P3).
+  destruct floor on an exact floor (or past it with mine holds and MINE_HOLDS_BOMB_MIN charges),
+  never with resource bombs off or a "target ..." saving - the table's `_resource_eligible`;
+  otherwise the excess Veinmorpher keeps its move (review P3, CodeRabbit).
 
 Checks: `tests/test_plenty_first.py` (the floor-60 parity case, `test_no_vein_spend_claim_while_plenty_can_fire`
 which fails without the claim fix, and an excess-past-the-destruct-floor case).
