@@ -12,6 +12,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Star catch aim-ahead is a setting; the stream reports catch outcomes
+
+- Automator 2026-12-13, after the owner switched gRPC input on (21:37): the catch aim-ahead
+  (`features/catcher.py` `LEAD`, 0.20 s) was a constant fitted to adb's ~0.2 s tap latency, and gRPC
+  taps land about 0.2 s sooner. New live setting `STAR_CATCH_LEAD_MS` (star stream card, default 200,
+  0-1000) read at call time by the Stars bursts, the star stream and event flakes
+  (`catcher.lead_s()`).
+- Each ended star-stream track now logs an outcome: `caught` (tapped, not seen after its last tap),
+  `missed` (still seen after it), `cut` (the stream reset: off the mine, no frame, blocked) or
+  `untapped`. Every 5 minutes `[STREAM] catches (N min): ... catch rate X%; lead Y ms` sums the
+  live tracks, the metric for tuning the lead. A catch animation still detected on the next set
+  counts as missed (a proxy, like the retap count before).
+- Verified: `tests/test_star_stream.py` (`CatchOutcomeTest`, the setting), test_star_catcher,
+  test_registry, test_settings_patch_api, every test touching the catcher and event collection
+  (665), the dashboard editor test. Not verified live; the default keeps today's behaviour.
+
 ### `STAR_PREFER_ZONE` `stone_2_6`: star tracking limited to floors 2-6
 
 Owner 2026-12-13 ~21:35: "Add a star tracker target limited to 2-6 within stone and set it on."
