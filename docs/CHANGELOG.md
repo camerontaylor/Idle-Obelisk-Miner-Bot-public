@@ -19,11 +19,11 @@ automator through `/api/config/settings/patch`. The timings were re-fitted with 
 
 | File | Key | Old | New |
 |---|---|---|---|
-| `config/user_settings.json` | `screenshot_capture.SCREENSHOT_CAPTURE_METHOD` | `exec_out` | `grpc` (21:37:49, restart) |
-| `config/user_settings.json` | `tapping.INPUT_METHOD` | `adb` | `grpc` (21:37:49, restart) |
+| `config/user_settings.json` | `screenshot_capture.SCREENSHOT_CAPTURE_METHOD` | `exec_out` | `grpc` (patched 21:37:41, restart 21:37:50) |
+| `config/user_settings.json` | `tapping.INPUT_METHOD` | `adb` | `grpc` (patched 21:37:41, restart 21:37:50) |
 | `config/user_settings.json` | `transmute_hold.TRANSMUTE_HOLD_PHASE_LATENCY_MS` | 235 | 40 (21:40), then **85** (22:38) |
 | `config/user_settings.json` | `star_stream.STAR_CATCH_LEAD_MS` | 200 (default) | **70** (22:30) |
-| `config/user_settings.json` | `stars.STAR_PREFER_ZONE` | `stone` | `stone_2_6` (21:52), then **`stone_2_7`** (22:36) |
+| `config/user_settings.json` | `stars.STAR_PREFER_ZONE` | `stone` | `stone_2_6` (21:52:53), then **`stone_2_7`** (22:36, the #40 load-time migration of the saved `stone_2_6`; no `[SETTINGS]` line) |
 
 - gRPC: captures 30-40 ms (adb ~200 ms). Taps verified on a live screenshot: Plenty marks and the
   drone toggle took effect.
@@ -34,7 +34,9 @@ automator through `/api/config/settings/patch`. The timings were re-fitted with 
   file path (the run used `=1`, a file named `1` in the bot directory).
 - Catch lead 70: 5-minute windows at 200 and 70 ms both caught 100% (20/20, 33/33). The metric
   saturates (an upper bound), so the choice follows the gRPC latency.
-- Rollback: `~/scratch/obs/user_settings.pre-grpc.*.json`, `user_settings.pre-latency.*.json`.
+- Rollback: `~/scratch/obs/user_settings.pre-grpc.2137.json`, `user_settings.pre-latency.2140.json`;
+  the later values are in the table (the deploy backups `~/scratch/obs/deploy-20261213-*/` hold the
+  file as of each restart).
 
 ### `STAR_PREFER_ZONE` `stone_2_7` replaces the strict `stone_2_6`
 
