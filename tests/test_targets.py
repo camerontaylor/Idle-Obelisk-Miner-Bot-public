@@ -1152,9 +1152,14 @@ class BuyOnlyTest(unittest.TestCase):
         num = next(s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "int"
                    and s_.min is not None)
         _on_done({num.section: {num.key: num.min}}, "p")
-        for bad in (num.min - 1, float("nan"), True, "1"):
+        for bad in (num.min - 1, float("nan"), float("inf"), float("-inf"), True, "1"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 _on_done({num.section: {num.key: bad}}, "p")
+        flt = next((s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "float"), None)
+        if flt is not None:                 # NaN passes every bound comparison: isfinite must catch it
+            for bad in (float("nan"), float("inf")):
+                with self.subTest(key=flt.key, bad=bad), self.assertRaises(ValueError):
+                    _on_done({flt.section: {flt.key: bad}}, "p")
 
     def test_a_buy_only_challenge_is_rejected(self):
         import copy
