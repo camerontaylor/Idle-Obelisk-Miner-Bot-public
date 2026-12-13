@@ -229,6 +229,20 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.feature._cycle(), "off")
         self.assertEqual(self.state.notices_last_scan_ts, 0)
 
+    def test_switched_off_during_the_lock_free_scan_writes_no_status(self):
+        self.feature.get_cached_screen.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
+        original = self.feature.inspect
+
+        def off_mid_scan(image):
+            match = original(image)
+            self.state.notices_enabled = False
+            return match
+        self.feature.inspect = off_mid_scan
+        self.state.notices_status = "before"
+        self.assertEqual(self.feature._cycle(), "off")
+        self.assertEqual(self.state.notices_status, "before")
+        self.assertEqual(self.state.notices_last_scan_ts, 0)
+
     def test_nothing_seen_never_takes_the_lock(self):
         self.feature.get_cached_screen.return_value = (np.zeros((1600, 900, 3), np.uint8), 900, 1600)
         lock = Mock(wraps=self.state.ingame_action_lock)
