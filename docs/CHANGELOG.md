@@ -76,6 +76,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   date for whatever still cannot be judged is 2027-01-15
   ([ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
   section 11.8).
+- Review fixes (Sonnet, 2026-12-13): the table-error path keeps its
+  pre-cutover answers through `floors._table_fallback` (Chain on the strategy's
+  `chain.run_floor`, rainbow pause mode, right toggle left alone; the deleted
+  test is back as `test_a_table_error_keeps_the_chain_run_floor_and_pause_off`),
+  and the deleted Grainbow intent's 120 s deadline is back as
+  `arbiter.GRAINBOW_HOLD_S` on the pause-mode override
+  (`test_the_paused_rainbow_hold_expires_after_its_120_s`). The
+  `test_inverted_hold` fixtures set the strategy's Chain run floor instead of
+  the ignored `chain_floor` cfg key.
 - Checks: two batches over the modules that import the touched code: 26
   modules, 720 tests OK, then `test_econ`, `test_buff_zone`,
   `test_arbiter_cutover`, `test_arbiter`, `test_challenges`, `test_autoplay`,

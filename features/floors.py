@@ -1043,8 +1043,7 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=N
     Phase 4c: `want` is the drone table's answer (features/policy/drones);
     without one the legacy rule stands, recorded for the shadow."""
     from features import drone_pause
-    legacy = None if hunting is None else (
-        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
+    legacy = _rainbow_pause_mode(hunting)
     if want is _UNSET:
         want = legacy
     last_trace.update(drone=want, drone_because=why)
@@ -1068,6 +1067,46 @@ def _manage_drone_mode(screen, tap, sleep, img, hunting, log, want=_UNSET, why=N
 
 def destruct_floor():
     return int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60))
+
+
+def _chain_run_floor():
+    """The Chain's floor on the table-error path only: the strategy's
+    `chain.run_floor` (0 = the destruct floor), the row the Chain table reads
+    through `features/policy/facts.py`. The table's own answer is the rule
+    everywhere else; this keeps the pre-cutover fallback so a raised table
+    does not freeze the Chain (owner review of the 2026-12-13 cleanup, P2)."""
+    try:
+        run_floor = int(policy.current().chain.run_floor or 0)
+    except (AttributeError, TypeError, ValueError):
+        # A legacy adapter or a partially built record may not carry the row;
+        # the old default is 0 (the destruct floor).
+        run_floor = 0
+    return run_floor or destruct_floor()
+
+
+def _table_fallback(floor, exact, hunting):
+    """(Chain, pause mode) used only when a decision table raised.
+
+    The pre-cutover answers the deleted reverse shadows fed the journal, kept
+    so a malformed strategy or belief does not freeze the controls (owner
+    review of the 2026-12-13 cleanup, P2): the Chain runs at or above its run
+    floor (`_chain_run_floor`) and pauses below it, and the drone pause mode
+    is the rainbow mode while hunting, "off" otherwise and unchanged on a
+    guessed floor. The tables decide every normal check."""
+    try:
+        deep = (floor >= _chain_run_floor() if floor is not None else None) if exact else None
+    except Exception:
+        deep = None
+    chain = "running" if deep or hunting else (
+        "paused" if hunting is False and deep is False else None)
+    return chain, _rainbow_pause_mode(hunting)
+
+
+def _rainbow_pause_mode(hunting):
+    """BOMB_GRAINBOW_PAUSE_MODE while hunting, "off" when not, None on a
+    guessed floor (leave the pause mode as it is)."""
+    return None if hunting is None else (
+        str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")) if hunting else "off")
 
 
 _drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
@@ -1794,10 +1833,15 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
             state.mine_holds_floor = table_facts.floor
         except Exception as exc:
             # The tables are pure, but a malformed strategy or belief must not
-            # break the floor check: leave the controls as they are.
+            # break the floor check: keep the pre-cutover answers rather than
+            # freezing the controls (owner review of the 2026-12-13 cleanup,
+            # P2). The Chain keeps the run-floor rule from the strategy and the
+            # pause mode is forced off (or to the rainbow mode while hunting);
+            # the right toggle is left as it is.
             reason = f"table error: {type(exc).__name__}: {exc}"
-            chain_want, chain_why = None, reason
-            pause_want, pause_why = None, reason
+            fallback_chain, fallback_drone = _table_fallback(floor, exact, hunting)
+            chain_want, chain_why = fallback_chain, reason
+            pause_want, pause_why = fallback_drone, reason
             right_want, right_why = None, reason
             fixed, fixed_why = {"cherry": "paused"}, reason
             state.mine_holds_allowed = None

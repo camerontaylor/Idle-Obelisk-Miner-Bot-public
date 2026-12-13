@@ -1070,6 +1070,13 @@ shadows that can never agree. One behaviour-neutral PR (branch
   read a retired setting (`DRONE_PAUSE_BELOW_FLOOR`) or predate owner decision
   f, so they journaled a difference on every check. Deleted with the matching
   arbiter fields and `compare` branches; the tables are the only answer.
+  One exception keeps its pre-cutover answer: when a decision table raises,
+  `floors._table_fallback` still returns the Chain run-floor rule
+  (`chain.run_floor`, 0 = the destruct floor) and the rainbow pause mode, so a
+  malformed strategy or belief cannot freeze the Chain or the pause mode
+  (`test_arbiter_cutover.test_a_table_error_keeps_the_chain_run_floor_and_pause_off`).
+  The deleted Grainbow intent's 120 s deadline survives as
+  `arbiter.GRAINBOW_HOLD_S`, applied to the pause-mode override.
 - **D5, the old star step.** `floors.manage_star_floor` and its helpers
   (`_star_buff_park`, `_hold_floor`, `_move_to_deepest_sign`, `_off_park`,
   `deep_run`, `pets_mode`, `happybot_mode`, `chain_kept_running`,
@@ -1137,7 +1144,7 @@ detailed status table is kept below in a collapsed block.
 | floor warning | [`#15`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/15) `fix/floor-recheck-warning` | 2026-12-13 07:13 `d390353` | live | One-shot after 5 failed post-resume reads; no timeout. |
 | star detector | [`#18`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/18) `perf/blob-list-lut` | 2026-12-13 11:30 `2af1ec5` | 2026-12-13 11:39:14 | Blob hue from a table, 12.7 -> 2 ms per frame; parity test. |
 | 6 | [`#17`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17) `arch/p6-settings-tiers` | 2026-12-13 11:15 `017049d` | 2026-12-13 11:39:14 | Settings tiers (Account, Strategy, Tuning, System), `game/`, one floor belief, migration of 41 moved and 15 retired keys with one `phase6` backup; live attribute diff: only the 15 retired gone and `BOMB_EXCESS_START`/`BOMB_EXCESS_OVERRIDES` added, strategy identical. Old keys stay in the file for one release (rollback). |
-| audit cleanup | [`#23`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/23) `chore/audit-cleanup` | 2026-12-13 12:19 `178f1cf` | not deployed alone | Behaviour-neutral: deletes the B6 reverse shadows, the D5 old star step, the D6 legacy floor owner and the D11 stale docstrings (section 11.8). No live path changes; the kept prestige shadows are unchanged, with a 2027-01-15 review. |
+| audit cleanup | [`#23`](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/23) `chore/audit-cleanup` | - | - | Open, not merged, not deployed alone. Behaviour-neutral: deletes the B6 reverse shadows, the D5 old star step, the D6 legacy floor owner and the D11 stale docstrings (section 11.8). No live path changes; the kept prestige shadows are unchanged, with a 2027-01-15 review. |
 
 <details>
 <summary>Earlier detailed status table (superseded)</summary>

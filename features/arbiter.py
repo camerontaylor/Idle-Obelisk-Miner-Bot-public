@@ -43,6 +43,11 @@ from features.policy import autofire, chain, drones, facts, mine_holds
 
 EARLY, DESTRUCT = bp.EARLY, bp.DESTRUCT
 
+# A paused rainbow floor keeps the pause mode on this long after the rainbow
+# started (the old "grainbow" intent's deadline: floors.GRAINBOW_MAX_S 60 s run
+# plus the queue to start it). Past it the drone table's answer stands.
+GRAINBOW_HOLD_S = 120.0
+
 
 @dataclass
 class Decision:
@@ -127,9 +132,11 @@ def decide(beliefs, now, claim_memory=None):
 
     # ---- auto-fire, Chain, drone pause
     # A paused rainbow floor the bot is handling keeps the pause mode on (the
-    # old intents_from "grainbow" intent: a mode and a running rainbow).
+    # old intents_from "grainbow" intent: a mode and a running rainbow), for
+    # the 120 s the old intent carried (GRAINBOW_HOLD_S).
+    rainbow_s = float(_v(beliefs, "rainbow_lasting_s", 0.0) or 0.0)
     rainbow_held = _v(beliefs, "drone_mode") not in (None, "off") \
-        and float(_v(beliefs, "rainbow_lasting_s", 0.0) or 0.0) > 0
+        and 0 < rainbow_s < GRAINBOW_HOLD_S
     applied_b = beliefs.get("applied")
     applied = applied_b.value if applied_b else None
     memory = _v(beliefs, "applied_memory")

@@ -458,15 +458,28 @@ class TableAgreementTest(unittest.TestCase):
 class ArbiterChainTest(unittest.TestCase):
     """The arbiter's (shadow) Chain row follows the decision's pressed hand."""
 
+    def beliefs(self, **kwargs):
+        """Beliefs whose strategy row carries the Chain run floor (the tables
+        read `chain.run_floor`, not a cfg key: the old `chain_floor` entry is
+        gone with the reverse shadow, audit B6)."""
+        from features.beliefs import Belief
+        from tests.test_arbiter import make as amake
+        b = amake(**kwargs)
+        record = dict(b["strategy"].value)
+        record["chain"] = {**(record.get("chain") or {}), "run_floor": 20}
+        b["strategy"] = Belief(record, "test", None)
+        return b
+
     def test_pressed_hand_pauses_chain(self):
         from features import arbiter
-        from tests.test_arbiter import make as amake, run as arun
-        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted", "chain_floor": 20}
-        d = arun(amake(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv, wf={"auto_prestige": False}))
+        from tests.test_arbiter import run as arun
+        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted"}
+        d = arun(self.beliefs(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv,
+                              wf={"auto_prestige": False}))
         self.assertEqual(d.hand, {"bomb": "plenty", "style": "press"}, d.because)
         self.assertEqual(d.chain, "paused", d.because)
-        d = arun(amake(floor=30, applied="plenty", plenty=300, transmuter=400,
-                       cfg={"transmute_hold": "long", "chain_floor": 20}, wf={"auto_prestige": False}))
+        d = arun(self.beliefs(floor=30, applied="plenty", plenty=300, transmuter=400,
+                              cfg={"transmute_hold": "long"}, wf={"auto_prestige": False}))
         self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
         self.assertEqual(d.chain, "running")
 
@@ -478,10 +491,10 @@ class ArbiterPrecedenceTest(unittest.TestCase):
     def beliefs(self, always=False):
         from features.beliefs import Belief
         from tests.test_arbiter import make as amake
-        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted", "chain_floor": 20}
+        inv = {"transmute_hold": "long", "transmute_hold_bands": "1:inverted"}
         b = amake(floor=30, applied="plenty", plenty=300, transmuter=400, cfg=inv, wf={"auto_prestige": False})
         record = dict(b["strategy"].value)
-        record["chain"] = {**(record.get("chain") or {}), "always_running": always}
+        record["chain"] = {**(record.get("chain") or {}), "always_running": always, "run_floor": 20}
         b["strategy"] = Belief(record, "test", None)
         return b
 
@@ -500,7 +513,7 @@ class ArbiterPrecedenceTest(unittest.TestCase):
         d = arbiter.decide(b, ANOW)
         self.assertEqual(d.bomb, "transmuter", d.because)
         self.assertIsNone(d.hand)
-        self.assertEqual(d.chain, "running", d.because)                  # deep (chain_floor 20)
+        self.assertEqual(d.chain, "running", d.because)                  # floor 30 >= run floor 20
 
 
 class RegistryTest(unittest.TestCase):

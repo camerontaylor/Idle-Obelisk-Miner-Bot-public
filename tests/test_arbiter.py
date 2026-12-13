@@ -140,6 +140,17 @@ class JournalFindingsTest(unittest.TestCase):
         del trace["drone_set_ts"]
         self.assertEqual(len(arbiter.compare(d, trace, None, observed_drone="golden", now=NOW)[0]), 1)
 
+    def test_the_paused_rainbow_hold_expires_after_its_120_s(self):
+        """Owner rule 2026-12-05 (restored in the 2026-12-13 review): a paused
+        rainbow floor keeps the pause mode on for 120 s after the rainbow
+        started, the old "grainbow" intent's deadline; past it the drone
+        table's answer stands."""
+        d = run(make(floor=20, drone_mode="grainbow", rainbow=5.0))
+        self.assertIsNone(d.drone_mode)                       # unchanged: kept
+        self.assertIn("rainbow floor is being handled", d.drone_because)
+        d = run(make(floor=20, drone_mode="grainbow", rainbow=arbiter.GRAINBOW_HOLD_S + 60))
+        self.assertEqual(d.drone_mode, "off")                 # the table's answer
+
     def test_journal_summary_tool(self):
         from tools import arbiter_journal as aj
         self.assertEqual(aj.kind_of("autofire legacy=infinity arbiter=mega"), "autofire")

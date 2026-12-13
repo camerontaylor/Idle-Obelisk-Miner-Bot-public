@@ -185,6 +185,33 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIsNone(floors.last_decision)
         self.assertTrue(any(m.startswith("[DECIDE] no bomb decision") for m in logs), logs)
 
+    def test_a_table_error_keeps_the_chain_run_floor_and_pause_off(self):
+        """Owner review of the cleanup (2026-12-13, P2): the fallback the
+        deleted `chain_floor()`/`drones_wanted()` reverse shadows fed stays, so
+        a raised Chain table does not freeze the Chain or the pause mode. The
+        Chain reads the strategy's `chain.run_floor` (not the retired
+        `CHAIN_RUN_FLOOR`), and the pause mode is forced off."""
+        from config.user_overrides import save_strategy_section
+        from features.policy import chain as chain_policy
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "config"))
+            save_strategy_section(Path(tmp), {"active": "deep",
+                                             "overrides": {"deep": {"chain.run_floor": 55}}})
+            with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
+                    mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
+                self.assertEqual(floors._chain_run_floor(), 55)
+                self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                           last_early={"plenty": 600, "transmuter": 200})
+                self.assertIn("table error", floors.last_trace.get("table_error", ""))
+                self.assertEqual(floors.last_trace.get("chain"), "paused")        # 40 < 55
+                self.assertEqual(floors.last_trace.get("drone_table"), "off")
+                self.check(frame("autofire_on_plenty"), exact=70, applied="plenty",
+                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                           last_early={"plenty": 600, "transmuter": 200})
+                self.assertEqual(floors.last_trace.get("chain"), "running")       # 70 >= 55
+                self.assertEqual(floors.last_trace.get("drone_table"), "off")
+
     def test_the_setting_is_gone(self):
         from config import registry, validation
         self.assertFalse(hasattr(s, "ARBITER_AUTOFIRE"))
