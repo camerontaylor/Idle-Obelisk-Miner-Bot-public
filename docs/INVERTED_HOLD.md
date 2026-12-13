@@ -1035,6 +1035,9 @@ event (every row also has `t`, wall clock, and `presses`, the press count):
   scheduler's clock right before the tap call and right after it returns)
   and `tap_dur`, `field` (the arming frame's field state);
 - `press-skipped`: `kind`, `tap_at`, `tap_start`, `tap_return`, `tap_dur`;
+- `press-skipped-busy` (PR #47): `tap_at` (the plan's tap time), `due` (after the lateness
+  correction), `free_at` (`tapper.next_free_at()`, monotonic; 0 when nothing paces), `busy`
+  (the input gate was held or waited for); the landing was skipped, no tap went out;
 - `landing` (the clear observation of one press, Stone floors): `outcome`
   (`clear`, `no-clear`: still fresh 0.45 s after the tap, `missed`: nothing
   within 1 s), `press` (ties it to the `press` row with that count),

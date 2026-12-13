@@ -1660,7 +1660,8 @@ def _trace(host, event, **fields):
     the frames imply and whether it is off the setting, field state, marks,
     bar rows), press (kind, planned tap, lateness, lateness control,
     rainbow, landing, tap call start / return / duration, field state),
-    press-skipped, landing (the clear observation of a press: bracket,
+    press-skipped, press-skipped-busy (planned tap, due, free_at, busy: a
+    landing skipped for busy input), landing (the clear observation of a press: bracket,
     marks, fields, bars), sched-blocked (reason, on change), refused (the
     frame gates' reasons, including the silent yields)."""
     path = os.environ.get("OBELISK_PHASE_TRACE")
