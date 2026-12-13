@@ -12,6 +12,91 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Branches: `saturn-autoplay` merged into `main`; the bot runs from `main`
+
+- Owner 2026-12-13: "Merge saturn autoplay into main and adjust any relevant documentation. Move to
+  main." `fork/main` was an ancestor of `fork/saturn-autoplay` (945 commits behind), so `main` was
+  fast-forwarded to it; no merge commit. The live checkout `~/repos/Idle-Obelisk-Miner-Bot` now runs
+  local branch `main` tracking `fork/main` (it was `smart-craft-early-game` tracking
+  `fork/saturn-autoplay`). Open PRs #22 and #23 were retargeted to `main`. `saturn-autoplay` is kept
+  as it was (not deleted) and is no longer pushed to.
+- Docs: AGENTS.md (the push branch), docs/AUTOPLAY.md ("Where the code lives", the watcher),
+  docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (branch base, deploy note) and
+  docs/ARCHITECTURE_REMAINING_PLAN.md. Historical mentions of `saturn-autoplay` stay as they are.
+
+### Stars: re-read the signs right after a rotation, seen on the HUD
+
+- Owner 2026-12-13 ("Implement your suggestion"): the game rotates the zodiac signs every ~10 min
+  ("Next Online Star Rotation" in the Stars menu), and the bot re-read the panel only every
+  SIGN_RECHECK_S (600 s), so it could sit up to 10 min on a floor that no longer had the wanted sign
+  (12:21-12:32 on floor 39 while Virgo was on 58/12).
+- Change, passive (no menu visit, owner preference): parked on an exactly read star floor, the HUD
+  box beside the telescope shows that floor's sign glyph. `floors.note_hud_sign` remembers it after
+  parking and marks a rotation once ROTATION_FRAMES (2) distinct frames show the box gone or another
+  glyph (TM_CCOEFF_NORMED < 0.7). `workflows._star_signs_due` feeds it the shared `game_scr` frame (no
+  capture) while a star claim holds the parked floor, and makes the panel read due at once (at least
+  SIGN_ROTATION_MIN_S 30 s after the last look). A fresh panel read restarts the memory.
+- Review r1 (Sonnet, PASS with P3s; `game_scr` refreshes only every 15-45 s): the star stream now
+  feeds every frame (~0.43 s) to `floors.offer_hud_frame`, which queues an urgent floor check on the
+  first frame that marks a rotation; two agreeing frames set the reference (an overlay cannot); only a
+  successful panel read clears the mark (a read blocked by a pause happens later).
+- Unverified in game: that the box disappears or changes glyph at a rotation rests on one frame of
+  the box (12:36) and the panel reads; the first live rotation confirms it (look for "rotation seen
+  on the HUD" followed by a panel read).
+- Checks: new tests/test_sign_rotation.py (frame `tests/data/targets/mine_hud_virgo_floor12.png`),
+  test_star_parity, test_zodiac, test_autoplay, test_star_stream.
+
+### Auto-fire check: the previous decision stays readable while a check runs
+
+- **Problem:** the inverted hold logged "stopped: the decision names no
+  auto-fire slot" at every floor check (offset sweep, 2026-12-13, about every
+  30 s, ~2 s each, ~7 % of pressing). `manage_autofire` cleared
+  `last_decision` at its start (review follow-up 1, M3) and published the new
+  one ~2 s later, after the screenshot and panel reads.
+- **Change:**
+  - `manage_autofire` keeps the previous decision during the check (now
+    `_manage_autofire`) and replaces it in one assignment.
+  - A check that ends without a decision of its own (an early return, a
+    decide failure, an exception) clears it at its end, so M3's guarantee
+    holds: no stale decision or timestamp outlives a check.
+  - `_settled` records only this check's decision.
+  - The switch log's "charges None" for a non-"early" pick now shows the
+    switched-to bomb's last-read count. Counts are read only for "early";
+    this was not a read failure.
+- **Tests:** in `test_arbiter_cutover`:
+  - the previous decision is readable mid-check, and cleared at the end of a
+    check without one (fails on the old code);
+  - an exception clears it;
+  - the M3 test is unchanged and passes.
+- **Review (Sonnet, three P3):**
+  - the `off_reason` docstring now describes the kept decision;
+  - the switch line's text is built by `_switch_why`, with a test of the
+    last-read count;
+  - a test that `_settled` records only this check's decision.
+
+### Live settings: the inverted transmute hold is on again (owner request)
+
+- Owner 2026-12-13 14:15: "Switch on the mode that does the auto bomb and manual
+  click with a transmute and bop/vein pulse and the 60ms after auto target." That is the
+  inverted hold (`docs/INVERTED_HOLD.md`) with phase timing.
+- Local `config/user_settings.json` `transmute_hold`, applied live through
+  `/api/config/settings/patch` and saved: `TRANSMUTE_HOLD_BANDS` "" -> **60:long,1:inverted**,
+  `TRANSMUTE_HOLD_HAND_BOMB` plenty -> **auto** (the Veinmorpher where its row picks it, else
+  Plenty), `TRANSMUTE_HOLD_HAND_TIMING` mark -> **phase**. `TRANSMUTE_HOLD_PHASE_OFFSET_MS` stays
+  **60**, period 600 ms, latency 235 ms. `TRANSMUTE_HOLD` stays `long`: it is the master switch
+  and the bands pick the mode per floor (long from 60, inverted from 1), so the deep behaviour is
+  unchanged and the low floors get the hand pulse. No restart (all are `LIVE_KEYS`); the bot kept
+  running.
+- Verified in `bot.log`: the three `[SETTINGS]` lines at 14:18:25; `[DECIDE] ... transmute hold
+  inverted: the Transmuter on auto-fire, plenty pressed`; `[TRANSMUTE_HOLD] inverted: pressing
+  Plenty (slow) while the Transmuter auto-fires` at 14:19:10. Current floor 4 (star follow), so the
+  hand bomb is Plenty there; the Veinmorpher hand needs a Veinmorpher pick.
+- Verified further: the 14:23:34 5-minute summary has 159 hand presses, **all 159 on phase**, 2 clears
+  seen, latency 235 ms, period 600 ms, cycle 0.65 s average; counts plenty 3379 -> 3436, transmuter
+  3491 -> 3195. (The summary line still prints the master switch name `long:`; the presses are the
+  inverted band's.)
+- Not yet verified: the phase bar read across a whole run and the Veinmorpher hand path.
+
 ### Stars: the Virgo sign glyph is labelled (owner: Virgo on floor 58)
 
 - The owner reported Virgo on floor 58; the 12:21 panel read saved its icon as unknown
