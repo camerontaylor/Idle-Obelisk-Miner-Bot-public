@@ -85,13 +85,14 @@ v2.2.61). Older World 1 notes from the upstream fork are in
   and the game keep running (about 4 s; verified 2026-12-03). Use it after
   code or built-in workflow changes; template image changes need no restart
   (templates are read from disk on every match).
-- `obelisk-bot stop`: **bot only** since infra 4eb81e6 (owner 2026-12-14);
-  it pauses automation first (a `[CMD] automation_pause_toggle` in bot.log),
-  then prints the emulator command. `obelisk-bot stop-emulator` stops the
-  emulator (the game backgrounded first). Before that, `stop` also stopped the
+- `obelisk-bot stop`: **bot only** since infra 4eb81e6 (owner 2026-12-14).
+  A running, unpaused bot is paused first (`[CMD] automation_pause_toggle`
+  in bot.log, not an owner pause); while the emulator runs, `stop` then
+  prints the `obelisk-bot stop-emulator` command, which stops the emulator
+  (the game backgrounded first). Before that, `stop` also stopped the
   emulator: on 2026-12-14 10:38 qemu hung again after `reboot -p` and needed
-  `kill -KILL`; the save survived (Offline Gains 4m41s), and the relaunch
-  left the bomb panel closed with nothing selected.
+  `kill -KILL`; the save survived (Offline Gains 4m41s). Seen on the
+  relaunch (automator screenshots): the bomb panel closed, nothing selected.
 - `obelisk-bot restart-all`: bot and emulator. Before `adb emu kill` it sends
   the game to the background (HOME, 8 s wait) so the game writes its save,
   then relaunches the game after boot. `stop-emulator`, `window` and `headless` do the
