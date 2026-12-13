@@ -27,7 +27,10 @@ settings applied once after the purchase, through the dashboard's settings
 patch, so they are saved and live at once; applied after a restart too).
 `Platinize Statue 1 (Stone)` is no longer disabled: buy only, a look every
 900 s (60 s after a look found no mine HUD), `on_done` `STAR_PREFER_ZONE` deepest and `PLENTY_FIRST` off
-(a failed `on_done` is retried after 300 s, not on every run)
+(a failed `on_done` is retried after 300 s, not on every run). `on_done`
+numbers must keep the registry bounds, a challenge target cannot be buy-only,
+and a platinize step waits behind any unfinished Gild step (one Statues tab,
+one row template; CodeRabbit)
 (the owner's "void bomb > plenty": Void is the Veinmorpher's drone suit; the
 Veinmorpher has no setting of its own beside `PLENTY_FIRST`).
 

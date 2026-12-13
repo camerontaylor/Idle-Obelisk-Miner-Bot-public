@@ -1146,6 +1146,34 @@ class BuyOnlyTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 _on_done(bad, "p")
 
+    def test_on_done_numbers_keep_the_registry_bounds(self):
+        from config import registry
+        from config.validation import _on_done
+        num = next(s_ for s_ in registry.SETTINGS if s_.key in registry.LIVE_KEYS and s_.kind == "int"
+                   and s_.min is not None)
+        _on_done({num.section: {num.key: num.min}}, "p")
+        for bad in (num.min - 1, float("nan"), True, "1"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _on_done({num.section: {num.key: bad}}, "p")
+
+    def test_a_buy_only_challenge_is_rejected(self):
+        import copy
+        from config.config_workflows import WORKFLOWS
+        from config.validation import validate_workflows
+        data = copy.deepcopy(WORKFLOWS)
+        data["target_upgrade"]["steps"].append({"type": "target_upgrade", "name": "c", "page": "challenge",
+                                                "costs": "-", "farm": False})
+        with self.assertRaisesRegex(ValueError, "cannot be buy-only"):
+            validate_workflows(data)
+
+    def test_platinize_waits_behind_an_unfinished_gild(self):
+        gild = {"type": "target_upgrade", "name": "Gild 9", "page": "construct_statues", "row_template": TPL,
+                "purchases": 1}
+        wf = {"steps": [gild, self.STEP]}
+        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "Plat 1 queued behind Gild 9")
+        targets._add_bought("Gild 9")
+        self.assertEqual(workflows._target_skip(self.STEP, wf, self.cfg), "")
+
     def test_the_live_platinize_step_is_buy_only(self):
         step = next(s_ for s_ in targets_steps() if s_["name"] == "Platinize Statue 1 (Stone)")
         self.assertFalse(step.get("_disabled", False))

@@ -1618,7 +1618,10 @@ def _target_skip(step: dict, wf: dict, cfg: dict) -> str:
             # Likewise the platinize rows. A buy-only target (farm: false) holds
             # nothing, so only a step on its own page waits behind it, and it
             # waits behind nothing else.
-            same_page = cfg["page"] == other.get("page") in ("construct_statues", "construct_platinize")
+            # The gild and platinize rows share the Statues tab and its row
+            # template (CodeRabbit, PR #44): an unfinished Gild comes first.
+            statues = ("construct_statues", "construct_platinize")
+            same_page = cfg["page"] in statues and other.get("page") in statues
             other_farms = other.get("farm", True) is not False
             if targets.bought(oname) < owant and (same_page or (cfg["farm"] and other_farms
                                                                 and not targets.waiting_nonbar(oname))):
