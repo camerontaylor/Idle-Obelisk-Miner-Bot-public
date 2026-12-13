@@ -5,6 +5,7 @@ Readers and publishers share a per-target lock, including legacy captures.
 No screenshot operation acquires the ingame action lock.
 """
 import collections
+import contextlib
 import math
 import os
 import posixpath
@@ -255,6 +256,7 @@ GRPC_AUDIT_S = 30.0
 _grpc_last_audit = {}           # device -> monotonic time of its last successful audit
 _grpc_audit_pending = set()     # devices whose audit capture is running
 _grpc_audit_lock = threading.Lock()
+_grpc_publish_lock = threading.Lock()   # gRPC off-check + publication vs. the switch to adb
 
 # gRPC frames (docs/GRPC_MODE.md) are published as PNG like every other frame:
 # the slot file is the cache, the flight recorder keeps PNG bytes and the
@@ -395,12 +397,6 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 # gRPC color is the raw frame (the PNG is lossless); gray is
                 # the decode of the published PNG, as on a cache miss.
                 img = grpc_color if (color and grpc_color is not None) else _decode(data, color)
-                if method == "grpc" and _grpc_capture_disabled:
-                    # An audit on another thread failed while this frame was
-                    # in flight: the guest may be frozen, so this frame is no
-                    # proof of a live screen. Retry over adb.
-                    phase = "grpc_check"
-                    raise RuntimeError("gRPC capture was turned off during this capture")
                 phase = "device_check"
                 if get_active_device() != device:
                     raise RuntimeError(f"active device changed to {get_active_device()}")
@@ -410,7 +406,15 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 # A rename keeps inode and mtime: this identity matches only the
                 # file this capture publishes.
                 identity = _file_identity(os.stat(staging))
-                os.replace(staging, path)
+                # The off-check and the rename are atomic against the switch
+                # to adb: a frame in flight when an audit failed on another
+                # thread is never published (the guest may be frozen); the
+                # attempt is retried over adb.
+                with _grpc_publish_lock if method == "grpc" else contextlib.nullcontext():
+                    if method == "grpc" and _grpc_capture_disabled:
+                        phase = "grpc_check"
+                        raise RuntimeError("gRPC capture was turned off during this capture")
+                    os.replace(staging, path)
                 _decoded_put(path, color, identity, img)
                 if grpc_color is not None and not color:
                     _decoded_put(path, True, identity, grpc_color)   # seed both variants
@@ -432,14 +436,18 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                 # gRPC off; a gRPC capture only for failures of the frame itself.
                 # An audit whose device stopped being the active one is
                 # cancelled, not failed: the new device gets its own audit.
-                audit_failed = audit and phase != "device_check"
+                # A capture routed to adb while an audit runs is a freshness
+                # check too (the audit itself keeps its completion and time).
+                audit_failed = (audit or route_adb) and phase != "device_check"
                 if audit and not audit_failed:
                     _log(f"{context} adb audit cancelled: the active device changed")
                 if audit_failed or (method == "grpc" and phase in ("capture", "encode", "stage",
                                                                    "decode", "grpc_check")):
-                    _grpc_capture_disabled = True
+                    with _grpc_publish_lock:
+                        _grpc_capture_disabled = True
                     _log(f"{context} gRPC capture failed"
-                         + (f" (adb audit failed at {phase}: the guest may not compose frames)" if audit else "")
+                         + (f" (adb {'audit' if audit else 'capture during an audit'} failed at "
+                            f"{phase}: the guest may not compose frames)" if audit_failed else "")
                          + f" -> using {_capture_method()} for the rest of this process")
                     if not grpc_retry_granted:
                         grpc_retry_granted = True

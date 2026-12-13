@@ -300,6 +300,35 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
         self.assertIn("emulator-B", self.cache._grpc_last_audit)
 
+    def test_a_failed_adb_capture_while_an_audit_runs_turns_grpc_off(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        client = self.grpc_client()
+        self.cache._grpc_audit_pending.add(self.device)          # another slot's audit is running
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("timed out"))
+        self.cache.get_screen("game_scr", force=True)
+        self.assertTrue(self.cache._grpc_capture_disabled)
+        self.assertIn("adb capture during an audit failed at capture", self.messages())
+        self.assertEqual(self.cache._grpc_audit_pending, {self.device})   # still the audit's own
+        client.screenshot.assert_not_called()
+
+    def test_grpc_turned_off_after_the_device_check_still_stops_publication(self):
+        # The off-check sits with the rename, after every other check.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        calls = []
+
+        def active_device():
+            calls.append(1)
+            if len(calls) == 2:                                  # the device check of the gRPC attempt
+                self.cache._grpc_capture_disabled = True
+            return self.device
+        self.cache.get_active_device = active_device
+        self.cache.get_screen("game_scr", force=True)
+        self.assertIn("phase=grpc_check failed", self.messages())
+        self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A
