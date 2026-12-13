@@ -295,6 +295,13 @@ def _excess_pick(f):
     return None
 
 
+def _plenty_first(f):
+    """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty can
+    fire, so the Veinmorpher's own rows give way to the value order."""
+    return (bool(f.cfg.get("plenty_first")) and not f.prestige
+            and _entry_pick(f, ("plenty", facts.AVAILABLE)) == "plenty")
+
+
 def _star_vein_row(f):
     """The Veinmorpher's own answer, before the value rows: owner 2026-12-06
     (`bp.veinmorph`) and `f302dcb` (STAR_PREFER_ZONE) - in excess on any floor,
@@ -309,6 +316,8 @@ def _star_vein_row(f):
     order has no excess entry. The contract row stays above it: an excess
     Veinmorpher pre-empting a contract hold is the phase 4a activity order."""
     if not _vein_eligible(f, None):
+        return None, None
+    if _plenty_first(f):
         return None, None
     if _excess_pick(f) is not None:
         # Owner 2026-12-12 (3c-C2, decided): a resource bomb in excess wins
@@ -352,7 +361,7 @@ def _lower_rows(f):
         if pick is not None:
             return pick, reason
     if f.activity == "vein_spend" and _vein_eligible(f, facts.EXCESS) \
-            and not (f.prestige and _exp_eligible(f, None)):
+            and not (f.prestige and _exp_eligible(f, None)) and not _plenty_first(f):
         # Owner c / 2026-12-09: an excess Veinmorpher pre-empts the contract
         # hold and the value order (also a prestige order whose Exp is first),
         # except after Exp Gain was reached (owner 2026-12-10: Exp replaces

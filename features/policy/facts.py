@@ -317,7 +317,7 @@ def value_order(order, cfg, floor, prestige=False):
     if prestige:
         return tuple(order)
     return bp.deep_order(order, cfg.get("deep_resource_bombs"),
-                         exp=_deep_exp(cfg, floor))
+                         exp=_deep_exp(cfg, floor), plenty_first=bool(cfg.get("plenty_first")))
 
 
 def _early_counts(beliefs):

@@ -363,11 +363,25 @@ def target_farm(beliefs, p):
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
 
 
+def _plenty_first(beliefs, p):
+    """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty is at
+    least available, so it goes before the Veinmorpher and the excess
+    Veinmorpher has no reason to move the miner."""
+    cfg = dict(_v(beliefs, "cfg", {}) or {})
+    if not cfg.get("plenty_first") or facts.is_prestige(p.prestige_rule):
+        return False
+    level = facts.stock_level(_fresh(beliefs, "bombs.plenty"), _v(beliefs, "applied") == "plenty",
+                              facts.Stocks.from_cfg(cfg), "plenty")
+    return level in (facts.EXCESS, facts.AVAILABLE)
+
+
 def vein_spend(beliefs, p):
     """The excess Veinmorpher moves only where it cannot already be spent
     (owner 2026-12-11, decision i)."""
     if "vein_spend" not in p.activities or p.vein_excess is not True:
         return None
+    if _plenty_first(beliefs, p):
+        return None                       # Plenty fires first: no move for the veins
     count = _fresh(beliefs, "bombs.veinmorph")
     applied = _v(beliefs, "applied")
     anchor = _exact_floor(beliefs)
