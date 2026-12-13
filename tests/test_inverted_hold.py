@@ -14,7 +14,7 @@ from features.policy import autofire, facts, hold_bands
 from features.policy import legacy_autofire as legacy
 from features.policy import strategy as ps
 
-from tests.test_policy_autofire import NOW, make, run, hand, belief
+from tests.test_policy_autofire import NOW, make, prestige, run, hand, belief
 
 
 def cfg(hold="long", bands="", min_floor=0, hand_bomb="plenty"):
@@ -128,6 +128,24 @@ class TableInvertedTest(unittest.TestCase):
         self.assertEqual(hand(b), ("transmuter", {"bomb": "plenty", "style": "press"}))
         without = make(floor=30, applied="plenty", plenty=1200, transmuter=400)
         self.assertEqual(run(without)[0], "plenty")         # the same counts with the hold off
+
+    def test_guard_7_repicks_without_exp_before_the_hold(self):
+        """Audit B4: below EXP_MIN_FLOOR the rows picked Exp, guard 7 named a
+        substitute after the hold rows, and the inverted band lost its hand
+        press. The rows now pick again without the Exp entries first, so the
+        hold puts the Transmuter on the slot and presses Plenty."""
+        c = {**INV, "exp_min_floor": 60}
+        b = make(floor=50, applied="exp", exp=2900, plenty=1500, transmuter=2000, cfg=c)
+        bomb, why = run(b, prestige())
+        self.assertEqual(bomb, "transmuter")
+        self.assertIn("guard 7 (Exp floor)", why)
+        self.assertIn("without Exp", why)
+        self.assertEqual(hand(b, prestige()),
+                         ("transmuter", {"bomb": "plenty", "style": "press"}))
+        # the facts judge returns carry the stripped order (the arbiter's path)
+        (bomb2, _why2), f2 = autofire.judge(b, prestige(), now=NOW)
+        self.assertEqual(bomb2, "transmuter")
+        self.assertEqual(autofire.hand(f2, bomb2), {"bomb": "plenty", "style": "press"})
 
     def test_long_band_unchanged(self):
         inv = {"transmute_hold": "long", "transmute_hold_bands": "50:long,1:inverted"}

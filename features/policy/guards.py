@@ -104,6 +104,19 @@ def exp_floor_limit(f):
                facts._int(f.exp.get("min_floor"), 0))
 
 
+def exp_floor_blocks(f, bomb):
+    """Guard 7's trigger: an Exp pick below `exp_floor_limit` on a known
+    floor (a guess counts: the owner's rule; an unknown floor keeps the
+    table's answer, guard 1). The prestige's forced bomb is an input and a
+    paused bot changes nothing, so both are exempt."""
+    if bomb != "exp" or f.forced or f.paused:
+        return False
+    limit = exp_floor_limit(f)
+    if not limit:
+        return False
+    return f.floor is not None and int(f.floor) < limit
+
+
 def _exp_floor(f, bomb, reason):
     """Guard 7 (owner 2026-12-12, live `68ce27a`): no Exp Bomb below
     `EXP_MIN_FLOOR` or the preset's own minimum (0 = no limit). The pick
@@ -115,11 +128,9 @@ def _exp_floor(f, bomb, reason):
     floor keeps the table's answer: that is guard 1's rule, and the arbiter no
     longer overrides it (`unknown_blocks`)."""
     limit = exp_floor_limit(f)
-    if bomb != "exp" or not limit or f.forced or f.paused:
+    if not exp_floor_blocks(f, bomb):
         return bomb, reason
     floor = f.floor          # the exact floor, else the guess (owner's rule)
-    if floor is None or int(floor) >= limit:
-        return bomb, reason
     pick = _exp_floor_pick(f)
     unread = _unread_stock(f, pick)
     if unread:
