@@ -252,7 +252,8 @@ _grpc_capture_disabled = False  # set after a gRPC capture failure: use exec_out
 # for up to GRPC_AUDIT_S its last frame can still be published as fresh
 # (stuck_guard is the second line there). Audits are per device.
 GRPC_AUDIT_S = 30.0
-_grpc_last_audit = {}           # device -> monotonic time of its last adb audit capture
+_grpc_last_audit = {}           # device -> monotonic time of its last successful audit
+_grpc_audit_pending = set()     # devices whose audit capture is running
 _grpc_audit_lock = threading.Lock()
 
 # gRPC frames (docs/GRPC_MODE.md) are published as PNG like every other frame:
@@ -279,16 +280,27 @@ def encode_png_srgb(img) -> bytes:
     return data[:_IHDR_END] + _SRGB_CHUNK + data[_IHDR_END:]
 
 
-def _grpc_audit_due(device) -> bool:
-    """True for one caller per device every GRPC_AUDIT_S, and for the first
-    gRPC capture of each device."""
+def _grpc_adb_route(device) -> tuple:
+    """(use_adb, is_audit) for a gRPC capture on `device`. An audit is due on
+    the first gRPC capture and GRPC_AUDIT_S after the last successful one;
+    one caller runs it, and while it runs every other capture of that device
+    goes over adb too (a frame of a frozen guest must not slip through)."""
     now = time.monotonic()
     with _grpc_audit_lock:
+        if device in _grpc_audit_pending:
+            return True, False
         last = _grpc_last_audit.get(device)
         if last is not None and now - last < GRPC_AUDIT_S:
-            return False
-        _grpc_last_audit[device] = now
-        return True
+            return False, False
+        _grpc_audit_pending.add(device)
+        return True, True
+
+
+def _grpc_audit_finish(device, ok):
+    with _grpc_audit_lock:
+        _grpc_audit_pending.discard(device)
+        if ok:
+            _grpc_last_audit[device] = time.monotonic()
 
 
 def _capture_method() -> str:
@@ -335,12 +347,14 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
             remote = posixpath.join(remote_dir, f"__obelisk_{slot}_{capture_id}.png")
             staging = f"{path}.{capture_id}.part"
             method = _capture_method()
-            audit = method == "grpc" and _grpc_audit_due(device)
-            if audit:
-                method = "pull" if _exec_out_disabled else "exec_out"
+            route_adb = audit = False
+            if method == "grpc":
+                route_adb, audit = _grpc_adb_route(device)
+                if route_adb:
+                    method = "pull" if _exec_out_disabled else "exec_out"
             context = (f"slot={slot} request={request_id} capture={capture_id} "
                        f"device={device} attempt={attempt}/{attempts} method={method}"
-                       + (" grpc_audit=1" if audit else "")
+                       + (" grpc_audit=1" if audit else " grpc_audit=pending" if route_adb else "")
                        + f" thread={threading.current_thread().name}"
                        + (f" remote={remote}" if method == "pull" else ""))
             phase = "prepare"
@@ -427,6 +441,8 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     pass
                 except OSError as exc:
                     _log(f"{context} phase=local_cleanup failed: {type(exc).__name__}: {exc}")
+                if audit:
+                    _grpc_audit_finish(device, img is not None)
             if img is not None:
                 return img, w, h
             if attempt < attempts:

@@ -158,9 +158,9 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.client.events[1:], [(3, 4, True), (3, 4, False)])
 
     def test_a_device_switch_mid_hold_still_lifts_the_first_finger(self):
-        # Review P3: DOWN on A, the active device becomes B, B's start-up lift
-        # must not clear A's finger; a later failure lifts it on A.
-        a, b = FakeTouchClient(), FakeTouchClient(fail_on=1)
+        # Reviews: DOWN on A, then the active device becomes B; the UP still
+        # goes to A, and B is not touched (only a new gesture resolves B).
+        a, b = FakeTouchClient(), FakeTouchClient()
         clients = {"emulator-5554": a, "emulator-5556": b}
         self.emu.get_client.side_effect = lambda device: clients[device]
         self.tapper._grpc_lifted_devices.add("emulator-5554")
@@ -171,9 +171,12 @@ class GrpcInputTests(unittest.TestCase):
             device[0] = "emulator-5556"                         # switch while A's finger is down
             return True
         result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=5, jitter=0)
-        self.assertEqual(a.events, [(300, 400, True), (300, 400, False)])   # lifted on A after all
+        self.assertEqual(a.events, [(300, 400, True), (300, 400, False)])   # lifted on A
         self.assertEqual(result, "held")
-        self.assertEqual(b.events[0], (300, 400, False))                   # B's start-up lift
+        self.assertEqual(b.events, [])
+        self.adb.assert_not_called()
+        self.assertTrue(self.tapper.tap(5, 6))                             # the next gesture uses B
+        self.assertEqual(b.events, [(300, 400, False), (5, 6, True), (5, 6, False)])
 
     def test_keyevents_stay_on_adb(self):
         self.tapper.send_input("keyevent", "4")
@@ -245,6 +248,16 @@ class GrpcInputTests(unittest.TestCase):
 
 
 class TapSettingsTests(unittest.TestCase):
+    def test_grpc_settings_validation(self):
+        self.assertEqual(normalize_user_settings({"tapping": {"INPUT_METHOD": "grpc"}}),
+                         {"tapping": {"INPUT_METHOD": "grpc"}})
+        for section, key, value in (("tapping", "INPUT_METHOD", "fast"),
+                                    ("adb", "EMULATOR_GRPC_DISCOVERY_FILE", "a\x00b"),
+                                    ("adb", "EMULATOR_GRPC_DISCOVERY_FILE", 5),
+                                    ("screenshot_capture", "SCREENSHOT_CAPTURE_METHOD", "ftp")):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                normalize_user_settings({section: {key: value}})
+
     def test_invalid_values_rejected(self):
         for key, value in (("TAP_HUMANIZE_ENABLED", 1), ("TAP_HOLD_MS", -1),
                            ("TAP_HOLD_MS", 2001), ("TAP_HOLD_MS", 1.5),

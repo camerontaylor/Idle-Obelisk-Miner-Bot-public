@@ -105,6 +105,13 @@ class DiscoveryTests(unittest.TestCase):
         self.settings.EMULATOR_GRPC_DISCOVERY_FILE = copy
         self.assertEqual(eg.find_endpoint("emulator-5554").port, 9000)
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX only")
+    def test_a_fifo_at_the_discovery_path_does_not_hang(self):
+        fifo = os.path.join(self.folder.name, "pid_9.ini")
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(eg.GrpcUnavailable, "no discovery file"):
+            eg.find_endpoint("emulator-5554")                           # skipped, not blocked
+
     def test_missing_pieces_are_unavailable(self):
         with self.assertRaisesRegex(eg.GrpcUnavailable, "not an emulator"):
             eg.find_endpoint("127.0.0.1:16384")
@@ -126,7 +133,12 @@ class FakeRpcError(Exception):
         return "details"
 
 
+SERVICE_PATH = "/android.emulation.control.EmulatorController/"   # not eg.SERVICE: checks it
+
+
 class FakeGrpc:
+    """Handlers keyed by method name; calls are dispatched on the full path,
+    so a wrong service prefix finds no handler."""
     RpcError = FakeRpcError
 
     def __init__(self, handlers):
@@ -141,8 +153,11 @@ class FakeGrpc:
         class Channel:
             def unary_unary(self, path):
                 def call(request, timeout=None, metadata=()):
-                    fake.calls.append((path.rsplit("/", 1)[1], request, timeout, metadata))
-                    result = fake.handlers[path.rsplit("/", 1)[1]](request)
+                    name = path[len(SERVICE_PATH):] if path.startswith(SERVICE_PATH) else None
+                    fake.calls.append((name, request, timeout, metadata))
+                    if name not in fake.handlers:
+                        raise FakeRpcError("UNIMPLEMENTED")
+                    result = fake.handlers[name](request)
                     if isinstance(result, Exception):
                         raise result
                     return result
@@ -170,6 +185,7 @@ class ClientTests(unittest.TestCase):
         address, options = self.grpc.channels[0]
         self.assertEqual(address, "127.0.0.1:8554")
         self.assertGreaterEqual(options["grpc.max_receive_message_length"], 900 * 1600 * 3)
+        self.assertEqual(options["grpc.enable_http_proxy"], 0)       # never via an http_proxy
         self.client.touch(1, 2, True)
         method, request, timeout, metadata = self.grpc.calls[-1]
         self.assertEqual(method, "sendTouch")
@@ -202,6 +218,14 @@ class ClientTests(unittest.TestCase):
                 self.frame = frame
                 with self.assertRaises(eg.GrpcCallError):
                     self.client.screenshot()
+
+    def test_undecodable_responses_are_call_errors(self):
+        self.status = eg._varint(1 << 3)[:1] + b"\xff"                 # truncated varint
+        with self.assertRaisesRegex(eg.GrpcCallError, "undecodable"):
+            self.client.status()
+        self.frame = eg._field_bytes(4, b"abc")[:-1]                    # truncated field
+        with self.assertRaisesRegex(eg.GrpcCallError, "undecodable"):
+            self.client.screenshot()
 
     def test_rpc_errors_become_call_errors(self):
         self.grpc.handlers["sendTouch"] = lambda req: FakeRpcError("DEADLINE_EXCEEDED")

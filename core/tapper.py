@@ -200,8 +200,13 @@ def _send_input_command(args):
 
 
 def _touch(x, y, down):
-    """One touch down or up (hold_until). Raises on failure."""
-    client = _grpc_client()
+    """One touch down or up (hold_until). Raises on failure. An up goes to
+    the emulator its finger went down on, even if the active device changed
+    in between; only a new gesture resolves the device."""
+    if not down and _grpc_down is not None and input_method() == "grpc":
+        client = _grpc_down[0]
+    else:
+        client = _grpc_client()
     if client is not None:
         try:
             _grpc_touch(client, x, y, down)

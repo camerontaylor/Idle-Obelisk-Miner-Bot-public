@@ -24,6 +24,7 @@ called, so Windows and real-device setups need no new package.
 import glob
 import os
 import re
+import stat
 import sys
 import threading
 
@@ -185,8 +186,19 @@ def discovery_dirs() -> list:
 
 
 def read_ini(path: str) -> dict:
+    """key=value lines of a discovery file. Opened non-blocking and only as a
+    regular file (a FIFO at that path must not hang the caller)."""
     values = {}
-    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        stream = os.fdopen(fd, "r", encoding="utf-8", errors="replace")
+    except BaseException:
+        os.close(fd)
+        raise
+    with stream:
         for line in stream:
             key, sep, value = line.rstrip("\r\n").partition("=")
             if sep:
@@ -256,8 +268,10 @@ class Client:
     def __init__(self, endpoint: Endpoint, grpc_module):
         self.endpoint = endpoint
         self._grpc = grpc_module
+        # Never through an inherited http_proxy: the address is loopback.
         self._channel = grpc_module.insecure_channel(
-            endpoint.address, options=[("grpc.max_receive_message_length", MAX_RECEIVE_BYTES)])
+            endpoint.address, options=[("grpc.max_receive_message_length", MAX_RECEIVE_BYTES),
+                                       ("grpc.enable_http_proxy", 0)])
         self._metadata = (("authorization", "Bearer " + endpoint.token),)
         self._methods = {}
 
@@ -285,7 +299,11 @@ class Client:
             raise GrpcCallError(f"{method}: {code} {details}".strip()) from None
 
     def status(self) -> dict:
-        return decode_status(self.call("getStatus", b"", CALL_DEADLINE_S))
+        data = self.call("getStatus", b"", CALL_DEADLINE_S)
+        try:
+            return decode_status(data)
+        except ValueError as exc:
+            raise GrpcCallError(f"getStatus: undecodable response ({exc})") from None
 
     def health_check(self) -> dict:
         st = self.status()
@@ -300,8 +318,11 @@ class Client:
         """A fresh frame as a BGR uint8 array (rows top-down), validated."""
         import cv2
         import numpy as np
-        image = decode_image(self.call("getScreenshot", encode_image_format_rgb888(),
-                                       FRAME_DEADLINE_S))
+        data = self.call("getScreenshot", encode_image_format_rgb888(), FRAME_DEADLINE_S)
+        try:
+            image = decode_image(data)
+        except ValueError as exc:
+            raise GrpcCallError(f"getScreenshot: undecodable response ({exc})") from None
         w, h = image["width"], image["height"]
         if not w or not h:
             raise GrpcCallError("empty frame (display not visible?)")

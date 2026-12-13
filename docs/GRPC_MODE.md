@@ -52,7 +52,9 @@ Decisions and deviations from the brief, each with its evidence:
   `exec_out` (`grpc_audit=1` in its log line). screencap needs the guest to
   compose a frame, so a frozen guest fails the audit, which turns gRPC capture
   off for the process; later captures then fail loudly over adb as before.
-  Cost: one ~0.22 s adb capture per 30 s. The audit runs per device. Known
+  Cost: one ~0.22 s adb capture per 30 s. The audit runs per device; only a
+  successful audit restarts the interval, and while one runs every other
+  capture of that device goes over adb too (`grpc_audit=pending`). Known
   gap: between two audits a frozen guest goes unseen, so for up to
   `GRPC_AUDIT_S` its last frame can be published as fresh; this is outside the
   "no old image after a failed capture" rule (nothing failed), and
@@ -92,8 +94,8 @@ through the bot's own modules:
 | tap (100 ms), swipe (300 ms), `hold_until` (0.3 s), `path` | all sent over gRPC, input method stayed `grpc`; the swipe up from y 1000 to 700 opened the launcher's app drawer (the guest saw a drag) |
 | adb audit | first capture went over `exec_out` with `grpc_audit=1`, later ones over gRPC |
 
-Still open, all in the game (rollout steps 2 and 3): the emulator relaunch
-with the flags, the parity pair from game screens, whether the game takes
+Still open, all in the game (rollout steps 2 and 3; the emulator relaunch is
+done): the capture-only trial, the parity pair from game screens, whether the game takes
 gRPC presses like the 100 ms swipe, the scroll distance of every preset, the
 Freebies strip at the left edge and the bottom bar (gesture navigation), and
 re-fitting the adb-fitted timings (section "Timing That Assumes adb").

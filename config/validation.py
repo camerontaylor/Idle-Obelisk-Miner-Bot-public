@@ -41,6 +41,12 @@ def text(value, path):
         _error(path, "expected string")
 
 
+def discovery_file(value, path):
+    """A path string (may be empty); no NUL byte."""
+    if not isinstance(value, str) or "\x00" in value:
+        _error(path, "expected a path without NUL bytes")
+
+
 def choice(*values):
     def check(value, path):
         if value not in values or not isinstance(value, str):
@@ -235,7 +241,7 @@ SETTINGS = {
                 "INPUT_METHOD": choice("adb", "grpc")},
     "adb": {"DEVICE": text, "ADB_AUTO_CONNECT": boolean, "ADB_CONNECT_TIMEOUT": POS,
             "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports,
-            "EMULATOR_GRPC_DISCOVERY_FILE": text},
+            "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
         "FOUNDERS_ENABLED", "NOTICES_ENABLED", "SMART_CRAFT_ENABLED",
         "freebies_enabled", "lootbug_enabled", "workflows_enabled",

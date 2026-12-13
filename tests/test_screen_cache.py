@@ -217,6 +217,22 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(len(self.adb.call_args_list), 2)
         self.assertEqual(self.cache._capture_method(), "grpc")
 
+    def test_captures_stay_on_adb_while_an_audit_runs_and_only_success_counts(self):
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        client = self.grpc_client()
+        self.cache._grpc_last_audit = {}
+        self.cache._grpc_audit_pending.add(self.device)          # another slot's audit is running
+        self.cache.get_screen("game_scr", force=True)
+        client.screenshot.assert_not_called()
+        self.assertIn("grpc_audit=pending", self.messages())
+        self.assertEqual(self.cache._grpc_last_audit, {})        # a pending-route capture is no audit
+        self.cache._grpc_audit_pending.clear()
+        self.capture_hook = lambda args, device: (_ for _ in ()).throw(RuntimeError("x"))
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.cache.get_screen("game_scr", force=True)            # the audit fails
+        self.assertEqual(self.cache._grpc_last_audit, {})
+        self.assertEqual(self.cache._grpc_audit_pending, set())
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A

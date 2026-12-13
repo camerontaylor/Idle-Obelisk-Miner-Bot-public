@@ -47,6 +47,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   `platformConfig`; the switch to adb lifts only a finger that may be down, on the emulator it went
   down on; a test for a failed first DOWN; GRPC_MODE.md "Risks" no longer names the heartbeat or
   `protobuf`.
+- CodeRabbit queue reviews of 6c82999, 5444d50 and 0508b59 (all minor/major fixed): the channel
+  never uses an inherited `http_proxy` (`grpc.enable_http_proxy=0`); an up goes to the emulator its
+  finger went down on, even if the active device changed (and a start-up lift elsewhere no longer
+  forgets it); undecodable status or frame responses are call errors; discovery files are read only
+  as regular files, non-blocking; `EMULATOR_GRPC_DISCOVERY_FILE` rejects NUL bytes; the audit
+  interval restarts only after a successful audit, with captures on adb while one runs; the fake
+  gRPC in the tests dispatches on the full service path.
 
 ### `transmute+pulse`: the inverted hold's new name, and auto-fire of the pulsed bomb when the Transmuter runs out (owner)
 
