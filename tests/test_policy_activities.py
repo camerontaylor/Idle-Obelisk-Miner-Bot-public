@@ -582,82 +582,38 @@ class StonePickerTest(unittest.TestCase):
         self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 7)
 
 
-class StoneTwoToSixTest(unittest.TestCase):
-    """Owner 2026-12-13: "a star tracker target limited to 2-6 within stone"
-    (STAR_PREFER_ZONE stone_2_6): the deepest star floor 2-6, none outside."""
+class StoneTwoToSevenTest(unittest.TestCase):
+    """Owner 2026-12-13: "change the 2-6 stone target to 2-7. Remove the
+    'strict'. Outside of 2-7 just fall back as usual." """
 
-    def _zone(self):
-        from features import floors
-        return floors.StarPrefer((2, 6), strict=True)
-
-    def test_the_setting_gives_a_strict_2_to_6_preference(self):
+    def _prefer(self):
         from types import SimpleNamespace
         from features import floors
         with mock.patch.object(floors.policy, "current",
                                return_value=SimpleNamespace(floor_mode="deep")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_2_6", create=True), \
+                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_2_7", create=True), \
                 mock.patch("features.targets.vein_prefer", return_value=(19, 24)):
-            prefer, note = floors.star_prefer()
-        self.assertEqual(tuple(prefer), (2, 6))
-        self.assertTrue(floors.strict_prefer(prefer))
-        self.assertIn("2-6 only", note)
-        self.assertEqual(floors.pick_sign([1, 3, 5, 7], prefer), 5)
-        self.assertIsNone(floors.pick_sign([1, 7, 30], prefer))
-        # A plain zone still falls back to the deepest floor.
-        self.assertEqual(floors.pick_sign([1, 7, 30], (2, 6)), 30)
+            return floors.star_prefer()
 
-    def test_star_follow_picks_inside_and_nothing_outside(self):
-        b = make(floor=30, star_floors=(3, 5, 8), cfg={"star_zone": self._zone()})
-        self.assertEqual(called("star_follow", b).floor, 5)
-        b = make(floor=30, star_floors=(8, 12), cfg={"star_zone": self._zone()})
-        self.assertIsNone(called("star_follow", b))
+    def test_the_deepest_floor_in_2_to_7_else_the_deepest(self):
+        from features import floors
+        prefer, note = self._prefer()
+        self.assertEqual(tuple(prefer), (2, 7))
+        self.assertIn("2-7", note)
+        self.assertEqual(floors.pick_sign([1, 3, 7, 9], prefer), 7)
+        self.assertEqual(floors.pick_sign([1, 8, 30], prefer), 30)
 
-    def test_a_park_outside_the_range_is_released(self):
-        def parked_on_8(zone):
-            b = make(floor=8, star_floors=(8,), cfg={"star_zone": zone})
-            b["star_floor_active"] = belief(True)
-            b["parked_floor"] = belief(8)
-            return b
-        held = called("star_follow", parked_on_8((2, 6)))
-        self.assertEqual(held.floor, activities.HOLD)
-        self.assertIsNone(called("star_follow", parked_on_8(self._zone())))
+    def test_star_follow_falls_back_outside_the_range(self):
+        prefer, _ = self._prefer()
+        b = make(floor=30, star_floors=(3, 8, 12), cfg={"star_zone": prefer})
+        self.assertEqual(called("star_follow", b).floor, 3)
+        b = make(floor=30, star_floors=(8, 12), cfg={"star_zone": prefer})
+        self.assertEqual(called("star_follow", b).floor, 12)
 
-    def test_a_wanted_sign_outside_the_range_is_not_picked(self):
-        from features import floors, zodiac
-        with mock.patch.object(zodiac, "wanted", return_value="scorpio"), \
-                mock.patch.dict(floors._sign_names, {3: "aries", 8: "scorpio", 5: "scorpio"}, clear=True):
-            self.assertEqual(floors.pick_sign([3, 8], self._zone()), 3)
-            self.assertEqual(floors.pick_sign([3, 5, 8], self._zone()), 5)
-            self.assertEqual(floors.pick_sign([3, 8], (2, 6)), 8)
-
-    def test_star_park_under_a_buff_releases_a_park_outside(self):
-        b = make(floor=8, star_floors=(8,), cfg={"star_zone": self._zone()},
-                 strategy=deep(floor_mode="stars"))
-        b["star_buff"] = belief(True)
-        b["star_floor_active"] = belief(True)
-        b["parked_floor"] = belief(8)
-        self.assertIsNone(called("star_park", b))
-        b["cfg"] = belief({**CFG, "star_zone": (2, 6)})
-        self.assertIsNotNone(called("star_park", b))
-
-    def test_vein_spend_moves_only_inside_the_range(self):
-        zone = self._zone()
-        # Floor 62 is past the cap: no veins where the miner is held.
-        b = make(floor=62, star_floors=(4, 8), veinmorph=1200,
-                 cfg={"star_zone": zone, "star_prefer": zone, "vein_excess": True,
-                      "star_max_floor": 60})
-        c = called("vein_spend", b)
-        self.assertEqual(c.floor if c else None, 4)
-        b = make(floor=62, star_floors=(8, 12), veinmorph=1200,
-                 cfg={"star_zone": zone, "star_prefer": zone, "vein_excess": True,
-                      "star_max_floor": 60})
-        self.assertIsNone(called("vein_spend", b))
-
-    def test_a_park_inside_the_range_is_kept(self):
-        b = make(floor=4, star_floors=(), cfg={"star_zone": self._zone()})
-        b["star_floor_active"] = belief(True)
-        b["parked_floor"] = belief(4)
-        self.assertEqual(called("star_follow", b).floor, activities.HOLD)
+    def test_a_saved_stone_2_6_becomes_stone_2_7(self):
+        from config import user_overrides
+        out = user_overrides.normalize_user_settings({"stars": {"STAR_PREFER_ZONE": "stone_2_6"}})
+        self.assertEqual(out["stars"]["STAR_PREFER_ZONE"], "stone_2_7")
 
 
 class PlatinizeStarParkTest(unittest.TestCase):

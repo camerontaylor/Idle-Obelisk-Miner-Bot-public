@@ -134,6 +134,10 @@ def normalize_user_settings(overrides: dict) -> dict:
         if isinstance(hold.get("TRANSMUTE_HOLD_BANDS"), str):
             hold["TRANSMUTE_HOLD_BANDS"] = hold_bands.rename_text(hold["TRANSMUTE_HOLD_BANDS"])
         result["transmute_hold"] = hold
+    if "stars" in result and result["stars"].get("STAR_PREFER_ZONE") == "stone_2_6":
+        # Owner 2026-12-13: the strict 2-6 Stone target became the plain 2-7
+        # one; the saved old name is rewritten instead of dropped to "auto".
+        result["stars"] = {**result["stars"], "STAR_PREFER_ZONE": "stone_2_7"}
     if "tuning" in result:
         # Phase 4d (CodeRabbit F2): `tuning.SUIT_ACTUATE` was phase 4c's key for
         # the single-suit actuator. It is DROPPED, deliberately not migrated:
