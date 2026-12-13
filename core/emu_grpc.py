@@ -379,7 +379,8 @@ def _import_grpc():
 
 def get_client(device) -> Client:
     """The health-checked client for `device`. Raises GrpcUnavailable when
-    gRPC cannot be used; a failed setup disables gRPC for this process."""
+    gRPC cannot be used; a failed setup disables gRPC for this process,
+    unless a concurrent setup already published a healthy client (returned)."""
     global _disabled
     if _blocked():
         raise GrpcUnavailable("OBELISK_NO_DEVICE is set")
