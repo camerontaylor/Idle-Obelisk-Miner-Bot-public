@@ -113,6 +113,13 @@ SUIT_PROTOCOLS = {
         "rows": (("plenty_in_use", ("chain", "midas")),
                  ("veinmorph_in_use", ("void", "elixir"))),
     },
+    # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
+    # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
+    "stars_bars": {
+        "label": "Plenty (auto or pulsed): Chain + Void; otherwise: Elixir + Starburst",
+        "rows": (("plenty_in_use", ("chain", "void")),
+                 ("always", ("elixir", "starburst"))),
+    },
     "off": {"label": "No suit changes", "rows": ()},
 }
 SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
@@ -264,8 +271,11 @@ FIELDS = (
     Field("drones.protocol", "Suit protocol", "choice",
           "Which suit pair to wear, by the bomb in use (owner 2026-12-12 ~22:15: stars_gold - Plenty: "
           "Chain Bomber + Midas, Veinmorpher: Void + Elixir; other bombs leave the suits as they "
-          "are). off: no suit changes. Replaces the 4c 'Suit otherwise' / 'Suit while Plenty' / "
-          "'Put the suit back' rows.",
+          "are). stars_bars (owner 2026-12-13): Plenty in use, on auto-fire or pulsed by "
+          "transmute+pulse - Chain Bomber + Void; otherwise Elixir + Starburst (not while the slot is "
+          "unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
+          "Veinmorpher rows of every protocol. off: no suit changes. Replaces the 4c "
+          "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
           "Drones", choices=SUIT_PROTOCOL_CHOICES),
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
     # optimal to switch). I request a new toggle that turns such switching on

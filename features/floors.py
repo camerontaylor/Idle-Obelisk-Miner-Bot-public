@@ -362,7 +362,7 @@ last_decision_ts = 0.0         # when that decision was made (a consumer on
                                # /transmute_hold.py's HAND_MAX_AGE_S)
 ARBITER_FALLBACK_LOG_S = 600.0
 _arbiter_fallback_logged = 0.0
-_hold_seen = (False, 0.0)       # (the last published decision carried a hold hand, when)
+_hold_seen = (None, 0.0)        # (the last published decision's hold hand or None, when)
 HOLD_RUNNING_MAX_AGE_S = 90.0   # = transmute_hold.HAND_MAX_AGE_S: older counts as not running
 
 
@@ -372,9 +372,20 @@ def hold_running(now=None):
     HOLD_RUNNING_MAX_AGE_S ago. A check that publishes no decision does not
     touch it (review P3, PR #27): one skipped check must not end a hold that
     spends its stock below stocks.start. Read before this check decides."""
-    running, ts = _hold_seen
+    hand, ts = _hold_seen
     now = time.time() if now is None else now
-    return bool(running) and now - ts <= HOLD_RUNNING_MAX_AGE_S
+    return bool(hand) and now - ts <= HOLD_RUNNING_MAX_AGE_S
+
+
+def hold_pulse(now=None):
+    """The bomb transmute+pulse pulses by hand while its hold runs (the press
+    hand of the last published decision, as fresh as `hold_running`), else
+    None. Owner 2026-12-13: the suit rows count it as a bomb in use, like the
+    auto-fire bomb. The long modes' held Transmuter is no pulse."""
+    hand, _ts = _hold_seen
+    if not hold_running(now) or not isinstance(hand, dict) or hand.get("style") != "press":
+        return None
+    return hand.get("bomb")
 
 
 DELVE_WORKFLOW = "contracts_delve"
@@ -398,7 +409,7 @@ def reset_after_prestige():
     global _sign_floors, _sign_floors_ts, _sign_names
     global last_decision, last_decision_ts, _last_decide_line, _hold_seen
     _applied = None
-    _hold_seen = (False, 0.0)
+    _hold_seen = (None, 0.0)
     last_decision = None
     last_decision_ts = 0.0
     _last_decide_line = ""
@@ -1791,7 +1802,7 @@ def _decide_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resourc
         return None
     global _decision_published, _hold_seen
     last_decision = (decision, snap)                       # replaced in one assignment
-    _hold_seen = (bool(decision.hand), now)
+    _hold_seen = (dict(decision.hand) if decision.hand else None, now)
     last_decision_ts = now
     _decision_published = _decision_check
     if decision.hand:
@@ -2058,7 +2069,8 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
                                 target_floor=getattr(state, "target_floor", None),
                                 target_veins=bool(getattr(state, "target_veins", "")),
                                 away=False,       # a floor check is not a leave
-                                hold_mode=hold_fact(exact, force))
+                                hold_mode=hold_fact(exact, force),
+                                pulse_bomb=hold_pulse())
         suit_want, suit_urgent, suit_why = drone_policy.suit(suit_facts)
         from features import drone_suits
         # The comparison fields: `suit_interim` is the pair the live interim

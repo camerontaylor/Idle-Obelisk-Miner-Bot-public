@@ -223,6 +223,7 @@ class Facts:
     away: bool = False          # a workflow is about to leave the mine screen
     hold_mode: str = "off"      # the transmute hold in force on this floor
     hold_running: bool = False  # the previous decision carried a hold hand (stocks.start, owner 2026-12-13)
+    pulse_bomb: object = None   # the bomb transmute+pulse pulses by hand while it runs (suits, owner 2026-12-13)
 
     @property
     def prestige(self):
@@ -248,6 +249,18 @@ class Facts:
     def veinmorph_in_use(self):
         """The Veinmorpher is the auto-fire bomb (a vein target pulses it)."""
         return self.applied == "veinmorph"
+
+    @property
+    def plenty_engaged(self):
+        """Plenty is in use for the suit rows (owner 2026-12-13): on auto-fire
+        (or the farm pulse), or pulsed by hand by transmute+pulse."""
+        return bool(self.plenty_firing) or self.pulse_bomb == "plenty"
+
+    @property
+    def veinmorph_engaged(self):
+        """The Veinmorpher is in use for the suit rows: on auto-fire, or
+        pulsed by hand by transmute+pulse (owner 2026-12-13)."""
+        return self.veinmorph_in_use or self.pulse_bomb == "veinmorph"
 
     @property
     def transmuter_in_use(self):
@@ -465,12 +478,14 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         target_floor=target_floor,
         target_veins=bool(_v(beliefs, "target_veins", "")),
         target_ore=bool(_v(beliefs, "target_ore", False)),
-        hold_running=bool(_v(beliefs, "hold_running", False)))
+        hold_running=bool(_v(beliefs, "hold_running", False)),
+        pulse_bomb=_v(beliefs, "hold_pulse"))
 
 
 def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
-         golden_clear=False, plenty_firing=None, activity="climb", away=False, hold_mode="off"):
+         golden_clear=False, plenty_firing=None, activity="climb", away=False, hold_mode="off",
+         pulse_bomb=None):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/floors.py and the Grainbow run). The
     auto-fire table keeps `build()`; this factory is for actuators that hold
@@ -492,7 +507,7 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
         target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
-        away=bool(away), hold_mode=str(hold_mode or "off"))
+        away=bool(away), hold_mode=str(hold_mode or "off"), pulse_bomb=pulse_bomb)
 
 
 def bomb_entries(value):

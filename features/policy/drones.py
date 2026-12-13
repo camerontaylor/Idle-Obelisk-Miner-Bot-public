@@ -21,16 +21,21 @@ names the rows, top row wins):
    0 golden clear    - a golden rainbow floor is being cleared and
                        `drones.chain_clear` is on: the Plenty pair, urgent
                        (worn before the clear fires)
-   1 plenty_in_use   - the Bomb of Plenty is the auto-fire bomb, or the farm
-                       pulse fires it: Chain Bomber + Midas
-   2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb: Void + Elixir
+   1 plenty_in_use   - the Bomb of Plenty is the auto-fire bomb, the farm
+                       pulse fires it, or transmute+pulse pulses it by hand
+                       (owner 2026-12-13): Chain Bomber + Midas
+   2 veinmorph_in_use - the Veinmorpher is the auto-fire bomb or the bomb
+                       transmute+pulse pulses: Void + Elixir
                        (owner 2026-12-12 ~22:15: Elixir keeps the buffs
                        running while star chasing)
    3 transmuter_in_use - the Transmuter is the auto-fire bomb
    4 always          - every other bomb
 
 Protocol `stars_gold` (owner 2026-12-12: super stars and gold) has rows 1 and
-2; no row holding leaves the suits as they are. `off` has no rows at all, the
+2; no row holding leaves the suits as they are. Protocol `stars_bars` (owner
+2026-12-13): Plenty in use (auto-fire or pulsed) -> Chain Bomber + Void,
+every other known slot (off included; an unknown slot leaves the suits)
+-> Elixir + Starburst (row 4). `off` has no rows at all, the
 golden clear included. The hold before a swap, the interval, the back-off and
 the retries are the actuator's (features/drone_suits.settle); the table does
 not know about time.
@@ -125,13 +130,16 @@ def right_toggle(f):
 
 def _condition_holds(condition, f):
     if condition == "plenty_in_use":
-        return bool(f.plenty_firing)
+        return bool(f.plenty_engaged)
     if condition == "veinmorph_in_use":
-        return bool(f.veinmorph_in_use)
+        return bool(f.veinmorph_engaged)
     if condition == "transmuter_in_use":
         return bool(f.transmuter_in_use)
     if condition == "always":
-        return True
+        # review P2 (PR #29): an unknown slot (an unsure icon after a restart
+        # or prestige) may be Plenty firing; "every other bomb" needs a known
+        # one ("off" counts as known)
+        return f.applied is not None
     return False
 
 
