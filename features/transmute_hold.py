@@ -689,8 +689,11 @@ def step(host, io=None, log=None, now=None):
         host.wake_ts = at
         host.wakes += 1
         _wake_floor_manager(log, why="drones / Chain still paused after the interruption")
-    elif host.yielded and not host.in_pressing and _hold_ended(host.step_why):
-        host.yielded = False               # the decision ended the hold meanwhile
+    elif host.yielded and not host.in_pressing and _hold_ended(host.step_why) and not _left_held():
+        # the decision ended the hold meanwhile and nothing it paused is
+        # left; with something left, the retry above fires once the cooldown
+        # has passed (CodeRabbit, PR #32)
+        host.yielded = False
     if host.in_pressing and not ready:
         _clear_ready()                     # the floor rules are the normal ones from now
         if host.step_why in _YIELDS:

@@ -1296,7 +1296,13 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     belong to the normal DRONE_PAUSE_BELOW_FLOOR rule). Returns True when it
     switched what it had to and verified it (False also when there was
     nothing to do)."""
-    global _drones_paused
+    global _drones_paused, _restore_due
+    if _restore_due is not None and (drones or not _restore_due[0]):
+        # this call is the restore the acquire hook marked due: the input
+        # hook must not run it again under this call's taps (CodeRabbit,
+        # PR #32: a nested restore read the toggle before this one's tap
+        # and switched it back)
+        _restore_due = None
     drones = drones and _drones_paused
     if not (drones or _chain_held):
         return False

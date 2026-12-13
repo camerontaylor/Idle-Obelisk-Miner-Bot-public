@@ -42,6 +42,10 @@ switched the drones on itself, and floor_manager only retried 10 s later.
   never runs inside the leave hook, so a holder whose first tap leaves the mine gets one restore
   and one toggle tap (P2: both restores read the toggle paused and tapped it twice). The
   given-way state expires `YIELD_OPEN_MAX_S` (30 s) after the last worker step that kept it (P3).
+- CodeRabbit fixes: `resume_drones_for_leaving` consumes the due restore when it covers it
+  (`restore_for_hold` via `_open_panel`, the leave hook), so the input hook cannot run a nested
+  second restore under its taps; a hold that ends while drones / Chain are still paused and the
+  wake is in its cooldown keeps `host.yielded`, so the retry fires once the cooldown has passed.
 - PR #31 review P3s (accepted trade-offs of the one-click drone toggle): a missed resume tap
   right before leaving the mine, or a capture taken before the toggle redraws, is corrected on
   the next mine frame.

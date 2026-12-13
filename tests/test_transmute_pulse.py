@@ -307,6 +307,49 @@ class InputHookTest(unittest.TestCase):
         self.assertFalse(floors._drones_paused)
 
 
+    def test_a_restore_call_consumes_the_due_restore(self):
+        """CodeRabbit (PR #32): restore_for_hold / the leave hook run the
+        restore themselves; the input hook must not run it again under their
+        taps. A Chain-only call leaves a due drone restore in place."""
+        from features import floors
+        for name in ("_drones_paused", "_restore_due", "_chain_held"):
+            self.addCleanup(setattr, floors, name, getattr(floors, name))
+        floors._drones_paused, floors._chain_held = False, False
+        floors._restore_due = (True,)
+        floors.resume_drones_for_leaving(drones=False)
+        self.assertEqual(floors._restore_due, (True,))
+        floors.resume_drones_for_leaving(drones=True)
+        self.assertIsNone(floors._restore_due)
+        floors._restore_due = (False,)
+        floors.resume_drones_for_leaving(drones=False)
+        self.assertIsNone(floors._restore_due)
+
+
+class EndedInCooldownTest(unittest.TestCase):
+    """CodeRabbit (PR #32): a hold that ends while drones / Chain are still
+    paused and the wake is in its cooldown keeps the retry pending."""
+
+    def test_retry_after_the_cooldown(self):
+        calls = []
+        host = th._Host()
+        host.yielded, host.in_pressing, host.wake_ts = True, False, 1000.0
+        self.addCleanup(th._set_yield_open, False)
+
+        def ended(h, io, log, now):
+            h.step_why = "off"
+            return th.IDLE_S
+        with mock.patch.object(th, "_step", side_effect=ended), \
+                mock.patch.object(th, "_left_held", return_value=True), \
+                mock.patch("features.workflows.queue_run",
+                           side_effect=lambda *a, **k: calls.append(a) or True):
+            th.step(host, io={}, log=lambda m: None, now=1010.0)        # in the cooldown
+            self.assertTrue(host.yielded)
+            self.assertEqual(calls, [])
+            th.step(host, io={}, log=lambda m: None, now=1031.0)        # cooldown over
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(host.yielded)
+
+
 class YieldExpiryTest(unittest.TestCase):
     """Review P3 (PR #32): the given-way state expires when the worker stops
     stepping, so later lock takers do not restore for a hold that is gone."""
