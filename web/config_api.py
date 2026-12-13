@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Blueprint, request, jsonify
 from config import registry
 from config.user_overrides import dropped_settings, normalize_user_settings, salvage_user_settings
+from config.settings_migration import MOVED
 from config.validation import validate_workflows
 from config.json_store import atomic_write_json, document_lock, read_json
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
@@ -349,6 +350,22 @@ def _drop_posted_strategy(data):
     return data
 
 
+def _translate_legacy_patch(patch):
+    """Rename every posted pre-phase-6 key before the patch is merged.
+
+    A PATCH is the latest intent. Translating after the merge is too late when
+    the saved document already holds the new name: the migration keeps that
+    value and the old-name request silently changes nothing. Colliding keys
+    follow the request's order, so the last posted name wins.
+    """
+    translated = {}
+    for section, vals in patch.items():
+        for key, value in vals.items():
+            new_section, new_key = MOVED.get((section, key), (section, key))
+            translated.setdefault(new_section, {})[new_key] = value
+    return translated
+
+
 @config_bp.route("/api/config/settings", methods=["POST"])
 def settings_save():
     """Replace user_settings.json with the posted document (nothing is applied live;
@@ -402,6 +419,7 @@ def patch_settings(patch):
     patch = _drop_posted_strategy(patch)
     if not isinstance(patch, dict) or not all(isinstance(v, dict) for v in patch.values()):
         raise ValueError("settings: expected {section: {key: value}}")
+    patch = _translate_legacy_patch(patch)
     with _settings_file_lock, document_lock():
         saved = _saved_overrides()
         before = _effective(saved)
@@ -411,24 +429,32 @@ def patch_settings(patch):
         merged = normalize_user_settings(merged)
         live, restart = [], []
         changes = []        # (key, old, new) in bot.log, phase 0 (inv. 5.16)
+        seen = set()
         for section, vals in patch.items():
             for key in vals:
-                if key not in merged.get(section, {}):
+                # The patch was translated before the merge, so a stale tab or
+                # script posting a pre-phase-6 key overwrote the saved new-name
+                # value and is reported under the new name.
+                new_section, new_key = MOVED.get((section, key), (section, key))
+                if (new_section, new_key) in seen:
+                    continue
+                seen.add((new_section, new_key))
+                if new_key not in merged.get(new_section, {}):
                     continue            # dropped or moved by a migration in normalize_user_settings
-                setting = registry.by_key(key)
-                if setting is not None and setting.section != section:
+                setting = registry.by_key(new_key)
+                if setting is not None and setting.section != new_section:
                     setting = None
                 if setting is not None and setting.kind == "int":
-                    merged[section][key] = int(merged[section][key])
-                new = merged[section][key]
+                    merged[new_section][new_key] = int(merged[new_section][new_key])
+                new = merged[new_section][new_key]
                 if setting is not None and not setting.restart_required:
                     old = getattr(s, setting.name, None)
                     if not _same(old, new):
-                        live.append({"key": key, "old": old, "new": new, "name": setting.name})
-                        changes.append((key, old, new))
-                elif not _same(before.get(section, {}).get(key), new):
-                    restart.append(key)
-                    changes.append((key, before.get(section, {}).get(key), new))
+                        live.append({"key": new_key, "old": old, "new": new, "name": setting.name})
+                        changes.append((new_key, old, new))
+                elif not _same(before.get(new_section, {}).get(new_key), new):
+                    restart.append(new_key)
+                    changes.append((new_key, before.get(new_section, {}).get(new_key), new))
         atomic_write_json(_settings_path(), merged)
         for change in live:
             setattr(s, change.pop("name"), change["new"])
@@ -489,15 +515,20 @@ def settings_live():
 # ============ FLOOR PRIORITY (kept for scripts; the dashboard uses the patch route) ============
 
 def _floor_priority_setting():
-    return registry.by_key("FLOOR_PRIORITY")
+    """The legacy drop-down's choices and hint. FLOOR_PRIORITY itself was a
+    settings key until phase 6; the choices are the strategy's floor modes now."""
+    from config import strategies
+    return {"choices": strategies.FLOOR_MODE_CHOICES,
+            "hint": "Who decides the floor mode (the Home Strategy card's field)."}
 
 
 @config_bp.route("/api/floor_priority", methods=["GET"])
 def floor_priority_get():
     """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
     from features.policy import strategy
-    return jsonify({"mode": strategy.current().floor_mode, "choices": list(_floor_priority_setting().choices),
-                    "hint": _floor_priority_setting().hint})
+    setting = _floor_priority_setting()
+    return jsonify({"mode": strategy.current().floor_mode, "choices": list(setting["choices"]),
+                    "hint": setting["hint"]})
 
 
 @config_bp.route("/api/floor_priority", methods=["POST"])
@@ -507,12 +538,11 @@ def floor_priority_set():
     try:
         body = request.get_json(silent=True) or {}
         mode = str(body.get("mode", "")).strip().lower()
-        choices = _floor_priority_setting().choices
+        choices = _floor_priority_setting()["choices"]
         if mode not in choices:
             return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
         from features.policy import strategy
         strategy.set_field("floor_mode", mode)
-        patch_settings({"floors": {"FLOOR_PRIORITY": mode}})
         return jsonify({"ok": True, "mode": mode, "apply": "live"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
         return jsonify({"ok": False, "error": str(e)}), 400

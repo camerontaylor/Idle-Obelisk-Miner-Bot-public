@@ -38,6 +38,8 @@ overrides and leaves the old keys in the file until phase 6.
 from dataclasses import dataclass
 import math
 
+from game.zones import ULTRA_CRIT_FIRST_FLOOR
+
 # features/floors.FLOOR_PRIORITY_MODES. "setting" is transitional: it keeps
 # today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes. This is
 # the one list phase 2 validates against; features/policy/strategy.py derives
@@ -119,7 +121,7 @@ CHAIN_STATES = ("running", "paused")
 # ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
 # The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
 # adopts; an explicit 0 keeps the old always-running rule.
-DRONE_PAUSE_BELOW_DEFAULT = 55
+DRONE_PAUSE_BELOW_DEFAULT = ULTRA_CRIT_FIRST_FLOOR
 
 # The auto-fire bomb table's strategy data (design 7.1). An order entry is
 # `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock

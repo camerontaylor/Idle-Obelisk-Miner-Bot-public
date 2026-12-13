@@ -2,7 +2,7 @@
 import warnings
 from pathlib import Path
 
-from config import registry, strategies
+from config import registry, settings_migration, strategies
 from config.validation import validate_settings
 from config.json_store import document_lock, read_json, atomic_write_json
 
@@ -75,6 +75,11 @@ def normalize_user_settings(overrides: dict) -> dict:
     if not isinstance(overrides, dict):
         raise ValueError("settings: expected object")
     result = dict(overrides)
+    # Phase 6: moved keys and the keys kept for a rollback since phase 2 are
+    # renamed or dropped in memory here. The file itself is rewritten once by
+    # settings_migration.migrate_file after the strategy store has read the old
+    # values (features.policy.strategy.ensure_store).
+    result, _ = settings_migration.migrate_sections(result)
     has_strategy = "strategy" in result
     strategy_value = result.pop("strategy", None)
     for section, values in result.items():

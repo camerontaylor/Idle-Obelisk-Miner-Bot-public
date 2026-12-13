@@ -20,6 +20,7 @@ import tempfile
 import time
 import unittest
 from contextlib import ExitStack
+from pathlib import Path
 from unittest import mock
 
 import cv2
@@ -176,6 +177,26 @@ class CutoverTest(_Check, unittest.TestCase):
                    last_early={"plenty": 600, "transmuter": 200}, logs=logs, reset=False)
         self.assertEqual(floors.last_decision[0].bomb, "exp")
         self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
+
+    def test_chain_floor_reads_the_strategy_row_in_the_table_fallback(self):
+        """Phase 6 P3: `chain_floor` reads `strategy.chain.run_floor`, not the
+        retired `CHAIN_RUN_FLOOR`. A table error falls back to that row: floor
+        40 is above 37 but below the old destruct-floor default, so the two
+        answers differ."""
+        from config.user_overrides import save_strategy_section
+        from features.policy import chain as chain_policy
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "config"))
+            save_strategy_section(Path(tmp), {"active": "deep",
+                                              "overrides": {"deep": {"chain.run_floor": 37}}})
+            with mock.patch.object(floors.policy, "BASE_DIR", Path(tmp)), \
+                    mock.patch.object(chain_policy, "decide", side_effect=RuntimeError("boom")):
+                self.assertEqual(floors.chain_floor(), 37)
+                self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
+                           counts={"exp": 1200, "plenty": 600, "transmuter": 200},
+                           last_early={"plenty": 600, "transmuter": 200})
+        self.assertEqual(floors.last_trace.get("legacy_chain"), "running")
+        self.assertIn("table error", floors.last_trace.get("table_error", ""))
 
     def test_a_table_error_keeps_the_slot(self):
         """A raised table keeps the applied bomb and logs one line."""

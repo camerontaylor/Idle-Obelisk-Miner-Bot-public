@@ -21,7 +21,7 @@ The three questions design 7.1 separates:
                              keeps the floor)
    6 the Veinmorpher       - its own answer first: in excess on any floor,
                              below excess inside the star tracking preference,
-                             up to STAR_MAX_FLOOR and from VEINMORPH_MIN_FLOOR
+                             up to veins_unlocked_to and from VEINMORPH_MIN_FLOOR
                              (owner 2026-12-06, live f302dcb STAR_PREFER_ZONE);
                              the contract row above it keeps the floor, and a
                              prestige run whose Exp can fire keeps Exp
@@ -125,7 +125,7 @@ def _vein_eligible(f, need):
     if level == facts.UNKNOWN:
         return f.applied == "veinmorph"
     # Review follow-up 1 (CR F5): the live excess latch is the authority while
-    # it is on, including a count already below BOMB_EXCESS (hysteresis). The
+    # it is on, including a count already below stocks.excess (hysteresis). The
     # activity claim (facts.vein_spend) and the bomb row must agree.
     latched = f.cfg.get("vein_excess") is True
     if latched:
@@ -292,7 +292,7 @@ def _excess_pick(f):
 def _star_vein_row(f):
     """The Veinmorpher's own answer, before the value rows: owner 2026-12-06
     (`bp.veinmorph`) and `f302dcb` (STAR_PREFER_ZONE) - in excess on any floor,
-    and below excess inside the star tracking preference, up to STAR_MAX_FLOOR
+    and below excess inside the star tracking preference, up to veins_unlocked_to
     and from VEINMORPH_MIN_FLOOR, with buffered charges. `_vein_eligible` is
     the live picker (`floors.vein_prefer` -> `bp.veinmorph`), so this row
     cannot drift from it. Without it a below-excess Veinmorpher lost to the

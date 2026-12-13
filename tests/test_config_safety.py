@@ -81,10 +81,9 @@ class SalvageTests(unittest.TestCase):
                 '{"floors":{"FLOOR_PRIORITY":"stars","NO_SUCH_FIELD":1,"STAR_MAX_FLOOR":66},'
                 '"freebies":{"FREEBIES_CHECK_INTERVAL_S":-1},"no_such_section":{"X":1}}')
             with self.assertWarns(RuntimeWarning):
-                got = load_user_settings(root)
-            self.assertEqual(got["floors"]["FLOOR_PRIORITY"], "stars")
-            self.assertEqual(got["floors"]["STAR_MAX_FLOOR"], 66)
-            self.assertNotIn("NO_SUCH_FIELD", got["floors"])
+                expected = load_user_settings(root)
+            self.assertEqual(expected["account"]["veins_unlocked_to"], 66)
+            self.assertNotIn("floors", expected)
             self.assertIn("floors.NO_SUCH_FIELD", user_overrides.DROPPED)
             self.assertIn("freebies.FREEBIES_CHECK_INTERVAL_S", user_overrides.DROPPED)
             self.assertIn("no_such_section.X", user_overrides.DROPPED)

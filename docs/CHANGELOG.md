@@ -44,6 +44,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Checks: test_settings_patch_api, test_registry, test_econ; node test_dashboard_editors /
   test_dashboard_shell.
 
+### Phase 6 review: four P3 fixes
+
+- Problem: (1) `floors.chain_floor()` read the retired `CHAIN_RUN_FLOOR`, so the
+  reverse shadow and the table-error fallback answered the destruct floor
+  instead of the strategy's `chain.run_floor`; (2) a stale tab or script
+  posting an old settings key was saved under the new name but reported
+  `apply: none` and did not change the live attribute; once the new name was
+  already saved, the old-name PATCH changed nothing because the migration kept
+  the saved new value; (3) the migration tests iterated `MOVED` itself, so
+  deleting an entry kept them passing.
+- Change: `chain_floor()` reads `policy.current().chain.run_floor` (the same
+  row as `features/beliefs.py`) and keeps the destruct-floor default for 0;
+  `patch_settings` translates every posted old key through
+  `settings_migration.MOVED` before merging it into the saved document, so an
+  old-name PATCH overwrites a saved new-name value, applies live (when the new
+  name is a live key) and is named in the response; a PATCH remains the latest
+  intent. `tests/test_settings_migration.py` pins literal 41-entry and
+  15-entry lists and asserts they equal `MOVED` / `RETIRED`. The deploy note
+  now asks for exactly one backup after the first restart, none after a second,
+  and the backup restored after any WebUI save on rollback.
+- Checks: `test_arbiter_cutover` (the strategy row and the table-error fallback),
+  `test_settings_patch_api` (old `floors.MINE_HOLDS_BOMB_MIN` applies live; an
+  old `floors.STAR_MAX_FLOOR` overwrites a saved `account.veins_unlocked_to`),
+  `test_settings_migration` (17 tests including the pinned lists); targeted
+  suite OK; CI is the authority.
 ### Phase timing: fixed latency and period, anchor fitted over recent frames, landing log
 
 - Problem: the inverted hold's phase timing (`TRANSMUTE_HOLD_HAND_TIMING`
@@ -55,7 +80,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   `config/registry.py`; docs/INVERTED_HOLD.md 12 "Fixed timing"):
   `PhaseClock.observe_clear` no longer moves the latency (returns the
   bracket); the latency is always `TRANSMUTE_HOLD_PHASE_LATENCY_MS`. New live
-  setting `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (floors, 200-4000, default 600):
+  setting `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (transmute_hold, 200-4000, default 600):
   the period the plan uses; the least-squares period of the frames is only
   logged (`fit_period`, trace `period_fit` / `period_off`, the 5-minute
   summary's "frames imply"). The anchor is the median of `ts_i - c_i x period`
@@ -69,8 +94,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   last fresh frame, field states, bar rows before / after and bars gained).
   The lateness integral and the refill gate are unchanged. With the trace off
   nothing extra is read.
-- Commit: feat/phase-timing-fixed (pushed for the automator's review and
-  deploy; not on `saturn-autoplay` yet).
+- Commit: feat/phase-timing-fixed, merged into `saturn-autoplay` as `c95b576`.
 - Verified: `tools/run_tests.sh` on saturn with OBELISK_NO_DEVICE:
   `test_transmute_hold.py` (152, the PhaseSim runs every tick, landings in
   0-133 ms), `test_hold_phase.py` (33), `test_inverted_hold.py` (43),
@@ -145,6 +169,71 @@ Local, unversioned changes (`config/user_workflows.json`,
   lock is busy or the toggle is not confirmed. Other floors: unchanged.
 - Checks: test_transmute_hold (ReleaseRepauseTest, 4 tests), test_inverted_hold, test_floor_auto,
   test_drone_pause.
+
+### Phase 6: settings tiers, one floor belief, and the migration
+
+PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17), commit `0da1717` (merged with `eedf3a9`).
+
+- Problem: the settings were a flat list of sections whose names reflected the
+  code's history (`floors`, `bombs`, `star_stream`), with strategy-owned keys
+  still saved next to the settings the owner changes. The plan's phase 6 asks
+  for four tiers, a `game/` data package, one floor belief and the removal of
+  the old strategy-owned keys.
+- Change: the registry sections now carry a tier (`Account`, `Strategy`,
+  `Tuning`, `System`) and the dashboard groups Settings by it (`cfg-tier`).
+  New sections: `account` (`veins_unlocked_to`, the old `STAR_MAX_FLOOR`),
+  `stocks` (`stocks.excess`, `stocks.start`, `stocks.band`,
+  `stocks.excess_overrides`), `stars`, `prestige`, `contracts`, `mine_holds`,
+  `transmute_hold`, `operation`. `config/settings.py` keeps the old attribute
+  names for one release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
+  `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`), so no reader changed:
+  behaviour is unchanged and every live value keeps its number.
+  `config/settings_migration.py` moves every old key (41 mappings, table in
+  `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
+  the strategy store took over, writes one
+  `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once.
+  The rewrite keeps the old keys in the file for one release, so the previous
+  commit starts on the migrated file and reads the same values; the loader
+  drops them in memory. A second start is a no-op.
+  The in-memory loader applies the same mapping on every load. The store
+  seeding reads retired values from the raw document, because the normalizer
+  drops them before the settings module loads.
+  `features/beliefs.floor_beliefs` now publishes one floor belief with
+  `exact`, `estimate` and `deepest`; `chain_floor` reads
+  `strategy.current().chain.run_floor`.
+  `stocks.excess_overrides` is validated (`bomb=count,...`) and the fact
+  table uses a bomb's own excess count; empty (the default) changes nothing.
+  The old band also becomes `stocks.start` on migration (the old model
+  started a bomb at the band), so a non-default band keeps its meaning.
+- Checks: `tests/test_settings_migration` (16 tests: realistic fixture,
+  empty/odd documents, input not mutated, idempotence, backup bytes, every
+  moved key through a cold settings load, retired keys seeding the store
+  from the raw document),
+  `tests/test_stocks_settings` (5), `test_registry`, `test_config_safety`,
+  `test_strategy_store`, `test_settings_patch_api`, `test_floor_priority_api`,
+  `test_strategy_adapter`, the policy/arbiter/floor suites, `test_game`,
+  `test_prestige_safety`, `test_inverted_hold`, `test_econ`, the drone
+  suites, `test_autoplay`, `test_workflow_engine`, `test_strategy_api`,
+  `test_star_parity`, `test_targets` and `test_veinmorph`: 950 tests OK
+  (1 skipped). Dashboard `test_dashboard_editors.cjs` (tier order and legacy
+  sections as System); all 76 JavaScript tests pass. A 390x844 screenshot
+  through `tools/dashboard_preview.py` shows the four tier headings. CI is
+  the authority for the 3.10/3.13/3.14 matrix.
+- Live-copy dry run (2026-12-13, triton, a private copy of the live settings;
+  no values recorded): original 9 sections / 56 keys, migrated 16 / 80 with
+  the new sections added and the old keys retained. 52 common registered
+  values unchanged and the two new stocks settings are additions; the
+  strategy section, current strategy and payload are equal. A second start
+  leaves the file byte-identical with one backup. The previous commit
+  `eedf3a9` starts on the migrated file with dropped-section warnings, no
+  crash, and 67 of 67 registered values plus the strategy equal to its
+  pre-migration run. The live base was merged as `35ecc9c` (`1a519ee`,
+  `856e234`, `eedf3a9`); those commits read strategy-store rows or the
+  already-migrated `TRANSMUTE_HOLD_BANDS`, no new setting.
+- Unverified: no real game action and no live restart; the migration has run
+  on test fixtures and on a copy of the live settings, not on saturn itself.
+  A settings save from the new WebUI writes the new names only, so a rollback
+  after a settings change still needs the timestamped backup.
 
 ### Inverted hold: the drones are paused again as soon as the action lock is released
 
@@ -2353,8 +2442,9 @@ rule itself in `100e1ca`.
     preset later behaves like today's mode. A missing, empty or corrupt
     `user_settings.json` gives `deep` with prestige never and a
     `[STRATEGY] migration: ...` warning; a corrupt file is not replaced.
-    The old keys stay in place and are no longer read (phase 6 removes
-    them), so reverting the phase restores the old behaviour.
+    The old keys stay in place and are no longer read (phase 6 retires them
+    from the settings model and leaves them in the file for one release), so
+    reverting the phase restores the old behaviour.
   - The six policy switches (`auto_prestige`, `contracts_delve`,
     `grainbow_fire`, `target_upgrade`, `contracts_buy`, `exp_gain_rush`)
     are views of strategy fields: scheduling reads the strategy (fail

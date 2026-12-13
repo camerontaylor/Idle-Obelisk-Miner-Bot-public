@@ -29,7 +29,7 @@ import config.settings as s
 from config.json_store import atomic_write_json, read_json
 from features import ore_map
 
-WORLD2_FIRST_FLOOR = 43
+from game.zones import EXP_GAIN_FIRST_FLOOR, WORLD2_FIRST as WORLD2_FIRST_FLOOR
 EXP_GAIN_ORE = "Sandcasium"
 EXP_GAIN_GIVE_UP = 3        # passes without finding the row before releasing the gate
 
@@ -191,7 +191,6 @@ def exp_gain_pending():
     return target() > 0 and in_world2() and not exp_gain_ready()
 
 
-EXP_GAIN_FIRST_FLOOR = 49   # Sandcasium drops on 49 (80 %) and 50 (50 %)
 
 
 def exp_gain_rush():

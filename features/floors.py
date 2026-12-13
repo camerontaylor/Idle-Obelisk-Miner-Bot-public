@@ -47,6 +47,8 @@ import config.settings as s
 from core import stuck_guard
 from core.file_logger import bot_log
 from core.vision import IMG_DIR, find_template
+from game.bombs import BOMB_NAMES
+from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST
 from features import bomb_policy as bp
 from features.policy import strategy as policy
 
@@ -116,9 +118,7 @@ AF_SLOT_VARIANTS = {"exp": ("workflows/bomb_interface/autofire_slot_exp_icon_tpl
 AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
             "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131),
             "veinmorph": (591, 1131)}                     # unlocked 2026-12-06: row 1, right of Founders
-AF_NAMES = {"exp": "Exp Bomb", "plenty": "Bomb of Plenty", "transmuter": "Transmuter Bomb",
-            "mega": "Megabomb", "infinity": "Infinity Bomb", "founders": "Founders Bomb",
-            "veinmorph": "Veinmorpher Bomb"}
+AF_NAMES = BOMB_NAMES
 # The Veinmorpher's panel icon (1.00 on its slot, <= 0.40 on the others): its
 # count is read only when the icon is there.
 VEIN_ICON = "workflows/bomb_interface/veinmorph_bomb_tpl.png"
@@ -136,7 +136,6 @@ EXP_FLOOR_TIERS = bp.EXP_FLOOR_TIERS  # Exp charges >= c: fire from floor f
 # 2026-12-04 a regenerated charge or two flipped Plenty -> Exp each minute).
 EXP_TIER_HYST = bp.EXP_TIER_HYST  # keep firing until the stock is this far below the tier
                           # (the excess tier: settings.BOMB_EXCESS_RANGE)
-MIN_SIGN_FLOOR = 19       # park on a star floor during the climb only from here
 AF_SLOT_ROI = (60, 970, 160, 1050)
 AF_SLOT_THR = 0.7   # the slot's spark animates: the Exp slot scored 0.799 (2026-12-04), others <= 0.52
 
@@ -157,7 +156,6 @@ PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 _buff_parked = False   # parked on a star floor for the star buff in a prestige run
 _world1_done = False   # World 1 cleared in this run
-WORLD1_LAST = 42
 # Floor priority modes (owner 2026-12-05, settings FLOOR_PRIORITY): the
 # step's internal mode for each setting value.
 _climb_logged = False  # climb_floor() reached was logged this run
@@ -1108,13 +1106,18 @@ def destruct_floor():
 
 
 def drones_wanted(floor, exact, applied=None, forced=None):
-    """The right drone toggle's wanted look (owner 2026-12-12, settings
-    DRONE_PAUSE_BELOW_FLOOR): "paused" on a read floor below the setting while
+    """The right drone toggle's wanted look (owner 2026-12-12, strategy
+    `drones.pause_below_floor`): "paused" on a read floor below the setting while
     Grainbow is off (drones interfere with the auto bomber, and bombs clear
     those floors alone), "running" from it or with Grainbow on; None (leave
     it) on a guessed floor. With the setting 0 the toggle keeps its old
     rule: always running. `forced`: the prestige workflow's forced bomb on
-    this check; the inverted hold's exception does not apply then."""
+    this check; the inverted hold's exception does not apply then.
+
+    Phase 6: this is the reverse shadow only. The old key is gone; a missing
+    value reads as its old default 0, so the shadow keeps answering what the
+    pre-phase-6 code would have done. The live toggle is the table's
+    (features/policy/drones.py)."""
     try:
         below = int(getattr(s, "DRONE_PAUSE_BELOW_FLOOR", 0) or 0)
     except (TypeError, ValueError):
@@ -1360,14 +1363,22 @@ def deep_hold_floor():
 
 
 def chain_floor():
-    """settings CHAIN_RUN_FLOOR (owner 2026-12-11: Chain from floor 55 down);
-    0 = BOMB_DESTRUCT_FLOOR, as before."""
-    return int(getattr(s, "CHAIN_RUN_FLOOR", 0) or 0) or destruct_floor()
+    """The Chain floor: the strategy's `chain.run_floor` (0 = the destruct
+    floor), the same row the table reads through `features/beliefs.py`.
+    Phase 6 retired the old `CHAIN_RUN_FLOOR` attribute; reading it here made
+    the reverse shadow answer the destruct floor after every migration."""
+    try:
+        run_floor = int(policy.current().chain.run_floor or 0)
+    except (AttributeError, TypeError, ValueError):
+        # A legacy adapter or a partially built test record may not carry the
+        # row; the old default is 0 (the destruct floor), as before phase 6.
+        run_floor = 0
+    return run_floor or destruct_floor()
 
 
 def chain_wanted(floor, exact, hunting, forced=None):
     """The Chain bomb toggle's wanted state: "running" | "paused" | None
-    (leave it). Running deep (from CHAIN_RUN_FLOOR) or while Grainbow hunts
+    (leave it). Running deep (from `chain.run_floor`) or while Grainbow hunts
     (owner: the pause stops it too), paused otherwise on a read floor; the
     no-upgrades challenge keeps it running on every floor (owner 2026-12-09).
     On an inverted-hold floor paused (docs/INVERTED_HOLD.md 6, fast tests
@@ -1887,7 +1898,7 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
         deep = (floor >= chain_floor() if floor is not None else None) if exact else None   # Chain only
         hunting = grainbow_hunting()   # fresh floor only; None = a guess: change nothing
-        # Reverse shadow: the legacy Chain answer (CHAIN_RUN_FLOOR, the
+        # Reverse shadow: the legacy Chain answer (`chain.run_floor`, the
         # buying coupling) next to the table's (owner decision f).
         legacy_chain = "running" if deep or hunting else (
             "paused" if hunting is False and deep is False else None)

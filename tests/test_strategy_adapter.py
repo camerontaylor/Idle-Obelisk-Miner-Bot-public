@@ -109,7 +109,7 @@ def old_prestige_fields():
 
 class ParityGridTest(unittest.TestCase):
     def setUp(self):
-        self._saved = {k: getattr(s, k, None) for k in
+        self._saved = {k: (hasattr(s, k), getattr(s, k, None)) for k in
                        ("FLOOR_PRIORITY", "CRAFT_BUY_UPGRADES", "CONTRACT_PLAN", "BUY_ALL_PASSES",
                         "SELL_SURPLUS", "PRESTIGE_TRANSMUTER", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
                         "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL")}
@@ -118,8 +118,13 @@ class ParityGridTest(unittest.TestCase):
         self.addCleanup(self.restore)
 
     def restore(self):
-        for key, value in self._saved.items():
-            setattr(s, key, value)
+        for key, (present, value) in self._saved.items():
+            if present:
+                setattr(s, key, value)
+            elif hasattr(s, key):
+                # Phase 6 removed these keys; a None left behind would read as
+                # False in the old helpers and leak into the next test module.
+                delattr(s, key)
         state.workflows = self._saved_workflows
         floors._world1_done = self._saved_world1
         policy._last_record = None
@@ -210,7 +215,7 @@ class ReviewFollowupTest(unittest.TestCase):
             "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL")
 
     def setUp(self):
-        self._saved = {k: getattr(s, k, None) for k in self.KEYS}
+        self._saved = {k: (hasattr(s, k), getattr(s, k, None)) for k in self.KEYS}
         self._saved_workflows = state.workflows
         self.addCleanup(self.restore)
         log = mock.patch.object(policy, "_log_change", lambda record: None)
@@ -218,8 +223,11 @@ class ReviewFollowupTest(unittest.TestCase):
         self.addCleanup(log.stop)
 
     def restore(self):
-        for key, value in self._saved.items():
-            setattr(s, key, value)
+        for key, (present, value) in self._saved.items():
+            if present:
+                setattr(s, key, value)
+            elif hasattr(s, key):
+                delattr(s, key)
         state.workflows = self._saved_workflows
         policy._last_record = None
 
