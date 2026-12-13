@@ -1613,6 +1613,37 @@ class PhaseTimingTest(unittest.TestCase):
         self.assertTrue(any(r["rainbow"] for r in presses))
         self.assertFalse(any(r.get("reason") == "rainbow floor" for r in rows))
 
+    def test_busy_input_skips_the_landing_instead_of_pressing_late(self):
+        """Automator 2026-12-14 (pr30b): a phase press queued behind another
+        sender landed 0.16-0.29 s late. With the gate busy at the planned
+        instant the landing is skipped; every press that goes out still lands
+        in the 0-133 ms window."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        sim.io.io["input_busy"] = lambda: int((sim.clock["t"] - 1000.0) / 1.2) % 2 == 1
+        sim.io.io["free_at"] = lambda: 0.0
+        with self.env() as env:
+            host = sim.run(20.0, env=env)
+        self.assertGreater(host.phase_busy_skips, 5)
+        offs = sim.offsets()[3:]
+        self.assertTrue(offs and all(0.0 <= o <= 0.133 for o in offs), offs)
+
+    def test_the_pacing_gap_waits_when_on_time_and_skips_when_late(self):
+        """Another sender lifts every 0.77 s; the gap (INPUT_MIN_GAP_MS 120)
+        runs from that lift. A press due inside the gap waits for its end
+        when that lands within PHASE_TAP_LATE_S, else skips: never late."""
+        sim = PhaseSim(capture=lambda rnd: 0.25)
+        sim.io.io["input_busy"] = lambda: False
+        sim.io.io["free_at"] = lambda: 1000.0 + 0.77 * int((sim.clock["t"] - 1000.0) / 0.77) + 0.12
+        with self.env() as env:
+            host = sim.run(20.0, env=env)
+        self.assertGreater(host.phase_busy_skips, 0)
+        self.assertGreater(len(sim.landings), 20)
+        offs = sim.offsets()[3:]
+        self.assertTrue(all(0.0 <= o <= 0.133 for o in offs), offs)
+        for tap in sim.taps:                                   # no tap inside a gap
+            lift = 1000.0 + 0.77 * int((tap - 1000.0) / 0.77)
+            self.assertFalse(lift <= tap < lift + 0.12 - 1e-6, (tap, lift))
+
     def test_the_refill_gate_skips_a_tick_whose_set_is_not_back(self):
         """At a 150 ms offset the refill of a clear comes after the next auto
         landing: that tick is skipped, never pressed into an unrefilled field."""

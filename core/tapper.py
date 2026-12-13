@@ -333,6 +333,22 @@ def _pace():
         time.sleep(min(wait, gap))
 
 
+def next_free_at() -> float:
+    """When (time.monotonic) the next touch may go out without a pacing wait:
+    the last lift + INPUT_MIN_GAP_MS over gRPC, else 0. For timed senders
+    (the transmute phase press) that plan around the gap instead of queueing."""
+    if input_method() != "grpc":
+        return 0.0
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    return _last_lift + gap if gap > 0 else 0.0
+
+
+def input_busy() -> bool:
+    """Another sender holds the input gate or waits for it: a press sent now
+    would queue behind it (its touch, then its pacing)."""
+    return _input_lock.locked() or _waiters > 0
+
+
 def _lifted():
     global _last_lift
     _last_lift = time.monotonic()
