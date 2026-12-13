@@ -101,6 +101,17 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             p.ensure("cherry")
 
+    def test_a_press_always_lifts_even_when_the_wait_fails(self):
+        game = FakeGame(0, 0)
+        events = []
+        game.touch = lambda x, y, down: events.append(down)
+
+        def broken_sleep(s):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            probe.press(game, (139, 1131), 50, clock=lambda: 0.0, sleep=broken_sleep)
+        self.assertEqual(events, [True, False])
+
     def test_threshold_needs_every_larger_value_to_pass(self):
         res = {0: (0, 4), 8: (4, 4), 16: (3, 4), 25: (4, 4), 33: (4, 4)}
         self.assertEqual(probe.threshold(res, lambda v: v[0] == v[1]), 25)

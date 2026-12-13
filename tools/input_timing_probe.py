@@ -104,8 +104,10 @@ def press(client, xy, press_ms, clock=time.perf_counter, sleep=time.sleep):
     x, y = xy
     t0 = clock()
     client.touch(x, y, True)
-    wait_until(t0 + press_ms / 1000.0, clock, sleep)
-    client.touch(x, y, False)
+    try:
+        wait_until(t0 + press_ms / 1000.0, clock, sleep)
+    finally:
+        client.touch(x, y, False)       # never leave the finger down (it holds the touch slot)
     return clock()
 
 
@@ -211,15 +213,17 @@ class Probe:
             self.sleep(0.1)
         lift = None
         sent = []
-        for name in order:
-            if lift is not None:
-                wait_until(lift + gap_ms / 1000.0, self.clock, self.sleep)
-            sent.append((self.clock(), name))
-            lift = press(self.client, self.slots[name], press_ms, self.clock, self.sleep)
-        end = self.settle()
-        if rec:
-            stop.set()
-            rec.join(2)
+        try:
+            for name in order:
+                if lift is not None:
+                    wait_until(lift + gap_ms / 1000.0, self.clock, self.sleep)
+                sent.append((self.clock(), name))
+                lift = press(self.client, self.slots[name], press_ms, self.clock, self.sleep)
+            end = self.settle()
+        finally:
+            if rec:
+                stop.set()
+                rec.join(2)
         observed = [n for _t, n in seen if n is not None]
         missing = [n for n in order if n not in observed] if rec else None
         row = {"phase": "cycle", "press_ms": press_ms, "gap_ms": gap_ms, "rounds": rounds,
