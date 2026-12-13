@@ -394,14 +394,42 @@ class CaptureTests(unittest.TestCase):
         self.cache._flush_for_incident()
         self.cache.flight_recorder.note_frame.assert_called_once()
 
-    def test_dump_incident_calls_the_hook_before_copying_frames(self):
+    def test_dump_incident_bundles_what_the_hook_recorded(self):
+        # The hook runs before the copy: a frame it records is in the bundle.
         from core import flight_recorder as fr
-        calls = []
-        with patch.object(fr, "_before_dump", lambda: calls.append(len(fr._frames))), \
+        settings = types.SimpleNamespace(FLIGHT_RECORDER_ENABLED=True, FLIGHT_RECORDER_SECONDS=90.0,
+                                         FLIGHT_RECORDER_MAX_FRAMES=120, FLIGHT_RECORDER_MAX_MB=24.0)
+        written = []
+        with patch.object(fr, "s", settings), \
+                patch.object(fr, "_before_dump", lambda: fr.note_frame("queued_scr", b"png")), \
                 patch.object(fr, "incidents_dir", return_value=self.folder.name), \
-                patch.object(fr, "_write_bundle"):
-            fr.dump_incident("test", wait=False)
-        self.assertEqual(len(calls), 1)
+                patch.object(fr, "_write_bundle", lambda *args: written.append(args)):
+            fr.clear()
+            self.addCleanup(fr.clear)
+            fr.dump_incident("test", wait=True)
+        self.assertEqual([f[1] for f in written[0][2]], ["queued_scr"])     # frames argument
+
+    def test_a_failed_synchronous_rename_keeps_the_pending_frame(self):
+        # The sequence number is taken after the rename succeeds.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        release, started = self.gate_encode()
+        self.cache.get_screen("game_scr", force=True)            # pending gRPC frame
+        self.assertTrue(started.wait(5))
+        self.cache._grpc_last_audit = {}                         # the audit goes over exec_out
+        real_replace = self.cache.os.replace
+
+        def failing_replace(src, dst):
+            raise OSError("rename failed")
+        with patch.object(self.cache.os, "replace", failing_replace):
+            img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)
+        self.assertIn(self.cache._key(self.cache.screen_path("game_scr")), self.cache._pending)
+        release.set()
+        self.assertTrue(self.cache.flush_publications())
+        self.assertTrue(Path(self.cache.screen_path("game_scr")).exists())  # the pending frame lands
+        self.assertIs(self.cache.os.replace, real_replace)
 
     def test_a_publisher_that_cannot_start_takes_its_frame_back(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"

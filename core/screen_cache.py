@@ -475,6 +475,7 @@ def _drop_pending(frame):
 
 def _publish_worker():
     global _publisher, _publish_busy
+    stalled = 0                         # busy-slot retries in a row (no frame written)
     while True:
         with _publish_cond:
             if not _publish_queue:
@@ -490,15 +491,27 @@ def _publish_worker():
         except Exception as exc:
             _log(f"{frame.context} phase=deferred_publish failed: {type(exc).__name__}: {exc}")
             _drop_pending(frame)
+        dropped = None
         with _publish_cond:
             _publish_busy = False
-            if not done:
+            if done:
+                stalled = 0
+            else:
                 # Its slot is busy (a capture of it holds the path lock): the
-                # other slots go first; alone, wait a moment before the retry.
+                # other slots go first. A whole pass with every slot busy
+                # waits a moment instead of spinning.
                 _publish_queue.append(frame)
-                if len(_publish_queue) == 1:
+                if len(_publish_queue) > PUBLISH_BACKLOG_MAX:
+                    dropped = _publish_queue.popleft()
+                stalled += 1
+                if stalled >= len(_publish_queue):
+                    stalled = 0
                     _publish_cond.wait(PUBLISH_BUSY_RETRY_S)
             _publish_cond.notify_all()
+        if dropped is not None:
+            _log(f"slot={dropped.slot} phase=deferred_publish backlog full "
+                 f"({PUBLISH_BACKLOG_MAX}): frame of {time.time() - dropped.wall:.3f}s ago dropped")
+            _drop_pending(dropped)
 
 
 def _publish_deferred(frame):
@@ -748,8 +761,10 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                     if method == "grpc" and _grpc_capture_disabled:
                         phase = "grpc_check"
                         raise RuntimeError("gRPC capture was turned off during this capture")
-                    _next_seq(path)         # newer than any queued gRPC frame of this slot
                     os.replace(staging, path)
+                    _next_seq(path)         # newer than any queued gRPC frame of this slot
+                                            # (after the rename: a failed one keeps the pending
+                                            # frame; the path lock keeps the publisher out between)
                 _decoded_put(path, color, identity, img)
                 if grpc_color is not None and not color:
                     _decoded_put(path, True, identity, grpc_color)   # seed both variants
