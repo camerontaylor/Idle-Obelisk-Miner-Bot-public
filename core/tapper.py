@@ -60,6 +60,7 @@ _input_lock = threading.Lock()
 _waiters = 0                  # senders queued on _input_lock (hold_until gives way to them)
 _waiters_lock = threading.Lock()
 _last_active_input_ts = 0.0   # end of the last input that may have changed the UI
+_active_inputs = 0            # active inputs sent so far (send_input, path), any thread
 # Replay seam (core/replay.py): while set, inputs go to sink(kind, args) and
 # never reach ADB.
 _input_sink = None
@@ -331,7 +332,8 @@ def send_input(*args) -> None:
     """Send one `adb shell input <args>` command (raises on ADB failure).
 
     The command counts as active input: it may change what is on screen."""
-    global _last_active_input_ts
+    global _last_active_input_ts, _active_inputs
+    _lock_for_input()
     _before_input()
     with _gate():
         result = "failed"
@@ -343,6 +345,7 @@ def send_input(*args) -> None:
             result = "sent"
         finally:
             _last_active_input_ts = time.time()
+            _active_inputs += 1
             flight_recorder.note_input("input", args, result)
 
 
@@ -383,6 +386,31 @@ def set_leave_mine_hook(fn):
     resumes paused drones there); its own taps do not re-enter it."""
     global _leave_hook
     _leave_hook = fn
+
+
+_lock_hook = None
+
+
+def set_lock_hook(fn):
+    """fn() runs first before every active input (tap, send_input, path) of
+    any thread, before the input hook (features/workflows.py: a workflow that
+    runs its checks without the action lock takes it at its first input).
+    Unlike the other hooks its exceptions propagate: it may stop the input
+    (a BaseException, so `tap()`'s own `except Exception` lets it through)."""
+    global _lock_hook
+    _lock_hook = fn
+
+
+def _lock_for_input():
+    hook = _lock_hook
+    if hook is not None:
+        hook()
+
+
+def active_inputs() -> int:
+    """How many active inputs any thread has sent (a workflow compares it
+    before and after its lock-free checks)."""
+    return _active_inputs
 
 
 _input_hook = None
@@ -438,7 +466,10 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
     position there. A tap that leaves the mine screen runs the leave hook
     first (paused drones go back on). The input hook runs before it, so a
-    restore due from the action lock happens once, first (review P2, PR #32)."""
+    restore due from the action lock happens once, first (review P2, PR #32).
+    A workflow that runs without the lock takes it here first (the lock
+    hook); its exception is not caught here."""
+    _lock_for_input()
     _before_input()
     _before_tap(x, y)
     try:
@@ -456,7 +487,7 @@ def path(points, jitter: int = 4) -> bool:
     `adb shell` script under the input gate (or as gRPC touches). If the
     script fails, an UP is sent so no finger stays down. Returns False on an
     error."""
-    global _last_active_input_ts
+    global _last_active_input_ts, _active_inputs
     if not points:
         return True
     pts = [(int(x) + random.randint(-jitter, jitter), int(y) + random.randint(-jitter, jitter),
@@ -466,8 +497,10 @@ def path(points, jitter: int = 4) -> bool:
         cmds.append(f"input motionevent {'DOWN' if i == 0 else 'MOVE'} {x} {y}")
         cmds.append(f"sleep {ms / 1000:.3f}")
     cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
+    _lock_for_input()
     _before_input()
     with _gate():
+        _active_inputs += 1     # counted before it goes out: a failed path may have landed
         if _input_sink is not None:
             _input_sink("path", pts)
             _last_active_input_ts = time.time()

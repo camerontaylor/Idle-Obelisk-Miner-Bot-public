@@ -12,6 +12,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-13
 
+### Workflows take the action lock at their first input
+
+Owner 2026-12-13 ~21:35: "Yes, change the workflow engine to lock at first tap." Measured before
+(18:00-19:05): floor_manager took the lock 258 times and tapped in 37, target_upgrade 58 / 1. Each
+of those lock takes stopped the transmute pulse and the drone/Chain restore machinery for nothing.
+
+- `core/tapper.py`: `set_lock_hook(fn)` runs first before every active input (`tap`,
+  `send_input`, `path`), before the input and leave-mine hooks; its exceptions propagate (a
+  BaseException passes `tap()`'s `except Exception`). `active_inputs()` counts active inputs of
+  every thread.
+- `features/workflows.py` `_run_workflow`: a scheduled top-level run with the lock free starts
+  lock-free (`_lazy.run`). `_lock_at_input` (the hook) takes the lock at the run's first input,
+  named for the workflow (`acquiring_for`, so floor_manager stays a hold decider). Busy -> the
+  run ends "busy" without the input (retried as before, listed in `workflows_waiting`); paused ->
+  "cancelled"; another active input since the run started -> the run starts over under the lock it
+  now holds. A lock already held at the start still postpones at once.
+- Unchanged: manual runs and reserved locks (`action_hold`) hold the lock from the start;
+  `ignore_action_lock` never takes it; nested `call_workflow` runs inherit the outer run's state.
+  Passive taps (transmute pulse, star catcher) are not counted as inputs.
+- Tests: `tests/test_lock_at_input.py` (12).
+- Unverified live: how often runs start over; the effect on pulse uptime.
+
 ### `STAR_PREFER_ZONE` `stone_2_6`: star tracking limited to floors 2-6
 
 Owner 2026-12-13 ~21:35: "Add a star tracker target limited to 2-6 within stone and set it on."
