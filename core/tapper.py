@@ -61,6 +61,7 @@ _waiters = 0                  # senders queued on _input_lock (hold_until gives 
 _waiters_lock = threading.Lock()
 _last_active_input_ts = 0.0   # end of the last input that may have changed the UI
 _active_inputs = 0            # active inputs sent so far (send_input, path), any thread
+_last_lift = 0.0              # monotonic end of the last touch of any kind (INPUT_MIN_GAP_MS)
 # Replay seam (core/replay.py): while set, inputs go to sink(kind, args) and
 # never reach ADB.
 _input_sink = None
@@ -312,6 +313,31 @@ def input_wanted() -> bool:
     return _waiters > 0
 
 
+def _pace():
+    """Wait out INPUT_MIN_GAP_MS since the last finger lift (caller holds
+    the gate). The game drops a touch that follows another at once: over
+    gRPC the drone toggle and the next tap went out back to back and the
+    second was lost (craft_and_buy misses 2026-12-13). gRPC input only: an
+    adb command's own start-up (~200 ms before its DOWN) already parts two
+    touches, and the lift is stamped after the command returns, so pacing
+    adb would add the whole gap to every tap (review P2, PR #43).
+    Trade-off: a time-critical touch (transmute pulse, star catch) queued
+    right behind another input goes out up to the gap later."""
+    if _input_sink is not None or input_method() != "grpc":
+        return
+    gap = float(getattr(s, "INPUT_MIN_GAP_MS", 120)) / 1000.0
+    if gap <= 0:
+        return
+    wait = _last_lift + gap - time.monotonic()
+    if wait > 0:
+        time.sleep(min(wait, gap))
+
+
+def _lifted():
+    global _last_lift
+    _last_lift = time.monotonic()
+
+
 @contextlib.contextmanager
 def _gate():
     """The input gate, with the caller counted as a waiter until it has it."""
@@ -338,6 +364,7 @@ def send_input(*args) -> None:
     _before_input()
     with _gate():
         result = "failed"
+        _pace()
         try:
             if _input_sink is not None:
                 _input_sink("input", args)
@@ -345,6 +372,7 @@ def send_input(*args) -> None:
                 _send_input_command(args)
             result = "sent"
         finally:
+            _lifted()
             _last_active_input_ts = time.time()
             _active_inputs += 1
             flight_recorder.note_input("input", args, result)
@@ -502,6 +530,7 @@ def path(points, jitter: int = 4) -> bool:
     _before_input()
     with _gate():
         _active_inputs += 1     # counted before it goes out: a failed path may have landed
+        _pace()
         if _input_sink is not None:
             _input_sink("path", pts)
             _last_active_input_ts = time.time()
@@ -520,6 +549,7 @@ def path(points, jitter: int = 4) -> bool:
                 flight_recorder.note_input("path", pts, "failed")
                 return False
             finally:
+                _lifted()
                 _last_active_input_ts = time.time()
         try:
             adb("shell", "; ".join(cmds))
@@ -533,6 +563,7 @@ def path(points, jitter: int = 4) -> bool:
                 pass
             return False
         finally:
+            _lifted()
             _last_active_input_ts = time.time()
 
 
@@ -552,11 +583,14 @@ def passive_tap(x: int, y: int, since_ts: float, settle_s: float = 0.6, jitter: 
         if _input_sink is not None:
             _input_sink("passive_tap", args[1:3])
             return "tapped"
+        _pace()
         try:
             _send_input_command(args)
         except Exception:
             flight_recorder.note_input("passive_tap", args, "failed")
             return "failed"
+        finally:
+            _lifted()
     flight_recorder.note_input("passive_tap", args, "tapped")
     return "tapped"
 
@@ -580,6 +614,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
             flight_recorder.note_input("hold", args, "skipped")
             return "skipped", 0.0, ""
         sink = _input_sink
+        _pace()
         target = _hold_target(tx, ty) if sink is None else (None, None)
         start = time.monotonic()       # after the target: its setup is no hold time
         try:
@@ -590,6 +625,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
         except Exception:
             flight_recorder.note_input("hold", args, "failed")
             _lift(tx, ty, sink, target)
+            _lifted()          # the failed DOWN may have landed (review P3, PR #43)
             return "failed", 0.0, ""
         why = "max"
         try:
@@ -607,6 +643,7 @@ def hold_until(x: int, y: int, since_ts: float, stop, max_s: float, settle_s: fl
                 time.sleep(poll_s)
         finally:
             ok = _lift(tx, ty, sink, target)
+            _lifted()
         held = time.monotonic() - start
     flight_recorder.note_input("hold", args + (round(held, 2), why), "held" if ok else "failed")
     return ("held" if ok else "failed"), held, why
