@@ -96,13 +96,14 @@ def input_method() -> str:
 
 def _grpc_touch(client, x, y, down):
     """One touch event. A down (or move) counts as a finger down before the
-    call (a failed call may have landed); only a lift that returned clears it."""
+    call (a failed call may have landed); only a lift that returned, on the
+    same emulator, clears it (a start-up lift on another device must not)."""
     global _grpc_last_xy, _grpc_down
     _grpc_last_xy = (int(x), int(y))
     if down:
         _grpc_down = (client, int(x), int(y))
     client.touch(int(x), int(y), down)
-    if not down:
+    if not down and _grpc_down is not None and _grpc_down[0] is client:
         _grpc_down = None
 
 

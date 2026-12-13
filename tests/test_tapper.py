@@ -157,6 +157,24 @@ class GrpcInputTests(unittest.TestCase):
         self.assertEqual(self.client.events[0], (1, 2, False))      # lift at the last position
         self.assertEqual(self.client.events[1:], [(3, 4, True), (3, 4, False)])
 
+    def test_a_device_switch_mid_hold_still_lifts_the_first_finger(self):
+        # Review P3: DOWN on A, the active device becomes B, B's start-up lift
+        # must not clear A's finger; a later failure lifts it on A.
+        a, b = FakeTouchClient(), FakeTouchClient(fail_on=1)
+        clients = {"emulator-5554": a, "emulator-5556": b}
+        self.emu.get_client.side_effect = lambda device: clients[device]
+        self.tapper._grpc_lifted_devices.add("emulator-5554")
+        device = ["emulator-5554"]
+        self.adb_stub.get_active_device = lambda: device[0]
+
+        def stop():
+            device[0] = "emulator-5556"                         # switch while A's finger is down
+            return True
+        result, _, _ = self.tapper.hold_until(300, 400, 1e12, stop=stop, max_s=5, jitter=0)
+        self.assertEqual(a.events, [(300, 400, True), (300, 400, False)])   # lifted on A after all
+        self.assertEqual(result, "held")
+        self.assertEqual(b.events[0], (300, 400, False))                   # B's start-up lift
+
     def test_keyevents_stay_on_adb(self):
         self.tapper.send_input("keyevent", "4")
         self.adb.assert_called_once_with("shell", "input", "keyevent", "4")
