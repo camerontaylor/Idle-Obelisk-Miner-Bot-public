@@ -278,6 +278,28 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(Path(self.cache.screen_path("game_scr")).read_bytes(), self.payload)
         self.assertIn("phase=grpc_check failed", self.messages())
 
+    def test_an_audit_cancelled_by_a_device_switch_keeps_grpc_on(self):
+        # The active device changed during A's audit: a cancelled audit, not a
+        # frozen guest. gRPC stays on and B gets its own audit next.
+        self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
+        self.settings.SCREENSHOT_CAPTURE_ATTEMPTS = 1
+        self.grpc_client()
+        self.cache._grpc_last_audit = {}
+
+        def switch(args, device):
+            self.device = "emulator-B"
+        self.capture_hook = switch
+        img, _, _ = self.cache.get_screen("game_scr", force=True)
+        self.assertIsNone(img)
+        self.assertIn("adb audit cancelled", self.messages())
+        self.assertFalse(self.cache._grpc_capture_disabled)
+        self.assertEqual((self.cache._grpc_last_audit, self.cache._grpc_audit_pending), ({}, set()))
+        self.capture_hook = None
+        self.adb.reset_mock()
+        self.cache.get_screen("game_scr", force=True)            # B's own first audit
+        self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
+        self.assertIn("emulator-B", self.cache._grpc_last_audit)
+
     def test_each_device_gets_its_own_first_audit(self):
         self.settings.SCREENSHOT_CAPTURE_METHOD = "grpc"
         client = self.grpc_client()                              # audit not due for emulator-A

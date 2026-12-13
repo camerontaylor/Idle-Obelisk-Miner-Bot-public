@@ -71,6 +71,13 @@ class CodecTests(unittest.TestCase):
         self.assertEqual(status["hardware"], {"avd.name": "obelisk"})
 
 
+    def test_a_status_field_with_the_wrong_wire_type_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "field 3 has the wrong wire type"):
+            eg.decode_status(eg._field_bytes(3, b"yes"))                 # booted as bytes
+        with self.assertRaisesRegex(ValueError, "field 1 has the wrong wire type"):
+            eg.decode_status(eg._field_varint(1, 37))                    # version as a varint
+
+
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -104,6 +111,18 @@ class DiscoveryTests(unittest.TestCase):
         copy = self.write("copy.ini", port_serial=5554, grpc_port=9000, grpc_token="tok", avd_name="a")
         self.settings.EMULATOR_GRPC_DISCOVERY_FILE = copy
         self.assertEqual(eg.find_endpoint("emulator-5554").port, 9000)
+
+    def test_a_stale_matching_file_does_not_hide_a_usable_one(self):
+        self.write("pid_1.ini", port_serial=5554, grpc_port=8554)            # stale: no token
+        self.write("pid_2.ini", port_serial=5554, grpc_port=8556, grpc_token="tok")
+        self.assertEqual(eg.find_endpoint("emulator-5554").port, 8556)
+
+    def test_a_configured_file_that_fails_validation_is_reported_at_once(self):
+        self.write("pid_2.ini", port_serial=5554, grpc_port=8556, grpc_token="tok")
+        copy = self.write("copy.ini", port_serial=5554, grpc_port=9000)
+        self.settings.EMULATOR_GRPC_DISCOVERY_FILE = copy
+        with self.assertRaisesRegex(eg.GrpcUnavailable, "copy.ini: no grpc.token"):
+            eg.find_endpoint("emulator-5554")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX only")
     def test_a_fifo_at_the_discovery_path_does_not_hang(self):

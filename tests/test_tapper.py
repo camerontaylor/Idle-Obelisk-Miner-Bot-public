@@ -218,11 +218,10 @@ class GrpcInputTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
         self.assertIsNone(self.tapper._grpc_down)                   # the finally lift worked
-        ups = [c for c in self.adb.call_args_list if c.args[3:4] == ("UP",)]
-        self.assertEqual(len(ups), 1)
-        self.assertEqual(ups[0].kwargs, {"device": "emulator-5554"})
-        self.assertEqual(ups[0].args[4:], (str(self.tapper._grpc_last_xy[0]),
-                                           str(self.tapper._grpc_last_xy[1])))
+        x, y = self.tapper._grpc_last_xy
+        self.assertEqual([(c.args, c.kwargs) for c in self.adb.call_args_list],   # the UP only,
+                         [(("shell", "input", "motionevent", "UP", str(x), str(y)),  # no replay
+                           {"device": "emulator-5554"})])
 
     def test_a_setup_failure_sends_no_adb_up(self):
         self.emu.get_client.side_effect = RuntimeError("no discovery file")
@@ -233,10 +232,13 @@ class GrpcInputTests(unittest.TestCase):
         clock = [100.0]
         self.tapper.time.monotonic = lambda: clock[0]
 
-        def slow_setup(device):
-            clock[0] += 3.0                                          # the start-up lift takes 3 s
-            return self.client
-        self.emu.get_client.side_effect = slow_setup
+        touch = self.client.touch
+
+        def slow_start_up_lift(x, y, down):
+            if (x, y, down) == (450, 800, False):
+                clock[0] += 3.0                                      # the start-up lift takes 3 s
+            touch(x, y, down)                                        # the DOWN does not move it
+        self.client.touch = slow_start_up_lift
 
         def stop():
             clock[0] += 1.0

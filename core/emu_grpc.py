@@ -163,6 +163,9 @@ def decode_status(data: bytes) -> dict:
     the only one filled on 37.3.10) and platformConfig (field 8, a map, whose
     entries have the same key/value layout), platformConfig winning."""
     status = parse_fields(data)
+    for number, kind in ((1, bytes), (3, int), (5, bytes), (6, int), (8, bytes)):
+        if any(not isinstance(v, kind) for v in status.get(number, [])):
+            raise ValueError(f"EmulatorStatus field {number} has the wrong wire type")
     hardware = dict(_entry(e) for e in parse_fields(_last(status, 5, b"")).get(1, []))
     hardware.update(_entry(e) for e in status.get(8, []))
     return {"version": _last(status, 1, b"").decode("utf-8", "replace"),
@@ -239,6 +242,7 @@ def find_endpoint(device) -> Endpoint:
         candidates = []
         for folder in discovery_dirs():
             candidates.extend(sorted(glob.glob(os.path.join(folder, "pid_*.ini"))))
+    problems = []    # matching files that failed validation (automatic discovery goes on)
     for path in candidates:
         try:
             info = read_ini(path)
@@ -250,12 +254,19 @@ def find_endpoint(device) -> Endpoint:
         try:
             port = int(info.get("grpc.port", ""))
         except ValueError:
-            raise GrpcUnavailable(f"{path}: no grpc.port (emulator started without -grpc?)")
-        if not 0 < port < 65536:
-            raise GrpcUnavailable(f"{path}: grpc.port {port} out of range")
-        if not token:
-            raise GrpcUnavailable(f"{path}: no grpc.token (emulator started without -grpc-use-token?)")
-        return Endpoint(device, port, token, info.get("avd.name", ""), path)
+            problem = f"{path}: no grpc.port (emulator started without -grpc?)"
+        else:
+            if not 0 < port < 65536:
+                problem = f"{path}: grpc.port {port} out of range"
+            elif not token:
+                problem = f"{path}: no grpc.token (emulator started without -grpc-use-token?)"
+            else:
+                return Endpoint(device, port, token, info.get("avd.name", ""), path)
+        if configured:
+            raise GrpcUnavailable(problem)
+        problems.append(problem)
+    if problems:
+        raise GrpcUnavailable("; ".join(problems))
     where = configured or ", ".join(discovery_dirs()) or "(no discovery directory)"
     raise GrpcUnavailable(f"no discovery file for {device} in {where}")
 

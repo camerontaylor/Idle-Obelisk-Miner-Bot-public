@@ -430,8 +430,13 @@ def capture_screen(local_path: str, slot: str = "manual_scr", color: bool = Fals
                          "for the rest of this process")
                 # Any failed audit (whatever its phase, pull included) turns
                 # gRPC off; a gRPC capture only for failures of the frame itself.
-                if audit or (method == "grpc" and phase in ("capture", "encode", "stage", "decode",
-                                                            "grpc_check")):
+                # An audit whose device stopped being the active one is
+                # cancelled, not failed: the new device gets its own audit.
+                audit_failed = audit and phase != "device_check"
+                if audit and not audit_failed:
+                    _log(f"{context} adb audit cancelled: the active device changed")
+                if audit_failed or (method == "grpc" and phase in ("capture", "encode", "stage",
+                                                                   "decode", "grpc_check")):
                     _grpc_capture_disabled = True
                     _log(f"{context} gRPC capture failed"
                          + (f" (adb audit failed at {phase}: the guest may not compose frames)" if audit else "")
