@@ -162,10 +162,18 @@ class EmptyWakeTest(unittest.TestCase):
         self.assertTrue(any("the pulsed bomb goes on auto-fire" in m for m in logs), logs)
 
     def test_inside_the_cooldown_too(self):
-        calls, _host, _logs = self.run_steps([
-            (1000, None), (1001, {"on_mine": False}),        # an ordinary edge (restored: no wake)
-            (1002, None), (1003, self.EMPTY)])                # the empty edge 2 s later: wake
-        self.assertEqual(len(calls), 1)
+        """CodeRabbit (PR #28): each case starts a real cooldown first."""
+        # two empty edges 2 s apart: both wake
+        calls, host, _logs = self.run_steps([
+            (1000, None), (1001, self.EMPTY), (1002, None), (1003, self.EMPTY)])
+        self.assertEqual((len(calls), host.wakes), (2, 2))
+        # an ordinary stop that wakes (not restored) starts the cooldown; the
+        # empty edge 2 s later still wakes, a third ordinary stop does not
+        calls, host, _logs = self.run_steps([
+            (1000, None), (1001, {"on_mine": False}),
+            (1002, None), (1003, self.EMPTY),
+            (1004, None), (1005, {"on_mine": False})], restored=False)
+        self.assertEqual((len(calls), host.wakes), (2, 2))
 
     def test_other_stops_keep_the_old_rule(self):
         calls, _host, _logs = self.run_steps([(1000, None), (1001, {"on_mine": False})])
