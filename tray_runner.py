@@ -257,6 +257,9 @@ def main():
     urls = _build_urls()
     log.info("WebUI URLs: %s", ", ".join(urls))
 
+    from core import hang_watch       # stack dumps and the action-lock watch (logs/stacks.log)
+    hang_watch.install(os.path.join(_ROOT, "logs"))
+
     srv = threading.Thread(target=_run_server, daemon=True, name="ServerThread")
     srv.start()
 

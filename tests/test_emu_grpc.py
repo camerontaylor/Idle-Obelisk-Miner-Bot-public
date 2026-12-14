@@ -306,6 +306,33 @@ class NoDeviceTests(unittest.TestCase):
             self.assertEqual(find.call_count, 1)
             self.assertEqual(eg.disabled_reason(), "no discovery file")
 
+    def test_disable_turns_off_even_a_published_client_and_keeps_the_first_reason(self):
+        # Capture giving up (2026-12-15 fork incident) must take input off gRPC too.
+        client = mock.Mock()
+        eg._clients["emulator-5554"] = client
+        with mock.patch.object(eg, "_blocked", return_value=False):
+            self.assertIs(eg.get_client("emulator-5554"), client)
+            eg.disable("gRPC capture gave up (capture)")
+            eg.disable("a later reason")
+            with self.assertRaisesRegex(eg.GrpcUnavailable, "capture gave up"):
+                eg.get_client("emulator-5554")
+        self.assertEqual(eg.disabled_reason(), "gRPC capture gave up (capture)")
+
+    def test_the_fork_switch_is_set_before_grpc_is_imported(self):
+        seen = []
+        real_import = __import__
+
+        def spy(name, *args, **kwargs):
+            if name == "grpc":
+                seen.append(os.environ.get(eg.FORK_SUPPORT_ENV))
+                return FakeGrpc({})
+            return real_import(name, *args, **kwargs)
+        env = {k: v for k, v in os.environ.items() if k != eg.FORK_SUPPORT_ENV}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("builtins.__import__", spy):
+            eg._import_grpc()
+        self.assertEqual(seen, ["false"])
+
     def test_setup_runs_outside_the_lock_and_a_late_candidate_is_closed(self):
         # AGENTS.md: no metadata lock held while waiting. Two first uses race:
         # one candidate is published, the other closed; both get the same client.

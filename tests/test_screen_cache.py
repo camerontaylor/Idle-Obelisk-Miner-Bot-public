@@ -159,7 +159,7 @@ class CaptureTests(unittest.TestCase):
             client.screenshot.side_effect = error
         else:
             client.screenshot.return_value = frame if frame is not None else self.grpc_frame()
-        self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client))
+        self.cache.emu_grpc = types.SimpleNamespace(get_client=Mock(return_value=client), disable=Mock())
         self.cache._grpc_last_audit = {self.device: time.monotonic()}   # the adb audit is not due
         if self.cache._gray_lut is None:
             self.cache._gray_lut = shared_gray_lut(self.cache)
@@ -570,6 +570,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((w, h), (12, 8))                        # the extra adb attempt
         self.assertEqual([c.args for c in self.adb.call_args_list], [("exec-out", "screencap", "-p")])
         self.assertIn("gRPC capture failed -> using exec_out", self.messages())
+        self.cache.emu_grpc.disable.assert_called_once()          # input follows to adb
         self.adb.reset_mock()
         self.cache.get_screen("game_scr", force=True)            # stays on exec_out
         self.assertEqual(self.adb.call_args.args, ("exec-out", "screencap", "-p"))
@@ -633,6 +634,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("adb audit failed at pull", self.messages())
         self.assertTrue(self.cache._grpc_capture_disabled)
         client.screenshot.assert_not_called()
+        self.cache.emu_grpc.disable.assert_called_once_with("gRPC capture gave up (pull)")
 
     def test_a_grpc_frame_in_flight_when_an_audit_fails_is_not_published(self):
         # CodeRabbit queue: another slot's audit turned gRPC off while this
