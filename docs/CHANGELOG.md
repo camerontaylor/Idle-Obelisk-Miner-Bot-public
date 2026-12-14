@@ -28,6 +28,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   autoplay, workflow engine and JavaScript tests. Not verified in game yet: whether 40 ms misses
   anything live; next are the perf log and 40/30 ms tests under normal play.
 
+### Upgrades: header-clipped rows skipped; Pickaxe Super Crit named
+
+- Live check of the top-down scan (17:18 and 17:23, both complete): the heading was found, the 12
+  unlocked World 2 rows were read downwards to the locked ones. Early in a run nothing is hidden:
+  every World 2 row starts at level 0 after a prestige and shows (Bomb Damage, Pickaxe Super Crit
+  Chance, Golden Vein Chance, P.Dmg Per Statue Owned, Experience Gain, Pickaxe Ultra Crit, Bar
+  Output Multiplier, P.Omega Crit, Bomb Ultra Crit, Lootbug Loot Multi; then locked from 155).
+  World 1 had one row left (P.Dmg Per Card Owned) above the heading.
+- Two fixes: a row whose top edge lies right under the page header (y <= 165) is skipped (its icon
+  crop was shifted and learned as a new row, its level box hidden; the next frame reads it whole);
+  the learned `row_1` is named `w2_pickaxe_super_crit`.
+- Verified: tests/test_upgrade_rows.py (a frame scrolled so a row's top sits at y 163; fails
+  without the rule).
+
 ### Upgrades: the row scan reads top-down from the "World 2 Upgrades" heading
 
 - The 16:42-16:44 scans (PR #58 live) ran out of frames: the World 2 heading is not green like World
