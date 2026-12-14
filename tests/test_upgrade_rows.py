@@ -455,6 +455,44 @@ class StepTest(unittest.TestCase):
         self.assertEqual(len(swipes), workflows._UPGRADES_TOP_SWIPES)
         self.assertIn("not confirmed", log.call_args.args[0])
 
+    def test_the_scrollbar_thumb_tells_the_list_position(self):
+        self.assertLessEqual(ur.scroll_thumb(cv2.imread(str(FRAME_TOP)))[0], ur.THUMB_AT_TOP)
+        top, bottom = ur.scroll_thumb(cv2.imread(str(FRAME_BOTTOM)))
+        self.assertTrue(490 <= top <= 515 and 100 <= bottom - top <= 120)
+        self.assertGreater(ur.scroll_thumb(cv2.imread(str(FRAME_A)))[0], ur.THUMB_AT_TOP)
+        self.assertIsNone(ur.scroll_thumb(np.full((1600, 900, 3), 40, np.uint8)))
+
+    @staticmethod
+    def blank(thumb_y):
+        # the blank space below the last rows (2026-12-14 21:41): the mine
+        # behind an empty list, alike in every frame; only the thumb moves
+        img = cv2.imread(str(FRAME_BOTTOM))
+        img[ur.THUMB_TRACK[0]:ur.THUMB_TRACK[1], :] = 40
+        img[thumb_y:thumb_y + 110, ur.THUMB_X[0]:ur.THUMB_X[1]] = 120
+        return img
+
+    def test_blank_frames_with_a_moving_thumb_are_not_the_top(self):
+        # before: two alike blank frames ended the swipes far from the top
+        ys = [1130, 1080, 1030, 980, 930, 168]
+        done, swipes = self.run_to_top([self.blank(y) for y in ys])
+        self.assertTrue(done)
+        self.assertEqual(swipes, ["down"] * len(ys))
+
+    def test_a_thumb_at_the_track_top_is_the_top(self):
+        done, swipes = self.run_to_top([self.blank(170)])
+        self.assertTrue(done)
+        self.assertEqual(swipes, ["down"])
+
+    def test_the_swipes_to_the_top_are_slow_drags(self):
+        # a 300 ms fling moved the list ~300 px of 1000, a slow drag ~1:1 (2026-12-14 21:50)
+        from features import workflows
+        with mock.patch.object(workflows, "scroll") as scroll, \
+                mock.patch.object(workflows, "_interruptible_sleep"), \
+                mock.patch.object(workflows, "_cancelled", return_value=False), \
+                mock.patch.object(workflows, "_fresh_gray", side_effect=[(self.blank(170), None)]):
+            workflows._upgrades_to_top()
+        self.assertGreaterEqual(scroll.call_args.kwargs["duration_ms"], 800)
+
     def test_a_cancel_on_the_way_up_stops_the_swipes(self):
         a, b = cv2.imread(str(FRAME_A)), cv2.imread(str(FRAME_B))
         done, swipes = self.run_to_top([a, b, a], cancel_after=2)
