@@ -11,6 +11,7 @@ from unittest import mock
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
 
 import cv2
+import numpy as np
 
 from features import upgrade_rows as ur
 
@@ -108,6 +109,20 @@ class HeadingTest(unittest.TestCase):
                              [("w2_exp_gain", 39), ("w2_bomb_ultra_crit", 0), ("w2_lootbug_loot_multi", 0),
                               ("w2_pdmg_per_statue_2", 0), ("w2_increase_upgrade_caps", 0)])
             self.assertEqual(list(Path(tmp).glob("row_*.png")), [])   # every row named
+
+    def test_a_row_cut_by_the_header_is_skipped(self):
+        # live 17:23 scan: a row's top edge right under the header (y 163) gave
+        # a shifted crop and a hidden box. Here FRAME_MID is scrolled so its
+        # Experience Gain row (top 282) sits there.
+        mid = cv2.imread(str(FRAME_MID))
+        img = np.vstack([mid[:150], mid[269:], np.zeros((119, mid.shape[1], 3), mid.dtype)])
+        self.assertEqual(ur.find_rows(img), [336, 509, 683, 856])
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = ur.Library(learned_dir=tmp)
+            self.assertEqual([n for n, _lv, _ in ur.read_frame(img, lib)],
+                             ["w2_bomb_ultra_crit", "w2_lootbug_loot_multi", "w2_pdmg_per_statue_2",
+                              "w2_increase_upgrade_caps"])
+            self.assertEqual(list(Path(tmp).glob("row_*.png")), [])
 
     def test_two_rows_with_one_icon_stay_apart(self):
         # both "P.Dmg Per Statue Owned": the bar icon (star / pink gem) tells them apart
