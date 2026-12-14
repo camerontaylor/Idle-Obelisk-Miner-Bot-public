@@ -196,7 +196,7 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   so the bars are crafted and bought within minutes (owner 21:45).
 - **World 2: Craft + Buy every 2 min** (workflow `world2_craft_buy`, every
   120 s; owner 2026-12-14): on floors 43 and deeper it calls `craft_and_buy`
-  (own timer 300 s), for more World 2 upgrade readings.
+  (its own 300 s timer keeps running on all floors), for more World 2 upgrade readings.
 - **Buy All passes** (`BUY_ALL_PASSES`, 0 = no limit; owner 21:15: 2):
   after that many Buy All passes on World 2 floors in a run, `craft_and_buy`
   goes back to the pickaxe + Exp Gain branch. The last pass waits for the

@@ -20,7 +20,8 @@ collection purposes."
 
 - New workflow `world2_craft_buy` (`config/config_workflows.py`, every 120 s, on by default): on a
   known floor of 43 or deeper (`floor_gte` 43, `game/zones.py` WORLD2_FIRST) it calls
-  `craft_and_buy`, whose own timer stays 300 s (World 1 floors). Toggle: dashboard workflows.
+  `craft_and_buy`. Its own 300 s timer keeps running on every floor (no floor gate), so on World 2
+  a pass comes every 2 min plus the odd extra one. Toggle: dashboard workflows.
 - Verified: `tests/test_econ.py` (new: the workflow, its condition at floors unknown/42/43/51),
   `test_config_safety`, `test_workflow_*`, `test_strategy_store`, `test_policy_activities`.
 
