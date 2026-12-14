@@ -98,6 +98,12 @@ class HeadingTest(unittest.TestCase):
             self.assertIsNone(ur.find_heading(cv2.imread(str(frame))), frame.name)
         self.assertIsNone(ur.find_heading(None))
 
+    def test_a_dimmed_world2_heading_counts_and_the_world1_heading_does_not(self):
+        # 2026-12-14 21:29 (level 132): a floor banner dimmed the page, World 2
+        # scored 0.879 < the old 0.9; the grey World 1 heading scores 0.851
+        self.assertEqual(ur.find_heading(cv2.imread(str(DATA / "upgrades_early_world2_heading_dimmed.png"))), 710)
+        self.assertIsNone(ur.find_heading(cv2.imread(str(DATA / "upgrades_early_world1_heading.png"))))
+
     def test_the_list_top_reads_the_rows_below_the_heading(self):
         with tempfile.TemporaryDirectory() as tmp:
             lib = ur.Library(learned_dir=tmp)
