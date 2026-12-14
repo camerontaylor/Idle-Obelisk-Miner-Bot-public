@@ -67,6 +67,8 @@ class FrameTest(unittest.TestCase):
         ur.save_scan([self.a, self.b, self.a], self.tmp.name)
         ur.save_scan([self.b], self.tmp.name)
         self.assertEqual(sorted(p.name for p in Path(self.tmp.name).glob("scan_*.png")), ["scan_0.png"])
+        kept = cv2.imread(str(Path(self.tmp.name) / "scan_0.png"))
+        self.assertTrue((kept == self.b).all())    # the new frame, not the old scan's
         lib = ur.Library(named_dir=self.tmp.name + "/none", learned_dir=self.tmp.name)
         self.assertEqual(lib.learned, [])
 
