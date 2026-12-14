@@ -14,8 +14,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ### Workflow timing: read-only `settle` waits and polled feature waits
 
-- Commit 74c621a, PR #72. Developed in the worktree `~/repos/obelisk-settle`
-  (the live checkout was restored clean so the automator could deploy #69/#70).
+- Commits 74c621a and 222e520 (the second drops the step-level poll conversions
+  listed below), PR #72, merged with #71 and #73. Developed in the worktree
+  `~/repos/obelisk-settle` (the live checkout was restored clean so the
+  automator could deploy #69/#70).
 - Problem: the workflow audit (owner request after the event-collect delay went
   from 8 s to 3 s) found that most workflow time was fixed sleeps after
   navigation taps: 0.4-1.5 s `sleep_after` in the definitions and hard-coded
