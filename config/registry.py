@@ -165,9 +165,11 @@ def _b(key, default, kind, hint, **kw):
 #   on auto-fire for contracts from it (exp_autofire resource_min "excess"), the Exp
 #   Bomb fires on any floor from it (tier "excess:1"). Auto-fire stays on until
 #   BOMB_EXCESS - RANGE.
-# - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): the rotation's extra Fire All of
-#   Basic / Mega / Infinity above BOMB_EXCESS (Chain always, owner 2026-12-06). Off because on deep clears their
-#   damage matters more spread out than dumped at once.
+# - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): a bomb_count_gt condition without a
+#   value needs it on. The built-in rotation no longer uses it: Chain (2026-12-06),
+#   Infinity (2026-12-11) and Basic and Mega (2026-12-15) all pass value "excess"
+#   and fire above BOMB_EXCESS regardless (owner: on deep clears their damage
+#   matters more spread out than dumped at once, was why it was off).
 # - BOMB_DESTRUCT_FLOOR / BOMB_DESTRUCT_MIN (owner 2026-12-04): from this floor resource
 #   bombs are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
 #   and the Founders bomb when both are below BOMB_DESTRUCT_MIN.
@@ -191,7 +193,7 @@ SETTINGS = (
     # one release so every reader and test keeps its name; the JSON key and the
     # dashboard show the tier name.
     Setting("stocks.excess", "stocks", 1050, "int",
-            hint='"we have excess" charge count: the bomb rotation fires Basic/Infinity/Chain above it, '
+            hint='"we have excess" charge count: the bomb rotation fires Basic/Chain/Infinity/Mega above it, '
                  'Plenty/Transmuter go on auto-fire for contracts from it, the Exp Bomb fires on any floor from it',
             min=1, max=100000, attr="BOMB_EXCESS"),
     Setting("stocks.start", "stocks", 100, "int",
@@ -207,9 +209,8 @@ SETTINGS = (
                  'for every bomb',
             attr="BOMB_EXCESS_OVERRIDES"),
     _b("BOMB_EXCESS_CLEAR", False, "bool",
-       'on: the bomb rotation also Fire-Alls Basic, Mega and Infinity when above the excess count '
-       '(Chain fires above it regardless, owner 2026-12-06); '
-       'off (default): they are left to the drones (damage spread over deep floors)'),
+       'on: a bomb_count_gt condition with no value uses the excess count; off (default): it does not fire. '
+       'The built-in bomb rotation passes value "excess" for Chain, Infinity, Basic and Mega and ignores this switch'),
     _b("BOMB_FARM_PULSE", False, "bool",
        'while a targeted upgrade farms: on = fire one Transmuter and one Plenty about every 50 s '
        '(auto-fire on for 0.6 s each); off (default) = Transmuter (else Plenty) on plain auto-fire'),
