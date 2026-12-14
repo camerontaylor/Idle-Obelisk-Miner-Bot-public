@@ -74,6 +74,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   10; the Craft page has no fixture and stays existence-only) and
   `test_page_markers_do_not_match_other_pages`. The first fails for the old
   `complete_tpl` marker on all 9 Contracts frames.
+- Confirmed live after the deploy (merged as 2b9db08, first run 00:45:48):
+  `[WF] settle: template_visible('menu/this_prestige/contracts/auto_complete_tpl'
+  thr=0.9) after 0.12s` at 00:45:48 and again at 00:56:31, where the same visit
+  scored `complete_tpl` 0.20-0.22 (nothing to complete). The marker matches, so
+  those visits continued after 0.12 s instead of spending the whole 1.0 s;
+  `settle_timeout_s` is unchanged and still applies when the marker is not seen.
 
 ### Workflow timing: read-only `settle` waits and polled feature waits
 
