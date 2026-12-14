@@ -74,6 +74,7 @@ SCREEN_SLOT = "wf_scr"
 CAPTURE_S = 0.22          # first estimate of a capture (adb PNG screencap ~0.19 s, 2026-12-04);
                           # replaced by the measured time of the last capture (_frame): gRPC ~0.01-0.04 s
 _capture_s = None         # measured duration of the last capture, None before the first
+CAPTURE_MARGIN_S = 0.02   # the frame ends this much before the action's estimated end (thread start, jitter)
 ADB_PATH_STOP_S, ADB_PATH_START_S = 0.03, 0.08   # adb shell overhead per path stop and per gesture (none over gRPC)
 FIELD_CAP = 20            # "Max On Field" (owner screenshot 2026-12-14; event upgrades raise it)
 ARRIVE_POLL_S = 0.1       # frame poll while the event page opens (collect's arrive_s)
@@ -329,7 +330,7 @@ def _act_then_frame(act, duration_s):
     done = {}
     worker = threading.Thread(target=lambda: done.__setitem__("ok", act()), daemon=True)
     worker.start()
-    time.sleep(max(0.0, duration_s - _capture_estimate()))
+    time.sleep(max(0.0, duration_s - _capture_estimate() - CAPTURE_MARGIN_S))
     img, ts = _frame()
     worker.join()
     return bool(done.get("ok")), img, ts
