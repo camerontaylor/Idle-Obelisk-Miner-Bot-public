@@ -476,7 +476,7 @@ STEPS = {
     "event_collect": {"hold_ms": optional(number(1, 10000, integer=True)),
                       "max_passes": optional(number(1, 50, integer=True)),
                       "max_seconds": optional(POS), "threshold": optional(UNIT), "optional": boolean,
-                      "mode": optional(choice("hold", "path")),
+                      "mode": optional(choice("hold", "path", "click")),
                       "dwell_ms": optional(number(50, 1000, integer=True)),
                       "max_holds": optional(number(1, 50, integer=True)),
                       "max_hold_ms": optional(number(1, 10000, integer=True)),

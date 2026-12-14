@@ -41,6 +41,13 @@ closes) are never in a path; each gets a single hold after its own fresh
 page check. Every segment starts only after a frame that showed the Fight
 page, captured during the end of the previous action.
 
+With mode "click" (the workflow default since 2026-12-14, owner) every
+occupied slot gets one ordinary tap (TAP_HOLD_MS press, INPUT_MIN_GAP_MS
+between taps) per round, top to bottom with RISKY_SLOTS last; a fresh frame
+then judges the round and the next round clicks what remains. Each round logs
+its clicks and cleared slots, and a round whose clicks clear nothing is a
+warning: the taps probably do not register.
+
 The step only works on the event's Fight page; the workflow opens it.
 Another event (every other month) can use another grid or background; check
 `occupied_slots` on a screenshot of it before relying on this step.
@@ -127,6 +134,12 @@ _candidate_saved = 0.0
 RISKY_SLOTS = frozenset({(250, 1077), (650, 1077), (250, 1157), (650, 1157)})
 SEGMENT_MAX_SLOTS = 4
 SEGMENT_MAX_MS = 1000     # dwell per gesture; with shell overhead ~1.2 s
+# Click mode (owner 2026-12-14): one default tap (TAP_HOLD_MS press, INPUT_MIN_GAP_MS
+# after the last lift; 40 ms each) per occupied slot, then a fresh frame and
+# another round with what remains. ~0.1 s per click over gRPC.
+CLICK_CHECK_EVERY = 4     # a fresh Fight-page frame after this many blind clicks (the page can close)
+CLICK_SETTLE_S = 0.1      # wait after a round's last click before the frame that judges it
+CLICK_DUD_MIN = 2         # a round of at least this many clicks that clears nothing is logged as a warning
 _last_visit_end = None    # time the previous collect() finished
 
 # Page layouts (v2.2.62, 2026-12-06): the "Seasonal (Christmas)" bar moved from
@@ -758,12 +771,81 @@ def arrive(arrive_s, cancelled=lambda: False, log=print):
         time.sleep(ARRIVE_POLL_S)
 
 
+def _click_visit(img, win, threshold, max_passes, max_clicks, out_of_time, snowflakes, log):
+    """Click mode: rounds of one default tap per occupied slot (HUD-row
+    RISKY_SLOTS last, each after a fresh frame that shows the page and the
+    ore), a fresh Fight-page frame after every CLICK_CHECK_EVERY clicks, and
+    a judging frame CLICK_SETTLE_S after the round. Each round logs its
+    clicks, how many of the clicked slots emptied and which did not; a round
+    of CLICK_DUD_MIN or more clicks that empties none is a warning (frame
+    saved, rate-limited): the clicks are probably not registering.
+    Returns a stats dict for collect's summary line."""
+    clicks = {}            # slot -> clicks this visit
+    st = {"sent": 0, "failed": 0, "cleared": 0, "rounds": 0, "duds": 0, "flakes": 0,
+          "tally": {}, "page": True, "img": img, "clicks": clicks}
+    started = time.time()
+    for r in range(max(1, int(max_passes))):
+        targets = [xy for xy in occupied_slots(img, threshold) if clicks.get(xy, 0) < max_clicks]
+        if not targets or out_of_time():
+            break
+        order = [xy for xy in targets if xy not in RISKY_SLOTS] + [xy for xy in targets if xy in RISKY_SLOTS]
+        clicked = []
+        blind = 0          # clicks since the last frame that showed the page
+        for xy in order:
+            if out_of_time():
+                break
+            risky = xy in RISKY_SLOTS
+            if risky or blind >= CLICK_CHECK_EVERY:
+                img, ts = _frame()
+                st["page"] = img is not None and on_fight_page(img)
+                if not st["page"]:
+                    break
+                win.add(img, ts)
+                blind = 0
+                if risky and xy not in occupied_slots(img, threshold):
+                    continue
+            if tap(xy[0], xy[1], jitter=6):
+                clicks[xy] = clicks.get(xy, 0) + 1
+                st["sent"] += 1
+                clicked.append(xy)
+                blind += 1
+            else:
+                st["failed"] += 1
+        if st["page"]:
+            time.sleep(CLICK_SETTLE_S)
+            img, ts = _frame()
+            st["page"] = img is not None and on_fight_page(img)
+        if not st["page"]:
+            log("[EVENT] left the Fight page during collection -> stopping")
+            break
+        win.add(img, ts)
+        st["img"] = img
+        st["rounds"] = r + 1
+        now = set(occupied_slots(img, threshold))
+        cleared = [xy for xy in clicked if xy not in now]
+        missed = sorted(xy for xy in clicked if xy in now)
+        st["cleared"] += len(cleared)
+        log(f"[EVENT] round {r + 1}: {len(clicked)} click(s) -> {len(cleared)} cleared"
+            f"{f', still there {missed}' if missed else ''}, {len(now)} occupied now, "
+            f"{time.time() - started:.1f}s")
+        if len(clicked) >= CLICK_DUD_MIN and not cleared:
+            st["duds"] += 1
+            note = _save_rate_limited("eventdud_", [img])
+            bot_log(f"[EVENT] WARNING: round {r + 1}: {len(clicked)} click(s) cleared no ore: the clicks may "
+                    f"not register (press TAP_HOLD_MS, gap INPUT_MIN_GAP_MS){note}", "FULL")
+        if snowflakes:
+            st["flakes"] += _tap_flakes(win, st["tally"])
+    return st
+
+
 def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             cancelled=lambda: False, log=print, mode="hold", dwell_ms=260,
             max_holds=6, max_hold_ms=2000, snowflakes=True, arrive_s=0.0, field_cap=FIELD_CAP):
     """Run collection passes. `snowflakes` False: no snowflake taps (owner
     2026-12-09: the event's 100% auto-collect was bought). Returns (ok, held): ok is False when the Fight
-    page was not visible or a screenshot failed. mode "path" walks each
+    page was not visible or a screenshot failed. mode "click" (_click_visit)
+    sends one default tap per occupied slot per round and repeats with what
+    remains; max_holds caps the clicks per slot. mode "path" walks each
     column with one finger in short segments (RISKY_SLOTS still get single
     holds); "hold" holds every occupied slot. A held slot that still shows
     an ore is held again at once, each hold longer (hold_duration), until it
@@ -809,6 +891,25 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
             log(f"[EVENT] urgent workflow(s) waiting {sorted(urgent)} -> ending the visit")
         return (cancelled() or bool(getattr(state, "automation_paused", False)) or bool(urgent)
                 or time.time() - started > float(max_seconds))
+
+    if mode == "click":
+        st = _click_visit(img, win, threshold, max_passes, max_holds, out_of_time, snowflakes, log)
+        img = st["img"]
+        if st["page"] and not cancelled() and snowflakes:
+            st["flakes"] += _catch_flakes(win, st["tally"])
+        clicks = st["clicks"]
+        final = occupied_slots(img, threshold) if st["page"] else None
+        left = len(final) if final is not None else -1
+        gave_up = len([xy for xy in clicks if clicks[xy] >= max_holds and final is not None and xy in final])
+        _last_visit_end = time.time()
+        kinds = ", ".join(f"{k} {n}" for k, n in sorted(st["tally"].items()))
+        rate = f"{st['cleared'] / st['sent']:.0%}" if st["sent"] else "-"
+        log(f"[EVENT] collected: {st['sent']} click(s) on {len(clicks)} slot(s) in {st['rounds']} round(s), "
+            f"{time.time() - started:.1f}s, {arrived} slot(s) occupied on arrival{gap}, "
+            f"{st['cleared']} cleared ({rate} of clicks), {left} still occupied ({gave_up} after {max_holds} clicks), "
+            f"{st['duds']} round(s) clearing nothing, {st['failed']} click(s) not sent, "
+            f"{st['flakes']} snowflake tap(s){f' ({kinds})' if kinds else ''}")
+        return True, st["sent"]
 
     gestures = 0
     for p in range(max(1, int(max_passes))):

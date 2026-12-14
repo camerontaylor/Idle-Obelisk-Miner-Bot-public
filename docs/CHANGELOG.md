@@ -46,6 +46,32 @@ Local, unversioned changes (`config/user_workflows.json`,
   capture, path estimate per input method), the workflow and stuck-guard tests, the config tests and
   tests/test_dashboard_editors.cjs. Not verified in game: the page-open time under the poll, the
   re-hold rate with the new frame timing, and whether 150 s ever fills the field.
+
+### Event collect: click mode, one ordinary tap per ore per round (owner)
+
+- Owner 2026-12-14: "Switch to normal minimum length clicks with normal time between (I think the new
+  setting is 40ms.). Send a single click to each resource detected, sequentially. Then repeat with
+  what remains. Log enough information that we can detect if the clicks aren't working."
+- New `event_collect` mode `click`, now the workflow default (was `path`): each round sends one
+  `tapper.tap` with the default press (`TAP_HOLD_MS` 40 ms, humanized) to every occupied slot, top to
+  bottom with the HUD-row slots last; `tapper` keeps `INPUT_MIN_GAP_MS` (40 ms) between taps. A fresh
+  Fight-page frame comes after every 4 blind clicks and before each HUD-row slot (its ore must still
+  show), as the old holds did. 0.1 s after the round a fresh frame judges it, and the next round
+  clicks what remains; `max_holds` (6) caps the clicks per slot, `max_passes` (8) the rounds.
+- Logs: per round `[EVENT] round N: C click(s) -> K cleared, still there [...]` with the slots that
+  kept their ore; a round of 2 or more clicks that clears nothing logs `[EVENT] WARNING: ... cleared no
+  ore: the clicks may not register` (dashboard too) and saves `temp/catch_debug/eventdud_*` (shared
+  one-a-minute limit). The visit line gives clicks, cleared and the share of clicks that cleared an
+  ore, rounds that cleared nothing, and clicks the tapper failed to send.
+- Hold and path modes stay as options (dashboard Mode select: click, hold, path).
+- CRQ c345fc2f (head b701c23) finding F1: the capture-time test now uses a controlled clock.
+- Verified on triton: tests/test_autoplay.py (169 OK; new `EventClickModeTest`: one default tap per
+  ore then the survivors, the warning on rounds that clear nothing, HUD-row slots last after their
+  own frame, a closed page stops the clicks), test_workflow_* (53), test_config* (14, 1 skipped),
+  tests/test_dashboard_editors.cjs (9). Not verified in game: that a 40 ms tap breaks each ore with
+  one hit (Tap Damage 213), and whether 0.1 s is enough for a broken ore to leave the judging frame
+  (an ore still shown would be clicked again and logged as "still there").
+
 ### Upgrades: the row scan swipes to the list top until the list stops
 
 - The 17:24 and 17:25 scans (level 149-164) read nothing: their first frame showed World 3 and 4

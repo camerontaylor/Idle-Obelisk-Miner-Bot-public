@@ -454,7 +454,9 @@ WORKFLOWS = {
             # arrive_s (2026-12-14): polls for the Fight page instead of the old fixed waits (1.5 s after
             # the Event tap, a Fight tab tap and 1.0 s on every visit); closes the "While you were
             # away" summary and taps the Fight tab only on a frame that shows them.
-            {'type': 'event_collect', 'mode': 'path', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
+            # mode 'click' (owner 2026-12-14): one ordinary tap per ore per round (40 ms press and gap);
+            # max_holds caps the clicks per ore.
+            {'type': 'event_collect', 'mode': 'click', 'dwell_ms': 260, 'hold_ms': 500, 'max_holds': 6, 'max_hold_ms': 2000,
              'max_passes': 8, 'max_seconds': 60, 'threshold': 0.3, 'optional': True, 'snowflakes': False,
              'arrive_s': 4.0, 'field_cap': 20},
             {'type': 'click_template', 'note': 'back to the mine', 'template': 'menu/close_menu_tpl',

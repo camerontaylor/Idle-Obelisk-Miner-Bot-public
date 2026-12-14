@@ -176,9 +176,9 @@ const STEP_FIELDS = {
   ],
   'event_collect': [
     {k:'hold_ms',             label:'Hold per Ore (ms)',              type:'num', step:50, hint:'First press on each occupied slot (hold mode, and the HUD-row slots in path mode); a held finger hits on touch-down and about every 200-250 ms.'},
-    {k:'max_holds',           label:'Max Holds per Ore',              type:'num', step:1, hint:'A slot that still shows an ore is held again at once, each hold longer (Hold per Ore x 2, x 3, ...), until it empties or had this many holds in the visit.'},
+    {k:'max_holds',           label:'Max Holds per Ore',              type:'num', step:1, hint:'Click mode: the most clicks per ore in a visit. Hold modes: a slot that still shows an ore is held again at once, each hold longer (Hold per Ore x 2, x 3, ...), until it empties or had this many holds in the visit.'},
     {k:'max_hold_ms',         label:'Longest Hold (ms)',              type:'num', step:100, hint:'Cap for the growing repeat holds.'},
-    {k:'mode',                label:'Mode',                           type:'select', options:['hold','path'], hint:'hold: press each occupied slot for Hold per Ore. path: one finger walks each column over the plain (blue) Baubles in short segments (max 4), resting Dwell per Ore on each; other ores and the slots over HUD controls (rows 1077/1157) get single holds.'},
+    {k:'mode',                label:'Mode',                           type:'select', options:['click','hold','path'], hint:'click: one ordinary tap (Tap Hold and Input Gap settings) on each occupied slot, then a fresh screenshot and another round on what remains; Max Holds per Ore caps the clicks. hold: press each occupied slot for Hold per Ore. path: one finger walks each column over the plain (blue) Baubles in short segments (max 4), resting Dwell per Ore on each; other ores and the slots over HUD controls (rows 1077/1157) get single holds.'},
     {k:'dwell_ms',            label:'Dwell per Ore (ms, path)',       type:'num', step:10, hint:'Path mode: rest per plain Bauble. A held finger hits about every 200-250 ms; 260 broke 4/4 in a live test.'},
     {k:'max_passes',          label:'Max Passes',                     type:'num', step:1, hint:'Fresh-screenshot passes over the occupied slots.'},
     {k:'max_seconds',         label:'Max Seconds',                    type:'num', step:5},

@@ -1016,6 +1016,10 @@ permanent features that cannot be had otherwise preferred over buying time
 - Over gRPC a visit's frames take ~0.01-0.04 s, so the visit waits for the Fight page by polling frames
   (`event_collect.arrive`) instead of fixed sleeps, and the "end of hold" frame is timed by the
   measured capture time.
+- Click mode (owner 2026-12-14): one ordinary 40 ms tap per ore per round. Unverified: whether one
+  tap at 213 damage breaks every ore, and how long a broken ore stays visible (the round is judged
+  0.1 s after its last click). The `[EVENT] round` lines show both: "still there" slots that clear in
+  the next round point to a slow break animation; WARNING lines mean the taps do not register.
 
 ### Event "corrupted" stage (2026-12-05 ~05:55, saturn)
 - Owner observation (07:20): the event moved to its next stage, named

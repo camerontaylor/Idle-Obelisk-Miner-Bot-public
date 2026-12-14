@@ -459,6 +459,7 @@ class EventTimingTest(unittest.TestCase):
         step = [st for st in wf["steps"] if st["type"] == "event_collect"][0]
         self.assertGreater(step["arrive_s"], 0)
         self.assertEqual(step["field_cap"], 20)
+        self.assertEqual(step["mode"], "click")
         from config import validation
         validation.validate_workflows({"event_collect": wf})      # raises on an unknown or bad key
 
@@ -513,16 +514,14 @@ class EventTimingTest(unittest.TestCase):
 
     def test_hold_frame_timed_by_the_measured_capture(self):
         self.assertEqual(event_collect._capture_estimate(), event_collect.CAPTURE_S)
-
-        def slow_screen():
-            time.sleep(0.05)
-            return self.event
-        with mock.patch.object(event_collect, "_screen", side_effect=slow_screen):
-            event_collect._frame()
-        self.assertTrue(0.04 <= event_collect._capture_estimate() < 0.2, event_collect._capture_estimate())
-        with mock.patch.object(event_collect, "_screen", return_value=None):
-            event_collect._frame()                 # a failed capture keeps the estimate
-        self.assertTrue(0.04 <= event_collect._capture_estimate() < 0.2)
+        clock = mock.Mock(side_effect=[10.0, 10.05, 20.0, 20.5])
+        with mock.patch.object(event_collect.time, "time", clock):
+            with mock.patch.object(event_collect, "_screen", return_value=self.event):
+                event_collect._frame()
+            self.assertAlmostEqual(event_collect._capture_estimate(), 0.05)
+            with mock.patch.object(event_collect, "_screen", return_value=None):
+                event_collect._frame()             # a failed capture keeps the estimate
+        self.assertAlmostEqual(event_collect._capture_estimate(), 0.05)
 
     def test_path_estimate_has_no_adb_overhead_over_grpc(self):
         seen = []
@@ -534,6 +533,77 @@ class EventTimingTest(unittest.TestCase):
                 event_collect._path_then_frame(pts)
         self.assertAlmostEqual(seen[0], 0.52)
         self.assertAlmostEqual(seen[1], 0.52 + 2 * event_collect.ADB_PATH_STOP_S + event_collect.ADB_PATH_START_S)
+
+
+class EventClickModeTest(unittest.TestCase):
+    """Owner 2026-12-14: one ordinary tap per ore, sequentially, then again
+    on what remains; logs that show when the clicks do not register."""
+
+    def run_visit(self, occupied_by_frame, **kw):
+        """collect(mode="click") over a scripted frame sequence: each frame is
+        a distinct array; occupied_by_frame[i] lists the slots frame i shows
+        (the last one repeats). Returns (result, taps, log lines, bot_log lines)."""
+        frames = [np.full((4, 4, 3), i, np.uint8) for i in range(len(occupied_by_frame))]
+        seq = list(range(len(frames)))
+        def screen():
+            i = seq.pop(0) if len(seq) > 1 else seq[0]
+            return frames[i]
+        taps, lines, errors = [], [], []
+        with mock.patch.object(event_collect, "_screen", side_effect=screen), \
+                mock.patch.object(event_collect, "on_fight_page", return_value=True), \
+                mock.patch.object(event_collect, "occupied_slots",
+                                  side_effect=lambda img, t=0.3: list(occupied_by_frame[int(img[0, 0, 0])])), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y, k)) or True), \
+                mock.patch.object(event_collect, "CLICK_SETTLE_S", 0.0), \
+                mock.patch.object(event_collect, "_save_rate_limited", return_value=""), \
+                mock.patch.object(event_collect, "bot_log", side_effect=lambda m, *a: errors.append(m)):
+            result = event_collect.collect(mode="click", snowflakes=False, field_cap=0,
+                                           log=lines.append, **kw)
+        return result, taps, lines, errors
+
+    def test_one_default_tap_per_ore_then_the_rest(self):
+        a, b, c = (250, 427), (650, 427), (250, 507)
+        result, taps, lines, errors = self.run_visit([[a, b, c], [b], []], max_holds=6)
+        # round 1 taps all three in order (no frame check: 3 < CLICK_CHECK_EVERY),
+        # round 2 only the survivor
+        self.assertEqual([(x, y) for x, y, _k in taps], [a, b, c, b])
+        for _x, _y, k in taps:
+            self.assertNotIn("hold_ms", k)          # the default press (TAP_HOLD_MS) and gap
+        self.assertEqual(result, (True, 4))
+        rounds = [m for m in lines if m.startswith("[EVENT] round")]
+        self.assertIn("3 click(s) -> 2 cleared, still there [(650, 427)]", rounds[0])
+        self.assertIn("1 click(s) -> 1 cleared", rounds[1])
+        self.assertIn("3 cleared (75% of clicks)", lines[-1])
+        self.assertEqual(errors, [])
+
+    def test_clicks_that_clear_nothing_are_a_warning(self):
+        a, b = (250, 427), (650, 427)
+        result, taps, lines, errors = self.run_visit([[a, b]], max_holds=2)
+        self.assertEqual(len(taps), 4)              # two rounds, then both slots are capped
+        self.assertEqual(len([m for m in errors if "WARNING" in m and "cleared no ore" in m]), 2)
+        self.assertIn("0 cleared (0% of clicks), 2 still occupied (2 after 2 clicks), 2 round(s) clearing nothing",
+                      lines[-1])
+
+    def test_hud_row_slots_last_each_after_its_own_frame(self):
+        risky = (250, 1077)
+        safe = [(250, 427), (650, 427), (250, 507), (650, 507), (250, 587)]
+        # frames: arrival, the check before the 5th blind click, the risky slot's own, the judging one
+        result, taps, lines, _e = self.run_visit([[risky] + safe] * 3 + [[]], max_holds=1)
+        self.assertEqual([(x, y) for x, y, _k in taps], safe + [risky])
+
+    def test_a_closed_page_stops_the_clicks(self):
+        a, b = (250, 427), (650, 427)
+        frames = []
+        pages = [True, False]
+        with mock.patch.object(event_collect, "CLICK_CHECK_EVERY", 1):
+            with mock.patch.object(event_collect, "_screen", return_value=np.zeros((4, 4, 3), np.uint8)), \
+                    mock.patch.object(event_collect, "on_fight_page", side_effect=lambda img: pages.pop(0) if pages else False), \
+                    mock.patch.object(event_collect, "occupied_slots", return_value=[a, b]), \
+                    mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: frames.append((x, y)) or True):
+                lines = []
+                event_collect.collect(mode="click", snowflakes=False, field_cap=0, log=lines.append)
+        self.assertEqual(frames, [a])               # the frame before b showed another page
+        self.assertTrue(any("left the Fight page" in m for m in lines))
 
 
 class EventLayoutV2262Test(unittest.TestCase):
